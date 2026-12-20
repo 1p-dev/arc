@@ -9,6 +9,7 @@ import { describeA2aExecutionRefusal, resolveA2aExecution } from "../../a2a/disp
 import { prepareA2aOutgoingFiles } from "../../a2a/files/conversation-files-offer.js";
 import { type AbortReason, makeAbortReason } from "../../agents/abort-reason.js";
 import { openHarnessAgentChat } from "../../agents/agent-harness/open-chat.js";
+import { parseRequestedRunOn } from "../../agents/agent-harness/session-target-decision.js";
 import { resolveSessionAgentId } from "../../agents/agent-scope.js";
 import { stampSessionOwnerAuthority } from "../../agents/command/session-store.js";
 import { harnessTurnModel } from "../../agents/harness-chat-model/chat-models.js";
@@ -1565,6 +1566,8 @@ export const chatHandlers: GatewayRequestHandlers = {
       uiResponse?: unknown;
       /** The page's own context for the message (`ChatSendParamsSchema`): model-only, never shown. */
       extraSystemPrompt?: string;
+      /** Start-time-only harness selection for a new chat (`ChatSendParamsSchema`). */
+      runOn?: string;
     };
     if ((p.systemInputProvenance || p.systemProvenanceReceipt) && !isAcpBridgeClient(client)) {
       respond(
@@ -1685,11 +1688,25 @@ export const chatHandlers: GatewayRequestHandlers = {
         ...appSenderFields(client).ownerConnection,
         ...platformSender.ownerConnection,
       });
+    const parsedRunOn = parseRequestedRunOn(p.runOn);
+    if (!parsedRunOn.ok) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, parsedRunOn.error));
+      return;
+    }
+    if (parsedRunOn.value !== undefined && !operatorDashboardConnection) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "runOn is only available to operator connections."),
+      );
+      return;
+    }
     const harnessChat = await openHarnessAgentChat({
       cfg: authorityCfg,
       sessionKey,
       readEntry: () => entry,
       byPerson: p.systemInputProvenance === undefined && operatorDashboardConnection,
+      ...(parsedRunOn.value ? { requestedHarness: parsedRunOn.value } : {}),
     });
     if (harnessChat.kind === "refused") {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, harnessChat.message));

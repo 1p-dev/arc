@@ -8,7 +8,12 @@
  */
 
 import path from "node:path";
-import { type ChainEntryHarness, splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
+import {
+  CHAIN_ENTRY_HARNESSES,
+  type ChainEntryHarness,
+  isChainEntryHarness,
+  splitTrailingThinkingLevel,
+} from "../../canon/chain-entry.js";
 import {
   HARNESSES,
   type HarnessId,
@@ -61,6 +66,32 @@ import { type HarnessAgentTarget, resolveHarnessAgentTarget } from "./start-targ
 import type { AgentHarnessRow, UnavailableAgentHarness } from "./store.js";
 
 export { checkPoolAllowsHarness, type PoolHarnessAllowance };
+
+/**
+ * Parse and validate an explicit per-chat `runOn` harness pick (`arc`, a known
+ * harness id, or `"auto"` / empty for no override). Never guesses or falls back.
+ */
+export function parseRequestedRunOn(
+  raw: unknown,
+): { ok: true; value: ChainEntryHarness | undefined } | { ok: false; error: string } {
+  if (raw === undefined || raw === null) {
+    return { ok: true, value: undefined };
+  }
+  if (typeof raw !== "string") {
+    return { ok: false, error: `runOn must be one of ${CHAIN_ENTRY_HARNESSES.join(", ")}, or "auto".` };
+  }
+  const normalized = raw.trim().toLowerCase();
+  if (!normalized || normalized === "auto") {
+    return { ok: true, value: undefined };
+  }
+  if (isChainEntryHarness(normalized)) {
+    return { ok: true, value: normalized };
+  }
+  return {
+    ok: false,
+    error: `"${raw.trim()}" is not a known runOn harness. Use one of ${CHAIN_ENTRY_HARNESSES.join(", ")}, or "auto".`,
+  };
+}
 
 export type HarnessCandidateDiagnostic = {
   entry?: string;

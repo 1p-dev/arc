@@ -3,7 +3,7 @@ import { isA2aHostedSessionKeyShape } from "../../a2a/conversation/hosted-turn.j
 import { loadConfig } from "../../config/config.js";
 import { getSessionProjectId } from "../../projects/store.js";
 import { HEADLINE_MAX_CHARS } from "../../shared/headline.js";
-import { resolveSessionStartTarget } from "../agent-harness/session-target-decision.js";
+import { parseRequestedRunOn, resolveSessionStartTarget } from "../agent-harness/session-target-decision.js";
 import { type HarnessAgentReading, readHarnessAgentForRefusal } from "../harness-permissions/index.js";
 import { namesARemoteTeammate } from "../team-chat/remote-teammate.js";
 import { createAgentChatRuntime } from "../team-chat/runtime.js";
@@ -231,15 +231,13 @@ const TeammateToolSchema = Type.Object({
     Type.String({
       minLength: 1,
       maxLength: 512,
-      description:
-        "start of a harness agent only: the folder it starts in, relative to its home, such as a repository or worktree made there. Left out, its home.",
+      description: "start of a harness agent only: folder inside its home (defaults to its home).",
     }),
   ),
   keys: Type.Optional(
     Type.Array(Type.String({ minLength: 1, maxLength: 220 }), {
       maxItems: 8,
-      description:
-        "start of a harness agent only: Vault items it reads as files, each vault:{id}, each granted to that agent first (vault-use says how). You never get the key.",
+      description: "start of a harness agent only: granted Vault items (vault:{id}) read as files.",
     }),
   ),
   among: Type.Optional(
@@ -261,6 +259,13 @@ const TeammateToolSchema = Type.Object({
       maxLength: 512,
       description:
         "start only. Pair with a worker below you (sessionKey or label) to settle one job directly and report once.",
+    }),
+  ),
+  runOn: Type.Optional(
+    Type.String({
+      minLength: 1,
+      maxLength: 32,
+      description: "start only. Harness to run on (arc, claude, codex, antigravity, auto).",
     }),
   ),
 });
@@ -335,6 +340,12 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
         // schema, and before anything is looked up or created.
         return jsonResult({ status: "error", error: `message is required for ${action}.` });
       }
+      if (action !== "start" && input.runOn !== undefined) {
+        return jsonResult({
+          status: "error",
+          error: `${String(action)} does not accept runOn: where a chat runs is chosen only when starting a new chat with action=start. A running chat cannot move to another harness.`,
+        });
+      }
       if (action === "start") {
         // agentId is optional: left off, the runtime places the work
         // (`team-chat/start-team.ts`), in an arc as out of one.
@@ -353,6 +364,17 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
         if (input.harness !== undefined || input.cwd !== undefined) {
           // The routes before harness agents: a harness is now an agent of its own, started by its id.
           return jsonResult({ status: "error", error: HARNESS_START_MOVED });
+        }
+        const parsedRunOn = parseRequestedRunOn(input.runOn);
+        if (!parsedRunOn.ok) {
+          return jsonResult({ status: "error", error: parsedRunOn.error });
+        }
+        const requestedHarness = parsedRunOn.value;
+        if (requestedHarness !== undefined && !(typeof input.agentId === "string" && input.agentId.trim())) {
+          return jsonResult({
+            status: "error",
+            error: "runOn requires agentId to be named when starting a chat. Nothing was started.",
+          });
         }
         const named = namesHarnessAgent(input.agentId);
         if (named === "unreadable") {
@@ -381,6 +403,7 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
               agentId: harnessAgentId,
               cfg,
               ...(typeof input.folder === "string" && input.folder.trim() ? { folder: input.folder.trim() } : {}),
+              ...(requestedHarness ? { requestedHarness } : {}),
               poolScope: { agentId: harnessAgentId, ...(projectId ? { projectId } : {}) },
               forAgent: true,
             });
@@ -393,6 +416,14 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
                 });
               }
               input.__nativeSessionTarget = true;
+            } else if (harnessDecision.kind === "refused" && requestedHarness !== undefined) {
+              return jsonResult({
+                status:
+                  harnessDecision.code === "acp_disabled" || harnessDecision.code === "acp_harness_not_allowed"
+                    ? "forbidden"
+                    : "error",
+                error: harnessDecision.error,
+              });
             } else {
               // A harness agent running on a coding harness (team-chat/start-harness.ts).
               return jsonResult(await startHarnessTeammate(input, options ?? {}));
@@ -401,7 +432,12 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
             return jsonResult(await startHarnessTeammate(input, options ?? {}));
           }
         }
-        if (typeof input.agentId === "string" && input.agentId.trim() && !namesARemoteTeammate(input.agentId)) {
+        if (
+          named === "ordinary" &&
+          typeof input.agentId === "string" &&
+          input.agentId.trim() &&
+          !namesARemoteTeammate(input.agentId)
+        ) {
           const cfg = options?.loadConfig?.() ?? options?.config ?? loadConfig();
           const starterKey = typeof options?.agentSessionKey === "string" ? options.agentSessionKey.trim() : "";
           const projectId =
@@ -419,6 +455,7 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
             agentId: input.agentId.trim(),
             cfg,
             ...(typeof input.folder === "string" && input.folder.trim() ? { folder: input.folder.trim() } : {}),
+            ...(requestedHarness ? { requestedHarness } : {}),
             poolScope: { agentId: input.agentId.trim(), ...(projectId ? { projectId } : {}) },
             forAgent: true,
           });

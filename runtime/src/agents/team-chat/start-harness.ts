@@ -23,6 +23,7 @@ import {
 import { spawnAcpDirect } from "../acp-spawn.js";
 import { claimGatewayUnfencedWarning } from "../agent-harness/gateway-unfenced-warning.js";
 import { resolveSessionStartTarget } from "../agent-harness/session-target-decision.js";
+import { parseRequestedRunOn } from "../agent-harness/session-target-decision.js";
 import { resolveHarnessAgentTarget } from "../agent-harness/start-target.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { harnessChatEffortRefusal } from "../harness-chat-model/chat-efforts.js";
@@ -225,6 +226,11 @@ export async function startHarnessTeammate(
 ): Promise<Answer> {
   const starterKey = readText(options.agentSessionKey);
   const cfg = options.loadConfig?.() ?? options.config ?? loadConfig();
+  const parsedRunOn = parseRequestedRunOn(args.runOn);
+  if (!parsedRunOn.ok) {
+    return refuse(parsedRunOn.error);
+  }
+  const requestedHarness = parsedRunOn.value;
   const read = readSubject(args);
   let subject: HarnessStartSubject;
   let preResolvedOrdinaryTarget:
@@ -257,6 +263,7 @@ export async function startHarnessTeammate(
       agentId: read.ordinaryAgentId,
       cfg,
       ...(folder ? { folder } : {}),
+      ...(requestedHarness ? { requestedHarness } : {}),
       poolScope: {
         agentId: read.ordinaryAgentId,
         ...(effectiveProjectId ? { projectId: effectiveProjectId } : {}),
@@ -402,6 +409,7 @@ export async function startHarnessTeammate(
           agentId: subject.agentId,
           cfg,
           ...(subject.folder ? { folder: subject.folder } : {}),
+          ...(requestedHarness ? { requestedHarness } : {}),
           poolScope: { agentId: subject.agentId, ...(effectiveProjectId ? { projectId: effectiveProjectId } : {}) },
           forAgent: true,
           ...(deps.store ? { store: deps.store } : {}),

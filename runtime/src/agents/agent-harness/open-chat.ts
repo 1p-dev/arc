@@ -27,6 +27,7 @@
 
 import crypto from "node:crypto";
 import { resolveSessionStorePathForAcp } from "../../acp/runtime/session-meta.js";
+import type { ChainEntryHarness } from "../../canon/chain-entry.js";
 import { harnessDefinition, isHarnessId } from "../../canon/harnesses/index.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { SessionStore } from "../../config/sessions.js";
@@ -155,6 +156,10 @@ export async function openHarnessAgentChat(
     model?: string;
     /** The effort picked for it (`sessionOverrides.thinkingLevel`), in its harness's own words. */
     effort?: string;
+    /** Start-time-only explicit harness pick for a new chat; refused on an already-started chat. */
+    requestedHarness?: ChainEntryHarness;
+    /** Operator-selected account pool on the same start request, settled before harness selection. */
+    poolId?: string;
   },
   deps: OpenHarnessChatDeps = DEFAULT_DEPS,
 ): Promise<HarnessChatOpening> {
@@ -162,6 +167,28 @@ export async function openHarnessAgentChat(
   if (!agentId) {
     return { kind: "none" };
   }
+  const midChatMoveRefusal = (
+    existing: SessionEntry | undefined,
+    stored: ReturnType<typeof readSessionTarget>,
+  ): string | undefined => {
+    if (!params.requestedHarness) {
+      return undefined;
+    }
+    const alreadyStarted = Boolean(existing?.acp || existing?.sessionId?.trim() || stored.status === "valid");
+    if (!alreadyStarted) {
+      return undefined;
+    }
+    const currentHarness =
+      stored.status === "valid" ? stored.target.harness : existing?.acp?.agent?.trim().toLowerCase() || "arc";
+    if (params.requestedHarness !== currentHarness) {
+      return "A running chat cannot change where it runs; start a new chat instead.";
+    }
+    return undefined;
+  };
+  const withStartPoolScope = (scope: ReturnType<typeof resolveHarnessScopeForSession>) =>
+    params.poolId
+      ? { ...scope, agentId, sessionPoolId: params.poolId, sessionPoolAssignedBy: "operator" as const }
+      : scope;
   // On every send, so a row that cannot be read costs no chat its turn: the
   // session authority still refuses a harness agent's chat it cannot place.
   let resolved: ReturnType<typeof resolveHarnessAgentTarget>;
@@ -182,6 +209,10 @@ export async function openHarnessAgentChat(
         kind: "refused",
         message: "This chat's recorded run place can't be read; open a new chat.",
       };
+    }
+    const moveRefusal = midChatMoveRefusal(existingEntry, storedTarget);
+    if (moveRefusal) {
+      return { kind: "refused", message: moveRefusal };
     }
     if (existingEntry?.acp) {
       if (storedTarget.status !== "valid" || storedTarget.target.kind !== "harness") {
@@ -225,10 +256,11 @@ export async function openHarnessAgentChat(
     ) {
       return { kind: "none" };
     }
-    const poolScope = resolveHarnessScopeForSession({ sessionKey: params.sessionKey, agentId });
+    const poolScope = withStartPoolScope(resolveHarnessScopeForSession({ sessionKey: params.sessionKey, agentId }));
     const decision = await resolveSessionStartTarget({
       agentId,
       cfg: params.cfg,
+      ...(params.requestedHarness ? { requestedHarness: params.requestedHarness } : {}),
       ...(poolScope ? { poolScope } : {}),
       ...(deps.store ? { store: deps.store } : {}),
     });
@@ -348,6 +380,10 @@ export async function openHarnessAgentChat(
         message: "This chat's recorded run place can't be read; open a new chat.",
       };
     }
+    const moveRefusal = midChatMoveRefusal(existingEntry, storedTarget);
+    if (moveRefusal) {
+      return { kind: "refused", message: moveRefusal };
+    }
     if (storedTarget.status === "valid" && storedTarget.target.kind === "native") {
       const resumeScope = resolveHarnessScopeForSession({ sessionKey: params.sessionKey, agentId });
       const effectivePool = resolveEffectiveHarnessPool({
@@ -363,13 +399,17 @@ export async function openHarnessAgentChat(
       return { kind: "none" };
     }
     if (resolved.kind === "target" && !existingEntry?.acp && !existingEntry?.sessionId?.trim()) {
-      const poolScope = resolveHarnessScopeForSession({ sessionKey: params.sessionKey, agentId });
+      const poolScope = withStartPoolScope(resolveHarnessScopeForSession({ sessionKey: params.sessionKey, agentId }));
       const decision = await resolveSessionStartTarget({
         agentId,
         cfg: params.cfg,
+        ...(params.requestedHarness ? { requestedHarness: params.requestedHarness } : {}),
         ...(poolScope ? { poolScope } : {}),
         ...(deps.store ? { store: deps.store } : {}),
       });
+      if (params.requestedHarness === "arc" && decision.kind === "refused") {
+        return { kind: "refused", message: decision.error };
+      }
       if (decision.kind === "native") {
         if (!params.byPerson) {
           return {
@@ -442,6 +482,10 @@ export async function openHarnessAgentChat(
       message: "This chat is bound to native Arc execution and cannot run as a harness chat. Open a new chat instead.",
     };
   }
+  const acpMoveRefusal = midChatMoveRefusal(existingEntry, storedTarget);
+  if (acpMoveRefusal) {
+    return { kind: "refused", message: acpMoveRefusal };
+  }
   if (storedTarget.status === "valid") {
     if (resolved.kind === "refused") {
       return { kind: "refused", message: resolved.error };
@@ -497,10 +541,11 @@ export async function openHarnessAgentChat(
       return { kind: "refused", message: preRefusal };
     }
   }
-  const poolScope = resolveHarnessScopeForSession({ sessionKey: params.sessionKey, agentId });
+  const poolScope = withStartPoolScope(resolveHarnessScopeForSession({ sessionKey: params.sessionKey, agentId }));
   const decision = await resolveSessionStartTarget({
     agentId,
     cfg: params.cfg,
+    ...(params.requestedHarness ? { requestedHarness: params.requestedHarness } : {}),
     ...(poolScope ? { poolScope } : {}),
     ...(deps.store ? { store: deps.store } : {}),
   });
