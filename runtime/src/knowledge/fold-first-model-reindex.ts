@@ -14,11 +14,15 @@
  *    `retryFoldUnindexed` on `index_failed` paths alone): Fold's push route
  *    (`notify-changes` -> `index_repo` with a file list -> single-file
  *    `index_file`) writes no `index_failed` marker on failure, so walking the
- *    project is what picks up those files. Once a usable chat model has been
- *    observed (at boot, after slow boot discovery settles, or after Trigger 1
- *    fires once), the watcher latches permanently so temporary outages,
- *    `auth_expired` reconnects, transient empty catalogs, further models, and
- *    edits never re-arm a whole-instance pass.
+ *    project is what picks up those files. While the startup baseline is still
+ *    unknown (`null`), no notification fires a reindex, whatever the reason.
+ *    Once the boot settle establishes the baseline, `false` arms the watcher
+ *    and `true` latches with zero reindexes (except on a truly model-less
+ *    install with zero usable chat models and zero discoverable chat providers
+ *    at boot, where a usable model arriving during the boot window fires once
+ *    and latches). Once latched `true`, temporary outages, `auth_expired`
+ *    reconnects, transient empty catalogs, further models, and edits never
+ *    re-arm a whole-instance pass.
  * 2. Gateway startup: when a usable chat model is already connected, reads each
  *    managed project's `/projects/:id/health` index-health report and queues a
  *    non-force reindex ONLY for projects with failed files. Because push-route
@@ -39,7 +43,9 @@ import { createBatchAvailabilityEvaluator } from "../agents/availability/evaluat
 import { hasStaticProviderAuth } from "../agents/model-auth.js";
 import { loadModelCatalog } from "../agents/model-catalog.js";
 import { isDiscoverableProvider, waitForProviderDiscoveryInFlight } from "../agents/providers/discovery-cache.js";
+import { isNonChatProviderRecord } from "../agents/providers/player-one-plans-own-chat.js";
 import { readProviders } from "../agents/providers/store.js";
+import { isVoiceOnlyProvider } from "../canon/player-one-voice.js";
 import { isCuratedChatUnsupported } from "../catalog/curated-models.js";
 import { loadConfig } from "../config/config.js";
 import { sleepWithAbort } from "../infra/backoff.js";
@@ -124,9 +130,13 @@ function errorMessage(err: unknown): string {
 
 function hasConfiguredDiscoverableProviders(): boolean {
   try {
-    return readProviders().some(isDiscoverableProvider);
+    return readProviders().some(
+      (row) => isDiscoverableProvider(row) && !isVoiceOnlyProvider(row.id) && !isNonChatProviderRecord(row),
+    );
   } catch {
-    return false;
+    // Fail closed: if providers.db cannot be read at boot, assume a discoverable
+    // provider may exist so we never fire a spurious whole-instance reindex.
+    return true;
   }
 }
 
@@ -558,11 +568,11 @@ export function createFoldFirstModelReindexWatcher(deps: FoldFirstModelWatcherDe
 
   /**
    * Startup baseline:
-   * - `null`: unknown (not yet seeded, initial check threw, or boot discovery
-   *   timed out while discoverable providers are configured and we are awaiting
-   *   it in the background). While `null`, `reason === "discovery"` settles
-   *   without firing; any user-driven connect with `nowUsable === true` fires
-   *   Trigger 1 once and latches.
+   * - `null`: unknown (not yet seeded, or boot discovery timed out while
+   *   discoverable chat providers are configured and we are awaiting it in the
+   *   background). While `null`, no `notify()` ever fires a reindex, whatever
+   *   the reason. Only the boot seed / background boot settle transitions out
+   *   of `null`.
    * - `false`: confirmed no usable chat model; armed for the first connect.
    * - `true`: latched permanently for the life of this process (seen at boot,
    *   settled from slow boot discovery, or after Trigger 1 fired once). Never
@@ -570,7 +580,7 @@ export function createFoldFirstModelReindexWatcher(deps: FoldFirstModelWatcherDe
    *   or transient empty catalogs can never re-arm a whole-instance reindex.
    */
   let knownUsable: boolean | null = null;
-  let waitingForBootDiscovery = false;
+  let hadDiscoverableAtBoot = true;
   let stopped = false;
   let debounceTimer: ReturnType<typeof setTimeout> | null = null;
   let pendingReason: string | undefined;
@@ -611,46 +621,10 @@ export function createFoldFirstModelReindexWatcher(deps: FoldFirstModelWatcherDe
     }
   };
 
-  /**
-   * When boot discovery outlives the 5 s seed budget, keep awaiting it in the
-   * background (off `queue`, abortable on `stop()`) so that even a silent
-   * completion (`changed === false`, which emits no `"discovery"` event)
-   * settles `knownUsable` to `true` (latched, no fire) or `false` (armed).
-   */
-  const awaitBootDiscoveryInBackground = (): void => {
-    void (async () => {
-      try {
-        const waited = await raceWithAbort(waitForBootDiscovery(BOOT_DISCOVERY_BACKGROUND_WAIT_MS).catch(() => true));
-        if (waited.aborted || isStopped() || isBaselineSettled()) {
-          waitingForBootDiscovery = false;
-          return;
-        }
-      } catch {
-        // Fall through to settle from current availability.
-      }
-      enqueue(async () => {
-        waitingForBootDiscovery = false;
-        if (isStopped() || isBaselineSettled()) {
-          return;
-        }
-        try {
-          const usable = await checkUsable();
-          if (isStopped() || isBaselineSettled()) {
-            return;
-          }
-          knownUsable = usable;
-        } catch (err) {
-          logger.warn?.(`[fold-first-model-reindex] post-discovery model check failed: ${errorMessage(err)}`);
-        }
-      });
-    })();
-  };
-
   const fireAndLatch = async (reason?: string): Promise<void> => {
     // Latch immediately before running the reindex so no concurrent or later
     // event can ever fire Trigger 1 a second time.
     knownUsable = true;
-    waitingForBootDiscovery = false;
     try {
       await reindexProjects({ signal: abortController.signal, reason });
     } catch (err) {
@@ -660,8 +634,62 @@ export function createFoldFirstModelReindexWatcher(deps: FoldFirstModelWatcherDe
     }
   };
 
+  const settleBaselineAfterDiscovery = async (usable: boolean, reason: string): Promise<void> => {
+    if (isStopped() || isBaselineSettled()) {
+      return;
+    }
+    if (usable) {
+      if (!hadDiscoverableAtBoot) {
+        // Truly model-less install at boot (the initial `hasUsableChatModel()`
+        // check was false AND zero discoverable chat providers were configured
+        // at boot) whose user connected during the boot window: fire once and
+        // latch.
+        await fireAndLatch(reason);
+      } else {
+        // Already had a discoverable chat provider configured at boot: latch
+        // with zero reindexes.
+        knownUsable = true;
+      }
+      return;
+    }
+    knownUsable = false;
+  };
+
+  /**
+   * When boot discovery outlives the 5 s seed budget, keep awaiting it in the
+   * background (off `queue`, abortable on `stop()`) so that even a silent
+   * completion (`changed === false`, which emits no `"discovery"` event)
+   * settles `knownUsable` to `true` (latched, no fire unless model-less at
+   * boot) or `false` (armed).
+   */
+  const awaitBootDiscoveryInBackground = (): void => {
+    void (async () => {
+      try {
+        const waited = await raceWithAbort(waitForBootDiscovery(BOOT_DISCOVERY_BACKGROUND_WAIT_MS).catch(() => true));
+        if (waited.aborted || isStopped() || isBaselineSettled()) {
+          return;
+        }
+      } catch {
+        // Fall through to settle from current availability.
+      }
+      enqueue(async () => {
+        if (isStopped() || isBaselineSettled()) {
+          return;
+        }
+        try {
+          const usable = await checkUsable();
+          await settleBaselineAfterDiscovery(usable, "boot-discovery-settle");
+        } catch (err) {
+          logger.warn?.(`[fold-first-model-reindex] post-discovery model check failed: ${errorMessage(err)}`);
+        }
+      });
+    })();
+  };
+
   const evaluateTransition = async (reason?: string): Promise<void> => {
-    if (isStopped() || isLatched()) {
+    // A connect counts only once the baseline is known (`false`); while `null`
+    // (boot settle pending) or `true` (latched), never fire a reindex.
+    if (isStopped() || isLatched() || !isBaselineSettled()) {
       return;
     }
     let nowUsable: boolean;
@@ -671,27 +699,7 @@ export function createFoldFirstModelReindexWatcher(deps: FoldFirstModelWatcherDe
       logger.warn?.(`[fold-first-model-reindex] could not check chat model availability: ${errorMessage(err)}`);
       return;
     }
-    if (isStopped() || isLatched()) {
-      return;
-    }
-    if (knownUsable === null) {
-      if (reason === "discovery") {
-        // Slow boot discovery settled: latch without firing if usable, or arm
-        // (`false`) if still no usable model.
-        waitingForBootDiscovery = false;
-        knownUsable = nowUsable;
-        return;
-      }
-      if (nowUsable) {
-        // User-driven connect (`providers.connect`, `auth:providers.changed`,
-        // etc.) while baseline was unknown (boot discovery hanging or initial
-        // check threw): fire Trigger 1 once and latch.
-        await fireAndLatch(reason);
-        return;
-      }
-      if (!waitingForBootDiscovery) {
-        knownUsable = false;
-      }
+    if (isStopped() || isLatched() || !isBaselineSettled()) {
       return;
     }
     if (nowUsable) {
@@ -701,7 +709,28 @@ export function createFoldFirstModelReindexWatcher(deps: FoldFirstModelWatcherDe
 
   return {
     start() {
+      // Snapshot synchronously before any await so a user adding a discoverable
+      // provider during the boot window cannot mask a model-less fresh install.
+      hadDiscoverableAtBoot = hasDiscoverableProviders();
       enqueue(async () => {
+        // Check usability immediately using the watcher's own filter before
+        // waiting on boot discovery: an install with working accounts at boot
+        // (e.g. curated providers, cooldowns, or unreachable routers) latches
+        // at once and never enters a `null` discovery window.
+        try {
+          const usableAtBoot = await checkUsable();
+          if (isStopped() || isBaselineSettled()) {
+            return;
+          }
+          if (usableAtBoot) {
+            knownUsable = true;
+            return;
+          }
+        } catch (err) {
+          logger.warn?.(`[fold-first-model-reindex] initial model check failed: ${errorMessage(err)}`);
+          return;
+        }
+
         let discoverySettled = true;
         try {
           const waited = await raceWithAbort(waitForBootDiscovery(BOOT_DISCOVERY_SEED_WAIT_MS));
@@ -712,22 +741,21 @@ export function createFoldFirstModelReindexWatcher(deps: FoldFirstModelWatcherDe
         } catch {
           discoverySettled = true;
         }
-        if (isStopped() || isLatched()) {
+        if (isStopped() || isBaselineSettled()) {
           return;
         }
         try {
           const usable = await checkUsable();
-          if (isStopped() || isLatched()) {
+          if (isStopped() || isBaselineSettled()) {
             return;
           }
           if (usable) {
-            knownUsable = true;
+            await settleBaselineAfterDiscovery(true, "boot-seed");
           } else if (!discoverySettled && hasDiscoverableProviders()) {
-            // Boot discovery timed out while discoverable providers are already
+            // Boot discovery timed out while discoverable chat providers are
             // configured: keep baseline unknown (`null`) and await the in-flight
             // discovery in the background so it settles even on a silent finish.
             knownUsable = null;
-            waitingForBootDiscovery = true;
             awaitBootDiscoveryInBackground();
           } else {
             knownUsable = false;

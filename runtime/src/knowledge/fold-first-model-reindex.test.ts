@@ -443,7 +443,7 @@ describe("Trigger 1: first usable chat model connecting", () => {
     // Slow boot discovery lands with the already-configured provider's models -> settles & latches without firing
     usable = true;
     resolveBackgroundDiscovery(true);
-    watcher.notify("discovery");
+    await new Promise((resolve) => setImmediate(resolve));
     await watcher.whenIdle();
     expect(reindexProjects).not.toHaveBeenCalled();
 
@@ -451,6 +451,145 @@ describe("Trigger 1: first usable chat model connecting", () => {
     watcher.notify("providers.connect");
     await watcher.whenIdle();
     expect(reindexProjects).not.toHaveBeenCalled();
+
+    watcher.stop();
+  });
+
+  it("never fires during a null baseline on user connect while another model is usable, then latches on settle (case 4)", async () => {
+    let usable = false;
+    let resolveBackgroundDiscovery!: (settled: boolean) => void;
+    const waitForBootDiscovery = vi
+      .fn<(timeoutMs: number) => Promise<boolean>>()
+      .mockResolvedValueOnce(false)
+      .mockImplementationOnce(
+        () =>
+          new Promise<boolean>((resolve) => {
+            resolveBackgroundDiscovery = resolve;
+          }),
+      );
+    const reindexProjects = vi.fn(async () => ({ ran: true, projects: 11, queued: 11, failed: 0 }));
+    const watcher = createFoldFirstModelReindexWatcher({
+      hasUsableChatModel: async () => usable,
+      waitForBootDiscovery,
+      hasDiscoverableProviders: () => true,
+      debounceMs: 0,
+      reindexProjects,
+    });
+
+    watcher.start();
+    await watcher.whenIdle();
+
+    // Inside the null-baseline discovery window, a second provider is removed/re-added while stubmodel is usable -> 0
+    usable = true;
+    watcher.notify("providers.connect");
+    watcher.notify("auth:providers.changed");
+    await watcher.whenIdle();
+    expect(reindexProjects).not.toHaveBeenCalled();
+
+    // Background settle completes -> sees usable model on an already-configured install -> latches with 0
+    resolveBackgroundDiscovery(true);
+    await new Promise((resolve) => setImmediate(resolve));
+    await watcher.whenIdle();
+    expect(reindexProjects).not.toHaveBeenCalled();
+
+    // Later connects remain latched -> still 0
+    watcher.notify("providers.connect");
+    await watcher.whenIdle();
+    expect(reindexProjects).not.toHaveBeenCalled();
+
+    watcher.stop();
+  });
+
+  it("latches immediately with a usable profile at boot even with slow discovery, so a reconnect inside the window fires 0", async () => {
+    mockModelCatalog.mockResolvedValue([{ provider: "anthropic", id: "claude-sonnet-4-6" }]);
+    mockHasStaticProviderAuth.mockReturnValue(true);
+    mockEvaluateVerdict.mockReturnValue({ automatic: true, reason: "ready", accounts: [] });
+
+    const waitForBootDiscovery = vi.fn<(timeoutMs: number) => Promise<boolean>>(() => new Promise<boolean>(() => {}));
+    const reindexProjects = vi.fn(async () => ({ ran: true, projects: 11, queued: 11, failed: 0 }));
+    const watcher = createFoldFirstModelReindexWatcher({
+      hasUsableChatModel,
+      waitForBootDiscovery,
+      hasDiscoverableProviders: () => true,
+      debounceMs: 0,
+      reindexProjects,
+    });
+
+    watcher.start();
+    await watcher.whenIdle();
+    // Latched immediately from the usability filter without waiting on slow boot discovery
+    expect(waitForBootDiscovery).not.toHaveBeenCalled();
+
+    // Reconnect inside the window -> 0 and stays latched
+    watcher.notify("auth:providers.changed");
+    watcher.notify("providers.connect");
+    await watcher.whenIdle();
+    expect(reindexProjects).not.toHaveBeenCalled();
+
+    watcher.stop();
+  });
+
+  it("fires once after settle when a truly model-less fresh install connects during the boot window", async () => {
+    // Only a billing-held / broken / manualOnly profile exists at boot -> usability filter says false
+    mockModelCatalog.mockResolvedValue([
+      { provider: "openai", id: "gpt-5" },
+      { provider: "openai", id: "o3-deep-research", manualOnly: true },
+    ]);
+    mockHasStaticProviderAuth.mockReturnValue(true);
+    mockEvaluateVerdict.mockReturnValue({ automatic: false, reason: "billing_hold", accounts: [] });
+
+    let discoverableNow = false;
+    let resolveSeedWait!: (settled: boolean) => void;
+    let resolveBackgroundDiscovery!: (settled: boolean) => void;
+    const waitForBootDiscovery = vi
+      .fn<(timeoutMs: number) => Promise<boolean>>()
+      .mockImplementationOnce(
+        () =>
+          new Promise<boolean>((resolve) => {
+            resolveSeedWait = resolve;
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise<boolean>((resolve) => {
+            resolveBackgroundDiscovery = resolve;
+          }),
+      );
+    const reindexProjects = vi.fn(async () => ({ ran: true, projects: 2, queued: 2, failed: 0 }));
+    const watcher = createFoldFirstModelReindexWatcher({
+      hasUsableChatModel,
+      waitForBootDiscovery,
+      hasDiscoverableProviders: () => discoverableNow,
+      debounceMs: 0,
+      reindexProjects,
+    });
+
+    watcher.start();
+    // Wait for initial checkUsable() (false) to finish and enter waitForBootDiscovery(5_000)
+    await new Promise((resolve) => setImmediate(resolve));
+
+    // User adds a slow discoverable provider during the boot window; seed wait times out -> baseline stays null
+    discoverableNow = true;
+    resolveSeedWait(false);
+    await watcher.whenIdle();
+    expect(reindexProjects).not.toHaveBeenCalled();
+
+    // User's model becomes usable and emits connect while baseline is still null -> does not fire prematurely
+    mockEvaluateVerdict.mockReturnValue({ automatic: true, reason: "ready", accounts: [] });
+    watcher.notify("providers.connect");
+    await watcher.whenIdle();
+    expect(reindexProjects).not.toHaveBeenCalled();
+
+    // Background settle finishes -> sees usable=true on a truly model-less boot -> fires ONCE and latches
+    resolveBackgroundDiscovery(true);
+    await new Promise((resolve) => setImmediate(resolve));
+    await watcher.whenIdle();
+    expect(reindexProjects).toHaveBeenCalledTimes(1);
+
+    // Subsequent connects stay latched
+    watcher.notify("providers.connect");
+    await watcher.whenIdle();
+    expect(reindexProjects).toHaveBeenCalledTimes(1);
 
     watcher.stop();
   });
@@ -494,47 +633,7 @@ describe("Trigger 1: first usable chat model connecting", () => {
     watcher.stop();
   });
 
-  it("fires once when user connects while boot discovery is still pending, and later discovery settle does not re-fire", async () => {
-    let usable = false;
-    let resolveBackgroundDiscovery!: (settled: boolean) => void;
-    const waitForBootDiscovery = vi
-      .fn<(timeoutMs: number) => Promise<boolean>>()
-      .mockResolvedValueOnce(false)
-      .mockImplementationOnce(
-        () =>
-          new Promise<boolean>((resolve) => {
-            resolveBackgroundDiscovery = resolve;
-          }),
-      );
-    const reindexProjects = vi.fn(async () => ({ ran: true, projects: 1, queued: 1, failed: 0 }));
-    const watcher = createFoldFirstModelReindexWatcher({
-      hasUsableChatModel: async () => usable,
-      waitForBootDiscovery,
-      hasDiscoverableProviders: () => true,
-      debounceMs: 0,
-      reindexProjects,
-    });
-
-    watcher.start();
-    await watcher.whenIdle();
-
-    // User connects a real chat model while boot discovery is still hanging
-    usable = true;
-    watcher.notify("providers.connect");
-    await watcher.whenIdle();
-    expect(reindexProjects).toHaveBeenCalledTimes(1);
-
-    // Later boot discovery finishes and emits "discovery" -> already latched, must not re-fire
-    resolveBackgroundDiscovery(true);
-    watcher.notify("discovery");
-    await new Promise((resolve) => setImmediate(resolve));
-    await watcher.whenIdle();
-    expect(reindexProjects).toHaveBeenCalledTimes(1);
-
-    watcher.stop();
-  });
-
-  it("fires once on connect even when initial checkUsable throws during start()", async () => {
+  it("fails closed when initial checkUsable throws during start() and never fires while baseline is null", async () => {
     let firstCall = true;
     let usable = false;
     const logger = { info: vi.fn(), warn: vi.fn() };
@@ -559,16 +658,12 @@ describe("Trigger 1: first usable chat model connecting", () => {
     expect(logger.warn).toHaveBeenCalledTimes(1);
     expect(reindexProjects).not.toHaveBeenCalled();
 
-    // User connects their first usable chat model -> fires once and latches
+    // Baseline stayed null (unknown): notifications never fire a spurious whole-instance reindex
     usable = true;
     watcher.notify("auth:providers.changed");
-    await watcher.whenIdle();
-    expect(reindexProjects).toHaveBeenCalledTimes(1);
-
-    // Subsequent events stay latched
     watcher.notify("providers.connect");
     await watcher.whenIdle();
-    expect(reindexProjects).toHaveBeenCalledTimes(1);
+    expect(reindexProjects).not.toHaveBeenCalled();
 
     watcher.stop();
   });
@@ -597,9 +692,9 @@ describe("Trigger 1: first usable chat model connecting", () => {
     watcher.start();
     await watcher.whenIdle();
 
-    // Boot discovery finishes with no usable models -> watcher becomes armed (`false`)
+    // Boot discovery finishes with no usable models -> background settle arms watcher (`false`)
     resolveBackgroundDiscovery(true);
-    watcher.notify("discovery");
+    await new Promise((resolve) => setImmediate(resolve));
     await watcher.whenIdle();
     expect(reindexProjects).not.toHaveBeenCalled();
 
