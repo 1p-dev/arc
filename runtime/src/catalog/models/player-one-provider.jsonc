@@ -17,7 +17,7 @@
 {
   "provider": "player-one-provider",
   "account": {
-    "billingNote": "Billed through Player One. Plans and usage windows apply per key through your Player One Provider client key (1p-platform billing follows).",
+    "billingNote": "Billed through Player One, under your Player One plan.",
     "accountPlan": true,
   },
   // Supports both per-token keys and plan-backed keys (configurable per plan; agrees with account.accountPlan).

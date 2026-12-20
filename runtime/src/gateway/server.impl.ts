@@ -122,6 +122,10 @@ import {
 import { clearStartupDegraded, markStartupDegraded } from "../infra/startup-degraded.js";
 import { enqueueSystemEvent } from "../infra/system-events.js";
 import { scheduleGatewayUpdateCheck } from "../infra/update-startup.js";
+import {
+  notifyFoldFirstModelWatcher,
+  startFoldFirstModelReindexWatcher,
+} from "../knowledge/fold-first-model-reindex.js";
 import { startFoldUnindexedSweep } from "../knowledge/fold-unindexed-sweep.js";
 import { startLockService, stopLockService } from "../locks/sweeper.js";
 import { readChatTraceClientId, traceChat } from "../logging/chat-trace.js";
@@ -1650,6 +1654,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   setCatalogChangedSink((reason) => {
     recheckEngramModelAdmission({ refreshUsage: true });
     scheduleRouterCatalogReprime({ cfg: loadConfig, reason });
+    notifyFoldFirstModelWatcher(reason);
     broadcast("config.changed", { reasons: [`catalog:${reason}`] });
   });
 
@@ -3098,6 +3103,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // only thing in the runtime allowed to call Fold for this -- every consumer
   // reads its cache. A tenant with no Fold sources never makes a call.
   const stopFoldUnindexedSweep = minimalTestGateway ? null : startFoldUnindexedSweep();
+  let stopFoldFirstModelWatcher: (() => void) | null = null;
   // Tailscale exposure is a connectivity convenience like discovery: degrade
   // with a warning rather than abort the boot (#416).
   let tailscaleCleanup: (() => Promise<void>) | null = null;
@@ -3145,6 +3151,12 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     } finally {
       acpBackendsStarted?.();
     }
+    // Watch for the first usable chat model connecting (`none -> one`) so any
+    // Fold projects whose initial indexing failed before an account was
+    // connected get one bounded non-force reindex pass. Started after sidecars
+    // (model router init, pool membership reconcile, and boot discovery start)
+    // so the startup baseline reflects already-connected providers.
+    stopFoldFirstModelWatcher = startFoldFirstModelReindexWatcher();
     // After sidecars are up, release any cleanly restored agent full-restore
     // hold through the same `goLive` + `startChannels` path the Backups page uses.
     bootJobs.start("backup:auto-golive", async () => {
@@ -3348,7 +3360,10 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       stopPlatformLink?.();
       stopSignUpWelcome?.();
     },
-    foldUnindexedSweepStop: stopFoldUnindexedSweep,
+    foldUnindexedSweepStop: () => {
+      stopFoldUnindexedSweep?.();
+      stopFoldFirstModelWatcher?.();
+    },
     sessionInputStop: () => {
       stopMachineQuotaMonitor?.();
       unbindSignInProbe?.();
