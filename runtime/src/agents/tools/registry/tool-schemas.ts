@@ -1,6 +1,6 @@
 // Plain JSON Schema objects -- no external dependencies needed for workspace plugins.
 
-import { APP_PLACES } from "../../../apps/types.js";
+import { APP_PAGE_ITEMS_MAX, APP_PLACES, ARC_PAGE_IDS, PAGE_ITEM_SCOPES } from "../../../apps/types.js";
 import { FlowdownCredentialIdentitySchema } from "../../../flowdown/credential-identity.js";
 import { OAUTH_PROVIDERS } from "../../../orchestration/types.js";
 import { PUBLIC_CHATS_PARAM, PUBLIC_CHATS_PARAM_DESCRIPTION } from "../../../sessions/public-chat-param.js";
@@ -1243,9 +1243,24 @@ export const AppsInput = {
   properties: {
     action: {
       type: "string",
-      enum: ["list", "get", "add", "copy", "remove", "place", "unplace", "placements", "prefer"],
+      enum: [
+        "list",
+        "get",
+        "add",
+        "copy",
+        "remove",
+        "place",
+        "unplace",
+        "placements",
+        "prefer",
+        "pages",
+        "page_create",
+        "page_update",
+        "page_delete",
+        "page_reset",
+      ],
       description:
-        "list: Arc's apps and this project's, each with its manifest or why it does not read. get: one app. add: write a new app into this project from files. copy: copy an app into this project under newName. remove: delete one of this project's apps (confirm: true; without it, see what would go). place: put an app on the operator's menu (page), in the side panel's add menu (panel), on the Dashboard (tile) or in a window of its own (window), on the operator's own turns. unplace: take it out of one place, or every place. placements: where apps are placed now. prefer: how an app opens in the side panel, the whole app (panel whole) or one of its tabs alone (panel tab, with tab); or, with fullMap, where Open full map opens Live arc; on the operator's word and own turns.",
+        "list: Arc's apps and this project's, each with its manifest or why it does not read. get: one app. add: write a new app into this project from files. copy: copy an app into this project under newName. remove: delete one of this project's apps (confirm: true; without it, see what would go). place: put an app on the operator's menu (page), in the side panel's add menu (panel), on the Dashboard (tile) or in a window of its own (window), on the operator's turns. unplace: take it out of one place, or every place. placements: where apps are placed now. prefer: how an app opens in the side panel, the whole app (panel whole) or one of its tabs alone (panel tab, with tab); or, with fullMap, where Open full map opens Live arc; on the operator's word and own turns. pages: list pages. page_create/update/delete: manage sidebar pages. page_reset: reset Dashboard.",
     },
     source: {
       type: "string",
@@ -1317,6 +1332,53 @@ export const AppsInput = {
     confirm: {
       type: "boolean",
       description: "remove only: true deletes the app. Without it, the answer says what would go.",
+    },
+    id: {
+      type: "string",
+      description: "page_* slug (reset defaults dashboard).",
+    },
+    title: {
+      type: "string",
+      description: "page_create/update title (1-24 chars).",
+    },
+    icon: {
+      anyOf: [{ type: "null" }, { type: "string" }],
+      description: "page_create/update icon (null clears).",
+    },
+    onMenu: {
+      type: "boolean",
+      description: "page_create/update sidebar toggle.",
+    },
+    items: {
+      type: "array",
+      maxItems: APP_PAGE_ITEMS_MAX,
+      description: "page_create/update tabs.",
+      items: {
+        type: "object",
+        required: ["id", "title", "what"],
+        properties: {
+          id: { type: "string" },
+          title: { type: "string" },
+          scope: { type: "string", enum: PAGE_ITEM_SCOPES },
+          what: {
+            type: "object",
+            required: ["kind"],
+            description: "arc: page; app: ref, view?.",
+            properties: {
+              kind: { type: "string", enum: ["arc", "app"] },
+              page: { type: "string", enum: ARC_PAGE_IDS },
+              ref: {
+                type: "object",
+                properties: {
+                  source: { type: "string", enum: ["arc", "project"] },
+                  name: { type: "string" },
+                },
+              },
+              view: { type: "string" },
+            },
+          },
+        },
+      },
     },
   },
 } as const;
