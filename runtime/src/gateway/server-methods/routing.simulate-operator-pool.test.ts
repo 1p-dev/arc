@@ -88,6 +88,7 @@ type SimulateResponse = {
       payerSummary: string;
       needsConfirmation?: true;
       confirmationNote?: string;
+      simulationNote?: string;
       storeUnavailableFenced?: true;
     };
     sessionPool: { poolId: string; assignedBy?: string; coversChildren: boolean } | null;
@@ -463,6 +464,9 @@ describe("routing.test operator-only simulated pool", () => {
     });
     expect(res.payload?.activePool.needsConfirmation).toBeUndefined();
     expect(res.payload?.activePool.confirmationNote).toBeUndefined();
+    expect(res.payload?.activePool.simulationNote).toBe(
+      "Simulation only; picking this pool for a real chat checks project permissions again when applied.",
+    );
     expect(res.payload?.sessionPool).toBeNull();
     expect(snapshotStores()).toEqual(before);
   });
@@ -495,6 +499,9 @@ describe("routing.test operator-only simulated pool", () => {
     expect(res.payload?.activePool.confirmationNote).toContain("Studio Project");
     expect(res.payload?.activePool.confirmationNote).toContain("studio");
     expect(res.payload?.activePool.confirmationNote).toMatch(/confirm/i);
+    expect(res.payload?.activePool.simulationNote).toBe(
+      "Simulation only; picking this pool for a real chat checks project permissions again when applied.",
+    );
     expect(res.payload?.sessionPool).toBeNull();
     expect(snapshotStores()).toEqual(before);
   });

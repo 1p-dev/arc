@@ -50,6 +50,8 @@ export type ActivePoolReport = PoolRef & {
   needsConfirmation?: true;
   /** Plain-word sentence paired with `needsConfirmation`, naming the project and its allowed pools. */
   confirmationNote?: string;
+  /** Plain-word sentence noting a simulated picked pool is checked again when applied to a real chat. */
+  simulationNote?: string;
 };
 
 export type SessionPoolReport = {
@@ -151,6 +153,9 @@ function readProjectPolicy(
   };
 }
 
+const SIMULATED_POOL_CHECKED_AGAIN_NOTE =
+  "Simulation only; picking this pool for a real chat checks project permissions again when applied.";
+
 function simulatedPoolConfirmation(params: {
   poolId: string;
   poolName: string;
@@ -229,6 +234,7 @@ export function describeRoutingTestPools(
       ...(route.poolStoreUnavailableFenced ? { storeUnavailableFenced: true as const } : {}),
       ...(inheritedFallback ? { inheritedFallback } : {}),
       ...(confirmation ? confirmation : {}),
+      ...(params.simulatedPoolApplied ? { simulationNote: SIMULATED_POOL_CHECKED_AGAIN_NOTE } : {}),
     },
     sessionPool,
     projectPoolPolicy,
