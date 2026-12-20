@@ -106,10 +106,19 @@ describe("harnessAgentUseRefusal: an account whose switch is off", () => {
     expect(await harnessAgentUseRefusal({ sessionKey: SESSION, origin, ...entry }, deps(fixed(true)))).toBeUndefined();
   });
 
-  it("reads the agent from its session's key", async () => {
+  it("reads the agent and session context from its session's key", async () => {
     const off = deps(fixed(false));
     await harnessAgentUseRefusal({ sessionKey: SESSION, origin: { passedOn: true } }, off);
-    expect(off.readFacts).toHaveBeenCalledWith("gem");
+    expect(off.readFacts).toHaveBeenCalledWith("gem", { sessionKey: SESSION });
+  });
+
+  it("refuses when a pooled harness's pool or project pool setting cannot be read", async () => {
+    const refusal = await harnessAgentUseRefusal(
+      { sessionKey: SESSION, origin: { passedOn: true } },
+      deps({ kind: "pooled", harness: "Claude Code", anyAllowed: false, unreadable: true }),
+    );
+    expect(refusal).toContain("Could not read the account pool or project pool setting");
+    expect(refusal).not.toContain("__unreadable__");
   });
 
   it("refuses a pool whose accounts are all off, and lets one with an account on through", async () => {

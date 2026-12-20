@@ -22,6 +22,7 @@ import {
 } from "../model-selection.js";
 import { effectiveTurnUseContext, runInTurnUseScope } from "../turn-use-scope.js";
 import { chooseHelperModel, type HelperChoice, type HelperEntry, type RoutedChain } from "./helper-model.js";
+import type { ResolvedPoolRef } from "./session-pool-rule.js";
 import { resolveSessionPoolScope } from "./session-pool-scope.js";
 import { readRoutingTable } from "./store.js";
 
@@ -30,6 +31,8 @@ export type HelperModelContext = {
   sessionKey?: string;
   config?: PlayerOneConfig;
   agentDir?: string;
+  /** Internal-only already-resolved pool for this turn/run; looked up directly without re-judging. */
+  resolvedPool?: ResolvedPoolRef;
   /** Optional explicit Account Pool ID fencing helper model routing and credentials. */
   poolId?: string;
   /** Optional project ID for pool hierarchy resolution when `poolId` is unset. */
@@ -120,7 +123,16 @@ export type HelperModelChooser = {
 
 export function createHelperModelChooser(ctx: HelperModelContext, job: HelperJob): HelperModelChooser {
   const cfg = () => ctx.config ?? loadConfig();
-  const poolScope = () => resolveHelperPoolScope(ctx);
+  const poolScope = () => {
+    const { resolved, projectId } = resolveSessionPoolScope(ctx);
+    const resolvedPool: ResolvedPoolRef = { poolId: resolved.poolId, source: resolved.source };
+    const poolId = resolved.source === "default" ? undefined : resolved.poolId;
+    return {
+      resolvedPool,
+      ...(poolId ? { poolId } : {}),
+      ...(projectId ? { projectId } : {}),
+    };
+  };
   /** The job's account (`jobAccount`): the model the calling turn runs on,
    *  attended; with no turn behind the call (the operator's tools invoke),
    *  the model a turn of this agent would run on, unattended. */
@@ -130,7 +142,7 @@ export function createHelperModelChooser(ctx: HelperModelContext, job: HelperJob
       return jobAccount({
         cfg: cfg(),
         agentId: ctx.agentId,
-        ...(scope.poolId ? { poolId: scope.poolId } : {}),
+        resolvedPool: scope.resolvedPool,
         ...(scope.projectId ? { projectId: scope.projectId } : {}),
         ...(ctx.modelProvider?.trim() && ctx.modelId?.trim()
           ? { turn: { provider: ctx.modelProvider.trim(), model: ctx.modelId.trim() } }
@@ -173,7 +185,7 @@ export function createHelperModelChooser(ctx: HelperModelContext, job: HelperJob
         account: found.account,
         attended: found.attended,
         pickOnly: true,
-        ...(scope.poolId ? { poolId: scope.poolId } : {}),
+        resolvedPool: scope.resolvedPool,
         ...(scope.projectId ? { projectId: scope.projectId } : {}),
       });
       return pick?.ref && pick.needSource !== "session-model" ? chainOf(pick) : null;
@@ -196,7 +208,7 @@ export function createHelperModelChooser(ctx: HelperModelContext, job: HelperJob
               agentId: ctx.agentId,
               scope: job.scope,
               need: "fast",
-              ...(scope.poolId ? { poolId: scope.poolId } : {}),
+              resolvedPool: scope.resolvedPool,
               ...(scope.projectId ? { projectId: scope.projectId } : {}),
             });
             if (!routed?.ref || !routed.ruleId) {

@@ -19,6 +19,7 @@ import { SessionStore } from "../../config/sessions/session-store.js";
 import { closeSessionsDb, setSessionsDbPathForTests } from "../../config/sessions/sessions-db.js";
 import type { SessionEntry, SessionTarget } from "../../config/sessions/types.js";
 import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
+import { DEFAULT_PROJECT_ID } from "../../projects/pool-read.js";
 import { readStoredSessionTarget, writeSessionTarget } from "../../sessions/session-target-store.js";
 import { createSessionTarget, parseSessionTarget } from "../../sessions/session-target.js";
 import { resolveEffectiveHarnessPool, resolveHarnessScopeForSession } from "./effective-pool.js";
@@ -322,183 +323,235 @@ describe("pool before session target and current pool resolution orders", () => 
     });
   });
 
-  it("pins endpoint harness pool order today (gateway/harness-pool/effective-pool.ts: session -> project -> agent -> harness)", () => {
+  it("follows the unified 5-step pool rule identically for ordinary chats and endpoint harness sessions", () => {
     const store = makeStore();
-    seedProject("proj-ordered", "Ordered Project", "pool-project", ["pool-project", "pool-session"]);
+    seedProject("proj-multi", "Multi Pool Project", "pool-project", ["pool-project", "pool-agent", "pool-session"]);
+    seedProject("proj-fenced-only", "Project Pool Only", "pool-project", ["pool-project"]);
+    seedProject("proj-no-settings", "No Pool Settings", null, null);
     writeAgentPool("builder", "pool-agent");
     writeHarnessPoolRecord("claude", { accounts: [], poolId: "pool-harness" });
 
-    // Tier 1: session pool beats project, agent, and harness binding.
-    const tier1 = resolveEffectiveHarnessPool({
-      harness: "claude",
-      scope: {
-        sessionPoolId: "pool-session",
-        sessionPoolAssignedBy: "operator",
-        projectId: "proj-ordered",
-        agentId: "builder",
-      },
-      store,
-    });
-    expect(tier1).toMatchObject({ unreadable: false, source: "session", poolId: "pool-session" });
-
-    // Tier 2: project default pool beats agent pool and harness binding.
-    const tier2 = resolveEffectiveHarnessPool({
-      harness: "claude",
-      scope: { projectId: "proj-ordered", agentId: "builder" },
-      store,
-    });
-    expect(tier2).toMatchObject({ unreadable: false, source: "project", poolId: "pool-project" });
-
-    // Tier 3: agent pool beats harness binding when project has no defaultPoolId.
-    seedProject("proj-no-default", "No Default Pool", null, null);
-    const tier3 = resolveEffectiveHarnessPool({
-      harness: "claude",
-      scope: { projectId: "proj-no-default", agentId: "builder" },
-      store,
-    });
-    expect(tier3).toMatchObject({ unreadable: false, source: "agent", poolId: "pool-agent" });
-
-    // Tier 4: harness binding wins when session, project, and agent have no pool.
-    const tier4 = resolveEffectiveHarnessPool({
-      harness: "claude",
-      scope: { projectId: "proj-no-default", agentId: "unassigned-agent" },
-      store,
-    });
-    expect(tier4).toMatchObject({ unreadable: false, source: "harness", poolId: "pool-harness" });
-  });
-
-  it("pins ordinary chat pool order today (agents/routing/active-pool.ts: explicit session -> inherited -> agent -> project -> default)", () => {
-    seedProject("proj-ordered", "Ordered Project", "pool-project", ["pool-project", "pool-session"]);
-    writeAgentPool("builder", "pool-agent");
-    writeHarnessPoolRecord("claude", { accounts: [], poolId: "pool-harness" });
-
-    // Tier 1: explicit session pool.
+    // Rule 1: operator-picked session pool holds even outside project's allowedPools.
     expect(
       resolveActivePoolForContext({
         sessionPoolId: "pool-session",
         sessionPoolAssignedBy: "operator",
-        parentPoolId: "pool-harness",
         agentId: "builder",
-        projectId: "proj-ordered",
+        projectId: "proj-fenced-only",
       }),
     ).toMatchObject({ poolId: "pool-session", source: "session_explicit", exists: true });
-
-    // Tier 2: inherited session pool / parentPoolId.
     expect(
-      resolveActivePoolForContext({
-        sessionPoolId: "pool-session",
-        sessionPoolAssignedBy: "inherited",
-        agentId: "builder",
-        projectId: "proj-ordered",
+      resolveEffectiveHarnessPool({
+        harness: "claude",
+        scope: {
+          sessionPoolId: "pool-session",
+          sessionPoolAssignedBy: "operator",
+          agentId: "builder",
+          projectId: "proj-fenced-only",
+        },
+        store,
       }),
-    ).toMatchObject({ poolId: "pool-session", source: "session_inherited", exists: true });
-    expect(
-      resolveActivePoolForContext({
-        parentPoolId: "pool-session",
-        agentId: "builder",
-        projectId: "proj-ordered",
-      }),
-    ).toMatchObject({ poolId: "pool-session", source: "session_inherited", exists: true });
+    ).toMatchObject({ unreadable: false, source: "session", poolId: "pool-session" });
 
-    // Tier 3: agent pool beats project default pool in ordinary chats.
-    expect(
-      resolveActivePoolForContext({
-        agentId: "builder",
-        projectId: "proj-ordered",
-      }),
-    ).toMatchObject({ poolId: "pool-agent", source: "agent", exists: true });
-
-    // Tier 4: project default pool when agent has no binding.
-    expect(
-      resolveActivePoolForContext({
-        agentId: "unassigned-agent",
-        projectId: "proj-ordered",
-      }),
-    ).toMatchObject({ poolId: "pool-project", source: "project", exists: true });
-
-    // Tier 5: built-in Default Pool when session, agent, and project have no pool (ignores harnessPool:<name>).
-    seedProject("proj-no-default", "No Default Pool", null, null);
-    expect(
-      resolveActivePoolForContext({
-        agentId: "unassigned-agent",
-        projectId: "proj-no-default",
-      }),
-    ).toMatchObject({ poolId: DEFAULT_ACCOUNT_POOL_ID, source: "default", exists: true });
-  });
-
-  it("documents today's divergence: same agent and project resolve agent pool in active-pool.ts vs project pool in effective-pool.ts", () => {
-    const store = makeStore();
-    seedProject("proj-divergent", "Divergent Project", "pool-project", ["pool-project"]);
-    writeAgentPool("builder", "pool-agent");
-    writeHarnessPoolRecord("claude", { accounts: [], poolId: "pool-harness" });
-
-    // Ordinary chat (active-pool.ts): agent tier (3) beats project tier (4) -> pool-agent.
-    const ordinaryChat = resolveActivePoolForContext({
-      agentId: "builder",
-      projectId: "proj-divergent",
-    });
-    expect(ordinaryChat).toMatchObject({
+    // Rule 3 (inside allowedPools): agent pool beats project default in BOTH ordinary chats and harness sessions.
+    expect(resolveActivePoolForContext({ agentId: "builder", projectId: "proj-multi" })).toMatchObject({
       poolId: "pool-agent",
       source: "agent",
       exists: true,
     });
+    expect(
+      resolveEffectiveHarnessPool({
+        harness: "claude",
+        scope: { agentId: "builder", projectId: "proj-multi" },
+        store,
+      }),
+    ).toMatchObject({ unreadable: false, source: "agent", poolId: "pool-agent" });
 
-    // Endpoint harness (effective-pool.ts + openHarnessPool): project tier (2) beats agent tier (3) -> pool-project.
-    const endpointHarness = resolveEffectiveHarnessPool({
-      harness: "claude",
-      scope: { agentId: "builder", projectId: "proj-divergent" },
-      store,
-    });
-    expect(endpointHarness).toMatchObject({
-      unreadable: false,
+    // Rule 3 (outside allowedPools): agent pool is ignored and project default applies in BOTH.
+    expect(resolveActivePoolForContext({ agentId: "builder", projectId: "proj-fenced-only" })).toMatchObject({
       poolId: "pool-project",
       source: "project",
+      exists: true,
     });
-
+    expect(
+      resolveEffectiveHarnessPool({
+        harness: "claude",
+        scope: { agentId: "builder", projectId: "proj-fenced-only" },
+        store,
+      }),
+    ).toMatchObject({ unreadable: false, source: "project", poolId: "pool-project" });
     const opened = openHarnessPool({
-      apiKeyId: "ak_diverge",
+      apiKeyId: "ak_fenced",
       provider: "anthropic",
       caller: {
-        keyId: "ak_diverge",
-        sessionKey: "agent:builder:acp:diverge-1",
+        keyId: "ak_fenced",
+        sessionKey: "agent:builder:acp:fenced-1",
         harness: "claude",
         agentId: "builder",
-        projectId: "proj-divergent",
+        projectId: "proj-fenced-only",
       },
       store: () => store,
     });
     expect(opened.walkOptions.poolId).toBe("pool-project");
     expect(opened.walkOptions.listed).toEqual(["anthropic:project-acct"]);
-    expect(ordinaryChat.poolId).not.toBe(endpointHarness.poolId);
+
+    // Rule 3 (project with no pool settings at all): agent pool applies in BOTH.
+    expect(resolveActivePoolForContext({ agentId: "builder", projectId: "proj-no-settings" })).toMatchObject({
+      poolId: "pool-agent",
+      source: "agent",
+      exists: true,
+    });
+    expect(
+      resolveEffectiveHarnessPool({
+        harness: "claude",
+        scope: { agentId: "builder", projectId: "proj-no-settings" },
+        store,
+      }),
+    ).toMatchObject({ unreadable: false, source: "agent", poolId: "pool-agent" });
+
+    // Rule 4: project default applies when agent has no binding.
+    expect(resolveActivePoolForContext({ agentId: "unassigned-agent", projectId: "proj-fenced-only" })).toMatchObject({
+      poolId: "pool-project",
+      source: "project",
+      exists: true,
+    });
+    expect(
+      resolveEffectiveHarnessPool({
+        harness: "claude",
+        scope: { agentId: "unassigned-agent", projectId: "proj-fenced-only" },
+        store,
+      }),
+    ).toMatchObject({ unreadable: false, source: "project", poolId: "pool-project" });
+
+    // Rule 5: project with no pool settings and no agent/session pool falls to Default Pool (chat) vs harness binding (harness).
+    expect(resolveActivePoolForContext({ agentId: "unassigned-agent", projectId: "proj-no-settings" })).toMatchObject({
+      poolId: DEFAULT_ACCOUNT_POOL_ID,
+      source: "default",
+      exists: true,
+    });
+    expect(
+      resolveEffectiveHarnessPool({
+        harness: "claude",
+        scope: { agentId: "unassigned-agent", projectId: "proj-no-settings" },
+        store,
+      }),
+    ).toMatchObject({ unreadable: false, source: "harness", poolId: "pool-harness" });
   });
 
-  it("documents today's divergence: fallback tier resolves Default Pool in active-pool.ts vs harness binding in effective-pool.ts", () => {
+  it("uses the first listed pool at Rule 4 when a project has allowedPools and no defaultPoolId, and fails closed if missing", () => {
     const store = makeStore();
-    seedProject("proj-plain", "Plain Project", null, null);
+    seedProject("proj-list-only", "List Only Project", null, ["pool-session", "pool-project"]);
+    seedProject("proj-list-missing-first", "Missing First Project", null, ["pool-missing", "pool-project"]);
+    writeAgentPool("builder", "pool-agent");
+    writeAgentPool("allowed-builder", "pool-project");
     writeHarnessPoolRecord("claude", { accounts: [], poolId: "pool-harness" });
 
-    // No session/project/agent binding: active-pool falls back to Default Pool while effective-pool takes harnessPool:claude.
-    const chatFallback = resolveActivePoolForContext({
-      agentId: "unassigned-agent",
-      projectId: "proj-plain",
+    // No agent pool -> first listed pool in both ordinary chat and harness session.
+    expect(resolveActivePoolForContext({ agentId: "unassigned-agent", projectId: "proj-list-only" })).toMatchObject({
+      poolId: "pool-session",
+      source: "project",
+      exists: true,
     });
-    const harnessFallback = resolveEffectiveHarnessPool({
+    expect(
+      resolveEffectiveHarnessPool({
+        harness: "claude",
+        scope: { agentId: "unassigned-agent", projectId: "proj-list-only" },
+        store,
+      }),
+    ).toMatchObject({ unreadable: false, source: "project", poolId: "pool-session" });
+
+    // Agent pool outside allowedPools -> ignored, first listed pool used in both.
+    expect(resolveActivePoolForContext({ agentId: "builder", projectId: "proj-list-only" })).toMatchObject({
+      poolId: "pool-session",
+      source: "project",
+      exists: true,
+    });
+    expect(
+      resolveEffectiveHarnessPool({
+        harness: "claude",
+        scope: { agentId: "builder", projectId: "proj-list-only" },
+        store,
+      }),
+    ).toMatchObject({ unreadable: false, source: "project", poolId: "pool-session" });
+
+    // Agent pool inside allowedPools still wins at Rule 3.
+    expect(resolveActivePoolForContext({ agentId: "allowed-builder", projectId: "proj-list-only" })).toMatchObject({
+      poolId: "pool-project",
+      source: "agent",
+      exists: true,
+    });
+    expect(
+      resolveEffectiveHarnessPool({
+        harness: "claude",
+        scope: { agentId: "allowed-builder", projectId: "proj-list-only" },
+        store,
+      }),
+    ).toMatchObject({ unreadable: false, source: "agent", poolId: "pool-project" });
+
+    // First listed pool missing -> fails closed, never falls through to second entry, Default Pool, or harness fallback.
+    const chatMissing = resolveActivePoolForContext({
+      agentId: "unassigned-agent",
+      projectId: "proj-list-missing-first",
+    });
+    expect(chatMissing.poolId).toBe("pool-missing");
+    expect(chatMissing.source).toBe("project");
+    expect(chatMissing.exists).toBe(false);
+    expect(chatMissing.pool?.accountOrder).toEqual([]);
+
+    const harnessMissing = resolveEffectiveHarnessPool({
       harness: "claude",
-      scope: { agentId: "unassigned-agent", projectId: "proj-plain" },
+      scope: { agentId: "unassigned-agent", projectId: "proj-list-missing-first" },
       store,
     });
-    expect(chatFallback).toMatchObject({ poolId: DEFAULT_ACCOUNT_POOL_ID, source: "default" });
-    expect(harnessFallback).toMatchObject({ unreadable: false, poolId: "pool-harness", source: "harness" });
+    expect(harnessMissing).toMatchObject({
+      unreadable: false,
+      source: "project",
+      poolId: "pool-missing",
+    });
+    if (!harnessMissing.unreadable && harnessMissing.source !== "legacy") {
+      expect(harnessMissing.pool.accountOrder).toEqual([]);
+    }
   });
 
-  it("ordinary chat takes an inherited pool without checking the project's allowed pools (pins today's behaviour; a known gap to be closed)", () => {
+  it("maps omitted projectId to Default Project for scoped harness sessions while keeping sessionless reads on harness fallback", () => {
+    const store = makeStore();
+    seedProject(DEFAULT_PROJECT_ID, "Default Project", "pool-project", ["pool-project"]);
+    writeHarnessPoolRecord("claude", { accounts: [], poolId: "pool-harness" });
+
+    // Scoped harness session with no projectId uses Default Project's pool, matching ordinary chats.
+    expect(resolveActivePoolForContext({ agentId: "unassigned-agent" })).toMatchObject({
+      poolId: "pool-project",
+      source: "project",
+      exists: true,
+    });
+    expect(
+      resolveEffectiveHarnessPool({
+        harness: "claude",
+        scope: { agentId: "unassigned-agent" },
+        store,
+      }),
+    ).toMatchObject({ unreadable: false, source: "project", poolId: "pool-project" });
+
+    // Sessionless harness read (no scope at all) skips project lookup and keeps harness fallback.
+    expect(resolveEffectiveHarnessPool({ harness: "claude", store })).toMatchObject({
+      unreadable: false,
+      source: "harness",
+      poolId: "pool-harness",
+    });
+  });
+
+  it("ignores an inherited or parent pool outside the project's allowed pools in both ordinary chats and harness sessions", () => {
     const store = makeStore();
     seedProject("proj-fenced", "Fenced Project", "pool-project", ["pool-project"]);
 
-    // Pins today's behaviour; a known gap to be closed: ordinary chats accept an inherited session pool without checking the project's allowed pools.
     const chatInherited = resolveActivePoolForContext({
       sessionPoolId: "pool-agent",
       sessionPoolAssignedBy: "inherited",
+      agentId: "unassigned-agent",
+      projectId: "proj-fenced",
+    });
+    const chatParentPool = resolveActivePoolForContext({
+      parentPoolId: "pool-agent",
       agentId: "unassigned-agent",
       projectId: "proj-fenced",
     });
@@ -512,7 +565,70 @@ describe("pool before session target and current pool resolution orders", () => 
       },
       store,
     });
-    expect(chatInherited).toMatchObject({ poolId: "pool-agent", source: "session_inherited", exists: true });
+    expect(chatInherited).toMatchObject({ poolId: "pool-project", source: "project", exists: true });
+    expect(chatParentPool).toMatchObject({ poolId: "pool-project", source: "project", exists: true });
     expect(harnessInherited).toMatchObject({ unreadable: false, poolId: "pool-project", source: "project" });
+  });
+
+  it("honours an operator-approved covering parent's pool on a child outside the project's allowed pools, but rejects covers-children=false and non-operator inherited pools", async () => {
+    const store = makeStore();
+    seedProject("proj-fenced", "Fenced Project", "pool-project", ["pool-project"]);
+
+    // Child carrying server-verified poolInheritedFromOperator: true keeps the operator-approved pool in both chats and harnesses.
+    const coveringChildKey = "agent:builder:aa:covering-child";
+    await SessionStore.upsert(storePath, coveringChildKey, {
+      sessionId: "sid-covering-child",
+      updatedAt: 1_700_000_000_500,
+      poolId: "pool-session",
+      poolAssignedBy: "inherited",
+      poolInheritedFromOperator: true,
+    });
+    linkSessionProject(coveringChildKey, "proj-fenced");
+
+    expect(resolveLiveSessionPoolId({ storePath, sessionKey: coveringChildKey, agentId: "unassigned-agent" })).toBe(
+      "pool-session",
+    );
+    expect(
+      resolveActivePoolForContext({
+        sessionPoolId: "pool-session",
+        sessionPoolAssignedBy: "inherited",
+        sessionPoolInheritedFromOperator: true,
+        agentId: "unassigned-agent",
+        projectId: "proj-fenced",
+      }),
+    ).toMatchObject({ poolId: "pool-session", source: "session_inherited", exists: true });
+
+    const coveringScope = resolveHarnessScopeForSession({ sessionKey: coveringChildKey });
+    expect(coveringScope).toMatchObject({
+      sessionPoolId: "pool-session",
+      sessionPoolAssignedBy: "inherited",
+      sessionPoolInheritedFromOperator: true,
+      projectId: "proj-fenced",
+    });
+    expect(resolveEffectiveHarnessPool({ harness: "claude", scope: coveringScope, store })).toMatchObject({
+      unreadable: false,
+      source: "session",
+      poolId: "pool-session",
+    });
+
+    // Plain inherited pool (from an agent binding or another project, without operator-covering flag) is ignored in both.
+    const plainChildKey = "agent:builder:aa:plain-inherited-child";
+    await SessionStore.upsert(storePath, plainChildKey, {
+      sessionId: "sid-plain-child",
+      updatedAt: 1_700_000_000_600,
+      poolId: "pool-session",
+      poolAssignedBy: "inherited",
+    });
+    linkSessionProject(plainChildKey, "proj-fenced");
+
+    expect(resolveLiveSessionPoolId({ storePath, sessionKey: plainChildKey, agentId: "unassigned-agent" })).toBe(
+      "pool-project",
+    );
+    const plainScope = resolveHarnessScopeForSession({ sessionKey: plainChildKey });
+    expect(resolveEffectiveHarnessPool({ harness: "claude", scope: plainScope, store })).toMatchObject({
+      unreadable: false,
+      source: "project",
+      poolId: "pool-project",
+    });
   });
 });
