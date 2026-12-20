@@ -215,4 +215,27 @@ describe("organisation icon working-now count, amber flag for paused or blocked 
     expect(screen.queryByText(/^\+\d+$/)).toBeNull();
     expect(ADA).toBeTruthy();
   });
+
+  it("anchors the open desktop pop-up to Radix available height without clipping its arrow", async () => {
+    const gw = makeGateway(SESSIONS, ENTRIES);
+    render(
+      <MemoryRouter>
+        <GatewayContext.Provider value={gw as unknown as React.ContextType<typeof GatewayContext>}>
+          <TooltipProvider>
+            <ShowHelpersButton
+              team={makeTeam(12, 3)}
+              popup={{ open: true, onOpenChange: () => {}, sessionKey: LUMI }}
+            />
+          </TooltipProvider>
+        </GatewayContext.Provider>
+      </MemoryRouter>,
+    );
+
+    const dialog = await screen.findByRole("dialog", { name: "What's happening" });
+    expect(dialog.className).toContain("--radix-popover-content-available-height");
+    expect(dialog.className).toContain("flex-col");
+    // Overflow clipping belongs on the inner body container, never on PopoverContent, so the arrow nub stays unclipped.
+    expect(dialog.className).not.toContain("overflow-hidden");
+    expect(dialog.querySelector("[data-popup-arrow]")).not.toBeNull();
+  });
 });

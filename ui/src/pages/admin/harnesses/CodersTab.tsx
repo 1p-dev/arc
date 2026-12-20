@@ -51,8 +51,12 @@ import { plural } from "./model";
 
 const OWN_COMPUTER = "__arc__";
 
+// Switch between the stacked card row and the 4-column table from the table's own width rather than the viewport:
+// at 1280px with the chat side panel open, the table is ~672px wide while viewport `lg:` stays active, squeezing
+// the Coder column beside the fixed tracks (11rem + 14.5rem + 6.25rem + gaps + padding = 576px). At 50rem (800px)
+// the Coder column keeps at least 224px; narrower containers stack cleanly using the narrow row layout.
 const CODER_GRID_CLASS =
-  "lg:grid lg:grid-cols-[minmax(0,1.5fr)_11rem_14.5rem_6.25rem] lg:items-center lg:gap-3";
+  "[@container_coders-table_(min-width:50rem)]:grid [@container_coders-table_(min-width:50rem)]:grid-cols-[minmax(0,1.5fr)_11rem_14.5rem_6.25rem] [@container_coders-table_(min-width:50rem)]:items-center [@container_coders-table_(min-width:50rem)]:gap-3";
 
 export type CoderProjectGroupView = {
   id: string;
@@ -491,7 +495,10 @@ export function CodersTab({
         </div>
       </div>
 
-      <div className={cn(SECTION_LIST_CLASS, "divide-y-0 overflow-hidden")}>
+      <div
+        data-coders-table=""
+        className={cn(SECTION_LIST_CLASS, "divide-y-0 overflow-hidden [container-name:coders-table] [container-type:inline-size]")}
+      >
         <div
           className={cn(
             "hidden border-b border-border/70 px-4 py-2 text-xs font-medium text-muted-foreground",
@@ -585,14 +592,14 @@ export function CodersTab({
                     data-coder-row={coder.agentId}
                     data-coder-warning={warning ? coder.agentId : undefined}
                     className={cn(
-                      "px-4 py-2.5 lg:py-2",
+                      "px-4 py-2.5 [@container_coders-table_(min-width:50rem)]:py-2",
                       CODER_GRID_CLASS,
                       warning &&
                         "border-l-4 border-l-[hsl(var(--tone-warning))] bg-[color-mix(in_srgb,hsl(var(--tone-warning))_5%,hsl(var(--card)))] pl-3",
                     )}
                   >
                     {/* Col 1: Coder + Harness (+ warning when applicable) */}
-                    <div className="flex min-w-0 items-center justify-between gap-2 lg:justify-start">
+                    <div className="flex min-w-0 items-center justify-between gap-2 [@container_coders-table_(min-width:50rem)]:justify-start">
                       <div className="flex min-w-0 items-center gap-2.5">
                         <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted">
                           <HarnessLogo id={coder.harnessId} name={coder.harnessName} className="h-4 w-4" />
@@ -622,7 +629,7 @@ export function CodersTab({
                           </p>
                         </div>
                       </div>
-                      <div className="shrink-0 lg:hidden">
+                      <div className="shrink-0 [@container_coders-table_(min-width:50rem)]:hidden">
                         <RunningChatsLink
                           count={coder.runningCount}
                           label={`chats for ${coder.name}`}
@@ -633,7 +640,7 @@ export function CodersTab({
                     </div>
 
                     {/* Mobile meta line for pays-with & seat */}
-                    <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs lg:hidden">
+                    <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs [@container_coders-table_(min-width:50rem)]:hidden">
                       <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                         <span className="text-muted-foreground">Pays:</span>
                         {coder.transportMode === "endpoint-routed" ? (
@@ -669,7 +676,7 @@ export function CodersTab({
                     </div>
 
                     {/* Mobile pickers row */}
-                    <div className="mt-2 flex flex-wrap items-center gap-2 lg:hidden">
+                    <div className="mt-2 flex flex-wrap items-center gap-2 [@container_coders-table_(min-width:50rem)]:hidden">
                       <Select
                         value={coder.machine ?? OWN_COMPUTER}
                         disabled={machineBusy}
@@ -711,7 +718,7 @@ export function CodersTab({
                     </div>
 
                     {/* Col 2 (Desktop): Move machine picker */}
-                    <div className="hidden lg:block">
+                    <div className="hidden [@container_coders-table_(min-width:50rem)]:block">
                       <Select
                         value={coder.machine ?? OWN_COMPUTER}
                         disabled={machineBusy}
@@ -738,7 +745,7 @@ export function CodersTab({
                     </div>
 
                     {/* Col 3 (Desktop): Pays with + provenance */}
-                    <div className="hidden min-w-0 lg:block">
+                    <div className="hidden min-w-0 [@container_coders-table_(min-width:50rem)]:block">
                       {coder.transportMode === "endpoint-routed" ? (
                         <div className="space-y-0.5">
                           {data.poolsSupported ? (
@@ -794,7 +801,7 @@ export function CodersTab({
                     </div>
 
                     {/* Col 4 (Desktop): Running now */}
-                    <div className="hidden justify-end lg:flex">
+                    <div className="hidden justify-end [@container_coders-table_(min-width:50rem)]:flex">
                       <RunningChatsLink
                         count={coder.runningCount}
                         label={`chats for ${coder.name}`}

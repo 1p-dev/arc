@@ -21,6 +21,11 @@ import type { CardRecord, CardSpec } from "../host/cardRecord";
 import { resetDrawnForTest } from "./arrival";
 import { resetCardRecordsForTest } from "./cardRecords";
 import { UiCardEntry } from "./UiCardEntry";
+// Pre-transform the dynamic card chunk at collection time, matching UiCardEntry.test.tsx.
+// Its cold load transforms 80+ modules and regularly exceeds Testing Library's 1 s findByRole
+// budget inside the first test; static import leaves chat/cardsChunk.ts idle so the mount
+// still runs loadCardsChunk() itself and still tests AnsweredTag arriving without a placeholder.
+import "../host/cards-chunk";
 
 const SESSION_KEY = "agent:main:aa:layout-3";
 
