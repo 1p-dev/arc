@@ -309,6 +309,24 @@ export function resolveEffectiveHarnessPool(
     }
   }
 
+  // When settled for an ordinary Arc agent (`poolHarness === "arc"`), never fall through to
+  // a target harness's Rule 5 binding: settle to Default Pool, matching native Arc turns.
+  if (rule5Harness.toLowerCase() === "arc") {
+    const fallback = resolveExplicitPoolById({
+      harness,
+      poolId: DEFAULT_ACCOUNT_POOL_ID,
+      source: "agent",
+      store,
+      cfg,
+      deps,
+    });
+    if (!fallback.unreadable && fallback.source !== "legacy" && fallback.record) {
+      const { record: _ignored, ...withoutRecord } = fallback;
+      return withoutRecord;
+    }
+    return fallback;
+  }
+
   // Rule 5: install-wide harness binding (`harnessPool:<harness>`) or legacy harness list,
   // settled from the agent's own configured harness so target choice never changes which pool pays.
   const recordRead = (deps.readHarnessRecordStrict ?? readHarnessPoolRecordStrict)(rule5Harness);
@@ -476,6 +494,7 @@ export function listedAccountsFromPool(params: {
 export function readEffectiveHarnessListedAccounts(
   params: {
     harness: string;
+    poolHarness?: string;
     scope?: HarnessPoolScope;
     store: AuthProfileStore;
     cfg?: PlayerOneConfig;
@@ -486,6 +505,7 @@ export function readEffectiveHarnessListedAccounts(
   const effective = resolveEffectiveHarnessPool(
     {
       harness: params.harness,
+      ...(params.poolHarness ? { poolHarness: params.poolHarness } : {}),
       ...(params.scope ? { scope: params.scope } : {}),
       store: params.store,
       ...(params.cfg ? { cfg: params.cfg } : {}),

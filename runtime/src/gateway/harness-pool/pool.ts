@@ -29,6 +29,7 @@
  */
 
 import { readHarnessTurnOrigin } from "../../acp/control-plane/harness-turn-origin.js";
+import { getAgentHarness } from "../../agents/agent-harness/store.js";
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import { ensureAuthProfileStore } from "../../agents/auth-profiles.js";
 import { accountUseRefusal } from "../../agents/auth-profiles/account-use-refusal.js";
@@ -540,8 +541,20 @@ function readHarnessListedAndPool(params: {
     }
     return result;
   };
+  const poolHarness = (() => {
+    const agentId = scope?.agentId?.trim();
+    if (!agentId || isHarnessId(agentId)) {
+      return undefined;
+    }
+    try {
+      return getAgentHarness(agentId) === undefined ? "arc" : undefined;
+    } catch {
+      return undefined;
+    }
+  })();
   const effective = resolveEffectiveHarnessPool({
     harness,
+    ...(poolHarness ? { poolHarness } : {}),
     ...(scope ? { scope } : {}),
     store,
     ...(cfg ? { cfg } : {}),

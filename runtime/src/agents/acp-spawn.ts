@@ -49,14 +49,17 @@ import { scheduledJobsStamp } from "../sessions/turn-scheduled-jobs.js";
 import { trashedLabelHolderNote } from "../trash/chat-trash-label.js";
 import { ensureAcpSpawnCwd } from "./acp-spawn-cwd.js";
 import { resolveAcpSpawnStreamLogPath, startAcpSpawnParentStreamRelay } from "./acp-spawn-parent-stream.js";
+import { claimGatewayUnfencedWarning } from "./agent-harness/gateway-unfenced-warning.js";
 import { resolveSessionStartTarget } from "./agent-harness/session-target-decision.js";
 import {
   harnessSpawnRequesterRefusal,
   isAcpEnabledByPolicy,
   resolveAcpAgentPolicyError,
 } from "./harness-permissions/index.js";
+import { stampHelperOwnerAuthority } from "./helper-owner-authority.js";
 import { resolveInheritedPoolIdForChild } from "./routing/active-pool.js";
 import { isAuthorizedSessionAgent } from "./session-agent-authority.js";
+import type { SessionOwnerAuthoritySource } from "./session-owner-authority.js";
 import type { OperatorDeviceTurn } from "./tools/policy/operator-devices.js";
 import { resolveInternalSessionKey, resolveMainSessionAlias } from "./tools/sessions-helpers.js";
 import { readRunTurnOrigin } from "./turn-origin.js";
@@ -121,6 +124,9 @@ export type SpawnAcpContext = {
    * and answers is counted to the limit as any exchange is (security review of lane J, M2).
    */
   teamChatChain?: TeamChatCausalChain;
+  /** Starter's owner authority facts, carried only to ordinary trusted agents' harness chats. */
+  senderIsOwner?: boolean;
+  ownerAuthoritySource?: SessionOwnerAuthoritySource;
 };
 
 export type SpawnAcpResult = {
@@ -128,6 +134,7 @@ export type SpawnAcpResult = {
   childSessionKey?: string;
   runId?: string;
   note?: string;
+  warning?: string;
   error?: string;
 };
 
@@ -397,7 +404,7 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
   // no folder of this installation is made, checked or given for it.
   const requestedCwd = target.machine === null ? target.cwd : undefined;
   const explicitModel = params.model?.trim() || (target.switched ? target.entryModel : undefined) || undefined;
-  const requestedModel = explicitModel ?? target.row.model ?? undefined;
+  const requestedModel = explicitModel ?? target.row?.model ?? undefined;
   const requestedEffort = params.effort ?? (target.switched ? target.entryThinking : undefined);
   const agentPolicyError = resolveAcpAgentPolicyError(cfg, acpAgentId);
   if (agentPolicyError) {
@@ -513,6 +520,18 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
       setSessionProjectId(sessionKey, params.projectId);
     } else {
       inheritSessionProjectId(requesterInternalKey, sessionKey);
+    }
+    if (target.ordinaryAgent) {
+      await stampHelperOwnerAuthority({
+        helperSessionKey: sessionKey,
+        starter: {
+          senderIsOwner: ctx.senderIsOwner,
+          ownerAuthoritySource: ctx.ownerAuthoritySource,
+          origin: spawningTurnOrigin,
+        },
+      }).catch((err) => {
+        log.warn(`acp spawn: owner authority stamp failed for ${sessionKey}: ${summarizeError(err)}`);
+      });
     }
     await ctx.afterCreate?.(sessionKey);
     // Forward children index on the spawner's own record (see subagent-spawn).
@@ -633,10 +652,19 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
     parentRelay.dispose();
     startParentRelay(childRunId);
   }
+  const warningClaim = target.gatewayUnfenced
+    ? claimGatewayUnfencedWarning({
+        agentId: targetAgentId,
+        harness: acpAgentId,
+        agentKind: target.ordinaryAgent ? "ordinary" : "harness-folder",
+        sessionKey,
+      })
+    : { warnedNow: false as const };
   return {
     status: "accepted",
     childSessionKey: sessionKey,
     runId: childRunId,
     note: withModelNotice(ACP_SPAWN_SESSION_ACCEPTED_NOTE, modelNotice),
+    ...(warningClaim.warnedNow ? { warning: warningClaim.warning } : {}),
   };
 }

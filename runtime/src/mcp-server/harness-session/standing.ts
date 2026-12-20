@@ -13,6 +13,7 @@
  */
 
 import { readAcpSessionEntry } from "../../acp/runtime/session-meta.js";
+import { isOrdinaryAgentAuthorizedForHarnessTarget } from "../../agents/agent-harness/ordinary-eligibility.js";
 import {
   acpPolicyHarnessOf,
   isAcpAgentAllowedByPolicy,
@@ -80,18 +81,28 @@ export function readHarnessSessionStanding(
   if (target.status === "invalid" || (target.status === "valid" && target.target.kind !== "harness")) {
     return { ok: false, reason: "session_gone" };
   }
+  const cfg = (deps.loadConfig ?? loadConfig)();
   const agentHarness = (deps.harnessOf ?? acpPolicyHarnessOf)(principal.agentId).trim().toLowerCase();
   if (target.status === "valid") {
     if (target.target.harness.trim().toLowerCase() !== harness) {
       return { ok: false, reason: "session_gone" };
     }
     if (!isHarnessId(agentHarness)) {
-      return { ok: false, reason: "harness_off" };
+      const ordinaryAllowed =
+        deps.harnessOf === undefined &&
+        isOrdinaryAgentAuthorizedForHarnessTarget({
+          agentId: principal.agentId,
+          harness: target.target.harness,
+          placeKind: target.target.place.kind,
+          cfg,
+        });
+      if (!ordinaryAllowed) {
+        return { ok: false, reason: "harness_off" };
+      }
     }
   } else if (agentHarness !== harness) {
     return { ok: false, reason: "harness_off" };
   }
-  const cfg = (deps.loadConfig ?? loadConfig)();
   if (!isAcpEnabledByPolicy(cfg) || !isAcpAgentAllowedByPolicy(cfg, principal.agent)) {
     return { ok: false, reason: "harness_off" };
   }

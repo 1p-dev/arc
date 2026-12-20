@@ -214,6 +214,6 @@ describe("routing.eligibleHarnesses", () => {
     expect(ord.harnesses.find((h) => h.harness === "arc")?.eligible).toBe(true);
     const ordClaude = ord.harnesses.find((h) => h.harness === "claude");
     expect(ordClaude?.eligible).toBe(false);
-    expect(ordClaude?.code).toBe("ordinary_agent_harness_refused");
+    expect(ordClaude?.code).toBe("ordinary_agent_not_local");
   });
 });

@@ -38,7 +38,12 @@ export function isAuthorizedSessionAgent(params: {
   // An ACP chat, and a harness agent's key that is no ACP chat, are the
   // harness rules' to answer (`harness-permissions/session.ts`), here for every
   // door at once.
-  const harness = harnessSessionKeyAuthority({ sessionKey: params.sessionKey, entry: params.entry, agentId });
+  const harness = harnessSessionKeyAuthority({
+    sessionKey: params.sessionKey,
+    entry: params.entry,
+    agentId,
+    cfg: params.cfg,
+  });
   if (harness !== "not_a_harness_key") {
     return harness === "allowed";
   }

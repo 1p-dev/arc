@@ -1,6 +1,9 @@
 import { Type } from "@sinclair/typebox";
 import { isA2aHostedSessionKeyShape } from "../../a2a/conversation/hosted-turn.js";
+import { loadConfig } from "../../config/config.js";
+import { getSessionProjectId } from "../../projects/store.js";
 import { HEADLINE_MAX_CHARS } from "../../shared/headline.js";
+import { resolveSessionStartTarget } from "../agent-harness/session-target-decision.js";
 import { type HarnessAgentReading, readHarnessAgentForRefusal } from "../harness-permissions/index.js";
 import { namesARemoteTeammate } from "../team-chat/remote-teammate.js";
 import { createAgentChatRuntime } from "../team-chat/runtime.js";
@@ -361,6 +364,40 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
         if (named === "harness") {
           // A harness agent, whose harness is configured on it (team-chat/start-harness.ts).
           return jsonResult(await startHarnessTeammate(input, options ?? {}));
+        }
+        if (typeof input.agentId === "string" && input.agentId.trim() && !namesARemoteTeammate(input.agentId)) {
+          const cfg = options?.loadConfig?.() ?? options?.config ?? loadConfig();
+          const starterKey = typeof options?.agentSessionKey === "string" ? options.agentSessionKey.trim() : "";
+          const projectId =
+            (typeof input.project === "string" && input.project.trim() ? input.project.trim() : undefined) ??
+            (starterKey
+              ? (() => {
+                  try {
+                    return getSessionProjectId(starterKey)?.trim() || undefined;
+                  } catch {
+                    return undefined;
+                  }
+                })()
+              : undefined);
+          const ordinaryDecision = await resolveSessionStartTarget({
+            agentId: input.agentId.trim(),
+            cfg,
+            ...(typeof input.folder === "string" && input.folder.trim() ? { folder: input.folder.trim() } : {}),
+            poolScope: { agentId: input.agentId.trim(), ...(projectId ? { projectId } : {}) },
+            forAgent: true,
+          });
+          if (ordinaryDecision.kind === "target") {
+            return jsonResult(await startHarnessTeammate(input, options ?? {}));
+          }
+          if (ordinaryDecision.kind === "refused") {
+            return jsonResult({
+              status:
+                ordinaryDecision.code === "acp_disabled" || ordinaryDecision.code === "acp_harness_not_allowed"
+                  ? "forbidden"
+                  : "error",
+              error: ordinaryDecision.error,
+            });
+          }
         }
         if (input.folder !== undefined || input.keys !== undefined) {
           return jsonResult({

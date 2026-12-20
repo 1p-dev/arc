@@ -27,11 +27,9 @@ export async function readHarnessAgentUseFacts(
   context?: HarnessAgentUseFactsContext,
 ): Promise<HarnessAgentUseFacts> {
   const row = getAgentHarness(agentId);
-  if (!row) {
-    return { kind: "untouched" };
-  }
-  let sessionHarness: HarnessId = context?.harness ?? row.harness;
-  let sessionSignInHome = isMachineSignedInHarness(sessionHarness) ? row.signInHome || undefined : undefined;
+  let sessionHarness: HarnessId | undefined = context?.harness ?? row?.harness;
+  let sessionSignInHome =
+    row && sessionHarness && isMachineSignedInHarness(sessionHarness) ? row.signInHome || undefined : undefined;
   if (!context?.harness && context?.sessionKey?.trim()) {
     try {
       const entry = readAcpSessionEntry({ sessionKey: context.sessionKey })?.entry;
@@ -39,13 +37,17 @@ export async function readHarnessAgentUseFacts(
       if (target.status === "valid" && target.target.kind === "harness") {
         sessionHarness = target.target.harness;
         sessionSignInHome = isMachineSignedInHarness(sessionHarness)
-          ? (target.target.signIn?.home ?? row.signInHome ?? undefined)
+          ? (target.target.signIn?.home ?? row?.signInHome ?? undefined)
           : undefined;
       }
     } catch {
       // Fall back to the agent row when the session row is not readable yet.
     }
   }
+  if (!sessionHarness) {
+    return { kind: "untouched" };
+  }
+  const ordinaryAgent = row === undefined;
   const signIn = harnessSignIn(sessionHarness);
   if (signIn) {
     if (!signIn.agentUseSwitch) {
@@ -55,11 +57,11 @@ export async function readHarnessAgentUseFacts(
     const fixed = {
       kind: "fixed" as const,
       accountWords: signIn.accountWords,
-      computer: row.machine ?? agentId,
+      computer: row?.machine ?? agentId,
       ...(home ? { home } : {}),
     };
     try {
-      const machine = row.machine ? readMachine(row.machine) : undefined;
+      const machine = row?.machine ? readMachine(row.machine) : undefined;
       const nodeId = machine?.kind === "sidekick" ? machine.nodeId : undefined;
       // Not found reads as off (`agent-use.ts` says why).
       const state = nodeId
@@ -78,7 +80,7 @@ export async function readHarnessAgentUseFacts(
     store = loadAuthProfileStore();
     const cfg = loadConfig();
     const hasSessionOrProjectScope = Boolean(
-      context?.sessionKey?.trim() || context?.projectId?.trim() || context?.sessionPoolId?.trim(),
+      ordinaryAgent || context?.sessionKey?.trim() || context?.projectId?.trim() || context?.sessionPoolId?.trim(),
     );
     const listedAccounts = hasSessionOrProjectScope
       ? (() => {
@@ -98,6 +100,7 @@ export async function readHarnessAgentUseFacts(
               };
           return readEffectiveHarnessListedAccounts({
             harness: sessionHarness,
+            ...(ordinaryAgent ? { poolHarness: "arc" } : {}),
             ...(scope ? { scope } : {}),
             store,
             cfg,

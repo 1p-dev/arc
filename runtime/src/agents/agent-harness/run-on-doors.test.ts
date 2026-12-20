@@ -123,7 +123,10 @@ describe("Commit 3: start doors and live pool allowedHarnesses enforcement", () 
       { cfg: {}, sessionKey, readEntry: () => undefined, byPerson: true },
       { initialize, stampOperatorOrigin: async () => {}, store },
     );
-    expect(opened).toEqual({ kind: "opened" });
+    expect(opened).toMatchObject({
+      kind: "opened",
+      warning: expect.stringContaining("Arc's delete and protected-path checks don't apply here."),
+    });
     expect(initialize).toHaveBeenCalledWith(
       expect.objectContaining({
         sessionKey,

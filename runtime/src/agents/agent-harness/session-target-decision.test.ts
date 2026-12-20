@@ -315,7 +315,7 @@ describe("resolveSessionStartTarget: Auto unchanged", () => {
 });
 
 describe("resolveSessionStartTarget: ordinary, arc, and machine-signed-in refusals", () => {
-  it("refuses a named external harness for an ordinary agent, while keeping harness=arc native", async () => {
+  it("refuses a named external harness for an unregistered ordinary agent, while keeping harness=arc native", async () => {
     const external = await resolveSessionStartTarget({
       agentId: "scout",
       cfg: {},
@@ -323,7 +323,7 @@ describe("resolveSessionStartTarget: ordinary, arc, and machine-signed-in refusa
     });
     expect(external.kind).toBe("refused");
     if (external.kind === "refused") {
-      expect(external.code).toBe("ordinary_agent_harness_refused");
+      expect(external.code).toBe("ordinary_agent_not_local");
     }
 
     const native = await resolveSessionStartTarget({

@@ -44,6 +44,8 @@ import { harnessChatModels } from "../harness-chat-model/chat-models.js";
 import { chooseHarnessChatSettings } from "../harness-chat-model/write.js";
 import { harnessChatOpenRefusal, isAcpEnabledByPolicy } from "../harness-permissions/index.js";
 import { boundHarnessTargetConflict } from "./bound-target.js";
+import { claimGatewayUnfencedWarning } from "./gateway-unfenced-warning.js";
+import { isOrdinaryAgentAuthorizedForHarnessTarget } from "./ordinary-eligibility.js";
 import { resolveSessionStartTarget } from "./session-target-decision.js";
 import { resolveHarnessAgentTarget } from "./start-target.js";
 
@@ -52,7 +54,7 @@ const log = createSubsystemLogger("agent-harness");
 export type HarnessChatOpening =
   | { kind: "none" }
   | { kind: "ready" }
-  | { kind: "opened" }
+  | { kind: "opened"; warning?: string }
   | { kind: "refused"; message: string };
 
 export type OpenHarnessChatDeps = {
@@ -71,10 +73,14 @@ export type OpenHarnessChatDeps = {
   /** The models the new chat may use; `harnessChatModels` when none is given. */
   models?: typeof harnessChatModels;
   /**
-   * Record `messageOrigin: "operator"` on the newly opened dashboard harness session row
-   * (`open-chat`'s `byPerson` path only, never in shared `acpManager.initializeSession`).
+   * Record `messageOrigin: "operator"` (and `ownerAuthority: true` for ordinary
+   * trusted agents) on the newly opened dashboard harness session row.
    */
-  stampOperatorOrigin?: (params: { cfg: PlayerOneConfig; sessionKey: string }) => Promise<void>;
+  stampOperatorOrigin?: (params: {
+    cfg: PlayerOneConfig;
+    sessionKey: string;
+    stampOwnerAuthority?: boolean;
+  }) => Promise<void>;
   /** Optional auth profile store override for tests. */
   store?: AuthProfileStore;
 };
@@ -82,6 +88,7 @@ export type OpenHarnessChatDeps = {
 async function stampDashboardHarnessOperatorOrigin(params: {
   cfg: PlayerOneConfig;
   sessionKey: string;
+  stampOwnerAuthority?: boolean;
 }): Promise<void> {
   const sessionKey = params.sessionKey.trim();
   if (!sessionKey) {
@@ -92,11 +99,17 @@ async function stampDashboardHarnessOperatorOrigin(params: {
     if (!current) {
       return undefined;
     }
-    // Never overwrite an existing origin or legacy device denial.
-    if (current.messageOrigin !== undefined || current.operatorDeviceDenial) {
+    const stampOrigin = current.messageOrigin === undefined && !current.operatorDeviceDenial;
+    const stampOwner =
+      params.stampOwnerAuthority === true && current.ownerAuthority !== true && !current.operatorDeviceDenial;
+    if (!stampOrigin && !stampOwner) {
       return undefined;
     }
-    return { ...current, messageOrigin: "operator" };
+    return {
+      ...current,
+      ...(stampOrigin ? { messageOrigin: "operator" as const } : {}),
+      ...(stampOwner ? { ownerAuthority: true as const } : {}),
+    };
   });
 }
 
@@ -152,7 +165,165 @@ export async function openHarnessAgentChat(
     return { kind: "none" };
   }
   if (resolved.kind === "none") {
-    return { kind: "none" };
+    const existingEntry = params.readEntry();
+    const storedTarget = readSessionTarget({ sessionKey: params.sessionKey, entry: existingEntry });
+    if (storedTarget.status === "invalid") {
+      log.warn(
+        `evt=harness_agent_chat_target_invalid agent=${agentId} session=${params.sessionKey} error=${storedTarget.error}`,
+      );
+      return {
+        kind: "refused",
+        message: "This chat's recorded run place can't be read; open a new chat.",
+      };
+    }
+    if (existingEntry?.acp) {
+      if (storedTarget.status !== "valid" || storedTarget.target.kind !== "harness") {
+        return { kind: "none" };
+      }
+      if (
+        !isOrdinaryAgentAuthorizedForHarnessTarget({
+          agentId,
+          harness: storedTarget.target.harness,
+          placeKind: storedTarget.target.place.kind,
+          cfg: params.cfg,
+        })
+      ) {
+        return {
+          kind: "refused",
+          message: `${agentId} is no longer allowed to run this chat on ${harnessDefinition(storedTarget.target.harness).displayName}. Open a new chat instead.`,
+        };
+      }
+      const resumeScope = resolveHarnessScopeForSession({ sessionKey: params.sessionKey, agentId });
+      const effectivePool = resolveEffectiveHarnessPool({
+        harness: storedTarget.target.harness,
+        poolHarness: "arc",
+        ...(resumeScope ? { scope: resumeScope } : {}),
+        ...(deps.store ? { store: deps.store } : {}),
+        cfg: params.cfg,
+      });
+      const allowance = checkBoundHarnessSessionPoolPolicy({
+        effectivePool,
+        harness: storedTarget.target.harness,
+        boundTarget: storedTarget.target,
+      });
+      if (!allowance.ok) {
+        return { kind: "refused", message: allowance.error };
+      }
+      return { kind: "ready" };
+    }
+    // An existing native chat (already has a sessionId or native target) never switches mid-chat.
+    if (
+      existingEntry?.sessionId?.trim() ||
+      (storedTarget.status === "valid" && storedTarget.target.kind === "native")
+    ) {
+      return { kind: "none" };
+    }
+    const poolScope = resolveHarnessScopeForSession({ sessionKey: params.sessionKey, agentId });
+    const decision = await resolveSessionStartTarget({
+      agentId,
+      cfg: params.cfg,
+      ...(poolScope ? { poolScope } : {}),
+      ...(deps.store ? { store: deps.store } : {}),
+    });
+    if (decision.kind === "none") {
+      return { kind: "none" };
+    }
+    if (decision.kind === "refused") {
+      return { kind: "refused", message: decision.error };
+    }
+    const { target } = decision;
+    const refusal = harnessChatOpenRefusal({
+      cfg: params.cfg,
+      agentId,
+      harness: target.harness,
+      byPerson: params.byPerson,
+    });
+    if (refusal) {
+      return { kind: "refused", message: refusal };
+    }
+    const picked = params.model?.trim();
+    const pickedEffort = params.effort?.trim();
+    let model = !picked && target.entryModel ? target.entryModel : undefined;
+    let pinned = Boolean(!picked && target.entryModel);
+    let effort: string | undefined = !pickedEffort ? target.entryThinking : undefined;
+    let effortFromAgentDefault: true | undefined;
+    if (picked || pickedEffort) {
+      const models = await (deps.models ?? harnessChatModels)({
+        cfg: params.cfg,
+        sessionKey: params.sessionKey,
+        harness: target.harness,
+      });
+      if (!models) {
+        return {
+          kind: "refused",
+          message: `${harnessDefinition(target.harness).displayName} was not started: the models this chat can use cannot be read now. Try again in a moment.`,
+        };
+      }
+      const choice = chooseHarnessChatSettings({
+        models,
+        ...(picked ? { model: picked } : {}),
+        effort: pickedEffort || null,
+      });
+      if (choice.kind !== "chosen") {
+        return { kind: "refused", message: choice.kind === "refused" ? choice.message : choice.refusal.message };
+      }
+      if (typeof choice.ref === "string") {
+        model = choice.ref;
+        pinned = true;
+      }
+      effort = choice.effort ?? undefined;
+      effortFromAgentDefault = choice.effortFromAgentDefault;
+    }
+    const key = params.sessionKey.trim().toLowerCase();
+    const inFlight = opening.get(key);
+    if (inFlight) {
+      return await inFlight;
+    }
+    const run = (async (): Promise<HarnessChatOpening> => {
+      try {
+        await deps.initialize({
+          cfg: params.cfg,
+          sessionKey: params.sessionKey,
+          agent: target.harness,
+          ...(target.machine === null ? { cwd: target.cwd } : {}),
+          ...(model ? { model } : {}),
+          ...(pinned ? { pinModel: true } : {}),
+          ...(effort ? { effort } : {}),
+          ...(effortFromAgentDefault ? { effortFromAgentDefault: true as const } : {}),
+          ...(target.signInHome ? { signInHome: target.signInHome } : {}),
+        });
+        await (deps.stampOperatorOrigin ?? stampDashboardHarnessOperatorOrigin)({
+          cfg: params.cfg,
+          sessionKey: params.sessionKey,
+          stampOwnerAuthority: true,
+        });
+        const warningClaim = target.gatewayUnfenced
+          ? claimGatewayUnfencedWarning({
+              agentId,
+              harness: target.harness,
+              agentKind: "ordinary",
+              sessionKey: params.sessionKey,
+            })
+          : { warnedNow: false as const };
+        log.info(
+          `evt=harness_agent_chat_opened agent=${agentId} harness=${target.harness} ordinary=true session=${params.sessionKey}`,
+        );
+        return warningClaim.warnedNow ? { kind: "opened", warning: warningClaim.warning } : { kind: "opened" };
+      } catch (error) {
+        const reason = formatErrorMessage(error);
+        log.warn(`evt=harness_agent_chat_open_failed agent=${agentId} session=${params.sessionKey} error=${reason}`);
+        return {
+          kind: "refused",
+          message: `${harnessDefinition(target.harness).displayName} could not be started for this chat: ${reason}`,
+        };
+      }
+    })();
+    opening.set(key, run);
+    try {
+      return await run;
+    } finally {
+      opening.delete(key);
+    }
   }
   // Whatever the chat's key, an agent whose harness Arc no longer runs starts nothing, and is told why.
   if (resolved.kind === "refused" && resolved.unavailable) {
@@ -262,12 +433,12 @@ export async function openHarnessAgentChat(
   }
   const picked = params.model?.trim();
   const pickedEffort = params.effort?.trim();
-  let model = target.switched && !picked && target.entryModel ? target.entryModel : (target.row.model ?? undefined);
+  let model = target.switched && !picked && target.entryModel ? target.entryModel : (target.row?.model ?? undefined);
   let pinned = Boolean(target.switched && !picked && target.entryModel);
   let effort: string | undefined = target.switched && !pickedEffort ? target.entryThinking : undefined;
   let effortFromAgentDefault: true | undefined;
   // The list is read only when something must be checked against it: a pick, or the agent's default effort.
-  if (picked || pickedEffort || (!effort && target.row.effort)) {
+  if (picked || pickedEffort || (!effort && target.row?.effort)) {
     const models = await (deps.models ?? harnessChatModels)({
       cfg: params.cfg,
       sessionKey: params.sessionKey,
@@ -318,8 +489,16 @@ export async function openHarnessAgentChat(
         cfg: params.cfg,
         sessionKey: params.sessionKey,
       });
+      const warningClaim = target.gatewayUnfenced
+        ? claimGatewayUnfencedWarning({
+            agentId,
+            harness: target.harness,
+            agentKind: "harness-folder",
+            sessionKey: params.sessionKey,
+          })
+        : { warnedNow: false as const };
       log.info(`evt=harness_agent_chat_opened agent=${agentId} harness=${target.harness} session=${params.sessionKey}`);
-      return { kind: "opened" };
+      return warningClaim.warnedNow ? { kind: "opened", warning: warningClaim.warning } : { kind: "opened" };
     } catch (error) {
       const reason = formatErrorMessage(error);
       log.warn(`evt=harness_agent_chat_open_failed agent=${agentId} session=${params.sessionKey} error=${reason}`);
