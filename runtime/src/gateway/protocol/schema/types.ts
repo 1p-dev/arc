@@ -123,6 +123,7 @@ export type ModelChoice = SchemaType<"ModelChoice">;
 export type ModelsListParams = SchemaType<"ModelsListParams">;
 export type ModelsListResult = SchemaType<"ModelsListResult">;
 export type RoutingGetParams = SchemaType<"RoutingGetParams">;
+export type RoutingEligibleHarnessesParams = SchemaType<"RoutingEligibleHarnessesParams">;
 export type RoutingSetParams = SchemaType<"RoutingSetParams">;
 export type RoutingModelSetIgnoredParams = SchemaType<"RoutingModelSetIgnoredParams">;
 export type RoutingKindResetParams = SchemaType<"RoutingKindResetParams">;

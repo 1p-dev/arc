@@ -14,6 +14,7 @@ import {
   type HarnessId,
   isEndpointRoutedHarness,
   isMachineSignedInHarness,
+  ownSignInProviderOf,
 } from "../../canon/harnesses/index.js";
 import { curatedRowsForProvider, type EffortLevel } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
@@ -220,54 +221,55 @@ function settledPoolAccountsForTarget(
   return entryProfileId ? list.filter((e) => e.profileId === entryProfileId) : list;
 }
 
-export async function resolveSessionStartTarget(
-  params: SessionStartTargetParams,
-  deps: SessionStartTargetDeps = {},
-): Promise<SessionStartTargetDecision> {
-  const base = resolveHarnessAgentTarget({
-    agentId: params.agentId,
-    folder: params.folder,
-    ...(deps.getHarness ? { getHarness: deps.getHarness } : {}),
-    ...(deps.readMachine ? { readMachine: deps.readMachine } : {}),
-  });
-  if (base.kind === "none") {
-    if (params.requestedHarness && params.requestedHarness !== "arc") {
-      return {
-        kind: "refused",
-        code: "ordinary_agent_harness_refused",
-        error: `${params.agentId} is an ordinary agent with no harness settings, so it cannot run on ${harnessDefinition(params.requestedHarness).displayName} yet. Nothing was started.`,
-      };
-    }
-    return { kind: "none" };
-  }
-  if (base.kind === "refused") {
-    return {
-      kind: "refused",
-      code: base.unavailable ? "harness_unavailable" : "harness_target_refused",
-      error: base.error,
-      ...(base.unavailable ? { unavailable: true as const } : {}),
-    };
-  }
+export type EligibleHarnessesParams = {
+  cfg: PlayerOneConfig;
+  entry?: string;
+  agentId?: string;
+  projectId?: string;
+  poolId?: string;
+  forAgent?: boolean;
+  store?: AuthProfileStore;
+  now?: number;
+};
 
-  const baseTarget = base.target;
+export type EligibleHarnessOption = {
+  harness: ChainEntryHarness;
+  eligible: boolean;
+  code?: string;
+  reason?: string;
+};
+
+export type EligibleHarnessesResult = {
+  entry?: string;
+  model?: string;
+  pool?: { id: string; name: string };
+  harnesses: EligibleHarnessOption[];
+};
+
+const ALL_CHAIN_HARNESSES: readonly ChainEntryHarness[] = ["arc", ...(Object.keys(HARNESSES) as HarnessId[])];
+
+function ordinaryAgentHarnessRefusal(agentId: string, harness: HarnessId): string {
+  return `${agentId} is an ordinary agent with no harness settings, so it cannot run on ${harnessDefinition(harness).displayName} yet. Nothing was started.`;
+}
+
+function makeTargetEvaluator(ctx: {
+  baseTarget: HarnessAgentTarget;
+  effectivePool: EffectiveHarnessPoolResult;
+  cfg: PlayerOneConfig;
+  store?: AuthProfileStore;
+  forAgent?: boolean;
+  now: number;
+  deps: SessionStartTargetDeps;
+}) {
+  const { baseTarget, effectivePool, cfg, forAgent, now, deps } = ctx;
   const { row } = baseTarget;
-  const poolScope: HarnessPoolScope = { ...params.poolScope, agentId: params.poolScope?.agentId ?? row.agentId };
-  const effectivePool = resolveEffectiveHarnessPool(
-    { harness: row.harness, scope: poolScope, ...(params.store ? { store: params.store } : {}), cfg: params.cfg },
-    deps.poolDeps,
-  );
-  const poolHealth = checkPoolAllowsHarness(effectivePool, row.harness);
-  if (!poolHealth.ok && poolHealth.code !== "pool_harness_not_allowed") {
-    return { kind: "refused", code: poolHealth.code, error: poolHealth.error };
-  }
   const settledPool =
     !effectivePool.unreadable && effectivePool.source !== "legacy"
       ? { poolId: effectivePool.poolId, source: effectivePool.source }
       : undefined;
-  const now = params.now ?? Date.now();
   const readOnlySupported = deps.readOnlySupported ?? harnessHasReadOnly;
   let cachedFamilyReader = deps.familyHarnessesOf;
-  const getFamilyReader = () => (cachedFamilyReader ??= pluginFamilyReader(params.cfg));
+  const getFamilyReader = () => (cachedFamilyReader ??= pluginFamilyReader(cfg));
   const lookupMeta =
     deps.lookupModelMeta ??
     ((p: string, id: string) => {
@@ -275,7 +277,7 @@ export async function resolveSessionStartTarget(
       return r ? (r.api ? { api: r.api } : {}) : undefined;
     });
 
-  const evaluate = (
+  return (
     harness: ChainEntryHarness,
     modelRef?: ParsedEntryRef,
     thinking?: EffortLevel,
@@ -287,10 +289,10 @@ export async function resolveSessionStartTarget(
       );
     }
     const switched = harness !== row.harness;
-    if (!isAcpEnabledByPolicy(params.cfg)) {
+    if (!isAcpEnabledByPolicy(cfg)) {
       return no("acp_disabled", "ACP is disabled by policy (`acp.enabled=false`). Nothing was started.");
     }
-    if (!isAcpAgentAllowedByPolicy(params.cfg, harness)) {
+    if (!isAcpAgentAllowedByPolicy(cfg, harness)) {
       return no("acp_harness_not_allowed", `ACP agent "${harness}" is not allowed by policy. Nothing was started.`);
     }
     const poolCheck = checkPoolAllowsHarness(effectivePool, harness);
@@ -349,8 +351,8 @@ export async function resolveSessionStartTarget(
         if (!resolvedSignIn.ok) {
           return resolvedSignIn;
         }
-        if (params.forAgent) {
-          const store = params.store ?? ensureAuthProfileStore(resolvePlayerOneCodingAgentDir());
+        if (forAgent) {
+          const store = ctx.store ?? ensureAuthProfileStore(resolvePlayerOneCodingAgentDir());
           if (!agentsMayUseAccount(store, resolvedSignIn.profileId)) {
             const where = resolvedSignIn.home
               ? `${baseTarget.machine.name} (~/${resolvedSignIn.home})`
@@ -371,16 +373,16 @@ export async function resolveSessionStartTarget(
           `${def.displayName} cannot reach ${modelRef.bare} through Arc's endpoint.`,
         );
       }
-      const store = params.store ?? ensureAuthProfileStore(resolvePlayerOneCodingAgentDir());
+      const store = ctx.store ?? ensureAuthProfileStore(resolvePlayerOneCodingAgentDir());
       const familyHarnessesOf = getFamilyReader();
       const list = settledPoolAccountsForTarget(
         effectivePool,
         row.harness,
         harness,
         store,
-        params.cfg,
+        cfg,
         familyHarnessesOf,
-        params.forAgent,
+        forAgent,
         modelRef.profileId,
       );
       if (
@@ -389,7 +391,7 @@ export async function resolveSessionStartTarget(
           provider: modelRef.provider,
           list,
           store,
-          cfg: params.cfg,
+          cfg,
           now,
           familyHarnessesOf,
         }) === "none"
@@ -414,6 +416,57 @@ export async function resolveSessionStartTarget(
       },
     };
   };
+}
+
+export async function resolveSessionStartTarget(
+  params: SessionStartTargetParams,
+  deps: SessionStartTargetDeps = {},
+): Promise<SessionStartTargetDecision> {
+  const base = resolveHarnessAgentTarget({
+    agentId: params.agentId,
+    folder: params.folder,
+    ...(deps.getHarness ? { getHarness: deps.getHarness } : {}),
+    ...(deps.readMachine ? { readMachine: deps.readMachine } : {}),
+  });
+  if (base.kind === "none") {
+    if (params.requestedHarness && params.requestedHarness !== "arc") {
+      return {
+        kind: "refused",
+        code: "ordinary_agent_harness_refused",
+        error: ordinaryAgentHarnessRefusal(params.agentId, params.requestedHarness),
+      };
+    }
+    return { kind: "none" };
+  }
+  if (base.kind === "refused") {
+    return {
+      kind: "refused",
+      code: base.unavailable ? "harness_unavailable" : "harness_target_refused",
+      error: base.error,
+      ...(base.unavailable ? { unavailable: true as const } : {}),
+    };
+  }
+
+  const baseTarget = base.target;
+  const { row } = baseTarget;
+  const poolScope: HarnessPoolScope = { ...params.poolScope, agentId: params.poolScope?.agentId ?? row.agentId };
+  const effectivePool = resolveEffectiveHarnessPool(
+    { harness: row.harness, scope: poolScope, ...(params.store ? { store: params.store } : {}), cfg: params.cfg },
+    deps.poolDeps,
+  );
+  const poolHealth = checkPoolAllowsHarness(effectivePool, row.harness);
+  if (!poolHealth.ok && poolHealth.code !== "pool_harness_not_allowed") {
+    return { kind: "refused", code: poolHealth.code, error: poolHealth.error };
+  }
+  const evaluate = makeTargetEvaluator({
+    baseTarget,
+    effectivePool,
+    cfg: params.cfg,
+    ...(params.store ? { store: params.store } : {}),
+    ...(params.forAgent !== undefined ? { forAgent: params.forAgent } : {}),
+    now: params.now ?? Date.now(),
+    deps,
+  });
 
   if (params.requestedHarness) {
     const verdict = evaluate(params.requestedHarness);
@@ -470,5 +523,268 @@ export async function resolveSessionStartTarget(
     error:
       lastRefusal?.error ?? `No routing entry for ${row.agentId} could run on an allowed harness. Nothing was started.`,
     diagnostics,
+  };
+}
+
+/**
+ * Routing screen read: for an optional routing entry, agent, project, and/or
+ * pool, answer which harnesses are eligible using the exact same rules and
+ * refusal sentences as `resolveSessionStartTarget`.
+ */
+export function eligibleHarnessesForEntry(
+  params: EligibleHarnessesParams,
+  deps: SessionStartTargetDeps = {},
+): EligibleHarnessesResult {
+  const rawEntry = params.entry?.trim() || undefined;
+  let modelRef: ParsedEntryRef | undefined;
+  let invalidEntry = false;
+  if (rawEntry) {
+    const parsed = splitTrailingThinkingLevel(rawEntry);
+    if (parsed.invalidThinking !== undefined || parsed.invalidHarness !== undefined) {
+      invalidEntry = true;
+    } else {
+      modelRef = parseEntryModelRef(parsed.ref);
+      if (!modelRef) {
+        invalidEntry = true;
+      }
+    }
+  }
+  const baseOut = {
+    ...(rawEntry ? { entry: rawEntry } : {}),
+    ...(modelRef ? { model: modelRef.bare } : {}),
+  };
+  if (invalidEntry) {
+    return {
+      ...baseOut,
+      harnesses: ALL_CHAIN_HARNESSES.map((harness) => ({
+        harness,
+        eligible: false,
+        code: "invalid_entry",
+        reason: "Routing entry is not a valid provider/model reference.",
+      })),
+    };
+  }
+  const agentId = params.agentId?.trim() || undefined;
+  const projectId = params.projectId?.trim() || undefined;
+  const poolId = params.poolId?.trim() || undefined;
+  const scope: HarnessPoolScope = {
+    ...(poolId ? { sessionPoolId: poolId, sessionPoolAssignedBy: "operator" as const } : {}),
+    ...(projectId ? { projectId } : {}),
+    ...(agentId ? { agentId } : {}),
+  };
+  const hasScope = Boolean(poolId || projectId || agentId);
+
+  if (agentId) {
+    const base = resolveHarnessAgentTarget({
+      agentId,
+      ...(deps.getHarness ? { getHarness: deps.getHarness } : {}),
+      ...(deps.readMachine ? { readMachine: deps.readMachine } : {}),
+    });
+    if (base.kind === "refused") {
+      const code = base.unavailable ? "harness_unavailable" : "harness_target_refused";
+      return {
+        ...baseOut,
+        harnesses: ALL_CHAIN_HARNESSES.map((harness) => ({ harness, eligible: false, code, reason: base.error })),
+      };
+    }
+    if (base.kind === "target") {
+      const effectivePool = resolveEffectiveHarnessPool(
+        {
+          harness: base.target.row.harness,
+          scope,
+          ...(params.store ? { store: params.store } : {}),
+          cfg: params.cfg,
+        },
+        deps.poolDeps,
+      );
+      const pool =
+        !effectivePool.unreadable && effectivePool.source !== "legacy"
+          ? { id: effectivePool.pool.id, name: effectivePool.pool.name }
+          : undefined;
+      const evaluate = makeTargetEvaluator({
+        baseTarget: base.target,
+        effectivePool,
+        cfg: params.cfg,
+        ...(params.store ? { store: params.store } : {}),
+        ...(params.forAgent !== undefined ? { forAgent: params.forAgent } : {}),
+        now: params.now ?? Date.now(),
+        deps,
+      });
+      return {
+        ...baseOut,
+        ...(pool ? { pool } : {}),
+        harnesses: ALL_CHAIN_HARNESSES.map((harness) => {
+          const verdict = evaluate(harness, modelRef);
+          return verdict.ok
+            ? { harness, eligible: true }
+            : { harness, eligible: false, code: verdict.code, reason: verdict.error };
+        }),
+      };
+    }
+    // Ordinary agent: settle pool through the pool rule (Rules 1-4 only, never a harness's Rule 5).
+    const settled = hasScope
+      ? resolveEffectiveHarnessPool(
+          { harness: "claude", scope, ...(params.store ? { store: params.store } : {}), cfg: params.cfg },
+          deps.poolDeps,
+        )
+      : undefined;
+    const ordinaryPool =
+      settled &&
+      !settled.unreadable &&
+      (settled.source === "session" || settled.source === "project" || settled.source === "agent")
+        ? settled
+        : settled?.unreadable
+          ? settled
+          : undefined;
+    const pool =
+      ordinaryPool && !ordinaryPool.unreadable && ordinaryPool.source !== "legacy"
+        ? { id: ordinaryPool.pool.id, name: ordinaryPool.pool.name }
+        : undefined;
+    return {
+      ...baseOut,
+      ...(pool ? { pool } : {}),
+      harnesses: ALL_CHAIN_HARNESSES.map((harness) => {
+        if (harness === "arc") {
+          if (ordinaryPool) {
+            const check = checkPoolAllowsHarness(ordinaryPool, "arc");
+            if (!check.ok) {
+              return { harness, eligible: false, code: check.code, reason: check.error };
+            }
+          }
+          return { harness, eligible: true };
+        }
+        return {
+          harness,
+          eligible: false,
+          code: "ordinary_agent_harness_refused",
+          reason: ordinaryAgentHarnessRefusal(agentId, harness),
+        };
+      }),
+    };
+  }
+
+  // No agentId: evaluate pool/project/model compatibility for the Routing rule editor.
+  const settled = hasScope
+    ? resolveEffectiveHarnessPool(
+        { harness: "claude", scope, ...(params.store ? { store: params.store } : {}), cfg: params.cfg },
+        deps.poolDeps,
+      )
+    : undefined;
+  const activePool =
+    settled &&
+    (settled.unreadable || settled.source === "session" || settled.source === "project" || settled.source === "agent")
+      ? settled
+      : undefined;
+  const pool =
+    activePool && !activePool.unreadable && activePool.source !== "legacy"
+      ? { id: activePool.pool.id, name: activePool.pool.name }
+      : undefined;
+  const now = params.now ?? Date.now();
+  let cachedFamilyReader = deps.familyHarnessesOf;
+  const getFamilyReader = () => (cachedFamilyReader ??= pluginFamilyReader(params.cfg));
+  const lookupMeta =
+    deps.lookupModelMeta ??
+    ((p: string, id: string) => {
+      const r = curatedRowsForProvider(p).find((c) => c.id === id);
+      return r ? (r.api ? { api: r.api } : {}) : undefined;
+    });
+
+  return {
+    ...baseOut,
+    ...(pool ? { pool } : {}),
+    harnesses: ALL_CHAIN_HARNESSES.map((harness): EligibleHarnessOption => {
+      if (activePool) {
+        const poolCheck = checkPoolAllowsHarness(activePool, harness);
+        if (!poolCheck.ok) {
+          return { harness, eligible: false, code: poolCheck.code, reason: poolCheck.error };
+        }
+      }
+      if (harness === "arc") {
+        return { harness, eligible: true };
+      }
+      if (!isAcpEnabledByPolicy(params.cfg)) {
+        return {
+          harness,
+          eligible: false,
+          code: "acp_disabled",
+          reason: "ACP is disabled by policy (`acp.enabled=false`). Nothing was started.",
+        };
+      }
+      if (!isAcpAgentAllowedByPolicy(params.cfg, harness)) {
+        return {
+          harness,
+          eligible: false,
+          code: "acp_harness_not_allowed",
+          reason: `ACP agent "${harness}" is not allowed by policy. Nothing was started.`,
+        };
+      }
+      const def = HARNESSES[harness];
+      if (isMachineSignedInHarness(harness)) {
+        if (activePool && !activePool.unreadable && activePool.source !== "legacy") {
+          if (activePool.pool.harnessSignInRefsError) {
+            return {
+              harness,
+              eligible: false,
+              code: "pool_sign_in_refs_unreadable",
+              reason: `Account pool "${activePool.pool.name}" has an unreadable harness sign-in list. Nothing was started.`,
+            };
+          }
+          const provider = ownSignInProviderOf(harness);
+          const hasAny =
+            provider !== undefined &&
+            (activePool.pool.harnessSignInRefs ?? []).some((ref) => ref.startsWith(`${provider}:`));
+          if (!hasAny) {
+            return {
+              harness,
+              eligible: false,
+              code: "pool_sign_in_not_listed",
+              reason: `Account pool "${activePool.pool.name}" does not include a ${def.displayName} sign-in. Add one to the pool first. Nothing was started.`,
+            };
+          }
+        }
+        return { harness, eligible: true };
+      }
+      if (modelRef && isEndpointRoutedHarness(harness)) {
+        const meta = lookupMeta(modelRef.provider, modelRef.modelId);
+        if (def.endpoint?.surface && meta && surfaceForModel(def.endpoint.surface, meta) === undefined) {
+          return {
+            harness,
+            eligible: false,
+            code: "harness_model_wire_unsupported",
+            reason: `${def.displayName} cannot reach ${modelRef.bare} through Arc's endpoint.`,
+          };
+        }
+        if (activePool && !activePool.unreadable && activePool.source !== "legacy") {
+          const store = params.store ?? ensureAuthProfileStore(resolvePlayerOneCodingAgentDir());
+          const familyHarnessesOf = getFamilyReader();
+          const list = listedAccountsFromPool({
+            pool: activePool.pool,
+            harness,
+            store,
+            cfg: params.cfg,
+            familyHarnessesOf,
+          });
+          if (
+            harnessListServes({
+              harness,
+              provider: modelRef.provider,
+              list,
+              store,
+              cfg: params.cfg,
+              now,
+              familyHarnessesOf,
+            }) === "none"
+          ) {
+            return {
+              harness,
+              eligible: false,
+              code: "pool_no_usable_account",
+              reason: `No usable account in account pool "${activePool.pool.name}" can serve ${modelRef.bare} on ${def.displayName}. Nothing was started.`,
+            };
+          }
+        }
+      }
+      return { harness, eligible: true };
+    }),
   };
 }
