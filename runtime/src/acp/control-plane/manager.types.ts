@@ -48,6 +48,7 @@ export type AcpSessionResolution =
       kind: "ready";
       sessionKey: string;
       meta: SessionAcpMeta;
+      entry?: SessionEntry;
     };
 
 export type AcpInitializeSessionInput = {
