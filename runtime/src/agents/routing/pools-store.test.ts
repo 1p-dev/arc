@@ -714,6 +714,94 @@ describe("account_pools store", () => {
     expect(warn).not.toContain("fifth bad entry");
     expect(warn).toContain("and 2 more");
   });
+
+  it("skips keep-if-equal only when repair is set on damaged harnessSignInRefs or allowedHarnesses columns", async () => {
+    const dbPath = join(tempDir, "routing.db");
+    writeAccountPool({
+      id: "damaged-repair",
+      name: "Damaged Repair",
+      isDefault: false,
+      accountOrder: ["anthropic:a"],
+      strategy: { kind: "inherit" },
+    });
+    closeRoutingStore();
+
+    const { requireNodeSqlite } = await import("../../infra/node-sqlite.js");
+    const { DatabaseSync } = requireNodeSqlite();
+    const rawRefs = JSON.stringify(["google-antigravity:node-1", "bad-entry"]);
+    const rawAllowed = JSON.stringify(["arc", "unknown-harness"]);
+    const db = new DatabaseSync(dbPath);
+    db.prepare(
+      `UPDATE account_pools SET harness_sign_in_refs_json = ?, allowed_harnesses_json = ? WHERE id = 'damaged-repair'`,
+    ).run(rawRefs, rawAllowed);
+    db.close();
+
+    setRoutingDbPathForTests(dbPath);
+    const broken = readAccountPool("damaged-repair");
+    expect(broken?.harnessSignInRefs).toEqual(["google-antigravity:node-1"]);
+    expect(broken?.harnessSignInRefsError).toBeDefined();
+    expect(broken?.allowedHarnesses).toEqual([]);
+    expect(broken?.allowedHarnessesError).toBeDefined();
+
+    // 1. Internal whole-pool writer (no repair option) keeps both damaged raw columns untouched.
+    writeAccountPool({ ...broken!, name: "Damaged Repair Renamed" });
+    closeRoutingStore();
+    const afterInternalDb = new DatabaseSync(dbPath);
+    const afterInternal = afterInternalDb
+      .prepare(
+        `SELECT harness_sign_in_refs_json, allowed_harnesses_json FROM account_pools WHERE id = 'damaged-repair'`,
+      )
+      .get() as { harness_sign_in_refs_json: string | null; allowed_harnesses_json: string | null };
+    afterInternalDb.close();
+    expect(afterInternal.harness_sign_in_refs_json).toBe(rawRefs);
+    expect(afterInternal.allowed_harnesses_json).toBe(rawAllowed);
+
+    // 2. Explicit repair resending the readable part of damaged harnessSignInRefs writes the clean list and clears the error.
+    setRoutingDbPathForTests(dbPath);
+    const repairedRefs = writeAccountPool(
+      {
+        ...readAccountPool("damaged-repair")!,
+        harnessSignInRefs: ["google-antigravity:node-1"],
+        allowedHarnesses: undefined,
+      },
+      { repair: true },
+    );
+    expect(repairedRefs.harnessSignInRefs).toEqual(["google-antigravity:node-1"]);
+    expect(repairedRefs.harnessSignInRefsError).toBeUndefined();
+    // Omitted allowedHarnesses stays untouched even when repair is true.
+    expect(repairedRefs.allowedHarnessesError).toBeDefined();
+
+    // 3. Explicit repair resending [] on damaged allowedHarnesses skips keep-if-equal and fails strict validation.
+    expect(() =>
+      writeAccountPool(
+        {
+          ...readAccountPool("damaged-repair")!,
+          allowedHarnesses: [] as unknown as Array<"arc">,
+        },
+        { repair: true },
+      ),
+    ).toThrow(/invalid_account_pool_allowed_harnesses/);
+
+    // 4. Approved card path resending the readable part of damaged harnessSignInRefs also repairs the stored column.
+    closeRoutingStore();
+    const reCorruptDb = new DatabaseSync(dbPath);
+    reCorruptDb
+      .prepare(`UPDATE account_pools SET harness_sign_in_refs_json = ? WHERE id = 'damaged-repair'`)
+      .run(rawRefs);
+    reCorruptDb.close();
+    setRoutingDbPathForTests(dbPath);
+
+    const cardApplied = applyPoolHarnessSignInsChange({
+      poolId: "damaged-repair",
+      harnessSignInRefs: ["google-antigravity:node-1"],
+      expectedPreviousHarnessSignInRefs: ["google-antigravity:node-1"],
+      expectedPreviousHarnessSignInRefsInvalid: true,
+    });
+    expect(cardApplied.ok).toBe(true);
+    const afterCard = readAccountPool("damaged-repair");
+    expect(afterCard?.harnessSignInRefs).toEqual(["google-antigravity:node-1"]);
+    expect(afterCard?.harnessSignInRefsError).toBeUndefined();
+  });
 });
 
 describe("Default Pool additive seeding and provider tie-break derivation", () => {

@@ -25,10 +25,25 @@
     "status": "https://status.typesafe.ai/",
     "keys": "https://console.typesafe.ai/keys",
     "terms": "https://typesafe.ai/legal/mca",
-    // The privacy policy, since TypeSafe has no separate data page: "We will not train or fine tune any artificial
-    // intelligence or machine learning models on your prompts or other Input."
+    // The privacy policy, since TypeSafe has no separate data page: "We will not include Inputs or Outputs in a
+    // dataset used to modify the model weights of any artificial intelligence or machine learning models ('Model
+    // Training') without your prior consent."
     "dataUse": "https://typesafe.ai/legal/privacy-policy",
     "modelsEndpoint": { "url": "https://api.typesafe.ai/v1/models", "auth": "key" },
+  },
+  // Read 2026-12-20: https://typesafe.ai/legal/privacy-policy and https://typesafe.ai/legal/mca (updated 2026-12-17,
+  // §5.1). Neither allows Model Training on Inputs or Outputs without prior consent (§5.3 allows derived Telemetry
+  // unless Zero Data Retention is enabled). `billingNote` keeps the block readable by older lenient runtimes
+  // (checkAccountReadableByLenientRuntimes).
+  "account": {
+    "billingNote": "Billed per token on TypeSafe API (input tokens only; output is free).",
+    "termsCheckedAt": "2026-12",
+    "training": {
+      "apiKey": {
+        "trains": "no",
+        "link": "https://typesafe.ai/legal/privacy-policy",
+      },
+    },
   },
   // The wire its decision rows speak (judge/wires.ts): TypeSafe's own, at `{base}/systemone` (verified live
   // 2026-09-17, plans/typesafe/).

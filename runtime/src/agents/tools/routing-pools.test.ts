@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearConfigCache } from "../../config/config.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { createProject, setSessionProjectId } from "../../projects/store.js";
+import { resolveAuthProfileOrder } from "../auth-profiles/order.js";
 import { clearRuntimeAuthProfileStoreSnapshots } from "../auth-profiles/store.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { applyPoolAssignRequest } from "../routing/pool-assign-request.js";
@@ -22,7 +23,7 @@ import {
   readAccountPool,
   writeAccountPool,
 } from "../routing/pools-store.js";
-import { closeRoutingStore, setRoutingDbPathForTests } from "../routing/store.js";
+import { closeRoutingStore, setRoutingDbPathForTests, writeRoutingTable } from "../routing/store.js";
 import { checkOutsideTurnToolCall } from "./policy/outside-turn-gate.js";
 import { createProjectGetTool } from "./project-get.js";
 import { runRoutingPoolAction } from "./routing-pools.js";
@@ -1668,6 +1669,172 @@ describe("routing tool set_pool_placement", () => {
         process.env.PLAYER_ONE_STATE_DIR = prevStateDir;
       }
       rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it("seeds Default Pool from auth store when approving harness-sign-ins, allowed-harnesses, or placement on a never-stored Default Pool", async () => {
+    const cases: Array<{
+      label: string;
+      change: Parameters<typeof applyPoolAssignRequest>[0];
+      assertApplied: (pool: ReturnType<typeof readAccountPool>) => void;
+    }> = [
+      {
+        label: "harness-sign-ins",
+        change: {
+          kind: "pool-assign",
+          poolId: DEFAULT_ACCOUNT_POOL_ID,
+          poolName: DEFAULT_ACCOUNT_POOL_NAME,
+          payerSummary: "Default Pool (instance default accounts)",
+          targetKind: "harness-sign-ins",
+          targetId: DEFAULT_ACCOUNT_POOL_ID,
+          coversChildren: true,
+          previousHarnessSignInRefs: null,
+          harnessSignInRefs: ["google-antigravity:node-wsl-01"],
+        },
+        assertApplied: (pool) => {
+          expect(pool?.harnessSignInRefs).toEqual(["google-antigravity:node-wsl-01"]);
+        },
+      },
+      {
+        label: "allowed-harnesses",
+        change: {
+          kind: "pool-assign",
+          poolId: DEFAULT_ACCOUNT_POOL_ID,
+          poolName: DEFAULT_ACCOUNT_POOL_NAME,
+          payerSummary: "Default Pool (instance default accounts)",
+          targetKind: "allowed-harnesses",
+          targetId: DEFAULT_ACCOUNT_POOL_ID,
+          coversChildren: true,
+          previousAllowedHarnesses: null,
+          allowedHarnesses: ["arc", "claude"],
+        },
+        assertApplied: (pool) => {
+          expect(pool?.allowedHarnesses).toEqual(["arc", "claude"]);
+        },
+      },
+      {
+        label: "placement",
+        change: {
+          kind: "pool-assign",
+          poolId: DEFAULT_ACCOUNT_POOL_ID,
+          poolName: DEFAULT_ACCOUNT_POOL_NAME,
+          payerSummary: "Default Pool (instance default accounts)",
+          targetKind: "placement",
+          targetId: DEFAULT_ACCOUNT_POOL_ID,
+          coversChildren: true,
+          placement: "fill",
+        },
+        assertApplied: (pool) => {
+          expect(pool?.placement).toBe("fill");
+        },
+      },
+    ];
+
+    for (const testCase of cases) {
+      const tempDir = mkdtempSync(join(tmpdir(), `routing-pools-unseeded-default-${testCase.label}-`));
+      const prevStateDir = process.env.PLAYER_ONE_STATE_DIR;
+      const prevAgentDir = process.env.PLAYER_ONE_AGENT_DIR;
+      const prevSingleStore = process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
+      process.env.PLAYER_ONE_STATE_DIR = tempDir;
+      process.env.PLAYER_ONE_AGENT_DIR = tempDir;
+      process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
+      clearRuntimeAuthProfileStoreSnapshots();
+      resetRoutingDbDegradedWarnForTests();
+      closeRoutingStore();
+      closePlayerOneDb();
+      setPlayerOneDbPathForTests(join(tempDir, "1p.db"));
+      setRoutingDbPathForTests(join(tempDir, "routing.db"));
+
+      try {
+        const now = Date.now();
+        const store: AuthProfileStore = {
+          version: 1,
+          profiles: {
+            "anthropic:acct-a": {
+              type: "oauth",
+              provider: "anthropic",
+              access: "tok-a",
+              refresh: "ref-a",
+              expires: now + 3_600_000,
+            },
+            "anthropic:acct-b": {
+              type: "api_key",
+              provider: "anthropic",
+              key: "sk-inert-b", // secret-scan-ok -- inert test fixture
+            },
+            "openai:acct-c": {
+              type: "api_key",
+              provider: "openai",
+              key: "sk-inert-c", // secret-scan-ok -- inert test fixture
+            },
+            "google-antigravity:node-wsl-01": {
+              type: "machine",
+              provider: "google-antigravity",
+              nodeId: "node-wsl-01",
+              status: "signed-in",
+              statusAt: now,
+            },
+          },
+          order: {
+            anthropic: ["anthropic:acct-b", "anthropic:acct-a"],
+            openai: ["openai:acct-c"],
+          },
+        };
+        writeFileSync(join(tempDir, "auth-profiles.json"), JSON.stringify(store), "utf8");
+        writeRoutingTable({
+          version: 1,
+          default: [],
+          rules: [],
+          providerOrder: ["openai", "anthropic"],
+        });
+
+        expect(readAccountPool(DEFAULT_ACCOUNT_POOL_ID), `${testCase.label}: unseeded before`).toBeUndefined();
+        expect(resolveAuthProfileOrder({ store, provider: "anthropic" })).toEqual([
+          "anthropic:acct-b",
+          "anthropic:acct-a",
+        ]);
+        expect(resolveAuthProfileOrder({ store, provider: "openai" })).toEqual(["openai:acct-c"]);
+
+        await applyPoolAssignRequest(testCase.change);
+
+        const storedDefault = readAccountPool(DEFAULT_ACCOUNT_POOL_ID);
+        expect(storedDefault?.accountOrder, `${testCase.label}: seeded accountOrder`).toEqual([
+          "openai:acct-c",
+          "anthropic:acct-b",
+          "anthropic:acct-a",
+        ]);
+        testCase.assertApplied(storedDefault);
+        // Unpinned chats must still resolve accounts through the stored Default Pool.
+        expect(resolveAuthProfileOrder({ store, provider: "anthropic" }), `${testCase.label}: anthropic order`).toEqual(
+          ["anthropic:acct-b", "anthropic:acct-a"],
+        );
+        expect(resolveAuthProfileOrder({ store, provider: "openai" }), `${testCase.label}: openai order`).toEqual([
+          "openai:acct-c",
+        ]);
+      } finally {
+        clearRuntimeAuthProfileStoreSnapshots();
+        closeRoutingStore();
+        closePlayerOneDb();
+        setRoutingDbPathForTests(null);
+        setPlayerOneDbPathForTests(null);
+        resetRoutingDbDegradedWarnForTests();
+        if (prevStateDir === undefined) {
+          delete process.env.PLAYER_ONE_STATE_DIR;
+        } else {
+          process.env.PLAYER_ONE_STATE_DIR = prevStateDir;
+        }
+        if (prevAgentDir === undefined) {
+          delete process.env.PLAYER_ONE_AGENT_DIR;
+        } else {
+          process.env.PLAYER_ONE_AGENT_DIR = prevAgentDir;
+        }
+        if (prevSingleStore === undefined) {
+          delete process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
+        } else {
+          process.env.PLAYER_ONE_AUTH_SINGLE_STORE = prevSingleStore;
+        }
+        rmSync(tempDir, { recursive: true, force: true });
+      }
     }
   });
 });
