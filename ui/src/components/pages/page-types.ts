@@ -94,6 +94,20 @@ export function filterDashboardPageItems(
 }
 
 /**
+ * Filters Live arc's arc-only views (Organization, Tasks, Decisions) off the Dashboard page when the selected
+ * project has no arc (or before arc presence settles). Leaves every other page and any custom Dashboard items intact.
+ * `keepItemId` keeps a deep-linked arc tab in place while settling so it never flashes another tab.
+ */
+export function filterDashboardPageForArcPresence(
+  page: AppPage,
+  hasArc: boolean,
+  keepItemId?: string | null,
+): AppPage {
+  if (page.id !== DEFAULT_DASHBOARD_PAGE_ID) return page;
+  return filterDashboardPageItems(page, hasArc, keepItemId);
+}
+
+/**
  * The default Dashboard page for the current project scope: Dashboard and Activity always show, while
  * Organization, Tasks, and Decisions hide when the selected project has no arc (or before arc presence settles).
  * `keepItemId` keeps a deep-linked arc tab (such as `/dashboard/tasks`) in place while settling so it never redirects

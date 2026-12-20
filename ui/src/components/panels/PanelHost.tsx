@@ -19,6 +19,7 @@ import { MessageCallbacksContext, type MessageCallbacks } from "@/components/ass
 import { CardTabBody } from "./CardTabBody";
 import { TeamTabBody } from "@/components/team-view/TeamTabBody";
 import { AppTabBody } from "./AppTabBody";
+import { PageTabBody } from "./PageTabBody";
 import type { WorkspaceOpenTarget } from "@/lib/workspace-link";
 import { hostedPageLocationOf, hostedSiteOf } from "@/lib/hosted-page-location";
 import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
@@ -504,6 +505,13 @@ function PanelTabContent({
       // One of Arc's own apps, live beside the chat in its sandboxed frame, with a pop-out to a window of its own.
       return tab.source.appName ? (
         <AppTabBody tab={tab} panels={panels} sessionKey={sessionKey} onWorkspaceOpen={onWorkspaceOpen} />
+      ) : (
+        <Unsupported tab={tab} />
+      );
+    case "page":
+      // A configurable page (Dashboard or an operator page), rendered live with PageView (never framed).
+      return tab.source.pageId ? (
+        <PageTabBody tab={tab} panels={panels} onClose={onClose} onWorkspaceOpen={onWorkspaceOpen} />
       ) : (
         <Unsupported tab={tab} />
       );

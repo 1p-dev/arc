@@ -128,6 +128,7 @@ export const KNOWN_UI_ROUTE_PREFIXES = [
   "/login",
   "/manage",
   "/new-chat",
+  // Configurable pages and their standalone windows (/pages/window/:pageId).
   "/pages",
   "/project",
   "/projects",

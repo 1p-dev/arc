@@ -4,7 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { LayoutDashboard, MoreHorizontal, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { AppInProject, AppView } from "@/components/apps/AppView";
-import { openInThisWindow } from "@/components/apps/app-open-actions";
+import { openFromAppWindow, openInThisWindow } from "@/components/apps/app-open-actions";
 import { appOwnProject, useAppProject } from "@/components/apps/useAppProject";
 import { ARC_LIVE_APP_NAME, useArcTarget, type ArcTargetState } from "@/components/apps/useArcTarget";
 import { DashboardHome } from "@/components/dashboard/DashboardHome";
@@ -16,6 +16,7 @@ import { useProject } from "@/contexts/ProjectContext";
 import { useGateway } from "@/gateway/hooks";
 import { useIsMobile } from "@/hooks/use-mobile";
 import type { AppAddress } from "@/lib/app-routes";
+import type { WorkspaceOpenTarget } from "@/lib/workspace-link";
 import { cn } from "@/lib/utils";
 import { WholeSiteConfirmAlertDialog } from "./PageConfirmDialogs";
 import {
@@ -54,6 +55,8 @@ export type PageAppRenderProps = {
   onKeepToProject?: () => void;
 };
 
+export type PageSurface = "page" | "panel" | "window";
+
 export interface PageViewProps {
   /** The page definition (0, 1, or 2+ items). */
   page: AppPage;
@@ -79,6 +82,14 @@ export interface PageViewProps {
    * Other pages place the tab row in the top band (`data-first-header-row`).
    */
   underCorner?: boolean;
+  /**
+   * Where this page view is hosted: a main-shell `"page"` (default), a chat `"panel"` tab, or its own `"window"`.
+   * Panel and window hosts have no floating shell corner, so they omit shell corner clearance and route app opens
+   * appropriately (`onWorkspaceOpen` in a panel, `openFromAppWindow` in a window).
+   */
+  surface?: PageSurface;
+  /** Opens a workspace link from an app inside a chat panel tab beside the chat. */
+  onWorkspaceOpen?: (target: WorkspaceOpenTarget) => void;
   /** Pre-resolved `arc.target` state so Dashboard does not query it twice for Live arc. */
   arcTarget?: ArcTargetState;
   /** Called whenever a hosted app reports `{ t: "count", view, n }` (including non-tab signals like `"arc"`). */
@@ -113,6 +124,8 @@ function PageAppBody({
   chat,
   pretend = false,
   allowAllProjects = false,
+  surface = "page",
+  onWorkspaceOpen,
   onCount,
   onRemoveMissing,
   onKeepToProject,
@@ -128,6 +141,8 @@ function PageAppBody({
   chat?: string | null;
   pretend?: boolean;
   allowAllProjects?: boolean;
+  surface?: PageSurface;
+  onWorkspaceOpen?: (target: WorkspaceOpenTarget) => void;
   onCount: (view: string, n: number) => void;
   onRemoveMissing?: () => void;
   onKeepToProject?: () => void;
@@ -196,7 +211,11 @@ function PageAppBody({
               setFallbackConfirm({ reason: readSiteWideConfirmReason(reason), reopen });
             }}
             onCount={onCount}
-            onOpen={(ask) => openInThisWindow(ask, navigate, window, undefined, { phone })}
+            onOpen={(ask) =>
+              surface === "window"
+                ? openFromAppWindow(ask)
+                : openInThisWindow(ask, navigate, window, onWorkspaceOpen, { phone })
+            }
           />
         )}
       </AppInProject>
@@ -228,6 +247,8 @@ function BareLiveArcSlot({
   siteWide,
   initialView,
   activeView,
+  surface,
+  onWorkspaceOpen,
   onCount,
   onRemoveMissing,
   onKeepToProject,
@@ -239,6 +260,8 @@ function BareLiveArcSlot({
   siteWide: boolean;
   initialView: string | null;
   activeView: string | null;
+  surface: PageSurface;
+  onWorkspaceOpen?: (target: WorkspaceOpenTarget) => void;
   onCount: (view: string, n: number) => void;
   onRemoveMissing?: () => void;
   onKeepToProject?: () => void;
@@ -274,6 +297,8 @@ function BareLiveArcSlot({
         activeView={activeView}
         chat={target.chat}
         pretend
+        surface={surface}
+        onWorkspaceOpen={onWorkspaceOpen}
         onCount={onCount}
         onRemoveMissing={onRemoveMissing}
         onKeepToProject={onKeepToProject}
@@ -294,6 +319,8 @@ function BareLiveArcSlot({
       activeView={activeView}
       chat={openChat}
       allowAllProjects
+      surface={surface}
+      onWorkspaceOpen={onWorkspaceOpen}
       onCount={onCount}
       onRemoveMissing={onRemoveMissing}
       onKeepToProject={onKeepToProject}
@@ -308,6 +335,8 @@ function OwnArcTargetLiveArcSlot({
   siteWide,
   initialView,
   activeView,
+  surface,
+  onWorkspaceOpen,
   onCount,
   onRemoveMissing,
   onKeepToProject,
@@ -318,6 +347,8 @@ function OwnArcTargetLiveArcSlot({
   siteWide: boolean;
   initialView: string | null;
   activeView: string | null;
+  surface: PageSurface;
+  onWorkspaceOpen?: (target: WorkspaceOpenTarget) => void;
   onCount: (view: string, n: number) => void;
   onRemoveMissing?: () => void;
   onKeepToProject?: () => void;
@@ -331,6 +362,8 @@ function OwnArcTargetLiveArcSlot({
       siteWide={siteWide}
       initialView={initialView}
       activeView={activeView}
+      surface={surface}
+      onWorkspaceOpen={onWorkspaceOpen}
       onCount={onCount}
       onRemoveMissing={onRemoveMissing}
       onKeepToProject={onKeepToProject}
@@ -351,7 +384,13 @@ function DefaultPageApp({
   onRemoveMissing,
   onKeepToProject,
   arcTarget,
-}: PageAppRenderProps & { arcTarget?: ArcTargetState }) {
+  surface,
+  onWorkspaceOpen,
+}: PageAppRenderProps & {
+  arcTarget?: ArcTargetState;
+  surface: PageSurface;
+  onWorkspaceOpen?: (target: WorkspaceOpenTarget) => void;
+}) {
   const siteWide = scope === "site";
   if (appRef.source === "arc" && appRef.name === ARC_LIVE_APP_NAME) {
     return arcTarget ? (
@@ -362,6 +401,8 @@ function DefaultPageApp({
         siteWide={siteWide}
         initialView={initialView}
         activeView={activeView}
+        surface={surface}
+        onWorkspaceOpen={onWorkspaceOpen}
         onCount={onCount}
         onRemoveMissing={onRemoveMissing}
         onKeepToProject={onKeepToProject}
@@ -375,6 +416,8 @@ function DefaultPageApp({
         siteWide={siteWide}
         initialView={initialView}
         activeView={activeView}
+        surface={surface}
+        onWorkspaceOpen={onWorkspaceOpen}
         onCount={onCount}
         onRemoveMissing={onRemoveMissing}
         onKeepToProject={onKeepToProject}
@@ -392,6 +435,8 @@ function DefaultPageApp({
       siteWide={siteWide}
       initialQuery={buildAppQuery(initialView, null)}
       activeView={activeView}
+      surface={surface}
+      onWorkspaceOpen={onWorkspaceOpen}
       onCount={onCount}
       onRemoveMissing={onRemoveMissing}
       onKeepToProject={onKeepToProject}
@@ -420,6 +465,8 @@ export function PageView({
   onKeepItemToProject,
   eagerSlotKeys,
   underCorner = false,
+  surface = "page",
+  onWorkspaceOpen,
   arcTarget,
   onAppCount,
   renderApp,
@@ -506,8 +553,10 @@ export function PageView({
     [onAppCount],
   );
 
+  const hasShellCorner = surface === "page";
+
   const cornerMenuPortal =
-    onEditPage && cornerSlot
+    hasShellCorner && onEditPage && cornerSlot
       ? createPortal(
           <button
             type="button"
@@ -594,7 +643,7 @@ export function PageView({
           className="page-backdrop h-full overflow-auto bg-background"
           style={backdropStyle}
         >
-          <div className={cn(hasTabRow ? "pt-6 pb-10" : "pt-10 pb-10 md:pt-14")}>
+          <div className={cn(hasTabRow || !hasShellCorner ? "pt-6 pb-10" : "pt-10 pb-10 md:pt-14")}>
             <DashboardHome />
           </div>
         </div>
@@ -615,8 +664,17 @@ export function PageView({
         onRemoveMissing: onRemoveItem ? () => onRemoveItem(removableItem.id) : undefined,
         onKeepToProject: onKeepItemToProject ? () => onKeepItemToProject(item.id) : undefined,
       };
-      const inner = renderApp ? renderApp(appProps) : <DefaultPageApp {...appProps} arcTarget={arcTarget} />;
-      content = hasTabRow ? inner : <div className="h-full w-full md:pt-14">{inner}</div>;
+      const inner = renderApp ? (
+        renderApp(appProps)
+      ) : (
+        <DefaultPageApp
+          {...appProps}
+          arcTarget={arcTarget}
+          surface={surface}
+          onWorkspaceOpen={onWorkspaceOpen}
+        />
+      );
+      content = hasTabRow || !hasShellCorner ? inner : <div className="h-full w-full md:pt-14">{inner}</div>;
     }
 
     return (
@@ -635,10 +693,14 @@ export function PageView({
     <div data-page-view={page.id} className="flex h-full min-h-0 flex-col bg-background">
       {hasTabRow ? (
         <div
-          data-first-header-row={underCorner ? undefined : ""}
-          className={cn("shrink-0", underCorner ? "md:pt-14" : "bg-background")}
+          data-first-header-row={hasShellCorner && !underCorner ? "" : undefined}
+          className={cn("shrink-0", hasShellCorner && underCorner ? "md:pt-14" : "bg-background")}
         >
-          <ResponsiveTabHeader persistentActions={persistentActions} overflowLabel="More tabs">
+          <ResponsiveTabHeader
+            persistentActions={persistentActions}
+            overflowLabel="More tabs"
+            className={surface === "panel" ? "pl-2 pr-2" : undefined}
+          >
             {items.map((item) => {
               const slotKey = pageItemSlotKey(item);
               const rawCount = item.what.kind === "app" && item.what.view

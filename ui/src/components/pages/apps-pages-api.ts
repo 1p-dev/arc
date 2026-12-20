@@ -4,7 +4,7 @@ import { isAppName, isAppProjectId, type AppAddress } from "@/lib/app-routes";
 import type { AppPage, PageItem, PageItemScope, PageItemWhat } from "./page-types";
 
 /**
- * Configurable pages RPC client: `apps.pages.list|create|update|delete|reset`.
+ * Configurable pages RPC client (`apps.pages.list|create|update|delete|reset`) and standalone window URLs.
  * Every call returns the full page set so callers never patch a stale copy.
  */
 
@@ -31,6 +31,19 @@ export type UpdateAppPageParams = {
 };
 
 const PAGE_ID_PATTERN = /^[a-z][a-z0-9-]{0,39}$/;
+
+export function isAppPageId(value: unknown): value is string {
+  return typeof value === "string" && PAGE_ID_PATTERN.test(value);
+}
+
+/** Standalone window route for a configurable page (`/pages/window/<pageId>` or `/pages/window/<pageId>/<itemId>`). */
+export function pageWindowHref(pageId: string, itemId?: string | null): string | null {
+  if (!isAppPageId(pageId)) return null;
+  if (itemId && isAppPageId(itemId)) {
+    return `/pages/window/${pageId}/${itemId}`;
+  }
+  return `/pages/window/${pageId}`;
+}
 
 function record(value: unknown): Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
@@ -59,7 +72,7 @@ function readPageItemWhat(value: unknown): PageItemWhat | null {
     const ref = readAppRef(what.ref);
     if (!ref) return null;
     if (what.view !== undefined) {
-      if (typeof what.view !== "string" || !PAGE_ID_PATTERN.test(what.view)) return null;
+      if (!isAppPageId(what.view)) return null;
       return { kind: "app", ref, view: what.view };
     }
     return { kind: "app", ref };
@@ -73,7 +86,7 @@ function readPageItem(value: unknown): PageItem | null {
   const title = text(item.title).trim();
   const scope: PageItemScope | null = item.scope === "project" || item.scope === "site" ? item.scope : null;
   const what = readPageItemWhat(item.what);
-  if (!PAGE_ID_PATTERN.test(id) || !title || !scope || !what) return null;
+  if (!isAppPageId(id) || !title || !scope || !what) return null;
   return { id, title, scope, what };
 }
 
@@ -87,7 +100,7 @@ export function readAppPages(payload: unknown): AppPage[] {
     const page = record(entry);
     const id = text(page.id);
     const title = text(page.title).trim();
-    if (!PAGE_ID_PATTERN.test(id) || !title || typeof page.onMenu !== "boolean" || seenIds.has(id)) {
+    if (!isAppPageId(id) || !title || typeof page.onMenu !== "boolean" || seenIds.has(id)) {
       continue;
     }
     const items: PageItem[] = [];
