@@ -11,11 +11,26 @@ import { resetMachineQuotaCacheForTests, setCachedMachineQuotaEntry } from "../h
 import type { GatewayClient } from "./types.js";
 
 const NOW = 1_800_000_000_000;
-const world = vi.hoisted(() => ({ records: new Map<string, unknown>() }));
+const world = vi.hoisted(() => ({
+  records: new Map<string, unknown>(),
+  extraProfiles: {} as Record<string, unknown>,
+  otherProjects: new Map<string, { accountProject: string; harnessProject: string; unresolved?: true }>(),
+  logs: [] as string[],
+}));
 const settings = vi.hoisted(() => ({ write: vi.fn() }));
 const bindings = vi.hoisted(() => ({
   write: vi.fn((_harness: string, patch: Record<string, unknown>) => ({ accounts: [], ...patch })),
 }));
+vi.mock("../../logging/subsystem.js", () => {
+  const logger = {
+    debug: vi.fn(),
+    info: (line: string) => world.logs.push(line),
+    warn: vi.fn(),
+    error: vi.fn(),
+    child: () => logger,
+  };
+  return { createSubsystemLogger: () => logger };
+});
 vi.mock("../harness-pool/reporting-store.js", () => ({ writeHarnessSetting: settings.write }));
 vi.mock("../harness-pool/pool-binding.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../harness-pool/pool-binding.js")>()),
@@ -38,19 +53,22 @@ vi.mock("../../config/config.js", async (importOriginal) => ({
 }));
 vi.mock("../harness-pool/edits.js", async (importOriginal) => {
   const real = await importOriginal<typeof import("../harness-pool/edits.js")>();
-  const store = {
-    version: 1,
-    profiles: {
-      "anthropic:work": { type: "oauth", provider: "anthropic", access: "t", refresh: "r", expires: NOW + 3_600_000 },
-      "openai:key": { type: "api_key", provider: "openai", key: "sk-test" }, // secret-scan-ok: a test fixture
-    },
-  } as unknown as AuthProfileStore;
+  const baseProfiles = {
+    "anthropic:work": { type: "oauth", provider: "anthropic", access: "t", refresh: "r", expires: NOW + 3_600_000 },
+    "openai:key": { type: "api_key", provider: "openai", key: "sk-test" }, // secret-scan-ok: a test fixture
+  };
   const deps: HarnessPoolEditDeps = {
-    store: () => store,
+    store: () =>
+      ({
+        version: 1,
+        profiles: { ...baseProfiles, ...world.extraProfiles },
+      }) as unknown as AuthProfileStore,
     now: () => NOW,
     read: (harness) => world.records.get(harness) as HarnessPoolRecord | undefined,
     write: (harness, record) => world.records.set(harness, record),
     familyHarnessesOf: (provider) => (provider === "anthropic" ? ["claude"] : []),
+    belongsElsewhere: () => (profileId) => world.otherProjects.has(profileId),
+    resolveOtherProject: (_poolId, profileId) => world.otherProjects.get(profileId),
   };
   return { ...real, defaultHarnessPoolEditDeps: () => deps };
 });
@@ -80,7 +98,12 @@ async function send(method: string, who: GatewayClient, params: Record<string, u
 const listed = () => (world.records.get("claude") as HarnessPoolRecord | undefined)?.accounts;
 
 describe("harnesses.pool edits: who may put an account that bills in a harness's list", () => {
-  beforeEach(() => world.records.clear());
+  beforeEach(() => {
+    world.records.clear();
+    world.extraProfiles = {};
+    world.otherProjects.clear();
+    world.logs.length = 0;
+  });
 
   it("refuses an agent's add of an account that can bill, and writes nothing", async () => {
     const [ok, payload, error] = await send("harnesses.pool.add", agentTool, {
@@ -143,6 +166,125 @@ describe("harnesses.pool edits: who may put an account that bills in a harness's
     world.records.set("claude", { accounts: [], reporting: "off", connectors: "on" });
     await send("harnesses.pool.add", operatorUi, { harness: "claude", profileId: "anthropic:work" });
     expect(world.records.get("claude")).toMatchObject({ reporting: "off", connectors: "on" });
+  });
+
+  it("refuses an operator add of another project's plan account until confirmed, then writes yes with via=page and logs it", async () => {
+    world.extraProfiles = {
+      "anthropic:beta": {
+        type: "oauth",
+        provider: "anthropic",
+        access: "t-beta",
+        refresh: "r",
+        expires: NOW + 3_600_000,
+        metadata: { displayName: "Beta Plan" },
+      },
+    };
+    world.otherProjects.set("anthropic:beta", { accountProject: "Beta", harnessProject: "Alpha" });
+
+    const [firstOk, firstPayload, firstError] = await send("harnesses.pool.add", operatorUi, {
+      harness: "claude",
+      profileId: "anthropic:beta",
+    });
+    expect(firstOk).toBe(false);
+    expect(firstPayload).toMatchObject({
+      code: "harness_pool_account_in_other_project",
+      otherProject: "Beta",
+      harnessProject: "Alpha",
+      phrase: "in_your_plan",
+      provider: "anthropic",
+      label: "Beta Plan",
+    });
+    expect(firstError?.message).toContain("Beta");
+    expect(firstError?.message).toContain("Alpha");
+    expect(world.records.has("claude")).toBe(false);
+
+    // Non-boolean confirmOtherProject is rejected at the boundary.
+    const [badConfirm] = await send("harnesses.pool.add", operatorUi, {
+      harness: "claude",
+      profileId: "anthropic:beta",
+      confirmOtherProject: "yes",
+    });
+    expect(badConfirm).toBe(false);
+    expect(world.records.has("claude")).toBe(false);
+
+    // Explicit confirmOtherProject: true succeeds, records via=page, and logs.
+    const [confirmedOk] = await send("harnesses.pool.add", operatorUi, {
+      harness: "claude",
+      profileId: "anthropic:beta",
+      confirmOtherProject: true,
+    });
+    expect(confirmedOk).toBe(true);
+    expect(listed()?.at(-1)).toEqual({
+      profileId: "anthropic:beta",
+      yes: { at: NOW, via: "page", phrase: "in_your_plan", otherProject: "Beta" },
+    });
+    expect(world.logs.some((line) => line.includes("evt=harness-pool-edited") && line.includes("Beta"))).toBe(true);
+  });
+
+  it("refuses a non-operator (agent) add of another project's plan account even if confirmOtherProject is passed, and blocks insertion via order", async () => {
+    world.extraProfiles = {
+      "anthropic:beta": {
+        type: "oauth",
+        provider: "anthropic",
+        access: "t-beta",
+        refresh: "r",
+        expires: NOW + 3_600_000,
+        metadata: { displayName: "Beta Plan" },
+      },
+    };
+    world.otherProjects.set("anthropic:beta", { accountProject: "Beta", harnessProject: "Alpha" });
+
+    const [ok, payload, error] = await send("harnesses.pool.add", agentTool, {
+      harness: "claude",
+      profileId: "anthropic:beta",
+      confirmOtherProject: true,
+    });
+    expect(ok).toBe(false);
+    expect(payload).toMatchObject({
+      code: "harness_pool_account_in_other_project",
+      otherProject: "Beta",
+      harnessProject: "Alpha",
+    });
+    expect(error?.message).toContain("Beta");
+    expect(error?.message).toContain("Alpha");
+    expect(world.records.has("claude")).toBe(false);
+
+    // Sibling writer harnesses.pool.order cannot insert another project's account either.
+    const [orderOk, orderPayload] = await send("harnesses.pool.order", agentTool, {
+      harness: "claude",
+      order: ["anthropic:beta"],
+    });
+    expect(orderOk).toBe(false);
+    expect(orderPayload).toMatchObject({ code: "invalid" });
+    expect(world.records.has("claude")).toBe(false);
+  });
+
+  it("fails closed on harnesses.pool.add when an account's project cannot be resolved", async () => {
+    world.extraProfiles = {
+      "anthropic:orphan": {
+        type: "oauth",
+        provider: "anthropic",
+        access: "t-orphan",
+        refresh: "r",
+        expires: NOW + 3_600_000,
+      },
+    };
+    world.otherProjects.set("anthropic:orphan", {
+      accountProject: "an unresolved project",
+      harnessProject: "Alpha",
+      unresolved: true,
+    });
+
+    const [ok, payload] = await send("harnesses.pool.add", operatorUi, {
+      harness: "claude",
+      profileId: "anthropic:orphan",
+    });
+    expect(ok).toBe(false);
+    expect(payload).toMatchObject({
+      code: "harness_pool_account_in_other_project",
+      unresolvedProject: true,
+    });
+    expect(world.records.has("claude")).toBe(false);
   });
 });
 

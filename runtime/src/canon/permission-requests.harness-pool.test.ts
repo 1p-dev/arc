@@ -53,8 +53,57 @@ describe("the harness-pool card", () => {
     ["a harness that is not a routing name", { harness: "Claude Code" }],
     ["a label over two lines", { label: "OpenAI\nNow" }],
     ["a place that is not one", { position: -1 }],
+    ["an unknown cross-project code", { code: "something_else" }],
+    [
+      "another project's account without naming both projects",
+      { phrase: "in_your_plan", code: "harness_pool_account_in_other_project", otherProject: "Beta" },
+    ],
+    [
+      "a multiline otherProject name",
+      {
+        phrase: "in_your_plan",
+        code: "harness_pool_account_in_other_project",
+        otherProject: "Beta\nLine2",
+        harnessProject: "Alpha",
+      },
+    ],
   ])("refuses %s", (_label, override) => {
     expect(normalizePermissionRequestChange({ ...ADD, ...override })).toMatchObject({ ok: false });
+  });
+
+  it("accepts another project's plan account card and names both projects in its description", () => {
+    const parsed = normalizePermissionRequestChange({
+      kind: "harness-pool",
+      harness: "claude",
+      harnessLabel: "Claude Code",
+      profileId: "anthropic:beta",
+      provider: "anthropic",
+      label: "Beta Sign-In",
+      phrase: "in_your_plan",
+      code: "harness_pool_account_in_other_project",
+      otherProject: "Beta",
+      harnessProject: "Alpha",
+      otherProjectReason: "anthropic:beta belongs to Beta, not Alpha (Claude Code).",
+    });
+    if (!parsed.ok) {
+      throw new Error(parsed.reason);
+    }
+    expect(parsed.change).toMatchObject({
+      kind: "harness-pool",
+      harness: "claude",
+      profileId: "anthropic:beta",
+      phrase: "in_your_plan",
+      code: "harness_pool_account_in_other_project",
+      otherProject: "Beta",
+      harnessProject: "Alpha",
+    });
+    const asked = describePermissionRequest({ requester: "Nova", target: "Nova", self: true }, parsed.change);
+    expect(asked).toContain("Beta");
+    expect(asked).toContain("Alpha");
+    expect(asked).toContain("Claude Code");
+    expect(
+      describePermissionRequestOutcome({ requester: "Nova", target: "Nova", self: true }, parsed.change, "approved"),
+    ).toContain("Beta");
   });
 });
 

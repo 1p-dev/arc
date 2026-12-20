@@ -49,9 +49,24 @@ const VIEW = {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.request.mockImplementation(async (method: string) =>
-    method === "harnesses.pool.get" ? VIEW : { changed: true, list: VIEW.list },
-  );
+  mocks.request.mockImplementation(async (method: string, params?: Record<string, unknown>) => {
+    if (method === "harnesses.pool.get") {
+      return VIEW;
+    }
+    if (method === "harnesses.pool.add") {
+      const profileId = typeof params?.profileId === "string" ? params.profileId : "";
+      const known =
+        VIEW.list.some((account) => account.profileId === profileId) ||
+        VIEW.addable.some((account) => account.profileId === profileId);
+      if (!known) {
+        const err = Object.assign(new Error(`There is no account ${profileId}.`), {
+          details: { code: "unknown_account" },
+        });
+        throw err;
+      }
+    }
+    return { changed: true, list: VIEW.list };
+  });
   mocks.askForAccess.mockResolvedValue({ ok: true, requestId: "req-1", question: "asks", message: "Asked." });
 });
 
@@ -143,6 +158,111 @@ describe("the harness_pools tool", () => {
   it("refuses a harness that is not a routing name, and an account it does not know", async () => {
     expect(await run({ action: "list", harness: "Claude Code" })).toMatchObject({ status: "error" });
     expect(await run({ action: "add", harness: "claude", profileId: "nobody" })).toMatchObject({ error: "not_found" });
+  });
+
+  it("raises a harness-pool approval card and writes nothing when adding another project's plan account (whether listed in addable or excluded)", async () => {
+    const refusalMessage =
+      "anthropic:beta belongs to Beta, not Alpha (Claude Code). Confirm adding it explicitly, or ask the operator on a card.";
+    mocks.request.mockImplementation(async (method: string, params?: Record<string, unknown>) => {
+      if (method === "harnesses.pool.get") {
+        return VIEW;
+      }
+      if (method === "harnesses.pool.add" && params?.profileId === "anthropic:beta") {
+        throw Object.assign(new Error(refusalMessage), {
+          details: {
+            code: "harness_pool_account_in_other_project",
+            phrase: "in_your_plan",
+            otherProject: "Beta",
+            harnessProject: "Alpha",
+            provider: "anthropic",
+            label: "Beta Plan",
+          },
+        });
+      }
+      return { changed: true, list: VIEW.list };
+    });
+
+    const result = (await run({
+      action: "add",
+      harness: "claude",
+      profileId: "anthropic:beta",
+      position: 1,
+    })) as Record<string, unknown>;
+
+    expect(mocks.askForAccess).toHaveBeenCalledWith(
+      expect.objectContaining({
+        requesterId: "main",
+        change: {
+          kind: "harness-pool",
+          harness: "claude",
+          harnessLabel: "Claude Code",
+          profileId: "anthropic:beta",
+          provider: "anthropic",
+          label: "Beta Plan",
+          phrase: "in_your_plan",
+          position: 1,
+          code: "harness_pool_account_in_other_project",
+          otherProject: "Beta",
+          harnessProject: "Alpha",
+          otherProjectReason: refusalMessage,
+        },
+      }),
+    );
+    expect(result).toMatchObject({
+      status: "ok",
+      asked: true,
+      pending: true,
+      code: "harness_pool_account_in_other_project",
+      otherProject: "Beta",
+      harnessProject: "Alpha",
+    });
+  });
+
+  it("raises a harness-pool approval card when the account's project cannot be resolved (fail closed)", async () => {
+    const refusalMessage =
+      "anthropic:home's project could not be resolved for Claude Code (Alpha). Confirm adding it explicitly, or ask the operator on a card.";
+    mocks.request.mockImplementation(async (method: string) => {
+      if (method === "harnesses.pool.get") {
+        return VIEW;
+      }
+      if (method === "harnesses.pool.add") {
+        throw Object.assign(new Error(refusalMessage), {
+          details: {
+            code: "harness_pool_account_in_other_project",
+            phrase: "in_your_plan",
+            otherProject: "an unresolved project",
+            harnessProject: "Alpha",
+            unresolvedProject: true,
+            provider: "anthropic",
+            label: "anthropic:home",
+          },
+        });
+      }
+      return { changed: true, list: VIEW.list };
+    });
+
+    const result = (await run({ action: "add", harness: "claude", profileId: "anthropic:home" })) as Record<
+      string,
+      unknown
+    >;
+
+    expect(mocks.askForAccess).toHaveBeenCalledWith(
+      expect.objectContaining({
+        change: expect.objectContaining({
+          kind: "harness-pool",
+          profileId: "anthropic:home",
+          code: "harness_pool_account_in_other_project",
+          otherProject: "an unresolved project",
+          harnessProject: "Alpha",
+        }),
+      }),
+    );
+    expect(result).toMatchObject({
+      status: "ok",
+      asked: true,
+      pending: true,
+      code: "harness_pool_account_in_other_project",
+    });
   });
 });
 

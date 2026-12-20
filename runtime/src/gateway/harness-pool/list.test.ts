@@ -183,10 +183,21 @@ describe("a harness's list of accounts", () => {
           "b",
           { profileId: "a" },
           { profileId: "c", yes: { at: "x" } },
+          {
+            profileId: "d",
+            yes: { at: NOW, via: "page", phrase: "in_your_plan", otherProject: "Beta" },
+          },
         ],
         out: ["d", 3, "d"],
       }),
-    ).toEqual({ accounts: [{ profileId: "a" }, { profileId: "c" }], out: ["d"] });
+    ).toEqual({
+      accounts: [
+        { profileId: "a" },
+        { profileId: "c" },
+        { profileId: "d", yes: { at: NOW, via: "page", phrase: "in_your_plan", otherProject: "Beta" } },
+      ],
+      out: ["d"],
+    });
     expect(parseHarnessPoolRecord(undefined)).toBeUndefined();
   });
 

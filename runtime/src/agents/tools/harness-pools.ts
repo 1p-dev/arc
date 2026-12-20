@@ -213,6 +213,37 @@ async function list(harness: string) {
   });
 }
 
+type PoolAddRefusalDetails = {
+  code?: string;
+  phrase?: BillingPhrase;
+  otherProject?: string;
+  harnessProject?: string;
+  unresolvedProject?: boolean;
+  provider?: string;
+  label?: string;
+  fingerprint?: string;
+};
+
+function readPoolAddRefusal(error: unknown): { details: PoolAddRefusalDetails; message: string } | undefined {
+  if (!error || typeof error !== "object") {
+    return undefined;
+  }
+  const record = error as { details?: unknown; message?: unknown; code?: unknown };
+  const details =
+    record.details && typeof record.details === "object" && !Array.isArray(record.details)
+      ? (record.details as PoolAddRefusalDetails)
+      : typeof record.code === "string"
+        ? (record as PoolAddRefusalDetails)
+        : undefined;
+  if (!details || typeof details.code !== "string") {
+    return undefined;
+  }
+  return {
+    details,
+    message: typeof record.message === "string" && record.message.trim() ? record.message.trim() : details.code,
+  };
+}
+
 async function add(ctx: HarnessPoolsToolContext, agentId: string, harness: string, params: Record<string, unknown>) {
   const profileId = typeof params.profileId === "string" ? params.profileId.trim() : "";
   if (!profileId) {
@@ -223,16 +254,14 @@ async function add(ctx: HarnessPoolsToolContext, agentId: string, harness: strin
   const name = harnessDisplayName(harness);
   const listed = view.list?.find((account) => account.profileId === profileId);
   const account = listed ?? view.addable?.find((one) => one.profileId === profileId);
-  if (!account) {
-    return err("not_found", `No account ${profileId}. Use action=list to see the account ids.`);
-  }
-  const elsewhere = account.served
-    ? ""
-    : account.routerAccount?.type
-      ? ` ${name}'s models come from ${providersOf(view)}, so it serves ${name} only once its model chain names a matching ${account.routerAccount.type} model.`
-      : ` ${name}'s models come from ${providersOf(view)}, so it serves ${name} only once its model chain names one of ${account.provider}'s models.`;
+  const elsewhere =
+    !account || account.served
+      ? ""
+      : account.routerAccount?.type
+        ? ` ${name}'s models come from ${providersOf(view)}, so it serves ${name} only once its model chain names a matching ${account.routerAccount.type} model.`
+        : ` ${name}'s models come from ${providersOf(view)}, so it serves ${name} only once its model chain names one of ${account.provider}'s models.`;
   // An account that can bill goes in only with the operator's yes; one listed whose yes still holds needs none.
-  if (account.canBill && (!listed || listed.state === "needs-ok")) {
+  if (account && account.canBill && (!listed || listed.state === "needs-ok")) {
     const label = account.label ?? profileId;
     const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : undefined;
     const reason =
@@ -274,17 +303,127 @@ async function add(ctx: HarnessPoolsToolContext, agentId: string, harness: strin
       note: `${asking.message} ${label} can bill (${bills(account.phrase)}), so it goes into ${name}'s accounts only with the operator's Allow on the card in this chat. Nothing changes until they answer.${elsewhere}`,
     });
   }
-  const added = await rpc<{ changed: boolean; list: ListEntry[] }>("harnesses.pool.add", {
-    harness,
-    profileId,
-    ...(position !== undefined ? { position } : {}),
-  });
+  let added: { changed: boolean; list: ListEntry[] };
+  try {
+    added = await rpc<{ changed: boolean; list: ListEntry[] }>("harnesses.pool.add", {
+      harness,
+      profileId,
+      ...(position !== undefined ? { position } : {}),
+    });
+  } catch (rpcError) {
+    const refusal = readPoolAddRefusal(rpcError);
+    if (refusal?.details.code === "unknown_account") {
+      return err("not_found", `No account ${profileId}. Use action=list to see the account ids.`);
+    }
+    if (refusal?.details.code === "harness_pool_account_in_other_project") {
+      const provider = account?.provider ?? refusal.details.provider ?? "";
+      const label = account?.label ?? refusal.details.label ?? profileId;
+      const phrase: BillingPhrase =
+        account?.phrase ?? (isBillingPhrase(refusal.details.phrase) ? refusal.details.phrase : "in_your_plan");
+      const fingerprint = account?.fingerprint ?? refusal.details.fingerprint;
+      const otherProject = refusal.details.otherProject ?? "an unresolved project";
+      const harnessProject = refusal.details.harnessProject ?? name;
+      const otherProjectReason = refusal.message;
+      const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : undefined;
+      const reason =
+        typeof params.reason === "string" && params.reason.trim()
+          ? `${params.reason.trim()} (${otherProjectReason})`
+          : otherProjectReason;
+      const asking = await askForAccess({
+        requesterId: agentId,
+        change: {
+          kind: "harness-pool",
+          harness,
+          harnessLabel: name,
+          profileId,
+          provider,
+          label,
+          phrase,
+          code: "harness_pool_account_in_other_project",
+          otherProject,
+          harnessProject,
+          otherProjectReason,
+          ...(position !== undefined ? { position } : {}),
+          ...(fingerprint ? { fingerprint } : {}),
+          ...(account?.routerAccount?.type ? { routerType: account.routerAccount.type } : {}),
+          ...(account?.routerAccount?.routerLabel ? { routerLabel: account.routerAccount.routerLabel } : {}),
+        },
+        reason,
+        sessionKey,
+        operatorDeviceTurn: ctx.operatorDeviceTurn ?? { sessionKey, agentId },
+      });
+      if (!asking.ok) {
+        return err(asking.denial ? "operator_only" : "ask_refused", asking.message);
+      }
+      return ok({
+        harness,
+        profileId,
+        asked: true,
+        pending: true,
+        code: "harness_pool_account_in_other_project",
+        otherProject,
+        harnessProject,
+        requestId: asking.requestId,
+        question: asking.question,
+        ...(asking.alreadyAsked ? { alreadyAsked: true } : {}),
+        bills: bills(phrase),
+        note: `${asking.message} ${otherProjectReason} Nothing changes until the operator approves on the card in this chat.${elsewhere}`,
+      });
+    }
+    if (refusal?.details.code === "needs_yes") {
+      const provider = account?.provider ?? refusal.details.provider ?? "";
+      const label = account?.label ?? refusal.details.label ?? profileId;
+      const phrase: BillingPhrase =
+        account?.phrase ?? (isBillingPhrase(refusal.details.phrase) ? refusal.details.phrase : "pay_per_use");
+      const fingerprint = account?.fingerprint ?? refusal.details.fingerprint;
+      const sessionKey = typeof ctx.sessionKey === "string" ? ctx.sessionKey : undefined;
+      const reason =
+        typeof params.reason === "string" && params.reason.trim()
+          ? params.reason.trim()
+          : `Adding ${label} to ${name}'s accounts, as you asked.`;
+      const asking = await askForAccess({
+        requesterId: agentId,
+        change: {
+          kind: "harness-pool",
+          harness,
+          harnessLabel: name,
+          profileId,
+          provider,
+          label,
+          phrase,
+          ...(position !== undefined ? { position } : {}),
+          ...(fingerprint ? { fingerprint } : {}),
+          ...(account?.routerAccount?.type ? { routerType: account.routerAccount.type } : {}),
+          ...(account?.routerAccount?.routerLabel ? { routerLabel: account.routerAccount.routerLabel } : {}),
+        },
+        reason,
+        sessionKey,
+        operatorDeviceTurn: ctx.operatorDeviceTurn ?? { sessionKey, agentId },
+      });
+      if (!asking.ok) {
+        return err(asking.denial ? "operator_only" : "ask_refused", asking.message);
+      }
+      return ok({
+        harness,
+        profileId,
+        asked: true,
+        pending: true,
+        requestId: asking.requestId,
+        question: asking.question,
+        ...(asking.alreadyAsked ? { alreadyAsked: true } : {}),
+        bills: bills(phrase),
+        note: `${asking.message} ${label} can bill (${bills(phrase)}), so it goes into ${name}'s accounts only with the operator's Allow on the card in this chat. Nothing changes until they answer.${elsewhere}`,
+      });
+    }
+    throw rpcError;
+  }
+  const displayLabel = account?.label ?? profileId;
   return ok({
     harness,
     profileId,
     changed: added.changed,
     list: await refreshedList(harness, added.list),
-    note: `${added.changed ? `${account.label ?? profileId} is in ${name}'s accounts now` : `${account.label ?? profileId} was already there`}; it ${account.canBill ? `bills (${bills(account.phrase)}), with the operator's yes` : "cannot bill"}. It applies from ${name}'s next request.${elsewhere}`,
+    note: `${added.changed ? `${displayLabel} is in ${name}'s accounts now` : `${displayLabel} was already there`}; it ${account?.canBill ? `bills (${bills(account.phrase)}), with the operator's yes` : "cannot bill"}. It applies from ${name}'s next request.${elsewhere}`,
   });
 }
 
@@ -522,7 +661,7 @@ export function createHarnessPoolsTool(ctx: HarnessPoolsToolContext = {}) {
       `The accounts each coding harness may use (its pool), in the order it tries them, as Admin, Harnesses shows them: harness is the harness's routing name, ${HARNESS_ROSTER}. ` +
       "A harness's own family's plan accounts are in it by themselves (Claude sign-ins in Claude Code's, ChatGPT sign-ins in Codex's, Kimi Code keys in Kimi Code's, GitHub Copilot accounts in GitHub Copilot CLI's), a new sign-in too; anything else (a key that bills, another family's account) is in it only once added. OpenCode has no family: its list starts empty. GitHub Copilot CLI has no sign-in of its own: it runs only on this list. " +
       "action=list (harness): the list with how each bills, where each stands (ready, cooling until, parked, signed-out, needs-ok) and whether the harness's models come from its provider, and the accounts that could be added. " +
-      "action=add (harness, profileId, position: from 0, the end when left out; reason: one sentence for the card): an account that cannot bill goes in at once; one that can bill raises a card in this chat showing the account and how it bills, and goes in only on the operator's yes; never put one in any other way. " +
+      "action=add (harness, profileId, position: from 0, the end when left out; reason: one sentence for the card): a same-project account that cannot bill goes in at once; one that can bill or belongs to another project raises a card in this chat and goes in only on the operator's yes; never put one in any other way. " +
       "action=remove (harness, profileId): out at once, and it stays out, a plan account of the family included, until added again. " +
       "action=order (harness, order: account ids in the order to try them; those left out follow in their order). A cooling account is tried last while it cools, whatever the order. " +
       "action=set (harness, setting: reporting or connectors, value: on, off or default, which is off): whether the harness's sessions report usage and errors to its maker, and whether Claude Code loads the operator's claude.ai connectors; both are off unless the operator turns one on. Only when the operator asks in their own message; action=list shows each and what off turns off. " +
