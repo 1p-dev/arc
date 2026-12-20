@@ -258,7 +258,7 @@ export function resolveActivePoolForContext(
       readAgentPoolStrict: readAgentStrict,
       isPoolFenceSeen: checkPoolFenceSeen,
       onPoolIgnored: (event) => {
-        log.warn(
+        log.debug(
           `evt=active-pool-${event.tier}-pool-outside-project project=${event.projectId} pool=${event.poolId}${event.assignedBy ? ` assignedBy=${event.assignedBy}` : ""} allowed=${event.allowedPools.join(",")}`,
         );
       },
