@@ -1739,10 +1739,10 @@ service_block() {
 fold_block="$(service_block fold)"
 qdrant_block="$(service_block qdrant)"
 gateway_block="$(service_block gateway)"
-for var in GOOGLE_API_KEY OPENROUTER_API_KEY OLLAMA_URL INDEXING_CONCURRENCY CHUNK_SUMMARY_CONCURRENCY; do
+for var in GOOGLE_API_KEY OPENROUTER_API_KEY OLLAMA_URL INDEXING_CONCURRENCY CHUNK_SUMMARY_CONCURRENCY LLM_REQUEST_TIMEOUT_SECS; do
   assert_not_contains "$fold_block" "      ${var}: \${" "9a: fold service takes ${var} from .env via env_file, not shell interpolation"
 done
-for var in INDEXING_CONCURRENCY CHUNK_SUMMARY_CONCURRENCY; do
+for var in INDEXING_CONCURRENCY CHUNK_SUMMARY_CONCURRENCY LLM_REQUEST_TIMEOUT_SECS; do
   assert_not_contains "$(awk '/^write_env_file\(\) \{$/{on=1} on{print} on && /^\}$/{exit}' "${DEPLOY_DIR}/install.sh")" "$var" "9a: install.sh does not write ${var}"
 done
 assert_contains "$fold_block" '      OPENAI_API_KEY: ""' "9a: fold service clears OPENAI_API_KEY from env_file (Fold would also turn it on as an LLM)"
@@ -2843,6 +2843,7 @@ COVERED_ENV_ONLY_VARS=(
   INDEXING_MAX_FILE_BYTES
   INDEXING_CONCURRENCY
   CHUNK_SUMMARY_CONCURRENCY
+  LLM_REQUEST_TIMEOUT_SECS
   VOICE_BOT_URL
   VOICE_BOT_PUBLIC_URL
   ANTHROPIC_API_KEY
@@ -2904,11 +2905,22 @@ assert_not_contains "$entry_env" "PLAYER_ONE_SEED_PASSWORD=" "12b: fold entrypoi
 assert_not_contains "$entry_env" "FOLD_TOKEN=" "12b: fold entrypoint unsets FOLD_TOKEN after mapping"
 assert_not_contains "$entry_env" "PLAYER_ONE_GATEWAY_TOKEN=" "12b: fold entrypoint unsets PLAYER_ONE_GATEWAY_TOKEN after mapping"
 set +e
-entry_env="$(run_entry FOLD_TOKEN=fold_dotenv99_good GOOGLE_API_KEY=gk_good INDEXING_MAX_FILE_BYTES=5242880)" # secret-scan-ok: fake test value
+entry_env="$(run_entry FOLD_TOKEN=fold_dotenv99_good GOOGLE_API_KEY=gk_good INDEXING_MAX_FILE_BYTES=5242880 INDEXING_CONCURRENCY= CHUNK_SUMMARY_CONCURRENCY= LLM_REQUEST_TIMEOUT_SECS=)" # secret-scan-ok: fake test value
 rc=$?
 set -e
 assert_eq "$rc" "0" "12b: fold entrypoint starts with custom INDEXING_MAX_FILE_BYTES"
 assert_contains "$entry_env" "INDEXING_MAX_FILE_BYTES=5242880" "12b: fold entrypoint preserves custom INDEXING_MAX_FILE_BYTES from .env"
+for var in INDEXING_CONCURRENCY CHUNK_SUMMARY_CONCURRENCY LLM_REQUEST_TIMEOUT_SECS; do
+  assert_not_contains "$entry_env" "${var}=" "12b: fold entrypoint unsets empty ${var}"
+done
+set +e
+entry_env="$(run_entry FOLD_TOKEN=fold_dotenv99_good GOOGLE_API_KEY=gk_good INDEXING_CONCURRENCY=1 CHUNK_SUMMARY_CONCURRENCY=2 LLM_REQUEST_TIMEOUT_SECS=300)" # secret-scan-ok: fake test value
+rc=$?
+set -e
+assert_eq "$rc" "0" "12b: fold entrypoint starts with custom concurrency and LLM timeout"
+assert_contains "$entry_env" "INDEXING_CONCURRENCY=1" "12b: fold entrypoint preserves INDEXING_CONCURRENCY from .env"
+assert_contains "$entry_env" "CHUNK_SUMMARY_CONCURRENCY=2" "12b: fold entrypoint preserves CHUNK_SUMMARY_CONCURRENCY from .env"
+assert_contains "$entry_env" "LLM_REQUEST_TIMEOUT_SECS=300" "12b: fold entrypoint preserves LLM_REQUEST_TIMEOUT_SECS from .env"
 
 # 12b2. start.sh compose bootstrap defaults Fold wiring when absent from .env,
 #       preserves explicit .env values, clears Fold embedding keys, and refuses
@@ -2971,6 +2983,7 @@ if [[ "${1:-}" == "compose" ]]; then
       PLAYER_ONE_CONTENT_URL PLAYER_ONE_CONTENT_HOST \
       PLAYER_ONE_ROUTER_URL PLAYER_ONE_ROUTER_HOST \
       SEARCH_INDEXER_API_KEY GOOGLE_API_KEY OPENROUTER_API_KEY OLLAMA_URL \
+      INDEXING_CONCURRENCY CHUNK_SUMMARY_CONCURRENCY LLM_REQUEST_TIMEOUT_SECS \
       ANTHROPIC_API_KEY OPENAI_API_KEY \
       TELEGRAM_BOT_TOKEN DISCORD_BOT_TOKEN SLACK_BOT_TOKEN SLACK_APP_TOKEN \
       VOICE_BOT_URL VOICE_BOT_PUBLIC_URL VOICE_BOT_LOG_LEVEL \
@@ -3007,6 +3020,9 @@ HOSTILE_ENV=(
   GOOGLE_API_KEY=evil-gemini-key # secret-scan-ok: fake test value
   OPENROUTER_API_KEY=evil-openrouter-key # secret-scan-ok: fake test value
   OLLAMA_URL=http://evil-ollama.example:11434
+  INDEXING_CONCURRENCY=99
+  CHUNK_SUMMARY_CONCURRENCY=99
+  LLM_REQUEST_TIMEOUT_SECS=999
   ANTHROPIC_API_KEY=evil-anthropic-key # secret-scan-ok: fake test value
   OPENAI_API_KEY=evil-openai-key # secret-scan-ok: fake test value
   TELEGRAM_BOT_TOKEN=evil-tg
@@ -3042,6 +3058,7 @@ assert_clean_compose_env() {
     "PLAYER_ONE_CONTENT_URL=" "PLAYER_ONE_CONTENT_HOST=" \
     "PLAYER_ONE_ROUTER_URL=" "PLAYER_ONE_ROUTER_HOST=" \
     "SEARCH_INDEXER_API_KEY=" "GOOGLE_API_KEY=" "OPENROUTER_API_KEY=" "OLLAMA_URL=" \
+    "INDEXING_CONCURRENCY=" "CHUNK_SUMMARY_CONCURRENCY=" "LLM_REQUEST_TIMEOUT_SECS=" \
     "ANTHROPIC_API_KEY=" "OPENAI_API_KEY=" \
     "TELEGRAM_BOT_TOKEN=" "DISCORD_BOT_TOKEN=" "SLACK_BOT_TOKEN=" "SLACK_APP_TOKEN=" \
     "VOICE_BOT_URL=" "VOICE_BOT_PUBLIC_URL=" "VOICE_BOT_LOG_LEVEL=" \

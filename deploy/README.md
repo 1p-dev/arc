@@ -192,7 +192,7 @@ cd ~/arc
 
 First it estimates what the rebuild sends, and to which provider and `.env` variable, counting the way Fold's rebuild works: for each indexed chunk, the whole source lines it covers plus its summary; for any other memory, its text. It reads every indexed file once inside the Fold container (a few minutes on a very large install), and only the total leaves it. It shows a range, from bytes ÷ 4 to bytes ÷ 1.5 tokens (the provider's own count may differ), and the high end's cost at published prices for Gemini and OpenRouter; an Ollama rebuild has no API cost. Files with very long lines (exports, minified JSON) can make this tens of millions of tokens, which a paid key bills for. A Fold release whose rebuild caps each row at 12,288 bytes is counted with that cap. `--verbose` also prints the byte total, the cap and the Fold version. Then it asks once (y/N, with the number of projects; `--yes` skips the question), removes Fold's old provider, removes `qdrant-data` only, writes the new provider to `.env` and empties the other two (the previous `.env` is kept as `.env.pre-switch.<time>`, mode 600), starts Arc, and rebuilds every project's vectors, waiting until each has finished. Fold's token stays inside the Fold container throughout.
 
-**Stopping cancels the rebuild.** Fold's rebuild jobs ignore a project pause and start again by themselves after a rate limit, so they would keep spending on a paid key. Ctrl-C, or any failure part way, cancels every rebuild job the command started and lists them. Start it again with `./upgrade.sh --rebuild-embeddings`, which shows the same estimate and asks first.
+**Stopping cancels the rebuild.** A stopped rebuild would otherwise resume by itself once a rate limit clears, and keep spending on a paid key. Ctrl-C, or any failure part way, cancels every rebuild job the command started and lists them. Start it again with `./upgrade.sh --rebuild-embeddings`, which shows the same estimate and asks first.
 
 **Rows that couldn't be rebuilt in place.** If Fold defers any rows (for example, files indexed under an older chunker or a different chunk size), the command waits for Fold's follow-up reindex to finish and then reports, per project, how many rows in how many files couldn't be rebuilt and the command to run a forced full rebuild (`POST /projects/<id>/reindex` with `{"force":true}`). A forced rebuild re-summarises every file in that project (using LLM tokens as well as embeddings), so `./upgrade.sh` never runs it automatically.
 
@@ -235,7 +235,7 @@ while ids="$(api "http://127.0.0.1:3030/projects?limit=100&offset=$off" | grep -
 done'
 ```
 
-To stop a rebuild by hand, cancel its jobs. Pausing a project does not stop them:
+To stop a rebuild by hand, cancel its jobs:
 
 ```bash
 docker compose exec -T fold sh -c 'tok="${ADMIN_API_KEY:-}"; [ -n "$tok" ] || tok="${FOLD_TOKEN:-}"; [ -n "$tok" ] || tok="$(cat /run/fold-secret/token)"
@@ -342,8 +342,9 @@ Secrets, provider keys, and service wiring come from `.env` only; shell exports 
 | `QDRANT_URL` | Internal | `http://qdrant:6334` | Qdrant gRPC endpoint. |
 | `FILE_WATCHER_ENABLED` | Internal | `false` | Keeps indexing driven by the runtime's change notifier. |
 | `INDEXING_MAX_FILE_BYTES` | Optional | `2097152` (2 MiB) | Files larger than this are skipped (Fold records the skip) instead of being embedded and summarised. |
-| `INDEXING_CONCURRENCY` | Optional | *(empty; Fold default `4`)* | Files indexed at once. **Known issue:** Fold's LLM timeout is a fixed 60 s, so if Arc's own chat model is a slow local model, files can fail to index while the job still says completed; set both this and `CHUNK_SUMMARY_CONCURRENCY` to `1` to avoid it. |
-| `CHUNK_SUMMARY_CONCURRENCY` | Optional | *(empty; Fold default `6`)* | Summary LLM calls in flight at once. **Known issue:** set both this and `INDEXING_CONCURRENCY` to `1` if Arc's own chat model is a slow local model (see above). |
+| `INDEXING_CONCURRENCY` | Optional | *(empty; Fold default `4`)* | Files indexed at once. **Known issue:** Fold's LLM timeout is 120 s and configurable; if Arc's own chat model is a slow local model and still times out, raise `LLM_REQUEST_TIMEOUT_SECS`, and setting both this and `CHUNK_SUMMARY_CONCURRENCY` to `1` still helps. |
+| `CHUNK_SUMMARY_CONCURRENCY` | Optional | *(empty; Fold default `6`)* | Summary LLM calls in flight at once. **Known issue:** if Arc's own chat model is a slow local model and still times out, raise `LLM_REQUEST_TIMEOUT_SECS` and set both this and `INDEXING_CONCURRENCY` to `1` (see above). |
+| `LLM_REQUEST_TIMEOUT_SECS` | Optional | *(empty; Fold default `120`)* | Seconds before Fold times out an LLM call. Raise this if Arc's own chat model is a slow local model and indexing times out; lowering `INDEXING_CONCURRENCY` and `CHUNK_SUMMARY_CONCURRENCY` to `1` still helps. |
 | `LLM_PROVIDER_ARC_*` | Internal | *(set in Compose)* | Wires Fold's LLM calls (summaries) to `http://gateway:18789/v1` using `PLAYER_ONE_GATEWAY_TOKEN`. Not used for embeddings. |
 
 **When a file is missing from search:** Files pushed to Fold by Arc (`notify-changes`) aren't flagged in Fold's health when they fail yet, so if a file you added is still missing (for example after a slow local model timed out), run a non-force reindex on that project. On screen, click **Index changes** on the memory space's Fold tab (`/manage/memories/<slug>/fold`), or ask the assistant to reindex that workspace (the **Reindex** button in a workspace's Fold panel runs a full re-index rather than an incremental pass). From the command line, send a non-force `POST /projects/<id>/reindex` with the token kept on stdin inside the Fold container:
