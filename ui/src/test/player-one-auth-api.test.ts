@@ -9,6 +9,7 @@
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { isSelfHostedInstall, resetSelfHostedForTests } from "@/lib/self-hosted";
 import { createPlayerOneAuthApi } from "@/gateway/playerOneAuthApi";
 
 const BASE = "https://instance.example.test";
@@ -149,5 +150,43 @@ describe("createPlayerOneAuthApi: the platform sign-in calls", () => {
     // The one answer with no `signIn`: the client's own, when the runtime
     // could not be reached. The form keeps the method it last knew.
     expect(await api.gatewayStatus()).toEqual({ gatewayReachable: true });
+  });
+
+  it("remembers selfHosted: true across network outages and clears it when a hosted server answers", async () => {
+    resetSelfHostedForTests();
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            gatewayReachable: true,
+            signIn: { methods: ["password"] },
+            selfHosted: true,
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+      )
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ gatewayReachable: true, signIn: { methods: ["password"] } }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+    const api = createPlayerOneAuthApi(BASE, () => "");
+
+    expect(isSelfHostedInstall()).toBe(false);
+    await api.gatewayStatus();
+    expect(isSelfHostedInstall()).toBe(true);
+
+    // Network error (fail-open) preserves the remembered self-hosted flag.
+    await api.gatewayStatus();
+    expect(isSelfHostedInstall()).toBe(true);
+
+    // A hosted server answering without selfHosted clears it.
+    await api.gatewayStatus();
+    expect(isSelfHostedInstall()).toBe(false);
+    resetSelfHostedForTests();
   });
 });

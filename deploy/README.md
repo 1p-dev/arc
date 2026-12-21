@@ -307,7 +307,7 @@ Secrets, provider keys, and service wiring come from `.env` only; shell exports 
 | `PLAYER_ONE_STATE_DIR` | Internal | `/data/state` | Container path for persistent runtime state. |
 | `PLAYER_ONE_VAULT_KEY_FILE` | Internal | `/home/node/.1p/vault-keys/keyring.json` | Vault key-encryption-key path (stored on `player-one-home`, separate from `vault.db` on `player-one-state`). |
 | `PLAYER_ONE_VAULT_AUTO_INIT` | Internal | `1` | Auto-initialise the vault keyring on a fresh volume. |
-| `PLAYER_ONE_DEPLOY` | Internal | `compose` | Marks the gateway as a self-hosted Compose install, so Arc can show hints that need a shell in the install folder. Set in `docker-compose.yml`, not `.env`. |
+| `PLAYER_ONE_DEPLOY` | Internal | `compose` | Marks the gateway and UI containers as a self-hosted Compose install, so Arc can show hints that need a shell in the install folder even before the gateway connects. Set in `docker-compose.yml`, not `.env`. |
 
 ### Search indexer (`search-indexer`)
 

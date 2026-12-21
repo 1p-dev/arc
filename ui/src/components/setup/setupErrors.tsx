@@ -1,4 +1,5 @@
 /* eslint-disable react-refresh/only-export-components */
+import type { ReactNode } from "react";
 import { Info, TriangleAlert } from "lucide-react";
 import { PlayerOneAuthHttpError, PlayerOneAuthNetworkError } from "@/gateway/playerOneAuthApi";
 import { Notice, NoticeText, NoticeTitle } from "@/components/ui/notice";
@@ -6,7 +7,7 @@ import type { PlatformSignInErrorCode } from "@/lib/platform-sign-in";
 
 export interface ErrorInfo {
   title: string;
-  description: string;
+  description: ReactNode;
 }
 
 /**
@@ -20,6 +21,32 @@ export const INSTANCE_UNAVAILABLE: ErrorInfo = {
   description:
     "This usually means an update is installing. We'll reconnect you automatically; if you're still waiting after ten minutes, let us know.",
 };
+
+/**
+ * Self-hosted counterpart to {@link INSTANCE_UNAVAILABLE} and
+ * {@link INSTANCE_RECONNECTING}. On a self-hosted Compose install there is no
+ * hosted update running, so telling the operator "an update is installing"
+ * points them the wrong way. Point at `./smoke-check.sh` in the install
+ * folder, matching the Fold not-answering hint.
+ */
+export const SELF_HOSTED_INSTANCE_UNAVAILABLE: ErrorInfo = {
+  title: "Can't reach Arc's server",
+  description: (
+    <>
+      Arc will keep trying to connect. Run{" "}
+      <code className="whitespace-nowrap font-mono text-[0.95em]">./smoke-check.sh</code> in your
+      Arc install folder to see why.
+    </>
+  ),
+};
+
+export function resolveInstanceUnavailable(selfHosted?: boolean): ErrorInfo {
+  return selfHosted ? SELF_HOSTED_INSTANCE_UNAVAILABLE : INSTANCE_UNAVAILABLE;
+}
+
+export function resolveInstanceReconnecting(selfHosted?: boolean): ErrorInfo {
+  return selfHosted ? SELF_HOSTED_INSTANCE_UNAVAILABLE : INSTANCE_RECONNECTING;
+}
 
 /**
  * Shown while sign-in is retrying on its own, in place of the alarm above.
@@ -115,7 +142,15 @@ export function getPlatformSignInErrorInfo(code: PlatformSignInErrorCode): Error
   }
 }
 
-export function getErrorInfo(error: unknown): ErrorInfo {
+export function getErrorInfo(error: unknown, options?: { selfHosted?: boolean }): ErrorInfo {
+  const info = resolveRawErrorInfo(error);
+  if (info === INSTANCE_UNAVAILABLE && options?.selfHosted) {
+    return SELF_HOSTED_INSTANCE_UNAVAILABLE;
+  }
+  return info;
+}
+
+function resolveRawErrorInfo(error: unknown): ErrorInfo {
   if (error instanceof PlayerOneAuthHttpError) {
     return getHttpErrorInfo(error);
   }
@@ -253,6 +288,6 @@ export function ErrorInfoBox({ info, tone = "error" }: { info: ErrorInfo; tone?:
   );
 }
 
-export function ErrorDetail({ error }: { error: unknown }) {
-  return <ErrorInfoBox info={getErrorInfo(error)} />;
+export function ErrorDetail({ error, selfHosted }: { error: unknown; selfHosted?: boolean }) {
+  return <ErrorInfoBox info={getErrorInfo(error, { selfHosted })} />;
 }

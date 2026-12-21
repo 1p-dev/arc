@@ -55,6 +55,11 @@ export interface GatewayStatusResponse {
    * in playerOneAuthApi.ts), where the form keeps the method it last knew.
    */
   signIn?: SignInStatus;
+  /**
+   * True only on a self-hosted Compose install (`PLAYER_ONE_DEPLOY=compose`).
+   * Absent on hosted installs.
+   */
+  selfHosted?: boolean;
 }
 
 /** What `POST /api/auth/oidc/complete` takes: the gateway's one-time code with this browser's verifier and device. */

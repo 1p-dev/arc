@@ -1333,7 +1333,8 @@ async function handleAuthRoute(params: {
           deviceCode,
         }
       : { methods: ["password"], deviceCode };
-    sendJson(res, 200, { gatewayReachable, gatewayUrl: service.gatewayUrl, signIn });
+    const selfHosted = process.env.PLAYER_ONE_DEPLOY === "compose" ? { selfHosted: true as const } : {};
+    sendJson(res, 200, { gatewayReachable, gatewayUrl: service.gatewayUrl, signIn, ...selfHosted });
     return;
   }
 
