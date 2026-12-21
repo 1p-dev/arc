@@ -851,7 +851,7 @@ describe("the router's plain pool across account pools", () => {
     expect(resolveAuthProfileOrder({ ...base, routableFor: "chat", named: ["cliproxy:default"] })).toEqual([]);
     expect(resolveAuthProfileOrder({ ...base, named: ["cliproxy:default"] })).toEqual([]);
     // An agent's side call naming the model (an image, say) is on purpose for its kind, never the operator's chat pick.
-    expect(resolveAuthProfileOrder({ ...base, routableFor: "image", use: "on-purpose" })).toEqual([]);
+    expect(resolveAuthProfileOrder({ ...base, routableFor: "image-generation", use: "on-purpose" })).toEqual([]);
     expect(resolveAuthProfileOrder({ ...base, routableFor: "chat", use: "on-purpose" })).toEqual(["cliproxy:default"]);
   });
 
