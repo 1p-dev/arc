@@ -89,7 +89,9 @@ describe("a plan router's billing in the picker", () => {
     expect(billingPhraseServingKind("cliproxy", "chat", "claude-opus-5-5")).toBe("pay_per_use");
     const flatRate = {
       ...bare,
-      ownerBilling: { [CONNECTION]: { default: { mode: "flat_rate", by: "operator", at: "2026-12-21T00:00:00.000Z" } } },
+      ownerBilling: {
+        [CONNECTION]: { default: { mode: "flat_rate", by: "operator", at: "2026-12-21T00:00:00.000Z" } },
+      },
     } as AuthProfileStore;
     useStore(flatRate);
     expect(billingPhraseServingKind("cliproxy", "chat", "claude-opus-5-5")).toBe("in_your_plan");
