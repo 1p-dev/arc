@@ -226,12 +226,59 @@ export function pageOpenCheck(
 export const APP_OPEN_MIN_GAP_MS = 1000;
 
 /**
+ * Maximum time to wait for cross-process iframe focus (`document.activeElement === iframe`) to arrive after a real
+ * click inside a sandboxed OOPIF whose `MessagePort` `{ t: "open" }` beat the parent renderer's focus update.
+ */
+export const APP_OPEN_FOCUS_SETTLE_MS = 100;
+
+/**
  * Whether the page has user activation now. The person's click or key in the app's frame activates this page too (user
  * activation reaches every ancestor of the frame it happened in), and it lapses after a few seconds. A browser with no
  * `navigator.userActivation` has none to give, so nothing opens there: it fails closed.
  */
 export function pageHasUserActivation(): boolean {
   return typeof navigator !== "undefined" && (navigator as Navigator & { userActivation?: { isActive: boolean } }).userActivation?.isActive === true;
+}
+
+/**
+ * Waits briefly (up to `maxWaitMs`) for cross-process iframe focus to settle on this frame after a click whose
+ * `MessagePort` message arrived before the parent's `blur` / `document.activeElement` update. Never grants focus on
+ * its own: resolves `true` only if `inFrame()` actually becomes `true` within the bound.
+ */
+export function waitForFrameFocus(
+  inFrame: () => boolean,
+  maxWaitMs = APP_OPEN_FOCUS_SETTLE_MS,
+  signal?: AbortSignal,
+): Promise<boolean> {
+  if (inFrame()) return Promise.resolve(true);
+  if (signal?.aborted || typeof window === "undefined") return Promise.resolve(false);
+  return new Promise<boolean>((resolve) => {
+    let done = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let raf: number | null = null;
+    const finish = (ok: boolean) => {
+      if (done) return;
+      done = true;
+      window.removeEventListener("blur", check);
+      signal?.removeEventListener("abort", onAbort);
+      if (timer !== null) clearTimeout(timer);
+      if (raf !== null && typeof cancelAnimationFrame === "function") cancelAnimationFrame(raf);
+      resolve(ok);
+    };
+    const check = () => {
+      if (inFrame()) finish(true);
+    };
+    const onAbort = () => finish(false);
+    window.addEventListener("blur", check);
+    signal?.addEventListener("abort", onAbort, { once: true });
+    if (typeof requestAnimationFrame === "function") {
+      raf = requestAnimationFrame(() => {
+        raf = null;
+        if (inFrame()) finish(true);
+      });
+    }
+    timer = setTimeout(() => finish(inFrame()), maxWaitMs);
+  });
 }
 
 export type AppOpenerDeps = {
@@ -244,6 +291,11 @@ export type AppOpenerDeps = {
    * with no frame to ask opens nothing.
    */
   inFrame: () => boolean;
+  /**
+   * Optional bounded settle wait when `active()` is true on arrival but `inFrame()` has not yet updated from an OOPIF
+   * click. Must never loosen the check: `active()` and `inFrame()` are still required before and after `check`.
+   */
+  waitForFrame?: () => Promise<boolean>;
   /** Whether the person has a hand on the page now; the page's own user activation by default. */
   active?: () => boolean;
   now?: () => number;
@@ -264,19 +316,37 @@ export function createAppOpener(deps: AppOpenerDeps): (ask: AppOpenAsk) => void 
   let lastTaken = Number.NEGATIVE_INFINITY;
   return (ask) => {
     // The person's press must be in this app: activation and the focus on its frame, on arrival and after the check.
-    if (busy || !active() || !deps.inFrame() || now() - lastTaken < APP_OPEN_MIN_GAP_MS) return;
+    if (busy || !active() || now() - lastTaken < APP_OPEN_MIN_GAP_MS) return;
+    const proceed = () => {
+      if (!active() || !deps.inFrame()) return;
+      busy = true;
+      lastTaken = now();
+      deps
+        .check(ask)
+        .then(
+          (allowed) => {
+            if (allowed && active() && deps.inFrame()) deps.open(ask);
+          },
+          () => undefined,
+        )
+        .finally(() => {
+          busy = false;
+        });
+    };
+    if (deps.inFrame()) {
+      proceed();
+      return;
+    }
+    if (!deps.waitForFrame) return;
     busy = true;
-    lastTaken = now();
-    deps
-      .check(ask)
-      .then(
-        (allowed) => {
-          if (allowed && active() && deps.inFrame()) deps.open(ask);
-        },
-        () => undefined,
-      )
-      .finally(() => {
+    deps.waitForFrame().then(
+      (focused) => {
         busy = false;
-      });
+        if (focused && active() && deps.inFrame()) proceed();
+      },
+      () => {
+        busy = false;
+      },
+    );
   };
 }

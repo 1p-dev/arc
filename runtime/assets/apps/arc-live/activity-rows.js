@@ -32,9 +32,18 @@
     return !!selection && !selection.isCollapsed && node.contains(selection.anchorNode);
   }
 
+  /** Whether a feed row has a real destination to open (never underline or style a dead link). */
+  function hasOpenTarget(target) {
+    if (!target) return false;
+    if (target.kind === "task" || target.kind === "decision") return !!target.key;
+    if (target.kind === "needs") return typeof target.id === "string";
+    if (target.kind === "chat") return !!target.sessionKey;
+    return false;
+  }
+
   /** Follow a feed row's link target: filed task, filed decision, waiting ask in the Inbox, or chat. */
   function openTarget(ctx, target) {
-    if (!target) return;
+    if (!hasOpenTarget(target)) return;
     if (target.kind === "task" && typeof ctx.showTask === "function") return ctx.showTask(target.key);
     if (target.kind === "decision" && typeof ctx.showDecision === "function") return ctx.showDecision(target.key);
     if (target.kind === "needs" && typeof ctx.showNeeds === "function") return ctx.showNeeds(target.id);
@@ -65,7 +74,17 @@
       var dotEl = h("span", { class: "act-f-dot", "aria-hidden": "true", hidden: true });
       var whoEl = h("span", { class: "act-f-who" });
       var verbEl = h("span", { class: "act-f-verb" });
-      var titleEl = h("button", { type: "button", class: "act-f-title" });
+      function makeTitleEl(isLink) {
+        if (!isLink) return h("span", { class: "act-f-title is-static" });
+        var btn = h("button", { type: "button", class: "act-f-title" });
+        btn.addEventListener("click", function (event) {
+          event.stopPropagation();
+          if (hasOpenTarget(row._item.open)) openTarget(ctx, row._item.open);
+        });
+        return btn;
+      }
+
+      var titleEl = makeTitleEl(hasOpenTarget(item.open));
       var detailText = h("p", { class: "act-f-detail" });
       var detailWrap = h("div", { class: "act-f-detail-wrap", id: detailId, hidden: true }, detailText);
       var moreEl = h("button", { type: "button", class: "act-f-more", "aria-expanded": "false", "aria-controls": detailId }, dom.icon("chevron-right", 14));
@@ -76,7 +95,7 @@
       var mainEl = h("div", { class: "act-f-main" }, timeEl, bodyEl, moreEl, spacerEl);
       var row = h("li", { class: "act-f-row" }, mainEl);
 
-      row._refs = { time: timeEl, dot: dotEl, who: whoEl, verb: verbEl, title: titleEl, detailText: detailText, detailWrap: detailWrap, more: moreEl, spacer: spacerEl };
+      row._refs = { time: timeEl, dot: dotEl, who: whoEl, verb: verbEl, title: titleEl, makeTitleEl: makeTitleEl, detailText: detailText, detailWrap: detailWrap, more: moreEl, spacer: spacerEl };
       row._item = item;
 
       function setExpanded(open) {
@@ -87,21 +106,18 @@
       }
 
       function toggle() {
-        if (!row._item.detail) return;
+        var detail = typeof row._item.detail === "string" ? row._item.detail.trim() : "";
+        if (!detail) return;
         setExpanded(moreEl.getAttribute("aria-expanded") !== "true");
       }
 
-      titleEl.addEventListener("click", function (event) {
-        event.stopPropagation();
-        if (row._item.open) openTarget(ctx, row._item.open);
-        else toggle();
-      });
       moreEl.addEventListener("click", function (event) {
         event.stopPropagation();
         toggle();
       });
       mainEl.addEventListener("click", function () {
-        if (row._item.detail && !selecting(mainEl)) toggle();
+        var detail = typeof row._item.detail === "string" ? row._item.detail.trim() : "";
+        if (detail && !selecting(mainEl)) toggle();
       });
 
       fillRow(row, item);
@@ -125,15 +141,24 @@
         r.time.textContent = "";
       }
 
+      var isLink = hasOpenTarget(item.open);
+      var wantTag = isLink ? "BUTTON" : "SPAN";
+      if (r.title.tagName !== wantTag) {
+        var nextTitle = r.makeTitleEl(isLink);
+        r.title.replaceWith(nextTitle);
+        r.title = nextTitle;
+      }
+
       r.dot.hidden = !(kind === "milestone" || kind === "blocked" || kind === "failed");
       if (r.who.textContent !== item.who) r.who.textContent = item.who;
       if (r.verb.textContent !== item.verb) r.verb.textContent = item.verb;
       if (r.title.textContent !== item.title) r.title.textContent = item.title;
       r.title.title = item.title;
 
-      var hasDetail = !!item.detail;
-      if (r.detailText.textContent !== (item.detail || "")) r.detailText.textContent = item.detail || "";
-      if (hasDetail) r.detailText.title = item.detail;
+      var detailStr = typeof item.detail === "string" ? item.detail.trim() : "";
+      var hasDetail = !!detailStr;
+      if (r.detailText.textContent !== detailStr) r.detailText.textContent = detailStr;
+      if (hasDetail) r.detailText.title = detailStr;
       else r.detailText.removeAttribute("title");
 
       r.more.hidden = !hasDetail;

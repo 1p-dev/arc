@@ -261,6 +261,9 @@ describe("the tasks", () => {
   it("names the record ids the journal's task ids could be, for the feed", () => {
     expect(records.recordIdsNamedBy(["T-6147ada791e4-lint", "T-bbbb22222", "sketch", "T-6147ada791e4", "T-aaaa111111x", "D-1126-a-whole-name", "T-1201-confirm-places-mock"], 10)).toEqual(["T-6147ada791e4", "T-bbbb22222", "T-aaaa111111", "D-1126-a-whole-name", "T-1201-confirm-places-mock"]);
     expect(records.recordIdsNamedBy(Array.from({ length: 20 }, (_, i) => `T-${String(i).padStart(10, "a")}`), 5)).toHaveLength(5);
+    // Dotted task ids are rejected by the runtime records handler (RECORD_ID_PARAM), so client queries drop them
+    // rather than failing the whole batch, while keeping valid ids and valid hex prefixes.
+    expect(records.recordIdsNamedBy(["T-0101-site.fix", "T-0101-good-id", "T-6147ada791e4.part1", "D-1125-plan.md"], 10)).toEqual(["T-0101-good-id", "T-6147ada791e4"]);
   });
 
   it("never puts a filed task in Running by its own status: active, in progress and the rest are Open, in Open's tone", () => {

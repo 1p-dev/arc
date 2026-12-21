@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { appAddress, isAppName } from "@/lib/app-routes";
 import { createAppConnectionHost, type AppConnectionHost } from "./app-connection-host";
-import { createAppOpener, pageOpenCheck, type AppOpenAsk } from "./app-open";
+import { createAppOpener, pageOpenCheck, waitForFrameFocus, type AppOpenAsk } from "./app-open";
 import { AppSessionError, mintAppSession, type AppRefWire, type AppSession, type UiRequest } from "./app-session";
 import {
   createAppVoiceCaptureGate,
@@ -120,6 +120,7 @@ export function useAppSession(options: AppSessionOptions): { state: AppSessionSt
     }
     if (!everConnected) return;
     let cancelled = false;
+    const focusAbort = new AbortController();
     let host: AppConnectionHost | null = null;
     const uiRequest: UiRequest = (method, params) => gateway.request(method, params);
     setState({ status: "loading" });
@@ -142,9 +143,11 @@ export function useAppSession(options: AppSessionOptions): { state: AppSessionSt
             session.siteWide === true ||
             (appProjectId === null && !pretend && latest.current.context.allProjects === true),
         });
+        const inFrame = () => latest.current.options.frameHasFocus?.() === true;
         const open = createAppOpener({
           check: openCheck,
-          inFrame: () => latest.current.options.frameHasFocus?.() === true,
+          inFrame,
+          waitForFrame: () => waitForFrameFocus(inFrame, undefined, focusAbort.signal),
           open: (ask) => {
             if (!cancelled) latest.current.options.onOpen(ask);
           },
@@ -202,6 +205,7 @@ export function useAppSession(options: AppSessionOptions): { state: AppSessionSt
     })();
     return () => {
       cancelled = true;
+      focusAbort.abort();
       host?.dispose();
     };
   }, [attempt, everConnected, gateway, name, place, projectId, appProjectId, pretend, pageId, itemId, siteWide]);

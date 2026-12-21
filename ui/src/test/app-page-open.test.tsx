@@ -364,4 +364,27 @@ describe("an app asking its page to open an outside page (link, A-1126-29)", () 
     await settle();
     expect(windowOpen.mock.calls).toEqual([["https://example.com/0", "_blank", "noopener,noreferrer"]]);
   });
+
+  it("opens a chat when a real click's open arrives just before iframe focus settles, and still refuses with no click", async () => {
+    const appFrame = await openApp();
+    // Simulate first click into an unfocused OOPIF where port.onmessage beats parent focus update.
+    appFrame.blur();
+    expect(document.activeElement).not.toBe(appFrame);
+    fromApp({ t: "open", kind: "chat", ref: "agent:main:main" });
+    appFrame.focus();
+    window.dispatchEvent(new Event("blur"));
+    expect(await screen.findByText("At /chat/agent/main/main")).toBeInTheDocument();
+  });
+
+  it("refuses a chat open sent with no click (no user activation) even when iframe focus settles", async () => {
+    Object.defineProperty(navigator, "userActivation", { value: { isActive: false }, configurable: true });
+    const appFrame = await openApp();
+    appFrame.blur();
+    fromApp({ t: "open", kind: "chat", ref: "agent:main:main" });
+    appFrame.focus();
+    window.dispatchEvent(new Event("blur"));
+    await settle();
+    expect(catalogueReads()).toEqual([]);
+    stillOnApp();
+  });
 });

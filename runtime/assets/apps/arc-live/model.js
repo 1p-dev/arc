@@ -62,11 +62,14 @@
         var name = shownName(fields[i]);
         if (name) return name;
       }
-      var agent = shownName(session.agentId);
+      var agent = shownName(session.agentId) || shownName(agentOfKey(session.key));
       if (agent) return agent + " chat";
     }
     var who = entry && entry.who;
-    return roleName(who, divisionNames) || shownName(who) || "Unnamed chat";
+    var named = roleName(who, divisionNames) || shownName(who);
+    if (named) return named;
+    var fromKey = shownName(agentOfKey(entry && entry.sessionKey));
+    return fromKey || "Unnamed chat";
   }
 
   /** The tree's divisions' names by id, for `nameOf`. */

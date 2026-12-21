@@ -630,4 +630,56 @@ describe("the Activity tab in the whole app", () => {
     await settle();
     expect(document.getElementById("tab-tasks")?.getAttribute("aria-selected")).toBe("true");
   });
+
+  it("drops dotted task ids from records batch, shows agent name instead of Unnamed chat, leaves null-session rows plain text, and shows chevrons only when expandable", async () => {
+    const UNLISTED_CODER = "agent:arc-coder:acp:30754128-01cc-49a1-a6fa-58dd4c14cb1e";
+    const UNLISTED_OPS = "agent:daedalus:subagent:a2a-d93f5874-7eca-46cf-a22a-057828e07d80";
+    const entries: Entry[] = [
+      // Filed task beside a dotted taskId
+      entry(11, 2, WORKER, "completed", "Done.", { taskId: "T-1215-footer", headline: "Footer done" }),
+      // Dotted taskId written by an unlisted ACP coder -> dropped from records batch, falls back to chat, shows agent name
+      entry(12, 3, UNLISTED_CODER, "completed", "Done.", { taskId: "T-0101-site.fix", headline: "Public-repo section up for review" }),
+      // Earlier start so row 12 has duration detail (chevron visible)
+      entry(13, 10, UNLISTED_CODER, "active", "Started.", { taskId: "T-0101-site.fix", headline: "Started public-repo section" }),
+      // Unlisted subagent with machine-id who, no detail (chevron hidden)
+      entry(14, 4, UNLISTED_OPS, "active", "Working.", { who: "team-chat-ops-manager-d06c9283", taskId: "ops-work", headline: "Preparing Fold update" }),
+      // Row with null sessionKey and unfiled task -> plain static text, not underlined button, click does nothing
+      {
+        ...entry(15, 5, "", "completed", "Historical note.", { who: "team-chat-main-20ff0236", taskId: "legacy-work", headline: "Roll 33 target two done" }),
+        sessionKey: null as unknown as string,
+      },
+    ];
+    const sdk = fakeSdk({ entries, filedTasks: FILED_TASKS });
+    const { openChat, showTask } = await shown(sdk);
+
+    // Dotted taskId was dropped from the arc.records.list batch, keeping the valid filed task id.
+    const taskBatches = sdk.recordReads.filter((p) => p.kind === "task").map((p) => p.ids);
+    expect(taskBatches).toContainEqual(["T-1215-footer"]);
+
+    const rows = feedRows();
+    expect(rows.map(feedSummary)).toEqual([
+      "Ada | finished | Chat footer tidy-up",
+      "arc-coder | finished | Public-repo section up for review",
+      "daedalus | started | Preparing Fold update",
+      "Unnamed chat | finished | Roll 33 target two done",
+    ]);
+
+    // Filed task opens on Tasks; dotted taskId row falls back to opening its writing chat.
+    (rows[0].querySelector(".act-f-title") as HTMLElement).click();
+    expect(showTask).toHaveBeenCalledWith("rec:T-1215-footer");
+    (rows[1].querySelector(".act-f-title") as HTMLElement).click();
+    expect(openChat).toHaveBeenCalledWith(UNLISTED_CODER);
+
+    // Row with null sessionKey renders as plain static span (not button), and clicking it does nothing.
+    const staticTitle = rows[3].querySelector(".act-f-title") as HTMLElement;
+    expect(staticTitle.tagName).toBe("SPAN");
+    expect(staticTitle.classList.contains("is-static")).toBe(true);
+    openChat.mockClear();
+    staticTitle.click();
+    expect(openChat).not.toHaveBeenCalled();
+
+    // Chevrons appear only on rows with expandable detail (rows 0 & 1 have detail; rows 2 & 3 have none).
+    const chevronVisible = rows.map((r) => !(r.querySelector(".act-f-more") as HTMLButtonElement).hidden);
+    expect(chevronVisible).toEqual([true, true, false, false]);
+  });
 });

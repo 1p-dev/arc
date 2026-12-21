@@ -240,7 +240,9 @@
     if (kind === "report") return "Waiting on a report";
     if (kind === "session") {
       var session = index && index.sessions ? index.sessions.get(ref) : null;
-      var who = session ? model.nameOf(session, null, index.names) : model.shownName(ref);
+      var who = session
+        ? model.nameOf(session, null, index.names)
+        : model.nameOf(null, { who: ref, sessionKey: ref }, index ? index.names : null);
       return who && who !== "Unnamed chat" ? "Waiting on " + who : "Waiting on another chat";
     }
     if (kind === "task") {
@@ -534,6 +536,8 @@
         if (waitText) detailParts.push(waitText);
       }
 
+      var openSessionKey = str(transition.sessionKey) || str(latest && latest.sessionKey);
+
       rows.push({
         day: false,
         feed: true,
@@ -545,7 +549,13 @@
         title: title,
         detail: detailParts.join(" · "),
         kind: kind,
-        open: linkedNeed ? { kind: "needs", id: linkedNeed.id } : filed ? { kind: "task", key: filed.key } : { kind: "chat", sessionKey: transition.sessionKey },
+        open: linkedNeed
+          ? { kind: "needs", id: linkedNeed.id }
+          : filed
+            ? { kind: "task", key: filed.key }
+            : openSessionKey
+              ? { kind: "chat", sessionKey: openSessionKey }
+              : null,
       });
     });
 
@@ -553,7 +563,7 @@
     pendingNeedById.forEach(function (item) {
       if (coveredNeedIds.has(item.id)) return;
       var session = item.sessionKey ? index.sessions.get(item.sessionKey) : null;
-      var who = model.nameOf(session, { who: item.label || item.divisionName || "" }, index.names);
+      var who = model.nameOf(session, { who: item.label || item.divisionName || "", sessionKey: item.sessionKey }, index.names);
       rows.push({
         day: false,
         feed: true,
