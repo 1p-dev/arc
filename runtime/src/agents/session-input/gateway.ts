@@ -1598,6 +1598,8 @@ export function createGatewaySessionInputDeliveryService(params: {
       steerProvenance?: InputProvenance;
       /** The editor would mint the row's pool stamp itself (`pool-override-caller.ts`); only then does it stay. */
       keepsPoolStamp?: true;
+      /** The editor would mint the row's model stamp itself (`canClientAuthorizeModelOverride`); only then does it stay. */
+      keepsModelStamp?: true;
       editor: ComposerRowEditor;
     }) {
       const canonicalKey = loadSessionEntry(editParams.sessionKey).canonicalKey;

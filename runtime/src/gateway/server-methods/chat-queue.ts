@@ -858,6 +858,9 @@ export const chatQueueHandlers: GatewayRequestHandlers = {
       // The keep rule is the mint rule (`enqueueComposerQueueMessage`): the owner's steer stamp and the owner's own
       // connection, never a runtime backend client that happens to meet the steer bar.
       ...(steerProvenance && isOwnerConnectionForPoolPick(client) ? { keepsPoolStamp: true as const } : {}),
+      // So is the model stamp's (`enqueueComposerQueueMessage`): an editor that could not queue the override itself
+      // leaves it unstamped.
+      ...(canClientAuthorizeModelOverride(client) ? { keepsModelStamp: true as const } : {}),
       editor,
     });
     if (!res.ok && res.reason === COMPOSER_QUEUE_NOT_AUTHOR_REASON) {
