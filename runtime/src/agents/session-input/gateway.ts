@@ -79,7 +79,7 @@ import {
   SessionInputPersistenceRepairError,
   type SessionInputSteerCallbacks,
 } from "./service.js";
-import { createSessionInputQueueStore, type SessionInputQueueStore } from "./store.js";
+import { createSessionInputQueueStore, isHarnessPromptPending, type SessionInputQueueStore } from "./store.js";
 import { systemInputProvenance } from "./system-input-provenance.js";
 import { applyTimerCallbackLateness, logTimerCallbackLate } from "./timer-callback-lateness.js";
 import { resolveSessionInputTurnLane } from "./turn-lane.js";
@@ -831,6 +831,14 @@ export function createGatewaySessionInputDeliveryService(params: {
 }) {
   const now = params.now ?? Date.now;
   const processStartedAt = params.processStartedAt ?? PROCESS_STARTED_AT;
+  const harnessPromptStillPending = (item: QueuedSessionInput): boolean => {
+    try {
+      return isHarnessPromptPending(getPlayerOneDb(), item.sessionKey, item.idempotencyKey);
+    } catch {
+      // An unreadable mark proves nothing either way: the transcript decides, as before.
+      return false;
+    }
+  };
   // Every statement of this store is synchronous on the loop, outside the
   // write slot (queues.md section 4e): each is a named loop holder, so a block
   // one of them causes says which.
@@ -1019,6 +1027,15 @@ export function createGatewaySessionInputDeliveryService(params: {
       }
     },
     hasPersisted: async (item) => {
+      // A coding harness's turn writes its user row before it has a seat and before the harness reads the prompt: the
+      // row is no proof while the queue row still carries the turn's not-yet-sent mark (`markHarnessPromptPending`).
+      // Read for this one row by its key, as it is now, never from the claimed copy.
+      if (harnessPromptStillPending(item)) {
+        params.logger.info?.(
+          `evt=session-input-harness-prompt-unsent deliveryId=${item.deliveryId} sessionKey=${item.sessionKey}`,
+        );
+        return false;
+      }
       const transcriptPath = resolveTranscriptPath(item.sessionKey);
       const persisted = transcriptPath
         ? await hasOrRepairPersistedSessionInput({ item, transcriptPath, processStartedAt })

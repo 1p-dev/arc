@@ -1656,6 +1656,9 @@ export class AcpSessionManager {
         // A hand-over carries the skill itself, so it is loaded here only for the first-prompt brief.
         const arcSkill =
           carriesOperatorPrompt && !handOver ? await this.harnessArcSkillOf(sessionKey, connectedToPlayerOneMcp) : {};
+        // The last step before the harness may read the prompt: the queue's proof of delivery waits for it
+        // (`session-input/store.ts` `markHarnessPromptPending`).
+        await runTurnHook(sessionKey, "prompt-sending", () => input.onPromptSending?.());
         for await (const event of runtime.runTurn({
           handle,
           text: handOver

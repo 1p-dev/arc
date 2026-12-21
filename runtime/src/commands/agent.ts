@@ -193,6 +193,7 @@ function routeDroppedTraceSteps(
     return parsed ? modelKey(parsed.provider, parsed.model) : ref;
   });
 }
+import { createHarnessPromptMark } from "../agents/session-input/drain-hold.js";
 import { resolveAttemptThinking } from "../agents/thinking-resolution.js";
 import { checkAgentCommandUserPromptAnswer } from "../agents/tools/user-prompt-answer-check.js";
 import { formatCliCommand } from "../cli/command-format.js";
@@ -1537,6 +1538,15 @@ async function agentCommandInternalAdmitted(
       // A restart's resume tells the harness's manager how it ended, as the
       // turn it replaces would have (acp-restart-relay.ts).
       let restartRelay: { dispose: () => void } | undefined;
+      // A queued message's user row is written when the turn takes the session, so the chat shows it at once, but
+      // the harness reads it only once the turn has a seat and its prompt goes. Until then its queue row carries a
+      // not-yet-sent mark, and the queue does not take the transcript row as delivery (`markHarnessPromptPending`):
+      // a restart in the seat wait runs the message again, once, instead of settling it unread.
+      const harnessPrompt = createHarnessPromptMark({
+        sessionKey,
+        clientMessageId: systemEntries ? undefined : opts.clientMessageId,
+      });
+      harnessPrompt.set();
       try {
         const dispatchPolicyError = resolveAcpDispatchPolicyError(cfg);
         if (dispatchPolicyError) {
@@ -1684,6 +1694,9 @@ async function agentCommandInternalAdmitted(
                 );
                 return turnTranscript.start();
               },
+              // Taken off just before the prompt goes, not after: a crash in between then loses the message (a few
+              // milliseconds, as before this mark), where taking it off after could deliver it twice.
+              onPromptSending: () => harnessPrompt.sent(),
               onTurnSettled: ({ failed, cancelled, supersededBy: cutBy }) => {
                 // A turn cut short on purpose (a newer message, Stop) is not an
                 // answer, and the harness may report its end or a failure as it
@@ -1734,6 +1747,7 @@ async function agentCommandInternalAdmitted(
           );
         }
       } catch (error) {
+        harnessPrompt.settle();
         // A turn that failed before it settled holds no chain past its end.
         releaseTurnChain?.();
         const acpError = toAcpRuntimeError({
@@ -1810,6 +1824,8 @@ async function agentCommandInternalAdmitted(
         throw acpError;
       }
 
+      // A turn that ended without its prompt going (skipped, or cut as it waited) leaves no mark past its end.
+      harnessPrompt.settle();
       const finalText = turnTranscript.finalText();
 
       // A turn cut short on purpose (a stop, a newer message, its chat moved

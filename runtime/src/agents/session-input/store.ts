@@ -373,6 +373,42 @@ export function isSessionInputPending(db: DatabaseSync, sessionKey: string, idem
   return row?.pending === 1;
 }
 
+/**
+ * A coding harness's turn writes its user row into the transcript as it takes the session, before it waits for a
+ * machine seat and before the harness is given the prompt. That row is the queue's proof of delivery, so a restart
+ * during the wait settled an input the harness never read. While this mark is on the row, the input has not reached
+ * the harness, whatever the transcript holds (`gateway.ts` `hasPersisted`). The harness turn sets it before it starts
+ * and takes it off just before the prompt goes (`commands/agent.ts`). A row not in the queue (an input sent straight,
+ * not queued) is not touched.
+ */
+export function markHarnessPromptPending(
+  db: DatabaseSync,
+  params: { sessionKey: string; idempotencyKey: string; pending: boolean },
+): boolean {
+  const result = db
+    .prepare(
+      params.pending
+        ? `UPDATE session_input_queue SET payload_json = json_set(payload_json, '$.harnessPromptPending', json('true'))
+            WHERE session_key = ? AND idempotency_key = ?`
+        : `UPDATE session_input_queue SET payload_json = json_remove(payload_json, '$.harnessPromptPending')
+            WHERE session_key = ? AND idempotency_key = ? AND json_extract(payload_json, '$.harnessPromptPending') IS NOT NULL`,
+    )
+    .run(params.sessionKey, params.idempotencyKey);
+  return Number(result.changes ?? 0) > 0;
+}
+
+/** Whether a queued input carries the harness's not-yet-sent mark (`markHarnessPromptPending`), read from the row as it is now. */
+export function isHarnessPromptPending(db: DatabaseSync, sessionKey: string, idempotencyKey: string): boolean {
+  const row = db
+    .prepare(
+      `SELECT 1 AS pending FROM session_input_queue
+        WHERE session_key = ? AND idempotency_key = ? AND json_extract(payload_json, '$.harnessPromptPending') = 1
+        LIMIT 1`,
+    )
+    .get(sessionKey, idempotencyKey) as { pending: number } | undefined;
+  return row?.pending === 1;
+}
+
 export type RecordedSessionInputOutcome = "queued" | "processed" | "dropped";
 
 const recordedOutcomeQueriesByDatabase = new WeakMap<

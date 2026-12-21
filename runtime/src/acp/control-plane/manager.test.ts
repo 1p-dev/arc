@@ -1885,6 +1885,66 @@ describe("AcpSessionManager", () => {
     expect(states.at(-1)).toBe("error");
   });
 
+  it("calls the prompt-sending hook after the turn takes the session and just before the harness gets the prompt", async () => {
+    const runtimeState = createRuntime();
+    hoisted.requireAcpRuntimeBackendMock.mockReturnValue({ id: "acpx", runtime: runtimeState.runtime });
+    hoisted.readAcpSessionEntryMock.mockReturnValue({
+      sessionKey: "agent:codex:acp:session-1",
+      storeSessionKey: "agent:codex:acp:session-1",
+      acp: readySessionMeta(),
+      entry: { sessionId: "s-1", updatedAt: 1, acp: readySessionMeta() },
+    });
+    const order: string[] = [];
+    runtimeState.runTurn.mockImplementation(async function* () {
+      order.push("prompt");
+      yield { type: "done" as const, stopReason: "end_turn" };
+    });
+
+    const manager = new AcpSessionManager();
+    await manager.runTurn({
+      cfg: baseCfg,
+      sessionKey: "agent:codex:acp:session-1",
+      text: "do work",
+      mode: "prompt",
+      requestId: "run-1",
+      onTurnStart: () => void order.push("start"),
+      onPromptSending: () => void order.push("prompt-sending"),
+      onTurnSettled: () => void order.push("settled"),
+    });
+
+    expect(order).toEqual(["start", "prompt-sending", "prompt", "settled"]);
+  });
+
+  it("never calls the prompt-sending hook for a turn whose harness could not be made ready", async () => {
+    const runtimeState = createRuntime();
+    runtimeState.ensureSession.mockRejectedValue(new Error("acpx exited with code 1"));
+    hoisted.requireAcpRuntimeBackendMock.mockReturnValue({ id: "acpx", runtime: runtimeState.runtime });
+    hoisted.readAcpSessionEntryMock.mockReturnValue({
+      sessionKey: "agent:codex:acp:session-1",
+      storeSessionKey: "agent:codex:acp:session-1",
+      acp: { ...readySessionMeta(), state: "running" },
+      entry: { sessionId: "s-1", updatedAt: 1, acp: { ...readySessionMeta(), state: "running" } },
+    });
+    const order: string[] = [];
+
+    const manager = new AcpSessionManager();
+    await expect(
+      manager.runTurn({
+        cfg: baseCfg,
+        sessionKey: "agent:codex:acp:session-1",
+        text: "do work",
+        mode: "prompt",
+        requestId: "run-1",
+        onTurnStart: () => void order.push("start"),
+        onPromptSending: () => void order.push("prompt-sending"),
+        onTurnSettled: () => void order.push("settled"),
+      }),
+    ).rejects.toThrow();
+
+    expect(order).toEqual(["start", "settled"]);
+    expect(runtimeState.runTurn).not.toHaveBeenCalled();
+  });
+
   it("marks the session as errored when runtime ensure fails before turn start", async () => {
     const runtimeState = createRuntime();
     runtimeState.ensureSession.mockRejectedValue(new Error("acpx exited with code 1"));

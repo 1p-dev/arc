@@ -113,6 +113,12 @@ export type AcpRunTurnInput = {
    * even when the harness reported its end or failed as it stopped.
    */
   onTurnStart?: () => Promise<void> | void;
+  /**
+   * Called once the turn holds its seat and its process, just before the prompt goes to the harness: from here on
+   * the harness may read it. A turn cut before this point (a restart in the seat wait) never gave the harness its
+   * prompt. A hook that throws is logged and never fails the turn.
+   */
+  onPromptSending?: () => Promise<void> | void;
   /** `supersededBy`: the `sentBy` of the newer prompt that cut this turn short, when one did. */
   onTurnSettled?: (outcome: { failed: boolean; cancelled: boolean; supersededBy?: string }) => Promise<void> | void;
   /**
