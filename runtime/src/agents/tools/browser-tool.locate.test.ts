@@ -469,7 +469,7 @@ describe("through the Sidekick extension (live, 2026-11-02)", () => {
         acts.push(request);
         return { content: [], details: { ok: true } };
       }),
-      locateSteps: vi.fn(async (_ctx, params) => ({
+      locateSteps: vi.fn(async (_ctx: unknown, params: { steps: Array<{ kind: string }> }) => ({
         decisions: params.steps.map((step) => ({
           kind: "act" as const,
           via: "exact" as const,
