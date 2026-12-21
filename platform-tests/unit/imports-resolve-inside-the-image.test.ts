@@ -1,5 +1,6 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
 /**
@@ -151,14 +152,32 @@ function sourceFiles(dir: string, includeTests: boolean): string[] {
   return out;
 }
 
-function relativeImports(text: string): string[] {
+function relativeImports(text: string, fileName = "file.tsx"): string[] {
+  const sf = ts.createSourceFile(fileName, text, ts.ScriptTarget.Latest, false);
   const out: string[] = [];
-  for (const re of [
-    /(?:^|\n)\s*(?:import|export)[^'"\n]*?from\s*["'](\.[^"']+)["']/g,
-    /\bimport\s*\(\s*["'](\.[^"']+)["']\s*\)/g,
-  ]) {
-    for (const m of text.matchAll(re)) out.push(m[1]);
-  }
+  const add = (spec: string) => {
+    if (spec.startsWith(".")) out.push(spec);
+  };
+  const visit = (node: ts.Node) => {
+    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
+      if (node.moduleSpecifier && ts.isStringLiteralLike(node.moduleSpecifier)) {
+        add(node.moduleSpecifier.text);
+      }
+    } else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+      const first = node.arguments[0];
+      if (first && ts.isStringLiteralLike(first)) {
+        add(first.text);
+      }
+    } else if (ts.isImportTypeNode(node)) {
+      if (ts.isLiteralTypeNode(node.argument) && ts.isStringLiteralLike(node.argument.literal)) {
+        add(node.argument.literal.text);
+      }
+    } else if (ts.isExternalModuleReference(node) && ts.isStringLiteralLike(node.expression)) {
+      add(node.expression.text);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
   return out;
 }
 
@@ -194,7 +213,10 @@ describe("out-of-package imports resolve inside the image", () => {
       let escaping = 0;
 
       for (const file of sourceFiles(path.join(pkgDir, "src"), target.includeTests)) {
-        for (const spec of relativeImports(readFileSync(file, "utf8"))) {
+        const text = readFileSync(file, "utf8");
+        // An import can only climb out of `pkgDir` if a parent-directory segment appears in the file.
+        if (!text.includes("..")) continue;
+        for (const spec of relativeImports(text, file)) {
           const abs = path.resolve(path.dirname(file), spec);
           if (abs.startsWith(pkgDir + path.sep)) continue;
           escaping += 1;
@@ -225,5 +247,55 @@ describe("out-of-package imports resolve inside the image", () => {
     // Without this the three cases above could all pass by finding nothing.
     console.log(`  out-of-package imports checked: ${checked}`);
     expect(checked).toBeGreaterThan(0);
+  });
+});
+
+describe("relativeImports extracts every import and export form", () => {
+  it("catches single-line, multi-line, import type, side-effect, dynamic import(), and export ... from", () => {
+    const source = `
+import { a } from "./single";
+import type { SingleType } from "./single-type";
+import {
+  b,
+  c,
+} from "../multiline-value";
+import type {
+  A,
+  B,
+} from "../../runtime/src/inbox-contract";
+import "./side-effect";
+const d1 = import("./dynamic-single");
+const d2 = import(
+  "../dynamic-multiline"
+);
+export { e } from "./reexport-single";
+export type {
+  F,
+  G,
+} from "../reexport-multiline-type";
+export * from "../reexport-star";
+export * as ns from "../reexport-ns";
+type T = import("../type-query").Foo;
+import ts from "typescript";
+import { alias } from "@/gateway/inboxApi";
+// import { fake } from "../in-line-comment";
+/* import type { Fake } from "../in-block-comment"; */
+const str = 'import { fake } from "../in-string"';
+export function View() { return <div>ok</div>; }
+`;
+    expect(relativeImports(source, "sample.tsx")).toEqual([
+      "./single",
+      "./single-type",
+      "../multiline-value",
+      "../../runtime/src/inbox-contract",
+      "./side-effect",
+      "./dynamic-single",
+      "../dynamic-multiline",
+      "./reexport-single",
+      "../reexport-multiline-type",
+      "../reexport-star",
+      "../reexport-ns",
+      "../type-query",
+    ]);
   });
 });
