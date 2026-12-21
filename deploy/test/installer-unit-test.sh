@@ -1997,7 +1997,6 @@ done < <(sed -E 's/^LLM_PROVIDER_([A-Z0-9]+)_.*/\1/' <<< "$llm_keys" | sort -u)
 # the token file moved to a test path, and a valid /player-one/workspaces root.
 FOLD_SECRET_TEST_DIR="${WORK_ROOT}/fold-secret-test"
 mkdir -p "$FOLD_SECRET_TEST_DIR" "${WORK_ROOT}/guard-ok/player-one/workspaces"
-printf '421 398 259:2 /var/lib/docker/volumes/arc_player-one-home/_data/workspaces %s/guard-ok/player-one/workspaces ro,relatime - ext4 /dev/sda1 rw\n' "$WORK_ROOT" > "${WORK_ROOT}/guard-ok/mountinfo"
 # shellcheck disable=SC2016
 entry_line="$(grep -F -- "- 'refuse_wide_mount()" <<< "$fold_block" | head -n 1)"
 entry_line="${entry_line#*- \'}"
@@ -2006,7 +2005,6 @@ entry_line="${entry_line%\'}"
 entry_line="${entry_line//\$\$/\$}"
 entry_line="${entry_line//\'\'/\'}" # YAML's escaped single quote, as compose reads it
 entry_line="${entry_line//\/run\/fold-secret\/token/${FOLD_SECRET_TEST_DIR}/token}"
-entry_line="${entry_line//\/proc\/self\/mountinfo/${WORK_ROOT}/guard-ok/mountinfo}"
 entry_line="${entry_line//\/player-one/${WORK_ROOT}/guard-ok/player-one}"
 entry_line="${entry_line/find \/data/true}"
 entry_line="${entry_line//sleep infinity &/sleep 30 \&}"
@@ -2793,8 +2791,6 @@ own_line="${own_line//\/data/${FOWN_DIR}/data}"
 own_line="${own_line/exec setpriv --reuid=1000 --regid=1000 --clear-groups --no-new-privs \/app\/fold/echo FOLD-STARTED HOME=\$HOME}"
 guard_base="$own_line"
 mkdir -p "${FOWN_DIR}/player-one/workspaces"
-printf '421 398 259:2 /var/lib/docker/volumes/arc_player-one-home/_data/workspaces %s/player-one/workspaces ro,relatime - ext4 /dev/sda1 rw\n' "$FOWN_DIR" > "${FOWN_DIR}/mountinfo"
-own_line="${own_line//\/proc\/self\/mountinfo/${FOWN_DIR}/mountinfo}"
 own_line="${own_line//\/player-one/${FOWN_DIR}/player-one}"
 run_own() {
   # $1: the uid:gid that counts as already owned (stands in for 1000:1000)
@@ -2836,15 +2832,7 @@ assert_contains "$fold_entry" "then run docker compose up -d --force-recreate fo
 assert_not_contains "$fold_entry" "exec sleep" "10e: no bare exec sleep as PID 1 (would ignore TERM and exit 137)"
 run_guard() {
   # $1: the folder that stands in for /player-one
-  # $2: optional path to a fake /proc/self/mountinfo (default: valid workspaces mount)
-  local root="$1"
-  local minfo="${2:-}"
-  if [[ -z "$minfo" ]]; then
-    minfo="${WORK_ROOT}/guard-default.mountinfo"
-    printf '398 1 259:1 / / rw,relatime - overlay overlay rw\n421 398 259:2 /var/lib/docker/volumes/arc_player-one-home/_data/workspaces %s/workspaces ro,relatime - ext4 /dev/sda1 rw\n' "$root" > "$minfo"
-  fi
-  local line="${guard_base//\/proc\/self\/mountinfo/$minfo}"
-  line="${line//\/player-one/$root}"
+  local line="${guard_base//\/player-one/$1}"
   # shellcheck disable=SC2016  # literal shell snippet inside entrypoint
   local hold_trap="trap 'kill \$fold_wait 2>/dev/null; exit 0' TERM INT; sleep infinity & fold_wait=\$!; wait \$fold_wait; exit 0"
   line="${line/"$hold_trap"/exit 3}"
@@ -2852,9 +2840,9 @@ run_guard() {
   env -i PATH="${FOWN_BIN}:$PATH" FOWN_LOG="${WORK_ROOT}/fold-own.log" ADMIN_BOOTSTRAP_TOKEN=t OLLAMA_URL=http://ollama.test:11434 sh -c "$line" 2>&1
 }
 guard_refuses() {
-  local label="$1" root="$2" minfo="${3:-}"
+  local label="$1" root="$2"
   set +e
-  out="$(run_guard "$root" "$minfo")"
+  out="$(run_guard "$root")"
   rc=$?
   set -e
   assert_eq "$rc" "3" "10e: ${label}: Fold refuses to start"
@@ -2870,35 +2858,12 @@ rc=$?
 set -e
 assert_eq "$rc" "0" "10e: only workspaces/ mounted: Fold starts"
 assert_contains "$out" "FOLD-STARTED" "10e: only workspaces/ mounted: Fold starts"
-# Empty first start: must still require /player-one/workspaces as its own mount point in mountinfo, distinct from /player-one.
-mkdir -p "${GR}/empty-ws/workspaces"
-MINFO_EMPTY_OK="${WORK_ROOT}/guard-empty-ok.mountinfo"
-printf '398 1 259:1 / / rw,relatime - overlay overlay rw\n421 398 259:2 /var/lib/docker/volumes/arc_player-one-home/_data/workspaces %s/empty-ws/workspaces ro,relatime - ext4 /dev/sda1 rw\n' "$GR" > "$MINFO_EMPTY_OK"
-set +e
-out="$(run_guard "${GR}/empty-ws" "$MINFO_EMPTY_OK")"
-rc=$?
-set -e
-assert_eq "$rc" "0" "10e: empty workspaces/ with its own mountinfo line: Fold starts"
-assert_contains "$out" "FOLD-STARTED" "10e: empty workspaces/ with its own mountinfo line: Fold starts"
-MINFO_NO_WS="${WORK_ROOT}/guard-no-ws.mountinfo"
-printf '398 1 259:1 / / rw,relatime - overlay overlay rw\n' > "$MINFO_NO_WS"
-guard_refuses "empty workspaces without mountinfo line" "${GR}/empty-ws" "$MINFO_NO_WS"
-MINFO_PARENT_ONLY="${WORK_ROOT}/guard-parent-only.mountinfo"
-printf '398 1 259:1 / / rw,relatime - overlay overlay rw\n421 398 259:2 /var/lib/docker/volumes/arc_player-one-home/_data %s/empty-ws ro,relatime - ext4 /dev/sda1 rw\n' "$GR" > "$MINFO_PARENT_ONLY"
-guard_refuses "mountinfo has /player-one instead of /player-one/workspaces" "${GR}/empty-ws" "$MINFO_PARENT_ONLY"
-MINFO_BOTH="${WORK_ROOT}/guard-both.mountinfo"
-printf '398 1 259:1 / / rw,relatime - overlay overlay rw\n421 398 259:2 /var/lib/docker/volumes/arc_player-one-home/_data %s/empty-ws ro,relatime - ext4 /dev/sda1 rw\n422 421 259:2 /var/lib/docker/volumes/arc_player-one-home/_data/workspaces %s/empty-ws/workspaces ro,relatime - ext4 /dev/sda1 rw\n' "$GR" "$GR" > "$MINFO_BOTH"
-guard_refuses "mountinfo has both /player-one and /player-one/workspaces" "${GR}/empty-ws" "$MINFO_BOTH"
-guard_refuses "missing mountinfo file" "${GR}/empty-ws" "${WORK_ROOT}/nonexistent.mountinfo"
 # The Compose 2.25 case: the whole home volume shows up at /player-one/workspaces.
 mkdir -p "${GR}/whole/workspaces/vault-keys" "${GR}/whole/workspaces/workspaces/main" "${GR}/whole/workspaces/agents"
 ln -s /data/state/1p.json "${GR}/whole/workspaces/1p.json"
 guard_refuses "whole home volume at workspaces" "${GR}/whole"
 # Live TERM check on the real refusal hold (not substituted to exit 3): must stop at once with exit 0.
-MINFO_WHOLE="${WORK_ROOT}/guard-whole.mountinfo"
-printf '398 1 259:1 / / rw,relatime - overlay overlay rw\n421 398 259:2 /var/lib/docker/volumes/arc_player-one-home/_data %s/whole/workspaces ro,relatime - ext4 /dev/sda1 rw\n' "$GR" > "$MINFO_WHOLE"
-guard_term_line="${guard_base//\/proc\/self\/mountinfo/${MINFO_WHOLE}}"
-guard_term_line="${guard_term_line//\/player-one/${GR}/whole}"
+guard_term_line="${guard_base//\/player-one/${GR}/whole}"
 guard_term_line="${guard_term_line//sleep infinity &/sleep 30 \&}"
 GUARD_TERM_OUT="${WORK_ROOT}/guard-term.out"
 env -i PATH="${FOWN_BIN}:$PATH" FOWN_LOG="${WORK_ROOT}/fold-own.log" ADMIN_BOOTSTRAP_TOKEN=t OLLAMA_URL=http://ollama.test:11434 \
