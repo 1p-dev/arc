@@ -6,7 +6,7 @@ import { needsOkAccountOf, type ProviderRoutability, providerRoutability } from 
 import { ensureAuthProfileStore } from "../auth-profiles/store.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { isVirtualAccountCredential } from "../auth-profiles/virtual-account-fields.js";
-import { evaluateAvailability } from "../availability/evaluate.js";
+import { createBatchAvailabilityEvaluator, type EvaluateAvailabilityDeps } from "../availability/evaluate.js";
 import { accountsServeModel } from "../providers/github-copilot-models.js";
 import { noteNeedsOk } from "./consent-held.js";
 import { isTurnedOff, type KindRow, type ListedKind, type KindStoredLists } from "./kind-resolver.js";
@@ -149,6 +149,8 @@ export function kindAccountFacts(params: {
   agentDir?: string;
   /** Active account pool id (defaults to Default Pool). */
   poolId?: string;
+  /** Optional pool reader override for tests (defaults to `readAccountPool`). */
+  readPool?: EvaluateAvailabilityDeps["readPool"];
 }): KindAccountFacts & { availability: (row: Pick<KindRow, "key" | "provider">) => AvailabilityVerdict | undefined } {
   let store: AuthProfileStore | null | undefined = params.authStore;
   const readStore = (): AuthProfileStore | undefined => {
@@ -185,6 +187,10 @@ export function kindAccountFacts(params: {
     return verdicts.get(cacheKey);
   };
   const availabilityCache = new Map<string, AvailabilityVerdict | undefined>();
+  // Call-local batch evaluator and virtual-provider set: snapshotted once for
+  // this `kindAccountFacts` call only, never shared across calls.
+  let batchEvaluator: ReturnType<typeof createBatchAvailabilityEvaluator> | undefined;
+  let virtualProviders: ReadonlySet<string> | undefined;
   const availabilityOf = (row: Pick<KindRow, "key" | "provider">): AvailabilityVerdict | undefined => {
     const model = splitKindKey(row.key)?.model;
     if (!model) {
@@ -196,30 +202,34 @@ export function kindAccountFacts(params: {
       if (!accounts) {
         availabilityCache.set(cacheKey, undefined);
       } else {
-        const verdict = evaluateAvailability(
-          {
+        if (!batchEvaluator) {
+          batchEvaluator = createBatchAvailabilityEvaluator({
             kind: params.kind,
-            modelRef: { provider: row.provider, model },
-            poolId: params.poolId,
+            ...(params.poolId ? { poolId: params.poolId } : {}),
             caller: "automatic",
-          },
-          {
-            store: accounts,
-            // Model-level switches/ignores are applied by `resolveKindOrder` itself from its stored lists.
-            ignoredModelKeys: new Set(),
-            modelSwitches: { allowed: [], blocked: [], off: [] },
-            // Let keyless / provider-block checks stay handled by the kind's own `providerBlock`.
-            providers: [],
-          },
-        );
+            deps: {
+              store: accounts,
+              // Model-level switches/ignores are applied by `resolveKindOrder` itself from its stored lists.
+              ignoredModelKeys: new Set(),
+              modelSwitches: { allowed: [], blocked: [], off: [] },
+              // Let keyless / provider-block checks stay handled by the kind's own `providerBlock`.
+              providers: [],
+              ...(params.readPool ? { readPool: params.readPool } : {}),
+            },
+          });
+          const virtualSet = new Set<string>();
+          for (const cred of Object.values(accounts.profiles ?? {})) {
+            if (isVirtualAccountCredential(cred)) {
+              virtualSet.add(cred.provider.trim().toLowerCase());
+            }
+          }
+          virtualProviders = virtualSet;
+        }
+        const verdict = batchEvaluator({ provider: row.provider, model });
         // Only surface availability blocks when accounts actually exist for the provider or pool disables the kind,
         // and never block non-curated direct sign-in test/plugin adapters as `model_not_served_by_account` when the
         // provider has no virtual accounts.
-        const hasVirtualAccount = Object.values(accounts.profiles ?? {}).some(
-          (cred) =>
-            isVirtualAccountCredential(cred) &&
-            cred.provider.trim().toLowerCase() === row.provider.trim().toLowerCase(),
-        );
+        const hasVirtualAccount = virtualProviders?.has(row.provider.trim().toLowerCase()) ?? false;
         const suppress =
           (verdict.reason === "not_connected" && verdict.accounts.length === 0) ||
           (verdict.reason === "model_not_served_by_account" && !hasVirtualAccount);

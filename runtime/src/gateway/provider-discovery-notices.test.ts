@@ -9,23 +9,23 @@ import {
 afterEach(() => setProviderCredentialRefusedSink(null));
 
 describe("provider discovery notices (shakedown F4)", () => {
-  it("names the account, not just the provider", () => {
+  it("names the provider and plain kind, never a raw profile id suffix", () => {
     expect(
       describeRefusedProviderAccount({
         providerId: "moonshot-kimi-api",
         profileId: "moonshot-kimi-api:default",
         status: 401,
       }),
-    ).toBe("moonshot-kimi-api (default)");
+    ).toBe("moonshot-kimi-api (API key)");
     expect(describeRefusedProviderAccount({ providerId: "moonshot-kimi-api", status: 401 })).toBe("moonshot-kimi-api");
     // A curated provider still reads as its product name -- the canon's, the
     // same one the terminal-credential card and the dashboard row read, so one
     // dead xAI key cannot be three different things on three surfaces.
     expect(describeRefusedProviderAccount({ providerId: "anthropic", profileId: "anthropic:work", status: 403 })).toBe(
-      "Claude (work)",
+      "Claude (API key)",
     );
     expect(describeRefusedProviderAccount({ providerId: "xai", profileId: "xai:default", status: 401 })).toBe(
-      "xAI (default)",
+      "xAI (API key)",
     );
   });
 

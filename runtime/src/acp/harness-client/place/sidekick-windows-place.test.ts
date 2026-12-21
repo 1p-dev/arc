@@ -332,6 +332,23 @@ describe("SidekickWindowsPlace", () => {
     expect(launches).toHaveLength(2);
   });
 
+  it("stages and removes a per-session Codex folder under %USERPROFILE%\\.player-one\\harnesses\\codex\\arc-endpoint", async () => {
+    const { place, launches, inputs } = windowsPlace([
+      { answer: "C:\\nvm4w\\nodejs\\node.exe\r\n" },
+      { answer: "C:\\Users\\sam\\.player-one\\harnesses\\codex\\arc-endpoint\\session-abc123\\config.toml\r\n" },
+      { answer: '["codex"]\r\n' },
+    ]);
+    const dir = await place.writeHarnessFolder({
+      harness: "codex",
+      folder: "arc-endpoint/session-abc123",
+      files: { "config.toml": 'developer_instructions = "large"\n' },
+    });
+    expect(dir).toBe("C:\\Users\\sam\\.player-one\\harnesses\\codex\\arc-endpoint\\session-abc123");
+    expect(inputs[1]?.toString("utf8")).toBe('developer_instructions = "large"\n');
+    expect(await place.removeHarnessEndpointFolder({ harness: "codex", folder: "session-abc123" })).toBe(true);
+    expect(launches[2]?.args.slice(-2)).toEqual(["codex", "session-abc123"]);
+  });
+
   it("selects SidekickWindowsPlace on win32 and SidekickPosixPlace on POSIX via sidekickPlace", () => {
     const transport = () => scriptedComputer([]).transport;
     expect(

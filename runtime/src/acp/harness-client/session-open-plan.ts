@@ -6,7 +6,7 @@
  */
 
 import { createHash } from "node:crypto";
-import { installEndpointHome } from "../../agents/harnesses/endpoint-home.js";
+import { installEndpointHome, removeEndpointHomePart } from "../../agents/harnesses/endpoint-home.js";
 import { harnessRoutesThroughEndpoint } from "../../agents/harnesses/endpoint.js";
 import { harnessRunsOnOwnSignIn } from "../../canon/harnesses/index.js";
 import { AcpRuntimeError } from "../runtime/errors.js";
@@ -36,6 +36,8 @@ export type PreparedHarnessOpen = {
   readOnlyMode?: string;
   reachMode?: string;
   install?: () => Promise<void>;
+  /** Removes this session's isolated per-session endpoint home when the session ends or fails to start. */
+  cleanupSessionHome?: () => Promise<void>;
   routed: boolean;
   signature: string;
   /** For a session held to its folder on a paired computer: the folders its approval prompts may change. */
@@ -160,6 +162,11 @@ export async function prepareHarnessOpen(params: {
     ...(first.readOnlyMode ? { readOnlyMode: first.readOnlyMode } : {}),
     ...(first.reachMode ? { reachMode: first.reachMode } : {}),
     ...(read.endpointSettings ? { install: endpointSettingsInstaller(plan, read.endpointSettings, computerSide) } : {}),
+    ...(read.endpointSettings?.perSession && read.endpointSettings.part
+      ? {
+          cleanupSessionHome: endpointSessionHomeCleaner(plan.definition.id, read.endpointSettings.part, computerSide),
+        }
+      : {}),
     routed: read.routed,
     ...(place?.reach === "folder" ? { folders: [place.cwd] } : {}),
     // The whole of what it would open with, secrets included, as a hash only: never logged, never kept as text.
@@ -167,6 +174,7 @@ export async function prepareHarnessOpen(params: {
       launch: ownProcess ? launched : undefined,
       poolKey,
       params: first.params,
+      ...(first.configFileOverrides ? { configFileOverrides: first.configFileOverrides } : {}),
       ...(openKeysEnv !== undefined ? { openKeysEnv } : {}),
       ...(computerConnId !== undefined ? { computerConnId } : {}),
     }),
@@ -235,5 +243,20 @@ function endpointSettingsInstaller(
       return;
     }
     await installEndpointHome({ harness, ...(settings.part ? { part: settings.part } : {}), files });
+  };
+}
+
+/** Removes an isolated per-session endpoint settings folder when the session ends or fails before opening. */
+function endpointSessionHomeCleaner(
+  harness: string,
+  part: string,
+  computerSide: HarnessComputerSide | undefined,
+): () => Promise<void> {
+  return async () => {
+    if (computerSide) {
+      await computerSide.removeEndpointFolder({ harness, part });
+      return;
+    }
+    await removeEndpointHomePart({ harness, part });
   };
 }

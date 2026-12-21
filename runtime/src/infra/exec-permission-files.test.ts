@@ -19,6 +19,8 @@ const configPath = path.join(stateDir, "1p.json");
 const pluginStatePath = path.join(stateDir, "plugin-state.json");
 const pendingRequestsPath = path.join(stateDir, "permission-requests-pending.json");
 const pendingRequestsTmpPath = path.join(stateDir, "permission-requests-pending.json.42.tmp");
+const takeOnCardsPath = path.join(stateDir, "take-on-cards.json");
+const takeOnCardsTmpPath = path.join(stateDir, "take-on-cards.json.42.tmp");
 const orchestrationDb = path.join(jobsDir, "orchestration.db");
 const envPath = path.join(stateDir, ".env");
 const agentRecordPath = path.join(agentDir, "agent.json");
@@ -160,6 +162,8 @@ describe("findDirectPermissionFileWrite", () => {
         `echo '{}' > ${pendingRequestsTmpPath}`,
         "the pending permission requests",
       ],
+      ["redirect > onto take-on-cards", `echo '{}' > ${takeOnCardsPath}`, "the waiting take-on cards"],
+      ["redirect > onto take-on-cards tmp sibling", `echo '{}' > ${takeOnCardsTmpPath}`, "the waiting take-on cards"],
       ["tee onto approvals", `echo '{}' | tee ${approvalsPath}`, "the approvals file"],
       ["tee -a onto config", `echo '{}' | tee -a ${configPath}`, "the config"],
       ["cp onto approvals", `cp /dev/null ${approvalsPath}`, "the approvals file"],

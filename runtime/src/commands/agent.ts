@@ -236,7 +236,7 @@ import { applyVerboseOverride } from "../sessions/level-overrides.js";
 import { assertSessionFitsCandidateModel } from "../sessions/model-fit-check.js";
 import { readModelInitiatedBy } from "../sessions/model-initiated-by.js";
 import { applyModelOverrideToSessionEntry } from "../sessions/model-overrides.js";
-import { reconcileSessionModelPin } from "../sessions/reconcile-model-pin.js";
+import { reconcileSessionModelPinDetailed } from "../sessions/reconcile-model-pin.js";
 import { resolveSendPolicy } from "../sessions/send-policy.js";
 import type { InboundSystemEntry } from "../sessions/system-entry.js";
 import {
@@ -2101,7 +2101,7 @@ async function agentCommandInternalAdmitted(
     // is read (this entry in memory now, the stored entry off the turn's path).
     // A pin on a per-token key then moves to a subscription serving the same
     // model when the operator's provider order puts that subscription first.
-    reconcileSessionModelPin({
+    const pinReconcile = reconcileSessionModelPinDetailed({
       entry: sessionEntry,
       cfg,
       storePath,
@@ -2592,6 +2592,7 @@ async function agentCommandInternalAdmitted(
             ? "voice-route"
             : "route",
       ...(pinRan ? { pinBy: readModelInitiatedBy(sessionEntry?.modelInitiatedBy) ?? "you" } : {}),
+      ...(pinRan && pinReconcile.supersededFrom ? { pinFrom: pinReconcile.supersededFrom } : {}),
       route,
       ...(sessionEntryForRun?.authProfileOverride ? { account: sessionEntryForRun.authProfileOverride } : {}),
     });

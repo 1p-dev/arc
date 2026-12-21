@@ -46,6 +46,7 @@ import {
   useFoldApi,
 } from "@/gateway/foldApi";
 import {
+  FOLD_WAITING_FOR_AI_ACCOUNT_REASON,
   FoldIndexProgress,
   FoldNotAnsweringHint,
   FoldPausedNote,
@@ -58,6 +59,7 @@ import {
   foldHealthIsPaused,
   foldTabNotAnsweringHintShows,
   foldTabServerNotAnswering,
+  foldTabWaitingForAiAccount,
   formatFoldDate,
   formatFoldTokens,
   memoryRuntimeHealth,
@@ -1418,6 +1420,9 @@ export function MemoryFoldTab({ detail }: { detail: MemorySystemDetail }) {
       status?.health === "stale_root" ||
       status?.health === "dead_binding" ||
       status?.health === "endpoint_mismatch");
+  const waitingForAiAccount =
+    !foldDown && !needsRepair && !paused && foldTabWaitingForAiAccount(status);
+  const waitingControlReason = waitingForAiAccount ? FOLD_WAITING_FOR_AI_ACCOUNT_REASON : undefined;
   const memoryCount = runtimeHealth?.memory_count ?? status?.memory_count;
   const sourceFiles = runtimeHealth?.source_files ?? status?.source_files;
   const filesSkipped = runtimeHealth?.files_skipped ?? status?.files_skipped ?? null;
@@ -1550,7 +1555,7 @@ export function MemoryFoldTab({ detail }: { detail: MemorySystemDetail }) {
               <h3 className="font-semibold">Status and controls</h3>
               <FoldStatusBadge
                 status={runtimeHealth?.status ?? (needsRepair ? "indexing_error" : "ready")}
-                presentation={foldDown ? binding : undefined}
+                presentation={foldDown || waitingForAiAccount ? binding : undefined}
               />
               {status?.shared_with_workspace ? (
                 <Badge variant="outline">Shared index</Badge>
@@ -1560,13 +1565,25 @@ export function MemoryFoldTab({ detail }: { detail: MemorySystemDetail }) {
               <p className="mt-1 text-sm text-muted-foreground">{binding.description}</p>
             ) : null}
             {foldTabNotAnsweringHintShows(status, server) ? <FoldNotAnsweringHint className="mt-1" /> : null}
-            {projectId ? (
-              <Link
-                to={`/admin/fold?project=${encodeURIComponent(projectId)}`}
-                className="mt-1 inline-flex text-xs font-medium text-primary hover:underline"
-              >
-                View on Fold overview
-              </Link>
+            {waitingForAiAccount || projectId ? (
+              <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1">
+                {waitingForAiAccount ? (
+                  <Link
+                    to="/admin/accounts"
+                    className="inline-flex text-xs font-medium text-primary hover:underline"
+                  >
+                    Connect an account
+                  </Link>
+                ) : null}
+                {projectId ? (
+                  <Link
+                    to={`/admin/fold?project=${encodeURIComponent(projectId)}`}
+                    className="inline-flex text-xs font-medium text-primary hover:underline"
+                  >
+                    View on Fold overview
+                  </Link>
+                ) : null}
+              </div>
             ) : null}
           </div>
           <div className="flex flex-wrap gap-2">
@@ -1588,40 +1605,49 @@ export function MemoryFoldTab({ detail }: { detail: MemorySystemDetail }) {
             ) : paused ? (
               <FoldResumeButton busy={action === "resume"} onClick={() => void resume()} />
             ) : (
+              <span className="inline-flex" title={waitingControlReason}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className={cn("min-h-11", waitingForAiAccount && "bg-muted text-muted-foreground")}
+                  disabled={action !== null || waitingForAiAccount}
+                  title={waitingControlReason}
+                  onClick={() => setPauseOpen(true)}
+                >
+                  <Pause className="h-4 w-4" aria-hidden="true" />
+                  {pausing ? "Pausing…" : "Pause indexing"}
+                </Button>
+              </span>
+            )}
+            <span className="inline-flex" title={waitingControlReason}>
               <Button
                 type="button"
                 variant="outline"
-                className="min-h-11"
-                disabled={action !== null}
-                onClick={() => setPauseOpen(true)}
+                className={cn("min-h-11", waitingForAiAccount && "bg-muted text-muted-foreground")}
+                disabled={action !== null || needsRepair || foldDown || waitingForAiAccount}
+                title={waitingControlReason}
+                onClick={() => void reindex(false)}
               >
-                <Pause className="h-4 w-4" aria-hidden="true" />
-                {pausing ? "Pausing…" : "Pause indexing"}
+                {action === "index" ? (
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                ) : (
+                  <RefreshCw className="h-4 w-4" aria-hidden="true" />
+                )}
+                Index changes
               </Button>
-            )}
-            <Button
-              type="button"
-              variant="outline"
-              className="min-h-11"
-              disabled={action !== null || needsRepair || foldDown}
-              onClick={() => void reindex(false)}
-            >
-              {action === "index" ? (
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-              ) : (
-                <RefreshCw className="h-4 w-4" aria-hidden="true" />
-              )}
-              Index changes
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              className="min-h-11"
-              disabled={action !== null || needsRepair || foldDown}
-              onClick={() => setFullReindexOpen(true)}
-            >
-              Full re-index
-            </Button>
+            </span>
+            <span className="inline-flex" title={waitingControlReason}>
+              <Button
+                type="button"
+                variant="outline"
+                className={cn("min-h-11", waitingForAiAccount && "bg-muted text-muted-foreground")}
+                disabled={action !== null || needsRepair || foldDown || waitingForAiAccount}
+                title={waitingControlReason}
+                onClick={() => setFullReindexOpen(true)}
+              >
+                Full re-index
+              </Button>
+            </span>
           </div>
         </div>
         <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
@@ -1908,12 +1934,12 @@ export function FoldBindingPill({ detail }: { detail: MemorySystemDetail }) {
             ? `/admin/fold?project=${encodeURIComponent(projectId)}`
             : `/manage/memories/${encodeURIComponent(detail.slug)}/fold`
         }
-        className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-muted px-2.5 py-1 text-muted-foreground transition-colors hover:text-foreground"
+        className="inline-flex max-w-full flex-wrap items-center gap-x-1.5 gap-y-0.5 rounded-2xl bg-muted px-2.5 py-1 text-muted-foreground transition-colors hover:text-foreground"
       >
-        <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" />
-        <span className="font-semibold text-foreground/80">Fold</span>
-        <span>· {presentation.label}</span>
-        {count != null ? <span>· {count.toLocaleString()} memories</span> : null}
+        <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-current [corner-shape:round]" aria-hidden="true" />
+        <span className="whitespace-nowrap font-semibold text-foreground/80">Fold</span>
+        <span className="whitespace-nowrap">· {presentation.label}</span>
+        {count != null ? <span className="whitespace-nowrap">· {count.toLocaleString()} memories</span> : null}
       </Link>
       {unbound ? (
         <Button asChild size="sm" variant="outline" className="h-7 shrink-0 px-2 text-xs">

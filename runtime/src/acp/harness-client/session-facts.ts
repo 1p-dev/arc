@@ -21,7 +21,7 @@ import {
 } from "../../seat-keys/harness-session-registry.js";
 import { readHarnessKeyFileEnvironment } from "../../vault/harness-key-file-registry.js";
 import type { AcpRuntimeMcpServer } from "../runtime/types.js";
-import type { HarnessSessionFacts } from "./delivery.js";
+import { configEnvExceedsLimit, type HarnessSessionFacts } from "./delivery.js";
 import { POSIX_PATHS } from "./place/posix.js";
 import type { PlacePaths } from "./place/types.js";
 import { harnessSessionSecrets } from "./session-secrets.js";
@@ -111,16 +111,29 @@ export function readHarnessSessionFacts(params: {
   reporting: { reporting: boolean; connectors: boolean };
 }): HarnessSessionRead {
   const access = readHarnessSessionEndpointAccess(params.sessionKey);
+  const sessionTag = harnessSessionTag(params.sessionKey);
+  const configOverrides =
+    params.definition.systemPrompt.via === "config" &&
+    params.systemPrompt &&
+    configEnvExceedsLimit(params.definition.systemPrompt.key, params.systemPrompt)
+      ? { [params.definition.systemPrompt.key]: params.systemPrompt }
+      : undefined;
+  const remotePaths = params.remote?.paths;
   const endpoint = harnessEndpointSpawn(
     params.definition.id,
     // On a computer every surface is at the public address, or there is none to call (no address: no endpoint).
     access && params.remote ? { ...access, endpoints: params.remote.endpoints ?? {} } : access,
     // And its settings home is Arc's folder for it there.
     params.remote
-      ? (params.remote.paths ?? POSIX_PATHS).endpointHome(params.definition.id, params.remote.harnessesRoot)
+      ? (remotePaths ?? POSIX_PATHS).endpointHome(params.definition.id, params.remote.harnessesRoot)
       : undefined,
     resolveAgentIdFromSessionKey(params.sessionKey),
     params.reporting.reporting,
+    {
+      tag: sessionTag,
+      ...(configOverrides ? { configOverrides } : {}),
+      ...(remotePaths ? { joinPath: (...parts) => remotePaths.join(...parts) } : {}),
+    },
   );
   const keyFiles = Object.entries(params.remote?.keyFiles ?? readHarnessKeyFileEnvironment(params.sessionKey)).filter(
     ([name]) => KEY_FILE_ENV.test(name),
@@ -129,7 +142,7 @@ export function readHarnessSessionFacts(params: {
     ...harnessOptOutEnv(params.definition, params.reporting),
     ...endpoint?.environment,
     ...Object.fromEntries(keyFiles),
-    [HARNESS_SESSION_TAG_ENV]: harnessSessionTag(params.sessionKey),
+    [HARNESS_SESSION_TAG_ENV]: sessionTag,
   };
   return {
     facts: {

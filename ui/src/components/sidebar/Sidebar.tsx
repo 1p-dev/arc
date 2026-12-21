@@ -11,6 +11,7 @@ import { useDevMode } from "@/contexts/DevModeContext";
 import { DEVELOPMENT_ENABLED, useDevelopmentMode } from "@/contexts/DevelopmentModeContext";
 import { SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH, SIDEBAR_WIDTH_STORAGE_KEY, useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 import { useSession } from "@/contexts/SessionContext";
+import { OperatorAvatarFace } from "@/components/OperatorAvatar";
 import { useOperatorIdentity } from "@/contexts/OperatorIdentityContext";
 import { useSiteSettings } from "@/contexts/SiteSettingsContext";
 import { searchLauncherTarget, shellSearchShortcutLabel } from "@/components/shell/useShellSearch";
@@ -160,25 +161,8 @@ export default function Sidebar({
   const scopedAgentId = projectSelectedAgentId && projectSelectedAgentId !== "main" ? projectSelectedAgentId : null;
   const scopedAgent = scopedAgentId ? chatNavAgents.find((a) => a.id === scopedAgentId) : undefined;
   const scopedAgentName = scopedAgentId ? (scopedAgent?.name || scopedAgentId) : null;
-  // Who the operator is: their contact card, never Branding. Two component-local
-  // failure flags drive the fallback chain (the card's picture -> Gravatar ->
-  // initials) so a picture that will not load or a Gravatar miss falls through
-  // cleanly instead of rendering a broken <img>. Reset whenever a source
-  // changes so a new picture or a renamed operator gets another chance to load.
+  // Who the operator is: their contact card, never Branding.
   const operator = useOperatorIdentity();
-  const uploadedAvatarSrc = operator.avatarUrl;
-  const derivedAvatarUrl = operator.gravatarUrl;
-  const [avatarFailed, setAvatarFailed] = useState(false);
-  const [gravatarFailed, setGravatarFailed] = useState(false);
-  useEffect(() => {
-    setAvatarFailed(false);
-    setGravatarFailed(false);
-  }, [uploadedAvatarSrc, derivedAvatarUrl]);
-
-  const resolvedAvatarSrc =
-    (!avatarFailed ? uploadedAvatarSrc : undefined)
-    ?? (!gravatarFailed ? derivedAvatarUrl : undefined)
-    ?? null;
   const visibleNavItems = sidebarNavItemsForPresentation(presentation);
   const concreteProjectAvailable = !projectsEnabled || !allProjects;
   // New chat stays under All projects too, where a chat still needs a project:
@@ -600,23 +584,8 @@ export default function Sidebar({
     </div>
   );
 
-  const userAvatar = resolvedAvatarSrc ? (
-    <img
-      src={resolvedAvatarSrc}
-      alt=""
-      className="h-full w-full object-cover"
-      draggable={false}
-      onError={() => {
-        // Advance one rung down the fallback chain: hosted/uploaded avatar →
-        // Gravatar → initials.
-        if (uploadedAvatarSrc && !avatarFailed) setAvatarFailed(true);
-        else setGravatarFailed(true);
-      }}
-    />
-  ) : (
-    // The mock's 26px avatar: 11px semibold initials.
-    <span className="text-[11px] font-semibold leading-none">{operator.initials}</span>
-  );
+  // The mock's 26px avatar: card picture -> Gravatar -> 11px semibold initials.
+  const userAvatar = <OperatorAvatarFace initialsClassName="text-[11px]" />;
 
   // The title row (B75, operator 2026-10-27): the project selector, right of
   // the sidebar icon, where the wordmark was; the wordmark stays only where

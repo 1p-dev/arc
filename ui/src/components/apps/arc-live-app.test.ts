@@ -4,14 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { arcLiveFile, arcLiveScripts, clearArcLiveGlobals, runArcLiveScripts } from "./arc-live.test-helpers";
 
 /**
- * The first app, `runtime/assets/apps/arc-live/` (Pulse), run against a fake SDK: what it asks for, what it draws, that
- * it re-reads only for its own arc, that a new entry drops into its lane, and that Needs you holds the operator's real
- * questions (`arc.needs`) and nothing from the journal. Then Now as Frank set it on 25 Nov 2026: a question answered from
- * its own card, a message to the arc's own chat, titles that open their chat, names that never show an id, the agents'
- * own faces, Blocked and on hold and Recently done, and lists that hold still under the person. Then a question as Frank
- * asked for it on 26 Nov 2026: its words formatted by the reader Arc ships to apps, links that open, the recommended
- * answer first, a fold past four choices and "Explain more". Last, the row of the arc's pages: a tab only for a page that
- * is built, opened at `?tab=` and alone with `single=1`.
+ * The live arc app (`runtime/assets/apps/arc-live/`), run against a fake SDK: its four tabs (Organization, Activity,
+ * Tasks, Decisions) with no Now tab and no operator-request answering controls anywhere, Activity carrying the division
+ * timeline at the top, Tasks carrying Running now and Blocked and on hold at the top, titles and marks that open their
+ * chat, names that never show an id, agents' own faces, `?tab=` and `single=1` addressing, and `?tab=now` landing on
+ * Activity.
  */
 
 const LEAD = "agent:main:lead";
@@ -91,23 +88,9 @@ const QUESTION = {
   since: NOW - 4 * MIN,
   deadline: NOW + 30 * MIN,
 };
-const asking = (id: string, minAgo: number, extra: Record<string, unknown> = {}) => ({ ...QUESTION, id, question: `Question ${id}?`, context: null, options: [], urgency: "normal", since: NOW - minAgo * MIN, ...extra });
-/** The same question, not urgent: a press answers it at once. */
-const ROUTINE = { ...QUESTION, urgency: "normal" };
-/** A question an agent wrote with Markdown, a recommendation and five choices, as Frank's crowded ones were. */
-const FORMATTED = asking("fmt", 3, {
-  question: "Ship **the login form** today?",
-  context: "I recommend **Ship**: the tests pass.\n- the form\n- the `login` page\nThe plan: https://example.com/plan",
-  options: ["Hold", "Ship", "Ship on Monday", "Ask design", "Split it"],
-  recommendation: "Ship",
-});
-/**
- * `needsRead` replaces the whole answer to `arc.needs`, for a read that fails. `answerError` is the runtime's reason for
- * refusing an answer, and `explainError` for refusing "Explain more"; `sendFails` makes a message to a chat fail;
- * `recent` replaces the arcs that wrote last.
- */
+
 function fakeGateway(
-  opts: { waiting?: unknown[]; needs?: unknown[]; needsRead?: unknown; pages?: number; pageMinutes?: number; answerError?: string; explainError?: string; sendFails?: boolean; recent?: string[] } = {},
+  opts: { waiting?: unknown[]; needs?: unknown[]; pages?: number; pageMinutes?: number; recent?: string[] } = {},
 ) {
   const events: Record<string, Array<(payload: unknown) => void>> = {};
   const journal = [
@@ -117,7 +100,6 @@ function fakeGateway(
   ];
   const waiting = opts.waiting ?? [{ id: 9, taskId: "logo", sessionKey: WORKER, note: "Which logo?", label: "designer", divisionId: BRAND, divisionName: "Brand", status: "waiting", urgency: "major", since: NOW - 4 * MIN }];
   const needs = opts.needs ?? [QUESTION];
-  let needsRead = opts.needsRead;
   const request = vi.fn(async (method: string, params: Record<string, unknown>) => {
     if (method === "journal.query" && params.sessionKey) {
       const page = params.cursor ? Number(params.cursor) : 0;
@@ -157,26 +139,17 @@ function fakeGateway(
     }
     if (method === "arc.tree") return { ok: true, payload: params.limit === 1 ? { ...TREE, sessions: TREE.sessions.slice(0, 1) } : TREE };
     if (method === "arc.waiting") return { ok: true, payload: { ok: true, rootKey: LEAD, truncated: false, items: waiting } };
-    if (method === "arc.needs") return needsRead ?? { ok: true, payload: { ok: true, rootKey: LEAD, truncated: false, items: needs } };
-    // The runtime answers a refused answer with ok false and the reason in the payload (`respondToOperatorRequest`).
-    if (method === "operator.respondToRequest") return opts.answerError ? { ok: false, payload: { ok: false, error: opts.answerError } } : { ok: true, payload: { ok: true } };
-    // "Explain more" (`explainOperatorRequest`): accepted, or refused with the reason in the payload as an answer is.
-    if (method === "operator.explainRequest") return opts.explainError ? { ok: false, payload: { ok: false, error: opts.explainError } } : { ok: true, payload: { ok: true, explained: true } };
-    if (method === "chat.send") return opts.sendFails ? { ok: false, error: { code: "UNAVAILABLE", message: "The gateway is restarting." } } : { ok: true, payload: { runId: "run-1", status: "started" } };
+    if (method === "arc.needs") return { ok: true, payload: { ok: true, rootKey: LEAD, truncated: false, items: needs } };
+    if (method === "arc.records.list") return { ok: true, payload: { ok: true, items: [], total: 0, totals: {}, sections: { open: 0, waiting: 0, blocked: 0, done: 0 }, divisions: {}, truncated: false } };
     return { ok: false, error: { code: "UNKNOWN", message: "unknown" } };
   });
   return {
     request,
     journal,
     needs,
-    // The SDK's asks to the page (`sdk.js`): open a chat, or open one with words typed in its composer.
     openChat: vi.fn(),
     open: vi.fn(),
-    // The view the app keeps in its place (`gw.setView`): the arc's chat, the tab and single=1, as its address carries them.
     setView: vi.fn(),
-    setNeedsRead: (answer: unknown) => {
-      needsRead = answer;
-    },
     status: "connected",
     on: (event: string, fn: (payload: unknown) => void) => {
       (events[event] ??= []).push(fn);
@@ -203,16 +176,6 @@ async function settle() {
 
 const treeReads = (gw: ReturnType<typeof fakeGateway>) => gw.request.mock.calls.filter(([method, params]) => method === "arc.tree" && params.limit !== 1).length;
 const text = (selector: string) => document.querySelector(selector)?.textContent ?? "";
-/** The line under a composer that says what became of what was written. */
-const statusOf = (el: Element) => el.querySelector(".how")?.textContent ?? "";
-const READS = ["arc.tree", "arc.waiting", "arc.needs", "journal.query"];
-/** What the page sent that is not one of its reads. */
-const sent = (gw: ReturnType<typeof fakeGateway>) => gw.request.mock.calls.filter(([method]) => !READS.includes(method));
-/** Writes in a composer (a question's or the message's) and presses its Send, as the person does. */
-function write(box: Element, words: string) {
-  (box.querySelector(".ans-input") as HTMLInputElement).value = words;
-  (box.querySelector(".ans-other button") as HTMLButtonElement).click();
-}
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -233,7 +196,7 @@ describe("the live arc app", () => {
   });
 
   // An app holds at most `APP_MAX_FILES` files (`runtime/src/apps/app-files.ts`), and `apps.copy` refuses one with more,
-  // so a new file of Live arc's must leave room for itself (A-1126-29 took the 30th).
+  // so a new file of Live arc's must leave room for itself.
   it("holds no more files than an app may, so it can still be copied into a project", () => {
     const limits = readFileSync(path.join(process.cwd(), "../runtime/src/apps/app-files.ts"), "utf8");
     const most = Number(/export const APP_MAX_FILES = (\d+);/.exec(limits)?.[1]);
@@ -241,7 +204,7 @@ describe("the live arc app", () => {
     expect(readdirSync(path.join(process.cwd(), "../runtime/assets/apps/arc-live")).length).toBeLessThanOrEqual(most);
   });
 
-  it("shows the arc it was opened with: a lane per division, the questions for the operator and what runs", async () => {
+  it("shows the arc it was opened with: lanes at the top of Activity, Running now on Tasks, and no Needs you or answering controls anywhere", async () => {
     const gw = start(`?chat=${encodeURIComponent(WORKER)}`);
     await settle();
     expect(gw.request).toHaveBeenCalledWith("arc.tree", { sessionKey: WORKER, limit: 300 });
@@ -251,14 +214,19 @@ describe("the live arc app", () => {
     expect(gw.request).toHaveBeenCalledWith("journal.query", { sessionKey: WORKER, scope: "tree", history: true, runtime: true, limit: 100 });
     expect(text("#arc-title")).toBe("Lead chat");
     // The lane of the chats in no division is named after the arc's own chat, never by a stand-in (Arc lead, 25 Nov 2026).
-    expect([...document.querySelectorAll(".lane .nm")].map((n) => n.textContent)).toEqual(["Lead chat", "Brand"]);
-    expect(document.querySelectorAll(".mk")).toHaveLength(3);
-    expect(document.querySelector('.lane[data-lane="brand-4c2f9a1b"] .mk.q')?.getAttribute("aria-label")).toContain("designer: Which logo?");
-    // Needs you says how many wait and opens the Inbox: the question itself is answered there (Frank, 17 Dec 2026).
-    expect(text(".nd-card .count")).toBe("1");
-    expect(text(".nd-card .nwait")).toBe("1 question waits on you in the Inbox.");
-    expect(text(".nd-card")).not.toContain("Which logo should the launch page use?");
-    expect([...document.querySelectorAll(".rr h3")].map((n) => n.textContent)).toEqual(["Lead chat", "designer"]);
+    const activityPanel = document.getElementById("panel-activity") as HTMLElement;
+    const tasksPanel = document.getElementById("panel-tasks") as HTMLElement;
+    expect([...activityPanel.querySelectorAll(".lane .nm")].map((n) => n.textContent)).toEqual(["Lead chat", "Brand"]);
+    expect(activityPanel.querySelectorAll(".mk")).toHaveLength(3);
+    expect(activityPanel.querySelector('.lane[data-lane="brand-4c2f9a1b"] .mk.q')?.getAttribute("aria-label")).toContain("designer: Which logo?");
+    // Running now sits at the top of Tasks, once only.
+    expect([...tasksPanel.querySelectorAll(".rr h3")].map((n) => n.textContent)).toEqual(["Lead chat", "designer"]);
+    expect(document.querySelectorAll(".lanes-sec")).toHaveLength(1);
+    expect(document.querySelectorAll(".tk-running")).toHaveLength(1);
+    expect(document.querySelectorAll(".tk-holds")).toHaveLength(1);
+    // No Now tab, no Needs you card, no Write to the arc card, no answer controls anywhere in Live arc.
+    expect(document.querySelectorAll(".nd-card, .rc-wait, .msg-card, .ans-area, .ni, .opt, .jump")).toHaveLength(0);
+    expect(["ArcLiveNeeds", "ArcLiveQuestion", "ArcLiveLayout"].filter((name) => name in window)).toEqual([]);
     expect(text("#live-text")).toBe("Live · last entry 4 min ago");
   });
 
@@ -272,71 +240,6 @@ describe("the live arc app", () => {
     expect([...document.querySelectorAll("b")].some((b) => b.textContent === "bold")).toBe(false);
     // The designer's own status line, which leads its card, as text.
     expect(text(".rows")).toContain("<b>bold</b> claims");
-  });
-
-  it("goes calm when nothing was asked, and says when it last looked", async () => {
-    start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [], waiting: [] }));
-    await settle();
-    expect((document.querySelector(".nclear:not(.nunread)") as HTMLElement).hidden).toBe(false);
-    expect(text(".nclear:not(.nunread)")).toContain("All clear. No questions for you.");
-    // When it looked is a moment, said as a person says it, with the exact moment on hover.
-    expect(text(".nclear:not(.nunread)")).toContain("The arc is working. Checked just now.");
-    expect(text(".nd-card .nh .small")).toBe("checked just now");
-    expect(document.querySelector(".nclear:not(.nunread) time")?.getAttribute("datetime")).toBe(new Date(NOW).toISOString());
-    expect((document.querySelector(".nunread") as HTMLElement).hidden).toBe(true);
-    expect((document.querySelector(".nd-card .count") as HTMLElement).hidden).toBe(true);
-    expect(document.querySelector(".nd-card")?.getAttribute("data-n")).toBe("0");
-  });
-
-  // Frank, 16 Dec 2026: "is inbox the main place or not?"; 17 Dec 10:49: "the arc page still has the old inbox too".
-  // Mai, 17 Dec 14:54: nothing answerable left on Live arc. Needs you is a count and Open Inbox.
-  it("says how many questions wait and opens the Inbox on a press, with nothing on Now to answer them by", async () => {
-    const gw = start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [QUESTION, FORMATTED, asking("plain", 2)] }));
-    await settle();
-    const needsCard = document.querySelector(".nd-card") as HTMLElement;
-    expect([text(".nd-card .count"), text(".nd-card .nwait"), needsCard.dataset.n]).toEqual(["3", "3 questions wait on you in the Inbox.", "3"]);
-    // No question, choice, box or Send anywhere on Now's card, nor anywhere in the app outside the message box.
-    for (const q of [QUESTION.question, "Ship", "Wordmark", "Explain more", "Write an answer"]) expect([q, needsCard.textContent?.includes(q)]).toEqual([q, false]);
-    expect(needsCard.querySelectorAll("input, textarea, .ans-area, .ni, .opt").length).toBe(0);
-    expect(document.querySelectorAll(".ans-area, .ni, .opt")).toHaveLength(0);
-    // On Now, the only box is the message to the arc's chat (step 11's), which answers nothing.
-    expect([...(document.getElementById("panel-now") as HTMLElement).querySelectorAll("input, textarea")].every((field) => field.closest(".msg-card"))).toBe(true);
-    // Only a press opens the Inbox: reading and drawing never ask the page to open anything.
-    expect(gw.open).not.toHaveBeenCalled();
-    const open = needsCard.querySelector('[data-testid="arc-needs-open-inbox"]') as HTMLButtonElement;
-    expect([open.textContent, open.type]).toEqual(["Open Inbox", "button"]);
-    open.click();
-    expect(gw.open.mock.calls).toEqual([["inbox", ""]]);
-    // It answers nothing and sends nothing.
-    expect(sent(gw)).toEqual([]);
-  });
-
-  it("says one question as one, and counts on with a + when the read was cut short", async () => {
-    start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [ROUTINE] }));
-    await settle();
-    expect([text(".nd-card .count"), text(".nd-card .nwait")]).toEqual(["1", "1 question waits on you in the Inbox."]);
-    clearArcLiveGlobals();
-    const many = [asking("a", 3), asking("b", 2), asking("c", 1)];
-    start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needsRead: { ok: true, payload: { ok: true, rootKey: LEAD, truncated: true, items: many } } }));
-    await settle();
-    expect([text(".nd-card .count"), text(".nd-card .nwait"), document.querySelector(".nd-card .count")?.getAttribute("aria-label")]).toEqual([
-      "3+",
-      "3+ questions wait on you in the Inbox.",
-      "3 or more waiting",
-    ]);
-    expect(text(".nd-card .nh .small")).toBe("oldest waiting 3 min");
-  });
-
-  // A pretend project's Live arc reads its own arc's `arc.needs`, which the runtime holds to that project: the card
-  // counts what that read answers and nothing else.
-  it("counts what its own arc.needs read answers, nothing more: a journal wait is not counted, and still counts on its lane", async () => {
-    const gw = start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [] }));
-    await settle();
-    expect(gw.request.mock.calls.filter(([method]) => method === "arc.needs")).toEqual([["arc.needs", { sessionKey: LEAD, limit: 50 }]]);
-    expect((document.querySelector(".nd-card .nlink") as HTMLElement).hidden).toBe(true);
-    expect(text(".nclear:not(.nunread)")).toContain("All clear");
-    expect(text('.lane[data-lane="brand-4c2f9a1b"] .wait')).toBe("1, 1 waiting");
-    expect(document.querySelector('.lane[data-lane="brand-4c2f9a1b"] .mk.q')).not.toBeNull();
   });
 
   it("names an arc whose top chat has no title by its first line, never by its key or as Unnamed chat", async () => {
@@ -353,111 +256,12 @@ describe("the live arc app", () => {
 
   // Frank, 25 Nov 2026: nothing that reaches him shows an id. A lead's label reads as its division and its role, a
   // generated label never shows, and the page's own title is its top chat's name by the same rule.
-  it("names a lead by its division and role and never shows a generated id, in the page's title or anywhere on Now", async () => {
+  it("names a lead by its division and role and never shows a generated id, in the page's title or anywhere on Tasks", async () => {
     start(`?chat=${encodeURIComponent(NAMED)}`);
     await settle();
     expect(text("#arc-title")).toBe("Brand lead");
     expect([...document.querySelectorAll(".rr h3")].map((n) => n.textContent)).toEqual(["Brand lead", "ops chat"]);
-    expect(text(".msg-card h2")).toBe("Write to Brand lead");
     for (const id of ["4c2f9a1b0000", "89d554ad", "agent:"]) expect([id, document.body.textContent?.includes(id)]).toEqual([id, false]);
-  });
-
-  it.each([
-    ["the call fails", { ok: false, error: { code: "UNAVAILABLE", message: "The operator inbox is down." } }, "The operator inbox is down."],
-    ["the gateway refuses the chat", { ok: true, payload: { ok: false, code: "unknown_session", message: "No such chat." } }, "No such chat."],
-    ["the answer holds no list", { ok: true, payload: { ok: true, rootKey: LEAD, truncated: false } }, "No list of questions."],
-  ])("says the questions could not be read, never all clear, when %s", async (_how, needsRead, why) => {
-    start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needsRead }));
-    await settle();
-    expect(text(".nunread")).toContain("Questions for you could not be read.");
-    expect((document.querySelector(".nunread") as HTMLElement).hidden).toBe(false);
-    expect((document.querySelector(".nclear:not(.nunread)") as HTMLElement).hidden).toBe(true);
-    expect(document.querySelectorAll(".nd-card .ni")).toHaveLength(0);
-    expect((document.querySelector(".nd-card .count") as HTMLElement).hidden).toBe(true);
-    expect(text("#notice")).toContain(`Questions for you could not be read: ${why}`);
-    // The rest of the arc is still on screen.
-    expect(document.querySelectorAll(".lane")).toHaveLength(2);
-    expect(document.querySelectorAll(".rr")).toHaveLength(2);
-  });
-
-  it("drops the questions it held when a later read of them fails, and goes calm only when a read succeeds empty", async () => {
-    const gw = start(`?chat=${encodeURIComponent(LEAD)}`);
-    await settle();
-    expect(text(".nd-card .count")).toBe("1");
-    gw.setNeedsRead({ ok: false, error: { code: "UNAVAILABLE", message: "down" } });
-    gw.emit("arc.changed", { what: "session", sessionKey: WORKER, reason: "question" });
-    vi.advanceTimersByTime(1_000);
-    await settle();
-    expect(text(".nunread")).toContain("could not be read");
-    expect((document.querySelector(".nclear:not(.nunread)") as HTMLElement).hidden).toBe(true);
-    expect([(document.querySelector(".nd-card .count") as HTMLElement).hidden, (document.querySelector(".nd-card .nlink") as HTMLElement).hidden]).toEqual([true, true]);
-    gw.setNeedsRead({ ok: true, payload: { ok: true, rootKey: LEAD, truncated: false, items: [] } });
-    gw.emit("arc.changed", { what: "session", sessionKey: WORKER, reason: "question" });
-    vi.advanceTimersByTime(1_000);
-    await settle();
-    expect((document.querySelector(".nunread") as HTMLElement).hidden).toBe(true);
-    expect((document.querySelector(".nclear:not(.nunread)") as HTMLElement).hidden).toBe(false);
-    expect(text("#notice")).toBe("");
-  });
-
-  it("wraps what an agent wrote on the card, however long the word", () => {
-    // jsdom lays nothing out, so this pins the rules that keep a long word inside the card.
-    const css = readFileSync(path.join(process.cwd(), "../runtime/assets/apps/arc-live/pulse.css"), "utf8");
-    for (const selector of [".ni h3", ".ni .ctx", ".ni .opts", ".ni .meta", ".ni .how"]) {
-      const rule = css.split("\n").find((line) => line.startsWith(`${selector} {`));
-      expect([selector, rule]).toEqual([selector, expect.stringContaining("overflow-wrap: anywhere")]);
-    }
-    expect(css).toMatch(/\.ni \.opt \{[^}]*max-width: 100%/);
-    expect(css).toMatch(/\.ni \.opt \{[^}]*height: auto/);
-    // A choice is a button now, and a button (`.btn`) keeps to one line: on the card it wraps like the words it carries.
-    expect(css).toMatch(/\.ni \.ans-area \.opt \{[^}]*white-space: normal/);
-    expect(css).toMatch(/\.ni \.ans-area \.opt \{[^}]*height: auto/);
-  });
-
-  it("reads the questions again when one is asked, answered, cancelled or times out in its arc", async () => {
-    const gw = start(`?chat=${encodeURIComponent(LEAD)}`);
-    await settle();
-    const needsReads = () => gw.request.mock.calls.filter(([method]) => method === "arc.needs").length;
-    expect(needsReads()).toBe(1);
-    gw.needs.push(asking("asked-later", 0));
-    gw.emit("arc.changed", { what: "session", sessionKey: WORKER, reason: "question" });
-    vi.advanceTimersByTime(1_000);
-    await settle();
-    expect(needsReads()).toBe(2);
-    expect(text(".nd-card .count")).toBe("2");
-    // An answered question leaves the card: the next read no longer holds it.
-    gw.needs.splice(0, 1);
-    gw.emit("arc.changed", { what: "session", sessionKey: WORKER, reason: "question" });
-    vi.advanceTimersByTime(1_000);
-    await settle();
-    expect(needsReads()).toBe(3);
-    expect(text(".nd-card .count")).toBe("1");
-    // A question asked in another arc is not this card's business.
-    gw.emit("arc.changed", { what: "session", sessionKey: "agent:main:x", reason: "question" });
-    vi.advanceTimersByTime(1_000);
-    await settle();
-    expect(needsReads()).toBe(3);
-  });
-
-  it("brings the Needs you pill back for the questions asked, once the card has scrolled away", async () => {
-    const away = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
-      return { x: 0, y: 0, left: 0, top: 0, right: 0, width: 0, height: 0, bottom: this.classList.contains("nd-card") ? -10 : 0, toJSON: () => ({}) };
-    });
-    try {
-      const gw = start(`?chat=${encodeURIComponent(LEAD)}&tab=now`);
-      await settle();
-      const pill = document.querySelector(".jump") as HTMLElement;
-      expect(pill.hidden).toBe(false);
-      expect(pill.querySelector(".count")?.textContent).toBe("1");
-      // The journal's wait is not a question: with none asked, the pill goes.
-      gw.needs.splice(0, 1);
-      gw.emit("arc.changed", { what: "session", sessionKey: WORKER, reason: "question" });
-      vi.advanceTimersByTime(1_000);
-      await settle();
-      expect(pill.hidden).toBe(true);
-    } finally {
-      away.mockRestore();
-    }
   });
 
   it("reads the journal page by page until the last hour is covered, three pages at most", async () => {
@@ -523,8 +327,8 @@ describe("the live arc app", () => {
     expect(treeReads(gw)).toBe(before + 1);
   });
 
-  it("drops a new entry into its lane, while the first read lands settled", async () => {
-    const gw = start(`?chat=${encodeURIComponent(LEAD)}`);
+  it("drops a new entry into its lane on Activity, while the first read lands settled", async () => {
+    const gw = start(`?chat=${encodeURIComponent(LEAD)}&tab=activity`);
     await settle();
     expect(document.querySelectorAll(".mk.new")).toHaveLength(0);
     gw.journal.unshift(entry(10, 0, WORKER, "completed", "Logo picked", { taskId: "logo" }));
@@ -535,109 +339,20 @@ describe("the live arc app", () => {
     expect(dropped.map((mark) => mark.getAttribute("aria-label"))).toEqual(["just now, designer: Logo picked"]);
     expect(document.querySelector('.lane[data-lane="brand-4c2f9a1b"]')?.classList.contains("wrote")).toBe(true);
   });
-});
-
-// Frank, 25 Nov 2026 15:13: a question asked with a 5 s lifetime timed out at once, but its card stayed on Now. The
-// runtime marks a request timed out only when its sweep runs, so the page drops one past its deadline itself.
-describe("a question that waits no longer", () => {
-  it("is not counted once its deadline has passed, and leaves the count on the clock's step when it passes on screen", async () => {
-    const gw = start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [asking("gone", 3, { deadline: NOW - 1_000 }), asking("soon", 2, { deadline: NOW + 10_000 }), asking("open", 1)] }));
-    await settle();
-    expect(text(".nd-card .count")).toBe("2");
-    // The deadline passes while the page is open: the next step of its clock takes the card away.
-    vi.advanceTimersByTime(20_000);
-    await settle();
-    expect(text(".nd-card .count")).toBe("1");
-    expect(sent(gw)).toEqual([]);
-  });
-
-});
-
-describe("sending, in a frame that allows no forms", () => {
-  /** Presses a key in a field, as the person does. */
-  const key = (field: HTMLElement, init: KeyboardEventInit) => field.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init }));
 
   it("has no form anywhere on the page, and no script of the app makes one", async () => {
-    start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ needs: [asking("plain", 2)] }));
+    start(`?chat=${encodeURIComponent(LEAD)}`);
     await settle();
     expect(document.querySelectorAll("form")).toHaveLength(0);
     expect(document.querySelectorAll("button[type='submit']")).toHaveLength(0);
     const scripts = [...arcLiveFile("index.html").matchAll(/<script src="([^"]+)"/g)].map((match) => match[1]).filter((name) => !name.startsWith("__"));
     for (const name of scripts) expect([name, /h\(\s*["']form["']|createElement\(\s*["']form["']|requestSubmit\(|\.submit\(\)/.test(arcLiveFile(name))]).toEqual([name, false]);
   });
-
-  it("sends a message on Enter, and not while a word is still being composed or with a modifier held", async () => {
-    const gw = start(`?chat=${encodeURIComponent(LEAD)}`);
-    await settle();
-    const box = document.querySelector(".msg-card") as HTMLElement;
-    const field = box.querySelector(".ans-input") as HTMLInputElement;
-    expect((box.querySelector(".ans-other button") as HTMLButtonElement).type).toBe("button");
-    field.value = "Hold the launch.";
-    key(field, { key: "Enter", isComposing: true });
-    key(field, { key: "Enter", shiftKey: true });
-    key(field, { key: "a" });
-    await settle();
-    expect(sent(gw)).toEqual([]);
-    key(field, { key: "Enter" });
-    await settle();
-    expect(sent(gw)).toEqual([["chat.send", { sessionKey: LEAD, message: "Hold the launch.", idempotencyKey: expect.stringMatching(/^arc-live-/) }]]);
-  });
-});
-
-describe("the message to the arc", () => {
-  // Frank, 25 Nov 2026 12:06: "I'd like a general input box too": a message to the arc's own chat, written on Now.
-  it("sends a message from the page to the arc's own chat, its root, whatever chat the page was opened from, and clears the box", async () => {
-    const gw = start(`?chat=${encodeURIComponent(WORKER)}`);
-    await settle();
-    const box = document.querySelector(".msg-card") as HTMLElement;
-    expect(box.querySelector("h2")?.textContent).toBe("Write to Lead chat");
-    const field = box.querySelector(".ans-input") as HTMLInputElement;
-    // The box is named by the heading it sits under, the words the person sees.
-    expect([field.getAttribute("aria-labelledby"), field.hasAttribute("aria-label"), text("#msg-heading")]).toEqual(["msg-heading", false, "Write to Lead chat"]);
-    write(box, "   ");
-    expect(statusOf(box)).toBe("Write a message first.");
-    expect(sent(gw)).toEqual([]);
-    write(box, "Hold the launch until the logo is picked.");
-    await settle();
-    expect(sent(gw)).toEqual([["chat.send", { sessionKey: LEAD, message: "Hold the launch until the logo is picked.", idempotencyKey: expect.stringMatching(/^arc-live-/) }]]);
-    expect(statusOf(box)).toBe("Sent to Lead chat.");
-    expect([field.value, field.disabled]).toEqual(["", false]);
-    // A second message is its own, never taken for a retry of the first.
-    write(box, "And tell me when it is.");
-    await settle();
-    expect(new Set(sent(gw).map(([, params]) => params.idempotencyKey)).size).toBe(2);
-  });
-
-  it("keeps the box in the person's hands while a message goes: read-only, never turned off, and a second Send sends nothing", async () => {
-    const gw = start(`?chat=${encodeURIComponent(LEAD)}`);
-    await settle();
-    const box = document.querySelector(".msg-card") as HTMLElement;
-    const field = box.querySelector(".ans-input") as HTMLInputElement;
-    const send = box.querySelector(".ans-other button") as HTMLButtonElement;
-    write(box, "Hold the launch.");
-    expect([field.readOnly, field.disabled, field.getAttribute("aria-disabled"), send.getAttribute("aria-disabled")]).toEqual([true, false, "true", "true"]);
-    send.click();
-    await settle();
-    expect(sent(gw)).toHaveLength(1);
-    expect([field.readOnly, field.getAttribute("aria-disabled"), send.getAttribute("aria-disabled")]).toEqual([false, "false", "false"]);
-  });
-
-  it("keeps the words and says so when the message could not be sent", async () => {
-    const gw = start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ sendFails: true }));
-    await settle();
-    const box = document.querySelector(".msg-card") as HTMLElement;
-    const field = box.querySelector(".ans-input") as HTMLInputElement;
-    write(box, "Hold the launch.");
-    await settle();
-    expect(gw.request).toHaveBeenCalledWith("chat.send", expect.objectContaining({ sessionKey: LEAD, message: "Hold the launch." }));
-    expect(statusOf(box)).toBe("The message could not be sent. Try again.");
-    expect([field.value, field.disabled]).toEqual(["Hold the launch.", false]);
-  });
 });
 
 describe("the way into a chat", () => {
   // Frank, 25 Nov 2026 12:05: a title, a name, a mark is the way into its chat; no separate Open the chat buttons.
-  it("opens the chat a name or a mark is about: Running now and the lanes", async () => {
+  it("opens the chat a name or a mark is about: Running now on Tasks and the lanes on Activity", async () => {
     const gw = start(`?chat=${encodeURIComponent(LEAD)}`);
     await settle();
     const press = (el: Element | null | undefined) => (el as HTMLButtonElement).click();
@@ -649,49 +364,22 @@ describe("the way into a chat", () => {
   });
 });
 
-describe("Blocked and on hold, and Recently done", () => {
+describe("Blocked and on hold, on Tasks", () => {
   const WAITING = [
     { id: 9, taskId: "logo", sessionKey: WORKER, note: "Which logo?", label: "designer", divisionId: BRAND, divisionName: "Brand", status: "waiting", urgency: "major", since: NOW - 4 * MIN },
     { id: 21, taskId: "shop-key", sessionKey: LEAD, note: "No key for the shop. Finance has to issue one.", label: "Lead chat", divisionId: null, divisionName: null, status: "blocked", urgency: "major", since: NOW - 20 * MIN },
   ];
-  /** An arc where two tasks finished (one of them twice) and the runtime closed a run. */
-  function finished() {
-    const gw = fakeGateway({ waiting: WAITING });
-    gw.journal.unshift(
-      entry(14, 0.5, LEAD, "completed", "Run finished", { runtime: true }),
-      entry(13, 1, WORKER, "completed", "Logo picked. The wordmark is on the page.", { taskId: "logo" }),
-      entry(12, 2, LEAD, "completed", "Brief written.", { taskId: "brief" }),
-      entry(11, 3, WORKER, "completed", "Logo drafted.", { taskId: "logo" }),
-    );
-    return gw;
-  }
   const rows = (label: string) =>
-    [...document.querySelectorAll(`[aria-label="${label}"] .xr`)].map((row) => [row.querySelector(".xr-title")?.textContent, row.querySelector(".xr-meta")?.textContent, row.querySelector(".xr-when")?.textContent]);
-  /** Whether each section's "nothing here" line is hidden. */
-  const emptyLines = () => ["Nothing is blocked or on hold.", "Nothing has finished in the last hour."].map((words) => ([...document.querySelectorAll("p.quiet")].find((p) => p.textContent === words) as HTMLElement).hidden);
+    [...document.querySelectorAll(`#panel-tasks [aria-label="${label}"] .xr`)].map((row) => [row.querySelector(".xr-title")?.textContent, row.querySelector(".xr-meta")?.textContent, row.querySelector(".xr-when")?.textContent]);
+  const emptyHidden = () => ([...document.querySelectorAll("#panel-tasks p.quiet")].find((p) => p.textContent === "Nothing is blocked or on hold.") as HTMLElement).hidden;
 
-  it("lists what is held up, the blocked apart from what waits, and what finished, newest first and once a task", async () => {
-    start(`?chat=${encodeURIComponent(LEAD)}`, finished());
+  it("lists what is held up, the blocked apart from what waits, newest first", async () => {
+    start(`?chat=${encodeURIComponent(LEAD)}&tab=tasks`, fakeGateway({ waiting: WAITING }));
     await settle();
-    expect(emptyLines()).toEqual([true, true]);
+    expect(emptyHidden()).toBe(true);
     // The lead chat is in no division: its rows name it alone, with no division word after it.
     expect(rows("Blocked")).toEqual([["No key for the shop.", "Lead chat", "for 20 min"]]);
     expect(rows("On hold")).toEqual([["Which logo?", "designer · Brand", "for 4 min"]]);
-    // The runtime's own row is not a task done, and the logo's earlier finish is the same task.
-    expect(rows("Recently done")).toEqual([
-      ["Logo picked.", "designer · Brand", "1 min ago"],
-      ["Brief written.", "Lead chat", "2 min ago"],
-    ]);
-  });
-
-  // Frank, 25 Nov 2026 15:28: no raw ids. A row whose words carry one goes by its chat's name, said once.
-  it("titles a finished task whose note carries a commit by its chat's name, and does not say the name twice", async () => {
-    const gw = fakeGateway({ waiting: [] });
-    gw.journal.unshift(entry(17, 0.5, WORKER, "completed", "#254 green at edfaa939b3 (runner-3).", { taskId: "ci" }));
-    start(`?chat=${encodeURIComponent(LEAD)}`, gw);
-    await settle();
-    // The whole note is one step away, in the row's detail.
-    expect(rows("Recently done")[0]).toEqual(["designer", "Brand", "just now"]);
   });
 
   // The Arc lead, 25 Nov 2026 16:36: on mai all 14 showed. The newest six show, blocked first, and the rest wait
@@ -699,9 +387,9 @@ describe("Blocked and on hold, and Recently done", () => {
   it("shows the newest six held up, the blocked first, and opens the rest in place from a counted N more", async () => {
     const held = (i: number, status: string) => ({ ...WAITING[0], id: 100 + i, taskId: `t${i}`, note: `Held ${i}.`, status, since: NOW - (i + 1) * MIN });
     const gw = fakeGateway({ waiting: [held(1, "waiting"), held(2, "blocked"), held(3, "waiting"), held(4, "blocked"), held(5, "waiting"), held(6, "waiting"), held(7, "waiting"), held(8, "blocked"), held(9, "waiting")] });
-    start(`?chat=${encodeURIComponent(LEAD)}`, gw);
+    start(`?chat=${encodeURIComponent(LEAD)}&tab=tasks`, gw);
     await settle();
-    const fold = document.querySelector(".xr-fold") as HTMLButtonElement;
+    const fold = document.querySelector("#panel-tasks .tk-holds .xr-fold") as HTMLButtonElement;
     const titlesIn = (label: string) => rows(label).map((row) => row[0]);
     expect(titlesIn("Blocked")).toEqual(["Held 2.", "Held 4.", "Held 8."]);
     expect(titlesIn("On hold")).toEqual(["Held 1.", "Held 3.", "Held 5."]);
@@ -716,32 +404,28 @@ describe("Blocked and on hold, and Recently done", () => {
     expect(fold.textContent).toBe("3 more");
   });
 
-  it("says so when nothing is held up or finished", async () => {
-    start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway({ waiting: [] }));
+  it("says so when nothing is held up", async () => {
+    start(`?chat=${encodeURIComponent(LEAD)}&tab=tasks`, fakeGateway({ waiting: [] }));
     await settle();
-    expect(emptyLines()).toEqual([false, false]);
+    expect(emptyHidden()).toBe(false);
     expect([(document.querySelector('[aria-label="Blocked"]') as HTMLElement).hidden, (document.querySelector('[aria-label="On hold"]') as HTMLElement).hidden]).toEqual([true, true]);
   });
 
   // Frank, 25 Nov 2026 12:05: the title is the click into the chat; a press elsewhere on the row opens it in place.
   it("opens a row's chat from its title, and its whole note in place from the rest of the row or its chevron", async () => {
-    const gw = start(`?chat=${encodeURIComponent(LEAD)}`, finished());
+    const gw = start(`?chat=${encodeURIComponent(LEAD)}&tab=tasks`, fakeGateway({ waiting: WAITING }));
     await settle();
     const row = document.querySelector('[aria-label="Blocked"] .xr') as HTMLElement;
     const detail = row.querySelector(".xr-detail") as HTMLElement;
     const more = row.querySelector(".xr-more") as HTMLButtonElement;
-    // Whether the row is open, as its chevron says (how the detail shows and hides is pulse.css's and openRow's).
     const shown = () => more.getAttribute("aria-expanded");
     expect(shown()).toBe("false");
-    // The chevron names the part it opens.
     expect([more.getAttribute("aria-controls"), document.getElementById(detail.id) === detail]).toEqual([detail.id, true]);
     (row.querySelector(".xr-title") as HTMLButtonElement).click();
     expect(gw.openChat.mock.calls).toEqual([[LEAD]]);
-    // The title opens the chat and nothing else.
     expect(shown()).toBe("false");
     (row.querySelector(".xr-meta") as HTMLElement).click();
     expect(shown()).toBe("true");
-    // jsdom runs no animation, so the detail shows at once.
     expect(detail.hidden).toBe(false);
     expect(detail.querySelector(".xr-note")?.textContent).toBe("No key for the shop. Finance has to issue one.");
     expect(detail.textContent).toContain("Task shop-key");
@@ -750,12 +434,10 @@ describe("Blocked and on hold, and Recently done", () => {
     more.click();
     expect(shown()).toBe("true");
     expect(gw.openChat).toHaveBeenCalledTimes(1);
-    (document.querySelector('[aria-label="Recently done"] .xr-title') as HTMLButtonElement).click();
-    expect(gw.openChat.mock.calls.at(-1)).toEqual([WORKER]);
   });
 
   it("moves a held row's time on with each read, on the same row", async () => {
-    const gw = start(`?chat=${encodeURIComponent(LEAD)}`, finished());
+    const gw = start(`?chat=${encodeURIComponent(LEAD)}&tab=tasks`, fakeGateway({ waiting: WAITING }));
     await settle();
     const row = document.querySelector('[aria-label="Blocked"] .xr') as HTMLElement;
     expect(row.querySelector(".xr-when")?.textContent).toBe("for 20 min");
@@ -765,26 +447,6 @@ describe("Blocked and on hold, and Recently done", () => {
     await settle();
     expect(document.querySelector('[aria-label="Blocked"] .xr')).toBe(row);
     expect(row.querySelector(".xr-when")?.textContent).toBe("for 30 min");
-  });
-
-  it("holds Recently done still while focus is on one of its rows, and draws what finished meanwhile once focus leaves", async () => {
-    const gw = finished();
-    start(`?chat=${encodeURIComponent(LEAD)}`, gw);
-    await settle();
-    const done = () => rows("Recently done").map(([title]) => title);
-    const more = document.querySelector('[aria-label="Recently done"] .xr-more') as HTMLButtonElement;
-    more.focus();
-    gw.journal.unshift(entry(15, 0, LEAD, "completed", "Launch page live.", { taskId: "launch" }));
-    gw.emit("arc.changed", { what: "journal", rootKey: LEAD, sessionKey: LEAD, divisionIds: [], entry: {} });
-    vi.advanceTimersByTime(1_000);
-    await settle();
-    expect(done()).toEqual(["Logo picked.", "Brief written."]);
-    const pill = document.querySelector('[aria-label="Recently done"]')?.parentElement?.querySelector(".held-pill") as HTMLButtonElement;
-    expect([pill.hidden, pill.textContent]).toEqual([false, "1 new"]);
-    more.blur();
-    vi.advanceTimersByTime(400);
-    expect(done()).toEqual(["Launch page live.", "Logo picked.", "Brief written."]);
-    expect(pill.hidden).toBe(true);
   });
 });
 
@@ -837,27 +499,25 @@ describe("the row of the arc's pages", () => {
   const selected = () => tabs().find((tab) => tab.getAttribute("aria-selected") === "true");
   const panel = (id: string) => document.getElementById(`panel-${id}`) as HTMLElement;
   const press = (key: string) => (document.activeElement as HTMLElement).dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
-  // The row's own rules are pinned with Now and Organization alone, so they hold as each other page is built.
-  const OTHER_PAGES = /^(activity|records|tasks|decisions)/;
-  const nowAndOrg = () => arcLiveScripts().filter((name) => !OTHER_PAGES.test(name));
-  const withoutOrg = () => nowAndOrg().filter((name) => name !== "org.js" && name !== "org-tree.js");
+  // The row's own rules are pinned with Organization and Activity alone, so they hold independently of Tasks/Decisions.
+  const RECORDS_PAGES = /^(records|tasks|decisions)/;
+  const orgAndActivity = () => arcLiveScripts().filter((name) => !RECORDS_PAGES.test(name));
+  const activityOnly = () => orgAndActivity().filter((name) => name !== "org.js" && name !== "org-tree.js");
 
-  // Frank, 25 Nov 2026: hide the tabs that are not ready, and ship each page as it is built.
-  it("shows Now and Organization, the one page built beside it, as one tab stop, and no tab or Coming soon for a page to come", async () => {
-    start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway(), nowAndOrg());
+  it("shows only built pages as one tab stop, with no tab or Coming soon for unbuilt pages", async () => {
+    start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway(), orgAndActivity());
     await settle();
     expect([row().hidden, row().getAttribute("aria-label")]).toEqual([false, "Arc pages"]);
     expect(tabs().map((tab) => [tab.id, tab.firstChild?.textContent])).toEqual([
-      ["tab-now", "Now"],
       ["tab-organization", "Organization"],
+      ["tab-activity", "Activity"],
     ]);
-    for (const id of ["activity", "tasks", "decisions"]) expect([id, document.getElementById(`tab-${id}`), document.getElementById(`panel-${id}`)]).toEqual([id, null, null]);
+    for (const id of ["now", "tasks", "decisions"]) expect([id, document.getElementById(`tab-${id}`), document.getElementById(`panel-${id}`)]).toEqual([id, null, null]);
     expect(document.body.textContent).not.toMatch(/coming soon/i);
-    expect(selected()?.id).toBe("tab-now");
+    expect(selected()?.id).toBe("tab-organization");
     expect(tabs().map((tab) => tab.tabIndex)).toEqual([0, -1]);
-    expect(panel("now").contains(document.getElementById("stage"))).toBe(true);
-    expect([panel("now").hidden, panel("organization").hidden]).toEqual([false, true]);
-    expect([panel("organization").getAttribute("role"), panel("organization").getAttribute("aria-labelledby")]).toEqual(["tabpanel", "tab-organization"]);
+    expect([panel("organization").hidden, panel("activity").hidden]).toEqual([false, true]);
+    expect([panel("activity").getAttribute("role"), panel("activity").getAttribute("aria-labelledby")]).toEqual(["tabpanel", "tab-activity"]);
   });
 
   // The Chats page was removed on 16 Dec 2026.
@@ -865,88 +525,98 @@ describe("the row of the arc's pages", () => {
     start(`?chat=${encodeURIComponent(LEAD)}&tab=chats`);
     await settle();
     expect([document.getElementById("tab-chats"), document.getElementById("panel-chats")]).toEqual([null, null]);
-    expect(selected()?.id).toBe("tab-now");
-    expect(panel("now").hidden).toBe(false);
+    expect(selected()?.id).toBe("tab-organization");
+    expect(panel("organization").hidden).toBe(false);
   });
 
   // Frank, 17 Dec 2026: "the arc page still has the old inbox too". What waits on him is on the web app's Inbox page.
-  it("has no Inbox page, and an old ?tab=inbox or ?entry= link opens on Now", async () => {
+  it("has no Inbox page, and an old ?tab=inbox or ?entry= link opens on the default tab", async () => {
     for (const query of ["&tab=inbox", "&entry=req-1", "&tab=inbox&entry=req-1"]) {
       clearArcLiveGlobals();
       start(`?chat=${encodeURIComponent(LEAD)}${query}`);
       await settle();
       expect([query, document.getElementById("tab-inbox"), document.getElementById("panel-inbox")]).toEqual([query, null, null]);
-      expect([query, selected()?.id, panel("now").hidden]).toEqual([query, "tab-now", false]);
+      expect([query, selected()?.id, panel("organization").hidden]).toEqual([query, "tab-organization", false]);
     }
     expect(["ArcLiveInbox", "ArcLiveInboxEntry", "ArcLiveInboxModel"].filter((name) => name in window)).toEqual([]);
   });
 
-  it("gives every page that is built a tab, in the row's order, each with its own panel", async () => {
+  it("gives every page that is built a tab, in the row's order, with no Now tab, opening Organization by default", async () => {
     start(`?chat=${encodeURIComponent(LEAD)}`);
     await settle();
     const ids = tabs().map((tab) => tab.id);
-    expect(ids).toEqual(["tab-now", "tab-organization", "tab-activity", "tab-tasks", "tab-decisions"]);
+    expect(ids).toEqual(["tab-organization", "tab-activity", "tab-tasks", "tab-decisions"]);
+    expect([document.getElementById("tab-now"), document.getElementById("panel-now")]).toEqual([null, null]);
     for (const tab of tabs()) expect(document.getElementById(tab.getAttribute("aria-controls") ?? "")?.getAttribute("aria-labelledby")).toBe(tab.id);
-    // Now opens by default.
-    expect(selected()?.id).toBe("tab-now");
-    expect([panel("now").hidden, panel("organization").hidden]).toEqual([false, true]);
+    // Organization is the first remaining tab and opens by default.
+    expect(selected()?.id).toBe("tab-organization");
+    expect([panel("organization").hidden, panel("activity").hidden]).toEqual([false, true]);
   });
 
-  it("opens Now directly when ?tab=now is requested", async () => {
-    start(`?chat=${encodeURIComponent(LEAD)}&tab=now`);
+  it("lands old ?tab=now links on Activity and forgets the retired tab", async () => {
+    const gw = start(`?chat=${encodeURIComponent(LEAD)}&tab=now`);
     await settle();
-    expect(selected()?.id).toBe("tab-now");
-    expect(panel("now").hidden).toBe(false);
-  });
+    expect(selected()?.id).toBe("tab-activity");
+    expect([panel("activity").hidden, panel("organization").hidden]).toEqual([false, true]);
+    expect(gw.setView.mock.calls).toEqual([[`chat=${encodeURIComponent(LEAD)}&tab=activity`]]);
 
-  it("has no row when Now is the only page: without the Organization page's script", async () => {
-    start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway(), withoutOrg());
+    clearArcLiveGlobals();
+    const alone = start(`?chat=${encodeURIComponent(LEAD)}&tab=now&single=1`);
     await settle();
     expect(row().hidden).toBe(true);
-    expect(tabs().map((tab) => tab.id)).toEqual(["tab-now"]);
+    expect(selected()?.id).toBe("tab-activity");
+    expect(panel("activity").hidden).toBe(false);
+    expect(alone.setView.mock.calls).toEqual([[`chat=${encodeURIComponent(LEAD)}&tab=activity&single=1`]]);
+  });
+
+  it("has no row when only one page is built", async () => {
+    start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway(), activityOnly());
+    await settle();
+    expect(row().hidden).toBe(true);
+    expect(tabs().map((tab) => tab.id)).toEqual(["tab-activity"]);
     expect(document.getElementById("panel-organization")).toBeNull();
-    expect(panel("now").hidden).toBe(false);
+    expect(panel("activity").hidden).toBe(false);
   });
 
   it("moves between the tabs with the arrow keys, Home and End, showing each as it goes, round from the last to the first", async () => {
-    start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway(), nowAndOrg());
+    start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway(), orgAndActivity());
     await settle();
     tabs()[0].focus();
     press("ArrowRight");
-    expect([document.activeElement?.id, selected()?.id]).toEqual(["tab-organization", "tab-organization"]);
-    expect([panel("now").hidden, panel("organization").hidden]).toEqual([true, false]);
+    expect([document.activeElement?.id, selected()?.id]).toEqual(["tab-activity", "tab-activity"]);
+    expect([panel("organization").hidden, panel("activity").hidden]).toEqual([true, false]);
     expect(tabs().map((tab) => tab.tabIndex)).toEqual([-1, 0]);
     press("ArrowRight");
-    expect([document.activeElement?.id, selected()?.id]).toEqual(["tab-now", "tab-now"]);
+    expect([document.activeElement?.id, selected()?.id]).toEqual(["tab-organization", "tab-organization"]);
     press("ArrowLeft");
-    expect(selected()?.id).toBe("tab-organization");
+    expect(selected()?.id).toBe("tab-activity");
     press("Home");
-    expect(selected()?.id).toBe("tab-now");
-    press("End");
     expect(selected()?.id).toBe("tab-organization");
+    press("End");
+    expect(selected()?.id).toBe("tab-activity");
   });
 
-  it("opens at the tab its address names, and on Now for a tab it does not know or that is not built", async () => {
-    start(`?chat=${encodeURIComponent(LEAD)}&tab=organization`, fakeGateway(), nowAndOrg());
+  it("opens at the tab its address names, and on the default tab for a tab it does not know or that is not built", async () => {
+    start(`?chat=${encodeURIComponent(LEAD)}&tab=activity`, fakeGateway(), orgAndActivity());
     await settle();
-    expect(selected()?.id).toBe("tab-organization");
-    expect([panel("now").hidden, panel("organization").hidden]).toEqual([true, false]);
-    for (const tab of ["activity", "admin"]) {
+    expect(selected()?.id).toBe("tab-activity");
+    expect([panel("organization").hidden, panel("activity").hidden]).toEqual([true, false]);
+    for (const tab of ["tasks", "admin"]) {
       clearArcLiveGlobals();
-      start(`?chat=${encodeURIComponent(LEAD)}&tab=${tab}`, fakeGateway(), nowAndOrg());
+      start(`?chat=${encodeURIComponent(LEAD)}&tab=${tab}`, fakeGateway(), orgAndActivity());
       await settle();
-      expect([tab, selected()?.id, panel("now").hidden]).toEqual([tab, "tab-now", false]);
+      expect([tab, selected()?.id, panel("organization").hidden]).toEqual([tab, "tab-organization", false]);
     }
   });
 
   // Frank, 25 Nov 2026: both ways. The whole app can be a side panel, with its row, or one page a panel of its own.
   it("shows the page its address names alone, with no row, for single=1", async () => {
-    start(`?chat=${encodeURIComponent(LEAD)}&tab=organization&single=1`, fakeGateway(), nowAndOrg());
+    start(`?chat=${encodeURIComponent(LEAD)}&tab=activity&single=1`, fakeGateway(), orgAndActivity());
     await settle();
     expect(row().hidden).toBe(true);
     expect(document.documentElement.hasAttribute("data-single")).toBe(true);
-    expect(selected()?.id).toBe("tab-organization");
-    expect([panel("now").hidden, panel("organization").hidden]).toEqual([true, false]);
+    expect(selected()?.id).toBe("tab-activity");
+    expect([panel("organization").hidden, panel("activity").hidden]).toEqual([true, false]);
   });
 
   it("aligns single=1 to the host page gutter and switches views when PlayerOne.onShow fires", async () => {
@@ -985,12 +655,12 @@ describe("the row of the arc's pages", () => {
     expect([row().hidden, panel("tasks").hidden, panel("decisions").hidden]).toEqual([true, true, false]);
   });
 
-  it("says its view to the page on each change: the arc's chat, the tab when it is not Now, and single=1 when it is alone", async () => {
-    const gw = start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway(), nowAndOrg());
+  it("says its view to the page on each change: the arc's chat, the tab when it is not default, and single=1 when it is alone", async () => {
+    const gw = start(`?chat=${encodeURIComponent(LEAD)}`, fakeGateway(), orgAndActivity());
     await settle();
     expect(gw.setView).not.toHaveBeenCalled();
     tabs()[1].click();
-    expect(gw.setView.mock.calls).toEqual([[`chat=${encodeURIComponent(LEAD)}&tab=organization`]]);
+    expect(gw.setView.mock.calls).toEqual([[`chat=${encodeURIComponent(LEAD)}&tab=activity`]]);
     tabs()[0].click();
     expect(gw.setView.mock.calls.at(-1)).toEqual([`chat=${encodeURIComponent(LEAD)}`]);
     // A click on the tab already shown is no change.
@@ -999,17 +669,16 @@ describe("the row of the arc's pages", () => {
 
     // One page alone: another arc chosen there keeps its tab and stays alone when the app opens again.
     clearArcLiveGlobals();
-    const alone = start(`?chat=${encodeURIComponent(LEAD)}&tab=organization&single=1`, fakeGateway(), nowAndOrg());
+    const alone = start(`?chat=${encodeURIComponent(LEAD)}&tab=activity&single=1`, fakeGateway(), orgAndActivity());
     await settle();
     const select = document.getElementById("arc-select") as HTMLSelectElement;
     select.value = "agent:main:other";
     select.dispatchEvent(new Event("change"));
-    expect(alone.setView.mock.calls.at(-1)).toEqual([`chat=${encodeURIComponent("agent:main:other")}&tab=organization&single=1`]);
+    expect(alone.setView.mock.calls.at(-1)).toEqual([`chat=${encodeURIComponent("agent:main:other")}&tab=activity&single=1`]);
   });
 
-  // A place (a side panel tab, a window) that remembered the old Inbox tab or one of its entries opens on Now and
-  // remembers Now from then on: moved to a page, the old address would open the Inbox page instead of Live arc.
-  it("forgets a remembered Inbox tab or entry at once, and keeps a remembered tab that is only hidden for now", async () => {
+  // A place (a side panel tab, a window) that remembered a retired tab forgets it on opening.
+  it("forgets a remembered retired tab or entry at once, and keeps a remembered tab that is only hidden for now", async () => {
     for (const [query, kept] of [
       ["&tab=inbox", ""],
       ["&tab=inbox&single=1", "&single=1"],
@@ -1019,7 +688,7 @@ describe("the row of the arc's pages", () => {
       clearArcLiveGlobals();
       const gw = start(`?chat=${encodeURIComponent(LEAD)}${query}`);
       await settle();
-      expect([query, selected()?.id]).toEqual([query, "tab-now"]);
+      expect([query, selected()?.id]).toEqual([query, "tab-organization"]);
       expect([query, gw.setView.mock.calls]).toEqual([query, [[`chat=${encodeURIComponent(LEAD)}${kept}`]]]);
     }
     // A tab this app still has says nothing on opening, so a view held for later (Tasks with no arc) is not lost.

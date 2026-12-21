@@ -65,11 +65,14 @@ export {
   resolveApiKeyForProfile,
   resolveAuthProfileDisplayLabel,
   formatAuthDoctorHint,
+  accountUnusableNowReason,
   resolveAuthProfileEligibility,
   resolveAuthProfileOrder,
+  resolveUsableAuthProfileOrder,
   resolveAuthStorePathForDisplay,
 } from "../agents/auth-profiles.js";
 export type {
+  AccountUnusableNowReason,
   ApiKeyCredential,
   AuthCredentialReasonCode,
   AuthProfileCredential,
