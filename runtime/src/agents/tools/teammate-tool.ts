@@ -312,6 +312,7 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
     execute: async (toolCallId, args, _signal, onUpdate) => {
       const input = args as Record<string, unknown>;
       const action = input.action;
+      let nativeSessionTarget: true | undefined;
       if (action !== "start" && input.pairWith !== undefined) {
         return jsonResult({
           status: "error",
@@ -415,7 +416,7 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
                     "folder and keys go with a coding harness, not a native Arc chat. Leave them out. Nothing was started.",
                 });
               }
-              input.__nativeSessionTarget = true;
+              nativeSessionTarget = true;
             } else if (harnessDecision.kind === "refused" && requestedHarness !== undefined) {
               return jsonResult({
                 status:
@@ -540,7 +541,12 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
         }
       }
       const { result, warning } = await startOutsideRouting(input, options, () =>
-        executeAction({ ...input, __deliveryIdempotencyKey: `teammate:${toolCallId}` }, onUpdate),
+        executeAction(
+          { ...input, __deliveryIdempotencyKey: `teammate:${toolCallId}` },
+          onUpdate,
+          undefined,
+          nativeSessionTarget ? { nativeSessionTarget: true } : undefined,
+        ),
       );
       const details =
         result.details && typeof result.details === "object" ? (result.details as Record<string, unknown>) : {};

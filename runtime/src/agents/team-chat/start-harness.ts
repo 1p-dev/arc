@@ -527,7 +527,7 @@ export async function startHarnessTeammate(
       {
         task: readText(args.message),
         agentId: subject.agentId,
-        ...(resolvedDecidedTarget?.switched ? { harness } : {}),
+        ...(resolvedDecidedTarget?.switched || requestedHarness ? { harness } : {}),
         ...(subject.folder ? { cwd: subject.folder } : {}),
         ...(label ? { label } : {}),
         ...(readText(args.title) ? { title: readText(args.title) } : {}),
