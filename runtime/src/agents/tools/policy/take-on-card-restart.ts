@@ -232,7 +232,7 @@ export type TellDroppedDeps = {
     modelContextLimit: 1;
     idempotencyKey: string;
     data: Record<string, unknown>;
-  }) => Promise<unknown> | unknown;
+  }) => unknown;
   /** Queue the note as a deferred turn of the asking chat (when provenance was stamped). */
   deliverNote: (note: {
     sessionKey: string;
