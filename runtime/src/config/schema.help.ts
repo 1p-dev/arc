@@ -1164,13 +1164,13 @@ export const FIELD_HELP: Record<string, string> = {
   "resources.exec.scope.enabled":
     "Hot-reload kill switch for Linux systemd exec scope isolation (default `true`). Setting `false` returns subsequent exec commands to plain spawning immediately with no gateway restart.",
   "resources.exec.scope.memoryHigh":
-    "Per-command systemd MemoryHigh cap as an absolute IEC size (K, M, G, T; no `%`). Default `1G`, clamped to 20% of host RAM when unconfigured, and lifted above an admitted memoryBudget with headroom.",
+    "Per-command systemd MemoryHigh cap as an absolute IEC size (K, M, G, T; no `%`). Default `1G` (at most 20% of host RAM); when unconfigured, raised to what one admitted exec command may reserve plus 256 MiB (the slice's cap for a run with no admitted budget), never above host RAM.",
   "resources.exec.scope.memoryMax":
-    "Per-command systemd MemoryMax hard ceiling as an absolute IEC size (K, M, G, T; no `%`). Default `2G`, clamped to 30% of host RAM when unconfigured, and lifted above an admitted memoryBudget with headroom.",
+    "Per-command systemd MemoryMax hard ceiling as an absolute IEC size (K, M, G, T; no `%`). Default `2G` (at most 30% of host RAM); when unconfigured, raised to what one admitted exec command may reserve plus 512 MiB (the slice's cap for a run with no admitted budget), never above host RAM.",
   "resources.exec.scope.sliceMemoryHigh":
-    "Aggregate MemoryHigh cap across all concurrent exec scopes on app-playerone_exec.slice (absolute K, M, G, T; no `%`). Default `2G`, clamped to 25% of host RAM when unconfigured.",
+    "Aggregate MemoryHigh cap across all concurrent exec scopes on app-playerone_exec.slice (absolute K, M, G, T; no `%`). Default `2G` (at most 25% of host RAM); when unconfigured, raised to the protected exec pool plus 256 MiB so Arc's own guard acts first, never above host RAM.",
   "resources.exec.scope.sliceMemoryMax":
-    "Aggregate MemoryMax hard ceiling across all concurrent exec scopes on app-playerone_exec.slice (absolute K, M, G, T; no `%`). Default `3G`, clamped to 35% of host RAM when unconfigured.",
+    "Aggregate MemoryMax hard ceiling across all concurrent exec scopes on app-playerone_exec.slice (absolute K, M, G, T; no `%`). Default `3G` (at most 35% of host RAM); when unconfigured, raised to the protected exec pool plus 512 MiB so Arc's own guard acts first, never above host RAM.",
   "resources.exec.scope.cpuWeight":
     "Cgroup v2 CPUWeight (1-10000, default `20` vs the gateway unit's `100`) applied to app-playerone_exec.slice so concurrent exec commands cannot starve the gateway event loop while still bursting to 100% of idle cores.",
   "resources.governor.enabled":
