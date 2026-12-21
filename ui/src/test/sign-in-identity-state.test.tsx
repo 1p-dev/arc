@@ -187,6 +187,7 @@ const POOL_WITH_SIGN_INS: AccountPool = {
   isDefault: false,
   strategy: { kind: "inherit" },
   accountOrder: [],
+  accountCount: 0,
   allowedHarnessesPolicy: { mode: "all-compatible" },
   harnessSignIns: [
     {
