@@ -9,7 +9,7 @@ import { isTestHarnessProviderEnabled } from "./test-harness/catalog.js";
  * A fixture provider stores no account and bills nothing, so no pool can list one, and the fence (which keeps a turn
  * to the accounts of its pool) would refuse it in every fenced pool even when it was chosen on purpose, as a pin. In a
  * fenced pool it is therefore treated as it is in an unfenced one, at every layer that applies the fence: pin
- * admission, the fallback walk, the run's account pick, key resolution, rotation and compaction. Nothing else changes:
+ * admission, the fallback walk, the run's account pick, key resolution and compaction. Nothing else changes:
  * it is still kept out of automatic use (`providerRoutability`), and a stored credential under its id is still read
  * only through the pool's own order, so the exemption reaches only the keyless loopback path.
  *
