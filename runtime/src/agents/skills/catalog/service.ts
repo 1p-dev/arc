@@ -16,7 +16,14 @@ import { relativeWithin } from "../../../canon/paths.js";
 import { runTasksWithConcurrency } from "../../../utils/run-with-concurrency.js";
 import { mayDeclareLinks, readSkillLinksFromFrontmatter } from "../pairings/links.js";
 import { overrideChain, pickWinner } from "./precedence.js";
-import { computeSourceSignature, sameRootDirStamp, scanSourceRoot, statSourceRoot, type RootDirStamp } from "./scan.js";
+import {
+  computeSourceSignature,
+  isSourceUnreadableError,
+  sameRootDirStamp,
+  scanSourceRoot,
+  statSourceRoot,
+  type RootDirStamp,
+} from "./scan.js";
 import type { CatalogEntry, CatalogSnapshotFile, NoteHome, ResolveContext, SourceId, SourceScan } from "./types.js";
 
 function formatError(err: unknown): string {
@@ -40,6 +47,8 @@ interface SourceState extends SourceId {
   rootStamp: RootDirStamp | null;
   dirty: boolean;
   lastFullCheckAtMs: number;
+  /** Its root exists but could not be read on the last check; warned once until it reads again. */
+  unreadable: boolean;
 }
 
 export interface SweepOptions {
@@ -95,6 +104,7 @@ export class SkillCatalog {
         rootStamp: null,
         dirty: true,
         lastFullCheckAtMs: 0,
+        unreadable: false,
       });
     }
   }
@@ -167,10 +177,19 @@ export class SkillCatalog {
     const state = this.sources.get(key);
     if (!state) return false;
     const liveRoot = await statSourceRoot(state.rootDir);
-    const scan = await scanSourceRoot(state.rootDir, state.ref);
-    state.rootStamp = liveRoot;
-    state.dirty = false;
-    state.lastFullCheckAtMs = Date.now();
+    let scan: SourceScan;
+    try {
+      scan = await scanSourceRoot(state.rootDir, state.ref);
+    } catch (err) {
+      // Called on a lookup's path: an unreadable root costs that lookup
+      // nothing new, and the sweep retries it.
+      if (isSourceUnreadableError(err)) {
+        this.markUnreadable(state, err);
+        return false;
+      }
+      throw err;
+    }
+    this.markChecked(state, liveRoot, Date.now());
     if (scan.signature === state.signature) return false;
     this.applyScan(state, scan);
     this.reindex();
@@ -184,10 +203,17 @@ export class SkillCatalog {
     const nowMs = Date.now();
     for (const state of this.sources.values()) {
       const liveRoot = await statSourceRoot(state.rootDir);
-      const scan = await scanSourceRoot(state.rootDir, state.ref);
-      state.rootStamp = liveRoot;
-      state.dirty = false;
-      state.lastFullCheckAtMs = nowMs;
+      let scan: SourceScan;
+      try {
+        scan = await scanSourceRoot(state.rootDir, state.ref);
+      } catch (err) {
+        if (isSourceUnreadableError(err)) {
+          this.markUnreadable(state, err);
+          continue;
+        }
+        throw err;
+      }
+      this.markChecked(state, liveRoot, nowMs);
       if (scan.signature !== state.signature) {
         this.applyScan(state, scan);
         changed.push(sourceIdOf(state));
@@ -211,7 +237,7 @@ export class SkillCatalog {
     const changed: SourceId[] = [];
     for (const state of this.sources.values()) {
       const liveRoot = await statSourceRoot(state.rootDir);
-      if (!liveRoot.exists && state.rootStamp && !state.rootStamp.exists && state.signature !== "") {
+      if (!state.dirty && !liveRoot.exists && state.rootStamp && !state.rootStamp.exists && state.signature !== "") {
         // Still absent: 1 stat, 0 readdirs.
         state.dirty = false;
         state.lastFullCheckAtMs = nowMs;
@@ -225,12 +251,24 @@ export class SkillCatalog {
           continue;
         }
       }
-      const sig = await computeSourceSignature(state.rootDir);
-      state.rootStamp = liveRoot;
-      state.dirty = false;
-      state.lastFullCheckAtMs = nowMs;
-      if (sig === state.signature) continue;
-      const scan = await scanSourceRoot(state.rootDir, state.ref);
+      // An unreadable root keeps the entries it had and stays dirty, so the
+      // next sweep tries it again; it never reads as absent-and-clean.
+      let scan: SourceScan;
+      try {
+        const sig = await computeSourceSignature(state.rootDir);
+        if (sig === state.signature) {
+          this.markChecked(state, liveRoot, nowMs);
+          continue;
+        }
+        scan = await scanSourceRoot(state.rootDir, state.ref);
+      } catch (err) {
+        if (isSourceUnreadableError(err)) {
+          this.markUnreadable(state, err);
+          continue;
+        }
+        throw err;
+      }
+      this.markChecked(state, liveRoot, nowMs);
       this.applyScan(state, scan);
       changed.push(sourceIdOf(state));
     }
@@ -371,8 +409,15 @@ export class SkillCatalog {
           }
           await this.rescanForBoot(state, liveRoot, nowMs);
           return "rescanned";
-        } catch {
-          // One source's failure (a damaged snapshot record, say) never fails
+        } catch (err) {
+          // An unreadable root (or one whose real path cannot be resolved, so
+          // nothing in it can be containment-checked) admits nothing and is
+          // left dirty for the sweep.
+          if (isSourceUnreadableError(err)) {
+            this.markUnreadable(state, err);
+            return "failed";
+          }
+          // Any other failure (a damaged snapshot record, say) never fails
           // the boot for the others. It gets a fresh scan, as a corrupt
           // snapshot does; only if that fails too is it left empty and dirty
           // for the sweep.
@@ -380,6 +425,10 @@ export class SkillCatalog {
             await this.rescanForBoot(state, await statSourceRoot(state.rootDir), nowMs);
             return "rescanned";
           } catch (retryErr) {
+            if (isSourceUnreadableError(retryErr)) {
+              this.markUnreadable(state, retryErr);
+              return "failed";
+            }
             state.dirty = true;
             console.warn(
               `[skill-catalog] source ${state.key} not loaded at boot, left for the sweep: ${formatError(retryErr)}`,
@@ -412,6 +461,22 @@ export class SkillCatalog {
     state.rootStamp = liveRoot;
     state.dirty = false;
     state.lastFullCheckAtMs = nowMs;
+    state.unreadable = false;
+  }
+
+  /**
+   * The root exists but could not be read: keep what the source had (nothing,
+   * on a first load), mark it dirty so the sweep retries, and warn once until
+   * it reads again. Named by its key, never its path.
+   */
+  private markUnreadable(state: SourceState, err: Error): void {
+    state.dirty = true;
+    if (!state.unreadable) {
+      state.unreadable = true;
+      console.warn(
+        `[skill-catalog] source ${state.key} could not be read (${err.message}); it keeps what it had and the sweep retries it`,
+      );
+    }
   }
 
   private async rescanForBoot(state: SourceState, liveRoot: RootDirStamp, nowMs: number): Promise<void> {

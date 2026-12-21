@@ -185,6 +185,9 @@ describe("containment under concurrency", () => {
     expect(await computeSourceSignature(root)).toBe(scan.signature);
   });
 
+  // A symlinked skill directory is never a candidate at all: readdir's
+  // Dirent.isDirectory() is false for a link, so the realpath check never sees
+  // it (the same on main). This pins that it stays out.
   it("refuses an escaping symlinked skill directory too", async () => {
     const root = path.join(base, "root");
     const outside = path.join(base, "outside-dir");
@@ -269,14 +272,18 @@ describe("failures stay per source", () => {
     for (const [i, r] of roots.entries()) {
       await writeSkill(r, `skill-${i}`);
     }
-    probe.fault = (op, p) => (op === "readdir" && p === roots[1] ? new Error("EIO: injected") : null);
+    probe.fault = (op, p) =>
+      op === "readdir" && p === roots[1] ? Object.assign(new Error("EIO: injected"), { code: "EIO" }) : null;
+    vi.spyOn(console, "warn").mockImplementation(() => {});
     const cat = new SkillCatalog();
     const keys = ["bundled", "custom", "child"] as const;
     roots.forEach((rootDir, i) => cat.registerSource({ key: keys[i], ref: { kind: keys[i] }, rootDir }));
-    const { rescanned } = await cat.loadSnapshotAndValidate();
-    expect(rescanned).toEqual(["bundled", "custom", "child"]);
+    const { reused, rescanned } = await cat.loadSnapshotAndValidate();
+    // The unreadable source is neither reused nor rescanned: it is left for the sweep.
+    expect(reused).toEqual([]);
+    expect(rescanned).toEqual(["bundled", "child"]);
     expect(cat.resolve("skill-0", {})).not.toBeNull();
-    expect(cat.resolve("skill-1", {})).toBeNull(); // unreadable root reads as absent, as on main
+    expect(cat.resolve("skill-1", {})).toBeNull();
     expect(cat.resolve("skill-2", {})).not.toBeNull();
   });
 

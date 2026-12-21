@@ -69,6 +69,58 @@ async function withFsSlot<T>(op: () => Promise<T>): Promise<T> {
   }
 }
 
+/**
+ * A source root that exists but cannot be read right now (EACCES, EMFILE,
+ * EIO, a failed realpath...). Never cached as absent: the catalog keeps the
+ * source as it was, marks it dirty, and the sweep tries again. The message
+ * names the step and errno only, never the path (it can hold a home dir).
+ */
+export class SourceUnreadableError extends Error {
+  readonly step: "readdir" | "realpath";
+  readonly code: string | undefined;
+  constructor(step: "readdir" | "realpath", code: string | undefined) {
+    super(`${step} failed${code ? ` (${code})` : ""}`);
+    this.name = "SourceUnreadableError";
+    this.step = step;
+    this.code = code;
+  }
+}
+
+/** By name, not instanceof: the plugin's module graph has its own copy of this class. */
+export function isSourceUnreadableError(err: unknown): err is SourceUnreadableError {
+  return err instanceof Error && err.name === "SourceUnreadableError";
+}
+
+function errnoCode(err: unknown): string | undefined {
+  const code = (err as { code?: unknown } | null)?.code;
+  return typeof code === "string" ? code : undefined;
+}
+
+/** Only these mean the root is really not there; any other readdir failure is "unreadable". */
+const ABSENT_ROOT_CODES = new Set(["ENOENT", "ENOTDIR"]);
+
+/**
+ * The root's candidate child names, sorted and capped; null when the root does
+ * not exist. Scan and signature both list through this, so they cannot drift.
+ */
+async function listCandidateNames(rootDir: string): Promise<string[] | null> {
+  let dirents;
+  try {
+    dirents = await withFsSlot(() => fsp.readdir(rootDir, { withFileTypes: true }));
+  } catch (err) {
+    const code = errnoCode(err);
+    if (code && ABSENT_ROOT_CODES.has(code)) {
+      return null;
+    }
+    throw new SourceUnreadableError("readdir", code);
+  }
+  return dirents
+    .filter((d) => d.isDirectory() && !d.name.startsWith("."))
+    .map((d) => d.name)
+    .toSorted()
+    .slice(0, SCAN_MAX_CANDIDATES_PER_ROOT);
+}
+
 /** Filesystem work counters for skill-catalog scan tests and probes. */
 export const skillCatalogScanCounters = {
   rootStats: 0,
@@ -182,16 +234,9 @@ function signaturePart(name: string, skill: FileStamp | null, notes: FileStamp |
  * bodies and notes, and is the authority the sweep compares against.
  */
 export async function computeSourceSignature(rootDir: string): Promise<string> {
-  let names: string[];
   skillCatalogScanCounters.rootReads += 1;
-  try {
-    const dirents = await withFsSlot(() => fsp.readdir(rootDir, { withFileTypes: true }));
-    names = dirents
-      .filter((d) => d.isDirectory() && !d.name.startsWith("."))
-      .map((d) => d.name)
-      .sort()
-      .slice(0, SCAN_MAX_CANDIDATES_PER_ROOT); // MUST match scanSourceRoot or signatures never converge
-  } catch {
+  const names = await listCandidateNames(rootDir);
+  if (!names) {
     return md5("absent");
   }
   // Children stat concurrently (bounded by withFsSlot); parts keep the sorted
@@ -216,23 +261,18 @@ export async function computeSourceSignature(rootDir: string): Promise<string> {
 export async function scanSourceRoot(rootDir: string, ref: SkillSourceRef): Promise<SourceScan> {
   const entries: CatalogEntry[] = [];
   const noteHomes = new Map<string, NoteHome>();
-  let names: string[] = [];
   skillCatalogScanCounters.rootReads += 1;
-  try {
-    const dirents = await withFsSlot(() => fsp.readdir(rootDir, { withFileTypes: true }));
-    names = dirents
-      .filter((d) => d.isDirectory() && !d.name.startsWith("."))
-      .map((d) => d.name)
-      .sort()
-      .slice(0, SCAN_MAX_CANDIDATES_PER_ROOT); // MUST match computeSourceSignature
-  } catch {
+  const names = await listCandidateNames(rootDir);
+  if (!names) {
     return { entries, noteHomes, signature: md5("absent") };
   }
-  let rootReal: string | null = null;
+  // Containment fails closed: without the root's real path no child can be
+  // checked, so nothing from this root is admitted on this pass.
+  let rootReal: string;
   try {
     rootReal = await withFsSlot(() => fsp.realpath(rootDir));
-  } catch {
-    rootReal = null;
+  } catch (err) {
+    throw new SourceUnreadableError("realpath", errnoCode(err));
   }
   // Each child is read concurrently (bounded by withFsSlot), but within one
   // child the steps stay in order: its SKILL.md is read only after its own
@@ -252,15 +292,15 @@ export async function scanSourceRoot(rootDir: string, ref: SkillSourceRef): Prom
       if (admitted && admitted.size > SCAN_MAX_SKILL_FILE_BYTES) {
         admitted = null;
       }
-      if (admitted && rootReal && !(await containedRealPath(rootReal, skillFile))) {
-        admitted = null;
-      }
+      // The body is read through the real path the containment check
+      // resolved, never through the link again.
+      const realSkillFile = admitted ? await containedRealPath(rootReal, skillFile) : null;
       let entry: CatalogEntry | null = null;
-      if (admitted) {
+      if (admitted && realSkillFile) {
         let content: string;
         skillCatalogScanCounters.fileReads += 1;
         try {
-          content = await withFsSlot(() => fsp.readFile(skillFile, "utf8"));
+          content = await withFsSlot(() => fsp.readFile(realSkillFile, "utf8"));
         } catch {
           content = "";
         }
