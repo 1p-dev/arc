@@ -4,8 +4,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ProviderPlugin } from "player-one/plugin-sdk/provider-models";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 const resolveCopilotApiBaseMock = vi.hoisted(() =>
   vi.fn(async ({ githubToken }: { githubToken: string }) => ({
