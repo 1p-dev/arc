@@ -201,7 +201,7 @@ export function RunRow({ kind, title, href, agentId, agent, view, time, when, wh
           ) : null}
         </div>
       </div>
-      <div className="col-span-4 row-start-2 min-w-0 md:col-span-1 md:col-start-3 md:row-start-1">
+      <div className="col-span-4 row-start-2 min-w-0 [@container_run-table_(min-width:44rem)]:col-span-1 [@container_run-table_(min-width:44rem)]:col-start-3 [@container_run-table_(min-width:44rem)]:row-start-1">
         <div className="mb-1.5 flex items-baseline justify-between gap-3 text-xs">
           <span className="min-w-0 truncate text-muted-foreground" title={view.detail}>
             {view.detail ?? ""}
@@ -213,13 +213,13 @@ export function RunRow({ kind, title, href, agentId, agent, view, time, when, wh
         </div>
         <RunBar bar={view.bar} label={title} valueText={view.status} />
       </div>
-      <div className="col-start-3 row-start-1 whitespace-nowrap text-right text-sm tabular-nums text-foreground md:col-start-4">
+      <div className="col-start-3 row-start-1 whitespace-nowrap text-right text-sm tabular-nums text-foreground [@container_run-table_(min-width:44rem)]:col-start-4">
         {time}
       </div>
-      <div className="hidden whitespace-nowrap text-right text-xs text-muted-foreground md:col-start-5 md:row-start-1 md:block" title={whenTitle}>
+      <div className="hidden whitespace-nowrap text-right text-xs text-muted-foreground [@container_run-table_(min-width:44rem)]:col-start-5 [@container_run-table_(min-width:44rem)]:row-start-1 [@container_run-table_(min-width:44rem)]:block" title={whenTitle}>
         {when}
       </div>
-      <div className="relative z-10 col-start-4 row-start-1 flex justify-end md:col-start-6">
+      <div className="relative z-10 col-start-4 row-start-1 flex justify-end [@container_run-table_(min-width:44rem)]:col-start-6">
         {onStop ? (
           <Button
             type="button"
@@ -257,9 +257,9 @@ export function RunTable({
   footer?: ReactNode;
 }) {
   return (
-    <div className="overflow-hidden rounded-2xl bg-card shadow-surface">
+    <div className="overflow-hidden rounded-2xl bg-card shadow-surface [container-type:inline-size] [container-name:run-table]">
       {columns ? (
-        <div aria-hidden className={cn(GRID, RUN_TABLE_HEADER_FILL, "hidden border-b border-border px-4 py-2 text-xs font-medium text-muted-foreground md:grid")}>
+        <div aria-hidden className={cn(GRID, RUN_TABLE_HEADER_FILL, "hidden border-b border-border px-4 py-2 text-xs font-medium text-muted-foreground [@container_run-table_(min-width:44rem)]:grid")}>
           <span />
           <span>Name</span>
           <span>{columns.progress}</span>

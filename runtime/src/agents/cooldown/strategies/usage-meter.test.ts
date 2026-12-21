@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ProviderUsageSnapshot, UsageWindow } from "../../../infra/provider-usage.types.js";
 import type { CooldownContext } from "../types.js";
 import {
+  isUsageSnapshotBlockedByWindows,
   modelGroupOf,
   usageMeterStrategy,
   usageSnapshotServingModelGroups,
@@ -327,5 +328,83 @@ describe("model groups of a multi-group meter", () => {
     expect(modelGroupOf(groups, "gemini-claude-opus-4-5-thinking")).toBeUndefined();
     expect(modelGroupOf(["Gemini Models", "Gemini Pro models"], "gemini-4-neon")).toBeUndefined();
     expect(modelGroupOf(groups, "")).toBeUndefined();
+  });
+});
+
+describe("isUsageSnapshotBlockedByWindows", () => {
+  it("ignores stale readings, refreshIssue snapshots, expired windows, and extraUsage.canServe", () => {
+    const base: ProviderUsageSnapshot = {
+      provider: "kimi",
+      displayName: "Kimi Code",
+      windows: [{ label: "5h", usedPercent: 100, resetAt: FIVE_H }],
+    };
+    expect(isUsageSnapshotBlockedByWindows(base, NOW)).toBe(true);
+    expect(isUsageSnapshotBlockedByWindows({ ...base, stale: true }, NOW)).toBe(false);
+    expect(
+      isUsageSnapshotBlockedByWindows({ ...base, refreshIssue: { message: "Timeout", observedAt: NOW } }, NOW),
+    ).toBe(false);
+    expect(isUsageSnapshotBlockedByWindows({ ...base, extraUsage: { enabled: true, canServe: true } }, NOW)).toBe(
+      false,
+    );
+    expect(
+      isUsageSnapshotBlockedByWindows({ ...base, windows: [{ label: "5h", usedPercent: 100, resetAt: NOW }] }, NOW),
+    ).toBe(false);
+    expect(
+      isUsageSnapshotBlockedByWindows(
+        { ...base, windows: [{ label: "5h", usedPercent: 80, blocked: true, retryAt: NOW - 1 }] },
+        NOW,
+      ),
+    ).toBe(false);
+  });
+
+  it("requires at least two multi-group entries before blocking on accountWide: false windows", () => {
+    const singleSupplemental: ProviderUsageSnapshot = {
+      provider: "anthropic",
+      displayName: "Claude",
+      windows: [{ label: "Fable 5", usedPercent: 100, resetAt: WEEK, accountWide: false }],
+    };
+    const singleGroup: ProviderUsageSnapshot = {
+      provider: "google-antigravity",
+      displayName: "Google · pc",
+      windows: [{ label: "Gemini Models · Week", usedPercent: 100, resetAt: WEEK, accountWide: false, blocked: true }],
+    };
+    const twoGroupsOneServing: ProviderUsageSnapshot = {
+      provider: "google-antigravity",
+      displayName: "Google · pc",
+      windows: [
+        { label: "Gemini Models · Week", usedPercent: 25, resetAt: WEEK, accountWide: false },
+        { label: "Claude and GPT models · Week", usedPercent: 100, resetAt: WEEK, accountWide: false, blocked: true },
+      ],
+    };
+    const twoGroupsAllBlocked: ProviderUsageSnapshot = {
+      provider: "google-antigravity",
+      displayName: "Google · pc",
+      windows: [
+        { label: "Gemini Models · Week", usedPercent: 100, resetAt: WEEK, accountWide: false, blocked: true },
+        { label: "Claude and GPT models · Week", usedPercent: 100, resetAt: WEEK, accountWide: false, blocked: true },
+      ],
+    };
+
+    expect(isUsageSnapshotBlockedByWindows(singleSupplemental, NOW)).toBe(false);
+    expect(isUsageSnapshotBlockedByWindows(singleGroup, NOW)).toBe(false);
+    expect(isUsageSnapshotBlockedByWindows(twoGroupsOneServing, NOW)).toBe(false);
+    expect(isUsageSnapshotBlockedByWindows(twoGroupsAllBlocked, NOW)).toBe(true);
+  });
+
+  it("counts only fresh, non-expired, account-wide limitsReached entries", () => {
+    const base: ProviderUsageSnapshot = {
+      provider: "openai-codex",
+      displayName: "ChatGPT",
+      windows: [{ label: "5h", usedPercent: 99, resetAt: FIVE_H }],
+    };
+    expect(
+      isUsageSnapshotBlockedByWindows({ ...base, limitsReached: [{ label: "ChatGPT", resetAt: FIVE_H }] }, NOW),
+    ).toBe(true);
+    expect(
+      isUsageSnapshotBlockedByWindows({ ...base, limitsReached: [{ label: "ChatGPT", resetAt: NOW - 1 }] }, NOW),
+    ).toBe(false);
+    expect(
+      isUsageSnapshotBlockedByWindows({ ...base, limitsReached: [{ label: "Code review", resetAt: WEEK }] }, NOW),
+    ).toBe(false);
   });
 });

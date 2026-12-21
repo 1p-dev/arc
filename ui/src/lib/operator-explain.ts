@@ -17,13 +17,20 @@ export type ExplainFailure = "not-waiting" | "no-chat" | "unavailable";
 
 export type ExplainResult = { ok: true } | { ok: false; reason: ExplainFailure };
 
+/** "Explain more" on a card: when the person last asked (from the request), and the call that asks. */
+export type QuestionExplain = {
+  /** When the operator last pressed "Explain more" (ms), as the request says; null when they have not since it changed. */
+  askedAt: number | null;
+  ask: () => Promise<ExplainResult>;
+};
+
 export const EXPLAIN_FAILURE_WORDS: Record<ExplainFailure, string> = {
   "not-waiting": "This question is not waiting any more.",
   "no-chat": "No chat asked this, so nobody can explain it.",
   unavailable: "Could not ask. Try again.",
 };
 
-/** The runtime's `error` codes (`explainOperatorRequest`). */
+/** The runtime's `error` codes (`operator.explainRequest`). */
 const REASON_OF_ERROR: ReadonlyMap<string, ExplainFailure> = new Map<string, ExplainFailure>([
   ["not_found", "not-waiting"],
   ["already_answered", "not-waiting"],

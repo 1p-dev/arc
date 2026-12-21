@@ -185,4 +185,47 @@ describe("usage.db pool_id", () => {
   });
 });
 
+describe("usage.db upstream_status and error_reason", () => {
+  it("adds nullable failure columns to an older store idempotently and stores them only on non-ok calls", () => {
+    writeStoreBeforeB5c();
+    setUsageDbPathForTests(file);
+    expect(columns().get("upstream_status")).toMatchObject({ type: "INTEGER", notnull: 0, dflt_value: null });
+    expect(columns().get("error_reason")).toMatchObject({ type: "TEXT", notnull: 0, dflt_value: null });
+    migrateUsageDb(getUsageDb());
+    expect(getUsageDb().prepare("SELECT event_key, upstream_status, error_reason FROM usage_events").all()).toEqual([
+      { event_key: "turn:old", upstream_status: null, error_reason: null },
+    ]);
+
+    const base = { source: "proxy-call" as const, subjectId: "ak_one", model: "kimi/k3.1-pro", tokens: TOKENS };
+    expect(
+      recordUsageEvent({
+        ...base,
+        eventKey: "call:err",
+        outcome: "error",
+        upstreamStatus: 502,
+        errorReason: "upstream_5xx",
+      }),
+    ).toBe(true);
+    expect(
+      recordUsageEvent({
+        ...base,
+        eventKey: "call:ok",
+        outcome: "ok",
+        upstreamStatus: 502,
+        errorReason: "should_be_ignored_on_ok",
+      }),
+    ).toBe(true);
+    expect(
+      getUsageDb()
+        .prepare(
+          "SELECT event_key, upstream_status, error_reason FROM usage_events WHERE event_key LIKE 'call:%' ORDER BY id",
+        )
+        .all(),
+    ).toEqual([
+      { event_key: "call:err", upstream_status: 502, error_reason: "upstream_5xx" },
+      { event_key: "call:ok", upstream_status: null, error_reason: null },
+    ]);
+  });
+});
+
 const TOKENS = { input: 10, output: 5, cacheRead: 0, cacheWrite: 0, costUsd: 0.1 };

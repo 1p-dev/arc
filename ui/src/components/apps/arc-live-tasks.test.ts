@@ -223,6 +223,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   document.body.innerHTML = "";
+  document.documentElement.removeAttribute("data-single");
   clearArcLiveGlobals();
   // The pages' own globals too, so one test's app is not the next one's.
   for (const name of Object.keys(window)) if (name.startsWith("ArcLive")) delete (window as unknown as Record<string, unknown>)[name];
@@ -352,6 +353,39 @@ describe("the Tasks tab", () => {
     // Its words say what it counts, so "4" does not read as four running.
     expect(count("tasks").title).toBe("4 under way: running, waiting or blocked");
     expect(document.querySelector("#tab-tasks")?.getAttribute("aria-label")).toBe("Tasks, 4 under way: running, waiting or blocked");
+  });
+
+  it("reports PlayerOne.setCount('tasks', n) equal to the exact under-way rows drawn by the Tasks view", async () => {
+    const setCount = vi.fn();
+    const gw = fakeGateway();
+    window.history.replaceState(null, "", `/?chat=${encodeURIComponent(LEAD)}&tab=tasks&single=1`);
+    document.body.innerHTML = new DOMParser().parseFromString(arcLiveFile("index.html"), "text/html").body.innerHTML;
+    (window as unknown as { PlayerOne: unknown }).PlayerOne = {
+      connect: () => Promise.resolve(gw),
+      setCount,
+    };
+    runArcLiveScripts(scripts());
+    await settle();
+
+    const drawnUnderWayRows = () =>
+      (["running", "waiting", "blocked"] as const).reduce(
+        (sum, id) => sum + panel().querySelectorAll(`.rc-sec[data-section="${id}"] .rc`).length,
+        0,
+      );
+    const lastReportedCount = () => {
+      const taskCalls = setCount.mock.calls.filter(([view]) => view === "tasks");
+      return taskCalls.at(-1)?.[1];
+    };
+
+    // Initial load: Running (1) + Waiting (1) + Blocked (2) = 4 rows drawn, and host receives 4.
+    expect(drawnUnderWayRows()).toBe(4);
+    expect(lastReportedCount()).toBe(drawnUnderWayRows());
+
+    // A new running task arrives in the journal: both the drawn rows and the reported host count move to 5.
+    gw.journal.unshift(entry(25, 0, LEAD, "active", "Checking the release checklist.", { taskId: "release-check" }));
+    await changed(gw);
+    expect(drawnUnderWayRows()).toBe(5);
+    expect(lastReportedCount()).toBe(drawnUnderWayRows());
   });
 
   it("merges the journal's live state into a record: its latest entry says where it stands and who holds it", async () => {

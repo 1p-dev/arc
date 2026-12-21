@@ -3,7 +3,10 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { playerOneWorkspaceDir, resolvePlayerOneWorkspacesDir } from "../../canon/paths.js";
+import { changeMachine } from "../../machines/store.js";
 import type { MachineRecord } from "../../machines/types.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
+import { readHarnessPoolValue, setRoutingDbPathForTests, writeHarnessPoolValue } from "../routing/store.js";
 import { type HarnessAgentTargetResolution, resolveHarnessAgentTarget } from "./start-target.js";
 import { type AgentHarnessRow, defaultAgentHarnessRow } from "./store.js";
 
@@ -176,6 +179,96 @@ describe("a harness agent on a computer paired through Sidekick", () => {
     expect(onMachine(machine)).toMatchObject({
       kind: "refused",
       error: expect.stringContaining("The operator can choose another"),
+    });
+  });
+});
+
+describe("a machine-signed-in harness agent with no computer configured", () => {
+  let savedStateDir: string | undefined;
+
+  beforeEach(() => {
+    savedStateDir = process.env.PLAYER_ONE_STATE_DIR;
+    const stateDir = path.join(scratch, "state");
+    fs.mkdirSync(stateDir, { recursive: true });
+    process.env.PLAYER_ONE_STATE_DIR = stateDir;
+    setPlayerOneDbPathForTests(path.join(stateDir, "1p.db"));
+    setRoutingDbPathForTests(path.join(stateDir, "routing.db"));
+    closePlayerOneDb();
+  });
+
+  afterEach(() => {
+    closePlayerOneDb();
+    setPlayerOneDbPathForTests(null);
+    setRoutingDbPathForTests(null);
+    if (savedStateDir === undefined) {
+      delete process.env.PLAYER_ONE_STATE_DIR;
+    } else {
+      process.env.PLAYER_ONE_STATE_DIR = savedStateDir;
+    }
+  });
+
+  it("refuses with a plain reason and ignores the install-wide defaultMachineId setting", async () => {
+    const provenance = { createdBy: "test", createdAt: 1, updatedBy: "test", updatedAt: 1 };
+    await changeMachine("shared-box", () => ({
+      write: {
+        name: "shared-box",
+        kind: "sidekick",
+        nodeId: "node-shared",
+        setup: [],
+        notes: "",
+        provenance,
+      },
+      result: undefined,
+    }));
+    writeHarnessPoolValue("antigravity", { accounts: [], defaultMachineId: "node-shared" });
+
+    rows.unplaced = defaultAgentHarnessRow("unplaced", "antigravity");
+    const resolved = resolveHarnessAgentTarget({
+      agentId: "unplaced",
+      getHarness: (id) => rows[id],
+    });
+    expect(resolved).toMatchObject({
+      kind: "refused",
+      error: expect.stringMatching(/paired computer.*no computer/i),
+    });
+    // The stored defaultMachineId setting itself stays untouched.
+    expect(readHarnessPoolValue("antigravity")).toEqual({ accounts: [], defaultMachineId: "node-shared" });
+  });
+
+  it("refuses when neither an agent computer nor a default computer is set", () => {
+    rows.unplaced = defaultAgentHarnessRow("unplaced", "antigravity");
+    const resolved = resolveHarnessAgentTarget({
+      agentId: "unplaced",
+      getHarness: (id) => rows[id],
+    });
+    expect(resolved).toMatchObject({
+      kind: "refused",
+      error: expect.stringMatching(/paired computer.*no computer/i),
+    });
+  });
+
+  it("still resolves when the agent row names its own paired computer", () => {
+    rows.placed = {
+      ...defaultAgentHarnessRow("placed", "antigravity"),
+      machine: "work-box",
+      signInHome: "work-home",
+    };
+    const resolved = resolveHarnessAgentTarget({
+      agentId: "placed",
+      getHarness: (id) => rows[id],
+      readMachine: (name) =>
+        name === "work-box"
+          ? { name: "work-box", kind: "sidekick", nodeId: "node-work", setup: [], notes: "" }
+          : undefined,
+    });
+    expect(resolved).toMatchObject({
+      kind: "target",
+      target: {
+        agentId: "placed",
+        harness: "antigravity",
+        machine: { name: "work-box", nodeId: "node-work" },
+        row: { signInHome: "work-home" },
+      },
     });
   });
 });

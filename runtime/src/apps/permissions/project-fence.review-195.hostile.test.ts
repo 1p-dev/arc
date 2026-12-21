@@ -80,6 +80,29 @@ describe("#195 review: reads that cover every project when they name none", () =
   it("sidebar.chats.list cannot widen to every project with allProjects", () => {
     expectRefused("sidebar.chats.list", { projectId: PROJECT_A, allProjects: true });
   });
+
+  it("site-wide mark counterpart: allows allProjects on sidebar.chats.list and unpinned session_index.search", () => {
+    const siteMark: AppConnectionMark = {
+      ...mark,
+      siteWide: true,
+      siteWidePageId: "dashboard",
+      siteWideItemId: "live",
+    };
+    const siteInA = { internal: { app: siteMark } };
+    const activeLookup: AppProjectLookup = { ...lookup, isSiteWideActive: (app) => app.siteWide === true };
+    expect(
+      appProjectScope("sidebar.chats.list", { projectId: PROJECT_A, allProjects: true }, siteInA, activeLookup),
+    ).toEqual({
+      ok: true,
+      project: PROJECT_A,
+      siteWide: true,
+    });
+    expect(appProjectScope("session_index.search", { query: "salary" }, siteInA, activeLookup)).toEqual({
+      ok: true,
+      project: PROJECT_A,
+      siteWide: true,
+    });
+  });
 });
 
 describe("#195 review: writes that reach another project", () => {
