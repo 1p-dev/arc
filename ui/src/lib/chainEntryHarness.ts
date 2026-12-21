@@ -22,7 +22,7 @@ export interface RunOnOption {
 }
 
 const HARNESS_NOTES: Readonly<Record<ChainEntryHarness, string>> = {
-  arc: "Native Arc chat, agents and tools",
+  arc: "Chat, agents and tools in Arc",
   claude: "Claude Code coding harness",
   codex: "Codex coding harness",
   kimi: "Kimi Code coding harness",
