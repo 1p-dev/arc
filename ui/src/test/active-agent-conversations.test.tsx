@@ -26,8 +26,9 @@ class MockGatewayClient {
   serverInfo = null;
   features = { methods: ["sessions.active"], events: ["agent", "chat"] };
   private eventHandlers = new Map<string, Set<(payload: unknown) => void>>();
+  private statusHandlers = new Set<(status: string) => void>();
 
-  request = vi.fn(async (method: string) => {
+  request = vi.fn(async (method: string): Promise<{ ok: boolean; payload?: unknown; error?: { message: string } }> => {
     if (method === "sessions.active") {
       return {
         ok: true,
@@ -84,8 +85,14 @@ class MockGatewayClient {
     return () => handlers.delete(handler);
   }
 
-  onStatus() {
-    return () => undefined;
+  onStatus(handler: (status: string) => void) {
+    this.statusHandlers.add(handler);
+    return () => { this.statusHandlers.delete(handler); };
+  }
+
+  emitStatus(next: string) {
+    this.status = next;
+    for (const handler of this.statusHandlers) handler(next);
   }
 
   emit(event: string, payload: unknown) {
@@ -192,7 +199,7 @@ describe("useActiveAgentConversations", () => {
     let resolveIndex: (() => void) | null = null;
     let resolvePreview: (() => void) | null = null;
     const gateway = new MockGatewayClient();
-    gateway.request = vi.fn(async (method: string) => {
+    gateway.request.mockImplementation(async (method: string) => {
       if (method === "sessions.active") {
         return {
           ok: true,
@@ -265,13 +272,8 @@ describe("useActiveAgentConversations", () => {
   });
 
   it("keeps loading true while connecting and preserves the last good list on a refresh error", async () => {
-    let statusHandler: ((status: string) => void) | null = null;
     const gateway = new MockGatewayClient();
     gateway.status = "connecting";
-    gateway.onStatus = (handler: (status: string) => void) => {
-      statusHandler = handler;
-      return () => { statusHandler = null; };
-    };
 
     const { result, unmount } = renderHook(() => useActiveAgentConversations(), {
       wrapper: wrapperFor(gateway),
@@ -281,8 +283,7 @@ describe("useActiveAgentConversations", () => {
     expect(result.current.loading).toBe(true);
 
     act(() => {
-      gateway.status = "connected";
-      statusHandler?.("connected");
+      gateway.emitStatus("connected");
     });
     await waitFor(() => expect(result.current.conversations).toHaveLength(1));
     expect(result.current.loading).toBe(false);

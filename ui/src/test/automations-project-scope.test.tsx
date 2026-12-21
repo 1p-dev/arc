@@ -11,7 +11,7 @@ const state = vi.hoisted(() => ({
   allProjects: false,
   selectedProjectId: "project-a",
   request: vi.fn(),
-  subscribe: vi.fn(() => () => undefined),
+  subscribe: vi.fn((_fn?: (ev: { type: string }) => void) => () => undefined),
 }));
 
 vi.mock("@/contexts/ProjectContext", () => ({
