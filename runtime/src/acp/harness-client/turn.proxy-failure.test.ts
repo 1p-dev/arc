@@ -1,0 +1,318 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { KIMI_HARNESS, type HarnessDefinition } from "../../canon/harnesses/index.js";
+import { closeUsageDb, setUsageDbPathForTests } from "../../gateway/usage-db/database.js";
+import { recordUsageEvent, type UsageEventInput } from "../../gateway/usage-db/store.js";
+import { holdHarnessSessionKey, resetHarnessSessionKeysForTests } from "../../seat-keys/harness-session-registry.js";
+import type { AcpRuntimeEvent } from "../runtime/types.js";
+import type { HarnessLiveSession, TurnSink } from "./live-session.js";
+
+vi.mock("../../agents/harnesses/sign-in.js", () => ({
+  harnessSignIn: () => undefined,
+}));
+
+const { runHarnessTurn } = await import("./turn.js");
+
+/**
+ * When a harness's model calls go through Arc's endpoint and every call in the turn fails (or the last call fails
+ * after the turn's last output or tool step), an adapter that resolves `session/prompt` with `stopReason: "end_turn"`
+ * must still be promoted to `ACP_TURN_FAILED` carrying the last upstream status and reason, rather than ending "done".
+ */
+
+const SESSION_KEY = "agent:kimi:acp:proxy-failure";
+const KEY_ID = "ak_kimi_proxy_failure";
+
+type Deferred<T> = {
+  promise: Promise<T>;
+  resolve: (value: T) => void;
+  reject: (reason: unknown) => void;
+};
+
+function deferred<T>(): Deferred<T> {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+function makeFakeSession(definition: HarnessDefinition, sessionKey = SESSION_KEY) {
+  let sink: TurnSink | undefined;
+  const requests: Array<{
+    method: string;
+    params: Record<string, unknown>;
+    deferred: Deferred<unknown>;
+  }> = [];
+  const turnEnded = vi.fn();
+
+  const session = {
+    plan: {
+      sessionKey,
+      definition,
+      cwd: "/tmp/scratch",
+      additionalDirectories: [],
+      mode: "persistent" as const,
+      readOnly: false,
+      mcpServers: [],
+    },
+    setSink(next: TurnSink | undefined) {
+      sink = next;
+    },
+    request<T>(method: string, params: Record<string, unknown>): Promise<T> {
+      const d = deferred<unknown>();
+      requests.push({ method, params, deferred: d });
+      return d.promise as Promise<T>;
+    },
+    notify: () => Promise.resolve(),
+    turnEnded,
+    markGone: vi.fn(),
+    endProcesses: vi.fn(() => Promise.resolve()),
+  };
+
+  return {
+    session: session as unknown as HarnessLiveSession,
+    requests,
+    turnEnded,
+    emitUpdate: (update: unknown) => sink?.update(update),
+  };
+}
+
+async function collect(iter: AsyncIterable<AcpRuntimeEvent>): Promise<AcpRuntimeEvent[]> {
+  const out: AcpRuntimeEvent[] = [];
+  for await (const event of iter) {
+    out.push(event);
+  }
+  return out;
+}
+
+let directory = "";
+
+beforeEach(() => {
+  directory = mkdtempSync(join(tmpdir(), "turn-proxy-failure-"));
+  setUsageDbPathForTests(join(directory, "usage.db"));
+  holdHarnessSessionKey({ keyId: KEY_ID, sessionKey: SESSION_KEY, harness: "kimi" });
+});
+
+afterEach(() => {
+  resetHarnessSessionKeysForTests();
+  closeUsageDb();
+  setUsageDbPathForTests(null);
+  rmSync(directory, { recursive: true, force: true });
+});
+
+function recordProxyCall(overrides: Partial<UsageEventInput> & { at: number }): void {
+  const { at, ...rest } = overrides;
+  recordUsageEvent({
+    source: "proxy-call",
+    subjectId: KEY_ID,
+    model: "kimi/k3.1-pro",
+    tokens: { input: 100, output: 20, cacheRead: 0, cacheWrite: 0, costUsd: 0.01 },
+    now: at,
+    ...rest,
+  });
+}
+
+describe("runHarnessTurn endpoint proxy failure promotion", () => {
+  it("promotes a turn where all proxy calls failed to ACP_TURN_FAILED with the last upstream status and reason", async () => {
+    const fake = makeFakeSession(KIMI_HARNESS);
+    const onFailure = vi.fn();
+    let clock = 2_000_000;
+    const eventsPromise = collect(
+      runHarnessTurn({
+        session: fake.session,
+        prompt: [{ type: "text", text: "build the feature" }],
+        onFailure,
+        now: () => clock,
+      }),
+    );
+
+    recordProxyCall({ at: clock + 100, outcome: "error", upstreamStatus: 502, errorReason: "upstream_5xx" });
+    recordProxyCall({ at: clock + 200, outcome: "error", upstreamStatus: 429, errorReason: "rate_limit" });
+    clock += 250;
+    fake.requests[0]?.deferred.resolve({ stopReason: "end_turn" });
+
+    const events = await eventsPromise;
+    const last = events.at(-1);
+    expect(last).toMatchObject({ type: "error", code: "ACP_TURN_FAILED" });
+    if (last?.type === "error") {
+      expect(last.message).toContain("429");
+      expect(last.message).toContain("rate_limit");
+      expect(last.message).toContain("kimi/k3.1-pro");
+    }
+    expect(events.some((event) => event.type === "done")).toBe(false);
+    expect(onFailure).toHaveBeenCalledTimes(1);
+    expect(fake.turnEnded).toHaveBeenCalledWith("failed");
+  });
+
+  it("promotes a turn where all proxy calls failed even when upstream status and reason are absent", async () => {
+    const fake = makeFakeSession(KIMI_HARNESS);
+    const clock = 2_100_000;
+    const eventsPromise = collect(
+      runHarnessTurn({
+        session: fake.session,
+        prompt: [{ type: "text", text: "continue" }],
+        now: () => clock,
+      }),
+    );
+
+    recordProxyCall({ at: clock + 50, outcome: "error" });
+    fake.requests[0]?.deferred.resolve({ stopReason: "end_turn" });
+
+    const events = await eventsPromise;
+    expect(events.at(-1)).toMatchObject({ type: "error", code: "ACP_TURN_FAILED" });
+    expect(fake.turnEnded).toHaveBeenCalledWith("failed");
+  });
+
+  it("promotes a turn that produced output and tool steps when the last proxy call failed afterward", async () => {
+    const fake = makeFakeSession(KIMI_HARNESS);
+    const onFailure = vi.fn();
+    let clock = 2_200_000;
+    const eventsPromise = collect(
+      runHarnessTurn({
+        session: fake.session,
+        prompt: [{ type: "text", text: "implement and build" }],
+        onFailure,
+        now: () => clock,
+      }),
+    );
+
+    recordProxyCall({ at: clock + 100, outcome: "ok" });
+    clock += 120;
+    fake.emitUpdate({
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: "Proceeding to the build." },
+    });
+    clock += 30;
+    fake.emitUpdate({
+      sessionUpdate: "tool_call",
+      toolCallId: "tc-1",
+      title: "Run build",
+      kind: "execute",
+      status: "completed",
+    });
+    recordProxyCall({ at: clock + 100, outcome: "error", upstreamStatus: 502, errorReason: "upstream_5xx" });
+    clock += 150;
+    fake.requests[0]?.deferred.resolve({ stopReason: "end_turn" });
+
+    const events = await eventsPromise;
+    const last = events.at(-1);
+    expect(last).toMatchObject({ type: "error", code: "ACP_TURN_FAILED" });
+    if (last?.type === "error") {
+      expect(last.message).toContain("502");
+      expect(last.message).toContain("upstream_5xx");
+    }
+    expect(events.some((event) => event.type === "done")).toBe(false);
+    expect(onFailure).toHaveBeenCalledTimes(1);
+    expect(fake.turnEnded).toHaveBeenCalledWith("failed");
+  });
+
+  it("keeps done when some proxy calls failed but the last call succeeded", async () => {
+    const fake = makeFakeSession(KIMI_HARNESS);
+    let clock = 2_300_000;
+    const eventsPromise = collect(
+      runHarnessTurn({
+        session: fake.session,
+        prompt: [{ type: "text", text: "retry until ok" }],
+        now: () => clock,
+      }),
+    );
+
+    recordProxyCall({ at: clock + 50, outcome: "error", upstreamStatus: 502, errorReason: "upstream_5xx" });
+    recordProxyCall({ at: clock + 100, outcome: "ok" });
+    clock += 120;
+    fake.emitUpdate({
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: "Recovered and finished." },
+    });
+    fake.requests[0]?.deferred.resolve({ stopReason: "end_turn" });
+
+    const events = await eventsPromise;
+    expect(events.at(-1)).toMatchObject({ type: "done", stopReason: "end_turn" });
+    expect(fake.turnEnded).toHaveBeenCalledWith("done");
+  });
+
+  it("keeps done when an earlier failed call happened before the turn's last output and another call succeeded", async () => {
+    const fake = makeFakeSession(KIMI_HARNESS);
+    let clock = 2_350_000;
+    const eventsPromise = collect(
+      runHarnessTurn({
+        session: fake.session,
+        prompt: [{ type: "text", text: "work" }],
+        now: () => clock,
+      }),
+    );
+
+    recordProxyCall({ at: clock + 50, outcome: "ok" });
+    recordProxyCall({ at: clock + 80, outcome: "error", upstreamStatus: 502, errorReason: "upstream_5xx" });
+    clock += 200;
+    fake.emitUpdate({
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: "Finished from the completed response." },
+    });
+    fake.requests[0]?.deferred.resolve({ stopReason: "end_turn" });
+
+    const events = await eventsPromise;
+    expect(events.at(-1)).toMatchObject({ type: "done", stopReason: "end_turn" });
+    expect(fake.turnEnded).toHaveBeenCalledWith("done");
+  });
+
+  it("keeps done when there are no proxy calls in the turn (ignoring failures before turn start)", async () => {
+    const clock = 2_400_000;
+    recordProxyCall({ at: clock - 500, outcome: "error", upstreamStatus: 502, errorReason: "upstream_5xx" });
+
+    const fake = makeFakeSession(KIMI_HARNESS);
+    const eventsPromise = collect(
+      runHarnessTurn({
+        session: fake.session,
+        prompt: [{ type: "text", text: "no model call needed" }],
+        now: () => clock,
+      }),
+    );
+    fake.requests[0]?.deferred.resolve({ stopReason: "end_turn" });
+
+    const events = await eventsPromise;
+    expect(events.at(-1)).toMatchObject({ type: "done", stopReason: "end_turn" });
+    expect(fake.turnEnded).toHaveBeenCalledWith("done");
+  });
+
+  it("keeps a cancelled turn cancelled even when every proxy call in the turn failed", async () => {
+    const clock = 2_500_000;
+    const fakeByReason = makeFakeSession(KIMI_HARNESS);
+    const byReasonPromise = collect(
+      runHarnessTurn({
+        session: fakeByReason.session,
+        prompt: [{ type: "text", text: "cancelled by adapter" }],
+        now: () => clock,
+      }),
+    );
+    recordProxyCall({ at: clock + 50, outcome: "error", upstreamStatus: 502, errorReason: "upstream_5xx" });
+    fakeByReason.requests[0]?.deferred.resolve({ stopReason: "cancelled" });
+
+    const byReasonEvents = await byReasonPromise;
+    expect(byReasonEvents.at(-1)).toEqual({ type: "done", stopReason: "cancelled" });
+    expect(fakeByReason.turnEnded).toHaveBeenCalledWith("done");
+
+    const ac = new AbortController();
+    const fakeByAbort = makeFakeSession(KIMI_HARNESS);
+    const byAbortPromise = collect(
+      runHarnessTurn({
+        session: fakeByAbort.session,
+        prompt: [{ type: "text", text: "aborted by signal" }],
+        signal: ac.signal,
+        now: () => clock + 1_000,
+      }),
+    );
+    recordProxyCall({ at: clock + 1_050, outcome: "error", upstreamStatus: 502, errorReason: "upstream_5xx" });
+    ac.abort();
+    fakeByAbort.requests[0]?.deferred.resolve({ stopReason: "end_turn" });
+
+    const byAbortEvents = await byAbortPromise;
+    expect(byAbortEvents.at(-1)).toEqual({ type: "done", stopReason: "end_turn" });
+    expect(byAbortEvents.some((event) => event.type === "error")).toBe(false);
+    expect(fakeByAbort.turnEnded).toHaveBeenCalledWith("killed");
+  });
+});
