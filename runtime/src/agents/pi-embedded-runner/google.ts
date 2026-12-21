@@ -371,6 +371,7 @@ type ModelSnapshotEntry = {
   modelApi?: string | null;
   modelId?: string;
   credentialType?: ResolvedProviderAuth["mode"];
+  accountKind?: ResolvedProviderAuth["accountKind"];
   /**
    * Who chose this model, when it was not the operator. Read off the session
    * entry at run time, because the setter and the record are deliberately
@@ -542,6 +543,7 @@ export async function sanitizeSessionHistory(params: {
   modelId?: string;
   provider?: string;
   credentialType?: ResolvedProviderAuth["mode"];
+  accountKind?: ResolvedProviderAuth["accountKind"];
   /** Actor that selected the model this run executes with, when not the operator (#331). */
   modelInitiatedBy?: ModelInitiatedBy;
   /** Session-level ThinkLevel this run executes with (user vocabulary, e.g. "adaptive"). */
@@ -646,6 +648,7 @@ export async function sanitizeSessionHistory(params: {
       modelApi: params.modelApi,
       modelId: params.modelId,
       credentialType: params.credentialType,
+      ...(params.accountKind ? { accountKind: params.accountKind } : {}),
       ...(params.modelInitiatedBy ? { initiatedBy: params.modelInitiatedBy } : {}),
     });
   }

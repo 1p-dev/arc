@@ -980,6 +980,11 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                 minimum: 0,
                 maximum: 9007199254740991,
               },
+              doneProcessIdleSeconds: {
+                type: "integer",
+                minimum: 0,
+                maximum: 9007199254740991,
+              },
               installCommand: {
                 type: "string",
               },
@@ -12807,6 +12812,11 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     "acp.runtime.processIdleMinutes": {
       label: "ACP Harness Process Idle Timeout (minutes)",
       help: "Minutes a per-session harness adapter process (such as Antigravity or Codex) may sit idle before Arc ends the process while keeping the session resumable. Default 20; set 0 to disable.",
+      tags: ["advanced"],
+    },
+    "acp.runtime.doneProcessIdleSeconds": {
+      label: "ACP Done Harness Process Idle Timeout (seconds)",
+      help: "Seconds a per-session harness adapter process with a machine seat configured stays alive after a turn ends with no open wait before Arc ends the process while keeping the session resumable. Harnesses without a seat use processIdleMinutes. Default 30; set 0 to disable.",
       tags: ["advanced"],
     },
     "acp.runtime.installCommand": {

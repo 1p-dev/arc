@@ -66,10 +66,11 @@ for (const theme of ["light", "dark"] as const) {
     await expect(page.getByText("Also include the duplicate counts in the table.")).toBeHidden();
     await expect(page.getByText("Message removed. The agent never saw it.")).toBeVisible();
 
-    // Stop pauses the server queue and shows Paused + Resume.
+    // Stop pauses the server queue and shows Paused with Run now and Discard.
     await page.getByRole("button", { name: "Stop reply" }).click();
     await expect(page.locator("span", { hasText: /^Paused$/ })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Resume" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Run now" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Discard" })).toBeVisible();
 
     await shoot(page, `server-queue-${theme}-paused`);
 

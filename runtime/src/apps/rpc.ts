@@ -1,9 +1,12 @@
 import { ErrorCodes, errorShape } from "../gateway/protocol/index.js";
-import type { GatewayRequestHandlers } from "../gateway/server-methods/types.js";
+import { isOwnerOperatorCaller } from "../gateway/server-methods/agent-config-writer.js";
+import type { GatewayClient, GatewayRequestHandlers } from "../gateway/server-methods/types.js";
 import { APPS_METHOD_FAILED_EVT, appsLog, safeErrorCode, type AppsLog } from "./apps-log.js";
+import { defaultDashboardPage } from "./pages.js";
+import { appConnectionOf } from "./permissions/index.js";
 import { isAppPlace, readAppRef, readProjectId } from "./placements.js";
-import type { AppsService } from "./service.js";
-import { APP_PLACES, type AppRef } from "./types.js";
+import type { AppsRefusal, AppsService } from "./service.js";
+import { APP_PLACES, type AppPage, type AppRef, type ArcPageId, type PageItem } from "./types.js";
 
 /**
  * The operator's pages' half of Arc apps (private-repo/1p/plans/panels/ phase 4, part 1):
@@ -30,9 +33,24 @@ export const APPS_REMOVE_METHOD = "apps.remove";
 export const APPS_PLACE_METHOD = "apps.place";
 export const APPS_UNPLACE_METHOD = "apps.unplace";
 
-/** Every apps method. Listing, reading and the placements (with each app's title and problems) read every project's
+export const APPS_PAGES_LIST_METHOD = "apps.pages.list";
+export const APPS_PAGES_CREATE_METHOD = "apps.pages.create";
+export const APPS_PAGES_UPDATE_METHOD = "apps.pages.update";
+export const APPS_PAGES_DELETE_METHOD = "apps.pages.delete";
+export const APPS_PAGES_RESET_METHOD = "apps.pages.reset";
+
+/** Configurable sidebar pages RPC methods (WRITE-scoped like `apps.placements`). */
+export const APPS_PAGES_METHODS = [
+  APPS_PAGES_LIST_METHOD,
+  APPS_PAGES_CREATE_METHOD,
+  APPS_PAGES_UPDATE_METHOD,
+  APPS_PAGES_DELETE_METHOD,
+  APPS_PAGES_RESET_METHOD,
+] as const;
+
+/** Every apps method. Listing, reading, placements and pages (titles are workspace content) read every project's
  *  workspace, so they are WRITE, as `workspace.files.list` is (operator ruling, 20 Nov 2026); adding, copying,
- *  removing and placing are WRITE as changes. */
+ *  removing, placing and editing pages are WRITE as changes. */
 export const APPS_WRITE_SCOPE_METHODS = [
   APPS_LIST_METHOD,
   APPS_GET_METHOD,
@@ -42,7 +60,76 @@ export const APPS_WRITE_SCOPE_METHODS = [
   APPS_REMOVE_METHOD,
   APPS_PLACE_METHOD,
   APPS_UNPLACE_METHOD,
+  ...APPS_PAGES_METHODS,
 ] as const;
+
+export type AppsPagesMethod = (typeof APPS_PAGES_METHODS)[number];
+
+export type AppsPagesListParams = Record<string, never>;
+export type AppsPagesListResult = { pages: AppPage[] };
+
+export type AppsPagesCreateParams = {
+  id?: string;
+  title: string;
+  icon?: string;
+  onMenu?: boolean;
+  items?: PageItem[];
+};
+
+export type AppsPagesUpdateParams = {
+  id: string;
+  title?: string;
+  icon?: string | null;
+  onMenu?: boolean;
+  items?: PageItem[];
+};
+
+export type AppsPagesDeleteParams = {
+  id: string;
+};
+
+export type AppsPagesResetParams = {
+  id?: ArcPageId;
+};
+
+export type AppsPagesMutationResult = { ok: true; pages: AppPage[] } | AppsRefusal;
+export type AppsPagesCreateResult = AppsPagesMutationResult;
+export type AppsPagesUpdateResult = AppsPagesMutationResult;
+export type AppsPagesDeleteResult = AppsPagesMutationResult;
+export type AppsPagesResetResult = AppsPagesMutationResult;
+
+export type AppsPagesMethodShapes = {
+  [APPS_PAGES_LIST_METHOD]: { params: AppsPagesListParams; result: AppsPagesListResult };
+  [APPS_PAGES_CREATE_METHOD]: { params: AppsPagesCreateParams; result: AppsPagesCreateResult };
+  [APPS_PAGES_UPDATE_METHOD]: { params: AppsPagesUpdateParams; result: AppsPagesUpdateResult };
+  [APPS_PAGES_DELETE_METHOD]: { params: AppsPagesDeleteParams; result: AppsPagesDeleteResult };
+  [APPS_PAGES_RESET_METHOD]: { params: AppsPagesResetParams; result: AppsPagesResetResult };
+};
+
+export const SITE_SCOPE_NEEDS_OPERATOR_CODE = "site_scope_needs_operator";
+
+const SITE_SCOPE_NEEDS_OPERATOR: AppsRefusal = {
+  ok: false,
+  code: SITE_SCOPE_NEEDS_OPERATOR_CODE,
+  message: "Only the operator's own connection can set or keep a page tab at whole-site scope.",
+};
+
+function canWriteSiteScope(client: GatewayClient | null | undefined): boolean {
+  return isOwnerOperatorCaller(client) && !appConnectionOf(client);
+}
+
+function hasSiteScopeItem(items: unknown): boolean {
+  if (!Array.isArray(items)) {
+    return false;
+  }
+  return items.some(
+    (entry) =>
+      Boolean(entry) &&
+      typeof entry === "object" &&
+      !Array.isArray(entry) &&
+      (entry as Record<string, unknown>).scope === "site",
+  );
+}
 
 class BadParams extends Error {}
 
@@ -77,12 +164,16 @@ export function createAppsHandlers(params: { service: () => AppsService; log?: A
   const handle =
     (
       method: string,
-      run: (p: Record<string, unknown>, service: AppsService) => Promise<unknown>,
+      run: (
+        p: Record<string, unknown>,
+        service: AppsService,
+        client: GatewayClient | null | undefined,
+      ) => Promise<unknown>,
     ): GatewayRequestHandlers[string] =>
-    async ({ params: raw, respond }) => {
+    async ({ params: raw, respond, client }) => {
       const p = raw && typeof raw === "object" ? raw : {};
       try {
-        respond(true, await run(p, params.service()));
+        respond(true, await run(p, params.service(), client));
       } catch (error) {
         if (error instanceof BadParams) {
           respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, error.message));
@@ -147,6 +238,87 @@ export function createAppsHandlers(params: { service: () => AppsService; log?: A
         throw new BadParams(`place must be one of ${APP_PLACES.join(", ")}`);
       }
       return service.unplace({ ref: ref(p.ref), ...(isAppPlace(place) ? { place } : {}) });
+    }),
+    [APPS_PAGES_LIST_METHOD]: handle(APPS_PAGES_LIST_METHOD, async (_p, service) => ({
+      pages: await service.listPages(),
+    })),
+    [APPS_PAGES_CREATE_METHOD]: handle(APPS_PAGES_CREATE_METHOD, async (p, service, client) => {
+      if (typeof p.title !== "string") {
+        throw new BadParams("title must be a string");
+      }
+      if (p.id !== undefined && typeof p.id !== "string") {
+        throw new BadParams("id must be a string");
+      }
+      if (p.icon !== undefined && typeof p.icon !== "string") {
+        throw new BadParams("icon must be a string");
+      }
+      if (p.onMenu !== undefined && typeof p.onMenu !== "boolean") {
+        throw new BadParams("onMenu must be a boolean");
+      }
+      if (p.items !== undefined && !Array.isArray(p.items)) {
+        throw new BadParams("items must be an array");
+      }
+      if (hasSiteScopeItem(p.items) && !canWriteSiteScope(client)) {
+        return SITE_SCOPE_NEEDS_OPERATOR;
+      }
+      return service.createPage({
+        ...(p.id !== undefined ? { id: p.id } : {}),
+        title: p.title,
+        ...(p.icon !== undefined ? { icon: p.icon } : {}),
+        ...(p.onMenu !== undefined ? { onMenu: p.onMenu } : {}),
+        ...(p.items !== undefined ? { items: p.items } : {}),
+      });
+    }),
+    [APPS_PAGES_UPDATE_METHOD]: handle(APPS_PAGES_UPDATE_METHOD, async (p, service, client) => {
+      if (typeof p.id !== "string") {
+        throw new BadParams("id must be a string");
+      }
+      if (p.title !== undefined && typeof p.title !== "string") {
+        throw new BadParams("title must be a string");
+      }
+      if (p.icon !== undefined && p.icon !== null && typeof p.icon !== "string") {
+        throw new BadParams("icon must be a string or null");
+      }
+      if (p.onMenu !== undefined && typeof p.onMenu !== "boolean") {
+        throw new BadParams("onMenu must be a boolean");
+      }
+      if (p.items !== undefined && !Array.isArray(p.items)) {
+        throw new BadParams("items must be an array");
+      }
+      if (!canWriteSiteScope(client)) {
+        if (p.items !== undefined) {
+          if (hasSiteScopeItem(p.items)) {
+            return SITE_SCOPE_NEEDS_OPERATOR;
+          }
+        } else {
+          const existing = (await service.listPages()).find((page) => page.id === p.id);
+          if (existing && hasSiteScopeItem(existing.items)) {
+            return SITE_SCOPE_NEEDS_OPERATOR;
+          }
+        }
+      }
+      return service.updatePage({
+        id: p.id,
+        ...(p.title !== undefined ? { title: p.title } : {}),
+        ...(p.icon !== undefined ? { icon: p.icon } : {}),
+        ...(p.onMenu !== undefined ? { onMenu: p.onMenu } : {}),
+        ...(p.items !== undefined ? { items: p.items } : {}),
+      });
+    }),
+    [APPS_PAGES_DELETE_METHOD]: handle(APPS_PAGES_DELETE_METHOD, (p, service) => {
+      if (typeof p.id !== "string") {
+        throw new BadParams("id must be a string");
+      }
+      return service.deletePage({ id: p.id });
+    }),
+    [APPS_PAGES_RESET_METHOD]: handle(APPS_PAGES_RESET_METHOD, async (p, service, client) => {
+      if (p.id !== undefined && typeof p.id !== "string") {
+        throw new BadParams("id must be a string");
+      }
+      if (hasSiteScopeItem(defaultDashboardPage().items) && !canWriteSiteScope(client)) {
+        return SITE_SCOPE_NEEDS_OPERATOR;
+      }
+      return service.resetPage(p.id !== undefined ? { id: p.id } : {});
     }),
   };
 }

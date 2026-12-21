@@ -183,31 +183,39 @@ describe("a quiet session's free move", () => {
     });
   });
 
-  it("never moves a busy session whose cache is warm, however full its account", () => {
+  const maxDeps = (usage: Record<string, number>) => ({
+    ...deps(usage),
+    profileOf: () => ({ weight: 1, windows: ["5h"] }),
+  });
+  const operatorStop10: PlayerOneConfig = { auth: { placement: { stopPercentLeft: 10 } } };
+
+  it("never moves a busy session whose cache is warm on a plan without an early stop (Max), however full its account", () => {
     const row = entry();
     expect(
       moveColdSessionAccount({
         entry: row,
+        cfg: operatorStop10,
         store: store(),
         provider: "anthropic",
         cacheColdAt: warm,
         now: NOW,
-        deps: deps({ ...pastStop, [FULL]: 99 }),
+        deps: maxDeps({ ...pastStop, [FULL]: 99 }),
       }),
     ).toBeUndefined();
     expect(row.authProfileOverride).toBe(FULL);
     expect(row.authProfileMove).toBeUndefined();
   });
 
-  it("stays when its cache's end is not known", () => {
+  it("stays on a plan without an early stop when its cache's end is not known", () => {
     expect(
       moveColdSessionAccount({
         entry: entry(),
+        cfg: operatorStop10,
         store: store(),
         provider: "anthropic",
         cacheColdAt: undefined,
         now: NOW,
-        deps: deps(pastStop),
+        deps: maxDeps(pastStop),
       }),
     ).toBeUndefined();
   });
@@ -354,16 +362,17 @@ describe("the account for a turn, on either path", () => {
     expect(free.authProfileMove).toMatchObject({ from: FULL, to: "anthropic:d4", cause: "cache_cold" });
   });
 
-  it("keeps a warm session on its full account after a compaction", () => {
+  it("keeps a warm session on a Max account past the operator stop after a compaction", () => {
     const row = entry({ compactionCount: 4, authProfileOverrideCompactionCount: 0 });
     expect(
       settleSessionAccountForTurn({
         entry: row,
+        cfg: { auth: { placement: { stopPercentLeft: 10 } } },
         store: store(),
         provider: "anthropic",
         coldMove: { cacheColdAt: NOW + 10 * MIN },
         now: NOW,
-        deps: deps(pastStop),
+        deps: { ...deps(pastStop), profileOf: () => ({ weight: 1, windows: ["5h"] }) },
       }),
     ).toBeUndefined();
     expect(row.authProfileOverride).toBe(FULL);
@@ -651,5 +660,210 @@ describe("the operator's stop, from the config", () => {
       }),
     });
     expect(chosen).toBe("anthropic:d1");
+  });
+});
+
+describe("a busy session on a plan past its own stopNewAt (Pro)", () => {
+  const PRO_ID = "anthropic:d1";
+  const warm = NOW + 10 * MIN;
+  const cold = NOW - MIN;
+  const spreadCfg: PlayerOneConfig = { auth: { placement: { strategy: "spread" } } };
+  const fillCfg: PlayerOneConfig = { auth: { placement: { strategy: "fill" } } };
+
+  function mixedDeps(
+    usage: Record<string, { fiveHour: number; week?: number; fresh?: boolean }>,
+    recent = new RecentPlacements(),
+  ): SessionPlacementDeps {
+    return {
+      usageOf: (profileId) => {
+        const reading = usage[profileId];
+        return reading
+          ? {
+              windows: [
+                { label: "5h", usedPercent: reading.fiveHour, accountWide: true },
+                { label: "Week", usedPercent: reading.week ?? 0, accountWide: true },
+              ],
+              fresh: reading.fresh ?? true,
+            }
+          : undefined;
+      },
+      profileOf: ({ profileId }) =>
+        profileId === PRO_ID
+          ? { weight: 0.05, stopNewAt: 75, windows: ["5h", "Week"] }
+          : { weight: 1, windows: ["5h", "Week"] },
+      recent,
+      requestRead: () => {},
+    };
+  }
+
+  const baseUsage = {
+    [FULL]: { fiveHour: 30, week: 40 },
+    "anthropic:d2": { fiveHour: 40, week: 50 },
+    "anthropic:d4": { fiveHour: 10, week: 20 },
+    [PRO_ID]: { fiveHour: 20, week: 80 },
+  };
+
+  it("moves a warm auto session off a Pro past 75% at turn start under spread and records cause=plan_stop", () => {
+    const recent = new RecentPlacements();
+    const row = entry({ authProfileOverride: PRO_ID, compactionCount: 2 });
+    const moved = settleSessionAccountForTurn({
+      entry: row,
+      cfg: spreadCfg,
+      store: store(),
+      provider: "anthropic",
+      coldMove: { cacheColdAt: warm },
+      now: NOW,
+      deps: mixedDeps(baseUsage, recent),
+    });
+    expect(moved).toBe("anthropic:d4");
+    expect(row).toMatchObject({
+      authProfileOverride: "anthropic:d4",
+      authProfileOverrideSource: "auto",
+      authProfileOverrideCompactionCount: 2,
+      authProfileMove: { from: PRO_ID, to: "anthropic:d4", at: NOW, cause: "plan_stop" },
+      updatedAt: NOW,
+    });
+    expect(recent.count("anthropic:d4", NOW)).toBe(1);
+
+    // Unknown cache end (cacheColdAt: undefined) also evacuates a Pro past 75% with cause=plan_stop.
+    const unknownCacheRow = entry({ authProfileOverride: PRO_ID });
+    expect(
+      settleSessionAccountForTurn({
+        entry: unknownCacheRow,
+        cfg: spreadCfg,
+        store: store(),
+        provider: "anthropic",
+        coldMove: { cacheColdAt: undefined },
+        now: NOW,
+        deps: mixedDeps(baseUsage),
+      }),
+    ).toBe("anthropic:d4");
+    expect(unknownCacheRow.authProfileMove?.cause).toBe("plan_stop");
+
+    // Cold cache keeps cause=cache_cold.
+    const coldRow = entry({ authProfileOverride: PRO_ID });
+    expect(
+      settleSessionAccountForTurn({
+        entry: coldRow,
+        cfg: spreadCfg,
+        store: store(),
+        provider: "anthropic",
+        coldMove: { cacheColdAt: cold },
+        now: NOW,
+        deps: mixedDeps(baseUsage),
+      }),
+    ).toBe("anthropic:d4");
+    expect(coldRow.authProfileMove?.cause).toBe("cache_cold");
+  });
+
+  it("keeps a warm auto session on Pro under 75% or on a stale/unread reading, and keeps warm Max past operator stop", () => {
+    const underRow = entry({ authProfileOverride: PRO_ID });
+    expect(
+      settleSessionAccountForTurn({
+        entry: underRow,
+        cfg: spreadCfg,
+        store: store(),
+        provider: "anthropic",
+        coldMove: { cacheColdAt: warm },
+        now: NOW,
+        deps: mixedDeps({ ...baseUsage, [PRO_ID]: { fiveHour: 74, week: 74 } }),
+      }),
+    ).toBeUndefined();
+
+    const staleRow = entry({ authProfileOverride: PRO_ID });
+    expect(
+      settleSessionAccountForTurn({
+        entry: staleRow,
+        cfg: spreadCfg,
+        store: store(),
+        provider: "anthropic",
+        coldMove: { cacheColdAt: warm },
+        now: NOW,
+        deps: mixedDeps({ ...baseUsage, [PRO_ID]: { fiveHour: 20, week: 85, fresh: false } }),
+      }),
+    ).toBeUndefined();
+
+    // Warm Max at 98% (past default 97% operator stop) stays to preserve prompt cache.
+    const warmMaxRow = entry({ authProfileOverride: FULL });
+    expect(
+      settleSessionAccountForTurn({
+        entry: warmMaxRow,
+        cfg: spreadCfg,
+        store: store(),
+        provider: "anthropic",
+        coldMove: { cacheColdAt: warm },
+        now: NOW,
+        deps: mixedDeps({ ...baseUsage, [FULL]: { fiveHour: 98, week: 98 } }),
+      }),
+    ).toBeUndefined();
+    expect(warmMaxRow.authProfileOverride).toBe(FULL);
+  });
+
+  it("never moves a pinned session, a warm session under fill, a mid-run turn, or when no other account has room", () => {
+    // Pinned (user or legacy undefined source) never moves.
+    for (const source of ["user", undefined] as const) {
+      const pinned = entry({ authProfileOverride: PRO_ID, authProfileOverrideSource: source });
+      expect(
+        settleSessionAccountForTurn({
+          entry: pinned,
+          cfg: spreadCfg,
+          store: store(),
+          provider: "anthropic",
+          coldMove: { cacheColdAt: warm },
+          now: NOW,
+          deps: mixedDeps(baseUsage),
+        }),
+      ).toBeUndefined();
+      expect(pinned.authProfileOverride).toBe(PRO_ID);
+    }
+
+    // Warm session under fill stays put.
+    const fillRow = entry({ authProfileOverride: PRO_ID });
+    expect(
+      settleSessionAccountForTurn({
+        entry: fillRow,
+        cfg: fillCfg,
+        store: store(),
+        provider: "anthropic",
+        coldMove: { cacheColdAt: warm },
+        now: NOW,
+        deps: mixedDeps(baseUsage),
+      }),
+    ).toBeUndefined();
+    expect(fillRow.authProfileOverride).toBe(PRO_ID);
+
+    // Mid-run (no coldMove passed) never moves.
+    const activeRunRow = entry({ authProfileOverride: PRO_ID });
+    expect(
+      settleSessionAccountForTurn({
+        entry: activeRunRow,
+        cfg: spreadCfg,
+        store: store(),
+        provider: "anthropic",
+        now: NOW,
+        deps: mixedDeps(baseUsage),
+      }),
+    ).toBeUndefined();
+    expect(activeRunRow.authProfileOverride).toBe(PRO_ID);
+
+    // No other account with room (all siblings past stop): stays put, no wasted cache write.
+    const allFullRow = entry({ authProfileOverride: PRO_ID });
+    expect(
+      settleSessionAccountForTurn({
+        entry: allFullRow,
+        cfg: spreadCfg,
+        store: store(),
+        provider: "anthropic",
+        coldMove: { cacheColdAt: warm },
+        now: NOW,
+        deps: mixedDeps({
+          [FULL]: { fiveHour: 98, week: 98 },
+          "anthropic:d2": { fiveHour: 98, week: 98 },
+          "anthropic:d4": { fiveHour: 98, week: 98 },
+          [PRO_ID]: { fiveHour: 20, week: 80 },
+        }),
+      }),
+    ).toBeUndefined();
+    expect(allFullRow.authProfileOverride).toBe(PRO_ID);
   });
 });

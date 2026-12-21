@@ -42,6 +42,8 @@ export type EmbeddedRunAttemptParams = EmbeddedRunAttemptBase & {
   allowedProfileIds?: readonly string[];
   /** Credential class selected for this attempt, without account identity. */
   credentialType?: ResolvedProviderAuth["mode"];
+  /** Canonical billing kind of the serving account, without account identity. */
+  accountKind?: ResolvedProviderAuth["accountKind"];
   /** Source for the resolved auth profile (user-locked or automatic). */
   authProfileIdSource?: "auto" | "user";
   /** Skip pre-content same-account transient retries (e.g. when probing a cooling account). */

@@ -329,7 +329,7 @@ describe("an Arc app's parameters at the gate", () => {
   /** A chat of the app's project, so a chat method's call passes the project fence and only the table is asked. */
   const IN_CHAT = { sessionKey: "agent:main:main" };
 
-  it("stamps every app's words and provenance, and keeps a system prompt, overrides, billing and opening apps for other apps", () => {
+  it("stamps every app's words and provenance, and keeps a system prompt, overrides, billing and opening apps or pages for other apps", () => {
     // Frank, 24 Nov 2026, 23:00-23:03: this installation's apps are the operator, like the UI. Only the stamps that
     // mark an app's words as its own hold for them; the rest bites an app that is not this installation's.
     const listed = (table: typeof APP_REFUSED_PARAMS) =>
@@ -344,7 +344,7 @@ describe("an Arc app's parameters at the gate", () => {
       agent: { extraSystemPrompt: "any", sessionOverrides: "any" },
       "chat.send": { extraSystemPrompt: "any" },
       "memory_accounts.set_place": { confirm: [true], place: ["automatic"] },
-      "panels.open": { kind: ["app"] },
+      "panels.open": { kind: ["app", "page"] },
     });
   });
 
