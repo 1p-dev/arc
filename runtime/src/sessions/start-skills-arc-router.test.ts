@@ -79,7 +79,7 @@ describe("sessionOverrides.skills resolves arc-router for main", () => {
   it.each(["main", "nova"])("pins and force-loads arc-router for agent %s from hidden skill-data", async (agentId) => {
     const parsed = parseChatSessionOverrides({ skills: ["arc-router"] });
     expect(parsed).toEqual({ ok: true, value: { skills: ["arc-router"] } });
-    if (!parsed.ok) {
+    if (!parsed.ok || !parsed.value) {
       throw new Error("unexpected parse failure");
     }
 
