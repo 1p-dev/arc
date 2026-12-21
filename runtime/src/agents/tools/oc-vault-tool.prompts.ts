@@ -15,6 +15,17 @@ export const VAULT_USE_HELP = {
     "Load vault-router for candidate selection, player-one-vault command use, permission and migration guidance.",
 } as const;
 
+/**
+ * The answer to an access request whose allow grant already stands while use is still refused: a block (a deny grant)
+ * on the same item for this agent wins over it. That is how a key is held back between jobs and lent one job at a time
+ * (Ops, 16 Dec 2026: "already_granted" while exec refused sent agents round a retry loop with no way to learn why).
+ */
+export const VAULT_USE_HELD_MESSAGE =
+  "Your allow grant on this item stands, but a block (a deny grant) on the same item holds its use, and a block always " +
+  "wins: retrying, or asking for access again, is refused the same way. A key held like this is lent one job at a time. " +
+  "Ask whoever lends it (Main, or the operator) to lend it to you for this job, naming the job, and retry once you are " +
+  "told it is lent.";
+
 export function vaultReviewPath(requestId: string): string {
   return `/manage/vault?request=${encodeURIComponent(requestId)}`;
 }

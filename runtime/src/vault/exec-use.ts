@@ -267,6 +267,8 @@ export function buildVaultCommandDenialMessage(params: {
     `Vault command use is not granted for ${ids}. ${caller}${mismatch}` +
     " Request durable access with oc_vault action=access_request, or ask Main to search all" +
     " projects if the right item is not visible, then retry the same player-one-vault command." +
+    " If access_request answers use_held, a block holds the key between jobs and a retry is refused the same way:" +
+    " ask whoever lends it (Main, or the operator) to lend it to you for this job instead." +
     " Load vault-router for help."
   );
 }
