@@ -91,3 +91,57 @@ export async function readOAuthErrorCode(response: Response): Promise<string | u
   const text = await response.text().catch(() => "");
   return readOAuthErrorCodeFromText(text, ALLOWED_PROVIDER_OAUTH_ERROR_CODES);
 }
+
+/** Longest provider explanation a log line may carry. */
+export const OAUTH_ERROR_DETAIL_MAX_CHARS = 160;
+
+/**
+ * Make provider prose safe for a durable log line: control characters and
+ * whitespace runs folded to one space, any run that could be a credential
+ * (a JWT, a key, a long opaque token) replaced, then cut to a fixed length.
+ * A bearer or key prefix hides the token that follows it, and a `key=value`
+ * pair hides the value. Over-redacting is the intended failure.
+ */
+export function sanitizeOAuthErrorDetail(value: unknown): string | undefined {
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  const cleaned = value
+    .replace(/[\p{Cc}\u2028\u2029]+/gu, " ")
+    .replace(/\b(?:bearer|basic)\s+\S+/gi, "[redacted]")
+    .replace(/\b[\w-]*(?:token|secret|key|password|code|assertion)[\w-]*\s*[=:]\s*\S+/gi, "[redacted]")
+    .replace(/\beyJ[\w.-]*/g, "[redacted]")
+    .replace(/\b(?:sk|pk|rt|at|ghp|gho|ghu|ghs|ghr|xox[a-z])[-_][\w-]{6,}/gi, "[redacted]")
+    .replace(/[A-Za-z0-9_\-.~+/=]{20,}/g, "[redacted]")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!cleaned) {
+    return undefined;
+  }
+  return cleaned.length > OAUTH_ERROR_DETAIL_MAX_CHARS
+    ? `${cleaned.slice(0, OAUTH_ERROR_DETAIL_MAX_CHARS - 1)}\u2026`
+    : cleaned;
+}
+
+/**
+ * The provider's own explanation in a token endpoint error body
+ * (`error_description`, or the nested API shape's `message`), sanitised.
+ * Never the raw body: only these two string fields can reach a log.
+ */
+export function readOAuthErrorDetailFromText(text: string): string | undefined {
+  if (!text) {
+    return undefined;
+  }
+  try {
+    const parsed = JSON.parse(text) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return undefined;
+    }
+    const payload = parsed as Record<string, unknown>;
+    const nested =
+      payload.error && typeof payload.error === "object" ? (payload.error as Record<string, unknown>) : undefined;
+    return sanitizeOAuthErrorDetail(payload.error_description) ?? sanitizeOAuthErrorDetail(nested?.message);
+  } catch {
+    return undefined;
+  }
+}
