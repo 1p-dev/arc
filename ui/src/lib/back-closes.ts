@@ -9,8 +9,9 @@
  *   so the next Back closes the next one.
  * - **Closed another way** (a choice, a press outside, Escape), the last layer gives its entry back with one
  *   `history.back()`, deferred a moment so a picker that replaces its menu in the same tick keeps the entry.
- *   A route that rewrites its entry while a layer is open (`navigate(..., { replace: true })`) drops the entry's mark,
- *   so the entry is known by the history's length instead: a replace keeps it, a navigation grows it.
+ *   A route that rewrites its entry at the same URL while a layer is open drops the entry's mark, so the entry is
+ *   still recognised by the unchanged URL and history length; a `replace` navigation to a different URL (such as
+ *   picking a tab from an overflow drawer) keeps its replaced entry instead of stepping back over it.
  * - **Closed by a navigation** (a row in the Menu), the new page's entry is on top of the layer's and cannot be taken
  *   back, so the layer's is left behind. A later Back that lands on it, with nothing open, steps over it, so a page
  *   reached through the Menu is not in the history twice. A phone has no Forward gesture, so a landing is taken as a
@@ -30,17 +31,20 @@ type StateRecord = Record<string, unknown>;
 
 export function createBackLayers(win: Window, defer: (run: () => void) => void = (run) => void win.setTimeout(run, 0)): BackLayers {
   const stack: Array<() => void> = [];
-  // Whether the entry on top of the history is the one standing for the open layers, and the history's length once
-  // it was pushed.
+  // Whether the entry on top of the history is the one standing for the open layers, and the history's length and URL
+  // once it was pushed.
   let owned = false;
   let lengthWhenPushed = 0;
+  let urlWhenPushed = "";
 
   const stateOf = (): StateRecord => (win.history.state ?? {}) as StateRecord;
+  const urlOf = (): string => win.location?.href ?? "";
   const onOurEntry = () => stateOf()[BACK_LAYER_STATE_KEY] === true;
   const push = () => {
     win.history.pushState({ ...stateOf(), [BACK_LAYER_STATE_KEY]: true }, "");
     owned = true;
     lengthWhenPushed = win.history.length;
+    urlWhenPushed = urlOf();
   };
 
   win.addEventListener("popstate", () => {
@@ -73,6 +77,7 @@ export function createBackLayers(win: Window, defer: (run: () => void) => void =
         defer(() => {
           if (stack.length > 0 || !owned) return;
           owned = false;
+          if (urlOf() !== urlWhenPushed) return;
           if (onOurEntry() || win.history.length === lengthWhenPushed) win.history.back();
         });
       };
