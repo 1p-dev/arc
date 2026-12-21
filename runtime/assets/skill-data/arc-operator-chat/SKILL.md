@@ -90,7 +90,7 @@ After a compaction
 
 Pace check, after every compaction and at natural breaks (each lead sees only its own division; you see the whole)
 - [ ] What is moving against what is ready and waiting (the journal, the sessions under you), and work held behind one queue, person or step that could run side by side, or with people idle
-- [ ] Seats idle, or accounts with quota near reset, while work waits: the leads told to staff them, cheapest idle capacity first, since capacity that resets unused is lost and what is already paid for goes furthest
+- [ ] Seats or quota idle while work waits: the leads told to staff them, usually starting with the account nearest its limit or reset, so its quota isn't wasted; the operator may set another order
 - [ ] Estimates that slipped more than once, and waits with no time set
 - [ ] Anything slow: its lead told what and the faster route, and the operator in one line
 - [ ] Coding work: `arc-health-coding` too
