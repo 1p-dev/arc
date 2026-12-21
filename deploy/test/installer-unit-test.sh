@@ -2441,6 +2441,18 @@ case "$args" in
     exit 0
     ;;
   *"exec -T fold sh -c tok="*"/providers/embedding"*) printf '%s' "${STUB_FOLD_PROVIDERS:-}" ;;
+  *"exec -T fold curl -s --max-time 10 http://127.0.0.1:3030/health/ready")
+    ready_attempt=1
+    if [[ -n "${STUB_FOLD_READY_COUNT_FILE:-}" ]]; then
+      ready_attempt=$(( $(cat "$STUB_FOLD_READY_COUNT_FILE" 2>/dev/null || echo 0) + 1 ))
+      printf '%s\n' "$ready_attempt" > "$STUB_FOLD_READY_COUNT_FILE"
+    fi
+    if [[ -n "${STUB_FOLD_READY_UNKNOWN_TIMES:-}" ]] && (( ready_attempt <= STUB_FOLD_READY_UNKNOWN_TIMES )); then
+      printf '%s' '{"ready":true,"checks":[{"name":"database","status":"healthy","latency_ms":1,"message":null},{"name":"qdrant","status":"healthy","latency_ms":2,"message":null},{"name":"embeddings","status":"unknown","latency_ms":0,"message":null}]}'
+    else
+      printf '%s' "${STUB_FOLD_READY:-}"
+    fi
+    ;;
   *"exec -T -u node gateway sh -c "*"models.list"*)
     if [[ "${STUB_GATEWAY_MODELS_RC:-0}" != "0" ]]; then
       exit "${STUB_GATEWAY_MODELS_RC}"
@@ -2651,6 +2663,68 @@ assert_eq "$(( $(cat "${WORK_ROOT}/ui-count" 2>/dev/null || echo 0) > 1 ))" "1" 
 assert_eq "$(( ui_elapsed <= 6 ))" "1" "9s: persistent GET / retry stays bounded (elapsed ${ui_elapsed}s)"
 assert_contains "$out" "[FAIL] GET / did not serve expected Web UI HTML (HTTP 404)" "9s: persistent GET / reports 404 failure"
 assert_contains "$out" "[FAIL] Web UI missing expected security headers" "9s: persistent GET / reports missing headers"
+
+# 9t. Fold /health/ready embeddings probe status: degraded warns with Fold's message,
+#     unknown retries up to SMOKE_FOLD_READY_TIMEOUT_S then passes quietly, older Fold passes as today.
+READY_HEALTHY='{"ready":true,"checks":[{"name":"database","status":"healthy","latency_ms":1,"message":null},{"name":"qdrant","status":"healthy","latency_ms":2,"message":null},{"name":"embeddings","status":"healthy","latency_ms":3,"message":null,"last_probe_at":"2026-12-21T10:00:00Z"}]}'
+READY_DEGRADED='{"ready":true,"checks":[{"name":"database","status":"healthy","latency_ms":1,"message":null},{"name":"qdrant","status":"healthy","latency_ms":2,"message":null},{"name":"embeddings","status":"degraded","latency_ms":4,"message":"Embedding probe failed: 400 \"API key\" not valid","last_probe_at":"2026-12-21T10:00:00Z"}]}'
+READY_QDRANT_DEGRADED='{"ready":true,"checks":[{"name":"qdrant","status":"degraded","latency_ms":2,"message":"qdrant slow"},{"name":"embeddings","status":"healthy","latency_ms":3,"message":null}]}'
+READY_OLDER_NO_EMBED='{"ready":true,"checks":[{"name":"database","status":"healthy","latency_ms":1,"message":null}]}'
+
+set +e
+out="$(smoke env STUB_FOLD_PROVIDERS="$PROVIDERS_OK" STUB_FOLD_READY="$READY_HEALTHY")"
+rc=$?
+set -e
+assert_eq "$rc" "0" "9t: healthy /health/ready embeddings passes"
+assert_not_contains "$out" "[WARN]" "9t: healthy /health/ready embeddings emits no warning"
+
+set +e
+out="$(smoke env STUB_FOLD_PROVIDERS="$PROVIDERS_OK" STUB_FOLD_READY="$READY_DEGRADED")"
+rc=$?
+set -e
+assert_eq "$rc" "0" "9t: degraded /health/ready embeddings is a warning, not a failure"
+assert_contains "$out" "[WARN] Fold's embedding provider has reported errors" "9t: degraded prints existing embedding warning"
+assert_contains "$out" 'Embedding probe failed: 400 "API key" not valid' "9t: degraded warning includes Fold's message"
+assert_contains "$out" "1 warning(s)" "9t: degraded counts as a warning"
+
+# unknown -> retries and catches degraded once probe completes
+rm -f "${WORK_ROOT}/fold-ready-count"
+set +e
+out="$(smoke env STUB_FOLD_PROVIDERS="$PROVIDERS_OK" STUB_FOLD_READY="$READY_DEGRADED" \
+  STUB_FOLD_READY_UNKNOWN_TIMES=2 STUB_FOLD_READY_COUNT_FILE="${WORK_ROOT}/fold-ready-count" \
+  SMOKE_FOLD_READY_TIMEOUT_S=5 SMOKE_FOLD_READY_POLL_S=1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "9t: unknown->degraded passes with warning"
+assert_eq "$(cat "${WORK_ROOT}/fold-ready-count" 2>/dev/null)" "3" "9t: retried while embeddings status was unknown"
+assert_contains "$out" 'Embedding probe failed: 400 "API key" not valid' "9t: warns once unknown resolves to degraded"
+
+# unknown -> stays unknown until timeout, then passes quietly
+rm -f "${WORK_ROOT}/fold-ready-count"
+set +e
+out="$(smoke env STUB_FOLD_PROVIDERS="$PROVIDERS_OK" \
+  STUB_FOLD_READY_UNKNOWN_TIMES=100 STUB_FOLD_READY_COUNT_FILE="${WORK_ROOT}/fold-ready-count" \
+  SMOKE_FOLD_READY_TIMEOUT_S=2 SMOKE_FOLD_READY_POLL_S=1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "9t: persistent unknown passes quietly after timeout"
+assert_eq "$(( $(cat "${WORK_ROOT}/fold-ready-count" 2>/dev/null || echo 0) >= 2 ))" "1" "9t: persistent unknown retried before giving up"
+assert_not_contains "$out" "[WARN]" "9t: persistent unknown emits no warning after timeout"
+
+# qdrant degraded does not trigger embeddings warning; older Fold without embeddings row passes quietly
+set +e
+out="$(smoke env STUB_FOLD_PROVIDERS="$PROVIDERS_OK" STUB_FOLD_READY="$READY_QDRANT_DEGRADED")"
+rc=$?
+set -e
+assert_eq "$rc" "0" "9t: qdrant degraded while embeddings healthy passes"
+assert_not_contains "$out" "[WARN]" "9t: qdrant degraded does not trigger embeddings warning"
+
+set +e
+out="$(smoke env STUB_FOLD_PROVIDERS="$PROVIDERS_OK" STUB_FOLD_READY="$READY_OLDER_NO_EMBED")"
+rc=$?
+set -e
+assert_eq "$rc" "0" "9t: older Fold without embeddings row passes as today"
+assert_not_contains "$out" "[WARN]" "9t: older Fold without embeddings row emits no warning"
 
 # ============================================================================
 # 10. Fold reads workspaces only, as the gateway's user; Docker version floor

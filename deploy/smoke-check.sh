@@ -172,6 +172,137 @@ warn() {
   printf '[WARN] %s\n' "$1" >&2
 }
 
+# Parse GET /health/ready's "embeddings" row from checks[].
+# Prints "<status>\t<message>" (or empty if absent / older Fold / non-JSON).
+# POSIX/mawk-compatible.
+parse_fold_ready_embeddings() {
+  local body="$1"
+  [[ -n "$body" ]] || return 0
+  # shellcheck disable=SC2016  # awk program
+  printf '%s\n' "$body" | awk '
+function scan_str(s, pos, n,   i, ch, esc) {
+  esc = 0
+  for (i = pos + 1; i <= n; i++) {
+    ch = substr(s, i, 1)
+    if (esc) { esc = 0; continue }
+    if (ch == "\\") { esc = 1; continue }
+    if (ch == "\"") return i
+  }
+  return 0
+}
+function top_val(s, k,   n, i, ch, b, a, ke, key, vs, ve, bd, ad, q, esc) {
+  n = length(s)
+  b = 0; a = 0
+  for (i = 1; i <= n; i++) {
+    ch = substr(s, i, 1)
+    if (ch == "\"") {
+      ke = scan_str(s, i, n)
+      if (ke == 0) return ""
+      if (b == 1 && a == 0) {
+        key = substr(s, i + 1, ke - i - 1)
+        vs = ke + 1
+        while (vs <= n && substr(s, vs, 1) ~ /[ \t\r\n]/) vs++
+        if (substr(s, vs, 1) == ":") {
+          vs++
+          while (vs <= n && substr(s, vs, 1) ~ /[ \t\r\n]/) vs++
+          if (key == k) {
+            ch = substr(s, vs, 1)
+            if (ch == "{" || ch == "[") {
+              bd = 0; ad = 0; q = 0; esc = 0
+              for (ve = vs; ve <= n; ve++) {
+                ch = substr(s, ve, 1)
+                if (q) {
+                  if (esc) { esc = 0; continue }
+                  if (ch == "\\") { esc = 1; continue }
+                  if (ch == "\"") q = 0
+                  continue
+                }
+                if (ch == "\"") q = 1
+                else if (ch == "{") bd++
+                else if (ch == "}") { bd--; if (bd == 0 && ad == 0) return substr(s, vs, ve - vs + 1) }
+                else if (ch == "[") ad++
+                else if (ch == "]") { ad--; if (bd == 0 && ad == 0) return substr(s, vs, ve - vs + 1) }
+              }
+              return ""
+            } else if (ch == "\"") {
+              ve = scan_str(s, vs, n)
+              if (ve == 0) return ""
+              return substr(s, vs, ve - vs + 1)
+            } else {
+              for (ve = vs; ve <= n; ve++) {
+                ch = substr(s, ve, 1)
+                if (ch ~ /[],}[ \t\r\n]/) break
+              }
+              return substr(s, vs, ve - vs)
+            }
+          }
+          i = vs - 1
+          continue
+        }
+      }
+      i = ke
+    } else if (ch == "{") b++
+    else if (ch == "}") b--
+    else if (ch == "[") a++
+    else if (ch == "]") a--
+  }
+  return ""
+}
+function unquote(v,   n, i, ch, nx, out) {
+  n = length(v)
+  if (n < 2 || substr(v, 1, 1) != "\"" || substr(v, n, 1) != "\"") return ""
+  out = ""
+  for (i = 2; i < n; i++) {
+    ch = substr(v, i, 1)
+    if (ch == "\\" && i + 1 < n) {
+      i++
+      nx = substr(v, i, 1)
+      if (nx == "\"" || nx == "\\" || nx == "/") out = out nx
+      else if (nx == "t" || nx == "r" || nx == "n") out = out " "
+      else out = out "\\" nx
+    } else {
+      out = out ch
+    }
+  }
+  return out
+}
+{ s = s $0 "\n" }
+END {
+  arr = top_val(s, "checks")
+  if (substr(arr, 1, 1) != "[") exit 0
+  n = length(arr); q = 0; esc = 0; d = 0; start = 0
+  for (i = 1; i <= n; i++) {
+    ch = substr(arr, i, 1)
+    if (q) {
+      if (esc) { esc = 0; continue }
+      if (ch == "\\") { esc = 1; continue }
+      if (ch == "\"") q = 0
+      continue
+    }
+    if (ch == "\"") { q = 1; continue }
+    if (ch == "{") {
+      if (d == 0) start = i
+      d++
+    } else if (ch == "}") {
+      d--
+      if (d == 0 && start > 0) {
+        it = substr(arr, start, i - start + 1)
+        if (unquote(top_val(it, "name")) == "embeddings") {
+          st = unquote(top_val(it, "status"))
+          msg = unquote(top_val(it, "message"))
+          gsub(/[\t\r\n]+/, " ", msg)
+          sub(/^[ ]+/, "", msg)
+          sub(/[ ]+$/, "", msg)
+          if (st != "") printf "%s\t%s\n", st, msg
+          exit 0
+        }
+        start = 0
+      }
+    }
+  }
+}'
+}
+
 # The key placeholder is named in words, never as NAME=<value>: log redactors eat that shape.
 MSG_FOLD_NO_EMBEDDING='Fold has no embedding provider, so Arc'"'"'s memory search can'"'"'t work. Put your key in .env as GOOGLE_API_KEY (a free key: https://aistudio.google.com/apikey), or set OPENROUTER_API_KEY or OLLAMA_URL instead, then run: docker compose up -d'
 MSG_FOLD_EMBEDDING_ERRORS='Fold'"'"'s embedding provider has reported errors, so memory search may not work. Check the key or Ollama URL in .env, then run: docker compose up -d'
@@ -377,6 +508,36 @@ if [[ "$CHECK_DOCKER" == "1" ]] && command -v docker >/dev/null 2>&1 && [[ -f "$
           else
             fold_has_embedding=1
             ok "Fold has an embedding provider"
+            # Fold 0.6.3+ reports cached embedding probe state in /health/ready's
+            # embeddings row: "degraded" (with message) or "unknown" (probe in flight).
+            fold_ready_timeout_s="${SMOKE_FOLD_READY_TIMEOUT_S:-15}"
+            fold_ready_poll_s="${SMOKE_FOLD_READY_POLL_S:-2}"
+            fold_ready_deadline=$((SECONDS + fold_ready_timeout_s))
+            fold_embed_status=""
+            fold_embed_msg=""
+            while :; do
+              ready_body="$("${fold_compose[@]}" exec -T fold curl -s --max-time 10 http://127.0.0.1:3030/health/ready 2>/dev/null || true)"
+              fold_embed_parsed="$(parse_fold_ready_embeddings "$ready_body")"
+              fold_embed_status="${fold_embed_parsed%%$'\t'*}"
+              fold_embed_msg=""
+              if [[ "$fold_embed_parsed" == *$'\t'* ]]; then
+                fold_embed_msg="${fold_embed_parsed#*$'\t'}"
+              fi
+              if [[ "$fold_embed_status" != "unknown" ]]; then
+                break
+              fi
+              if (( SECONDS >= fold_ready_deadline )); then
+                break
+              fi
+              sleep "$fold_ready_poll_s"
+            done
+            if [[ "$fold_embed_status" == "degraded" ]]; then
+              if [[ -n "$fold_embed_msg" ]]; then
+                warn "${MSG_FOLD_EMBEDDING_ERRORS} (${fold_embed_msg})"
+              else
+                warn "$MSG_FOLD_EMBEDDING_ERRORS"
+              fi
+            fi
           fi
           if (( fold_has_embedding == 1 )); then
             # Ask the gateway's own models.list RPC (as uid node, using PLAYER_ONE_GATEWAY_TOKEN
