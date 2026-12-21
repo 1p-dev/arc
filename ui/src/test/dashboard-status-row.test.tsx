@@ -152,17 +152,23 @@ describe("DashboardStatusRow", () => {
 
     const overview = screen.getByRole("region", { name: "Dashboard overview" });
     const overviewLinks = within(overview).getAllByRole("link");
+    expect(overview).toHaveClass("[container-type:inline-size]", "[container-name:dashboard-overview]");
     expect(overview.firstElementChild).toHaveClass(
       "grid",
       "w-full",
       "justify-stretch",
       "grid-cols-1",
-      "sm:grid-cols-2",
+      "[@container_dashboard-overview_(min-width:34rem)]:grid-cols-2",
     );
     expect(overview.firstElementChild).not.toHaveClass("px-1");
     expect(overview.firstElementChild).toHaveClass(
-      "xl:grid-cols-[minmax(0,1.35fr)_minmax(15rem,1fr)_minmax(9rem,1fr)_minmax(12rem,1.2fr)]",
+      "[@container_dashboard-overview_(min-width:55rem)]:grid-cols-[minmax(15.25rem,1.35fr)_minmax(14.5rem,1fr)_minmax(10.75rem,1fr)_minmax(12rem,1.15fr)]",
     );
+    // Responsive layout follows the overview container width, never viewport breakpoints.
+    const overviewClasses = [overview, ...overview.querySelectorAll("[class]")].flatMap((el) =>
+      (el.getAttribute("class") ?? "").split(/\s+/),
+    );
+    expect(overviewClasses.filter((cls) => /^(sm|md|lg|xl):/.test(cls))).toEqual([]);
 
     const currentProject = screen.getByRole("link", { name: "Open Client Launch project" });
     expect(overviewLinks[0]).toBe(currentProject);
@@ -178,6 +184,7 @@ describe("DashboardStatusRow", () => {
     expect(currentProject).toHaveTextContent("5 agents");
     expect(currentProject).toHaveTextContent("3 spaces");
     expect(currentProject).toHaveTextContent("17 automations");
+    expect(within(currentProject).getByText("5 agents").parentElement).toHaveClass("flex-wrap");
 
     const live = screen.getByRole("link", { name: "Open Prepare launch" });
     expect(live).toHaveAttribute("href", "/jobs/job-1");
@@ -352,7 +359,12 @@ describe("DashboardStatusRow", () => {
     const warning = screen.getByRole("alert", { name: "Engram coordinator status" });
     expect(warning.parentElement).toBe(grid);
     expect(grid.lastElementChild).toBe(warning);
-    expect(warning).toHaveClass("min-h-36", "rounded-2xl", "sm:col-span-2", "border-l-warning");
+    expect(warning).toHaveClass(
+      "min-h-36",
+      "rounded-2xl",
+      "[@container_dashboard-overview_(min-width:34rem)]:col-span-2",
+      "border-l-warning",
+    );
     expect(within(warning).getByRole("link", { name: "Engram is in safety cooldown" })).toHaveAttribute("href", "/admin/engram");
   });
 

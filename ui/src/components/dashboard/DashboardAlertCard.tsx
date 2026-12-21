@@ -57,7 +57,7 @@ export function DashboardAlertCard({
       role={role}
       aria-label={ariaLabel}
       className={cn(
-        "group relative flex min-h-36 w-full min-w-0 flex-col overflow-hidden rounded-2xl border border-border bg-card p-4 text-left shadow-sm transition-[border-color,box-shadow] duration-200 sm:col-span-2",
+        "group relative flex min-h-36 w-full min-w-0 flex-col overflow-hidden rounded-2xl border border-border bg-card p-4 text-left shadow-sm transition-[border-color,box-shadow] duration-200 [@container_dashboard-overview_(min-width:34rem)]:col-span-2",
         EDGE[tone],
         href && "hover:shadow-md focus-within:ring-2 focus-within:ring-ring",
       )}

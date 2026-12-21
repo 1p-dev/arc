@@ -23,7 +23,7 @@ export const EXPLAIN_FAILURE_WORDS: Record<ExplainFailure, string> = {
   unavailable: "Could not ask. Try again.",
 };
 
-/** The runtime's `error` codes (`explainOperatorRequest`). */
+/** The runtime's `error` codes (`operator.explainRequest`). */
 const REASON_OF_ERROR: ReadonlyMap<string, ExplainFailure> = new Map<string, ExplainFailure>([
   ["not_found", "not-waiting"],
   ["already_answered", "not-waiting"],

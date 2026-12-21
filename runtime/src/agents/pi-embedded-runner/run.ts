@@ -61,6 +61,8 @@ import { isProfileUnavailableForModel } from "../auth-profiles/order.js";
 import { formatPinYieldNotice } from "../auth-profiles/pin-yield-notice.js";
 import { placeMovingSession } from "../auth-profiles/place-moving-session.js";
 import { placedAccountMovedAtLimit } from "../auth-profiles/place-session-account.js";
+import { planOwnStopMatcher } from "../auth-profiles/plan-own-stop.js";
+import { accountKindOfStoredProfile } from "../auth-profiles/routability.js";
 import {
   subscribeToAuthProfileCredentialUpdates,
   type AuthProfileCredentialUpdate,
@@ -150,6 +152,7 @@ import {
   readPlayerOnePlanRefusal,
   reloadPlayerOnePlanAccount,
 } from "../providers/player-one-plan-refusal.js";
+import { describeProviderNotInPool } from "../providers/provider-access-message.js";
 import { providerDisplayName } from "../providers/provider-issue.js";
 import { ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL } from "../routing/pool-fence-seen.js";
 import {
@@ -165,7 +168,7 @@ import { withSessionPassOnMark } from "../tools/policy/inside-session.js";
 import { holdRunInboundAttachmentPaths } from "../tools/policy/outside-turn-gate.js";
 import { holdRunTurnOrigin, readTurnOrigin } from "../turn-origin.js";
 import { turnEntryFactsOfRun } from "../turn-use-context-of-run.js";
-import { runInTurnUseScope } from "../turn-use-scope.js";
+import { effectiveTurnUseContext, runInTurnUseScope } from "../turn-use-scope.js";
 import { derivePromptTokens, hasNonzeroUsage, normalizeUsage, type NormalizedUsage, type UsageLike } from "../usage.js";
 import { redactRunIdentifier, resolveRunWorkspaceDir } from "../workspace-run.js";
 import { buildEmbeddedCompactionRuntimeContext } from "./compaction-runtime-context.js";
@@ -1095,6 +1098,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
             let thinkingSpentContinueAt: ThinkLevel | undefined;
             let apiKeyInfo: ApiKeyInfo | null = null;
             let credentialType: ApiKeyInfo["mode"] | undefined;
+            let accountKind: ApiKeyInfo["accountKind"];
             let lastProfileId: string | undefined;
             let runtimeAuthState: RuntimeAuthState | null = null;
             const latestCredentialRevisions = new Map<string, number>();
@@ -1467,6 +1471,9 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               apiKeyInfo = await resolveApiKeyForCandidate(candidate);
               credentialType = apiKeyInfo.mode;
               const resolvedProfileId = apiKeyInfo.profileId ?? candidate;
+              accountKind =
+                apiKeyInfo.accountKind ??
+                (resolvedProfileId ? accountKindOfStoredProfile(authStore, resolvedProfileId, modelId) : undefined);
               if (!apiKeyInfo.apiKey) {
                 if (apiKeyInfo.mode !== "aws-sdk") {
                   throw new Error(
@@ -1640,7 +1647,12 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                       activePoolId === UNREADABLE_ACCOUNT_POOL_ID
                         ? ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL
                         : hasHardPoolFence || poolFenced
-                          ? `No eligible account in pool "${activePoolId ?? "default"}" for ${provider}/${modelId}.`
+                          ? describeProviderNotInPool({
+                              provider,
+                              poolId: activePoolId,
+                              routableFor: "chat",
+                              outside: effectiveTurnUseContext(turnContext).outside,
+                            })
                           : `No eligible account in the allowed payer set for ${provider}/${modelId}.`,
                   });
                 }
@@ -1679,6 +1691,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   return null;
                 }
               }
+              const isPastPlanStop = planOwnStopMatcher({ store: authStore, provider, cfg: params.config });
               for (;;) {
                 const sel = selectAuthProfile({
                   cfg: params.config,
@@ -1692,6 +1705,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   exclude: triedProfiles,
                   allowCooldownProbe: cooldownProbeAvailable,
                   routableFor: "chat",
+                  isPastPlanStop,
                   // A session leaving its account at a real limit goes where the placer says, not to the first
                   // free account; any other pass-over (a model the account refuses, a transient error, a run that
                   // only compacts and would refuse the move) takes the order's next, as before, and counts no
@@ -2328,6 +2342,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                             ...(activePoolId ? { poolId: activePoolId } : {}),
                             ...(allowedProfileIds !== undefined ? { allowedProfileIds } : {}),
                             credentialType,
+                            accountKind,
                             authProfileIdSource:
                               preferredSource === "user" && lastProfileId === preferredProfileId ? "user" : "auto",
                             authStorage,
@@ -2461,6 +2476,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                     lastProfileId && isProfileUnavailableForModel(authStore, lastProfileId, modelId),
                   ),
                   credentialType,
+                  accountKind,
                   authProfileIdSource:
                     preferredSource === "user" && lastProfileId === preferredProfileId ? "user" : "auto",
                   authStorage,
