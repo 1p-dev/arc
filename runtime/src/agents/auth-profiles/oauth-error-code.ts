@@ -120,8 +120,10 @@ export function sanitizeOAuthErrorDetail(value: unknown): string | undefined {
   if (typeof value !== "string") {
     return undefined;
   }
-  // Join first, so a token split by invisible characters or escapes is one run again before any rule reads it.
-  const joined = decodePercentRuns(value.replace(/\p{Cf}+/gu, "").replace(/[\p{Cc}\u2028\u2029]+/gu, " "));
+  // Decode first, then join: an escape must not bring back what the strip removed.
+  const joined = decodePercentRuns(value)
+    .replace(/\p{Cf}+/gu, "")
+    .replace(/[\p{Cc}\u2028\u2029]+/gu, " ");
   const cleaned = joined
     .replace(/[^\s@]+@[^\s@]+\.[^\s@]+/g, REDACTED)
     .replace(/\b(?:bearer|basic)\s+\S+/gi, REDACTED)
@@ -129,7 +131,7 @@ export function sanitizeOAuthErrorDetail(value: unknown): string | undefined {
     .replace(new RegExp(`\\b[\\w-]*${CREDENTIAL_WORD}[\\w-]*["']?\\s*[=:]\\s*(?:"[^"]*"|'[^']*'|\\S+)`, "gi"), REDACTED)
     // `refresh token Sh0rtSecret99 is invalid`: no separator, so only a word that looks like a value goes.
     .replace(
-      new RegExp(`\\b([\\w-]*${CREDENTIAL_WORD}[\\w-]*)(\\s+)([^\\s"',;]+)`, "gi"),
+      new RegExp(`\\b([\\w-]*${CREDENTIAL_WORD}[\\w-]*)(\\s+)["']?([^\\s"',;]+)`, "gi"),
       (whole, word: string, gap: string, next: string) =>
         /\d|[a-z][A-Z]/.test(next) || next.length >= 12 ? `${word}${gap}${REDACTED}` : whole,
     )
@@ -137,7 +139,7 @@ export function sanitizeOAuthErrorDetail(value: unknown): string | undefined {
     .replace(/\b(?:sk|pk|rt|at|ghp|gho|ghu|ghs|ghr|xox[a-z])[-_][\w.-]{6,}/gi, REDACTED)
     // A long opaque run, with the separators a token may be split on counted in; a mixed letter-and-digit word
     // of 12+ characters goes as well.
-    .replace(/[A-Za-z0-9_\-.~+/=,:]{20,}/g, REDACTED)
+    .replace(/[A-Za-z0-9_\-.~+/=,:;]{20,}/g, REDACTED)
     .replace(/\b(?=[A-Za-z]*\d)(?=\d*[A-Za-z])[A-Za-z0-9]{12,}\b/g, REDACTED)
     .replace(/\s+/g, " ")
     .trim();
