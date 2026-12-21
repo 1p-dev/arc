@@ -180,6 +180,8 @@ export async function resolveSessionKeyFromResolveParams(params: {
       cfg,
       storePath,
       store: candidates,
+      // Only the key is read below.
+      includeTranscriptUsageFallback: false,
       opts: {
         includeGlobal: p.includeGlobal === true,
         includeUnknown: p.includeUnknown === true,
@@ -229,6 +231,7 @@ export async function resolveSessionKeyFromResolveParams(params: {
     cfg,
     storePath,
     store,
+    includeTranscriptUsageFallback: false,
     opts: {
       includeGlobal: p.includeGlobal === true,
       includeUnknown: p.includeUnknown === true,

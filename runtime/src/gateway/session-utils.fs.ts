@@ -1,7 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { deriveSessionTotalTokens, hasNonzeroUsage, normalizeUsage } from "../agents/usage.js";
-import { LEGACY_TRANSCRIPT_KEYS, LEGACY_TRANSCRIPT_ONLY_PROVIDER } from "../canon/legacy-names.js";
+import { LEGACY_TRANSCRIPT_KEYS } from "../canon/legacy-names.js";
 import { relativeWithin } from "../canon/paths.js";
 import { resolvePlayerOneConfigHome } from "../canon/paths.js";
 import {
@@ -44,6 +43,12 @@ import {
   getSessionDirInventory,
   invalidateSessionDirInventory,
 } from "./session-dir-inventory-cache.js";
+import {
+  clearTranscriptUsageForTests,
+  readTranscriptUsage,
+  type SessionTranscriptUsageSnapshot,
+  type TranscriptReadBudget,
+} from "./session-transcript-usage.js";
 import type { SessionPreviewItem } from "./session-utils.types.js";
 
 type SessionTitleFields = {
@@ -1193,236 +1198,32 @@ export function readLastMessagePreviewFromTranscript(
   });
 }
 
-export type SessionTranscriptUsageSnapshot = {
-  modelProvider?: string;
-  model?: string;
-  inputTokens?: number;
-  outputTokens?: number;
-  cacheRead?: number;
-  cacheWrite?: number;
-  totalTokens?: number;
-  totalTokensFresh?: boolean;
-  costUsd?: number;
-};
-
-function extractTranscriptUsageCost(raw: unknown): number | undefined {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-    return undefined;
-  }
-  const cost = (raw as { cost?: unknown }).cost;
-  if (!cost || typeof cost !== "object" || Array.isArray(cost)) {
-    return undefined;
-  }
-  const total = (cost as { total?: unknown }).total;
-  return typeof total === "number" && Number.isFinite(total) && total >= 0 ? total : undefined;
-}
-
-function resolvePositiveUsageNumber(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
-}
-
-function extractLatestUsageFromTranscriptChunk(chunk: string): SessionTranscriptUsageSnapshot | null {
-  const lines = chunk.split(/\r?\n/).filter((line) => line.trim().length > 0);
-  const snapshot: SessionTranscriptUsageSnapshot = {};
-  let sawSnapshot = false;
-  let inputTokens = 0;
-  let outputTokens = 0;
-  let cacheRead = 0;
-  let cacheWrite = 0;
-  let sawInputTokens = false;
-  let sawOutputTokens = false;
-  let sawCacheRead = false;
-  let sawCacheWrite = false;
-  let costUsdTotal = 0;
-  let sawCost = false;
-
-  for (const line of lines) {
-    try {
-      const parsed = JSON.parse(line) as Record<string, unknown>;
-      const message =
-        parsed.message && typeof parsed.message === "object" && !Array.isArray(parsed.message)
-          ? (parsed.message as Record<string, unknown>)
-          : undefined;
-      if (!message) {
-        continue;
-      }
-      const role = typeof message.role === "string" ? message.role : undefined;
-      if (role && role !== "assistant") {
-        continue;
-      }
-      const usageRaw =
-        message.usage && typeof message.usage === "object" && !Array.isArray(message.usage)
-          ? message.usage
-          : parsed.usage && typeof parsed.usage === "object" && !Array.isArray(parsed.usage)
-            ? parsed.usage
-            : undefined;
-      const usage = normalizeUsage(usageRaw);
-      const totalTokens = resolvePositiveUsageNumber(deriveSessionTotalTokens({ usage }));
-      const costUsd = extractTranscriptUsageCost(usageRaw);
-      const modelProvider =
-        typeof message.provider === "string"
-          ? message.provider.trim()
-          : typeof parsed.provider === "string"
-            ? parsed.provider.trim()
-            : undefined;
-      const model =
-        typeof message.model === "string"
-          ? message.model.trim()
-          : typeof parsed.model === "string"
-            ? parsed.model.trim()
-            : undefined;
-      // An older build stamped its mirrors with the old transcript-only provider.
-      const isTranscriptOnlyProvider =
-        modelProvider === "player-one" || modelProvider === LEGACY_TRANSCRIPT_ONLY_PROVIDER;
-      const isDeliveryMirror = isTranscriptOnlyProvider && model === "delivery-mirror";
-      const isPlaceholderModel =
-        isDeliveryMirror || (isTranscriptOnlyProvider && (model === "acp-runtime" || model === "gateway-injected"));
-      const hasMeaningfulUsage =
-        hasNonzeroUsage(usage) ||
-        typeof totalTokens === "number" ||
-        (typeof costUsd === "number" && Number.isFinite(costUsd));
-      const hasModelIdentity = Boolean(!isPlaceholderModel && (modelProvider || model));
-      if (!hasMeaningfulUsage && !hasModelIdentity) {
-        continue;
-      }
-      if (isDeliveryMirror && !hasMeaningfulUsage) {
-        continue;
-      }
-
-      sawSnapshot = true;
-      if (!isPlaceholderModel) {
-        if (model) {
-          if (modelProvider) {
-            snapshot.modelProvider = modelProvider;
-          } else if (model !== snapshot.model) {
-            delete snapshot.modelProvider;
-          }
-          snapshot.model = model;
-        } else if (modelProvider) {
-          snapshot.modelProvider = modelProvider;
-        }
-      }
-      if (typeof usage?.input === "number" && Number.isFinite(usage.input)) {
-        inputTokens += usage.input;
-        sawInputTokens = true;
-      }
-      if (typeof usage?.output === "number" && Number.isFinite(usage.output)) {
-        outputTokens += usage.output;
-        sawOutputTokens = true;
-      }
-      if (typeof usage?.cacheRead === "number" && Number.isFinite(usage.cacheRead)) {
-        cacheRead += usage.cacheRead;
-        sawCacheRead = true;
-      }
-      if (typeof usage?.cacheWrite === "number" && Number.isFinite(usage.cacheWrite)) {
-        cacheWrite += usage.cacheWrite;
-        sawCacheWrite = true;
-      }
-      if (typeof totalTokens === "number") {
-        snapshot.totalTokens = totalTokens;
-        snapshot.totalTokensFresh = true;
-      }
-      if (typeof costUsd === "number" && Number.isFinite(costUsd)) {
-        costUsdTotal += costUsd;
-        sawCost = true;
-      }
-    } catch {
-      // skip malformed lines
-    }
-  }
-
-  if (!sawSnapshot) {
-    return null;
-  }
-  if (sawInputTokens) {
-    snapshot.inputTokens = inputTokens;
-  }
-  if (sawOutputTokens) {
-    snapshot.outputTokens = outputTokens;
-  }
-  if (sawCacheRead) {
-    snapshot.cacheRead = cacheRead;
-  }
-  if (sawCacheWrite) {
-    snapshot.cacheWrite = cacheWrite;
-  }
-  if (sawCost) {
-    snapshot.costUsd = costUsdTotal;
-  }
-  return snapshot;
-}
-
-// The usage extraction SUMS token/cost fields across every assistant line, so
-// it cannot be bounded to a tail read without changing values -- it must parse
-// the whole transcript. Cache the result per file, validated on mtime + size
-// exactly like the session-title-fields cache above: session listings call
-// this once per row whose stored usage fields are stale, and without a cache
-// each listing re-read the full transcript directory (observed at 237 MB /
-// 15.8 s of event-loop blocking on a production tenant, issue #372).
-type SessionUsageCacheEntry = {
-  mtimeMs: number;
-  size: number;
-  snapshot: SessionTranscriptUsageSnapshot | null;
-};
-
-const sessionUsageCache = new Map<string, SessionUsageCacheEntry>();
-const MAX_SESSION_USAGE_CACHE_ENTRIES = 5000;
-
 export function clearSessionUsageCacheForTests() {
-  sessionUsageCache.clear();
+  clearTranscriptUsageForTests();
 }
 
 /**
- * How many uncached whole-transcript parses a caller still allows. One listing
- * shares one budget across its rows (`SESSIONS_LIST_USAGE_READS_PER_PAGE`), so
- * the number of transcripts a single call reads is bounded whatever the page.
+ * The model, latest token total and usage sums of a session's transcript, from
+ * a read whose size does not depend on the transcript's (see
+ * `session-transcript-usage.ts`).
  */
-export type TranscriptReadBudget = { remaining: number };
-
 export function readLatestSessionUsageFromTranscript(
   sessionId: string,
   storePath: string | undefined,
   sessionFile?: string,
   agentId?: string,
-  budget?: TranscriptReadBudget,
+  options?: { budget?: TranscriptReadBudget; scan?: boolean },
 ): SessionTranscriptUsageSnapshot | null {
   const filePath = findExistingTranscriptPath(sessionId, storePath, sessionFile, agentId);
   if (!filePath) {
     return null;
   }
-
-  return withOpenTranscriptFd(filePath, (fd) => {
-    const stat = fs.fstatSync(fd);
-    if (stat.size === 0) {
-      return null;
-    }
-    const cached = sessionUsageCache.get(filePath);
-    if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
-      // LRU bump
-      sessionUsageCache.delete(filePath);
-      sessionUsageCache.set(filePath, cached);
-      return cached.snapshot ? { ...cached.snapshot } : null;
-    }
-    // Spent: answer "unknown" rather than read. Nothing is cached, so a later
-    // call with budget left reads this file then.
-    if (budget) {
-      if (budget.remaining <= 0) {
-        return null;
-      }
-      budget.remaining -= 1;
-    }
-    const chunk = fs.readFileSync(fd, "utf-8");
-    const snapshot = extractLatestUsageFromTranscriptChunk(chunk);
-    sessionUsageCache.set(filePath, { mtimeMs: stat.mtimeMs, size: stat.size, snapshot });
-    while (sessionUsageCache.size > MAX_SESSION_USAGE_CACHE_ENTRIES) {
-      const oldestKey = sessionUsageCache.keys().next().value;
-      if (typeof oldestKey !== "string" || !oldestKey) {
-        break;
-      }
-      sessionUsageCache.delete(oldestKey);
-    }
-    return snapshot ? { ...snapshot } : null;
-  });
+  try {
+    return readTranscriptUsage(filePath, options);
+  } catch {
+    // file read error
+    return null;
+  }
 }
 
 const PREVIEW_READ_SIZES = [64 * 1024, 256 * 1024, 1024 * 1024];

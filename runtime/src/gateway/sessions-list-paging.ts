@@ -35,13 +35,13 @@ export const SESSIONS_LIST_DEFAULT_LIMIT = 100;
 export const SESSIONS_LIST_MAX_KEYS = 1000;
 
 /**
- * Full transcript parses one listing may start for its usage fallback.
+ * Transcripts one listing may read for its usage fallback, each read bounded
+ * whatever the file's size (`session-transcript-usage.ts`).
  *
- * A row whose stored token or cost fields are stale reads its whole transcript
- * to sum usage (`readLatestSessionUsageFromTranscript`). Cached results (same
- * mtime and size) are free and do not count; past this many uncached parses a
- * row goes out with its stored fields only, and a later call fills it from the
- * warmed cache. Issue #372 measured 237 MB of transcript reads in one listing.
+ * A row whose stored token or cost fields are missing fills them from its
+ * transcript. An unchanged file is not read again and does not count; past this
+ * many reads a row goes out with its stored fields only, and a later call fills
+ * it. Issue #372 measured 237 MB of transcript reads in one listing.
  */
 export const SESSIONS_LIST_USAGE_READS_PER_PAGE = 32;
 
