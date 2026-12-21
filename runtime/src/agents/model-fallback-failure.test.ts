@@ -2,7 +2,7 @@ import fs, { readFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { REASON_POLICY, type FailoverReason } from "../canon/reason-policy.js";
 import { describeFailoverError } from "./failover-error.js";
 import {
@@ -626,6 +626,15 @@ describe("noConnectedProviderFailure", () => {
 describe("cooldown wait reset and rate-limit-burst classification", () => {
   const NOW = Date.parse("2026-12-20T21:00:00.000Z");
   const RESET_AT = Date.parse("2026-12-20T21:58:00.000Z");
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
 
   it("keeps a dispatched rate-limit-burst cooldown attempt as rate_limit and resolves its wait reset time", () => {
     const error = createModelFallbackFailureError({

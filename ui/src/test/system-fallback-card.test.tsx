@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { formatAvailabilityUntil } from "@/lib/modelAvailability";
+import { formatAvailabilityUntil, formatResetPhrase } from "@/lib/modelAvailability";
 import {
   ROUTING_CARD_TITLE,
   SystemNoticeCard,
@@ -598,8 +598,9 @@ describe("the terminal all-models-failed card explains itself too", () => {
   });
 
   it("formats a rate-limit routing card reset time in local time matching the waiting line instead of UTC", () => {
-    const resetAt = Date.now() + 25 * 60 * 1000;
-    const expectedClock = formatAvailabilityUntil(resetAt);
+    const now = Date.now();
+    const resetAt = now + 25 * 60 * 1000;
+    const { prefix, timeText } = formatResetPhrase(resetAt, now);
     const { container } = render(
       <SystemNoticeCard
         system={{
@@ -630,7 +631,7 @@ describe("the terminal all-models-failed card explains itself too", () => {
       />,
     );
 
-    expect(container.textContent).toContain(`to reset at ${expectedClock}`);
+    expect(container.textContent).toContain(`to reset ${prefix}${timeText}`);
     expect(container.textContent).not.toContain("21:46 UTC");
   });
 });
