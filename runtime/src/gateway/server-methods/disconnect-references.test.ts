@@ -285,13 +285,22 @@ describe("accountDependentsGate", () => {
 
   it("goes ahead when nothing depends on the account", async () => {
     expect(
-      (await accountDependentsGate(["anthropic:work"], undefined, { stores, check: async () => accountCheckOf({}) }))
-        .go,
+      (
+        await accountDependentsGate(["anthropic:work"], undefined, {
+          stores,
+          noAccountLeft: () => false,
+          check: async () => accountCheckOf({}),
+        })
+      ).go,
     ).toBe(true);
   });
 
   it("asks once when only chats are pinned to it, spawned ones one line per spawning agent", async () => {
-    const deps = { stores, check: async () => accountCheckOf({ chats: 2, spawnedChats: 3 }) };
+    const deps = {
+      stores,
+      noAccountLeft: () => false,
+      check: async () => accountCheckOf({ chats: 2, spawnedChats: 3 }),
+    };
     const asked = await accountDependentsGate(["anthropic:work"], undefined, deps);
     expect(asked.go).toBe(false);
     if (!asked.go) {
@@ -307,7 +316,7 @@ describe("accountDependentsGate", () => {
   });
 
   it("asks once when the only thing left is a pool it would leave empty that nothing uses", async () => {
-    const deps = { stores, check: async () => accountCheckOf({ emptiedPools: 1 }) };
+    const deps = { stores, noAccountLeft: () => false, check: async () => accountCheckOf({ emptiedPools: 1 }) };
     const asked = await accountDependentsGate(["anthropic:work"], undefined, deps);
     expect(asked.go).toBe(false);
     if (!asked.go) {
@@ -317,7 +326,7 @@ describe("accountDependentsGate", () => {
   });
 
   it("refuses for good while anything but chats depends on it, even with the fingerprint", async () => {
-    const deps = { stores, check: async () => accountCheckOf({ chats: 1, pools: 1 }) };
+    const deps = { stores, noAccountLeft: () => false, check: async () => accountCheckOf({ chats: 1, pools: 1 }) };
     const asked = await accountDependentsGate(["anthropic:work"], "afp", deps);
     expect(asked.go).toBe(false);
     if (!asked.go) {
@@ -330,15 +339,25 @@ describe("accountDependentsGate", () => {
 
   it("refuses when a store could not be read, even with only chats and the fingerprint", async () => {
     const check = { ...accountCheckOf({ chats: 1 }), unread: ["the account pools cannot be read"] };
-    const gate = await accountDependentsGate(["anthropic:work"], "afp", { stores, check: async () => check });
+    const gate = await accountDependentsGate(["anthropic:work"], "afp", {
+      stores,
+      noAccountLeft: () => false,
+      check: async () => check,
+    });
     expect(gate.go).toBe(false);
     if (!gate.go) {
       expect(gate.payload.refuses).toBe(true);
     }
     const none = { ...accountCheckOf({}), unread: ["the account pools cannot be read"] };
-    expect((await accountDependentsGate(["anthropic:work"], undefined, { stores, check: async () => none })).go).toBe(
-      false,
-    );
+    expect(
+      (
+        await accountDependentsGate(["anthropic:work"], undefined, {
+          stores,
+          noAccountLeft: () => false,
+          check: async () => none,
+        })
+      ).go,
+    ).toBe(false);
   });
 
   it("lists what would refuse in the confirm when no account is left on the install", async () => {
