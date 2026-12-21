@@ -627,13 +627,12 @@ export function resolveSessionTargetDisplay(params: {
       icon: "warning",
       harnessLabel: null,
       placeLabel: null,
-      whereHeading: "Recorded place can't be read",
-      subline: "This chat's recorded place couldn't be read. Open a new chat instead.",
+      whereHeading: "Recorded run place can't be read",
+      subline: "This chat's recorded run place can't be read; open a new chat.",
       unreadable: true,
       mismatched: false,
       warningBadge: "Place unreadable",
-      warningMessage:
-        "This chat's recorded place can't be read, so it can't continue here. Open a new chat instead.",
+      warningMessage: "This chat's recorded run place can't be read; open a new chat.",
       offline: false,
     };
   }

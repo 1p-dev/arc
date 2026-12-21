@@ -1429,13 +1429,15 @@ describe("Admin > Harnesses > Coders: recorded sessionTarget display and mismatc
     expect(unreadable.unreadable).toBe(true);
     expect(unreadable.harnessLabel).toBeNull();
     expect(unreadable.placeLabel).toBeNull();
+    expect(unreadable.whereHeading).toBe("Recorded run place can't be read");
     expect(unreadable.whereHeading).not.toContain("Arc");
     expect(unreadable.whereHeading).not.toContain("Claude");
     expect(unreadable.whereHeading).not.toContain("workstation-linux");
+    expect(unreadable.warningMessage).toBe("This chat's recorded run place can't be read; open a new chat.");
+    expect(unreadable.subline).toBe("This chat's recorded run place can't be read; open a new chat.");
     expect(unreadable.warningMessage).not.toContain("Arc");
     expect(unreadable.warningMessage).not.toContain("Claude");
     expect(unreadable.warningMessage).not.toContain("workstation-linux");
-    expect(unreadable.warningMessage).toContain("Open a new chat instead.");
   });
 
   it("renders recorded gateway, sidekick (+ signInHome), offline match, unreadable, and mismatch states on CodersTab with Open a new chat links and no move offer", async () => {
@@ -1774,7 +1776,7 @@ describe("Admin > Harnesses > Coders: recorded sessionTarget display and mismatc
     const unreadableRunsOn = container.querySelector(
       '[data-coder-session-runs-on="agent:local-claude:acp:unreadable-target"]',
     ) as HTMLElement;
-    expect(unreadableRunsOn.textContent).toBe("Recorded place can't be read");
+    expect(unreadableRunsOn.textContent).toBe("Recorded run place can't be read");
     expect(unreadableRunsOn.textContent).not.toContain("Arc");
     expect(unreadableRunsOn.textContent).not.toContain("Claude");
     expect(unreadableRunsOn.textContent).not.toContain("local");
@@ -1789,7 +1791,7 @@ describe("Admin > Harnesses > Coders: recorded sessionTarget display and mismatc
     ) as HTMLElement;
     expect(unreadableNotice).not.toBeNull();
     expect(unreadableNotice.getAttribute("data-notice")).toBe("warning");
-    expect(unreadableNotice.textContent).toContain("recorded place can't be read");
+    expect(unreadableNotice.textContent).toContain("This chat's recorded run place can't be read; open a new chat.");
     expect(unreadableNotice.textContent).not.toContain("Arc");
     expect(unreadableNotice.textContent).not.toContain("Claude");
     const unreadablePill = container.querySelector(
@@ -1813,7 +1815,8 @@ describe("Admin > Harnesses > Coders: recorded sessionTarget display and mismatc
     const unreadableWhere = container.querySelector(
       '[data-why-where="agent:local-claude:acp:unreadable-target"]',
     ) as HTMLElement;
-    expect(unreadableWhere.textContent).toContain("Recorded place can't be read");
+    expect(unreadableWhere.textContent).toContain("Recorded run place can't be read");
+    expect(unreadableWhere.textContent).toContain("This chat's recorded run place can't be read; open a new chat.");
     expect(unreadableWhere.textContent).not.toContain("Arc");
     expect(unreadableWhere.textContent).not.toContain("Claude");
     const unreadableWhyPays = container.querySelector(
