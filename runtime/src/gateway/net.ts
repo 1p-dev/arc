@@ -194,6 +194,45 @@ export function resolveRequestClientIp(
   });
 }
 
+/** Whether the request carries any header a reverse proxy adds to name the client. */
+function hasClientForwardingHeaders(req: IncomingMessage): boolean {
+  const headers = req.headers ?? {};
+  return Boolean(
+    headers["x-forwarded-for"] || headers["x-real-ip"] || headers["x-forwarded-host"] || headers["forwarded"],
+  );
+}
+
+/**
+ * The client address for an IP allowlist or a rate-limit key, or undefined when
+ * it cannot be determined.
+ *
+ * Same as `resolveRequestClientIp`, with one fallback: a loopback socket that
+ * carries no forwarding headers is taken as the direct local caller it looks
+ * like. That keeps a local process (CLI, curl) counted as loopback when loopback
+ * is itself a trusted proxy, as it was before.
+ *
+ * Every other unresolved case stays undefined, and callers must treat it as
+ * unknown: a request from a trusted proxy whose forwarding headers name no
+ * usable client is never read as the proxy's own address. Reading it that way
+ * let such a request pass an allowlist that lists the proxy (often loopback)
+ * and take loopback's rate-limit exemption.
+ */
+export function resolveRequestClientIpOrDirectLoopback(
+  req: IncomingMessage | undefined,
+  trustedProxies?: string[],
+  allowRealIpFallback = false,
+): string | undefined {
+  const resolved = resolveRequestClientIp(req, trustedProxies, allowRealIpFallback);
+  if (resolved || !req) {
+    return resolved;
+  }
+  const remote = req.socket?.remoteAddress;
+  if (remote && isLoopbackAddress(remote) && !hasClientForwardingHeaders(req)) {
+    return remote;
+  }
+  return undefined;
+}
+
 export function isLocalGatewayAddress(ip: string | undefined): boolean {
   if (isLoopbackAddress(ip)) {
     return true;

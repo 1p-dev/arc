@@ -25,6 +25,7 @@ import {
   isLocalishHost,
   isLoopbackAddress,
   resolveRequestClientIp,
+  resolveRequestClientIpOrDirectLoopback,
   isTrustedProxyAddress,
   resolveClientIp,
 } from "./net.js";
@@ -429,10 +430,9 @@ export async function authorizeGatewayConnect(params: AuthorizeGatewayConnectPar
   }
 
   const limiter = params.rateLimiter;
+  // Unknown stays undefined, so the limiter keys it as "unknown" with no loopback exemption.
   const ip =
-    params.clientIp ??
-    resolveRequestClientIp(req, trustedProxies, params.allowRealIpFallback === true) ??
-    req?.socket?.remoteAddress;
+    params.clientIp ?? resolveRequestClientIpOrDirectLoopback(req, trustedProxies, params.allowRealIpFallback === true);
   const rateLimitScope = params.rateLimitScope ?? AUTH_RATE_LIMIT_SCOPE_SHARED_SECRET;
   if (limiter) {
     const rlCheck: RateLimitCheckResult = limiter.check(ip, rateLimitScope);
