@@ -236,7 +236,7 @@ afterEach(() => {
 
 describe("AgentRuntimeProvider start-time Run on integration", () => {
   it("switches a harness agent's new :acp: key to a regular :aa: key when runOn is arc", async () => {
-    rememberHarnessAgents([{ id: "coder-claude", harness: { id: "claude", machine: "host.example.com-wsl" } as never }]);
+    rememberHarnessAgents([{ id: "coder-claude", harness: { id: "claude", machine: "studio-pc" } as never }]);
 
     render(
       <MemoryRouter>
@@ -546,7 +546,7 @@ describe("AgentRuntimeProvider start-time Run on integration", () => {
   });
 
   it("rebinds an unsent voice note recorded on :aa: when retried after switching back to :acp:, while still rejecting a foreign chat's note", async () => {
-    rememberHarnessAgents([{ id: "coder-claude", harness: { id: "claude", machine: "host.example.com-wsl" } as never }]);
+    rememberHarnessAgents([{ id: "coder-claude", harness: { id: "claude", machine: "studio-pc" } as never }]);
     let attempt = 0;
     mocks.gateway.request.mockImplementation(async (method: string) => {
       if (method === "agent") {

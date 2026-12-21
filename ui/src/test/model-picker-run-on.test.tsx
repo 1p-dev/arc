@@ -541,7 +541,7 @@ describe("New-chat Run on picker inside ModelEffortPicker", () => {
                 accountOrder: [],
                 strategy: { kind: "inherit" },
                 accountCount: 0,
-                harnessSignInRefs: ["google-antigravity:node-host.example.com-wsl:d1-1p"],
+                harnessSignInRefs: ["google-antigravity:node-studio-pc:d1-1p"],
               },
             ],
             defaultPoolId: "default",
@@ -576,10 +576,10 @@ describe("New-chat Run on picker inside ModelEffortPicker", () => {
                 id: "signin-d1-1p",
                 storeId: "home:d1-1p",
                 harness: "antigravity",
-                machine: "host.example.com-wsl",
-                nodeId: "node-host.example.com-wsl",
+                machine: "studio-pc",
+                nodeId: "node-studio-pc",
                 home: "d1-1p",
-                profileId: "google-antigravity:node-host.example.com-wsl:d1-1p",
+                profileId: "google-antigravity:node-studio-pc:d1-1p",
                 customName: "D1 1p",
                 signedIn: true,
                 email: null,
@@ -606,7 +606,7 @@ describe("New-chat Run on picker inside ModelEffortPicker", () => {
 
     // Must show D1 1p (belongs to Claude Code Pool), never D2 1p (belongs to Default Pool).
     const agyRow = dialog.querySelector<HTMLButtonElement>('[data-run-on-option="antigravity"]')!;
-    expect(agyRow.textContent).toContain("host.example.com-wsl · D1 1p");
+    expect(agyRow.textContent).toContain("studio-pc · D1 1p");
     expect(agyRow.textContent).not.toContain("D2 1p");
 
     // Toggle carries aria-controls pointing to the radiogroup id.
@@ -722,11 +722,11 @@ describe("New-chat Run on picker inside ModelEffortPicker", () => {
               {
                 id: "pool-claude",
                 name: "Claude Code Pool",
-                harnessSignInRefs: ["google-antigravity:node-host.example.com-wsl:d1-1p"],
+                harnessSignInRefs: ["google-antigravity:node-studio-pc:d1-1p"],
                 harnessSignIns: [
                   {
-                    profileId: "google-antigravity:node-host.example.com-wsl:d1-1p",
-                    nodeId: "node-host.example.com-wsl",
+                    profileId: "google-antigravity:node-studio-pc:d1-1p",
+                    nodeId: "node-studio-pc",
                     home: "d1-1p",
                     available: false,
                   },
@@ -747,10 +747,10 @@ describe("New-chat Run on picker inside ModelEffortPicker", () => {
                 id: "signin-d1",
                 storeId: "home:d1-1p",
                 harness: "antigravity",
-                machine: "host.example.com-wsl",
-                nodeId: "node-host.example.com-wsl",
+                machine: "studio-pc",
+                nodeId: "node-studio-pc",
                 home: "d1-1p",
-                profileId: "google-antigravity:node-host.example.com-wsl:d1-1p",
+                profileId: "google-antigravity:node-studio-pc:d1-1p",
                 customName: "D1 1p",
                 signedIn: true,
                 email: null,
@@ -776,7 +776,7 @@ describe("New-chat Run on picker inside ModelEffortPicker", () => {
       await Promise.resolve();
     });
     expect(agyRow.textContent).not.toContain("D1 1p");
-    expect(agyRow.textContent).not.toContain("host.example.com-wsl");
+    expect(agyRow.textContent).not.toContain("studio-pc");
   });
 
   it("fails closed while reloading on model change and disables Use if newly highlighted model refuses picked harness", async () => {
