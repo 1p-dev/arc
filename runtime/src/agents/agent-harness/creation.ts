@@ -481,8 +481,8 @@ export function machineSignedInComputerRefusal(
 /**
  * Where it runs: null for this installation (`local` is the same), or a
  * computer paired through Sidekick, by its name in the machines list. The
- * operator sets it; an agent keeps the one the operator set and changes it
- * never, since a computer is the operator's to give.
+ * operator sets it on the agent's page, or an agent sets it by confirming its
+ * own call (`harnessSettingRefusal`); a call that cannot confirm is refused.
  */
 function readMachineField(
   raw: unknown,

@@ -454,11 +454,11 @@ describe("an agent changing a harness agent's settings", () => {
     });
   });
 
-  it("cannot choose the computer, nor move it off the operator's, and is told who can", async () => {
+  it("cannot choose the computer without confirming, nor move it off the operator's, and is told who can", async () => {
     const refused = {
       ok: false,
       error: "harness_machine_operator",
-      message: expect.stringContaining("Only the operator"),
+      message: expect.stringContaining("confirming its own call"),
     };
     expect((await change({ machine: "runner-host" }, AGENT)).result).toMatchObject(refused);
     const onBox = () => robin({ machine: "runner-host" });
