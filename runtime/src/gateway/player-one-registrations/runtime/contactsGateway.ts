@@ -79,7 +79,7 @@ import { checkSpeechLanguage } from "../../../infra/speech-language.js";
 import { checkTeamChatDisplayMode } from "../../../infra/team-chat-display.js";
 import type { PlayerOnePluginApi } from "../../../plugins/types.js";
 import { resolveCreationProjectIds } from "../../../projects/store.js";
-import { isOperatorCaller, isOwnerOperatorCaller } from "../../server-methods/agent-config-writer.js";
+import { isOwnerOperatorCaller } from "../../server-methods/agent-config-writer.js";
 import type { GatewayClient } from "../../server-methods/types.js";
 import { runContactChannelTest } from "./contactsChannelTest.js";
 
@@ -97,6 +97,23 @@ type GatewayMethodHandler = (ctx: {
 const ok = (respond: Respond, data: Record<string, unknown> = {}) => respond(true, data);
 const fail = (respond: Respond, error: string, message: string, extra: Record<string, unknown> = {}) =>
   respond(false, { error, message, ...extra });
+
+/** Whether this patch names another address, account or target for the row (`updateChannel` unverifies on any). */
+function changesChannelDestination(
+  current: { address: string; account: string | null; targetMetadata?: Record<string, string> | null },
+  patch: { address?: string; account?: string | null; targetMetadata?: Record<string, string> | null },
+): boolean {
+  if (patch.address !== undefined && patch.address !== current.address) {
+    return true;
+  }
+  if (patch.account !== undefined && patch.account !== current.account) {
+    return true;
+  }
+  return (
+    patch.targetMetadata !== undefined &&
+    JSON.stringify(patch.targetMetadata ?? null) !== JSON.stringify(current.targetMetadata ?? null)
+  );
+}
 
 export function registerContactsGateway(api: PlayerOnePluginApi): void {
   const register = (
@@ -513,7 +530,9 @@ export function registerContactsGateway(api: PlayerOnePluginApi): void {
     if (!getContact(contactId)) {
       return fail(respond, "not_found", `Contact '${contactId}' not found`);
     }
-    if (params?.verified === true && isPrimaryOperatorContactId(contactId) && !isOperatorCaller(client)) {
+    // The owner flag, as for unverifying or removing one: a verified row on the operator's card is where the
+    // operator's alerts go.
+    if (params?.verified === true && isPrimaryOperatorContactId(contactId) && !isOwnerOperatorCaller(client)) {
       return fail(
         respond,
         "operator_only",
@@ -571,10 +590,29 @@ export function registerContactsGateway(api: PlayerOnePluginApi): void {
     } else if (isPlainObject(params?.targetMetadata)) {
       patch.targetMetadata = stringRecord(params.targetMetadata);
     }
+    // Moving an operator-verified row on the operator's card to another destination unverifies it, as `verified:
+    // false` does, so it answers to the same owner flag. A label-only edit does not.
+    const existing = getChannel(id);
+    if (
+      existing &&
+      isPrimaryOperatorContactId(existing.contactId) &&
+      existing.verified === true &&
+      existing.verifiedBy === OPERATOR_VERIFIER &&
+      changesChannelDestination(existing, patch) &&
+      !isOwnerOperatorCaller(client)
+    ) {
+      return fail(
+        respond,
+        "operator_only",
+        "Only the owner's own connection can move a verified channel on the operator's card",
+      );
+    }
     if (typeof params?.verified === "boolean") {
-      const current = getChannel(id);
+      const current = existing;
       if (current && isPrimaryOperatorContactId(current.contactId)) {
-        if (!isOperatorCaller(client)) {
+        // The owner flag (`isOwnerOperatorCaller`), not just a person's connection: a write-only device or an app no
+        // owner minted never unverifies the operator's own alert rows.
+        if (!isOwnerOperatorCaller(client)) {
           return fail(
             respond,
             "operator_only",
@@ -614,10 +652,26 @@ export function registerContactsGateway(api: PlayerOnePluginApi): void {
     }
   });
 
-  register("contacts.channels.delete", async ({ params, respond }) => {
+  register("contacts.channels.delete", async ({ params, respond, client }) => {
     const id = stringField(params, "id");
     if (!id) {
       return fail(respond, "missing_field", "id is required");
+    }
+    // An operator-verified row on the operator's own card is where the operator's alerts go: only the owner's own
+    // connection removes it.
+    const current = getChannel(id);
+    if (
+      current &&
+      isPrimaryOperatorContactId(current.contactId) &&
+      current.verified === true &&
+      current.verifiedBy === OPERATOR_VERIFIER &&
+      !isOwnerOperatorCaller(client)
+    ) {
+      return fail(
+        respond,
+        "operator_only",
+        "Only the owner's own connection can remove a verified channel from the operator's card",
+      );
     }
     let removed: boolean;
     try {
