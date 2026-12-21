@@ -111,8 +111,8 @@ import {
   resolveFailoverStatus,
 } from "../failover-error.js";
 import { shouldAllowCooldownProbeForReason } from "../failover-policy.js";
-import { fixtureProviderPassesPoolFence } from "../fixture-pool-fence.js";
 import { fallbackDropsToolSupport, fallbackToolSupportErrorMessage } from "../fallback-tool-support.js";
+import { fixtureProviderPassesPoolFence } from "../fixture-pool-fence.js";
 import { detectMalformedToolCall } from "../malformed-tool-call.js";
 import {
   applyLocalNoAuthHeaderOverride,
