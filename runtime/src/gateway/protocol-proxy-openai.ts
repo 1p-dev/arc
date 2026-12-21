@@ -27,6 +27,7 @@ import { resolveHarnessRequestModel } from "./harness-pool/request-model.js";
 import { servedFromHarnessList } from "./harness-pool/translated.js";
 import { sendJson, setSseHeaders } from "./http-common.js";
 import { parseProtocolProxyModel } from "./protocol-proxy-endpoints.js";
+import { proxyErrorFromAssistantMessage, readProxyStreamFailure } from "./protocol-proxy-failure.js";
 import { listProtocolProxyModels, runProtocolProxyModel, type ProtocolProxyModel } from "./protocol-proxy-inference.js";
 import { logProxyEventOnce, PROXY_LOG_EVENTS } from "./protocol-proxy-log-events.js";
 import {
@@ -65,7 +66,9 @@ import {
   parseDataImage,
   parseToolArguments,
   providerFailureMessage,
+  providerFailureRetryAfterHeader,
   providerFailureStatus,
+  providerUpstreamStatus,
   ProtocolRequestError,
   readBody,
   recordProxyCall,
@@ -631,24 +634,34 @@ function finishReason(message: AssistantMessage): "stop" | "length" | "tool_call
   return "stop";
 }
 
-function sendProtocolError(res: ServerResponse, status: number, message: string): void {
+function openAiErrorTypeForStatus(status: number): string {
+  return status === 403
+    ? "permission_error"
+    : status === 404
+      ? "not_found_error"
+      : status === 429
+        ? "rate_limit_error"
+        : status === 503
+          ? "overloaded_error"
+          : status >= 500
+            ? "api_error"
+            : "invalid_request_error";
+}
+
+function sendProtocolError(
+  res: ServerResponse,
+  status: number,
+  message: string,
+  opts?: { retryAfterHeader?: string },
+): void {
   if (res.headersSent || res.destroyed) {
     res.destroy();
     return;
   }
-  const type =
-    status === 403
-      ? "permission_error"
-      : status === 404
-        ? "not_found_error"
-        : status === 429
-          ? "rate_limit_error"
-          : status === 503
-            ? "overloaded_error"
-            : status >= 500
-              ? "api_error"
-              : "invalid_request_error";
-  replyJson(res, status, { error: { message, type } });
+  if (opts?.retryAfterHeader) {
+    res.setHeader("Retry-After", opts.retryAfterHeader);
+  }
+  replyJson(res, status, { error: { message, type: openAiErrorTypeForStatus(status) } });
 }
 
 /**
@@ -657,7 +670,7 @@ function sendProtocolError(res: ServerResponse, status: number, message: string)
  * provider failed (#155, OpenCode on a Claude model). The provider's words stay out, since they can carry its paths.
  */
 function logProviderFailure(resolved: ProtocolProxyModel, error: unknown): void {
-  const upstream = (error as { status?: unknown } | undefined)?.status;
+  const upstream = providerUpstreamStatus(error);
   log.warn(
     `raw inference failed for ${resolved.id} (status ${providerFailureStatus(error)}${typeof upstream === "number" ? `, upstream ${upstream}` : ""})`,
   );
@@ -809,7 +822,7 @@ export async function handleProtocolProxyChatRequest(
     if (!parsed.stream) {
       const message = await eventStream.result();
       if (message.stopReason === "error" || message.stopReason === "aborted") {
-        throw new Error(message.errorMessage || "provider failed");
+        throw proxyErrorFromAssistantMessage(message, readProxyStreamFailure(eventStream));
       }
       recorded = true;
       recordProxyCall({
@@ -863,7 +876,6 @@ export async function handleProtocolProxyChatRequest(
 
     const id = `chatcmpl_${randomUUID()}`;
     const created = Math.floor(Date.now() / 1000);
-    setSseHeaders(res);
     const writeChunk = (choices: unknown[], usage?: ReturnType<typeof openAiUsage>) => {
       out.write(
         `data: ${JSON.stringify({
@@ -876,10 +888,22 @@ export async function handleProtocolProxyChatRequest(
         })}\n\n`,
       );
     };
-    writeChunk([{ index: 0, delta: { role: "assistant" }, finish_reason: null }]);
+    let streamStarted = false;
+    const ensureStreamStarted = () => {
+      if (streamStarted) {
+        return;
+      }
+      streamStarted = true;
+      setSseHeaders(res);
+      writeChunk([{ index: 0, delta: { role: "assistant" }, finish_reason: null }]);
+    };
     let toolCallIndex = 0;
     for await (const event of eventStream) {
       out.onUpstreamEvent();
+      if (event.type === "error") {
+        throw proxyErrorFromAssistantMessage(event.error, readProxyStreamFailure(eventStream));
+      }
+      ensureStreamStarted();
       if (event.type === "text_delta" && event.delta) {
         writeChunk([{ index: 0, delta: { content: event.delta }, finish_reason: null }]);
       } else if (event.type === "toolcall_end") {
@@ -923,12 +947,11 @@ export async function handleProtocolProxyChatRequest(
         });
         writeChunk([{ index: 0, delta: {}, finish_reason: finishReason(event.message) }]);
         writeChunk([], openAiUsage(event.message.usage));
-      } else if (event.type === "error") {
-        throw new Error(event.error.errorMessage || "provider failed");
       }
       // Between events, and never inside the burst of frames one event writes.
       out.checkpoint();
     }
+    ensureStreamStarted();
     out.write(SSE_DONE);
     out.end();
   } catch (error) {
@@ -943,6 +966,7 @@ export async function handleProtocolProxyChatRequest(
         streaming,
         startedAt,
         prompt,
+        failure: { error, profileId: resolved?.profileId },
       });
     }
     // Whatever the exit, the upstream call ends with this handler.
@@ -962,16 +986,17 @@ export async function handleProtocolProxyChatRequest(
       logProviderFailure(resolved, error);
     }
     const status = providerFailureStatus(error);
+    const retryAfterHeader = status === 429 ? providerFailureRetryAfterHeader(error) : undefined;
     if (res.headersSent) {
       out.endWith(() => {
         out.write(
-          `data: ${JSON.stringify({ error: { message: providerFailureMessage(status), type: "api_error" } })}\n\n`,
+          `data: ${JSON.stringify({ error: { message: providerFailureMessage(status), type: openAiErrorTypeForStatus(status) } })}\n\n`,
         );
         out.write(SSE_DONE);
       });
       return;
     }
-    sendProtocolError(res, status, providerFailureMessage(status));
+    sendProtocolError(res, status, providerFailureMessage(status), { retryAfterHeader });
   } finally {
     abort.dispose();
   }
@@ -1186,7 +1211,7 @@ export async function handleProtocolProxyResponsesRequest(
     if (!parsed.stream) {
       const message = await eventStream.result();
       if (message.stopReason === "error" || message.stopReason === "aborted") {
-        throw new Error(message.errorMessage || "provider failed");
+        throw proxyErrorFromAssistantMessage(message, readProxyStreamFailure(eventStream));
       }
       recorded = true;
       recordProxyCall({
@@ -1314,7 +1339,7 @@ export async function handleProtocolProxyResponsesRequest(
       } else if (event.type === "done") {
         finalMessage = event.message;
       } else if (event.type === "error") {
-        throw new Error(event.error.errorMessage || "provider failed");
+        throw proxyErrorFromAssistantMessage(event.error, readProxyStreamFailure(eventStream));
       }
       // Between events, and never inside the burst of frames one event writes.
       out.checkpoint();
@@ -1409,6 +1434,7 @@ export async function handleProtocolProxyResponsesRequest(
         streaming,
         startedAt,
         prompt,
+        failure: { error, profileId: resolved?.profileId },
       });
     }
     // Whatever the exit, the upstream call ends with this handler.
@@ -1428,6 +1454,7 @@ export async function handleProtocolProxyResponsesRequest(
       logProviderFailure(resolved, error);
     }
     const status = providerFailureStatus(error);
+    const retryAfterHeader = status === 429 ? providerFailureRetryAfterHeader(error) : undefined;
     if (res.headersSent) {
       out.endWith(() => {
         writeEvent({
@@ -1440,14 +1467,17 @@ export async function handleProtocolProxyResponsesRequest(
             model: resolved?.id ?? "unknown",
             output: [],
             usage: { input_tokens: 0, output_tokens: 0, total_tokens: 0 },
-            error: { code: "upstream_error", message: providerFailureMessage(status) },
+            error: {
+              code: status === 429 ? "rate_limit_exceeded" : "upstream_error",
+              message: providerFailureMessage(status),
+            },
           },
         });
         out.write(SSE_DONE);
       });
       return;
     }
-    sendProtocolError(res, status, providerFailureMessage(status));
+    sendProtocolError(res, status, providerFailureMessage(status), { retryAfterHeader });
   } finally {
     abort.dispose();
   }
