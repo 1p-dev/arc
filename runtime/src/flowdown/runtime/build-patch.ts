@@ -32,11 +32,13 @@
  * every other crossing registry in this chunk is: the loader evaluates runtime
  * modules a second time, and the plugin's boot writes through the seam.
  */
+import { randomUUID } from "node:crypto";
 import { dirname, isAbsolute, join, relative, resolve, sep as pathSeparator } from "node:path";
 import { ensureProjectEntityLinked } from "../../projects/entity-links.js";
 import { flowProjectEntityId } from "../../projects/store.js";
 import type { TurnOrigin } from "../../sessions/message-origin.js";
 import { type AcceptanceSmokeResult } from "../builds/acceptance.js";
+import { type FlowArtifactSpec } from "../builds/artifact-spec.js";
 import {
   assertFlowBuildArtifactIntegrity,
   flowSourceRoot,
@@ -93,6 +95,22 @@ import {
 // need a code change) are rejected with a clear message: those go through the
 // normal recompile (the Tier-1 patch-worker is future work).
 // ---------------------------------------------------------------------------
+/**
+ * The acceptance copy's artifact with the patched config staged in it under the one name the runner takes for an
+ * acceptance config, `.bindings.patch-<uuid>.json` (`resolveArtifactConfigPath`), so the smoke reads the patch even
+ * where the flow has a `bindings.smoke.json`. The copy is discarded after acceptance, and the file with it; the name
+ * is never copied into a build (`shouldCopyCandidatePath`).
+ */
+export function stagePatchedAcceptanceConfig(
+  artifact: FlowArtifactSpec,
+  acceptanceCwd: string,
+  bindingsText: string,
+): FlowArtifactSpec {
+  const configPath = join(acceptanceCwd, `.bindings.patch-${randomUUID()}.json`);
+  writeContainedFlowFileAtomicSync(acceptanceCwd, configPath, bindingsText);
+  return { ...artifact, acceptanceConfigPath: configPath };
+}
+
 export async function runFlowPatchConfig(params: {
   workspaceId: string;
   flowName: string;
