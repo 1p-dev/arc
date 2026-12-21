@@ -26,7 +26,7 @@ import {
   writeRoutingTable,
 } from "../routing/store.js";
 import { __clearAllowlistCache } from "../tools/policy/allowlist.js";
-import { openHarnessAgentChat } from "./open-chat.js";
+import { type OpenHarnessChatDeps, openHarnessAgentChat } from "./open-chat.js";
 import { eligibleHarnessesForEntry, resolveSessionStartTarget } from "./session-target-decision.js";
 
 const PREV_STATE_DIR = process.env.PLAYER_ONE_STATE_DIR;
@@ -307,16 +307,17 @@ describe("Commit 6: ordinary agents on Antigravity via pool harnessSignInRefs", 
     const chatKey = "agent:planner:chat:cccccccc-cccc-4ccc-8ccc-cccccccccccc";
     setSessionProjectId(chatKey, project.id);
 
-    const initCalls: Array<Record<string, unknown>> = [];
+    const initCalls: Array<Parameters<OpenHarnessChatDeps["initialize"]>[0]> = [];
+    const openDeps: OpenHarnessChatDeps = {
+      initialize: async (p) => {
+        initCalls.push(p);
+      },
+      stampOperatorOrigin: async () => {},
+      store,
+    };
     const opened = await openHarnessAgentChat(
       { cfg, sessionKey: chatKey, readEntry: () => undefined, byPerson: true },
-      {
-        initialize: async (p) => {
-          initCalls.push(p as unknown as Record<string, unknown>);
-        },
-        stampOperatorOrigin: async () => {},
-        store,
-      },
+      openDeps,
     );
     expect(opened).toEqual({ kind: "opened" });
     expect(initCalls).toHaveLength(1);

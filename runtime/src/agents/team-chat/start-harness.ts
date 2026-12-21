@@ -278,7 +278,7 @@ export async function startHarnessTeammate(
       forAgent: true,
       ...(deps.store ? { store: deps.store } : {}),
     });
-    if (ordinaryDecision.kind === "none") {
+    if (ordinaryDecision.kind === "none" || ordinaryDecision.kind === "native") {
       return read.answer;
     }
     if (ordinaryDecision.kind === "refused") {

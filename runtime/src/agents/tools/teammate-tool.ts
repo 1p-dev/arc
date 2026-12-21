@@ -544,7 +544,6 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
         executeAction(
           { ...input, __deliveryIdempotencyKey: `teammate:${toolCallId}` },
           onUpdate,
-          undefined,
           nativeSessionTarget ? { nativeSessionTarget: true } : undefined,
         ),
       );

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import anthropicSubscriptionPlugin from "../../../extensions/anthropic-subscription/index.js";
 import anthropicPlugin from "../../../extensions/anthropic/index.js";
 import { useBundledProviderPlugins } from "../../../test/helpers/bundled-provider-plugins.js";
-import { routeHarnessSession } from "../../acp/control-plane/harness-endpoint.js";
+import { type HarnessEndpointDeps, routeHarnessSession } from "../../acp/control-plane/harness-endpoint.js";
 import type { AcpRuntime } from "../../acp/runtime/types.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
@@ -17,6 +17,7 @@ import { openHarnessPool } from "../../gateway/harness-pool/pool.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { createProject } from "../../projects/store.js";
 import { createSessionTarget } from "../../sessions/session-target.js";
+import type { SpawnAcpResult } from "../acp-spawn.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import type { HarnessChatModels } from "../harness-chat-model/chat-models.js";
 import { writeAccountPool, writeAgentPool } from "../routing/pools-store.js";
@@ -28,8 +29,8 @@ import {
   writeHarnessPoolValue,
   writeRoutingTable,
 } from "../routing/store.js";
-import { startHarnessTeammate } from "../team-chat/start-harness.js";
-import { openHarnessAgentChat } from "./open-chat.js";
+import { type StartHarnessDeps, startHarnessTeammate } from "../team-chat/start-harness.js";
+import { type OpenHarnessChatDeps, openHarnessAgentChat } from "./open-chat.js";
 import { defaultAgentHarnessRow, setAgentHarness } from "./store.js";
 
 vi.mock("../../plugins/providers.runtime.js", async (importOriginal) =>
@@ -116,7 +117,7 @@ describe("Commit 3: start doors and live pool allowedHarnesses enforcement", () 
       ],
     });
     const store = makeStore({ "anthropic:plan": PLAN_ANTHROPIC, "openai-codex:plan": PLAN_CODEX });
-    const initialize = vi.fn(async () => {});
+    const initialize = vi.fn<OpenHarnessChatDeps["initialize"]>(async () => {});
     const sessionKey = "agent:coder-a:acp:11111111-1111-4111-8111-111111111111";
 
     const opened = await openHarnessAgentChat(
@@ -202,7 +203,7 @@ describe("Commit 3: start doors and live pool allowedHarnesses enforcement", () 
       ],
     });
     const store = makeStore({ "anthropic:plan": PLAN_ANTHROPIC, "openai-codex:plan": PLAN_CODEX });
-    const modelsSpy = vi.fn(
+    const modelsSpy = vi.fn<NonNullable<StartHarnessDeps["models"]>>(
       async (): Promise<HarnessChatModels> => ({
         agentId: "coder-a",
         harness: "codex",
@@ -211,31 +212,34 @@ describe("Commit 3: start doors and live pool allowedHarnesses enforcement", () 
         agentDefault: "openai-codex/gpt-5.4",
       }),
     );
-    const spawnSpy = vi.fn(async () => ({
-      status: "accepted" as const,
-      childSessionKey: "agent:coder-a:acp:22222222-2222-4222-8222-222222222222",
-      runId: "run-1",
-    }));
+    const spawnSpy = vi.fn<StartHarnessDeps["spawn"]>(
+      async (): Promise<SpawnAcpResult> => ({
+        status: "accepted",
+        childSessionKey: "agent:coder-a:acp:22222222-2222-4222-8222-222222222222",
+        runId: "run-1",
+      }),
+    );
+    const startDeps: StartHarnessDeps = {
+      spawn: spawnSpy,
+      drives: () => true,
+      mayStartHarness: async () => true,
+      startOutsideRouting: async (_i, _o, start) => ({ result: await start() }),
+      arcTeams: { read: () => undefined, write: async () => true },
+      startProject: {
+        resolveProject: () => proj.id,
+        projectName: () => "Proj C3",
+        memberAgents: () => new Set(["main", "coder-a"]),
+        sessionProject: () => "default",
+      },
+      models: modelsSpy,
+      agentUse: { readFacts: async () => ({ kind: "untouched" }) },
+      store,
+    };
 
     const accepted = await startHarnessTeammate(
       { agentId: "coder-a", title: "Task", message: "Do work", project: proj.id },
       { agentSessionKey: "agent:main:main", config: {} as PlayerOneConfig },
-      {
-        spawn: spawnSpy,
-        drives: () => true,
-        mayStartHarness: async () => true,
-        startOutsideRouting: async (_i, _o, start) => ({ result: await start() }),
-        arcTeams: { read: () => undefined, write: async () => true },
-        startProject: {
-          resolveProject: () => proj.id,
-          projectName: () => "Proj C3",
-          memberAgents: () => new Set(["main", "coder-a"]),
-          sessionProject: () => "default",
-        },
-        models: modelsSpy,
-        agentUse: { readFacts: async () => ({ kind: "untouched" }) },
-        store,
-      },
+      startDeps,
     );
     expect(accepted.status).toBe("accepted");
     expect(accepted.harness).toBe("codex");
@@ -258,22 +262,7 @@ describe("Commit 3: start doors and live pool allowedHarnesses enforcement", () 
     const refused = await startHarnessTeammate(
       { agentId: "coder-a", title: "Task", message: "Do work", project: proj.id },
       { agentSessionKey: "agent:main:main", config: {} as PlayerOneConfig },
-      {
-        spawn: spawnSpy,
-        drives: () => true,
-        mayStartHarness: async () => true,
-        startOutsideRouting: async (_i, _o, start) => ({ result: await start() }),
-        arcTeams: { read: () => undefined, write: async () => true },
-        startProject: {
-          resolveProject: () => proj.id,
-          projectName: () => "Proj C3",
-          memberAgents: () => new Set(["main", "coder-a"]),
-          sessionProject: () => "default",
-        },
-        models: modelsSpy,
-        agentUse: { readFacts: async () => ({ kind: "untouched" }) },
-        store,
-      },
+      startDeps,
     );
     expect(refused.status).toBe("error");
     expect(refused.error).toMatch(/does not allow Codex/i);
@@ -381,15 +370,15 @@ describe("Commit 3: start doors and live pool allowedHarnesses enforcement", () 
 
     // harness-endpoint refuses BOTH start and resume when poolAllowed returns disallowed.
     const runtime = { routesThroughEndpoint: () => true } as unknown as AcpRuntime;
-    const endpointDeps = {
-      routingAccount: async () => "routes" as const,
+    const endpointDeps: HarnessEndpointDeps = {
+      routingAccount: async () => "routes",
       wasRouted: async () => true,
       servedModels: async () => ({ main: "gpt-5.4", provider: "openai-codex", served: [] }),
       ensureKey: async () => true,
       endKey: async () => {},
       poolAllowed: async () => ({
-        ok: false as const,
-        code: "pool_harness_not_allowed" as const,
+        ok: false,
+        code: "pool_harness_not_allowed",
         error: 'Account pool "Claude Only" does not allow Codex (allowed harnesses: claude). Nothing was started.',
       }),
     };

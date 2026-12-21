@@ -307,4 +307,79 @@ describe("a model pick never falls back to an account that is only when picked (
       partitionRoutableProfiles({ store, provider: "xai", kind: "chat", modelId: MODEL, order: [KEY] }).routable,
     ).toEqual([KEY]);
   });
+
+  it("names unlabelled accounts in plain words (provider + kind), never a raw UUID, :default, or email", async () => {
+    const now = Date.now();
+    const uuidProfile = "anthropic:5eed0002-7e57-4a22-8b0b-c0ffee000002";
+    const apiKeyStore: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "anthropic:default": {
+          type: "oauth",
+          provider: "anthropic",
+          access: "a",
+          refresh: "r",
+          expires: now + HOUR,
+          email: "owner@example.com",
+        },
+        [uuidProfile]: {
+          type: "api_key",
+          provider: "anthropic",
+          key: "sk-ant-test", // secret-scan-ok
+          email: "billing@example.com",
+        },
+      },
+      order: { anthropic: ["anthropic:default", uuidProfile] },
+      accountPlace: { [uuidProfile]: "not_routable" },
+      arcUse: {
+        "anthropic:default": { allowed: false, by: "operator", at: new Date(now - HOUR).toISOString() },
+      },
+    };
+    const apiFailure = await walk(apiKeyStore, "anthropic", "claude-haiku-5-5", async () => "served").then(
+      () => undefined,
+      (error: unknown) => error as { attempts?: Array<{ error: string }>; presentation?: { message: string } },
+    );
+    const refusalText = apiFailure?.attempts?.[0]?.error ?? "";
+    expect(refusalText).toContain("Claude (sign-in) is switched off in Arc.");
+    expect(refusalText).toContain("Claude (API key) is used for chat only when you pick it");
+    expect(refusalText).toContain("pick Claude (API key) in the model picker");
+    expect(refusalText).not.toContain("5eed0002");
+    expect(refusalText).not.toContain("(default)");
+    expect(refusalText).not.toContain("owner@example.com");
+    expect(refusalText).not.toContain("billing@example.com");
+
+    // Two unlabelled sign-ins (UUID suffix on the kept-out sign-in): neither refusal nor card leaks UUID/email/default.
+    const signInStore: AuthProfileStore = {
+      ...apiKeyStore,
+      profiles: {
+        ...apiKeyStore.profiles,
+        [uuidProfile]: {
+          type: "oauth",
+          provider: "anthropic",
+          access: "a2",
+          refresh: "r2",
+          expires: now + HOUR,
+          email: "second@example.com",
+        },
+      },
+    };
+    const signInFailure = await walk(signInStore, "anthropic", "claude-haiku-5-5", async () => "served").then(
+      () => undefined,
+      (error: unknown) => error as { attempts?: Array<{ error: string }>; presentation?: { message: string } },
+    );
+    const signInRefusal = signInFailure?.attempts?.[0]?.error ?? "";
+    expect(signInRefusal).toContain("Claude (sign-in) is switched off in Arc.");
+    expect(signInRefusal).toContain("Claude (sign-in) is used for chat only when you pick it");
+    expect(signInRefusal).toContain("pick Claude (sign-in) in the model picker");
+    expect(signInRefusal).not.toContain("5eed0002");
+    expect(signInRefusal).not.toContain("(default)");
+    expect(signInRefusal).not.toContain("owner@example.com");
+    expect(signInRefusal).not.toContain("second@example.com");
+    const signInMessage = signInFailure?.presentation?.message ?? "";
+    expect(signInMessage).toContain("Claude (sign-in) is connected and could answer now");
+    expect(signInMessage).not.toContain("Claude (5eed0002");
+    expect(signInMessage).not.toContain("(default)");
+    expect(signInMessage).not.toContain("owner@example.com");
+    expect(signInMessage).not.toContain("second@example.com");
+  });
 });

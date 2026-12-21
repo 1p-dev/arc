@@ -1,10 +1,8 @@
 /**
  * A stored account named the way every operator-facing surface names it:
- * "Claude (D3)". Precedence is the canon's (canon/provider-account-subject.ts):
- * the operator's own account name, then the sign-in email, then the profile
- * id's tail. The email rung is why this reads the accounts map rather than the
- * credential alone: an operator who never named an account still recognises
- * the address they signed in with.
+ * "Claude (D3)" or plain kind ("Claude (sign-in)"). Precedence is the canon's
+ * (canon/provider-account-subject.ts): the operator's own account name, then
+ * the plain credential kind, never an email or a raw profile id suffix.
  *
  * The store-coupled half of that rule, in one place, so the health projection
  * and the reconnect outcome name an account identically. Its own module rather
@@ -14,7 +12,7 @@
 
 import { authProfileDisplayName } from "../../canon/account-name.js";
 import { describeProviderAccount, type DescribedProviderAccount } from "../../canon/provider-account-subject.js";
-import { storedAccountIdentityForProfile } from "./accounts.js";
+import { accountKindForCredential } from "../account-plan-predicate.js";
 import type { AuthProfileStore } from "./types.js";
 
 function readViaLabel(credential: unknown): string | undefined {
@@ -35,14 +33,16 @@ export function describeStoredProviderAccount(
   provider: string,
 ): DescribedProviderAccount {
   const credential = store.profiles[profileId]; // secret-scan-ok -- metadata only
-  const email = storedAccountIdentityForProfile(store, profileId)?.email;
   const accountName = authProfileDisplayName(credential);
   const viaLabel = readViaLabel(credential);
+  const accountKind = credential
+    ? (accountKindForCredential(credential.provider || provider, credential) ?? credential.type)
+    : undefined;
   return describeProviderAccount({
     provider,
     profileId,
     ...(accountName ? { accountName } : {}),
-    ...(email ? { email } : {}),
+    ...(accountKind ? { accountKind } : {}),
     ...(viaLabel ? { viaLabel } : {}),
   });
 }

@@ -115,6 +115,10 @@ export class GatewayPlace implements HarnessPlace {
     throw notThroughPlace("Writing Arc's folder for a harness");
   }
 
+  async removeHarnessEndpointFolder(): Promise<boolean> {
+    throw notThroughPlace("Removing Arc's folder for a harness");
+  }
+
   async removeAgentHomes(): Promise<string[]> {
     throw notThroughPlace("Removing an agent's harness homes");
   }

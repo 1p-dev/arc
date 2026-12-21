@@ -78,13 +78,17 @@ export function readHarnessSessionStanding(
     return { ok: false, reason: "session_gone" };
   }
   const target = readSessionTarget({ sessionKey: principal.sessionKey, entry });
-  if (target.status === "invalid" || (target.status === "valid" && target.target.kind !== "harness")) {
+  if (target.status === "invalid") {
+    return { ok: false, reason: "session_gone" };
+  }
+  const validHarnessTarget = target.status === "valid" ? target.target : undefined;
+  if (validHarnessTarget && validHarnessTarget.kind !== "harness") {
     return { ok: false, reason: "session_gone" };
   }
   const cfg = (deps.loadConfig ?? loadConfig)();
   const agentHarness = (deps.harnessOf ?? acpPolicyHarnessOf)(principal.agentId).trim().toLowerCase();
-  if (target.status === "valid") {
-    if (target.target.harness.trim().toLowerCase() !== harness) {
+  if (validHarnessTarget) {
+    if (validHarnessTarget.harness.trim().toLowerCase() !== harness) {
       return { ok: false, reason: "session_gone" };
     }
     if (!isHarnessId(agentHarness)) {
@@ -92,8 +96,8 @@ export function readHarnessSessionStanding(
         deps.harnessOf === undefined &&
         isOrdinaryAgentAuthorizedForHarnessTarget({
           agentId: principal.agentId,
-          harness: target.target.harness,
-          placeKind: target.target.place.kind,
+          harness: validHarnessTarget.harness,
+          placeKind: validHarnessTarget.place.kind,
           cfg,
         });
       if (!ordinaryAllowed) {
