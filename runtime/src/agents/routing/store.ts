@@ -1611,6 +1611,90 @@ export function listHarnessPoolValues(): Record<string, unknown> {
   return result;
 }
 
+/**
+ * Removed accounts leave every harness's stored list: each `harnessPool:<name>` setting loses the entries in `accounts`
+ * (by `profileId`) and `out` that name one of `profileIds`. Reads already skip ids the auth store no longer holds, but
+ * an account signed in again under the same id (`anthropic:default`) would otherwise come back into every list that
+ * stored it before, and a stale `out` would keep it from joining its own family's harness by itself. Only a record bound
+ * to a pool (a non-empty `poolId`) is cleaned: its binding no longer depends on its lists. An unbound record is left
+ * byte for byte as stored. Only the
+ * settings that change are written, every other field kept as stored; an `out` left empty is dropped, the way
+ * `writeHarnessPoolRecord` stores one. One `BEGIN IMMEDIATE`. Returns how many settings changed, or null when the store
+ * is unavailable; throws what the transaction threw (rolled back).
+ */
+export async function removeProfilesFromHarnessPoolValues(profileIds: readonly string[]): Promise<number | null> {
+  const removeSet = new Set(profileIds.map((id) => id.trim()).filter((id) => id.length > 0));
+  if (removeSet.size === 0) {
+    return 0;
+  }
+  const s = open();
+  if (!s) {
+    return null;
+  }
+  const changed = await runRoutingDbWrite((db) => {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      let count = 0;
+      const rows = db
+        .prepare(`SELECT key, value_json FROM routing_settings WHERE key LIKE ?`)
+        .all(`${HARNESS_POOL_SETTING_PREFIX}%`) as Array<{ key: string; value_json: string }>;
+      const update = db.prepare(`UPDATE routing_settings SET value_json = ? WHERE key = ?`);
+      for (const row of rows) {
+        let value: unknown;
+        try {
+          // Plain parse: the value is written back as stored, with no legacy-name revival.
+          value = JSON.parse(row.value_json);
+        } catch {
+          continue;
+        }
+        if (!value || typeof value !== "object" || Array.isArray(value)) {
+          continue;
+        }
+        const record = value as Record<string, unknown>;
+        if (typeof record.poolId !== "string" || record.poolId.trim().length === 0) {
+          continue;
+        }
+        let touched = false;
+        if (Array.isArray(record.accounts)) {
+          const kept = record.accounts.filter((entry: unknown) => {
+            const profileId =
+              entry && typeof entry === "object" ? (entry as { profileId?: unknown }).profileId : undefined;
+            return !(typeof profileId === "string" && removeSet.has(profileId.trim()));
+          });
+          if (kept.length !== record.accounts.length) {
+            record.accounts = kept;
+            touched = true;
+          }
+        }
+        if (Array.isArray(record.out)) {
+          const kept = record.out.filter((id: unknown) => !(typeof id === "string" && removeSet.has(id.trim())));
+          if (kept.length !== record.out.length) {
+            if (kept.length > 0) {
+              record.out = kept;
+            } else {
+              delete record.out;
+            }
+            touched = true;
+          }
+        }
+        if (touched) {
+          update.run(JSON.stringify(record), row.key);
+          count += 1;
+        }
+      }
+      db.exec("COMMIT");
+      return count;
+    } catch (err) {
+      db.exec("ROLLBACK");
+      throw err;
+    }
+  });
+  if (changed) {
+    bump(s);
+  }
+  return changed;
+}
+
 /** When the harness pools were first given lists of their own (`gateway/harness-pool/seed.ts`); undefined until then. */
 export function readHarnessPoolsSeededAt(): number | undefined {
   const s = open();

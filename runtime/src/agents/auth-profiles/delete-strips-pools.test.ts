@@ -4,7 +4,7 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { readAccountAddTarget, reconcilePoolMembership, writeAccountAddTarget } from "../routing/pool-membership.js";
 import { DEFAULT_ACCOUNT_POOL_ID, readAccountPool, writeAccountPool } from "../routing/pools-store.js";
-import { setRoutingDbPathForTests } from "../routing/store.js";
+import { readHarnessPoolValue, setRoutingDbPathForTests, writeHarnessPoolValue } from "../routing/store.js";
 import { deleteAuthProfile } from "./profiles.js";
 import { clearRuntimeAuthProfileStoreSnapshots } from "./store.js";
 
@@ -82,5 +82,36 @@ describe("deleteAuthProfile strips the account from every pool", () => {
     expect(readAccountPool("g1")?.accountOrder).toEqual(["anthropic:default"]);
     expect(readAccountPool(DEFAULT_ACCOUNT_POOL_ID)?.accountOrder).toEqual(["openai:b"]);
     expect(readAccountAddTarget()).toBeUndefined();
+  });
+});
+
+describe("deleteAuthProfile strips the account from every harness's own list", () => {
+  it("drops it from bound lists' accounts and out, so a sign-in on the same id does not come back into them", async () => {
+    writeHarnessPoolValue("kimi", {
+      accounts: [{ profileId: "kimi:default" }],
+      out: ["anthropic:default"],
+      poolId: "kimi-code-pool",
+    });
+    writeHarnessPoolValue("opencode", {
+      accounts: [{ profileId: "anthropic:default" }, { profileId: "openai:b" }],
+      poolId: "default",
+    });
+    // No pool bound: left as stored.
+    writeHarnessPoolValue("pi", { accounts: [{ profileId: "anthropic:default" }] });
+    writeHarnessPoolValue("codex", { accounts: [{ profileId: "openai:b" }], out: ["openai:c"], poolId: "codex-pool" });
+
+    expect(await deleteAuthProfile({ profileId: "anthropic:default", agentDir })).toMatchObject({ status: "deleted" });
+
+    expect(readHarnessPoolValue("kimi")).toEqual({
+      accounts: [{ profileId: "kimi:default" }],
+      poolId: "kimi-code-pool",
+    });
+    expect(readHarnessPoolValue("opencode")).toEqual({ accounts: [{ profileId: "openai:b" }], poolId: "default" });
+    expect(readHarnessPoolValue("pi")).toEqual({ accounts: [{ profileId: "anthropic:default" }] });
+    expect(readHarnessPoolValue("codex")).toEqual({
+      accounts: [{ profileId: "openai:b" }],
+      out: ["openai:c"],
+      poolId: "codex-pool",
+    });
   });
 });

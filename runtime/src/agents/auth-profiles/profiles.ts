@@ -1402,6 +1402,14 @@ async function cleanRoutingAfterRemoval(profileIds: readonly string[]): Promise<
   } catch {
     // The reconcile never re-adds a removed id; a stale one is skipped by every read.
   }
+  // And every harness's own list (`harnessPool:<name>`): a stale id would put an account signed in again under the same
+  // id back into the lists that held it before.
+  try {
+    const { removeProfilesFromHarnessPoolValues } = await import("../routing/store.js");
+    await removeProfilesFromHarnessPoolValues(profileIds);
+  } catch {
+    // Reads skip ids the auth store no longer holds, so a stale entry is inert until a sign-in reuses its id.
+  }
 }
 
 /**
