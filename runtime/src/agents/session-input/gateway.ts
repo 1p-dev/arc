@@ -70,6 +70,7 @@ import { giveTeamChatReplyTool, teamChatReplyTool } from "../team-chat/reply-too
 import { checkQueuedSteerUserPromptAnswer } from "../tools/user-prompt-answer-check.js";
 import { readTurnUseContextOfRun } from "../turn-use-context-of-run.js";
 import { runInTurnUseScope } from "../turn-use-scope.js";
+import { createHarnessPromptMark } from "./drain-hold.js";
 import { SessionInputTurnFailedError } from "./outage-retry.js";
 import { createGatewayPreHaltGuard } from "./pre-halt.js";
 import { applyQueuedMessageLateness, logQueuedMessageLate, queuedMessageSenderKey } from "./queued-message-lateness.js";
@@ -613,6 +614,9 @@ function steerQueuedSessionInputIntoHarnessTurn(params: {
       if (input.kind === "user") {
         liftHaltForSteeredInput(params.sessionKey, input);
       }
+      // Joined to a running turn, the message has reached the harness: a not-yet-sent mark left by an earlier turn
+      // that was cut in its seat wait no longer holds (`markHarnessPromptPending`), or a later restart would run it twice.
+      createHarnessPromptMark({ sessionKey: params.sessionKey, clientMessageId: item.idempotencyKey }).sent();
       callbacks.onDrained();
     })
     .catch(() => fallBack());

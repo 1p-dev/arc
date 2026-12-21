@@ -109,6 +109,11 @@ export type AcpRuntimeTurnInput = {
    * `currentModel` on record until the turn ended).
    */
   onSessionOpened?: (opened: { sessionId: string; currentModel?: string }) => Promise<void>;
+  /**
+   * Called once, after the session is open and ready, right before the prompt goes on the wire. Not called when the
+   * turn ends or aborts before that. Called only by a runtime that sets `reportsPromptSending`.
+   */
+  onPromptSending?: () => Promise<void> | void;
 };
 
 export type AcpRuntimeCapabilities = {
@@ -234,6 +239,9 @@ export type AcpRuntimeEvent =
     };
 
 export interface AcpRuntime {
+  /** The runtime calls `AcpRuntimeTurnInput.onPromptSending` itself, at the moment its prompt goes on the wire. */
+  readonly reportsPromptSending?: boolean;
+
   ensureSession(input: AcpRuntimeEnsureInput): Promise<AcpRuntimeHandle>;
 
   runTurn(input: AcpRuntimeTurnInput): AsyncIterable<AcpRuntimeEvent>;

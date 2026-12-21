@@ -31,6 +31,16 @@ const cfg = {
   agents: { list: [{ id: "main", default: true }, { id: "arc-manager" }, { id: "ops-manager" }, { id: "agy-pc-d2" }] },
 } as PlayerOneConfig;
 
+const harnessSteer = vi.hoisted(() => ({
+  // No running harness turn to join, unless a test says so.
+  outcome: (): Promise<string> => Promise.resolve("no-turn"),
+}));
+
+vi.mock("../../acp/harness-steer.js", () => ({
+  harnessTurnIsComing: () => false,
+  steerIntoHarnessTurnWhenItStarts: () => harnessSteer.outcome(),
+}));
+
 const fixture = vi.hoisted(() => {
   const state = { dir: "" };
   const sessions = new Map<string, Record<string, unknown>>();
@@ -249,6 +259,7 @@ beforeEach(() => {
   process.env.PLAYER_ONE_STATE_DIR = tmpDir;
   setPlayerOneDbPathForTests(path.join(tmpDir, "1p.db"));
   fixture.sessions.clear();
+  harnessSteer.outcome = () => Promise.resolve("no-turn");
   resetAllLanes();
   seed();
 });
@@ -350,6 +361,43 @@ describe("a harness turn cut before its prompt went", () => {
     expect(p2.dispatched[0]?.idempotencyKey).toBe(p1.dispatched[0]?.idempotencyKey);
     expect(userRows(HARNESS, "teammate:toolu_drain")).toHaveLength(1);
     expect(p2.store.deliveryStatus({ sessionKey: HARNESS, idempotencyKey: "teammate:toolu_drain" }).status).toBe(
+      "processed",
+    );
+  });
+});
+
+describe("a message rerun into a running harness turn", () => {
+  it("takes the mark off when it joins the turn, so a restart before the queue settles it does not run it twice", async () => {
+    await firstProcess(HARNESS, "teammate:toolu_join", "seat-wait");
+    expect(isHarnessPromptPending(getPlayerOneDb(), HARNESS, "teammate:toolu_join")).toBe(true);
+
+    // Process two finds a turn running on the harness and joins the message to it; it stops before it settles the row.
+    let joined: (outcome: string) => void = () => {};
+    let asked = false;
+    harnessSteer.outcome = () =>
+      new Promise<string>((resolve) => {
+        asked = true;
+        joined = resolve;
+      });
+    const p2 = secondProcess("answers");
+    p2.service.start();
+    void p2.service.drainNow();
+    await vi.waitFor(() => expect(asked).toBe(true));
+    p2.service.stop();
+    joined("injected");
+    await vi.waitFor(() =>
+      expect(isHarnessPromptPending(getPlayerOneDb(), HARNESS, "teammate:toolu_join")).toBe(false),
+    );
+    expect(p2.dispatched).toHaveLength(0);
+
+    // Process three finds the row unsettled, and the transcript row now counts: it is not run again.
+    harnessSteer.outcome = () => Promise.resolve("no-turn");
+    const p3 = startProcess({ clock: () => RECLAIM + 60_000, processStartedAt: RECLAIM + 30_000, turn: "answers" });
+    p3.service.start();
+    await p3.service.drainNow();
+    await p3.service.waitForIdle();
+    expect(p3.dispatched).toHaveLength(0);
+    expect(p3.store.deliveryStatus({ sessionKey: HARNESS, idempotencyKey: "teammate:toolu_join" }).status).toBe(
       "processed",
     );
   });

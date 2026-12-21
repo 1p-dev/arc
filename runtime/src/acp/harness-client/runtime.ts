@@ -185,6 +185,7 @@ function bareModel(value: string): string {
 }
 
 export class ArcHarnessRuntime implements AcpRuntime {
+  readonly reportsPromptSending = true;
   private readonly sessions = new Map<string, HarnessLiveSession>();
   /** Each session's view of its own sign-in, for a harness on one (its sign-in hook); it reads nothing itself. */
   private readonly signInWatches = new Map<string, HarnessSignInWatch>();
@@ -565,6 +566,11 @@ export class ArcHarnessRuntime implements AcpRuntime {
       // A mark left by an earlier attempt (a second try that failed as gone) is not this one's: it would read the next
       // failure of any kind as the session gone.
       session.takeGone();
+      // The session is open, its MCP attached and its key files in place: the prompt goes now. A turn aborted on the
+      // way here never sent it, and says nothing.
+      if (attempt === 0 && input.onPromptSending && !input.signal?.aborted) {
+        await input.onPromptSending();
+      }
       session.markPrompted();
       let gone = false;
       let failed = false;

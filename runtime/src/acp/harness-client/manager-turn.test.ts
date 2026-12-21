@@ -143,6 +143,59 @@ afterEach(async () => {
 });
 
 describe("a harness agent's session through the manager on Arc's client", () => {
+  it("says the prompt is going only once the session is open, right before the prompt, and not for an aborted turn", async () => {
+    const home = path.join(dir, "robin");
+    fs.mkdirSync(home);
+    const { manager } = managerOn({ cwd: home, additionalDirectories: [], readOnly: false });
+    await manager.initializeSession({ cfg, sessionKey: KEY, agent: "claude", mode: "persistent" });
+    // The queue's proof of delivery waits for this hook (`session-input/store.ts` `markHarnessPromptPending`): on a
+    // first turn the adapter starts and opens its session inside the turn, after the manager has its seat.
+    const seen: Array<{ opened: number; prompted: number }> = [];
+    const onPromptSending = () =>
+      void seen.push({
+        opened: fs.existsSync(logPath) ? logged("session/new").length : 0,
+        prompted: fs.existsSync(logPath) ? logged("session/prompt").length : 0,
+      });
+    await manager.runTurn({ cfg, sessionKey: KEY, text: "hello", mode: "prompt", requestId: "r-1", onPromptSending });
+    expect(seen).toEqual([{ opened: 1, prompted: 0 }]);
+    expect(logged("session/prompt")).toHaveLength(1);
+
+    // Its processes ended between turns (an idle reap, a stop): the next turn opens the session again, resumed, inside
+    // the turn, and the hook waits for that, not only for the manager's own steps.
+    const ended = await runtime.endProcesses({
+      handle: { sessionKey: KEY, backend: "arc", runtimeSessionName: "arc" },
+      reason: "idle",
+    });
+    expect(ended).toBe(true);
+    const started: number[] = [];
+    await manager.runTurn({
+      cfg,
+      sessionKey: KEY,
+      text: "again",
+      mode: "prompt",
+      requestId: "r-1b",
+      onPromptSending: () => void started.push(logged("session/resume").length),
+    });
+    expect(started).toEqual([1]);
+    expect(logged("session/prompt")).toHaveLength(2);
+
+    const aborted = new AbortController();
+    aborted.abort();
+    await manager
+      .runTurn({
+        cfg,
+        sessionKey: KEY,
+        text: "never sent",
+        mode: "prompt",
+        requestId: "r-2",
+        signal: aborted.signal,
+        onPromptSending,
+      })
+      .catch(() => undefined);
+    expect(seen).toHaveLength(1);
+    expect(logged("session/prompt")).toHaveLength(2);
+  });
+
   it("starts in its home at its first turn with the hand-over as its system prompt, and keeps one open session across turns", async () => {
     const home = path.join(dir, "robin");
     fs.mkdirSync(home);

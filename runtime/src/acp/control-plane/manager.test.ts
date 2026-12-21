@@ -1915,6 +1915,43 @@ describe("AcpSessionManager", () => {
     expect(order).toEqual(["start", "prompt-sending", "prompt", "settled"]);
   });
 
+  it("never calls the prompt-sending hook for a turn already aborted before its prompt", async () => {
+    const runtimeState = createRuntime();
+    hoisted.requireAcpRuntimeBackendMock.mockReturnValue({ id: "acpx", runtime: runtimeState.runtime });
+    hoisted.readAcpSessionEntryMock.mockReturnValue({
+      sessionKey: "agent:codex:acp:session-1",
+      storeSessionKey: "agent:codex:acp:session-1",
+      acp: readySessionMeta(),
+      entry: { sessionId: "s-1", updatedAt: 1, acp: readySessionMeta() },
+    });
+    const order: string[] = [];
+    const controller = new AbortController();
+    runtimeState.runTurn.mockImplementation(async function* () {
+      order.push("prompt");
+      yield { type: "done" as const, stopReason: "cancelled" };
+    });
+
+    const manager = new AcpSessionManager();
+    await manager
+      .runTurn({
+        cfg: baseCfg,
+        sessionKey: "agent:codex:acp:session-1",
+        text: "do work",
+        mode: "prompt",
+        requestId: "run-1",
+        signal: controller.signal,
+        // Aborted as the turn takes the session: whatever follows sends no prompt the hook may vouch for.
+        onTurnStart: () => {
+          order.push("start");
+          controller.abort();
+        },
+        onPromptSending: () => void order.push("prompt-sending"),
+      })
+      .catch(() => undefined);
+
+    expect(order).not.toContain("prompt-sending");
+  });
+
   it("never calls the prompt-sending hook for a turn whose harness could not be made ready", async () => {
     const runtimeState = createRuntime();
     runtimeState.ensureSession.mockRejectedValue(new Error("acpx exited with code 1"));
