@@ -7,7 +7,8 @@
 
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import { normalizeProviderIdForAuth } from "../provider-id.js";
+import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
+import { normalizeProviderId, normalizeProviderIdForAuth } from "../provider-id.js";
 import {
   cleanupMachineSignInsFromPoolsOnce,
   reconcilePoolMembership,
@@ -50,6 +51,67 @@ export function listMachineSignInProfileIds(store: AuthProfileStore): string[] {
   return ids;
 }
 
+const removingProviders = resolveGlobalSingleton<Map<string, number>>(
+  Symbol.for("player-one.agents.auth-profiles.pool-members.removing-providers"),
+  () => new Map(),
+);
+
+function removalProviderKeys(providerIds: readonly string[]): string[] {
+  const keys = new Set<string>();
+  for (const raw of providerIds) {
+    const trimmed = raw.trim().toLowerCase();
+    if (!trimmed) {
+      continue;
+    }
+    keys.add(trimmed);
+    const normalized = normalizeProviderId(trimmed);
+    if (normalized) {
+      keys.add(normalized);
+    }
+    const authNormalized = normalizeProviderIdForAuth(trimmed);
+    if (authNormalized) {
+      keys.add(authNormalized);
+    }
+  }
+  return [...keys];
+}
+
+/**
+ * Mark a provider's removal as in flight so concurrent pool reconciliation (such as the 250 ms
+ * auth-store watcher firing after the auth profile is deleted but before `providers.db` drops
+ * the row) never places a transient `<provider>:config` candidate into Default Pool.
+ * Returns an idempotent release function; safe under nested or concurrent removals.
+ */
+export function beginProviderPoolRemoval(providerIds: readonly string[]): () => void {
+  const keys = removalProviderKeys(providerIds);
+  for (const key of keys) {
+    removingProviders.set(key, (removingProviders.get(key) ?? 0) + 1);
+  }
+  let released = false;
+  return () => {
+    if (released) {
+      return;
+    }
+    released = true;
+    for (const key of keys) {
+      const next = (removingProviders.get(key) ?? 0) - 1;
+      if (next <= 0) {
+        removingProviders.delete(key);
+      } else {
+        removingProviders.set(key, next);
+      }
+    }
+  };
+}
+
+/** Whether `providerId` is currently mid-removal and must be skipped by pool reconciliation. */
+export function isProviderBeingRemovedFromPools(providerId: string): boolean {
+  if (removingProviders.size === 0) {
+    return false;
+  }
+  return removalProviderKeys([providerId]).some((key) => (removingProviders.get(key) ?? 0) > 0);
+}
+
 /** Every account that belongs in some pool, from the same rows the Accounts page lists. */
 export function listPoolMemberCandidates(params?: {
   stateDir?: string;
@@ -61,6 +123,9 @@ export function listPoolMemberCandidates(params?: {
   const seen = new Set<string>();
   for (const row of rows) {
     if (row.source === "env" || seen.has(row.id)) {
+      continue;
+    }
+    if (isProviderBeingRemovedFromPools(row.provider)) {
       continue;
     }
     if (row.source === "profile" && !store.profiles?.[row.id]) {

@@ -10,7 +10,12 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { closeProvidersStore, setProvidersDbPathForTests, upsertProvider } from "../providers/store.js";
 import { DEFAULT_ACCOUNT_POOL_ID, readAccountPool, writeAccountPool } from "../routing/pools-store.js";
 import { closeRoutingStore, setRoutingDbPathForTests } from "../routing/store.js";
-import { isPoolMembershipCandidate, reconcileAccountPoolMembership } from "./pool-members.js";
+import {
+  beginProviderPoolRemoval,
+  isPoolMembershipCandidate,
+  isProviderBeingRemovedFromPools,
+  reconcileAccountPoolMembership,
+} from "./pool-members.js";
 import { clearRuntimeAuthProfileStoreSnapshots } from "./store.js";
 
 let stateDir = "";
@@ -153,5 +158,49 @@ describe("reconcileAccountPoolMembership: temporarily absent accounts keep their
     });
     reconcileAccountPoolMembership({ stateDir });
     expect(readAccountPool(DEFAULT_ACCOUNT_POOL_ID)?.accountOrder).toEqual(["anthropic:a"]);
+  });
+
+  it("skips candidates of a provider currently being removed while reconciling other providers normally", () => {
+    const apiKey = { type: "api_key", provider: "anthropic", key: "test-a" }; // secret-scan-ok -- inert test fixture
+    const openaiKey = { type: "api_key", provider: "openai", key: "test-o" }; // secret-scan-ok -- inert test fixture
+    writeAuthProfiles({ "anthropic:a": apiKey });
+    // Router row still in providers.db after its auth profile was deleted, before deleteProvider runs.
+    upsertProvider(
+      {
+        id: "cliproxy",
+        type: "cliproxy",
+        baseUrl: "https://router.example.com/v1",
+        api: "openai-completions",
+        enabled: true,
+        discovery: true,
+      },
+      "connect",
+    );
+    writeAccountPool({
+      id: DEFAULT_ACCOUNT_POOL_ID,
+      name: "Default Pool",
+      isDefault: true,
+      accountOrder: ["anthropic:a"],
+      strategy: { kind: "inherit" },
+    });
+
+    const releaseOuter = beginProviderPoolRemoval(["cliproxy"]);
+    const releaseInner = beginProviderPoolRemoval(["CLIProxy"]);
+    expect(isProviderBeingRemovedFromPools("cliproxy")).toBe(true);
+
+    // Mid-remove reconcile must not place cliproxy:config, yet must still place an unrelated new account.
+    writeAuthProfiles({ "anthropic:a": apiKey, "openai:default": openaiKey });
+    const mid = reconcileAccountPoolMembership({ stateDir });
+    expect(mid.placed).toEqual([{ id: "openai:default", poolId: DEFAULT_ACCOUNT_POOL_ID }]);
+    expect(readAccountPool(DEFAULT_ACCOUNT_POOL_ID)?.accountOrder).toEqual(["anthropic:a", "openai:default"]);
+
+    // Releasing once (or calling release twice) keeps the guard active until the outer handle releases.
+    releaseInner();
+    releaseInner();
+    expect(isProviderBeingRemovedFromPools("cliproxy")).toBe(true);
+    expect(reconcileAccountPoolMembership({ stateDir }).placed).toEqual([]);
+
+    releaseOuter();
+    expect(isProviderBeingRemovedFromPools("cliproxy")).toBe(false);
   });
 });
