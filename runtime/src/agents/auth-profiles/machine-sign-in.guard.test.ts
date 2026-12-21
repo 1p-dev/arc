@@ -278,8 +278,8 @@ const MACHINE_CENSUS: Record<string, { mentions: number; does: string }> = {
   "src/agents/auth-profiles/credential-state.ts": { mentions: 1, does: "never eligible" },
   "src/agents/auth-profiles/extension-ready.ts": { mentions: 2, does: "whether its extension is installed" },
   "src/agents/auth-profiles/machine-sign-in-credential.ts": {
-    mentions: 4,
-    does: "parses and resolves the record; no secret ref",
+    mentions: 7,
+    does: "parses and resolves the record; no secret ref; lists stored sign-in homes (node and home only); pairs sign-ins of one account by the email a probe saw, to share its quota and rest",
   },
   "src/agents/auth-profiles/migrate-saved-choices.ts": { mentions: 1, does: "skipped" },
   "src/agents/auth-profiles/oauth.ts": { mentions: 1, does: "resolves no key" },
@@ -320,6 +320,10 @@ const MACHINE_CENSUS: Record<string, { mentions: number; does: string }> = {
   "src/gateway/harness-pool/effective-pool.ts": { mentions: 1, does: "skipped" },
   "src/gateway/harness-pool/list.ts": { mentions: 1, does: "a machine-signed-in harness lists only these" },
   "src/gateway/harness-pool/machine-sessions.ts": { mentions: 2, does: "the computers on the harness page" },
+  "src/gateway/harness-pool/sign-in-home-forget.ts": {
+    mentions: 1,
+    does: "that a home's sign-in exists before its record is forgotten; nothing on the computer is touched",
+  },
   "src/gateway/harness-pool/pool-binding.ts": { mentions: 1, does: "filtered out" },
   "src/gateway/harness-pool/pool.ts": { mentions: 2, does: "skipped" },
   "src/gateway/harness-pool/view-list.ts": { mentions: 3, does: "not addable; its list row's state" },
