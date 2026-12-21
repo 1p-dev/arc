@@ -348,9 +348,9 @@ describe("set_billing: Flat rate and Free, on the operator's card", () => {
         viaLabel: "CLIProxyAPI",
       }),
     ).toBe("Claude 1 · via CLIProxyAPI");
-    expect(formatSetBillingAccountName("anthropic:via:cliproxy:a1", "anthropic")).toBe("Claude (a1) · via CLIProxyAPI");
+    expect(formatSetBillingAccountName("anthropic:via:cliproxy:a1", "anthropic")).toBe("Claude · via CLIProxyAPI");
     expect(formatSetBillingAccountName("google-antigravity:via:cliproxy:a8", "google-antigravity")).toBe(
-      "Google Antigravity (a8) · via CLIProxyAPI",
+      "Google Antigravity · via CLIProxyAPI",
     );
     expect(formatSetBillingAccountName("anthropic:via:cliproxy:a1", "anthropic")).not.toContain("via:cliproxy:a1");
     expect(formatSetBillingAccountName("cliproxy:default", "cliproxy")).toBe("Cliproxy");

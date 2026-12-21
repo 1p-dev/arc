@@ -47,7 +47,7 @@ import { redirectMigratedSessionModelPin } from "./migrated-model-pin.js";
 import { readModelInitiatedBy } from "./model-initiated-by.js";
 import { applyModelOverrideToSessionEntry } from "./model-overrides.js";
 import { trackOffPathEntryWrite } from "./off-path-entry-writes.js";
-import { supersedeSessionModelPin } from "./superseded-model-pin.js";
+import { supersedablePinRef, supersedeSessionModelPin } from "./superseded-model-pin.js";
 
 const log = createSubsystemLogger("model-router");
 
@@ -71,6 +71,8 @@ export type ReconcileSessionModelPinResult = {
   changed: boolean;
   migrated: boolean;
   superseded: boolean;
+  /** The pin's `provider/model` before a superseded pin moved to its successor, when one moved. */
+  supersededFrom?: string;
   repinned: boolean;
   repinNotice?: RepinNotice;
   temporaryFallback?: TemporaryFallbackNotice;
@@ -347,6 +349,54 @@ function persistTemporaryFallbackClear(params: {
   trackOffPathEntryWrite(write);
 }
 
+/** The accounts store a pin is read against: the one the caller injected, else the agent's, else none. */
+function pinAuthStore(deps: ReconcileSessionModelPinDeps | undefined): AuthProfileStore | null {
+  if (deps?.evaluateDeps?.store !== undefined) {
+    return deps.evaluateDeps.store;
+  }
+  try {
+    return ensureAuthProfileStore(deps?.evaluateDeps?.agentDir, { allowKeychainPrompt: false });
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The two redirects a pin takes before it is read, in order: a migrated legacy
+ * ref, then a superseded model. Shared by the turn's reconcile and the
+ * read-only preview so the two cannot drift; with no store path neither
+ * redirect persists.
+ */
+function applyPinRedirects(params: {
+  entry: SessionEntry;
+  store: AuthProfileStore | null;
+  storePath?: string;
+  sessionKey?: string;
+  deps?: Pick<ReconcileSessionModelPinDeps, "resolveMigratedModelRef">;
+}): { migrated: boolean; superseded: boolean; supersededFrom?: string } {
+  const { entry, store } = params;
+  const migrated = redirectMigratedSessionModelPin({
+    entry,
+    storePath: params.storePath,
+    sessionKey: params.sessionKey,
+    ...(params.deps?.resolveMigratedModelRef ? { resolveMigratedModelRef: params.deps.resolveMigratedModelRef } : {}),
+    hasProfile: (profileId) => Boolean(store?.profiles?.[profileId]),
+  });
+  const beforeSupersede = supersedablePinRef(entry);
+  const superseded = supersedeSessionModelPin({
+    entry,
+    storePath: params.storePath,
+    sessionKey: params.sessionKey,
+  });
+  return {
+    migrated,
+    superseded,
+    ...(superseded && beforeSupersede
+      ? { supersededFrom: `${beforeSupersede.provider}/${beforeSupersede.model}` }
+      : {}),
+  };
+}
+
 /**
  * Reconcile a single session entry's model pin and return full details (migrated, superseded,
  * repinned with `repinNotice`, or kept pin with `temporaryFallback`). Zero full scans.
@@ -378,27 +428,13 @@ export function reconcileSessionModelPinDetailed(params: {
     return empty;
   }
   const entry = params.entry;
-  const store =
-    params.deps?.evaluateDeps?.store !== undefined
-      ? params.deps.evaluateDeps.store
-      : (() => {
-          try {
-            return ensureAuthProfileStore(params.deps?.evaluateDeps?.agentDir, { allowKeychainPrompt: false });
-          } catch {
-            return null;
-          }
-        })();
-  const migrated = redirectMigratedSessionModelPin({
+  const store = pinAuthStore(params.deps);
+  const { migrated, superseded, supersededFrom } = applyPinRedirects({
     entry,
+    store,
     storePath: params.storePath,
     sessionKey: params.sessionKey,
-    ...(params.deps?.resolveMigratedModelRef ? { resolveMigratedModelRef: params.deps.resolveMigratedModelRef } : {}),
-    hasProfile: (profileId) => Boolean(store?.profiles?.[profileId]),
-  });
-  const superseded = supersedeSessionModelPin({
-    entry,
-    storePath: params.storePath,
-    sessionKey: params.sessionKey,
+    deps: params.deps,
   });
 
   const pin = readPinRef(entry, store);
@@ -407,6 +443,7 @@ export function reconcileSessionModelPinDetailed(params: {
       changed: migrated || superseded,
       migrated,
       superseded,
+      ...(supersededFrom ? { supersededFrom } : {}),
       repinned: false,
     };
   }
@@ -463,6 +500,7 @@ export function reconcileSessionModelPinDetailed(params: {
       changed: migrated || superseded || clearedTempFallback,
       migrated,
       superseded,
+      ...(supersededFrom ? { supersededFrom } : {}),
       repinned: false,
     };
   }
@@ -495,6 +533,7 @@ export function reconcileSessionModelPinDetailed(params: {
       changed: migrated || superseded,
       migrated,
       superseded,
+      ...(supersededFrom ? { supersededFrom } : {}),
       repinned: false,
       temporaryFallback,
     };
@@ -610,6 +649,7 @@ export function reconcileSessionModelPinDetailed(params: {
           changed: true,
           migrated,
           superseded,
+          ...(supersededFrom ? { supersededFrom } : {}),
           repinned: true,
           repinNotice,
         };
@@ -621,6 +661,7 @@ export function reconcileSessionModelPinDetailed(params: {
     changed: migrated || superseded,
     migrated,
     superseded,
+    ...(supersededFrom ? { supersededFrom } : {}),
     repinned: false,
   };
 }
@@ -637,4 +678,49 @@ export function reconcileSessionModelPin(params: {
   deps?: ReconcileSessionModelPinDeps;
 }): boolean {
   return reconcileSessionModelPinDetailed(params).changed;
+}
+
+export type SessionModelPinPreview = {
+  /** The pin a turn would run, `provider/model`, after the redirects below. */
+  model: string;
+  /** The pin's account, when it names one. */
+  profileId?: string;
+  /** The pin as stored, `provider/model`, when a migrated-ref redirect would move it. */
+  migratedFrom?: string;
+  /** The pin before a superseded move, `provider/model`, when its model is superseded. */
+  supersededFrom?: string;
+  /** The entry as the turn would see it after the redirects: a copy, never the stored row. */
+  entry: SessionEntry;
+};
+
+/**
+ * The chat's pin as its next turn would read it, with nothing written: the
+ * same migrated-ref and superseded redirects `reconcileSessionModelPinDetailed`
+ * runs first, applied to a copy of the entry and with no store path, so neither
+ * redirect persists. The availability step after them is left out: it needs a
+ * live verdict and may repin, which a read must not do. Undefined for a chat
+ * with no pin, and for a harness chat (whose model the reconcile leaves alone).
+ */
+export function previewSessionModelPin(params: {
+  entry: SessionEntry | undefined;
+  deps?: Pick<ReconcileSessionModelPinDeps, "resolveMigratedModelRef" | "evaluateDeps">;
+}): SessionModelPinPreview | undefined {
+  if (!params.entry || params.entry.acp || !params.entry.modelOverride?.trim()) {
+    return undefined;
+  }
+  const entry: SessionEntry = structuredClone(params.entry);
+  const store = pinAuthStore(params.deps);
+  const stored = readPinRef(entry, store);
+  const { migrated, supersededFrom } = applyPinRedirects({ entry, store, deps: params.deps });
+  const pin = readPinRef(entry, store);
+  if (!pin) {
+    return undefined;
+  }
+  return {
+    model: `${pin.provider}/${pin.model}`,
+    ...(pin.profileId ? { profileId: pin.profileId } : {}),
+    ...(migrated && stored ? { migratedFrom: `${stored.provider}/${stored.model}` } : {}),
+    ...(supersededFrom ? { supersededFrom } : {}),
+    entry,
+  };
 }

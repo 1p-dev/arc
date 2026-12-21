@@ -21,9 +21,11 @@ import type { TraceStep } from "../canon/displacement.js";
 import { rowDropReason } from "../canon/model-routability.js";
 import { describeProviderAccount } from "../canon/provider-account-subject.js";
 import { curatedBareModelCandidates } from "../catalog/curated-models.js";
+import { accountKindForCredential } from "./account-plan-predicate.js";
 import { resolveProviderAccountRoutability } from "./auth-profiles/routability.js";
 import type { AuthProfileStore } from "./auth-profiles/types.js";
 import { isProfileInCooldown } from "./auth-profiles/usage.js";
+import { isVirtualAccountCredential } from "./auth-profiles/virtual-account-fields.js";
 import type { FallbackAttempt, ModelCandidate } from "./model-fallback.types.js";
 import { modelKey } from "./model-key.js";
 import { normalizeProviderId } from "./provider-id.js";
@@ -148,11 +150,16 @@ export function resolveKeysThatCouldServe(params: {
           continue;
         }
         const credential = store.profiles[profileId]; // secret-scan-ok -- typed runtime value, not a literal secret
+        const viaLabel = isVirtualAccountCredential(credential) ? credential.via.label : undefined;
+        const accountKind = credential
+          ? (accountKindForCredential(credential.provider, credential) ?? credential.type)
+          : "api";
         const { subject } = describeProviderAccount({
           provider: credential?.provider ?? provider,
           profileId,
           accountName: authProfileDisplayName(credential),
-          email: credential?.email,
+          accountKind,
+          ...(viaLabel ? { viaLabel } : {}),
         });
         found.set(profileId, { provider, profileId, subject, ref: `${provider}/${attempt.model}` });
       }

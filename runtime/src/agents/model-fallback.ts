@@ -107,7 +107,13 @@ import { type ChatRowJudge, readChatRowJudge } from "./routing/chat-row-routabil
 import { turnedOffRefusal } from "./routing/kind-resolver.js";
 import { isTurnedOffForKind } from "./routing/kind-sources.js";
 import { ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL } from "./routing/pool-fence-seen.js";
-import { DEFAULT_ACCOUNT_POOL_ID, isHardPoolFenceId, UNREADABLE_ACCOUNT_POOL_ID } from "./routing/pools-store.js";
+import {
+  DEFAULT_ACCOUNT_POOL_ID,
+  isHardPoolFenceId,
+  isPoolListFenced,
+  readAccountPool,
+  UNREADABLE_ACCOUNT_POOL_ID,
+} from "./routing/pools-store.js";
 import {
   getPrimedCapabilities,
   getPrimedContextWindow,
@@ -115,7 +121,7 @@ import {
   markRouteModelUnavailable,
   resolveRoute,
 } from "./routing/router.js";
-import { effectiveTurnUseContext } from "./turn-use-scope.js";
+import { currentTurnUseScope, effectiveTurnUseContext } from "./turn-use-scope.js";
 
 const log = createSubsystemLogger("model-fallback");
 
@@ -781,27 +787,70 @@ function throwFallbackFailureSummary(params: {
 }
 
 function resolveAvailableProvidersOutsideChain(params: {
+  cfg?: PlayerOneConfig;
   authStore: ReturnType<typeof ensureAuthProfileStore> | null;
   candidates: readonly ModelCandidate[];
+  poolId?: string;
+  turnContext?: TurnUseContext;
 }): string[] {
-  if (!params.authStore) {
+  const authStore = params.authStore;
+  if (!authStore) {
     return [];
   }
   const configuredProviders = new Set(params.candidates.map((candidate) => normalizeProviderId(candidate.provider)));
-  const availableProviders = new Set<string>();
-  for (const [profileId, credential] of Object.entries(params.authStore.profiles)) {
+  const candidateProviders = new Set<string>();
+  for (const credential of Object.values(authStore.profiles)) {
     const provider = normalizeProviderId(credential.provider);
-    if (
-      provider &&
-      !configuredProviders.has(provider) &&
-      !isManagedInfrastructureCredential(credential) &&
-      evaluateStoredCredentialEligibility({ credential }).eligible &&
-      !isProfileInCooldown(params.authStore, profileId)
-    ) {
-      availableProviders.add(provider);
+    if (provider && !configuredProviders.has(provider) && !isManagedInfrastructureCredential(credential)) {
+      candidateProviders.add(provider);
     }
   }
-  return Array.from(availableProviders);
+  const availableProviders: string[] = [];
+  for (const provider of candidateProviders) {
+    // Reuse the canonical pool-boundary account selector so hints never name accounts outside the turn's pool.
+    const order = resolveAuthProfileOrder({
+      cfg: params.cfg,
+      store: authStore,
+      provider,
+      ...(params.poolId ? { poolId: params.poolId } : {}),
+      routableFor: "chat",
+      ...(params.turnContext ? { turnContext: params.turnContext } : {}),
+    });
+    const hasUsable = order.some((profileId) => {
+      const credential = authStore.profiles[profileId]; // secret-scan-ok -- typed runtime value, not a literal secret
+      return (
+        credential !== undefined &&
+        !isManagedInfrastructureCredential(credential) &&
+        evaluateStoredCredentialEligibility({ credential }).eligible &&
+        !isProfileInCooldown(authStore, profileId)
+      );
+    });
+    if (hasUsable) {
+      availableProviders.push(provider);
+    }
+  }
+  return availableProviders;
+}
+
+function resolveTerminalPoolHint(params: { poolId?: string; outside: boolean }): {
+  fenced: boolean;
+  name?: string;
+  outside?: boolean;
+} {
+  const fenced = isPoolListFenced(params.poolId);
+  if (params.outside) {
+    return { fenced, outside: true };
+  }
+  if (!fenced || params.poolId === UNREADABLE_ACCOUNT_POOL_ID) {
+    return { fenced };
+  }
+  let name: string | undefined;
+  try {
+    name = readAccountPool(params.poolId?.trim().toLowerCase() || DEFAULT_ACCOUNT_POOL_ID)?.name?.trim() || undefined;
+  } catch {
+    name = undefined;
+  }
+  return { fenced: true, ...(name ? { name } : {}) };
 }
 
 function resolveImageFallbackCandidates(params: {
@@ -2634,6 +2683,8 @@ export async function runWithModelFallback<T>(params: {
     label: "models",
     formatAttempt: formatModelAttempt,
   });
+  const isExplicitlyOutside = params.turnContext?.outside === true || currentTurnUseScope()?.outside === true;
+  const terminalPoolHint = resolveTerminalPoolHint({ poolId: activePoolId, outside: isExplicitlyOutside });
   const terminalFailure = createModelFallbackFailureError({
     message: rawError,
     attempts,
@@ -2642,15 +2693,21 @@ export async function runWithModelFallback<T>(params: {
     requestedRef: `${params.provider}/${params.model}`,
     priorTrace: [...priorTrace, ...deferredTraceRows()],
     // Keys kept out of automatic use name the operator's accounts, a /model pick and the Used for panel: the operator's
-    // to act on. An outsider's turn (or an unknown one) gets the plain failure only (T-1207 Done Gate).
+    // to act on. An outsider's turn (or an unknown one) gets the plain failure only.
     ...(effectiveTurnUseContext(params.turnContext).outside
       ? {}
       : { keysThatCouldServe: resolveKeysThatCouldServe({ store: authStore, attempts }) }),
     // A provider passed over as not routable is named by the key sentence, not offered as "outside the chain".
-    availableProviderIds: resolveAvailableProvidersOutsideChain({
-      authStore,
-      candidates: [...candidates, ...notRoutableCandidates],
-    }),
+    availableProviderIds: isExplicitlyOutside
+      ? []
+      : resolveAvailableProvidersOutsideChain({
+          cfg: params.cfg,
+          authStore,
+          candidates: [...candidates, ...notRoutableCandidates],
+          ...(activePoolId ? { poolId: activePoolId } : {}),
+          ...(params.turnContext ? { turnContext: params.turnContext } : {}),
+        }),
+    poolHint: terminalPoolHint,
     retryAfterMs: resolveTerminalRetryAfterMs({
       authStore,
       candidates: consideredCandidates,
