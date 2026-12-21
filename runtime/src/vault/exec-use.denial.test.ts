@@ -57,6 +57,9 @@ describe("buildVaultCommandDenialMessage", () => {
 
     expect(message).toContain("oc_vault action=access_request");
     expect(message).toContain("vault-router");
+    // A key held back by a block is lent per job: a grant alone will not open it, and the refusal says what to ask.
+    expect(message).toContain("If access_request answers use_held");
+    expect(message).toContain("lend it to you for this job");
   });
 
   it("does not repeat the Project when the item already lives in the caller's", () => {
