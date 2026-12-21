@@ -265,7 +265,7 @@ const CLAUDE_VIEW: HarnessPoolView = {
   settings: {
     maker: "Anthropic",
     reporting: { on: false, source: "default", switches: "", sources: [] },
-    connectors: { on: true, source: "operator", service: "claude.ai", switches: "", doc: "" },
+    connectors: { on: true, source: "chosen", service: "claude.ai", switches: "", doc: "" },
   },
   now: NOW,
 };
@@ -952,7 +952,7 @@ describe("Harnesses inventory and Set up", () => {
     const agyDetailView: HarnessPoolView = {
       ...ANTIGRAVITY_VIEW,
       defaultMachineId: "node-wsl",
-      quotaHold: { thresholdPercent: 3, defaultPercent: 3, chosen: false },
+      quotaHold: { thresholdPercent: 3, defaultPercent: 3 },
       machines: [
         {
           nodeId: "node-wsl",

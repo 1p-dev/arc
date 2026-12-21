@@ -596,7 +596,7 @@ function HarnessInventoryRow({
                                         size="sm"
                                         disabled={reauthDisabled}
                                         aria-label={`Sign in again for ${displayName}`}
-                                        title={!reauthCheck.allowed ? reauthCheck.reason : undefined}
+                                        title={reauthCheck.allowed === false ? reauthCheck.reason : undefined}
                                         onClick={() => void onSignInAgain(signIn)}
                                         data-harness-instance-signin-reauth={signIn.id}
                                         className={cn(
