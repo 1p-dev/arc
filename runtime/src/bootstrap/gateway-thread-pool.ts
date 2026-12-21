@@ -48,6 +48,7 @@ export async function sizeGatewayThreadPool(params: {
     return { applied: false, reason: "operator-set" };
   }
   env[POOL_SIZE_ENV] = String(GATEWAY_THREAD_POOL_SIZE);
+  recordSizing(GATEWAY_THREAD_POOL_SIZE);
   try {
     await (params.startPool ?? (() => fs.promises.stat(process.execPath)))();
   } catch {
@@ -82,6 +83,45 @@ export function countLibuvWorkerThreads(taskDir = "/proc/self/task"): number | n
 }
 
 /**
+ * The size this process asked for, kept on a process-wide slot so the gateway
+ * server's startup log can report it: the entry sizes the pool long before the
+ * server's logger exists, and any `gateway` subcommand (`gateway call … --json`)
+ * must print nothing it did not print before.
+ */
+const SIZING_KEY = Symbol.for("player-one.bootstrap.gateway-thread-pool.asked");
+
+function recordSizing(size: number): void {
+  (globalThis as Record<symbol, unknown>)[SIZING_KEY] = size;
+}
+
+/** The size this process's entry asked for, or null when it left the pool alone. */
+export function recordedGatewayThreadPoolSize(): number | null {
+  const size = (globalThis as Record<symbol, unknown>)[SIZING_KEY];
+  return typeof size === "number" ? size : null;
+}
+
+/** For tests: forget a recorded sizing. */
+export function resetGatewayThreadPoolRecordForTests(): void {
+  delete (globalThis as Record<symbol, unknown>)[SIZING_KEY];
+}
+
+/**
+ * The gateway server's startup line for the pool, through the server's own
+ * logger: nothing when the entry left the pool alone (an operator's value, or
+ * not a gateway process), otherwise the size asked for and the count running.
+ */
+export function logRecordedGatewayThreadPool(
+  log: { info: (line: string) => void; warn: (line: string) => void },
+  asked: number | null = recordedGatewayThreadPoolSize(),
+  workers: number | null = countLibuvWorkerThreads(),
+): void {
+  if (asked === null) {
+    return;
+  }
+  logGatewayThreadPool(asked, workers, log);
+}
+
+/**
  * The boot line that shows whether the size took effect: the worker count read
  * back from the running threads beside the size asked for. A different count
  * means something used the pool before it was sized, and warns.
@@ -89,20 +129,17 @@ export function countLibuvWorkerThreads(taskDir = "/proc/self/task"): number | n
 export function logGatewayThreadPool(
   asked: number,
   workers: number | null,
-  log: { info: (line: string) => void; warn: (line: string) => void } = {
-    info: (line) => console.log(line),
-    warn: (line) => console.warn(line),
-  },
+  log: { info: (line: string) => void; warn: (line: string) => void },
 ): void {
   if (workers === null) {
-    log.info(`[gateway] file thread pool: asked for ${asked} workers; the running count is unknown on this platform`);
+    log.info(`file thread pool: asked for ${asked} workers; the running count is unknown on this platform`);
     return;
   }
   if (workers !== asked) {
     log.warn(
-      `[gateway] file thread pool: ${workers} workers running, but ${asked} were asked for; something used the pool before it was sized`,
+      `file thread pool: ${workers} workers running, but ${asked} were asked for; something used the pool before it was sized`,
     );
     return;
   }
-  log.info(`[gateway] file thread pool: ${workers} workers (asked for ${asked})`);
+  log.info(`file thread pool: ${workers} workers (asked for ${asked})`);
 }

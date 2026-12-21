@@ -1,5 +1,6 @@
 import chalk from "chalk";
 import { resolveConfiguredModelRef } from "../agents/model-selection.js";
+import { logRecordedGatewayThreadPool } from "../bootstrap/gateway-thread-pool.js";
 import type { loadConfig } from "../config/config.js";
 import { getResolvedLoggerSettings } from "../logging.js";
 import { collectEnabledInsecureOrDangerousFlags } from "../security/dangerous-config-flags.js";
@@ -26,6 +27,8 @@ export function logGatewayStartup(params: {
   const listenEndpoints = hosts.map((host) => `${scheme}://${formatHost(host)}:${params.port}`);
   params.log.info(`listening on ${listenEndpoints.join(", ")} (PID ${process.pid})`);
   params.log.info(`log file: ${getResolvedLoggerSettings().file}`);
+  // Whether the entry's thread-pool size took effect (gateway-thread-pool.ts).
+  logRecordedGatewayThreadPool(params.log);
   if (params.isNixMode) {
     params.log.info("gateway: running in Nix mode (config managed externally)");
   }

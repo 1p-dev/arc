@@ -3,11 +3,7 @@ import { spawn } from "node:child_process";
 import { enableCompileCache } from "node:module";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
-import {
-  countLibuvWorkerThreads,
-  logGatewayThreadPool,
-  sizeGatewayThreadPool,
-} from "./bootstrap/gateway-thread-pool.js";
+import { sizeGatewayThreadPool } from "./bootstrap/gateway-thread-pool.js";
 import { CLI_COMMAND_NAME, CLI_WRAPPER_ENTRY_PAIRS } from "./canon/cli-launcher.js";
 import { formatProductVersionLine } from "./canon/product-name.js";
 import { getPrimaryCommand, isRootHelpInvocation, isRootVersionInvocation } from "./cli/argv.js";
@@ -53,7 +49,7 @@ if (
 } else {
   // First, before anything else here can touch libuv's thread pool: its size
   // is fixed when it first takes work (see gateway-thread-pool.ts).
-  const threadPool = await sizeGatewayThreadPool({ command: getPrimaryCommand(process.argv) });
+  await sizeGatewayThreadPool({ command: getPrimaryCommand(process.argv) });
   const { installGaxiosFetchCompat } = await import("./infra/gaxios-fetch-compat.js");
 
   await installGaxiosFetchCompat();
@@ -149,9 +145,6 @@ if (
   process.argv = normalizeWindowsArgv(process.argv);
 
   if (!ensureCliRespawnReady()) {
-    if (threadPool.applied) {
-      logGatewayThreadPool(threadPool.size, countLibuvWorkerThreads());
-    }
     const parsed = parseCliProfileArgs(process.argv);
     if (!parsed.ok) {
       // Keep it simple; Commander will handle rich help/errors after we strip flags.

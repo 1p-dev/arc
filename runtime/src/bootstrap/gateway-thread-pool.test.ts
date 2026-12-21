@@ -1,13 +1,20 @@
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   countLibuvWorkerThreads,
   GATEWAY_THREAD_POOL_SIZE,
   logGatewayThreadPool,
+  logRecordedGatewayThreadPool,
+  recordedGatewayThreadPoolSize,
+  resetGatewayThreadPoolRecordForTests,
   sizeGatewayThreadPool,
 } from "./gateway-thread-pool.js";
+
+afterEach(() => {
+  resetGatewayThreadPoolRecordForTests();
+});
 
 const RUNTIME_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -124,7 +131,7 @@ describe("logGatewayThreadPool", () => {
   it("says the running count at info when it matches", () => {
     const { lines, log } = capture();
     logGatewayThreadPool(8, 8, log);
-    expect(lines).toEqual([["info", "[gateway] file thread pool: 8 workers (asked for 8)"]]);
+    expect(lines).toEqual([["info", "file thread pool: 8 workers (asked for 8)"]]);
   });
 
   it("warns when the running count differs from the size asked for", () => {
@@ -139,7 +146,28 @@ describe("logGatewayThreadPool", () => {
     const { lines, log } = capture();
     logGatewayThreadPool(8, null, log);
     expect(lines).toEqual([
-      ["info", "[gateway] file thread pool: asked for 8 workers; the running count is unknown on this platform"],
+      ["info", "file thread pool: asked for 8 workers; the running count is unknown on this platform"],
     ]);
+  });
+});
+
+describe("the recorded size for the gateway server's startup log", () => {
+  it("is recorded only when the entry sized the pool", async () => {
+    await sizeGatewayThreadPool({ command: "gateway", env: { UV_THREADPOOL_SIZE: "4" }, startPool: async () => {} });
+    expect(recordedGatewayThreadPoolSize()).toBeNull();
+    await sizeGatewayThreadPool({ command: "status", env: {}, startPool: async () => {} });
+    expect(recordedGatewayThreadPoolSize()).toBeNull();
+    await sizeGatewayThreadPool({ command: "gateway", env: {}, startPool: async () => {} });
+    expect(recordedGatewayThreadPoolSize()).toBe(GATEWAY_THREAD_POOL_SIZE);
+  });
+
+  it("logs nothing when nothing was recorded, and the line through the given logger when it was", () => {
+    const info = vi.fn();
+    const warn = vi.fn();
+    logRecordedGatewayThreadPool({ info, warn }, null, 8);
+    expect(info).not.toHaveBeenCalled();
+    expect(warn).not.toHaveBeenCalled();
+    logRecordedGatewayThreadPool({ info, warn }, 8, 8);
+    expect(info).toHaveBeenCalledWith("file thread pool: 8 workers (asked for 8)");
   });
 });

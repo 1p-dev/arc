@@ -1,7 +1,36 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { resetGatewayThreadPoolRecordForTests, sizeGatewayThreadPool } from "../bootstrap/gateway-thread-pool.js";
 import { logGatewayStartup } from "./server-startup-log.js";
 
 describe("gateway startup log", () => {
+  afterEach(() => {
+    resetGatewayThreadPoolRecordForTests();
+  });
+
+  it("reports the file thread pool the entry sized, through the gateway's logger only", async () => {
+    await sizeGatewayThreadPool({ command: "gateway", env: {}, startPool: async () => {} });
+    const info = vi.fn();
+    const warn = vi.fn();
+    const consoleLog = vi.spyOn(console, "log").mockImplementation(() => {});
+
+    logGatewayStartup({ cfg: {}, bindHost: "127.0.0.1", port: 18789, log: { info, warn }, isNixMode: false });
+
+    // At info when the running count matches, as a warning when it does not
+    // (this test process's own pool was not sized), "unknown" without /proc.
+    const lines = [...info.mock.calls, ...warn.mock.calls].map((c) => String(c[0]));
+    expect(lines.filter((l) => l.startsWith("file thread pool:"))).toHaveLength(1);
+    expect(consoleLog).not.toHaveBeenCalled();
+    consoleLog.mockRestore();
+  });
+
+  it("says nothing about the pool when the entry left it alone", () => {
+    const info = vi.fn();
+    const warn = vi.fn();
+    logGatewayStartup({ cfg: {}, bindHost: "127.0.0.1", port: 18789, log: { info, warn }, isNixMode: false });
+    const lines = [...info.mock.calls, ...warn.mock.calls].map((c) => String(c[0]));
+    expect(lines.some((l) => l.startsWith("file thread pool:"))).toBe(false);
+  });
+
   it("names no model, and does not throw, on a boot with no provider connected", () => {
     const info = vi.fn();
     const warn = vi.fn();
