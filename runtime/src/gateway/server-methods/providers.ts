@@ -74,6 +74,7 @@ import {
   recordRouterKeyRotation,
   unretireRouterKey,
 } from "../../agents/providers/router-key-rotation.js";
+import { isRouterParentProvider } from "../../agents/providers/router-parent.js";
 import { assertNoCredentialFields, ProviderWriteSchema } from "../../agents/providers/schema.js";
 import { fixedOriginUrlKey } from "../../agents/providers/sign-in-destination.js";
 import {
@@ -121,7 +122,7 @@ import {
   isCuratedProvider,
   type ProviderPageLinks,
 } from "../../catalog/curated-models.js";
-import { newAccountPreview } from "../../catalog/new-account-preview.js";
+import { newAccountPreview, type NewAccountPreview } from "../../catalog/new-account-preview.js";
 import { curatedProviderOffers, type ProviderOfferKind } from "../../catalog/provider-offers.js";
 import { loadConfig } from "../../config/config.js";
 import { invalidateProviderUsageSummaryCache } from "../../infra/provider-usage.js";
@@ -532,6 +533,23 @@ function parseConnectParams(params: Record<string, unknown>):
  * one place. Returns the provider id too (the discover path needs it to look up
  * the stored credential).
  */
+/**
+ * A new account's preview for the Add an account dialog: a router connection never makes images itself (its copies
+ * do, each with its own served kinds), so its card leaves image generation out, as `servedKindsOfStoredProfile` does
+ * once it is stored.
+ */
+function newAccountPreviewOfRow(providerId: string): { key: NewAccountPreview; signIn: NewAccountPreview } {
+  const preview = newAccountPreview(providerId);
+  if (!isRouterParentProvider(providerId)) {
+    return preview;
+  }
+  const withoutImages = (entry: NewAccountPreview): NewAccountPreview => ({
+    ...entry,
+    serves: entry.serves.filter((kind) => kind !== "image-generation"),
+  });
+  return { key: withoutImages(preview.key), signIn: withoutImages(preview.signIn) };
+}
+
 const trimSlash = (url: string): string => url.trim().replace(/\/+$/, "").toLowerCase();
 
 function isCliProxyTarget(providerId: string, type?: string): boolean {
@@ -2200,7 +2218,7 @@ export const providersHandlers: GatewayRequestHandlers = {
       for (const row of available) {
         // What a new key or sign-in would serve and how it would bill: the Add an account dialog groups and labels
         // its cards by these, rather than working out a sign-in's kinds itself.
-        Object.assign(row, connectCardFields(String(row.id)), { newAccount: newAccountPreview(String(row.id)) });
+        Object.assign(row, connectCardFields(String(row.id)), { newAccount: newAccountPreviewOfRow(String(row.id)) });
       }
       available.sort((a, b) => String(a.label).localeCompare(String(b.label)));
       // The catch-all: any OpenAI-compatible or Ollama endpoint by URL + captured ref.
