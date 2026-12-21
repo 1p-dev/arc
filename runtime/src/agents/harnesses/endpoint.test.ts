@@ -1,9 +1,10 @@
+import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { CLAUDE_HARNESS } from "../../canon/harnesses/index.js";
 import { HARNESS_NAME_KEYS } from "../../catalog/catalogue-format.js";
-import { harnessEndpointHome } from "./endpoint-home.js";
+import { harnessEndpointHome, installEndpointHome, removeEndpointHomePart } from "./endpoint-home.js";
 import { harnessEndpointArcModelName, harnessEndpointModelValue, harnessEndpointSpawn } from "./endpoint.js";
 
 // What a routed Claude Code is told about models (roll 120 on mai, and a runner probe with Claude Code 2.1 behind a
@@ -247,5 +248,94 @@ describe("a routed Claude Code on a model outside its own family", () => {
   it("takes the model Arc sets as the qualified id the translating surface serves", () => {
     expect(harnessEndpointModelValue("claude", GPT, "gpt-6-luna")).toBe("openai-codex/gpt-6-luna");
     expect(harnessEndpointModelValue("claude", GPT, "haiku")).toBe("haiku");
+  });
+});
+
+describe("per-session Codex endpoint home for large developer_instructions", () => {
+  const CODEX_ACCESS = { token: ACCESS.token, endpoints: ACCESS.endpoints };
+
+  it("isolates Codex into a per-session CODEX_HOME with TOML-safe developer_instructions and preserves endpoint settings", async () => {
+    const tricky = `HEAD_"quotes"_\\slash_\n\r\t_\u007f_🦀_${"a".repeat(32 * 1024 + 64)}_TAIL`;
+    const spawn = harnessEndpointSpawn(
+      "codex",
+      CODEX_ACCESS,
+      "/home/sam/.player-one/harnesses/codex/arc-endpoint",
+      undefined,
+      false,
+      {
+        tag: "a1b2c3d4e5f60718293a4b5c",
+        configOverrides: { developer_instructions: tricky },
+      },
+    );
+    expect(spawn?.settings?.part).toBe("session-a1b2c3d4e5f60718293a4b5c");
+    expect(spawn?.settings?.perSession).toBe(true);
+    expect(spawn?.environment.CODEX_HOME).toBe(
+      "/home/sam/.player-one/harnesses/codex/arc-endpoint/session-a1b2c3d4e5f60718293a4b5c",
+    );
+    expect(spawn?.environment.P1_SEAT_KEY).toBe(ACCESS.token);
+    const files = await spawn?.settings?.files();
+    const config = files?.["config.toml"] ?? "";
+    expect(config).toContain(`base_url = "${ACCESS.endpoints.openai}"`);
+    expect(config).toContain('env_key = "P1_SEAT_KEY"');
+    expect(config).not.toContain(ACCESS.token);
+    expect(config).toContain("developer_instructions = ");
+    expect(config).toContain("\\u007f");
+    expect(config).not.toContain("\u007f");
+    expect(config).toContain("HEAD_");
+    expect(config).toContain("_TAIL");
+  });
+
+  it("keeps Codex on the shared arc-endpoint home when no configOverrides are passed and uses Win32 separators for Windows roots", async () => {
+    const shared = harnessEndpointSpawn("codex", CODEX_ACCESS, "/home/sam/.player-one/harnesses/codex/arc-endpoint");
+    expect(shared?.settings?.part).toBeUndefined();
+    expect(shared?.settings?.perSession).toBeUndefined();
+    expect(shared?.environment.CODEX_HOME).toBe("/home/sam/.player-one/harnesses/codex/arc-endpoint");
+    expect((await shared?.settings?.files())?.["config.toml"]).not.toContain("developer_instructions");
+
+    const winSpawn = harnessEndpointSpawn(
+      "codex",
+      CODEX_ACCESS,
+      "C:\\Users\\sam\\.player-one\\harnesses\\codex\\arc-endpoint",
+      undefined,
+      false,
+      {
+        tag: "fedcba9876543210fedcba98",
+        configOverrides: { developer_instructions: "win instructions" },
+      },
+    );
+    expect(winSpawn?.environment.CODEX_HOME).toBe(
+      "C:\\Users\\sam\\.player-one\\harnesses\\codex\\arc-endpoint\\session-fedcba9876543210fedcba98",
+    );
+  });
+
+  it("removeEndpointHomePart removes only the targeted per-session folder and rejects invalid names", async () => {
+    const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "p1-codex-session-home-"));
+    try {
+      await installEndpointHome({ harness: "codex", stateDir, files: { "config.toml": "shared = true\n" } });
+      const sessA = await installEndpointHome({
+        harness: "codex",
+        stateDir,
+        part: "session-aaaaaaaaaaaaaaaaaaaaaaaa",
+        files: { "config.toml": 'developer_instructions = "A"\n' },
+      });
+      const sessB = await installEndpointHome({
+        harness: "codex",
+        stateDir,
+        part: "session-bbbbbbbbbbbbbbbbbbbbbbbb",
+        files: { "config.toml": 'developer_instructions = "B"\n' },
+      });
+      expect(
+        await removeEndpointHomePart({ harness: "codex", part: "session-aaaaaaaaaaaaaaaaaaaaaaaa", stateDir }),
+      ).toBe(true);
+      expect(fs.existsSync(sessA)).toBe(false);
+      expect(fs.existsSync(sessB)).toBe(true);
+      expect(fs.existsSync(path.join(stateDir, "codex", "arc-endpoint", "config.toml"))).toBe(true);
+      expect(
+        await removeEndpointHomePart({ harness: "codex", part: "session-aaaaaaaaaaaaaaaaaaaaaaaa", stateDir }),
+      ).toBe(false);
+      await expect(removeEndpointHomePart({ harness: "codex", part: "../escape", stateDir })).rejects.toThrow();
+    } finally {
+      fs.rmSync(stateDir, { recursive: true, force: true });
+    }
   });
 });

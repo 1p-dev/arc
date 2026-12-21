@@ -4,7 +4,8 @@
  * its computer (in its sign-in home there, when it has one), and its harness's pool on Arc's endpoint.
  */
 
-import { harnessDefinitionOf } from "../../canon/harnesses/index.js";
+import { readAcpSessionEntry } from "../../acp/runtime/session-meta.js";
+import { harnessDefinitionOf, type HarnessId, isMachineSignedInHarness } from "../../canon/harnesses/index.js";
 import { machineSignInProfileId } from "../../canon/machine-sign-in.js";
 import { loadConfig } from "../../config/config.js";
 import {
@@ -13,6 +14,7 @@ import {
   resolveHarnessScopeForStart,
 } from "../../gateway/harness-pool/effective-pool.js";
 import { readMachine } from "../../machines/store.js";
+import { readSessionTarget } from "../../sessions/session-target.js";
 import { getAgentHarness } from "../agent-harness/store.js";
 import { accountAgentUse, agentsMayUseAccount } from "../auth-profiles/agent-use.js";
 import { loadAuthProfileStore } from "../auth-profiles/store.js";
@@ -25,24 +27,62 @@ export async function readHarnessAgentUseFacts(
   context?: HarnessAgentUseFactsContext,
 ): Promise<HarnessAgentUseFacts> {
   const row = getAgentHarness(agentId);
-  if (!row) {
+  let sessionHarness: HarnessId | undefined = context?.harness ?? row?.harness;
+  let sessionSignInHome =
+    context?.signInHome ??
+    (row && sessionHarness && isMachineSignedInHarness(sessionHarness) ? row.signInHome || undefined : undefined);
+  let sessionMachineName: string | undefined = context?.machine ?? row?.machine ?? undefined;
+  let sessionMachineNodeId: string | undefined;
+  if (!context?.harness && context?.sessionKey?.trim()) {
+    const unreadableSession = (): HarnessAgentUseFacts => ({
+      kind: "pooled",
+      harness: row ? (harnessDefinitionOf(row.harness)?.displayName ?? row.harness) : "this session",
+      anyAllowed: false,
+      unreadable: true,
+    });
+    let sessionRead: ReturnType<typeof readAcpSessionEntry>;
+    try {
+      sessionRead = readAcpSessionEntry({ sessionKey: context.sessionKey });
+    } catch {
+      return unreadableSession();
+    }
+    if (sessionRead?.storeReadFailed) {
+      return unreadableSession();
+    }
+    const target = readSessionTarget({ sessionKey: context.sessionKey, entry: sessionRead?.entry });
+    if (target.status === "invalid") {
+      return unreadableSession();
+    }
+    if (target.status === "valid" && target.target.kind === "harness") {
+      sessionHarness = target.target.harness;
+      if (target.target.place.kind === "sidekick") {
+        sessionMachineName = target.target.place.name;
+        sessionMachineNodeId = target.target.place.nodeId;
+      }
+      sessionSignInHome = isMachineSignedInHarness(sessionHarness)
+        ? (target.target.signIn?.home ?? row?.signInHome ?? undefined)
+        : undefined;
+    }
+  }
+  if (!sessionHarness) {
     return { kind: "untouched" };
   }
-  const signIn = harnessSignIn(row.harness);
+  const ordinaryAgent = row === undefined;
+  const signIn = harnessSignIn(sessionHarness);
   if (signIn) {
     if (!signIn.agentUseSwitch) {
       return { kind: "untouched" };
     }
-    const home = row.signInHome || undefined;
+    const home = sessionSignInHome;
     const fixed = {
       kind: "fixed" as const,
       accountWords: signIn.accountWords,
-      computer: row.machine ?? agentId,
+      computer: sessionMachineName ?? agentId,
       ...(home ? { home } : {}),
     };
     try {
-      const machine = row.machine ? readMachine(row.machine) : undefined;
-      const nodeId = machine?.kind === "sidekick" ? machine.nodeId : undefined;
+      const machine = sessionMachineName ? readMachine(sessionMachineName) : undefined;
+      const nodeId = sessionMachineNodeId ?? (machine?.kind === "sidekick" ? machine.nodeId : undefined);
       // Not found reads as off (`agent-use.ts` says why).
       const state = nodeId
         ? accountAgentUse(loadAuthProfileStore(), machineSignInProfileId(nodeId, signIn.provider, home))
@@ -53,7 +93,7 @@ export async function readHarnessAgentUseFacts(
       return { ...fixed, allowed: false };
     }
   }
-  const harnessName = harnessDefinitionOf(row.harness)?.displayName ?? row.harness;
+  const harnessName = harnessDefinitionOf(sessionHarness)?.displayName ?? sessionHarness;
   let store: AuthProfileStore;
   let listed: string[];
   try {
@@ -84,7 +124,8 @@ export async function readHarnessAgentUseFacts(
             ...(context?.sessionPoolAssignedBy ? { sessionPoolAssignedBy: context.sessionPoolAssignedBy } : {}),
           };
     const listedAccounts = readEffectiveHarnessListedAccounts({
-      harness: row.harness,
+      harness: sessionHarness,
+      ...(ordinaryAgent ? { poolHarness: "arc" } : {}),
       ...(scope ? { scope } : {}),
       store,
       cfg,

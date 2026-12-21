@@ -441,6 +441,16 @@ export const ModelsListParamsSchema = Type.Object(
 
 export const RoutingGetParamsSchema = Type.Object({}, { additionalProperties: false });
 
+export const RoutingEligibleHarnessesParamsSchema = Type.Object(
+  {
+    entry: Type.Optional(NonEmptyString),
+    agentId: Type.Optional(NonEmptyString),
+    projectId: Type.Optional(NonEmptyString),
+    poolId: Type.Optional(NonEmptyString),
+  },
+  { additionalProperties: false },
+);
+
 export const RoutingSetParamsSchema = Type.Object(
   {
     table: Type.Unknown(),

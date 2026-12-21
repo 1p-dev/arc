@@ -2883,6 +2883,99 @@ describe("agentCommand", () => {
       }
     });
 
+    it("logs the stored pin a turn moved off a superseded model as pinFrom, beside the model that ran", async () => {
+      const { curatedSuccessor } = await import("../catalog/curated-models.js");
+      const successor = curatedSuccessor("anthropic", "claude-opus-5")!;
+      const lines: string[] = [];
+      const push = (line: string) => lines.push(line);
+      decisionLogTesting.setBaseForTest({ info: push, warn: push, error: push });
+      try {
+        await withTempHome(async (home) => {
+          const store = path.join(home, "sessions.json");
+          const sessionKey = "agent:main:main:superseded-pin";
+          writeSessionStoreSeed(store, {
+            [sessionKey]: {
+              sessionId: "session-superseded-pin",
+              updatedAt: Date.now(),
+              providerOverride: "anthropic",
+              modelOverride: "claude-opus-5",
+            },
+          });
+          seedRoutingDefaultChain(["anthropic/claude-test-sonnet"]);
+          mockConfig(home, store, {
+            models: { [`anthropic/${successor}`]: {}, "anthropic/claude-test-sonnet": {} },
+          });
+          vi.mocked(loadModelCatalog).mockResolvedValue([
+            { id: successor, name: "Opus", provider: "anthropic" },
+            { id: "claude-test-sonnet", name: "Sonnet", provider: "anthropic" },
+          ]);
+
+          await agentCommand({ message: "a chat turn", sessionKey }, runtime);
+          await agentCommand({ message: "the next turn", sessionKey }, runtime);
+
+          const decisions = lines.filter((line) => line.includes("evt=model-route-decision"));
+          expect(decisions).toHaveLength(2);
+          expect(decisions[0]).toContain(`model=anthropic/${successor}`);
+          expect(decisions[0]).toContain("by=pin");
+          expect(decisions[0]).toContain("pinFrom=anthropic/claude-opus-5");
+          // The pin moved on the first turn, so the next one has nothing to name.
+          expect(decisions[1]).toContain(`model=anthropic/${successor}`);
+          expect(decisions[1]).not.toContain("pinFrom=");
+        });
+      } finally {
+        decisionLogTesting.setBaseForTest(undefined);
+      }
+    });
+
+    it("has no pinFrom when the caller names the model, even though the turn moved the pin", async () => {
+      const { curatedSuccessor } = await import("../catalog/curated-models.js");
+      const successor = curatedSuccessor("anthropic", "claude-opus-5")!;
+      const lines: string[] = [];
+      const push = (line: string) => lines.push(line);
+      decisionLogTesting.setBaseForTest({ info: push, warn: push, error: push });
+      try {
+        await withTempHome(async (home) => {
+          const store = path.join(home, "sessions.json");
+          const sessionKey = "agent:main:main:superseded-pin-caller";
+          writeSessionStoreSeed(store, {
+            [sessionKey]: {
+              sessionId: "session-superseded-pin-caller",
+              updatedAt: Date.now(),
+              providerOverride: "anthropic",
+              modelOverride: "claude-opus-5",
+            },
+          });
+          seedRoutingDefaultChain(["anthropic/claude-test-sonnet"]);
+          mockConfig(home, store, {
+            models: { [`anthropic/${successor}`]: {}, "anthropic/claude-test-sonnet": {} },
+          });
+          vi.mocked(loadModelCatalog).mockResolvedValue([
+            { id: successor, name: "Opus", provider: "anthropic" },
+            { id: "claude-test-sonnet", name: "Sonnet", provider: "anthropic" },
+          ]);
+
+          await agentCommandFromIngress(
+            {
+              message: "a caller-named turn",
+              sessionKey,
+              senderIsOwner: true,
+              allowModelOverride: true,
+              provider: "anthropic",
+              model: "claude-test-sonnet",
+            },
+            runtime,
+          );
+
+          const decisions = lines.filter((line) => line.includes("evt=model-route-decision"));
+          expect(decisions).toHaveLength(1);
+          expect(decisions[0]).toContain("by=caller");
+          expect(decisions[0]).not.toContain("pinFrom=");
+        });
+      } finally {
+        decisionLogTesting.setBaseForTest(undefined);
+      }
+    });
+
     it("temporarily routes a voice turn while preserving the chat model", async () => {
       await withTempHome(async (home) => {
         const store = path.join(home, "sessions.json");

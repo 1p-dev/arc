@@ -13,11 +13,15 @@
 
 import { boundHarnessTargetConflict } from "../../agents/agent-harness/bound-target.js";
 import { buildHarnessHandOver } from "../../agents/agent-harness/hand-over.js";
+import { isOrdinaryAgentAuthorizedForHarnessTarget } from "../../agents/agent-harness/ordinary-eligibility.js";
 import { resolveHarnessAgentTarget } from "../../agents/agent-harness/start-target.js";
 import { getAgentHarness } from "../../agents/agent-harness/store.js";
+import { resolveAgentWorkspaceDir } from "../../agents/agent-scope.js";
+import { type HarnessId, isMachineSignedInHarness } from "../../canon/harnesses/index.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { HarnessSessionTarget, SessionEntry } from "../../config/sessions/types.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { readMachine } from "../../machines/store.js";
 import { normalizeAgentId, parseAgentSessionKey } from "../../routing/session-key.js";
 import { readSessionTarget } from "../../sessions/session-target.js";
 import { AcpRuntimeError } from "../runtime/errors.js";
@@ -62,10 +66,23 @@ function assertBoundHarnessTargetMatchesResolved(params: {
   agentId: string | undefined;
   boundTarget: HarnessSessionTarget;
   resolved: ReturnType<typeof resolveHarnessAgentTarget>;
+  cfg?: PlayerOneConfig;
 }): void {
-  const { sessionKey, agentId, boundTarget, resolved } = params;
+  const { sessionKey, agentId, boundTarget, resolved, cfg } = params;
   if (resolved.kind === "none" || !agentId) {
-    if (boundTarget.place.kind === "sidekick" || !agentId || normalizeAgentId(agentId) !== boundTarget.harness) {
+    const seededSelf =
+      boundTarget.place.kind === "gateway" &&
+      Boolean(agentId) &&
+      normalizeAgentId(agentId ?? "") === boundTarget.harness;
+    const ordinaryAuthorized =
+      Boolean(agentId) &&
+      isOrdinaryAgentAuthorizedForHarnessTarget({
+        agentId: agentId ?? "",
+        harness: boundTarget.harness,
+        placeKind: boundTarget.place.kind,
+        ...(cfg ? { cfg } : {}),
+      });
+    if (!seededSelf && !ordinaryAuthorized) {
       throw new AcpRuntimeError(
         "ACP_SESSION_INIT_FAILED",
         `Session ${sessionKey} is bound to harness "${boundTarget.harness}", which no longer matches an authorized harness agent.`,
@@ -92,22 +109,44 @@ function assertBoundHarnessTargetMatchesResolved(params: {
  */
 export async function readHarnessAgentRouting(
   sessionKey: string,
-  opts?: { cfg?: PlayerOneConfig; entry?: SessionEntry },
+  opts?: { cfg?: PlayerOneConfig; entry?: SessionEntry; harness?: HarnessId; machine?: string; signInHome?: string },
 ): Promise<HarnessAgentRouting | undefined> {
   const boundTarget = readBoundHarnessSessionTarget({ sessionKey, cfg: opts?.cfg, entry: opts?.entry });
   const agentId = parseAgentSessionKey(sessionKey)?.agentId;
   if (boundTarget) {
     const resolved = agentId ? resolveHarnessAgentTarget({ agentId }) : { kind: "none" as const };
-    assertBoundHarnessTargetMatchesResolved({ sessionKey, agentId, boundTarget, resolved });
+    assertBoundHarnessTargetMatchesResolved({
+      sessionKey,
+      agentId,
+      boundTarget,
+      resolved,
+      ...(opts?.cfg ? { cfg: opts.cfg } : {}),
+    });
   }
   const row = agentId ? getAgentHarness(agentId) : undefined;
-  return row
-    ? {
-        ...(row.routingProfile ? { routingProfile: row.routingProfile } : {}),
-        ...(row.machine ? { machine: row.machine } : {}),
-        ...(row.machine && row.signInHome ? { signInHome: row.signInHome } : {}),
-      }
-    : undefined;
+  const sessionHarness = boundTarget?.harness ?? opts?.harness ?? row?.harness;
+  const effectiveSignInHome =
+    boundTarget?.signIn?.home ?? opts?.signInHome ?? (row?.signInHome ? row.signInHome : undefined);
+  if (row) {
+    return {
+      ...(row.routingProfile ? { routingProfile: row.routingProfile } : {}),
+      ...(row.machine ? { machine: row.machine } : {}),
+      ...(row.machine && effectiveSignInHome && sessionHarness && isMachineSignedInHarness(sessionHarness)
+        ? { signInHome: effectiveSignInHome }
+        : {}),
+    };
+  }
+  const ordinaryMachine =
+    boundTarget?.place.kind === "sidekick" ? boundTarget.place.name : opts?.machine?.trim() || undefined;
+  if (ordinaryMachine) {
+    return {
+      machine: ordinaryMachine,
+      ...(effectiveSignInHome && sessionHarness && isMachineSignedInHarness(sessionHarness)
+        ? { signInHome: effectiveSignInHome }
+        : {}),
+    };
+  }
+  return undefined;
 }
 
 export async function readHarnessSessionStart(params: {
@@ -115,6 +154,9 @@ export async function readHarnessSessionStart(params: {
   sessionKey: string;
   cwd: string | undefined;
   entry?: SessionEntry;
+  harness?: HarnessId;
+  machine?: string;
+  signInHome?: string;
 }): Promise<HarnessSessionStart> {
   const boundTarget = readBoundHarnessSessionTarget({
     sessionKey: params.sessionKey,
@@ -129,18 +171,77 @@ export async function readHarnessSessionStart(params: {
       agentId,
       boundTarget,
       resolved,
+      cfg: params.cfg,
     });
   }
   if (resolved.kind === "none" || !agentId) {
+    const ordinaryHarness = boundTarget?.harness ?? params.harness;
+    const ordinarySidekick: { name: string; nodeId: string } | undefined =
+      boundTarget?.place.kind === "sidekick"
+        ? { name: boundTarget.place.name, nodeId: boundTarget.place.nodeId }
+        : params.machine?.trim()
+          ? (() => {
+              const found = readMachine(params.machine.trim());
+              return found?.kind === "sidekick" ? { name: found.name, nodeId: found.nodeId } : undefined;
+            })()
+          : undefined;
+    const placeKind = ordinarySidekick ? "sidekick" : "gateway";
+    if (
+      agentId &&
+      ordinaryHarness &&
+      isOrdinaryAgentAuthorizedForHarnessTarget({
+        agentId,
+        harness: ordinaryHarness,
+        placeKind,
+        cfg: params.cfg,
+      })
+    ) {
+      const home = resolveAgentWorkspaceDir(params.cfg, agentId);
+      const handOver = await buildHarnessHandOver({
+        agentId,
+        sessionKey: params.sessionKey,
+        harness: ordinaryHarness,
+        cfg: params.cfg,
+        ...(ordinarySidekick ? { machine: ordinarySidekick } : {}),
+      });
+      const deliveredHandOver = {
+        text: handOver.systemPrompt,
+        hash: handOverHash(handOver.systemPrompt),
+        inArc: handOver.inArc,
+        arcSkill: handOver.arcSkill,
+      };
+      if (ordinarySidekick) {
+        const effectiveSignInHome = boundTarget?.signIn?.home ?? params.signInHome;
+        return {
+          additionalDirectories: [],
+          readOnly: false,
+          computer: {
+            name: ordinarySidekick.name,
+            nodeId: ordinarySidekick.nodeId,
+            reach: "folder",
+            ...(isMachineSignedInHarness(ordinaryHarness) && effectiveSignInHome ? { home: effectiveSignInHome } : {}),
+          },
+          handOver: deliveredHandOver,
+        };
+      }
+      const cwd = params.cwd ?? handOver.cwd;
+      return {
+        ...(params.cwd ? {} : { cwd: handOver.cwd }),
+        additionalDirectories: cwd === home ? [] : [home],
+        readOnly: false,
+        handOver: deliveredHandOver,
+      };
+    }
     return { additionalDirectories: [], readOnly: false };
   }
   if (resolved.kind === "refused") {
     throw new AcpRuntimeError("ACP_SESSION_INIT_FAILED", resolved.error);
   }
   const { home, machine } = resolved.target;
+  const sessionHarness = boundTarget?.harness ?? params.harness ?? resolved.target.harness;
   const [handOver, mcp] = await Promise.all([
-    buildHarnessHandOver({ agentId, sessionKey: params.sessionKey }),
-    harnessAgentSessionMcpServers({ cfg: params.cfg, sessionKey: params.sessionKey }),
+    buildHarnessHandOver({ agentId, sessionKey: params.sessionKey, harness: sessionHarness }),
+    harnessAgentSessionMcpServers({ cfg: params.cfg, sessionKey: params.sessionKey, harness: sessionHarness }),
   ]);
   const cwd = params.cwd ?? handOver.cwd;
   // A server the agent selected that could not be given is said in the hand-over, by name and why, never a value.
@@ -155,6 +256,10 @@ export async function readHarnessSessionStart(params: {
     arcSkill: handOver.arcSkill,
   };
   if (machine) {
+    const effectiveSignInHome =
+      boundTarget?.signIn?.home ??
+      params.signInHome ??
+      (resolved.target.row.signInHome ? resolved.target.row.signInHome : undefined);
     // On a paired computer the client finds the agent's folder there: no folder of this installation goes with it.
     return {
       additionalDirectories: [],
@@ -163,7 +268,7 @@ export async function readHarnessSessionStart(params: {
         name: machine.name,
         nodeId: machine.nodeId,
         reach: resolved.target.row.reach,
-        ...(resolved.target.row.signInHome ? { home: resolved.target.row.signInHome } : {}),
+        ...(isMachineSignedInHarness(sessionHarness) && effectiveSignInHome ? { home: effectiveSignInHome } : {}),
       },
       ...(mcp.servers.length > 0 ? { mcpServers: mcp.servers } : {}),
       handOver: deliveredHandOver,

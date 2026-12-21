@@ -73,6 +73,18 @@ describe("supersedeChain", () => {
   it("keeps duplicates the operator wrote", () => {
     expect(supersedeChain([CURRENT, CURRENT, OLD_OPUS])).toEqual([CURRENT, CURRENT, NEW_OPUS]);
   });
+
+  it("preserves harness preferences and keeps the same model on two distinct harnesses", () => {
+    expect(supersedeChainEntry(`${OLD_OPUS}@work[high,harness=claude]`)).toBe(`${NEW_OPUS}@work[high,harness=claude]`);
+    expect(supersedeChainEntry(`${OLD_OPUS}[harness=bogus]`)).toBeUndefined();
+    expect(
+      supersedeChain([
+        `${OLD_OPUS}[high,harness=claude]`,
+        `${OLD_OPUS}[low,harness=arc]`,
+        `${NEW_OPUS}[medium,harness=claude]`,
+      ]),
+    ).toEqual([`${NEW_OPUS}[high,harness=claude]`, `${NEW_OPUS}[low,harness=arc]`]);
+  });
 });
 
 describe("routing table migration", () => {

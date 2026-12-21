@@ -48,6 +48,20 @@ describe("retarget refs", () => {
     expect(retargetChain(IDS, ["x/y"])).toBeUndefined();
   });
 
+  it("preserves harness preferences and keeps repeated models on different harnesses", () => {
+    expect(retargetChainEntry(IDS, "1p-provider/m@default[high,harness=claude]")).toBe(
+      "player-one-provider/m@default[high,harness=claude]",
+    );
+    expect(retargetChainEntry(IDS, "1p-provider/m[harness=bogus]")).toBeUndefined();
+    expect(
+      retargetChain(IDS, [
+        "player-one-provider/m[high,harness=claude]",
+        "1p-provider/m[low,harness=claude]",
+        "1p-provider/m[low,harness=arc]",
+      ]),
+    ).toEqual(["player-one-provider/m[high,harness=claude]", "player-one-provider/m[low,harness=arc]"]);
+  });
+
   it("puts the target in the old connection's place in the provider order", () => {
     expect(retargetProviderOrder(IDS, ["anthropic", "1p-provider", "xai"])).toEqual([
       "anthropic",

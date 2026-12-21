@@ -190,6 +190,8 @@ import {
   RoutingActivateParamsSchema,
   type RoutingDeactivateParams,
   RoutingDeactivateParamsSchema,
+  type RoutingEligibleHarnessesParams,
+  RoutingEligibleHarnessesParamsSchema,
   type RoutingFlagshipsParams,
   RoutingFlagshipsParamsSchema,
   type RoutingGetParams,
@@ -547,6 +549,9 @@ export const validateChannelPairListParams = compileLazily<ChannelPairListParams
 export const validateChannelPairApproveParams = compileLazily<ChannelPairApproveParams>(ChannelPairApproveParamsSchema);
 export const validateModelsListParams = compileLazily<ModelsListParams>(ModelsListParamsSchema);
 export const validateRoutingGetParams = compileLazily<RoutingGetParams>(RoutingGetParamsSchema);
+export const validateRoutingEligibleHarnessesParams = compileLazily<RoutingEligibleHarnessesParams>(
+  RoutingEligibleHarnessesParamsSchema,
+);
 export const validateRoutingSetParams = compileLazily<RoutingSetParams>(RoutingSetParamsSchema);
 export const validateRoutingModelSetIgnoredParams = compileLazily<RoutingModelSetIgnoredParams>(
   RoutingModelSetIgnoredParamsSchema,

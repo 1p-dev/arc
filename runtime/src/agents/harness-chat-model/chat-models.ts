@@ -18,7 +18,7 @@
 
 import type { ReportedSessionModels } from "../../acp/control-plane/manager.types.js";
 import type { BillingPhrase } from "../../canon/billing-phrase.js";
-import { type HarnessDefinition, harnessDefinitionOf } from "../../canon/harnesses/index.js";
+import { type HarnessDefinition, harnessDefinitionOf, type HarnessId } from "../../canon/harnesses/index.js";
 import { curatedEffortDefaultOf } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionAcpMeta, SessionEntry } from "../../config/sessions/types.js";
@@ -29,6 +29,7 @@ import {
   type HarnessSessionEndpointAccess,
   readHarnessSessionEndpointAccess,
 } from "../../seat-keys/harness-session-registry.js";
+import { readSessionTarget } from "../../sessions/session-target.js";
 import { type AgentHarnessRow, getAgentHarness } from "../agent-harness/store.js";
 import { resolveEffectiveEffortSpec } from "../providers/delegated-effort.js";
 import { harnessEffortLevels, sessionEffortOf } from "./chat-efforts.js";
@@ -192,11 +193,18 @@ async function readSessionModels(
  * row never falls through to a wider list than the operator's own `harness.models`.
  */
 export async function harnessChatModels(
-  params: { cfg: PlayerOneConfig; sessionKey: string; entry?: SessionEntry },
+  params: { cfg: PlayerOneConfig; sessionKey: string; entry?: SessionEntry; harness?: HarnessId },
   deps: HarnessChatModelsDeps = DEFAULT_HARNESS_CHAT_MODELS_DEPS,
 ): Promise<HarnessChatModels | undefined> {
   const { cfg, sessionKey, entry } = params;
-  const agentId = isAcpSessionKey(sessionKey) ? parseAgentSessionKey(sessionKey)?.agentId : undefined;
+  const storedTarget = entry ? readSessionTarget({ sessionKey, entry }) : undefined;
+  const recordedHarness =
+    storedTarget?.status === "valid" && storedTarget.target.kind === "harness"
+      ? storedTarget.target.harness
+      : undefined;
+  const isHarnessChatKey =
+    isAcpSessionKey(sessionKey) || Boolean(params.harness) || Boolean(entry?.acp) || Boolean(recordedHarness);
+  const agentId = isHarnessChatKey ? parseAgentSessionKey(sessionKey)?.agentId : undefined;
   if (!agentId) {
     return undefined;
   }
@@ -208,7 +216,7 @@ export async function harnessChatModels(
     rowUnreadable = true;
     log.warn(`evt=harness_chat_models_unreadable what=row agent=${agentId} error=${String(error)}`);
   }
-  const harness = row?.harness ?? entry?.acp?.agent;
+  const harness = recordedHarness ?? params.harness ?? row?.harness ?? entry?.acp?.agent;
   const definition = harnessDefinitionOf(harness);
   if (!harness || !definition) {
     return undefined;

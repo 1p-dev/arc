@@ -3,6 +3,8 @@ import anthropicSubscriptionPlugin from "../../../extensions/anthropic-subscript
 import anthropicPlugin from "../../../extensions/anthropic/index.js";
 import { useBundledProviderPlugins } from "../../../test/helpers/bundled-provider-plugins.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
+import * as harnessModelModule from "../../agents/harness-model.js";
+import * as profilesModule from "../../agents/routing/profiles.js";
 import { harnessPoolRoutingAccount } from "./plan-account.js";
 import { chainEntryCandidate, readHarnessSessionCandidates, type SessionProfileReads } from "./session-profile.js";
 
@@ -133,5 +135,41 @@ describe("a harness session's candidate models", () => {
       readCandidates: (input) => readHarnessSessionCandidates(input, reads({}, undefined, ["anthropic"])),
     });
     expect(decision).toBe("no-account");
+  });
+
+  it("builds a candidate straight from resolveHarnessRoute for a bracket-ending model id with no level, default level, and a real level", () => {
+    const profileSpy = vi.spyOn(profilesModule, "readRoutingProfile").mockReturnValue(undefined);
+    const routeSpy = vi.spyOn(harnessModelModule, "resolveHarnessRoute");
+    try {
+      routeSpy.mockReturnValueOnce({
+        model: "anthropic/claude-opus-4-6[1m]",
+        source: "rule",
+      });
+      expect(readHarnessSessionCandidates({ harness: "claude" }).models).toEqual([
+        { provider: "anthropic", id: "claude-opus-4-6[1m]" },
+      ]);
+
+      routeSpy.mockReturnValueOnce({
+        model: "anthropic/claude-opus-4-6[1m]",
+        source: "rule",
+        thinking: "default" as never,
+      });
+      expect(readHarnessSessionCandidates({ harness: "claude" }).models).toEqual([
+        { provider: "anthropic", id: "claude-opus-4-6[1m]" },
+      ]);
+
+      routeSpy.mockReturnValueOnce({
+        model: "anthropic/claude-opus-4-6[1m]",
+        source: "rule",
+        thinking: "high",
+        profileId: "work",
+      });
+      expect(readHarnessSessionCandidates({ harness: "claude" }).models).toEqual([
+        { provider: "anthropic", id: "claude-opus-4-6[1m]", thinking: "high", profileId: "work" },
+      ]);
+    } finally {
+      routeSpy.mockRestore();
+      profileSpy.mockRestore();
+    }
   });
 });

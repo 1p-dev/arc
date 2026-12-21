@@ -13,16 +13,19 @@
  */
 
 import { readAcpSessionEntry } from "../../acp/runtime/session-meta.js";
+import { isOrdinaryAgentAuthorizedForHarnessTarget } from "../../agents/agent-harness/ordinary-eligibility.js";
 import {
   acpPolicyHarnessOf,
   isAcpAgentAllowedByPolicy,
   isAcpEnabledByPolicy,
 } from "../../agents/harness-permissions/index.js";
+import { isHarnessId } from "../../canon/harnesses/index.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { loadConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { cleanTagLabel } from "../../sessions/session-label.js";
 import { leadKeyOf } from "../../sessions/session-lineage.js";
+import { readSessionTarget } from "../../sessions/session-target.js";
 import type { HarnessSessionPrincipal } from "./credential.js";
 
 /**
@@ -74,11 +77,36 @@ export function readHarnessSessionStanding(
   if (entry.acp.agent?.trim().toLowerCase() !== harness) {
     return { ok: false, reason: "session_gone" };
   }
-  // The agent it acts as still runs on this harness, by its own record.
-  if ((deps.harnessOf ?? acpPolicyHarnessOf)(principal.agentId).trim().toLowerCase() !== harness) {
-    return { ok: false, reason: "harness_off" };
+  const target = readSessionTarget({ sessionKey: principal.sessionKey, entry });
+  if (target.status === "invalid") {
+    return { ok: false, reason: "session_gone" };
+  }
+  const validHarnessTarget = target.status === "valid" ? target.target : undefined;
+  if (validHarnessTarget && validHarnessTarget.kind !== "harness") {
+    return { ok: false, reason: "session_gone" };
   }
   const cfg = (deps.loadConfig ?? loadConfig)();
+  const agentHarness = (deps.harnessOf ?? acpPolicyHarnessOf)(principal.agentId).trim().toLowerCase();
+  if (validHarnessTarget) {
+    if (validHarnessTarget.harness.trim().toLowerCase() !== harness) {
+      return { ok: false, reason: "session_gone" };
+    }
+    if (!isHarnessId(agentHarness)) {
+      const ordinaryAllowed =
+        deps.harnessOf === undefined &&
+        isOrdinaryAgentAuthorizedForHarnessTarget({
+          agentId: principal.agentId,
+          harness: validHarnessTarget.harness,
+          placeKind: validHarnessTarget.place.kind,
+          cfg,
+        });
+      if (!ordinaryAllowed) {
+        return { ok: false, reason: "harness_off" };
+      }
+    }
+  } else if (agentHarness !== harness) {
+    return { ok: false, reason: "harness_off" };
+  }
   if (!isAcpEnabledByPolicy(cfg) || !isAcpAgentAllowedByPolicy(cfg, principal.agent)) {
     return { ok: false, reason: "harness_off" };
   }

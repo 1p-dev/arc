@@ -8,7 +8,7 @@
  * breaking an existing session.
  */
 
-import type { HarnessId } from "../../canon/harnesses/index.js";
+import { type HarnessId, isMachineSignedInHarness } from "../../canon/harnesses/index.js";
 import type { HarnessSessionTarget } from "../../config/sessions/types.js";
 
 export type ResolvedHarnessBinding = {
@@ -24,10 +24,6 @@ export function boundHarnessTargetConflict(params: {
   agentId: string;
 }): string | undefined {
   const { bound, resolved, agentId } = params;
-  const resolvedHarness = resolved.harness ?? resolved.row.harness;
-  if (resolvedHarness !== bound.harness) {
-    return `bound to harness "${bound.harness}", not "${resolvedHarness}"`;
-  }
   if (bound.place.kind === "gateway" && resolved.machine !== null) {
     return `bound to the gateway and cannot move to paired computer "${resolved.machine.name}"`;
   }
@@ -35,7 +31,11 @@ export function boundHarnessTargetConflict(params: {
     if (resolved.machine === null || resolved.machine.nodeId !== bound.place.nodeId) {
       return `bound to paired computer "${bound.place.name}" and cannot run on another machine or this installation`;
     }
-    if ((resolved.row.signInHome ?? undefined) !== (bound.signIn?.home ?? undefined)) {
+    if (
+      isMachineSignedInHarness(bound.harness) &&
+      (resolved.row.harness === bound.harness || Boolean(resolved.row.signInHome)) &&
+      (resolved.row.signInHome ?? undefined) !== (bound.signIn?.home ?? undefined)
+    ) {
       return `bound to a different sign-in home than agent "${agentId}" currently uses`;
     }
   }
