@@ -450,7 +450,9 @@ export function healStrippedStoreFromSidecar(
         continue;
       }
       const existing = store.profiles[profileId];
-      if (!existing || existing.type === "machine") {
+      // Tombstones are written only for OAuth rows, and only an OAuth row is a
+      // CLI resurrection. A machine sign-in, API key or token on the slot stays.
+      if (existing?.type !== "oauth") {
         continue;
       }
       const identity = credentialAccountIdentity(existing);

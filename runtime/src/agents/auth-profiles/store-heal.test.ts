@@ -448,6 +448,34 @@ describe("auth-profiles sidecar and store heal", () => {
     expect(healed.profiles["openai-codex:default"]).toBeDefined();
   });
 
+  it("drops only OAuth rows on tombstoned slots: an API key or token there stays", async () => {
+    const { agentDir, authPath } = makeTempAgentDir("p1-sidecar-keep-non-oauth-");
+    const now = 1_766_000_000_000;
+    const store = makeFullSyntheticStore(now);
+    store.externalCliRemoved = {
+      ...store.externalCliRemoved,
+      "openai:tombstoned-key": { removedAt: now - 1_000 },
+      "anthropic:tombstoned-token": { removedAt: now - 1_000 },
+    };
+    saveAuthProfileStore(store, agentDir);
+
+    runLegacyFixedPayloadWriter(authPath, { injectLegacyCliRows: false });
+    const stripped = JSON.parse(fs.readFileSync(authPath, "utf8")) as Record<string, Record<string, unknown>>;
+    stripped.profiles["openai:tombstoned-key"] = { type: "api_key", provider: "openai", key: "fake-key" };
+    stripped.profiles["anthropic:tombstoned-token"] = { type: "token", provider: "anthropic", token: "fake-token" };
+    fs.writeFileSync(authPath, `${JSON.stringify(stripped, null, 2)}\n`, "utf8");
+
+    await healAuthProfileStoreAtPath({ agentDir, now: now + 5_000 });
+    const healed = JSON.parse(fs.readFileSync(authPath, "utf8")) as AuthProfileStore;
+    expect(healed.arcFormat).toBe(AUTH_STORE_ARC_FORMAT);
+    expect(healed.profiles["openai:tombstoned-key"]).toEqual({ type: "api_key", provider: "openai", key: "fake-key" });
+    expect(healed.profiles["anthropic:tombstoned-token"]).toEqual({
+      type: "token",
+      provider: "anthropic",
+      token: "fake-token",
+    });
+  });
+
   it("guards both account-yes-upgrade and account-use-upgrade directly on a stripped store without a sidecar", async () => {
     const { agentDir, authPath } = makeTempAgentDir("p1-no-sidecar-unrestarted-");
     const now = 1_766_000_000_000;
