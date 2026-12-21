@@ -8400,6 +8400,36 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                 minimum: 100,
                 maximum: 5000,
               },
+              scope: {
+                type: "object",
+                properties: {
+                  enabled: {
+                    type: "boolean",
+                  },
+                  memoryHigh: {
+                    type: "string",
+                    pattern: "^[1-9]\\d*[KMGT]$",
+                  },
+                  memoryMax: {
+                    type: "string",
+                    pattern: "^[1-9]\\d*[KMGT]$",
+                  },
+                  sliceMemoryHigh: {
+                    type: "string",
+                    pattern: "^[1-9]\\d*[KMGT]$",
+                  },
+                  sliceMemoryMax: {
+                    type: "string",
+                    pattern: "^[1-9]\\d*[KMGT]$",
+                  },
+                  cpuWeight: {
+                    type: "integer",
+                    minimum: 1,
+                    maximum: 10000,
+                  },
+                },
+                additionalProperties: false,
+              },
             },
             additionalProperties: false,
           },
@@ -15311,6 +15341,41 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     "resources.governor": {
       label: "Load Governor",
       help: "Load governor: mechanically slows BACKGROUND work under memory pressure (narrows subagent/cron lanes, pauses new spawns and task claims, defers recurring cron runs). Interactive chats and the resource-guard rescue chat are never touched; a stale or missing resource snapshot always fails open to no throttling.",
+      tags: ["advanced"],
+    },
+    "resources.exec.scope": {
+      label: "Exec Systemd Scope Isolation",
+      help: "Linux systemd user scope isolation for local agent exec commands: runs each command in its own transient player-one-exec-*.scope under app-playerone_exec.slice so file page cache and CPU bursts stay outside player-one-gateway.service. Hot-reloaded; skips silently off systemd Linux.",
+      tags: ["advanced"],
+    },
+    "resources.exec.scope.enabled": {
+      label: "Exec Scope Isolation Enabled",
+      help: "Hot-reload kill switch for Linux systemd exec scope isolation (default `true`). Setting `false` returns subsequent exec commands to plain spawning immediately with no gateway restart.",
+      tags: ["advanced"],
+    },
+    "resources.exec.scope.memoryHigh": {
+      label: "Exec Scope MemoryHigh",
+      help: "Per-command systemd MemoryHigh cap as an absolute IEC size (K, M, G, T; no `%`). Default `1G`, clamped to 20% of host RAM when unconfigured, and lifted above an admitted memoryBudget with headroom.",
+      tags: ["advanced"],
+    },
+    "resources.exec.scope.memoryMax": {
+      label: "Exec Scope MemoryMax",
+      help: "Per-command systemd MemoryMax hard ceiling as an absolute IEC size (K, M, G, T; no `%`). Default `2G`, clamped to 30% of host RAM when unconfigured, and lifted above an admitted memoryBudget with headroom.",
+      tags: ["performance"],
+    },
+    "resources.exec.scope.sliceMemoryHigh": {
+      label: "Exec Slice MemoryHigh",
+      help: "Aggregate MemoryHigh cap across all concurrent exec scopes on app-playerone_exec.slice (absolute K, M, G, T; no `%`). Default `2G`, clamped to 25% of host RAM when unconfigured.",
+      tags: ["advanced"],
+    },
+    "resources.exec.scope.sliceMemoryMax": {
+      label: "Exec Slice MemoryMax",
+      help: "Aggregate MemoryMax hard ceiling across all concurrent exec scopes on app-playerone_exec.slice (absolute K, M, G, T; no `%`). Default `3G`, clamped to 35% of host RAM when unconfigured.",
+      tags: ["performance"],
+    },
+    "resources.exec.scope.cpuWeight": {
+      label: "Exec Slice CPUWeight",
+      help: "Cgroup v2 CPUWeight (1-10000, default `20` vs the gateway unit's `100`) applied to app-playerone_exec.slice so concurrent exec commands cannot starve the gateway event loop while still bursting to 100% of idle cores.",
       tags: ["advanced"],
     },
     "resources.governor.enabled": {

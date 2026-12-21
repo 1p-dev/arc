@@ -57568,6 +57568,104 @@
       "hasChildren": false
     },
     {
+      "path": "resources.exec.scope",
+      "kind": "core",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Exec Systemd Scope Isolation",
+      "help": "Linux systemd user scope isolation for local agent exec commands: runs each command in its own transient player-one-exec-*.scope under app-playerone_exec.slice so file page cache and CPU bursts stay outside player-one-gateway.service. Hot-reloaded; skips silently off systemd Linux.",
+      "hasChildren": true
+    },
+    {
+      "path": "resources.exec.scope.cpuWeight",
+      "kind": "core",
+      "type": "integer",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Exec Slice CPUWeight",
+      "help": "Cgroup v2 CPUWeight (1-10000, default `20` vs the gateway unit's `100`) applied to app-playerone_exec.slice so concurrent exec commands cannot starve the gateway event loop while still bursting to 100% of idle cores.",
+      "hasChildren": false
+    },
+    {
+      "path": "resources.exec.scope.enabled",
+      "kind": "core",
+      "type": "boolean",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Exec Scope Isolation Enabled",
+      "help": "Hot-reload kill switch for Linux systemd exec scope isolation (default `true`). Setting `false` returns subsequent exec commands to plain spawning immediately with no gateway restart.",
+      "hasChildren": false
+    },
+    {
+      "path": "resources.exec.scope.memoryHigh",
+      "kind": "core",
+      "type": "string",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Exec Scope MemoryHigh",
+      "help": "Per-command systemd MemoryHigh cap as an absolute IEC size (K, M, G, T; no `%`). Default `1G`, clamped to 20% of host RAM when unconfigured, and lifted above an admitted memoryBudget with headroom.",
+      "hasChildren": false
+    },
+    {
+      "path": "resources.exec.scope.memoryMax",
+      "kind": "core",
+      "type": "string",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "performance"
+      ],
+      "label": "Exec Scope MemoryMax",
+      "help": "Per-command systemd MemoryMax hard ceiling as an absolute IEC size (K, M, G, T; no `%`). Default `2G`, clamped to 30% of host RAM when unconfigured, and lifted above an admitted memoryBudget with headroom.",
+      "hasChildren": false
+    },
+    {
+      "path": "resources.exec.scope.sliceMemoryHigh",
+      "kind": "core",
+      "type": "string",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Exec Slice MemoryHigh",
+      "help": "Aggregate MemoryHigh cap across all concurrent exec scopes on app-playerone_exec.slice (absolute K, M, G, T; no `%`). Default `2G`, clamped to 25% of host RAM when unconfigured.",
+      "hasChildren": false
+    },
+    {
+      "path": "resources.exec.scope.sliceMemoryMax",
+      "kind": "core",
+      "type": "string",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "performance"
+      ],
+      "label": "Exec Slice MemoryMax",
+      "help": "Aggregate MemoryMax hard ceiling across all concurrent exec scopes on app-playerone_exec.slice (absolute K, M, G, T; no `%`). Default `3G`, clamped to 35% of host RAM when unconfigured.",
+      "hasChildren": false
+    },
+    {
       "path": "resources.governor",
       "kind": "core",
       "type": "object",
