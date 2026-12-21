@@ -1352,27 +1352,97 @@ describe("a step the browser cut off (a password manager's frame took the tab)",
     expect(textOf(result)).toContain("SIDEKICK_REOBSERVE_REQUIRED");
   });
 
-  it("keeps commit guards identical when a lone Delete button matches by role and name", async () => {
+  it("keeps commit guards identical between the exact role-and-name shortcut and the model path for a Delete button", async () => {
     const deletePage = ["- main [ref=e1]:", '  - button "Delete" [ref=e9]'].join("\n");
-    const s = set({ before: deletePage, after: deletePage, commit: 0.92 });
-    const result = await runWith({ kind: "click", find: "the Delete button" });
-    expect(s.acts).toEqual(["click e9"]);
-    expect(s.asked).toEqual(["commit"]);
-    expect(textOf(result)).toContain("would commit");
-    expect(textOf(result)).toContain("not run again");
-    expect(result.details).toMatchObject({ ok: false, steps: [{ outcome: "failed", ref: "e9" }] });
+    const shortcutState = set({ before: deletePage, after: deletePage, commit: 0.92 });
+    const shortcut = await runWith({ kind: "click", find: "the Delete button" });
+
+    const modelState = set({ before: deletePage, after: deletePage, commit: 0.92 });
+    __testing.setDepsForTest({
+      browserSnapshot: vi.fn(async () => ({
+        ok: true as const,
+        format: "ai" as const,
+        targetId: "tab-1",
+        url: "https://shop.example/login",
+        snapshot: deletePage,
+      })),
+      executeActAction: vi.fn(async ({ request }: { request: { kind: string; ref: string } }) => {
+        modelState.acts.push(`${request.kind} ${request.ref}`);
+        throw CUT_OFF;
+      }),
+      locateSteps: vi.fn(async () => ({
+        decisions: [
+          {
+            kind: "act" as const,
+            via: "judgement" as const,
+            p: 0.95,
+            candidate: { ref: "e9", role: "button", label: "Delete", near: "", section: "", after: "", order: 1 },
+          },
+        ],
+        route: "judgement" as const,
+        model: "typesafe/jev",
+        candidateCount: 1,
+        calls: 1,
+      })),
+      pause: async () => {},
+    } as never);
+    const model = await runWith({ kind: "click", find: "remove this item" });
+
+    expect(shortcutState.acts).toEqual(["click e9"]);
+    expect(shortcutState.asked).toEqual(["commit"]);
+    expect(shortcutState.acts).toEqual(modelState.acts);
+    expect(shortcutState.asked).toEqual(modelState.asked);
+    expect(textOf(shortcut)).toContain("would commit");
+    expect(textOf(model)).toContain("would commit");
+    expect(shortcut.details).toMatchObject({ ok: false, steps: [{ outcome: "failed", ref: "e9" }] });
+    expect(model.details).toMatchObject({ ok: false, steps: [{ outcome: "failed", ref: "e9" }] });
   });
 
-  it("keeps consent and site refusals identical when a lone Delete button matches by role and name", async () => {
+  it("keeps consent and site refusals identical between the exact role-and-name shortcut and the model path", async () => {
     const deletePage = ["- main [ref=e1]:", '  - button "Delete" [ref=e9]'].join("\n");
     const refused = Object.assign(new Error("SIDEKICK_CONSENT_DENIED: the person said no"), {
       details: { nodeError: { code: "SIDEKICK_CONSENT_DENIED" } },
     });
-    const s = set({ before: deletePage, after: deletePage, error: refused });
-    const result = await runWith({ kind: "click", find: "the Delete button" });
-    expect(s.acts).toEqual(["click e9"]);
-    expect(textOf(result)).toContain("SIDEKICK_CONSENT_DENIED");
-    expect(result.details).toMatchObject({ ok: false, steps: [{ outcome: "failed", ref: "e9" }] });
+    const shortcutState = set({ before: deletePage, after: deletePage, error: refused });
+    const shortcut = await runWith({ kind: "click", find: "the Delete button" });
+
+    const modelState = set({ before: deletePage, after: deletePage, error: refused });
+    __testing.setDepsForTest({
+      browserSnapshot: vi.fn(async () => ({
+        ok: true as const,
+        format: "ai" as const,
+        targetId: "tab-1",
+        url: "https://shop.example/login",
+        snapshot: deletePage,
+      })),
+      executeActAction: vi.fn(async ({ request }: { request: { kind: string; ref: string } }) => {
+        modelState.acts.push(`${request.kind} ${request.ref}`);
+        throw refused;
+      }),
+      locateSteps: vi.fn(async () => ({
+        decisions: [
+          {
+            kind: "act" as const,
+            via: "judgement" as const,
+            p: 0.95,
+            candidate: { ref: "e9", role: "button", label: "Delete", near: "", section: "", after: "", order: 1 },
+          },
+        ],
+        route: "judgement" as const,
+        model: "typesafe/jev",
+        candidateCount: 1,
+        calls: 1,
+      })),
+      pause: async () => {},
+    } as never);
+    const model = await runWith({ kind: "click", find: "remove this item" });
+
+    expect(shortcutState.acts).toEqual(["click e9"]);
+    expect(shortcutState.acts).toEqual(modelState.acts);
+    expect(textOf(shortcut)).toContain("SIDEKICK_CONSENT_DENIED");
+    expect(textOf(model)).toContain("SIDEKICK_CONSENT_DENIED");
+    expect(shortcut.details).toMatchObject({ ok: false, steps: [{ outcome: "failed", ref: "e9" }] });
+    expect(model.details).toMatchObject({ ok: false, steps: [{ outcome: "failed", ref: "e9" }] });
   });
 
   it("does not run again for a refusal that is not a cut-off", async () => {
