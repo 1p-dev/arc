@@ -948,7 +948,7 @@ describe("spawnAcpDirect", () => {
       hoisted.callGatewayMock.mockImplementation(async (argsUnknown: unknown) => {
         const args = argsUnknown as { method?: string; params?: Record<string, unknown> };
         if (args.method === "sessions.patch") {
-          createdKey = String(args.params?.key ?? "");
+          createdKey = typeof args.params?.key === "string" ? args.params.key : "";
           // Simulate the gateway writing the row before the 10 s client timeout fired.
           sessionStoreGetSpy.mockImplementation((pathArg, keyArg) =>
             keyArg === createdKey
@@ -998,7 +998,7 @@ describe("spawnAcpDirect", () => {
       hoisted.callGatewayMock.mockImplementation(async (argsUnknown: unknown) => {
         const args = argsUnknown as { method?: string; params?: Record<string, unknown> };
         if (args.method === "sessions.patch" && args.params?.failIfExists) {
-          createdKey = String(args.params?.key ?? "");
+          createdKey = typeof args.params?.key === "string" ? args.params.key : "";
           await sessionConfig.SessionStore.upsert(storePath, createdKey, {
             sessionId: "sess-fallback-real",
             updatedAt: Date.now(),
@@ -1040,7 +1040,7 @@ describe("spawnAcpDirect", () => {
         const args = argsUnknown as { method?: string; params?: Record<string, unknown> };
         if (args.method === "sessions.patch" && args.params?.failIfExists) {
           // The client gives up; the server's write is still queued.
-          patchedKeys.push(String(args.params?.key ?? ""));
+          patchedKeys.push(typeof args.params?.key === "string" ? args.params.key : "");
           throw new Error("gateway timeout after 10000ms");
         }
         if (args.method === "sessions.delete") {
