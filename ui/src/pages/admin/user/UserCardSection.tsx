@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ArrowUpRight } from "lucide-react";
 import { Link } from "react-router-dom";
+import { OperatorAvatar } from "@/components/OperatorAvatar";
 import { SECTION_LIST_CLASS, SectionHeader } from "@/components/SectionHeader";
 import { ADMIN_ACTION_BUTTON_CLASS, AdminSettingRow } from "@/components/settings/AdminSettingRow";
 import { Button } from "@/components/ui/button";
@@ -8,39 +9,6 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { useOperatorGravatar, useOperatorIdentity } from "@/contexts/OperatorIdentityContext";
 import { LOADER_DELAY_MS, useDelayedTrue } from "@/hooks/useDelayedTrue";
-
-/**
- * The operator's face as the sidebar's person card draws it: the picture on their contact card, then their Gravatar
- * (only when they turned it on below), then their initials on the primary tone.
- */
-function OperatorFace() {
-  const operator = useOperatorIdentity();
-  const [failed, setFailed] = useState<ReadonlySet<string>>(() => new Set());
-  const source = [operator.avatarUrl, operator.gravatarUrl].find(
-    (url): url is string => typeof url === "string" && url.length > 0 && !failed.has(url),
-  );
-  return (
-    <span
-      aria-hidden="true"
-      data-user-face
-      className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary text-primary-foreground [corner-shape:round]"
-    >
-      {source ? (
-        <img
-          src={source}
-          alt=""
-          className="h-full w-full object-cover"
-          draggable={false}
-          onError={() => setFailed((before) => new Set(before).add(source))}
-        />
-      ) : (
-        <span translate="no" className="text-sm font-semibold leading-none">
-          {operator.initials}
-        </span>
-      )}
-    </span>
-  );
-}
 
 /**
  * You: the operator as Player One shows them (their picture, name and the line under it), read from their contact
@@ -62,7 +30,7 @@ export function UserCardSection() {
         <div className="flex flex-wrap items-center gap-x-4 gap-y-3 px-4 py-4 sm:px-5">
           {operator.ready ? (
             <div className="flex min-w-0 flex-1 basis-56 items-center gap-3">
-              <OperatorFace />
+              <OperatorAvatar data-user-face className="h-11 w-11" initialsClassName="text-sm" />
               <div className="min-w-0">
                 <p className="truncate text-sm font-medium text-foreground">{operator.displayName}</p>
                 {operator.description ? (
