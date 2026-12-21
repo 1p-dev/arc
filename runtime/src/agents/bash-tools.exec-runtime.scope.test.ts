@@ -348,8 +348,15 @@ describe("runExecProcess systemd scope integration", () => {
   });
 
   it.skipIf(!isLinux)("does not retry unscoped when the spawn fails for a bad working directory", async () => {
+    // The real shape from Node 20/22 for spawn("systemd-run", …, { cwd: missing }):
+    // identical to a missing systemd-run binary.
     spawnMock.mockRejectedValueOnce(
-      Object.assign(new Error("spawn /bin/bash ENOENT"), { code: "ENOENT", syscall: "uv_chdir" }),
+      Object.assign(new Error("spawn systemd-run ENOENT"), {
+        code: "ENOENT",
+        errno: -2,
+        syscall: "spawn systemd-run",
+        path: "systemd-run",
+      }),
     );
     await expect(
       runExecProcess({
@@ -366,6 +373,7 @@ describe("runExecProcess systemd scope integration", () => {
       }),
     ).rejects.toThrow("ENOENT");
     expect(spawnMock).toHaveBeenCalledTimes(1);
+    expect(logWarnMock).not.toHaveBeenCalledWith(expect.stringContaining("evt=exec.scope.fallback"));
   });
 
   it.skipIf(!isLinux)("sizes a budgeted command above its admitted share and the slice above the pool", async () => {

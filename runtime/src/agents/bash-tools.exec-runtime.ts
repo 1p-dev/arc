@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
@@ -763,6 +764,14 @@ export function buildExecRuntimeErrorOutcome(params: {
   };
 }
 
+function workdirExists(workdir: string): boolean {
+  try {
+    return fs.statSync(workdir).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
 export async function runExecProcess(opts: {
   command: string;
   // Execute this instead of `command` (which is kept for display/session/logging).
@@ -1149,8 +1158,12 @@ export async function runExecProcess(opts: {
   } catch (err) {
     const errText = err instanceof Error ? err.message : String(err);
     // Only a spawn error that means systemd-run itself never ran: the command
-    // cannot have started, so the unscoped spawn below is its first run.
-    const isSystemdRunSpawnErr = activeScopeLaunch !== null && isSystemdRunSpawnError(err);
+    // cannot have started, so the unscoped spawn below is its first run. Node
+    // reports a missing cwd exactly like a missing systemd-run (ENOENT, path
+    // "systemd-run"), so a missing workdir is checked first: that is not a
+    // scope failure and must not start the cooldown.
+    const isSystemdRunSpawnErr =
+      activeScopeLaunch !== null && isSystemdRunSpawnError(err) && workdirExists(opts.workdir);
     let ptyFailure: unknown = err;
     if (spawnSpec.mode === "pty" && isSystemdRunSpawnErr) {
       logWarn(`evt=exec.scope.fallback reason=${JSON.stringify(errText)}`);
