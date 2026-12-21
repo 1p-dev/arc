@@ -96,23 +96,49 @@ export async function readOAuthErrorCode(response: Response): Promise<string | u
 export const OAUTH_ERROR_DETAIL_MAX_CHARS = 160;
 
 /**
- * Make provider prose safe for a durable log line: control characters and
- * whitespace runs folded to one space, any run that could be a credential
- * (a JWT, a key, a long opaque token) replaced, then cut to a fixed length.
- * A bearer or key prefix hides the token that follows it, and a `key=value`
- * pair hides the value. Over-redacting is the intended failure.
+ * Make provider prose safe for a durable log line. Invisible format characters
+ * are dropped and `%XX` escapes decoded so a split or escaped token is whole
+ * again; email addresses, bearer values, `key=value` pairs (quoted or not),
+ * a value after a credential word, JWTs, prefixed keys and long opaque runs
+ * are replaced; the result is cut to a fixed length. Over-redacting is the
+ * intended failure.
  */
+const CREDENTIAL_WORD = "(?:token|secret|key|password|code|assertion)";
+const REDACTED = "[redacted]";
+
+function decodePercentRuns(text: string): string {
+  return text.replace(/(?:%[0-9a-f]{2})+/gi, (run) => {
+    try {
+      return decodeURIComponent(run);
+    } catch {
+      return run;
+    }
+  });
+}
+
 export function sanitizeOAuthErrorDetail(value: unknown): string | undefined {
   if (typeof value !== "string") {
     return undefined;
   }
-  const cleaned = value
-    .replace(/[\p{Cc}\u2028\u2029]+/gu, " ")
-    .replace(/\b(?:bearer|basic)\s+\S+/gi, "[redacted]")
-    .replace(/\b[\w-]*(?:token|secret|key|password|code|assertion)[\w-]*\s*[=:]\s*\S+/gi, "[redacted]")
-    .replace(/\beyJ[\w.-]*/g, "[redacted]")
-    .replace(/\b(?:sk|pk|rt|at|ghp|gho|ghu|ghs|ghr|xox[a-z])[-_][\w-]{6,}/gi, "[redacted]")
-    .replace(/[A-Za-z0-9_\-.~+/=]{20,}/g, "[redacted]")
+  // Join first, so a token split by invisible characters or escapes is one run again before any rule reads it.
+  const joined = decodePercentRuns(value.replace(/\p{Cf}+/gu, "").replace(/[\p{Cc}\u2028\u2029]+/gu, " "));
+  const cleaned = joined
+    .replace(/[^\s@]+@[^\s@]+\.[^\s@]+/g, REDACTED)
+    .replace(/\b(?:bearer|basic)\s+\S+/gi, REDACTED)
+    // `key=value`, `"key":"value"`, `key = "two words"`: the value always goes, quoted or not.
+    .replace(new RegExp(`\\b[\\w-]*${CREDENTIAL_WORD}[\\w-]*["']?\\s*[=:]\\s*(?:"[^"]*"|'[^']*'|\\S+)`, "gi"), REDACTED)
+    // `refresh token Sh0rtSecret99 is invalid`: no separator, so only a word that looks like a value goes.
+    .replace(
+      new RegExp(`\\b([\\w-]*${CREDENTIAL_WORD}[\\w-]*)(\\s+)([^\\s"',;]+)`, "gi"),
+      (whole, word: string, gap: string, next: string) =>
+        /\d|[a-z][A-Z]/.test(next) || next.length >= 12 ? `${word}${gap}${REDACTED}` : whole,
+    )
+    .replace(/\beyJ[\w.-]*/g, REDACTED)
+    .replace(/\b(?:sk|pk|rt|at|ghp|gho|ghu|ghs|ghr|xox[a-z])[-_][\w.-]{6,}/gi, REDACTED)
+    // A long opaque run, with the separators a token may be split on counted in; a mixed letter-and-digit word
+    // of 12+ characters goes as well.
+    .replace(/[A-Za-z0-9_\-.~+/=,:]{20,}/g, REDACTED)
+    .replace(/\b(?=[A-Za-z]*\d)(?=\d*[A-Za-z])[A-Za-z0-9]{12,}\b/g, REDACTED)
     .replace(/\s+/g, " ")
     .trim();
   if (!cleaned) {

@@ -19,6 +19,13 @@ export function refusalLogDue(key: string, now: number): { suppressed: number } 
   entries.delete(key);
   entries.set(key, { loggedAt: now, suppressed: 0 });
   if (entries.size > REFUSAL_LOG_MAX_KEYS) {
+    for (const [key, held] of entries) {
+      if (now - held.loggedAt >= REFUSAL_LOG_WINDOW_MS) {
+        entries.delete(key);
+      }
+    }
+  }
+  if (entries.size > REFUSAL_LOG_MAX_KEYS) {
     const oldest = entries.keys().next().value;
     if (oldest !== undefined) {
       entries.delete(oldest);
