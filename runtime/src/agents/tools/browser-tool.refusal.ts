@@ -69,3 +69,25 @@ export function isCutOff(error: unknown): boolean {
   const read = toGoalError(error);
   return read instanceof GoalBrowserError && read.kind === "cut-off";
 }
+
+/** Whether an error is `SIDEKICK_STALE_ELEMENT`, by its structured code or message. */
+export function isStaleElementError(error: unknown): boolean {
+  const read = toGoalError(error);
+  return read instanceof GoalBrowserError && read.kind === "stale";
+}
+
+/**
+ * Whether an error is a Sidekick re-attach stale refusal raised *before* any
+ * Playwright action ran (`PageSession.requireRefsFromThisAttachment` in the
+ * extension). Because the check runs before `runAct`, nothing was clicked or
+ * typed on the page and retrying after a fresh verified look cannot double-act.
+ * Excludes `PAGE_CHANGED_MESSAGE` ("The page navigated or changed while Arc was
+ * working on it"), which can follow an action that already landed.
+ */
+export function isPreActionReattachStaleError(error: unknown): boolean {
+  if (!isStaleElementError(error)) {
+    return false;
+  }
+  const message = error instanceof Error ? error.message : String(error);
+  return /attached to (?:this tab|it) again|from before the page was attached again/i.test(message);
+}

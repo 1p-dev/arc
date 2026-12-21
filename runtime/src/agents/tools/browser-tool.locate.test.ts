@@ -443,6 +443,79 @@ describe("through the Sidekick extension (live, 2026-11-02)", () => {
     expect(result.details).toMatchObject({ ok: true, steps: [{ outcome: "acted" }] });
   });
 
+  it("re-locates a find step on a structured SIDEKICK_STALE_ELEMENT without the code prefix in the message", async () => {
+    const structuredStale = Object.assign(
+      new Error("Sidekick has attached to this tab again since that snapshot was taken"),
+      { details: { nodeError: { code: "SIDEKICK_STALE_ELEMENT" } } },
+    );
+    let snapCount = 0;
+    let actCount = 0;
+    __testing.setDepsForTest({
+      browserSnapshot: vi.fn(async () => {
+        snapCount += 1;
+        return {
+          ok: true as const,
+          format: "ai" as const,
+          targetId: "tab-1",
+          url: "https://shop.example",
+          snapshot: SNAPSHOT,
+        };
+      }),
+      executeActAction: vi.fn(async ({ request }: { request: Record<string, unknown> }) => {
+        actCount += 1;
+        if (actCount === 2) {
+          throw structuredStale;
+        }
+        acts.push(request);
+        return { content: [], details: { ok: true } };
+      }),
+      locateSteps: vi.fn(async (_ctx, params) => ({
+        decisions: params.steps.map((step) => ({
+          kind: "act" as const,
+          via: "exact" as const,
+          candidate:
+            step.kind === "type"
+              ? { ref: "e10", role: "textbox", label: "Email", near: "", section: "", after: "", order: 1 }
+              : {
+                  ref: "e23",
+                  role: "button",
+                  label: "Continue to payment",
+                  near: "",
+                  section: "",
+                  after: "",
+                  order: 2,
+                },
+        })),
+        route: "exact" as const,
+        candidateCount: 2,
+        calls: 0,
+      })),
+      pause: async () => {},
+    } as never);
+    const result = await run({
+      steps: [
+        { kind: "type", find: "Email", text: "ada@example.com" },
+        { kind: "click", find: "Continue to payment" },
+      ],
+    });
+    expect(snapCount).toBe(2);
+    expect(acts).toEqual([
+      { kind: "type", ref: "e10", text: "ada@example.com", targetId: "tab-1" },
+      { kind: "click", ref: "e23", targetId: "tab-1" },
+    ]);
+    expect(result.details).toMatchObject({ ok: true, steps: [{ outcome: "acted" }, { outcome: "acted" }] });
+  });
+
+  it("retries a pre-action re-attach stale refusal up to twice with a brief settle pause before the second re-locate", async () => {
+    const reattach = "SIDEKICK_STALE_ELEMENT: Sidekick has attached to this tab again since that snapshot was taken";
+    const probe = scripted({ snapshots: [SNAPSHOT], actErrors: [reattach, reattach] });
+    const result = await run({ kind: "click", find: "continue to payment" });
+    expect(probe.snapshots()).toBe(3);
+    expect(probe.pauses).toEqual([200]);
+    expect(acts).toEqual([{ kind: "click", ref: "e23", targetId: "tab-1" }]);
+    expect(result.details).toMatchObject({ ok: true, steps: [{ outcome: "acted" }] });
+  });
+
   it("gives up after one retry, and never retries a failure that is not a stale ref", async () => {
     const stale = "SIDEKICK_STALE_ELEMENT: refs no longer point anywhere";
     scripted({ snapshots: [SNAPSHOT], actErrors: [stale, stale] });
