@@ -374,6 +374,50 @@ set -e
 assert_eq "$rc" "1" "install.sh preflight refuses < 15 GB disk"
 assert_contains "$out" "Disk space check failed" "disk failure message"
 
+set +e
+out="$(ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=0 \
+  "${DEPLOY_DIR}/install.sh" --dry-run --os linux --version v4.1.0 --non-interactive --dir "${WORK_ROOT}/zero-disk" "${PROV[@]}" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "install.sh preflight refuses 0 GB free disk (under 1 GiB)"
+assert_contains "$out" "Disk space check failed: found 0 GB free" "0 GB disk failure message"
+
+DF_ZERO_BIN="${WORK_ROOT}/df-zero-bin"
+mkdir -p "$DF_ZERO_BIN"
+cat > "${DF_ZERO_BIN}/df" <<'STUBDF'
+#!/usr/bin/env bash
+printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sda1 10485760 9973760 512000 96%% /\n'
+STUBDF
+chmod +x "${DF_ZERO_BIN}/df"
+set +e
+out="$(PATH="${DF_ZERO_BIN}:$PATH" ARC_INSTALL_MEM_MIB_OVERRIDE=16384 \
+  "${DEPLOY_DIR}/install.sh" --dry-run --os linux --version v4.1.0 --non-interactive --dir "${WORK_ROOT}/sub1g-disk" "${PROV[@]}" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "install.sh preflight refuses df < 1 GiB (truncates to 0 GiB)"
+assert_contains "$out" "Disk space check failed: found 0 GB free" "df < 1 GiB reports 0 GB free"
+
+set +e
+out="$(ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=-1 \
+  "${DEPLOY_DIR}/install.sh" --dry-run --os linux --version v4.1.0 --install-docker --non-interactive --dir "${WORK_ROOT}/unknown-disk" "${PROV[@]}" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "install.sh preflight skips disk check on -1 sentinel"
+
+DF_FAIL_BIN="${WORK_ROOT}/df-fail-bin"
+mkdir -p "$DF_FAIL_BIN"
+cat > "${DF_FAIL_BIN}/df" <<'STUBDF'
+#!/usr/bin/env bash
+exit 1
+STUBDF
+chmod +x "${DF_FAIL_BIN}/df"
+set +e
+out="$(PATH="${DF_FAIL_BIN}:$PATH" ARC_INSTALL_MEM_MIB_OVERRIDE=16384 \
+  "${DEPLOY_DIR}/install.sh" --dry-run --os linux --version v4.1.0 --install-docker --non-interactive --dir "${WORK_ROOT}/df-fail-disk" "${PROV[@]}" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "install.sh preflight carries on when df cannot measure free space (-1 sentinel)"
+
 # macOS arm64 dry-run (Homebrew missing, 8 GB Mac warning, telemetry opt-out)
 out="$(ARC_INSTALL_ARCH_OVERRIDE=arm64 ARC_INSTALL_MEM_MIB_OVERRIDE=8192 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
   "${DEPLOY_DIR}/install.sh" --dry-run --os macos --version v4.1.0 --install-docker --non-interactive --dir "${WORK_ROOT}/mac-dry" "${PROV[@]}" 2>&1)"
@@ -704,6 +748,46 @@ assert_contains "$(cat "${INSTALL_DIR}/.env")" "ARC_VERSION=4.1.0" "restore.sh r
 assert_eq "$(cat "${UPG_STATE}/volumes/arc_player-one-state/vault.db")" "sqlite-v1" "restore.sh restores player-one-state data"
 assert_eq "$(cat "${UPG_STATE}/volumes/arc_fold-data/fold.db-wal")" "wal-v1" "restore.sh restores fold.db-wal alongside fold.db"
 assert_eq "$(cat "${UPG_STATE}/volumes/arc_fold-secret/token")" "fold_abcd1234_faketoken" "restore.sh restores fold-secret (Fold's token) with fold-data" # secret-scan-ok: fake test value
+
+# 4h2. Non-default HTTP_PORT in backup .env is reflected in restore.sh's closing URL
+BKP_PORT_NO_URL="${WORK_ROOT}/bkp-port-no-url"
+cp -a "$BACKUP_DIR" "$BKP_PORT_NO_URL"
+grep -v '^PLAYER_ONE_PUBLIC_URL=' "${BKP_PORT_NO_URL}/.env" | sed 's/^HTTP_PORT=.*/HTTP_PORT=9090/' > "${BKP_PORT_NO_URL}/.env.tmp"
+mv "${BKP_PORT_NO_URL}/.env.tmp" "${BKP_PORT_NO_URL}/.env"
+chmod 600 "${BKP_PORT_NO_URL}/.env"
+(cd "$BKP_PORT_NO_URL" && sha256sum ./*.tar.gz .env docker-compose.yml versions.env manifest.env > SHA256SUMS)
+out="$(PATH="${UPG_BIN}:$PATH" STUB_DOCKER_STATE="$UPG_STATE" \
+  "${INSTALL_DIR}/restore.sh" "$BKP_PORT_NO_URL" --yes --skip-smoke 2>&1)"
+assert_contains "$out" "Restore complete. Arc v4.1.0 is running at: http://localhost:9090" "4h2: restore.sh uses HTTP_PORT when PLAYER_ONE_PUBLIC_URL is unset"
+
+BKP_PORT_DEFAULT_URL="${WORK_ROOT}/bkp-port-default-url"
+cp -a "$BACKUP_DIR" "$BKP_PORT_DEFAULT_URL"
+sed -i 's|^PLAYER_ONE_PUBLIC_URL=.*|PLAYER_ONE_PUBLIC_URL=http://localhost:8080|; s|^HTTP_PORT=.*|HTTP_PORT=9091|' "${BKP_PORT_DEFAULT_URL}/.env"
+(cd "$BKP_PORT_DEFAULT_URL" && sha256sum ./*.tar.gz .env docker-compose.yml versions.env manifest.env > SHA256SUMS)
+out="$(PATH="${UPG_BIN}:$PATH" STUB_DOCKER_STATE="$UPG_STATE" \
+  "${INSTALL_DIR}/restore.sh" "$BKP_PORT_DEFAULT_URL" --yes --skip-smoke 2>&1)"
+assert_contains "$out" "Restore complete. Arc v4.1.0 is running at: http://localhost:9091" "4h2: restore.sh uses non-default HTTP_PORT when PLAYER_ONE_PUBLIC_URL is still localhost:8080"
+
+BKP_PORT_CUSTOM_URL="${WORK_ROOT}/bkp-port-custom-url"
+cp -a "$BACKUP_DIR" "$BKP_PORT_CUSTOM_URL"
+sed -i 's|^PLAYER_ONE_PUBLIC_URL=.*|PLAYER_ONE_PUBLIC_URL=https://arc.example.com|; s|^HTTP_PORT=.*|HTTP_PORT=9092|' "${BKP_PORT_CUSTOM_URL}/.env"
+(cd "$BKP_PORT_CUSTOM_URL" && sha256sum ./*.tar.gz .env docker-compose.yml versions.env manifest.env > SHA256SUMS)
+out="$(PATH="${UPG_BIN}:$PATH" STUB_DOCKER_STATE="$UPG_STATE" \
+  "${INSTALL_DIR}/restore.sh" "$BKP_PORT_CUSTOM_URL" --yes --skip-smoke 2>&1)"
+assert_contains "$out" "Restore complete. Arc v4.1.0 is running at: https://arc.example.com" "4h2: restore.sh preserves explicit public URL when behind a proxy on another HTTP_PORT"
+
+BKP_PORT_ODD="${WORK_ROOT}/bkp-port-odd"
+cp -a "$BACKUP_DIR" "$BKP_PORT_ODD"
+grep -v '^PLAYER_ONE_PUBLIC_URL=' "${BKP_PORT_ODD}/.env" | sed 's/^HTTP_PORT=.*/HTTP_PORT=not-a-port/' > "${BKP_PORT_ODD}/.env.tmp"
+mv "${BKP_PORT_ODD}/.env.tmp" "${BKP_PORT_ODD}/.env"
+chmod 600 "${BKP_PORT_ODD}/.env"
+(cd "$BKP_PORT_ODD" && sha256sum ./*.tar.gz .env docker-compose.yml versions.env manifest.env > SHA256SUMS)
+out="$(PATH="${UPG_BIN}:$PATH" STUB_DOCKER_STATE="$UPG_STATE" \
+  "${INSTALL_DIR}/restore.sh" "$BKP_PORT_ODD" --yes --skip-smoke 2>&1)"
+assert_contains "$out" "Restore complete. Arc v4.1.0 is running at: http://localhost:8080" "4h2: restore.sh falls back to 8080 when HTTP_PORT is not numeric"
+# Restore the original v4.1.0 .env for subsequent 4i tests
+cp "${BACKUP_DIR}/.env" "${INSTALL_DIR}/.env"
+chmod 600 "${INSTALL_DIR}/.env"
 
 # 4i. Upgrade failure messages (with backup vs --no-backup) when smoke-check fails
 cat > "${INSTALL_DIR}/smoke-check.sh" <<'EOF'
@@ -1642,6 +1726,83 @@ PATH="${OVR_BIN}:$PATH" STUB_DOCKER_STATE="$OVR_STATE" ARC_UPGRADE_SKIP_NOTES_AP
 assert_contains "$(cat "${OVR_DIR_G}/.env")" "TRAEFIK_IMAGE=traefik:v3.6.25" "8g: unquoted default with inline comment classifies as default and moves"
 assert_contains "$(cat "${OVR_DIR_G}/.env")" "QDRANT_IMAGE=registry.example.com/qdrant:v1.99.0 # custom override" "8g: unquoted override with inline comment survives untouched"
 
+# 8g2. Quoted defaults and overrides, with and without inline comments, across upgrade.sh,
+#      install.sh, restore.sh, and smoke-check.sh (compose-compatible parsing).
+OVR_DIR_G2="${WORK_ROOT}/ovr-g2"
+setup_ovr_install "$OVR_DIR_G2"
+sed -i 's|^TRAEFIK_IMAGE=.*|TRAEFIK_IMAGE="traefik:v3.6.20" # note|' "${OVR_DIR_G2}/.env"
+sed -i "s|^QDRANT_IMAGE=.*|QDRANT_IMAGE='qdrant/qdrant:v1.13.5' # single-quoted default|" "${OVR_DIR_G2}/.env"
+sed -i 's|^FOLD_VERSION=.*|FOLD_VERSION="0.6.3"|' "${OVR_DIR_G2}/.env"
+PATH="${OVR_BIN}:$PATH" STUB_DOCKER_STATE="$OVR_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  "${OVR_DIR_G2}/upgrade.sh" v4.2.0 --no-backup --skip-smoke --tarball-url "file://${TGZ_OVR_420}" >/dev/null 2>&1
+assert_contains "$(cat "${OVR_DIR_G2}/.env")" "TRAEFIK_IMAGE=traefik:v3.6.25" "8g2: double-quoted default with inline comment moves to new default"
+assert_contains "$(cat "${OVR_DIR_G2}/.env")" "QDRANT_IMAGE=qdrant/qdrant:v1.13.6" "8g2: single-quoted default with inline comment moves to new default"
+assert_contains "$(cat "${OVR_DIR_G2}/.env")" "FOLD_VERSION=0.6.4" "8g2: double-quoted default without comment moves to new default"
+
+OVR_DIR_G3="${WORK_ROOT}/ovr-g3"
+setup_ovr_install "$OVR_DIR_G3"
+sed -i 's|^TRAEFIK_IMAGE=.*|TRAEFIK_IMAGE="traefik:v3.6-custom" # keep me|' "${OVR_DIR_G3}/.env"
+sed -i "s|^QDRANT_IMAGE=.*|QDRANT_IMAGE='registry.example.com/qdrant:v1.99.0' # keep me|" "${OVR_DIR_G3}/.env"
+PATH="${OVR_BIN}:$PATH" STUB_DOCKER_STATE="$OVR_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  "${OVR_DIR_G3}/upgrade.sh" v4.2.0 --no-backup --skip-smoke --tarball-url "file://${TGZ_OVR_420}" >/dev/null 2>&1
+assert_contains "$(cat "${OVR_DIR_G3}/.env")" 'TRAEFIK_IMAGE="traefik:v3.6-custom" # keep me' "8g2: double-quoted override with inline comment survives untouched"
+assert_contains "$(cat "${OVR_DIR_G3}/.env")" "QDRANT_IMAGE='registry.example.com/qdrant:v1.99.0' # keep me" "8g2: single-quoted override with inline comment survives untouched"
+
+# Direct reader matrix across install.sh, upgrade.sh, restore.sh, and smoke-check.sh
+ENV_PARSE_FIXTURE="${WORK_ROOT}/env-parse-fixture.env"
+cat > "$ENV_PARSE_FIXTURE" <<'ENVFIX'
+UNQUOTED=plain-val
+UNQUOTED_COMMENT=plain-val # inline comment
+UNQUOTED_HASH=abc#def # comment after hash
+DQ_PLAIN="dq-val"
+DQ_COMMENT="dq-val" # trailing "comment"
+DQ_INNER_HASH="dq # kept" # trailing comment
+DQ_ESCAPED="a\"b\$c\\d" # escaped quotes
+SQ_PLAIN='sq-val'
+SQ_COMMENT='sq-val' # trailing 'comment'
+SQ_INNER_HASH='sq # kept' # trailing comment
+HTTP_PORT="9191" # custom port
+ENVFIX
+for script_name in install.sh upgrade.sh restore.sh; do
+  parse_script="${DEPLOY_DIR}/${script_name}"
+  for pair in \
+    "UNQUOTED|plain-val" \
+    "UNQUOTED_COMMENT|plain-val" \
+    "UNQUOTED_HASH|abc#def" \
+    "DQ_PLAIN|dq-val" \
+    "DQ_COMMENT|dq-val" \
+    "DQ_INNER_HASH|dq # kept" \
+    "DQ_ESCAPED|a\"b\$c\\d" \
+    "SQ_PLAIN|sq-val" \
+    "SQ_COMMENT|sq-val" \
+    "SQ_INNER_HASH|sq # kept" \
+    "HTTP_PORT|9191"; do
+    k="${pair%%|*}"
+    want="${pair#*|}"
+    got="$(bash -c 'source <(sed -e "s/^main \"\$@\"\$//" "$1"); read_env_value "$2" "$3"' _ "$parse_script" "$ENV_PARSE_FIXTURE" "$k")"
+    assert_eq "$got" "$want" "8g2: ${script_name} read_env_value ${k}"
+  done
+done
+# smoke-check.sh parses quoted HTTP_PORT with inline comment
+SMK_PARSE_DIR="${WORK_ROOT}/smk-parse-dir"
+mkdir -p "$SMK_PARSE_DIR"
+cp "${DEPLOY_DIR}/smoke-check.sh" "$SMK_PARSE_DIR/"
+printf 'HTTP_PORT="9292" # custom port\n' > "${SMK_PARSE_DIR}/.env"
+SMK_PARSE_BIN="${WORK_ROOT}/smk-parse-bin"
+mkdir -p "$SMK_PARSE_BIN"
+cat > "${SMK_PARSE_BIN}/curl" <<'STUBC'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "${SMK_PARSE_CURL_LOG:?}"
+exit 7
+STUBC
+chmod +x "${SMK_PARSE_BIN}/curl"
+: > "${WORK_ROOT}/smk-parse-curl.log"
+set +e
+PATH="${SMK_PARSE_BIN}:$PATH" SMK_PARSE_CURL_LOG="${WORK_ROOT}/smk-parse-curl.log" SMOKE_TIMEOUT_S=0 SMOKE_UI_TIMEOUT_S=0 SMOKE_CHECK_DOCKER=0 \
+  "${SMK_PARSE_DIR}/smoke-check.sh" >/dev/null 2>&1
+set -e
+assert_contains "$(cat "${WORK_ROOT}/smk-parse-curl.log")" "http://localhost:9292/health" "8g2: smoke-check.sh parses quoted HTTP_PORT with inline comment"
+
 # 8h. Pre-pull honours docker-compose.override.yml when present
 OVR_DIR_H="${WORK_ROOT}/ovr-h"
 setup_ovr_install "$OVR_DIR_H"
@@ -1726,6 +1887,109 @@ assert_eq "$rc" "1" "8j: forced tar apply failure exits 1"
 assert_eq "$env_sha_j_after" "$env_sha_j_before" "8j: forced tar apply failure leaves .env byte-identical"
 assert_contains "$out" "./restore.sh" "8j: forced tar apply failure prints restore hint"
 assert_contains "$out" ".env.pre-upgrade." "8j: forced tar apply failure prints .env.pre-upgrade path"
+
+# 8k. Clear-text .env.pre-upgrade.* cleanup on success, 0600 creation on failure,
+#     set_env_value mktemp inside TMP_WORK_DIR (not loose in /tmp), and restore.sh .env.pre-restore.* 0600.
+# shellcheck disable=SC2016  # literal source text checks
+assert_not_contains "$(cat "${DEPLOY_DIR}/upgrade.sh")" 'cp -p "$env_file" "$pre_upgrade_candidate"' "8k: upgrade.sh never uses cp -p for .env.pre-upgrade"
+# shellcheck disable=SC2016
+assert_contains "$(cat "${DEPLOY_DIR}/upgrade.sh")" 'install -m 600 "$env_file" "$pre_upgrade_candidate"' "8k: upgrade.sh creates .env.pre-upgrade with install -m 600"
+# shellcheck disable=SC2016
+assert_contains "$(cat "${DEPLOY_DIR}/restore.sh")" 'install -m 600 "${install_dir}/.env" "$prev_env_copy"' "8k: restore.sh creates .env.pre-restore with install -m 600"
+
+# Passing upgrade with smoke-check removes .env.pre-upgrade.*
+TGZ_OVR_420_PASS="${WORK_ROOT}/v4.2.0-ovr-pass.tar.gz"
+PASS_STAGE="${WORK_ROOT}/pkg-ovr-pass"
+mkdir -p "${PASS_STAGE}/arc-4.2.0/deploy"
+cp "${DEPLOY_DIR}/docker-compose.yml" "${DEPLOY_DIR}/install.sh" "${DEPLOY_DIR}/upgrade.sh" "${DEPLOY_DIR}/restore.sh" "${PASS_STAGE}/arc-4.2.0/deploy/"
+printf '#!/usr/bin/env bash\nexit 0\n' > "${PASS_STAGE}/arc-4.2.0/deploy/smoke-check.sh"
+chmod +x "${PASS_STAGE}/arc-4.2.0/deploy/smoke-check.sh"
+printf 'ARC_VERSION=4.2.0\nFOLD_VERSION=0.6.4\nQDRANT_IMAGE=qdrant/qdrant:v1.13.6\nTRAEFIK_IMAGE=traefik:v3.6.25\nBACKUP_HELPER_IMAGE=alpine:3.21@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab\n' > "${PASS_STAGE}/arc-4.2.0/deploy/versions.env"
+tar -czf "$TGZ_OVR_420_PASS" -C "$PASS_STAGE" "arc-4.2.0"
+
+OVR_DIR_K="${WORK_ROOT}/ovr-k-pass"
+setup_ovr_install "$OVR_DIR_K"
+MKTEMP_LOG_BIN="${WORK_ROOT}/mktemp-log-bin"
+mkdir -p "$MKTEMP_LOG_BIN"
+REAL_MKTEMP="$(command -v mktemp)"
+cat > "${MKTEMP_LOG_BIN}/mktemp" <<EOF
+#!/usr/bin/env bash
+printf '%s\n' "\$*" >> "${WORK_ROOT}/mktemp-calls.log"
+exec "${REAL_MKTEMP}" "\$@"
+EOF
+chmod +x "${MKTEMP_LOG_BIN}/mktemp"
+: > "${WORK_ROOT}/mktemp-calls.log"
+PATH="${MKTEMP_LOG_BIN}:${OVR_BIN}:$PATH" STUB_DOCKER_STATE="$OVR_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  "${OVR_DIR_K}/upgrade.sh" v4.2.0 --no-backup --tarball-url "file://${TGZ_OVR_420_PASS}" >/dev/null 2>&1
+assert_eq "$(find "$OVR_DIR_K" -maxdepth 1 -name '.env.pre-upgrade.*' | wc -l | tr -d ' ')" "0" "8k: passing upgrade removes .env.pre-upgrade.* after smoke check"
+# Every non-directory mktemp call in upgrade.sh must pass a template inside its own work dir (no bare mktemp in /tmp)
+bare_mktemp_calls="$(grep -c '^$' "${WORK_ROOT}/mktemp-calls.log" || true)"
+assert_eq "$bare_mktemp_calls" "0" "8k: set_env_value never calls bare mktemp in /tmp"
+assert_contains "$(cat "${WORK_ROOT}/mktemp-calls.log")" "/.env-set.XXXXXX" "8k: set_env_value creates temp file inside TMP_WORK_DIR"
+
+# Failing smoke-check keeps .env.pre-upgrade.* (mode 600 even if source .env was 0644) and reports its path
+OVR_DIR_K2="${WORK_ROOT}/ovr-k-fail"
+setup_ovr_install "$OVR_DIR_K2"
+chmod 644 "${OVR_DIR_K2}/.env"
+set +e
+out="$(PATH="${OVR_BIN}:$PATH" STUB_DOCKER_STATE="$OVR_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  "${OVR_DIR_K2}/upgrade.sh" v4.2.0 --no-backup --tarball-url "file://${TGZ_420_FAIL}" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "8k: failing smoke-check exits 1"
+assert_contains "$out" "Your previous .env was saved at: ${OVR_DIR_K2}/.env.pre-upgrade." "8k: failing smoke-check reports .env.pre-upgrade path"
+k2_pre_upg="$(find "$OVR_DIR_K2" -maxdepth 1 -name '.env.pre-upgrade.*' | head -n 1)"
+if [[ -n "$k2_pre_upg" ]]; then
+  assert_eq "$(stat -c '%a' "$k2_pre_upg")" "600" "8k: .env.pre-upgrade.* created mode 600 even when source .env was 0644"
+else
+  fail "8k: .env.pre-upgrade.* was not kept on smoke-check failure"
+fi
+
+# --skip-smoke keeps .env.pre-upgrade.* (mode 600) and reports its path since no check passed
+OVR_DIR_K3="${WORK_ROOT}/ovr-k-skip-smoke"
+setup_ovr_install "$OVR_DIR_K3"
+out="$(PATH="${OVR_BIN}:$PATH" STUB_DOCKER_STATE="$OVR_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  "${OVR_DIR_K3}/upgrade.sh" v4.2.0 --no-backup --skip-smoke --tarball-url "file://${TGZ_OVR_420_PASS}" 2>&1)"
+assert_contains "$out" "Arc upgraded cleanly: v4.1.0 -> v4.2.0" "8k: --skip-smoke upgrade succeeds"
+assert_contains "$out" "Your previous .env was saved at: ${OVR_DIR_K3}/.env.pre-upgrade." "8k: --skip-smoke reports .env.pre-upgrade path"
+k3_pre_upg="$(find "$OVR_DIR_K3" -maxdepth 1 -name '.env.pre-upgrade.*' | head -n 1)"
+if [[ -n "$k3_pre_upg" ]]; then
+  assert_eq "$(stat -c '%a' "$k3_pre_upg")" "600" "8k: --skip-smoke keeps .env.pre-upgrade.* with mode 600"
+else
+  fail "8k: --skip-smoke did not keep .env.pre-upgrade.*"
+fi
+
+# restore.sh keeps .env.pre-restore.* and creates it mode 600 even when live .env was 0644
+RESTORE_PERM_DIR="${WORK_ROOT}/restore-perm-dir"
+mkdir -p "$RESTORE_PERM_DIR"
+cp "${DEPLOY_DIR}/docker-compose.yml" "${DEPLOY_DIR}/restore.sh" "${RESTORE_PERM_DIR}/"
+cp "${BACKUP_DIR}/.env" "${RESTORE_PERM_DIR}/.env"
+chmod 644 "${RESTORE_PERM_DIR}/.env"
+out="$(PATH="${UPG_BIN}:$PATH" STUB_DOCKER_STATE="$UPG_STATE" \
+  "${RESTORE_PERM_DIR}/restore.sh" "$BACKUP_DIR" --yes --skip-smoke 2>&1)"
+assert_contains "$out" "A copy of your previous .env was kept at: ${RESTORE_PERM_DIR}/.env.pre-restore." "8k: restore.sh keeps and reports .env.pre-restore.*"
+rest_pre_file="$(find "$RESTORE_PERM_DIR" -maxdepth 1 -name '.env.pre-restore.*' | head -n 1)"
+if [[ -n "$rest_pre_file" ]]; then
+  assert_eq "$(stat -c '%a' "$rest_pre_file")" "600" "8k: restore.sh creates .env.pre-restore.* mode 600 even when live .env was 0644"
+else
+  fail "8k: restore.sh did not keep .env.pre-restore.*"
+fi
+
+# restore.sh writes through a symlinked .env (preserving the symlink and chmod 600 on its target)
+RESTORE_SYMLINK_DIR="${WORK_ROOT}/restore-symlink-dir"
+RESTORE_SYMLINK_TARGET="${WORK_ROOT}/restore-symlink-target.env"
+mkdir -p "$RESTORE_SYMLINK_DIR"
+cp "${DEPLOY_DIR}/docker-compose.yml" "${DEPLOY_DIR}/restore.sh" "${RESTORE_SYMLINK_DIR}/"
+sed 's/^ARC_VERSION=.*/ARC_VERSION=4.2.0/' "${BACKUP_DIR}/.env" > "$RESTORE_SYMLINK_TARGET"
+chmod 644 "$RESTORE_SYMLINK_TARGET"
+ln -s "$RESTORE_SYMLINK_TARGET" "${RESTORE_SYMLINK_DIR}/.env"
+out="$(PATH="${UPG_BIN}:$PATH" STUB_DOCKER_STATE="$UPG_STATE" \
+  "${RESTORE_SYMLINK_DIR}/restore.sh" "$BACKUP_DIR" --yes --skip-smoke 2>&1)"
+assert_contains "$out" "Restore complete. Arc v4.1.0 is running at:" "8k: restore.sh succeeds with symlinked .env"
+assert_eq "$([[ -L "${RESTORE_SYMLINK_DIR}/.env" ]] && echo symlink || echo plain)" "symlink" "8k: restore.sh preserves symlinked .env instead of replacing it with a plain file"
+assert_eq "$(readlink "${RESTORE_SYMLINK_DIR}/.env")" "$RESTORE_SYMLINK_TARGET" "8k: restore.sh keeps original symlink target"
+assert_contains "$(cat "$RESTORE_SYMLINK_TARGET")" "ARC_VERSION=4.1.0" "8k: restore.sh writes restored .env through symlink to target"
+assert_eq "$(stat -c '%a' "$RESTORE_SYMLINK_TARGET")" "600" "8k: restore.sh sets mode 600 on symlink target"
 
 # ============================================================================
 # 9. Fold is part of Arc and needs one embedding provider: compose wiring, the fold
@@ -2232,6 +2496,23 @@ case "$args" in
         GOOGLE_API_KEY OPENROUTER_API_KEY OLLAMA_URL
     fi
     ;;
+  *"exec -T fold curl -s --max-time "*" http://127.0.0.1:3030/health/ready")
+    ready_attempt=1
+    if [[ -n "${STUB_FOLD_READY_COUNT_FILE:-}" ]]; then
+      ready_attempt=$(( $(cat "$STUB_FOLD_READY_COUNT_FILE" 2>/dev/null || echo 0) + 1 ))
+      printf '%s\n' "$ready_attempt" > "$STUB_FOLD_READY_COUNT_FILE"
+    fi
+    if [[ -n "${STUB_FOLD_READY_MAXTIME_LOG:-}" ]]; then
+      max_t="${args#*--max-time }"
+      max_t="${max_t%% *}"
+      printf '%s\n' "$max_t" >> "$STUB_FOLD_READY_MAXTIME_LOG"
+    fi
+    if [[ -n "${STUB_FOLD_READY_UNKNOWN_TIMES:-}" ]] && (( ready_attempt <= STUB_FOLD_READY_UNKNOWN_TIMES )); then
+      printf '%s' '{"ready":true,"checks":[{"name":"database","status":"healthy","latency_ms":1,"message":null},{"name":"qdrant","status":"healthy","latency_ms":2,"message":null},{"name":"embeddings","status":"unknown","latency_ms":0,"message":null}]}'
+    else
+      printf '%s' "${STUB_FOLD_READY:-}"
+    fi
+    ;;
   *"exec -T -u node gateway sh -c "*"models.list"*)
     if [[ "${STUB_GATEWAY_MODELS_RC:-0}" != "0" ]]; then
       exit "${STUB_GATEWAY_MODELS_RC}"
@@ -2442,6 +2723,91 @@ assert_eq "$(( $(cat "${WORK_ROOT}/ui-count" 2>/dev/null || echo 0) > 1 ))" "1" 
 assert_eq "$(( ui_elapsed <= 6 ))" "1" "9s: persistent GET / retry stays bounded (elapsed ${ui_elapsed}s)"
 assert_contains "$out" "[FAIL] GET / did not serve expected Web UI HTML (HTTP 404)" "9s: persistent GET / reports 404 failure"
 assert_contains "$out" "[FAIL] Web UI missing expected security headers" "9s: persistent GET / reports missing headers"
+
+# 9t. Fold /health/ready embeddings probe status: degraded warns with Fold's message,
+#     unknown retries up to SMOKE_FOLD_READY_TIMEOUT_S then passes quietly, older Fold passes as today.
+READY_HEALTHY='{"ready":true,"checks":[{"name":"database","status":"healthy","latency_ms":1,"message":null},{"name":"qdrant","status":"healthy","latency_ms":2,"message":null},{"name":"embeddings","status":"healthy","latency_ms":3,"message":null,"last_probe_at":"2026-12-21T10:00:00Z"}]}'
+READY_DEGRADED='{"ready":true,"checks":[{"name":"database","status":"healthy","latency_ms":1,"message":null},{"name":"qdrant","status":"healthy","latency_ms":2,"message":null},{"name":"embeddings","status":"degraded","latency_ms":4,"message":"Embedding probe failed: 400 \"API key\" not valid","last_probe_at":"2026-12-21T10:00:00Z"}]}'
+READY_QDRANT_DEGRADED='{"ready":true,"checks":[{"name":"qdrant","status":"degraded","latency_ms":2,"message":"qdrant slow"},{"name":"embeddings","status":"healthy","latency_ms":3,"message":null}]}'
+READY_OLDER_NO_EMBED='{"ready":true,"checks":[{"name":"database","status":"healthy","latency_ms":1,"message":null}]}'
+
+set +e
+out="$(smoke env STUB_FOLD_PROVIDERS="$PROVIDERS_OK" STUB_FOLD_READY="$READY_HEALTHY")"
+rc=$?
+set -e
+assert_eq "$rc" "0" "9t: healthy /health/ready embeddings passes"
+assert_not_contains "$out" "[WARN]" "9t: healthy /health/ready embeddings emits no warning"
+
+set +e
+out="$(smoke env STUB_FOLD_PROVIDERS="$PROVIDERS_OK" STUB_FOLD_READY="$READY_DEGRADED")"
+rc=$?
+set -e
+assert_eq "$rc" "0" "9t: degraded /health/ready embeddings is a warning, not a failure"
+assert_contains "$out" "[WARN] Fold's embedding provider has reported errors" "9t: degraded prints existing embedding warning"
+assert_contains "$out" 'Embedding probe failed: 400 "API key" not valid' "9t: degraded warning includes Fold's message"
+assert_contains "$out" "1 warning(s)" "9t: degraded counts as a warning"
+
+# unknown -> retries and catches degraded once probe completes
+rm -f "${WORK_ROOT}/fold-ready-count"
+set +e
+out="$(smoke env STUB_FOLD_PROVIDERS="$PROVIDERS_OK" STUB_FOLD_READY="$READY_DEGRADED" \
+  STUB_FOLD_READY_UNKNOWN_TIMES=2 STUB_FOLD_READY_COUNT_FILE="${WORK_ROOT}/fold-ready-count" \
+  SMOKE_FOLD_READY_TIMEOUT_S=5 SMOKE_FOLD_READY_POLL_S=1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "9t: unknown->degraded passes with warning"
+assert_eq "$(cat "${WORK_ROOT}/fold-ready-count" 2>/dev/null)" "3" "9t: retried while embeddings status was unknown"
+assert_contains "$out" 'Embedding probe failed: 400 "API key" not valid' "9t: warns once unknown resolves to degraded"
+
+# unknown -> stays unknown until timeout, passing remaining time as curl --max-time, then passes quietly
+rm -f "${WORK_ROOT}/fold-ready-count" "${WORK_ROOT}/fold-ready-maxtime.log"
+set +e
+out="$(smoke env STUB_FOLD_PROVIDERS="$PROVIDERS_OK" \
+  STUB_FOLD_READY_UNKNOWN_TIMES=100 STUB_FOLD_READY_COUNT_FILE="${WORK_ROOT}/fold-ready-count" \
+  STUB_FOLD_READY_MAXTIME_LOG="${WORK_ROOT}/fold-ready-maxtime.log" \
+  SMOKE_FOLD_READY_TIMEOUT_S=2 SMOKE_FOLD_READY_POLL_S=1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "9t: persistent unknown passes quietly after timeout"
+assert_eq "$(( $(cat "${WORK_ROOT}/fold-ready-count" 2>/dev/null || echo 0) >= 2 ))" "1" "9t: persistent unknown retried before giving up"
+assert_not_contains "$out" "[WARN]" "9t: persistent unknown emits no warning after timeout"
+first_max_t="$(head -n 1 "${WORK_ROOT}/fold-ready-maxtime.log" 2>/dev/null || echo 0)"
+last_max_t="$(tail -n 1 "${WORK_ROOT}/fold-ready-maxtime.log" 2>/dev/null || echo 0)"
+assert_eq "$(( first_max_t >= 1 && first_max_t <= 2 ))" "1" "9t: curl --max-time is capped to remaining timeout (first=${first_max_t})"
+assert_eq "$(( last_max_t >= 1 && last_max_t < first_max_t ))" "1" "9t: curl --max-time shrinks with remaining retry budget (first=${first_max_t} last=${last_max_t})"
+
+# degraded message with raw control escapes, JSON control escapes, and >300 chars is sanitized and capped
+long_pad="$(printf '%0*d' 320 0 | tr '0' 'x')"
+esc_body="$(printf '{"ready":true,"checks":[{"name":"embeddings","status":"degraded","message":"err %b[31mred%b\\u001b[32m\\b\\f %sTAIL_OVERFLOW"}]}' '\033' '\007\010\177' "$long_pad")"
+set +e
+out="$(smoke env STUB_FOLD_PROVIDERS="$PROVIDERS_OK" STUB_FOLD_READY="$esc_body")"
+rc=$?
+set -e
+assert_eq "$rc" "0" "9t: escape-laden degraded message still exits 0 with warning"
+warn_line="$(grep '^\[WARN\]' <<< "$out" | head -n 1)"
+assert_contains "$warn_line" "[WARN] Fold's embedding provider has reported errors" "9t: escape-laden degraded prints embedding warning"
+assert_not_contains "$warn_line" "TAIL_OVERFLOW" "9t: degraded message is capped at 300 characters"
+warn_cntrl_bytes="$(printf '%s' "$warn_line" | LC_ALL=C tr -cd '[:cntrl:]' | wc -c | tr -d ' ')"
+assert_eq "$warn_cntrl_bytes" "0" "9t: degraded warning strips all control characters"
+assert_not_contains "$warn_line" '\u001b' "9t: degraded warning drops JSON-escaped control sequences"
+warn_detail="${warn_line##*(}"
+warn_detail="${warn_detail%)}"
+assert_eq "${#warn_detail}" "300" "9t: degraded message detail is capped at exactly 300 characters"
+
+# qdrant degraded does not trigger embeddings warning; older Fold without embeddings row passes quietly
+set +e
+out="$(smoke env STUB_FOLD_PROVIDERS="$PROVIDERS_OK" STUB_FOLD_READY="$READY_QDRANT_DEGRADED")"
+rc=$?
+set -e
+assert_eq "$rc" "0" "9t: qdrant degraded while embeddings healthy passes"
+assert_not_contains "$out" "[WARN]" "9t: qdrant degraded does not trigger embeddings warning"
+
+set +e
+out="$(smoke env STUB_FOLD_PROVIDERS="$PROVIDERS_OK" STUB_FOLD_READY="$READY_OLDER_NO_EMBED")"
+rc=$?
+set -e
+assert_eq "$rc" "0" "9t: older Fold without embeddings row passes as today"
+assert_not_contains "$out" "[WARN]" "9t: older Fold without embeddings row emits no warning"
 
 # ============================================================================
 # 10. Fold reads workspaces only, as the gateway's user; Docker version floor
@@ -3101,13 +3467,20 @@ HOSTILE_SEED_PW="evil-shell-pw" # secret-scan-ok: fake test value
 
 # install.sh under hostile exports (including PLAYER_ONE_SEED_PASSWORD when --password-file is passed)
 : > "${ENVCHK_STATE}/compose-env.log"
-env "${HOSTILE_ENV[@]}" PLAYER_ONE_SEED_PASSWORD="$HOSTILE_SEED_PW" \
+set +e
+out="$(env "${HOSTILE_ENV[@]}" PLAYER_ONE_SEED_PASSWORD="$HOSTILE_SEED_PW" \
   PATH="${ENVCHK_BIN}:$PATH" STUB_DOCKER_STATE="$ENVCHK_STATE" \
   ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
   "${DEPLOY_DIR}/install.sh" --non-interactive --skip-smoke --no-voice "${PROV[@]}" \
     --version v4.1.0 --dir "$ENVCHK_DIR" --tarball-url "file://${TGZ_410}" \
-    --username "admin" --password-file "$PW_FILE" --url "http://localhost:8080" >/dev/null 2>&1
+    --username "admin" --password-file "$PW_FILE" --url "http://localhost:8080" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "12c: install.sh succeeds under hostile exports"
 assert_clean_compose_env "install.sh"
+for cvar in COMPOSE_PROFILES COMPOSE_PROJECT_NAME COMPOSE_FILE; do
+  assert_contains "$out" "Note: ${cvar} is set in your shell; this script ignores it, but a plain \`docker compose\` you run yourself in this shell would use it. Run \`unset ${cvar}\` first." "12c: install.sh notes conflicting shell ${cvar}"
+done
 assert_contains "$(cat "${ENVCHK_DIR}/.env")" "FOLD_URL=http://fold:3030" "12c: install.sh wrote bundled FOLD_URL to .env despite hostile shell export"
 assert_not_contains "$(cat "${ENVCHK_DIR}/.env")" "evil.example" "12c: install.sh .env contains no hostile FOLD_URL"
 assert_not_contains "$(cat "${ENVCHK_DIR}/.env")" "FOLD_TOKEN=leak" "12c: install.sh .env contains no hostile FOLD_TOKEN"
@@ -3115,11 +3488,18 @@ assert_not_contains "$(cat "${ENVCHK_DIR}/.env")" "FOLD_TOKEN=leak" "12c: instal
 # upgrade.sh under hostile exports
 : > "${ENVCHK_STATE}/compose-env.log"
 ENVCHK_BKP_PARENT="${WORK_ROOT}/envchk-backups"
-env "${HOSTILE_ENV[@]}" PLAYER_ONE_SEED_PASSWORD="$HOSTILE_SEED_PW" \
+set +e
+out="$(env "${HOSTILE_ENV[@]}" PLAYER_ONE_SEED_PASSWORD="$HOSTILE_SEED_PW" \
   PATH="${ENVCHK_BIN}:$PATH" STUB_DOCKER_STATE="$ENVCHK_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
   "${ENVCHK_DIR}/upgrade.sh" v4.2.0 --backup --backup-dir "$ENVCHK_BKP_PARENT" --skip-smoke \
-    --tarball-url "file://${TGZ_420}" >/dev/null 2>&1
+    --tarball-url "file://${TGZ_420}" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "12c: upgrade.sh succeeds under hostile exports"
 assert_clean_compose_env "upgrade.sh"
+for cvar in COMPOSE_PROFILES COMPOSE_PROJECT_NAME COMPOSE_FILE; do
+  assert_contains "$out" "Note: ${cvar} is set in your shell; this script ignores it, but a plain \`docker compose\` you run yourself in this shell would use it. Run \`unset ${cvar}\` first." "12c: upgrade.sh notes conflicting shell ${cvar}"
+done
 
 # restore.sh under hostile exports
 ENVCHK_BKP="$(find "$ENVCHK_BKP_PARENT" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
@@ -3157,14 +3537,65 @@ out="$(env "${HOSTILE_ENV[@]}" PLAYER_ONE_SEED_PASSWORD="$HOSTILE_SEED_PW" \
 rc=$?
 set -e
 assert_eq "$rc" "0" "12c: smoke-check.sh succeeds under hostile exports"
+for cvar in COMPOSE_PROFILES COMPOSE_PROJECT_NAME COMPOSE_FILE; do
+  assert_contains "$out" "Note: ${cvar} is set in your shell; this script ignores it, but a plain \`docker compose\` you run yourself in this shell would use it. Run \`unset ${cvar}\` first." "12c: smoke-check.sh notes conflicting shell ${cvar}"
+done
 smk_env_log="$(cat "${ENVCHK_STATE}/smoke-compose-env.log" 2>/dev/null || true)"
 assert_contains "$smk_env_log" "=== compose " "12c: smoke-check.sh invoked docker compose"
 for leaked in "FOLD_URL=" "FOLD_TOKEN=" "PLAYER_ONE_GATEWAY_TOKEN=" "COMPOSE_FILE=" "COMPOSE_PROJECT_NAME=" "COMPOSE_PROFILES=" "COMPOSE_ENV_FILES=" "HTTP_PORT=" "ARC_VERSION="; do
   assert_not_contains "$smk_env_log" "$leaked" "12c: smoke-check.sh: compose never sees shell ${leaked%=}"
 done
 
-# 12d. README notes that settings come from .env and shell exports are ignored.
+# 12c2. COMPOSE_* shell note stays silent when unset or equal to .env (install.sh, upgrade.sh, smoke-check.sh).
+ENVCHK_EQ_DIR="${WORK_ROOT}/envchk-eq-install"
+set +e
+out="$(env -u COMPOSE_PROFILES -u COMPOSE_PROJECT_NAME -u COMPOSE_FILE \
+  COMPOSE_PROFILES=voice-bot \
+  PATH="${ENVCHK_BIN}:$PATH" STUB_DOCKER_STATE="$ENVCHK_STATE" \
+  ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  "${DEPLOY_DIR}/install.sh" --non-interactive --skip-smoke --with-voice "${PROV[@]}" \
+    --version v4.1.0 --dir "$ENVCHK_EQ_DIR" --tarball-url "file://${TGZ_410}" \
+    --username "admin" --password-file "$PW_FILE" --url "http://localhost:8080" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "12c2: install.sh passes when shell COMPOSE_PROFILES equals .env"
+assert_not_contains "$out" "Note: COMPOSE_" "12c2: install.sh prints no note when COMPOSE_PROFILES equals .env and others are unset"
+
+printf 'COMPOSE_PROJECT_NAME=custom-arc\nCOMPOSE_FILE=docker-compose.yml\n' >> "${ENVCHK_EQ_DIR}/.env"
+set +e
+out="$(env -u COMPOSE_PROFILES -u COMPOSE_PROJECT_NAME -u COMPOSE_FILE \
+  COMPOSE_PROFILES=voice-bot COMPOSE_PROJECT_NAME=custom-arc COMPOSE_FILE=docker-compose.yml \
+  PATH="${ENVCHK_BIN}:$PATH" STUB_DOCKER_STATE="$ENVCHK_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  "${ENVCHK_EQ_DIR}/upgrade.sh" v4.2.0 --no-backup --skip-smoke --dry-run \
+    --tarball-url "file://${TGZ_420}" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "12c2: upgrade.sh passes when shell COMPOSE_* equal .env"
+assert_not_contains "$out" "Note: COMPOSE_" "12c2: upgrade.sh prints no note when shell COMPOSE_* equal .env"
+
+set +e
+out="$(env -u COMPOSE_PROFILES -u COMPOSE_PROJECT_NAME -u COMPOSE_FILE \
+  COMPOSE_PROFILES=voice-bot COMPOSE_PROJECT_NAME=custom-arc COMPOSE_FILE=docker-compose.yml \
+  PATH="${ENVCHK_SMK_BIN}:$PATH" SMOKE_TIMEOUT_S=1 STUB_FOLD_PROVIDERS="$PROVIDERS_OK" \
+  "${ENVCHK_EQ_DIR}/smoke-check.sh" http://arc.test 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "12c2: smoke-check.sh passes when shell COMPOSE_* equal .env"
+assert_not_contains "$out" "Note: COMPOSE_" "12c2: smoke-check.sh prints no note when shell COMPOSE_* equal .env"
+
+set +e
+out="$(env -u COMPOSE_PROFILES -u COMPOSE_PROJECT_NAME -u COMPOSE_FILE \
+  PATH="${ENVCHK_SMK_BIN}:$PATH" SMOKE_TIMEOUT_S=1 STUB_FOLD_PROVIDERS="$PROVIDERS_OK" \
+  "${ENVCHK_EQ_DIR}/smoke-check.sh" http://arc.test 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "12c2: smoke-check.sh passes when shell COMPOSE_* are unset"
+assert_not_contains "$out" "Note: COMPOSE_" "12c2: smoke-check.sh prints no note when shell COMPOSE_* are unset"
+
+# 12d. README notes that settings come from .env and shell exports are ignored, plus the COMPOSE_* unset note.
 assert_contains "$(cat "${DEPLOY_DIR}/README.md")" "come from \`.env\` only; shell exports of those names are ignored" "12d: deploy/README.md documents .env-only rule"
+assert_contains "$(cat "${DEPLOY_DIR}/README.md")" "COMPOSE_PROFILES" "12d: deploy/README.md documents COMPOSE_* shell note"
+assert_contains "$(cat "${DEPLOY_DIR}/README.md")" "reminding you to \`unset\` it" "12d: deploy/README.md mentions unset for COMPOSE_*"
 
 # ============================================================================
 # 12. macOS Colima host port-forward check after docker compose up -d
@@ -4731,6 +5162,8 @@ if command -v python3 >/dev/null 2>&1; then
   assert_contains "$(cat "${SIG_STATE_11D}/docker.log")" "up-done" "11d: the restart is not killed part way"
   assert_contains "$(cat "${SIG_DIR_11D}/.env")" "ARC_VERSION=4.2.0" "11d: the apply is finished, not left half done"
   assert_contains "$out" "Interrupted: Arc v4.2.0 was already applied and started, so that step was finished" "11d: the stop says the new version is in place"
+  assert_contains "$out" "Your previous .env was saved at: ${SIG_DIR_11D}/.env.pre-upgrade." "11d: interrupted after apply names the .env.pre-upgrade copy"
+  assert_eq "$(find "$SIG_DIR_11D" -maxdepth 1 -name '.env.pre-upgrade.*' | wc -l | tr -d ' ')" "1" "11d: .env.pre-upgrade copy is kept when interrupted after apply"
   assert_not_contains "$out" "smoke check did not pass" "11d: no false upgrade-failed message"
 
   # 11d2. Ctrl-C (INT to the group) when docker compose installs its own SIGINT
@@ -4761,6 +5194,8 @@ if command -v python3 >/dev/null 2>&1; then
   out="$(cat "${SIG_STATE_11E}/out")"
   assert_eq "$rc" "130" "11e: TERM during the smoke check ends with 130"
   assert_contains "$out" "Interrupted: Arc v4.2.0 was already applied and started" "11e: the stop names the new version"
+  assert_contains "$out" "Your previous .env was saved at: ${SIG_DIR_11E}/.env.pre-upgrade." "11e: interrupted during smoke check names the .env.pre-upgrade copy"
+  assert_eq "$(find "$SIG_DIR_11E" -maxdepth 1 -name '.env.pre-upgrade.*' | wc -l | tr -d ' ')" "1" "11e: .env.pre-upgrade copy is kept when interrupted during smoke check"
   assert_not_contains "$out" "nothing was replaced" "11e: never the false nothing-was-replaced line"
 else
   fail "python3 not available to start a process group for 11d-e"
@@ -4827,23 +5262,26 @@ rm -f "${SIG_STATE}/ps-no-fold"
 if command -v python3 >/dev/null 2>&1; then
   set +e
   ttou_out="$(python3 -I - "${DEPLOY_DIR}/upgrade.sh" <<'PY' 2>&1
-import os, pty, select, subprocess, sys, termios, time
+import fcntl, os, pty, select, subprocess, sys, termios, time
 upg = sys.argv[1]
 master, slave = pty.openpty()
 attrs = termios.tcgetattr(slave)
 attrs[3] |= termios.TOSTOP
 termios.tcsetattr(slave, termios.TCSANOW, attrs)
+def child_setup():
+    os.setsid()
+    fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
 cmd = [
     "bash", "-c",
     'source <(sed -e "s/^main \\"\\$@\\"\\$//" "$1"); '
     'run_in_own_pgrp /tmp python3 -I -c \'import sys; print("TTOU_WRITE_OK", flush=True)\'',
     "_", upg,
 ]
-proc = subprocess.Popen(cmd, stdin=slave, stdout=slave, stderr=slave, close_fds=True, preexec_fn=os.setsid)
+proc = subprocess.Popen(cmd, stdin=slave, stdout=slave, stderr=slave, close_fds=True, preexec_fn=child_setup)
 os.close(slave)
 buf = b""
-deadline = time.time() + 5.0
-while time.time() < deadline:
+deadline = time.monotonic() + 20.0
+while time.monotonic() < deadline:
     r, _, _ = select.select([master], [], [], 0.2)
     if r:
         try:
@@ -4855,7 +5293,9 @@ while time.time() < deadline:
             break
     if proc.poll() is not None and not r:
         break
-if proc.poll() is None:
+try:
+    proc.wait(timeout=max(0.5, deadline - time.monotonic()))
+except subprocess.TimeoutExpired:
     proc.kill()
     proc.wait()
     os.close(master)

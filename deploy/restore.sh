@@ -188,6 +188,56 @@ run_compose() {
   )
 }
 
+# Parse one value from a KEY=VALUE .env line the way Docker Compose (compose-go) does:
+# a quoted value ends at its closing quote; an unquoted value ends at whitespace + '#'.
+parse_env_value() {
+  local val="$1"
+  local val_trimmed="${val#"${val%%[![:space:]]*}"}"
+  if [[ "$val_trimmed" == \'* ]]; then
+    local rest="${val_trimmed:1}"
+    if [[ "$rest" == *\'* ]]; then
+      printf '%s' "${rest%%\'*}"
+      return 0
+    fi
+    printf '%s' "$val_trimmed"
+    return 0
+  elif [[ "$val_trimmed" == \"* ]]; then
+    local out="" ch next i=1 len=${#val_trimmed} closed=0
+    while (( i < len )); do
+      ch="${val_trimmed:i:1}"
+      if [[ "$ch" == "\\" && $((i + 1)) -lt len ]]; then
+        next="${val_trimmed:i+1:1}"
+        case "$next" in
+          '"'|'$'|"\\") out+="$next" ;;
+          *) out+="\\$next" ;;
+        esac
+        i=$((i + 2))
+      elif [[ "$ch" == '"' ]]; then
+        closed=1
+        break
+      else
+        out+="$ch"
+        i=$((i + 1))
+      fi
+    done
+    if (( closed == 1 )); then
+      printf '%s' "$out"
+      return 0
+    fi
+    printf '%s' "$val_trimmed"
+    return 0
+  else
+    if [[ "$val_trimmed" == \#* ]]; then
+      printf ''
+      return 0
+    fi
+    val="${val_trimmed%%[[:space:]]#*}"
+    val="${val%"${val##*[![:space:]]}"}"
+    printf '%s' "$val"
+    return 0
+  fi
+}
+
 # Resolve the effective Docker daemon endpoint: DOCKER_HOST if set, else the
 # active Docker context's endpoint.
 resolve_docker_endpoint() {
@@ -295,33 +345,32 @@ check_remote_docker() {
 read_env_value() {
   local file="$1"
   local target_key="$2"
-  local line key val
+  local line trimmed_line key val last_val="" found=0
   [[ -f "$file" ]] || return 1
   while IFS= read -r line || [[ -n "$line" ]]; do
     line="${line%$'\r'}"
-    case "$line" in
+    trimmed_line="${line#"${line%%[![:space:]]*}"}"
+    case "$trimmed_line" in
       ''|\#*) continue ;;
     esac
-    if [[ "$line" == *=* ]]; then
-      key="${line%%=*}"
-      val="${line#*=}"
+    if [[ "$trimmed_line" == *=* ]]; then
+      key="${trimmed_line%%=*}"
+      val="${trimmed_line#*=}"
+      if [[ "$key" =~ ^export[[:space:]]+(.+)$ ]]; then
+        key="${BASH_REMATCH[1]}"
+      fi
       key="${key#"${key%%[![:space:]]*}"}"
       key="${key%"${key##*[![:space:]]}"}"
       if [[ "$key" == "$target_key" ]]; then
-        if [[ "$val" == \'*\' && ${#val} -ge 2 ]]; then
-          val="${val:1:${#val}-2}"
-          val="${val//\\\'/\'}"
-        elif [[ "$val" == \"*\" && ${#val} -ge 2 ]]; then
-          val="${val:1:${#val}-2}"
-          val="${val//\\\"/\"}"
-          val="${val//\\\$/\$}"
-          val="${val//\\\\/\\}"
-        fi
-        printf '%s' "$val"
-        return 0
+        last_val="$(parse_env_value "$val")"
+        found=1
       fi
     fi
   done < "$file"
+  if (( found == 1 )); then
+    printf '%s' "$last_val"
+    return 0
+  fi
   return 1
 }
 
@@ -546,7 +595,7 @@ main() {
   validate_backup "$backup_dir"
 
   # 2. Load backup metadata (project name and helper image come ONLY from the live install, never the backup).
-  local backup_ver backup_ts project_name backup_env_project volumes_csv public_url helper_image="$DEFAULT_BACKUP_HELPER_IMAGE"
+  local backup_ver backup_ts project_name backup_env_project volumes_csv http_port public_url helper_image="$DEFAULT_BACKUP_HELPER_IMAGE"
   backup_ver="$(read_env_value "${backup_dir}/manifest.env" "ARC_VERSION" || true)"
   backup_ver="${backup_ver#v}"
   backup_ts="$(read_env_value "${backup_dir}/manifest.env" "BACKUP_CREATED_AT" || echo "unknown")"
@@ -559,7 +608,15 @@ main() {
   # Refuse a remote Docker endpoint before prompting, pulling, or modifying volumes.
   check_remote_docker
   volumes_csv="$(read_env_value "${backup_dir}/manifest.env" "VOLUMES_INCLUDED" || true)"
-  public_url="$(read_env_value "${backup_dir}/.env" "PLAYER_ONE_PUBLIC_URL" || echo "http://localhost:8080")"
+  http_port="$(read_env_value "${backup_dir}/.env" "HTTP_PORT" || true)"
+  if [[ ! "$http_port" =~ ^[0-9]+$ ]]; then
+    http_port="8080"
+  fi
+  public_url="$(read_env_value "${backup_dir}/.env" "PLAYER_ONE_PUBLIC_URL" || true)"
+  public_url="${public_url%/}"
+  if [[ -z "$public_url" || ( "$public_url" == "http://localhost:8080" && "$http_port" != "8080" ) ]]; then
+    public_url="http://localhost:${http_port}"
+  fi
 
   if [[ -f "${install_dir}/versions.env" ]]; then
     local hi
@@ -629,7 +686,7 @@ main() {
 
   printf '%s\n' "$MSG_RESTORING"
 
-  # 6. Keep a copy of the previous .env before overwriting.
+  # 6. Keep a copy of the previous .env before overwriting (created 0600 from the start).
   local prev_env_copy=""
   local now_ts
   now_ts="$(date -u +%Y%m%dT%H%M%SZ)"
@@ -637,8 +694,7 @@ main() {
     prev_env_copy="${install_dir}/.env.pre-restore.${now_ts}"
     (
       umask 077
-      cp "${install_dir}/.env" "$prev_env_copy"
-      chmod 600 "$prev_env_copy"
+      install -m 600 "${install_dir}/.env" "$prev_env_copy"
     )
   fi
 
@@ -646,8 +702,13 @@ main() {
   (
     umask 077
     mkdir -p "$install_dir"
-    cp "${backup_dir}/.env" "${install_dir}/.env"
-    chmod 600 "${install_dir}/.env"
+    if [[ -L "${install_dir}/.env" ]]; then
+      [[ -e "${install_dir}/.env" ]] && chmod 600 "${install_dir}/.env"
+      cp "${backup_dir}/.env" "${install_dir}/.env"
+      chmod 600 "${install_dir}/.env"
+    else
+      install -m 600 "${backup_dir}/.env" "${install_dir}/.env"
+    fi
   )
   cp "${backup_dir}/docker-compose.yml" "${install_dir}/docker-compose.yml"
 
