@@ -722,7 +722,8 @@ describe("contacts.channels.reorder and self-registered rows (N-05)", () => {
       },
     } as unknown as GatewayClient;
 
-    // 1. Address change over loopback clears verified + verifiedBy + verifiedAt.
+    // 1. The owner's address change without re-verifying clears verified + verifiedBy + verifiedAt. (Anyone without the
+    // owner flag is refused the move outright: "the operator's verified alert rows answer only to the owner flag".)
     const emailRow = addChannel({
       contactId: opId,
       channel: "email",
@@ -735,7 +736,7 @@ describe("contacts.channels.reorder and self-registered rows (N-05)", () => {
       handlers,
       "contacts.channels.update",
       { id: emailRow.id, address: "attacker@example.com" },
-      agentToolClient,
+      operatorClient,
     );
     expect(addrRes.ok, JSON.stringify(addrRes.data)).toBe(true);
     expect(getChannel(emailRow.id)).toMatchObject({
@@ -745,7 +746,7 @@ describe("contacts.channels.reorder and self-registered rows (N-05)", () => {
       verifiedAt: null,
     });
 
-    // 2. Account change over loopback clears verified + verifiedBy + verifiedAt.
+    // 2. The owner's account change without re-verifying clears verified + verifiedBy + verifiedAt.
     const emailRow2 = addChannel({
       contactId: opId,
       channel: "email",
@@ -758,7 +759,7 @@ describe("contacts.channels.reorder and self-registered rows (N-05)", () => {
       handlers,
       "contacts.channels.update",
       { id: emailRow2.id, account: "acct_attacker" },
-      agentToolClient,
+      operatorClient,
     );
     expect(acctRes.ok, JSON.stringify(acctRes.data)).toBe(true);
     expect(getChannel(emailRow2.id)).toMatchObject({
@@ -768,7 +769,8 @@ describe("contacts.channels.reorder and self-registered rows (N-05)", () => {
       verifiedAt: null,
     });
 
-    // 3. targetMetadata change (e.g. Telegram chat_id) over loopback clears verified + verifiedBy + verifiedAt.
+    // 3. The owner's targetMetadata change (e.g. Telegram chat_id) without re-verifying clears verified + verifiedBy +
+    // verifiedAt.
     const tgRow = addChannel({
       contactId: opId,
       channel: "telegram",
@@ -782,7 +784,7 @@ describe("contacts.channels.reorder and self-registered rows (N-05)", () => {
       handlers,
       "contacts.channels.update",
       { id: tgRow.id, targetMetadata: { chat_id: "999999999" } },
-      agentToolClient,
+      operatorClient,
     );
     expect(metaRes.ok, JSON.stringify(metaRes.data)).toBe(true);
     expect(getChannel(tgRow.id)).toMatchObject({
@@ -1298,6 +1300,34 @@ describe("the operator's verified alert rows answer only to the owner flag", () 
     expect(added.ok, JSON.stringify(added.data)).toBe(true);
     expect(added.data.channel).toMatchObject({ verified: true, verifiedBy: "operator" });
   });
+
+  for (const [name, caller] of [
+    ["a write-only device", writeOnlyDevice],
+    ["an app no owner minted", nonOwnerMintedApp],
+  ] as const) {
+    it(`${name} cannot move one to another address, account or target; a label edit still goes through`, async () => {
+      const handlers = registerAndCapture();
+      const row = await operatorAlertRow(handlers);
+      for (const move of [
+        { address: "attacker@example.com" },
+        { account: "acct_attacker" },
+        { targetMetadata: { email: "attacker@example.com" } },
+      ]) {
+        expect(
+          await call(handlers, "contacts.channels.update", { id: row.id, ...move }, caller),
+          JSON.stringify(move),
+        ).toMatchObject({ ok: false, data: { error: "operator_only" } });
+      }
+      expect(getChannel(row.id)).toMatchObject({
+        address: "alerts@example.com",
+        verified: true,
+        verifiedBy: "operator",
+      });
+      const label = await call(handlers, "contacts.channels.update", { id: row.id, label: "work" }, caller);
+      expect(label.ok, JSON.stringify(label.data)).toBe(true);
+      expect(getChannel(row.id)).toMatchObject({ label: "work", verified: true, verifiedBy: "operator" });
+    });
+  }
 
   it("the owner deletes one, as before", async () => {
     const handlers = registerAndCapture();
