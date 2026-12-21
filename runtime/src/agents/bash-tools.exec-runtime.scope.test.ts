@@ -1,5 +1,8 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { PlayerOneConfig } from "../config/config.js";
+import { clearConfigCache, type PlayerOneConfig } from "../config/config.js";
 import {
   EXEC_SCOPE_DESCRIPTION,
   EXEC_SYSTEMD_SLICE,
@@ -9,10 +12,11 @@ import {
 } from "../infra/exec-systemd-scope.js";
 import type { ManagedRun, RunExit, SpawnInput } from "../process/supervisor/types.js";
 
-const { spawnMock, loadConfigMock, logWarnMock } = vi.hoisted(() => ({
+const { spawnMock, loadConfigMock, logWarnMock, realLoadConfigRef } = vi.hoisted(() => ({
   spawnMock: vi.fn<(input: SpawnInput) => Promise<ManagedRun>>(),
   loadConfigMock: vi.fn<() => PlayerOneConfig>(() => ({})),
   logWarnMock: vi.fn(),
+  realLoadConfigRef: { current: null as null | (() => PlayerOneConfig) },
 }));
 
 vi.mock("../process/supervisor/index.js", () => ({
@@ -30,6 +34,7 @@ vi.mock("../process/supervisor/index.js", () => ({
 
 vi.mock("../config/config.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../config/config.js")>();
+  realLoadConfigRef.current = actual.loadConfig;
   return {
     ...actual,
     loadConfig: () => loadConfigMock(),
@@ -346,4 +351,62 @@ describe("runExecProcess systemd scope integration", () => {
     expect(call?.mode === "child" ? call.argv[0] : null).toBe("docker");
     expect(call?.systemdScopeUnit).toBeUndefined();
   });
+
+  it.skipIf(!isLinux)(
+    "runs scoped on a fresh config with no resources.exec block and leaves 1p.json unchanged (rollback safety)",
+    async () => {
+      spawnMock.mockImplementationOnce(async () => makeManagedRun({ exitCode: 0 }));
+
+      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "exec-scope-rollback-"));
+      const cfgPath = path.join(tmpDir, "1p.json");
+      const initialJson = `${JSON.stringify({ gateway: { port: 18789 } }, null, 2)}\n`;
+      fs.writeFileSync(cfgPath, initialJson, "utf8");
+
+      const origCfgPath = process.env.PLAYER_ONE_CONFIG_PATH;
+      process.env.PLAYER_ONE_CONFIG_PATH = cfgPath;
+      clearConfigCache();
+      loadConfigMock.mockImplementation(() => {
+        if (!realLoadConfigRef.current) {
+          throw new Error("real loadConfig not captured");
+        }
+        return realLoadConfigRef.current();
+      });
+
+      try {
+        const loaded = loadConfigMock();
+        expect((loaded as { resources?: { exec?: { scope?: unknown } } }).resources?.exec?.scope).toBeUndefined();
+
+        const handle = await runExecProcess({
+          command: "echo fresh-boot",
+          workdir: tmpDir,
+          env: {
+            PATH: "/usr/bin",
+            XDG_RUNTIME_DIR: "/run/user/1000",
+            DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/1000/bus",
+          },
+          usePty: false,
+          warnings: [],
+          maxOutput: 10_000,
+          pendingMaxOutput: 10_000,
+          notifyOnExit: false,
+          timeoutSec: 30,
+          scopeProbeDeps: availableProbeDeps,
+        });
+        await handle.promise;
+
+        const call = spawnMock.mock.calls[0]?.[0];
+        expect(call?.mode === "child" ? call.argv[0] : null).toBe("systemd-run");
+        expect(call?.systemdScopeUnit).toMatch(/^player-one-exec-[a-z0-9-]+\.scope$/);
+        expect(fs.readFileSync(cfgPath, "utf8")).toBe(initialJson);
+      } finally {
+        if (origCfgPath === undefined) {
+          delete process.env.PLAYER_ONE_CONFIG_PATH;
+        } else {
+          process.env.PLAYER_ONE_CONFIG_PATH = origCfgPath;
+        }
+        clearConfigCache();
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+      }
+    },
+  );
 });
