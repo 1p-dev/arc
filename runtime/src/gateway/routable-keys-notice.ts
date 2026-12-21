@@ -4,6 +4,7 @@ import { resolvePlayerOneCodingAgentDir } from "../agents/agent-paths.js";
 import { setAccountPlace } from "../agents/auth-profiles/account-place.js";
 import { otherPlanAccountServesChat, providerServesChat } from "../agents/auth-profiles/routability.js";
 import { ensureAuthProfileStore } from "../agents/auth-profiles/store.js";
+import { isVirtualAccountCredential } from "../agents/auth-profiles/virtual-account-fields.js";
 import { isNonSecretApiKeyMarker } from "../agents/model-auth-markers.js";
 import { normalizeProviderIdForAuth } from "../agents/provider-id.js";
 import { readRoutingTable } from "../agents/routing/store.js";
@@ -108,11 +109,13 @@ export function findKeysToPlace(params?: { agentDir?: string; now?: number }): K
       otherPlanAccountServesChat: otherPlanAccountServesChat({ store, excludeProfileId: profileId, now }),
       providerNamedInWrittenChain: written.has(normalizeProviderIdForAuth(credential.provider)),
     });
+    const viaLabel = isVirtualAccountCredential(credential) ? credential.via.label : undefined;
     const { subject } = describeProviderAccount({
       provider: credential.provider,
       profileId,
       accountName: authProfileDisplayName(credential),
-      email: credential.email,
+      accountKind: "api",
+      ...(viaLabel ? { viaLabel } : {}),
     });
     keys.push({ profileId, provider: credential.provider, subject, place });
   }

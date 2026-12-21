@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AccountPool } from "../../agents/routing/pools-store.js";
+import type { ProjectPoolBinding } from "../../projects/pool-read.js";
 
 // Which accounts a harness's list may not reach (D-1214): those of a named pool that is neither Default nor the
 // harness's bound one. Before pools fence nothing is; when they fence and cannot be read, every account is.
@@ -8,6 +9,8 @@ const world = vi.hoisted(() => ({
   fenced: true,
   pools: [] as AccountPool[],
   fail: false,
+  projects: [] as ProjectPoolBinding[],
+  projectsUnavailable: false,
 }));
 
 vi.mock("../../agents/routing/pools-store.js", async (importOriginal) => {
@@ -24,15 +27,26 @@ vi.mock("../../agents/routing/pools-store.js", async (importOriginal) => {
   };
 });
 
+vi.mock("../../projects/pool-read.js", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../../projects/pool-read.js")>();
+  return {
+    ...real,
+    listProjectPoolBindingsStrict: () =>
+      world.projectsUnavailable
+        ? { status: "unavailable" as const, error: "projects db unreadable" }
+        : { status: "present" as const, projects: world.projects },
+  };
+});
+
 vi.mock("../../logging/subsystem.js", () => ({
   createSubsystemLogger: () => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn() }),
 }));
 
-const { readAccountsOfOtherPools } = await import("./other-pools.js");
+const { readAccountsOfOtherPools, resolveHarnessPoolAccountOtherProject } = await import("./other-pools.js");
 
-const pool = (id: string, accountOrder: string[]): AccountPool => ({
+const pool = (id: string, accountOrder: string[], name = id): AccountPool => ({
   id,
-  name: id,
+  name,
   isDefault: id === "default",
   accountOrder,
   strategy: { kind: "inherit" },
@@ -42,10 +56,15 @@ describe("accounts of other pools", () => {
   beforeEach(() => {
     world.fenced = true;
     world.fail = false;
+    world.projectsUnavailable = false;
     world.pools = [
-      pool("default", ["a6", "a8"]),
-      pool("claude-code-pool", ["a1", "a3"]),
-      pool("g1", ["a2", "a9", "a6"]),
+      pool("default", ["a6", "a8"], "Default Pool"),
+      pool("claude-code-pool", ["a1", "a3"], "Claude Code Pool"),
+      pool("beta-pool", ["a2", "a9", "a6"], "Beta Pool"),
+    ];
+    world.projects = [
+      { id: "proj-alpha", name: "Alpha", defaultPoolId: "claude-code-pool" },
+      { id: "proj-beta", name: "Beta", defaultPoolId: "beta-pool" },
     ];
   });
 
@@ -55,8 +74,8 @@ describe("accounts of other pools", () => {
     // Bound to Default, or to nothing, Claude Code's own are another pool's too.
     expect(["a1", "a2", "a3", "a6"].filter(readAccountsOfOtherPools(undefined))).toEqual(["a1", "a2", "a3"]);
     expect(["a1", "a2"].filter(readAccountsOfOtherPools("default"))).toEqual(["a1", "a2"]);
-    // Bound to G1, 1p's are the other pool's.
-    expect(["a1", "a2", "a6"].filter(readAccountsOfOtherPools("G1"))).toEqual(["a1"]);
+    // Bound to Beta, Alpha's are the other pool's.
+    expect(["a1", "a2", "a6"].filter(readAccountsOfOtherPools("BETA-POOL"))).toEqual(["a1"]);
   });
 
   it("are none before pools fence, as before pools existed", () => {
@@ -78,5 +97,48 @@ describe("accounts of other pools", () => {
     world.fail = false;
     world.pools = [];
     expect(readAccountsOfOtherPools("claude-code-pool")("a1")).toBe(true);
+  });
+
+  it("resolves both project names for another project's account and leaves same-project accounts clear", () => {
+    expect(resolveHarnessPoolAccountOtherProject("claude-code-pool", "a1")).toBeUndefined();
+    expect(resolveHarnessPoolAccountOtherProject("claude-code-pool", "a6")).toBeUndefined();
+    expect(resolveHarnessPoolAccountOtherProject("claude-code-pool", "a2")).toEqual({
+      accountProject: "Beta",
+      harnessProject: "Alpha",
+    });
+    // Falls back to pool names when no project row references the pool.
+    world.projects = [];
+    expect(resolveHarnessPoolAccountOtherProject("claude-code-pool", "a2")).toEqual({
+      accountProject: "Beta Pool",
+      harnessProject: "Claude Code Pool",
+    });
+  });
+
+  it("leaves adds unrestricted before pools fence", () => {
+    world.fenced = false;
+    expect(resolveHarnessPoolAccountOtherProject(undefined, "a2")).toBeUndefined();
+  });
+
+  it("fails closed when the account's project or pool store cannot be resolved while fenced", () => {
+    // Account in no pool at all while fenced -> project cannot be resolved.
+    expect(resolveHarnessPoolAccountOtherProject("claude-code-pool", "a-unassigned")).toMatchObject({
+      harnessProject: "Alpha",
+      unresolved: true,
+    });
+    // Missing bound pool -> cannot resolve ownership.
+    expect(resolveHarnessPoolAccountOtherProject("missing-pool", "a1")).toMatchObject({
+      unresolved: true,
+    });
+    // Unreadable pool store -> fails closed.
+    world.fail = true;
+    expect(resolveHarnessPoolAccountOtherProject("claude-code-pool", "a1")).toMatchObject({
+      unresolved: true,
+    });
+    // Empty pool store while fenced -> fails closed.
+    world.fail = false;
+    world.pools = [];
+    expect(resolveHarnessPoolAccountOtherProject("claude-code-pool", "a1")).toMatchObject({
+      unresolved: true,
+    });
   });
 });

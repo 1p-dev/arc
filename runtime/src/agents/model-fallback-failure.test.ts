@@ -9,6 +9,7 @@ import {
   UNCLASSIFIED_FAILURE_HEADLINE,
   createModelFallbackFailureError,
   formatTerminalModelFailureForUser,
+  modelUsageLimitTurnText,
   noConnectedProviderFailure,
   resolveCooldownWaitResetAt,
   serializeTerminalModelFailure,
@@ -413,6 +414,41 @@ describe("the limit card says when the limit lifts", () => {
   });
 });
 
+describe("the first turn's words for a model's own usage limit are the card's", () => {
+  const NOW = Date.parse("2026-12-09T14:00:00.000Z");
+  const RESET = Date.parse("2026-12-09T16:06:00.000Z");
+
+  it("says the same title and sentence the terminal card gives from the next turn on", () => {
+    const card = presentTerminalModelFailure({
+      attempts: [
+        {
+          provider: "cliproxy",
+          model: "gpt-6.2-astra",
+          error: "429 usage_limit_reached",
+          reason: "rate_limit",
+          until: RESET,
+          limitScope: "model",
+        },
+      ],
+      now: NOW,
+    });
+    const text = modelUsageLimitTurnText({ provider: "cliproxy", model: "gpt-6.2-astra", resetAtMs: RESET, now: NOW });
+
+    expect(card.title).toBe("Usage limit reached for cliproxy/gpt-6.2-astra");
+    expect(text).toBe(`⚠️ ${card.title}. ${card.message}`);
+    expect(text).toContain("resets at 16:06 UTC");
+  });
+
+  it("dates a reset that is not today, and gives no words for a reset no clock can show", () => {
+    expect(
+      modelUsageLimitTurnText({ provider: "cliproxy", model: "m", resetAtMs: NOW + 26 * 3_600_000, now: NOW }),
+    ).toContain("resets on 2026-12-10 at 16:00 UTC");
+    for (const resetAtMs of [NOW - 1, Number.POSITIVE_INFINITY, Number.NaN, 9e15]) {
+      expect(modelUsageLimitTurnText({ provider: "cliproxy", model: "m", resetAtMs, now: NOW })).toBeUndefined();
+    }
+  });
+});
+
 describe("a transient provider throttle never presents as the customer's usage limit", () => {
   // Tenant 92a3b4c6, 2026-08-24: a Claude Max customer at a fraction of their
   // window was told "Claude usage limit reached" five times in one chat. The
@@ -620,6 +656,58 @@ describe("noConnectedProviderFailure", () => {
       reason: "auth",
     });
     expect(presentation.reason).toBe("timeout");
+  });
+
+  it("scopes availability hints to the turn's pool and says when no other account in the pool can serve", () => {
+    const attempt = {
+      provider: "t-route",
+      model: "probe",
+      error: "401 unauthorized",
+      reason: "auth" as const,
+      dispatched: true as const,
+    };
+
+    const emptyPool = presentTerminalModelFailure({
+      attempts: [attempt],
+      availableProviderIds: [],
+      poolHint: { fenced: true, name: "Route test" },
+    });
+    expect(emptyPool.message).toContain("No other account in Route test can serve this; add one to the pool.");
+    expect(emptyPool.message).not.toContain("is connected");
+
+    const unnamedPool = presentTerminalModelFailure({
+      attempts: [attempt],
+      availableProviderIds: [],
+      poolHint: { fenced: true },
+    });
+    expect(unnamedPool.message).toContain(
+      "No other account in this chat's account pool can serve this; add one to the pool.",
+    );
+
+    const oneInPool = presentTerminalModelFailure({
+      attempts: [attempt],
+      availableProviderIds: ["openai"],
+      poolHint: { fenced: true, name: "Route test" },
+    });
+    expect(oneInPool.message).toContain(
+      "OpenAI is connected in Route test but is not in this agent's model chain. Switch to it or add it under Admin → Routing & Models.",
+    );
+
+    const twoInPool = presentTerminalModelFailure({
+      attempts: [attempt],
+      availableProviderIds: ["openai", "groq"],
+      poolHint: { fenced: true, name: "Route test" },
+    });
+    expect(twoInPool.message).toContain("1 other connected provider in Route test is also available.");
+
+    const outsider = presentTerminalModelFailure({
+      attempts: [attempt],
+      availableProviderIds: ["openai"],
+      poolHint: { fenced: true, name: "Route test", outside: true },
+    });
+    expect(outsider.message).not.toContain("Route test");
+    expect(outsider.message).not.toContain("OpenAI");
+    expect(outsider.message).not.toContain("add one to the pool");
   });
 });
 

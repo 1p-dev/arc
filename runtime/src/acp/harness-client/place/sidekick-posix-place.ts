@@ -38,7 +38,7 @@ import type {
 /** What the place needs from the gateway: the computer deps a harness session on a computer already had. */
 export type SidekickPlaceDeps = Pick<
   HarnessComputerDeps,
-  "transport" | "facts" | "ensureHome" | "writeFolder" | "launchEnv"
+  "transport" | "facts" | "ensureHome" | "writeFolder" | "removeFolder" | "launchEnv"
 >;
 
 /** Prints the account's home there, and nothing else. */
@@ -230,6 +230,18 @@ export class SidekickPosixPlace implements HarnessPlace {
       place: this,
       ...params,
     });
+  }
+
+  async removeHarnessEndpointFolder(params: { harness: string; folder: string }): Promise<boolean> {
+    if (this.deps.removeFolder) {
+      return await this.deps.removeFolder(params);
+    }
+    const removed = await removeRemoteHarnessAgentHomes({
+      transport: this.transport,
+      place: this,
+      homes: [{ harness: params.harness, folder: params.folder }],
+    });
+    return removed.length > 0;
   }
 
   async removeAgentHomes(agentId: string): Promise<string[]> {

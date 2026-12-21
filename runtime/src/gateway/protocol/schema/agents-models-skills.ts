@@ -176,6 +176,8 @@ export const ModelChoiceSchema = Type.Object(
     billing: Type.Optional(BillingPhraseSchema),
     /** The level that decided whether Player One may use the row by itself: off, allowed, the account, blocked, or nothing above. */
     decidedBy: Type.Optional(DecidingLevelSchema),
+    /** The catalogue marks the row, or the catalogue row a router row matches, by hand only: picked by name, never by Auto. */
+    manualOnly: Type.Optional(Type.Boolean()),
     /** Whether the row is a chat model; the catalogue grades image generators, decision models and other specialists out of chat. */
     chatCapable: Type.Optional(Type.Boolean()),
     /** A router row's canonical `<provider>/<modelId>` in the signed catalogue, when it maps to one. */
@@ -440,6 +442,16 @@ export const ModelsListParamsSchema = Type.Object(
 // messages come from one source of truth.
 
 export const RoutingGetParamsSchema = Type.Object({}, { additionalProperties: false });
+
+export const RoutingEligibleHarnessesParamsSchema = Type.Object(
+  {
+    entry: Type.Optional(NonEmptyString),
+    agentId: Type.Optional(NonEmptyString),
+    projectId: Type.Optional(NonEmptyString),
+    poolId: Type.Optional(NonEmptyString),
+  },
+  { additionalProperties: false },
+);
 
 export const RoutingSetParamsSchema = Type.Object(
   {

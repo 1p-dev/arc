@@ -53,6 +53,7 @@ import {
   resolveAgentIdFromSessionKey,
 } from "../routing/session-key.js";
 import { type MessageOrigin, originToRecord, turnIsInside } from "../sessions/message-origin.js";
+import { isTeamChatSubagentSessionKey } from "../sessions/session-key-utils.js";
 import { resolveShownDeviceName } from "../shared/device-name.js";
 import {
   findVaultCommandRefs,
@@ -473,11 +474,17 @@ export function createExecTool(
   const notifyOnExitEmptySuccess = defaults?.notifyOnExitEmptySuccess === true;
   const notifySessionKey = defaults?.sessionKey?.trim() || undefined;
   // Scheduled and orchestrated runs own their own wait (engram: exec and
-  // process runtime, "Orchestration ownership"): a callback into a worker or
-  // cron session would start a turn the coordinator or scheduler never asked
-  // for, so none is registered. The tool result says that is by design rather
-  // than reading as a registration that failed (0.3.230 shakedown, 13).
-  const orchestratedRun = isCronSessionKey(notifySessionKey) || isSubagentSessionKey(notifySessionKey);
+  // process runtime, "Orchestration ownership"): a callback into a job worker,
+  // generic subagent, or cron session would start a turn the coordinator or
+  // scheduler never asked for, so none is registered. Team-chat helpers
+  // (`...:subagent:a2a-...`) narrow that rule: they behave like interactive
+  // chats that end their turn and expect completion wakes, while job workers
+  // (`...:subagent:job-...`), generic subagents, and cron keep owning their own
+  // wait. The tool result still says when omission is by design (0.3.230
+  // shakedown, 13).
+  const orchestratedRun =
+    isCronSessionKey(notifySessionKey) ||
+    (isSubagentSessionKey(notifySessionKey) && !isTeamChatSubagentSessionKey(notifySessionKey));
   const allowCompletionCallback = notifyOnExit && !orchestratedRun;
   const approvalRunningNoticeMs = resolveApprovalRunningNoticeMs(defaults?.approvalRunningNoticeMs);
   // Derive agentId only when sessionKey is an agent session key.

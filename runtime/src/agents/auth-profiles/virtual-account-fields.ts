@@ -298,6 +298,27 @@ export function isVirtualAccountCredential(
 }
 
 /**
+ * Whether a stored credential is a router copy paused/disabled in the router itself
+ * (`display.status === "disabled_upstream"`). A router-paused copy is off everywhere:
+ * never ordered, rotated onto, or handed out by first-key shortcuts.
+ */
+export function isVirtualAccountDisabledUpstream(
+  credential: AuthProfileCredential | undefined, // secret-scan-ok: type-only parameter
+): boolean {
+  return Boolean(
+    credential && isVirtualAccountCredential(credential) && credential.display?.status === "disabled_upstream",
+  );
+}
+
+/** Whether `profileId` in `store` is a router copy paused/disabled in its router (`disabled_upstream`). */
+export function isProfileDisabledUpstream(
+  store: { profiles?: Record<string, AuthProfileCredential> } | null | undefined,
+  profileId: string,
+): boolean {
+  return isVirtualAccountDisabledUpstream(store?.profiles?.[profileId]);
+}
+
+/**
  * Whether a stored credential can serve `modelId`. Non-virtual accounts always
  * return `true` here; virtual accounts check `display.status !== "not_serving"`
  * and match against `servedModels` / `wireModelIds`.

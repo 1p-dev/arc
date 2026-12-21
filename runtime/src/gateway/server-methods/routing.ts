@@ -1,9 +1,10 @@
+import { eligibleHarnessesForEntry } from "../../agents/agent-harness/session-target-decision.js";
 import { withAuthProfileStoreReadScope } from "../../agents/auth-profiles/store.js";
 import { modelKey } from "../../agents/model-key.js";
 import { splitTrailingAuthProfile } from "../../agents/model-ref-profile.js";
 import { jobAccount, modelRefFor, parseModelRef, resolveDefaultModelForAgent } from "../../agents/model-selection.js";
 import { chatRoutingContext } from "../../agents/routing/chat-context.js";
-import { routeModelChosenBy } from "../../agents/routing/chosen-by.js";
+import { routeModelChosenBy, sessionModelChosenBy } from "../../agents/routing/chosen-by.js";
 import { diagnoseRoutingTable } from "../../agents/routing/diagnostics.js";
 import { emitRouteEvent } from "../../agents/routing/events.js";
 import { describeDefaultRules } from "../../agents/routing/needs.js";
@@ -38,6 +39,7 @@ import { describeTraceReason } from "../../canon/displacement.js";
 import { type PlayerOneConfig, loadConfig } from "../../config/config.js";
 import { SessionRoutingOverrideSchema } from "../../config/zod-schema.model-routing.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
+import { previewSessionModelPin } from "../../sessions/reconcile-model-pin.js";
 import { isPlatformCallerOwnedSessionKey } from "../platform-caller-session.js";
 import { PLATFORM_CALLER_OWN_SESSION_READ_REFUSAL_MESSAGE, platformCallerManageWsError } from "../platform-caller.js";
 import {
@@ -47,6 +49,7 @@ import {
   validateRoutingActivateParams,
   validateRoutingAgentsMayAskSetParams,
   validateRoutingDeactivateParams,
+  validateRoutingEligibleHarnessesParams,
   validateRoutingFlagshipsParams,
   validateRoutingGetParams,
   validateRoutingModelSetIgnoredParams,
@@ -481,6 +484,18 @@ export const routingHandlers: GatewayRequestHandlers = {
         reason: row.reason,
         why: describeTraceReason(row.reason),
       }));
+      // A chat with a stored pin runs that pin, not the route: what its next turn would run it as, after the same
+      // migrated and superseded redirects the turn applies first, read from a copy (nothing is written). `route`
+      // above stays the router's own answer.
+      const pinPreview = previewSessionModelPin({ entry: chat?.entry });
+      const pin = pinPreview
+        ? {
+            model: pinPreview.model,
+            ...(pinPreview.migratedFrom ? { migratedFrom: pinPreview.migratedFrom } : {}),
+            ...(pinPreview.supersededFrom ? { supersededFrom: pinPreview.supersededFrom } : {}),
+            chosenBy: sessionModelChosenBy(pinPreview.entry) ?? null,
+          }
+        : undefined;
       const primaryEffort = effort[0]?.level;
       const primaryCatalogLabel =
         route.source !== "none"
@@ -498,6 +513,7 @@ export const routingHandlers: GatewayRequestHandlers = {
           route,
           // What chose the route's model, for the chat's model chip (agents/routing/chosen-by.ts).
           chosenBy: routeModelChosenBy(route, readRoutingTable().rules) ?? null,
+          ...(pin ? { pin } : {}),
           ...(routeDecision ? { routeDecision } : {}),
           // The pool in force and why, the chat's own pool, and its project's policy, from the one resolution above
           // (agents/routing/active-pool.ts) so the chooser never recomputes the hierarchy.
@@ -658,6 +674,47 @@ export const routingHandlers: GatewayRequestHandlers = {
         reason: p.reason,
       });
       respond(true, { ok: true }, undefined);
+    } catch (err) {
+      respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
+    }
+  },
+
+  "routing.eligibleHarnesses": async ({ params, respond, client }) => {
+    if (!validateRoutingEligibleHarnessesParams(params)) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          `invalid routing.eligibleHarnesses params: ${formatValidationErrors(validateRoutingEligibleHarnessesParams.errors)}`,
+        ),
+      );
+      return;
+    }
+    if (!isOperatorCaller(client)) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          "routing.eligibleHarnesses is available on the operator's connection only.",
+          {
+            details: { reason: "operator_only" },
+          },
+        ),
+      );
+      return;
+    }
+    try {
+      const p = params as { entry?: string; agentId?: string; projectId?: string; poolId?: string };
+      const result = eligibleHarnessesForEntry({
+        cfg: loadConfig(),
+        ...(p.entry ? { entry: p.entry } : {}),
+        ...(p.agentId ? { agentId: p.agentId } : {}),
+        ...(p.projectId ? { projectId: p.projectId } : {}),
+        ...(p.poolId ? { poolId: p.poolId } : {}),
+      });
+      respond(true, result, undefined);
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
     }

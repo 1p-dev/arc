@@ -18,6 +18,7 @@ import {
 } from "../utils/message-channel.js";
 import { VERSION } from "../version.js";
 import { buildDeviceAuthPayloadV3 } from "./device-auth.js";
+import { isLoopbackGatewayUrl } from "./handshake-retry.js";
 import { isLoopbackHost, isSecureWebSocketUrl } from "./net.js";
 import {
   ConnectErrorDetailCodes,
@@ -194,6 +195,14 @@ export class GatewayClient {
     const wsOptions: ClientOptions = {
       maxPayload: 25 * 1024 * 1024,
     };
+    const upgradeToken = this.opts.token?.trim(); // secret-scan-ok: reads caller option, not a literal
+    if (upgradeToken && isLoopbackGatewayUrl(url)) {
+      // Sent strictly on loopback so the gateway can grant the 30 s loopback
+      // handshake window under event-loop load; `connect` frame auth still decides access.
+      wsOptions.headers = {
+        authorization: `Bearer ${upgradeToken}`,
+      };
+    }
     if (url.startsWith("wss://") && this.opts.tlsFingerprint) {
       wsOptions.rejectUnauthorized = false;
       wsOptions.checkServerIdentity = ((_host: string, cert: CertMeta) => {

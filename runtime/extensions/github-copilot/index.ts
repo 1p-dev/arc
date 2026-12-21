@@ -1,7 +1,7 @@
 import {
-  accountUsableInArc,
   ensureAuthProfileStore,
   listProfilesForProvider,
+  resolveUsableAuthProfileOrder,
 } from "player-one/plugin-sdk/agent-runtime";
 import { definePluginEntry, type ProviderAuthContext } from "player-one/plugin-sdk/plugin-entry";
 import { coerceSecretRef, createProviderApiKeyAuthMethod } from "player-one/plugin-sdk/provider-auth";
@@ -34,8 +34,12 @@ function resolveFirstGithubToken(params: { agentDir?: string; env: NodeJS.Proces
     return { githubToken: "", hasProfile };
   }
 
-  // The first account still used in Arc: an account off in Arc sends GitHub no token (T-1206).
-  const profileId = listProfilesForProvider(authStore, PROVIDER_ID).find((id) => accountUsableInArc(authStore, id));
+  // First usable account in account order: skips accounts off in Arc, paused in a router, turned off, suspended, or cooled.
+  const profileId = resolveUsableAuthProfileOrder({
+    store: authStore,
+    provider: PROVIDER_ID,
+    ignorePoolFence: true,
+  })[0];
   const profile = profileId ? authStore.profiles[profileId] : undefined;
   // A token pasted on Accounts is stored as a key held in the Vault, which this synchronous read cannot open: the
   // catalog then names an individual plan's host, and each dispatch asks GitHub for the account's own

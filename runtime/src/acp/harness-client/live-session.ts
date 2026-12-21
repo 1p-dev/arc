@@ -30,7 +30,7 @@ import { rememberOwnOfferedModels } from "../../agents/harness-chat-model/own-of
 import { harnessSignIn } from "../../agents/harnesses/sign-in.js";
 import { type HarnessDefinition, harnessOwnDefaultModel } from "../../canon/harnesses/index.js";
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
-import type { NodeProcessStreamHolder } from "../../infra/node-process-streams.js";
+import { notifyNodeProcessStreamSlotIdle, type NodeProcessStreamHolder } from "../../infra/node-process-streams.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { parseAgentSessionKey } from "../../routing/session-key.js";
 import { hasHarnessKeyFileSink } from "../../vault/harness-key-files-remote.js";
@@ -212,6 +212,8 @@ export class HarnessLiveSession {
   private readonly serverPassword: string | undefined;
   /** Forgets the server password as one of the session's secrets its chat is masked of (`session-secrets.ts`). */
   private readonly releaseOnClose: () => void;
+  /** Removes this session's isolated per-session endpoint home when the session ends or dies before opening. */
+  private cleanupSessionHome: (() => Promise<void>) | undefined;
   /** Arc's uses of it under way: a turn from its start (before it opens) to its end, a control (`beginUse`). */
   private uses = 0;
   /** When it was last let go by a use, or made: how long it has been idle, for a reclaim or idle release. */
@@ -289,13 +291,14 @@ export class HarnessLiveSession {
     plan: HarnessSessionPlan;
     deps: LiveSessionDeps;
     resumeSessionId?: string;
+    signal?: AbortSignal;
   }): Promise<HarnessLiveSession> {
     const session = new HarnessLiveSession(params.plan, params.deps, params.resumeSessionId ?? "");
     if (params.resumeSessionId) {
       session.prompted = true;
       session.contextFill.openedFromStoredId();
       try {
-        await session.openOnConnection({ resume: true });
+        await session.openOnConnection({ resume: true, signal: params.signal });
       } catch (error) {
         await session.close().catch(() => {});
         throw error;
@@ -403,6 +406,14 @@ export class HarnessLiveSession {
       ended = true;
       this.uses = Math.max(0, this.uses - 1);
       this.lastUsedAt = this.now();
+      if (
+        this.plan.computer &&
+        harnessNeedsOwnProcess(this.plan.definition) &&
+        this.opened &&
+        this.idleSince() !== undefined
+      ) {
+        notifyNodeProcessStreamSlotIdle(this.plan.computer.nodeId);
+      }
     };
   }
 
@@ -698,24 +709,51 @@ export class HarnessLiveSession {
       }
     }
     const opened = this.opened;
-    if (!opened) {
-      await this.deps.releaseSeat?.(this.plan.sessionKey, "closed", seatGen).catch(() => {});
-      return;
+    if (opened) {
+      if (harnessNeedsOwnProcess(this.plan.definition)) {
+        this.detach(opened, { streamEnded: true });
+        await opened.connection.stop();
+      } else {
+        if (opened.connection.alive && opened.connection.hasSessionCapability("close")) {
+          await opened.connection.request("session/close", { sessionId: this.sessionId }).catch(() => undefined);
+        }
+        await opened.connection
+          .stopTagged({ name: HARNESS_SESSION_TAG_ENV, value: harnessSessionTag(this.plan.sessionKey) })
+          .catch(() => 0);
+        this.detach(opened);
+      }
     }
-    if (harnessNeedsOwnProcess(this.plan.definition)) {
-      this.detach(opened, { streamEnded: true });
-      await opened.connection.stop();
-      await this.deps.releaseSeat?.(this.plan.sessionKey, "closed", seatGen).catch(() => {});
-      return;
-    }
-    if (opened.connection.alive && opened.connection.hasSessionCapability("close")) {
-      await opened.connection.request("session/close", { sessionId: this.sessionId }).catch(() => undefined);
-    }
-    await opened.connection
-      .stopTagged({ name: HARNESS_SESSION_TAG_ENV, value: harnessSessionTag(this.plan.sessionKey) })
-      .catch(() => 0);
-    this.detach(opened);
     await this.deps.releaseSeat?.(this.plan.sessionKey, "closed", seatGen).catch(() => {});
+    await this.removeSessionHome("closed");
+  }
+
+  private async installPrepared(prepared: PreparedHarnessOpen): Promise<void> {
+    if (prepared.cleanupSessionHome) {
+      this.cleanupSessionHome = prepared.cleanupSessionHome;
+    }
+    try {
+      await prepared.install?.();
+    } catch (error) {
+      if (!this.prompted) {
+        await this.removeSessionHome("install-failed");
+      }
+      throw error;
+    }
+  }
+
+  private async removeSessionHome(why: string): Promise<void> {
+    const cleanup = this.cleanupSessionHome;
+    if (!cleanup) {
+      return;
+    }
+    this.cleanupSessionHome = undefined;
+    try {
+      await cleanup();
+    } catch (error) {
+      log.warn(
+        `evt=harness-session-home-cleanup-failed session=${this.plan.sessionKey} harness=${this.plan.definition.id} why=${why} error=${JSON.stringify(String(error))}`,
+      );
+    }
   }
 
   private requireConnection(): HarnessConnection {
@@ -816,13 +854,25 @@ export class HarnessLiveSession {
     }
     const openedConnId = this.computerSide.connectionId();
     const first = await this.prepare();
-    await first.install?.();
-    const { prepared, connection } = await this.connectPrepared(first, keys);
+    await this.installPrepared(first);
+    let prepared: PreparedHarnessOpen;
+    let connection: HarnessConnection;
+    try {
+      ({ prepared, connection } = await this.connectPrepared(first, keys));
+    } catch (error) {
+      if (!this.prompted) {
+        await this.removeSessionHome("open-keys-failed");
+      }
+      throw error;
+    }
     const paths = connection.openKeyPaths;
     if (!paths || keys.some((key) => typeof paths[key.name] !== "string" || paths[key.name].length === 0)) {
       this.deps.release(connection, prepared.poolKey);
       if (!prepared.poolKey) {
         await connection.stop().catch(() => {});
+      }
+      if (!this.prompted) {
+        await this.removeSessionHome("open-keys-missing");
       }
       throw new Error("the computer answered missing key paths at stream open");
     }
@@ -843,6 +893,7 @@ export class HarnessLiveSession {
   private async connectPrepared(
     prepared: PreparedHarnessOpen,
     initialKeys?: readonly AcpLaunchKey[],
+    signal?: AbortSignal,
   ): Promise<{ prepared: PreparedHarnessOpen; connection: HarnessConnection }> {
     const withKeyCopies = (plan: PreparedHarnessOpen): PreparedHarnessOpen =>
       initialKeys && initialKeys.length > 0
@@ -855,18 +906,21 @@ export class HarnessLiveSession {
           }
         : plan;
     try {
-      return { prepared, connection: await this.connectFor(withKeyCopies(prepared)) };
+      return { prepared, connection: await this.connectFor(withKeyCopies(prepared), signal) };
     } catch (error) {
       if (!this.computerSide?.forgetCliAfter(error)) {
         throw error;
       }
       const again = await this.prepare();
-      return { prepared: again, connection: await this.connectFor(withKeyCopies(again)) };
+      return { prepared: again, connection: await this.connectFor(withKeyCopies(again), signal) };
     }
   }
 
   /** The connection a session opens on: one opened for its keys a moment ago, or a new one. */
-  private async connectFor(prepared: { poolKey: string | undefined; launch: AcpLaunch }): Promise<HarnessConnection> {
+  private async connectFor(
+    prepared: { poolKey: string | undefined; launch: AcpLaunch },
+    signal?: AbortSignal,
+  ): Promise<HarnessConnection> {
     try {
       const pending = this.pending;
       this.pending = undefined;
@@ -883,7 +937,11 @@ export class HarnessLiveSession {
       return await this.deps.connect({
         definition: this.plan.definition,
         poolKey: prepared.poolKey,
-        launch: { ...prepared.launch, holder: this.streamHolder(prepared.poolKey) },
+        launch: {
+          ...prepared.launch,
+          holder: this.streamHolder(prepared.poolKey),
+          ...(signal ? { signal } : {}),
+        },
         ...(this.computerSide ? { transport: this.computerSide.transport } : {}),
       });
     } finally {
@@ -1048,17 +1106,30 @@ export class HarnessLiveSession {
     const alreadyInstalled =
       this.pending?.installed === true && this.pending.connection.alive && this.pending.poolKey === first.poolKey;
     if (!alreadyInstalled) {
-      await first.install?.();
+      await this.installPrepared(first);
+    } else if (first.cleanupSessionHome) {
+      this.cleanupSessionHome = first.cleanupSessionHome;
     }
-    const acquired = await this.deps.acquireSeat?.(this.plan.sessionKey, params.signal);
-    const seatGen = typeof acquired === "number" ? acquired : currentHarnessSeatGeneration(this.plan.sessionKey);
+    let seatGen: number | undefined;
+    try {
+      const acquired = await this.deps.acquireSeat?.(this.plan.sessionKey, params.signal);
+      seatGen = typeof acquired === "number" ? acquired : currentHarnessSeatGeneration(this.plan.sessionKey);
+    } catch (error) {
+      if (!params.resume) {
+        await this.removeSessionHome("seat-failed");
+      }
+      throw error;
+    }
     let prepared: PreparedHarnessOpen;
     let connection: HarnessConnection;
     try {
-      ({ prepared, connection } = await this.connectPrepared(first));
+      ({ prepared, connection } = await this.connectPrepared(first, undefined, params.signal));
     } catch (error) {
       if (!this.opened) {
         await this.deps.releaseSeat?.(this.plan.sessionKey, "connect-failed", seatGen).catch(() => {});
+      }
+      if (!params.resume) {
+        await this.removeSessionHome("connect-failed");
       }
       throw error;
     }
@@ -1095,6 +1166,9 @@ export class HarnessLiveSession {
       }
       if (!this.opened) {
         await this.deps.releaseSeat?.(this.plan.sessionKey, "open-failed", seatGen).catch(() => {});
+      }
+      if (!params.resume) {
+        await this.removeSessionHome("init-failed");
       }
       // The adapter's answer may quote what it was sent, the session's credential in a header among it.
       const scrub = (text: string) => withoutHarnessSessionSecrets(this.plan.sessionKey, text);
@@ -1213,6 +1287,9 @@ export class HarnessLiveSession {
         this.ownTurns.end("closed");
         this.subagents.closed();
         void this.deps.releaseSeat?.(this.plan.sessionKey, "process-lost", seatGen).catch(() => {});
+        if (!this.prompted) {
+          void this.removeSessionHome("lost");
+        }
         this.sink?.lost(reason);
       },
     };

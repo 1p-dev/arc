@@ -35,6 +35,7 @@ import {
 import {
   accountUseRefusal,
   accountUseRefusalMessage,
+  accountUseSubject,
   firstTurnRefusalOf,
 } from "./auth-profiles/account-use-refusal.js";
 import { isManagedInfrastructureCredential } from "./auth-profiles/credential-state.js";
@@ -50,7 +51,11 @@ import {
   accountKindOfStoredProfile,
   onlyWhenPickedMessage,
 } from "./auth-profiles/routability.js";
-import { virtualAccountServesModel, virtualProfilesNotServingModel } from "./auth-profiles/virtual-account-fields.js";
+import {
+  isVirtualAccountDisabledUpstream,
+  virtualAccountServesModel,
+  virtualProfilesNotServingModel,
+} from "./auth-profiles/virtual-account-fields.js";
 import { bedrockHostCredentialsEnabled, detectAwsCredentialSource } from "./aws-credentials.js";
 import { FailoverError } from "./failover-error.js";
 import { resolveHostCloudCredential } from "./host-cloud-credentials.js";
@@ -408,6 +413,18 @@ export async function resolveApiKeyForProvider(params: {
       throw new FailoverError(accountUseRefusalMessage(store, profileId, useRefusal, turnContext), {
         reason: "no_usable_account",
         code: useRefusal,
+        provider,
+        profileId,
+        ...(params.modelId ? { model: params.modelId } : {}),
+      });
+    }
+    if (explicitCred && isVirtualAccountDisabledUpstream(explicitCred)) {
+      const pausedMessage = effectiveTurnUseContext(turnContext).outside
+        ? "This account is paused in its router."
+        : `${accountUseSubject(store, profileId)} is paused in its router.`;
+      throw new FailoverError(pausedMessage, {
+        reason: "no_usable_account",
+        code: "disabled_upstream",
         provider,
         profileId,
         ...(params.modelId ? { model: params.modelId } : {}),
