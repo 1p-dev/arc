@@ -298,14 +298,15 @@ export function attachGatewayWsMessageHandler(params: {
   const hasUntrustedProxyHeaders = hasProxyHeaders && !remoteIsTrustedProxy;
   const hostIsLocalish = isLocalishHost(requestHost);
   const isLocalClient = isLocalDirectRequest(upgradeReq, trustedProxies, allowRealIpFallback);
-  // "This socket is one of the runtime's own local processes", for runtime-self
-  // checks (local runtime capability, host CLI operator), not for auth or
-  // identity. Read from the socket alone, with no forwarding header at all, so
+  // "This socket is a direct loopback connection from this host", read from
+  // the socket alone with a loopback Host and no forwarding header at all, so
   // a loopback reverse proxy listed in `gateway.trustedProxies` (which makes
-  // `isLocalClient` false for every direct loopback socket) does not shut the
-  // runtime's own processes out, while anything that proxy relays carries its
-  // forwarding headers and is not read as direct.
-  const isRuntimeSelfConnection = isDirectLoopbackRequest(upgradeReq);
+  // `isLocalClient` false for every direct loopback socket) does not shut
+  // direct local callers out, while anything that proxy relays carries its
+  // forwarding headers and is not read as direct. Auth, identity, presence,
+  // and silent device pairing stay on `isLocalClient`.
+  const isDirectLoopback = isDirectLoopbackRequest(upgradeReq);
+  const isRuntimeSelfConnection = isDirectLoopback;
   const reportedClientIp =
     isLocalClient || hasUntrustedProxyHeaders
       ? undefined
@@ -799,10 +800,15 @@ export function attachGatewayWsMessageHandler(params: {
             authOk,
             authMethod,
           });
+          // Plain-HTTP localhost Control UI (when `allowInsecureAuth` is on)
+          // still requires operator role, origin verification, and shared
+          // token/password auth (`roleCanSkipDeviceIdentity`). Reading direct
+          // loopback from the socket keeps localhost parity behind a loopback
+          // trusted proxy while rejecting every proxied request.
           const preserveInsecureLocalControlUiScopes =
             isControlUi &&
             controlUiAuthPolicy.allowInsecureAuthConfigured &&
-            isLocalClient &&
+            isDirectLoopback &&
             (authMethod === "token" || authMethod === "password");
           const decision = evaluateMissingDeviceIdentity({
             hasDeviceIdentity: Boolean(device),
@@ -813,7 +819,7 @@ export function attachGatewayWsMessageHandler(params: {
             sharedAuthOk,
             authOk,
             hasSharedAuth,
-            isLocalClient,
+            isLocalClient: isDirectLoopback,
           });
           // Shared token/password auth can bypass pairing for trusted operators.
           // Device-less clients only keep self-declared scopes on the explicit

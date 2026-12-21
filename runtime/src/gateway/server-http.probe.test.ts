@@ -5,10 +5,12 @@ import {
   AUTH_NONE,
   createRequest,
   createResponse,
+  createTestGatewayServer,
   dispatchRequest,
   withGatewayServer,
 } from "./server-http.test-harness.js";
 import type { ReadinessChecker } from "./server/readiness.js";
+import { withTempConfig } from "./test-temp-config.js";
 
 describe("gateway probe endpoints", () => {
   it("returns detailed readiness payload for local /ready requests", async () => {
@@ -251,6 +253,132 @@ describe("gateway probe endpoints", () => {
 
         expect(stagesRun).toEqual(["connections"]);
       },
+    });
+  });
+
+  describe("readiness details with a loopback reverse proxy in trustedProxies", () => {
+    const PROXIED_HEADERS: Array<Record<string, string>> = [
+      { "x-forwarded-for": "127.0.0.1" },
+      { "x-forwarded-for": "203.0.113.10" },
+      { "x-real-ip": "127.0.0.1" },
+      { forwarded: "for=127.0.0.1" },
+      { "x-forwarded-proto": "https" },
+      { via: "1.1 proxy" },
+    ];
+
+    const getReadiness: ReadinessChecker = () => ({
+      ready: false,
+      failing: ["discord", "telegram"],
+      uptimeMs: 8_000,
+    });
+
+    it("returns detailed readiness payload for direct loopback /readyz probes", async () => {
+      await withTempConfig({
+        cfg: { gateway: { trustedProxies: ["127.0.0.1", "::1"] } },
+        prefix: "probe-readyz-loopback-proxy-direct",
+        run: async () => {
+          const server = createTestGatewayServer({
+            resolvedAuth: AUTH_TOKEN,
+            overrides: { getReadiness },
+          });
+          for (const reqParams of [
+            { path: "/readyz", remoteAddress: "127.0.0.1", host: "127.0.0.1:18789" },
+            { path: "/readyz", remoteAddress: "::1", host: "[::1]:18789" },
+            { path: "/ready", remoteAddress: "127.0.0.1", host: "localhost:18789" },
+          ]) {
+            const req = createRequest(reqParams);
+            const { res, getBody } = createResponse();
+            await dispatchRequest(server, req, res);
+
+            expect(res.statusCode).toBe(503);
+            expect(JSON.parse(getBody())).toEqual({
+              ready: false,
+              failing: ["discord", "telegram"],
+              uptimeMs: 8_000,
+            });
+          }
+        },
+      });
+    });
+
+    it("withholds readiness details for unauthenticated proxied /readyz requests", async () => {
+      await withTempConfig({
+        cfg: { gateway: { trustedProxies: ["127.0.0.1", "::1"] } },
+        prefix: "probe-readyz-loopback-proxy-proxied",
+        run: async () => {
+          const server = createTestGatewayServer({
+            resolvedAuth: AUTH_TOKEN,
+            overrides: { getReadiness },
+          });
+          for (const headers of PROXIED_HEADERS) {
+            const req = createRequest({
+              path: "/readyz",
+              remoteAddress: "127.0.0.1",
+              host: "127.0.0.1:18789",
+              headers,
+            });
+            const { res, getBody } = createResponse();
+            await dispatchRequest(server, req, res);
+
+            expect(res.statusCode, JSON.stringify(Object.keys(headers))).toBe(503);
+            expect(JSON.parse(getBody()), JSON.stringify(Object.keys(headers))).toEqual({ ready: false });
+          }
+        },
+      });
+    });
+
+    it("withholds readiness details for loopback sockets with a non-loopback Host", async () => {
+      await withTempConfig({
+        cfg: { gateway: { trustedProxies: ["127.0.0.1", "::1"] } },
+        prefix: "probe-readyz-loopback-proxy-host",
+        run: async () => {
+          const server = createTestGatewayServer({
+            resolvedAuth: AUTH_TOKEN,
+            overrides: { getReadiness },
+          });
+          for (const host of ["gateway.test", "box.tail1234.ts.net"]) {
+            const req = createRequest({
+              path: "/readyz",
+              remoteAddress: "127.0.0.1",
+              host,
+            });
+            const { res, getBody } = createResponse();
+            await dispatchRequest(server, req, res);
+
+            expect(res.statusCode, host).toBe(503);
+            expect(JSON.parse(getBody()), host).toEqual({ ready: false });
+          }
+        },
+      });
+    });
+
+    it("still returns details for authenticated proxied /readyz requests", async () => {
+      await withTempConfig({
+        cfg: { gateway: { trustedProxies: ["127.0.0.1", "::1"] } },
+        prefix: "probe-readyz-loopback-proxy-auth",
+        run: async () => {
+          const server = createTestGatewayServer({
+            resolvedAuth: AUTH_TOKEN,
+            overrides: { getReadiness },
+          });
+          const req = createRequest({
+            path: "/readyz",
+            remoteAddress: "127.0.0.1",
+            host: "gateway.test",
+            authorization: "Bearer test-token",
+            headers: { "x-forwarded-for": "203.0.113.10" },
+          });
+          const { res, getBody } = createResponse();
+          await dispatchRequest(server, req, res);
+
+          expect(res.statusCode).toBe(503);
+          expect(JSON.parse(getBody())).toEqual({
+            ready: false,
+            failing: ["discord", "telegram"],
+            uptimeMs: 8_000,
+          });
+        },
+      });
     });
   });
 });
