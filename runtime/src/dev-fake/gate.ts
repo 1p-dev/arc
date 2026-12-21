@@ -10,12 +10,12 @@
  * The fake operator channel (`runtime/extensions/dev-fake-channel`) asks for
  * more, because it lets a gateway caller speak as the operator on a channel:
  * the same variable AND a process that is not a Kubernetes pod. Config
- * `env.vars` (`config/config-env-vars.ts`) and skill env
- * (`agents/skills/env-overrides.ts`) refuse `PLAYER_ONE_DEV_FAKE_*`, while the
- * state directory's `.env` is still loaded into `process.env` at boot
- * (`infra/dotenv.ts`). `KUBERNETES_SERVICE_HOST`, which Kubernetes puts into
- * every pod, can be neither removed nor overridden by `.env`, so the Kubernetes
- * check stays as defense-in-depth on customer tenants.
+ * `env.vars` (`config/config-env-vars.ts`), skill env
+ * (`agents/skills/env-overrides.ts`) and the state directory's `.env`
+ * (`infra/dotenv.ts`) all refuse `PLAYER_ONE_DEV_FAKE_*`, so only the process
+ * or unit environment sets it; the gate reads `process.env` and needs no idea
+ * where a value came from. `KUBERNETES_SERVICE_HOST`, which Kubernetes puts
+ * into every pod, stays as defense-in-depth on customer tenants.
  *
  * A leaf (no imports), so the plugin loader's enable decision
  * (`plugins/config-state.ts`) can read it without dragging a subtree into the

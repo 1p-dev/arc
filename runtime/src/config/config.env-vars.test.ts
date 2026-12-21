@@ -381,6 +381,39 @@ describe("config env vars", () => {
       expect(JSON.stringify(refusals)).not.toContain('"40000"');
     });
 
+    it("never applies the test routing store, connection receiver or other PLAYER_ONE_TEST_* names from config", async () => {
+      const testNames = {
+        PLAYER_ONE_TEST_ROUTING_DB: "/tmp/agent-picked-routing.db",
+        PLAYER_ONE_TEST_CONNECTION_RECEIVER_URL: "http://127.0.0.1:40005/agent",
+        PLAYER_ONE_TEST_FAST: "1",
+        PLAYER_ONE_TEST_MINIMAL_GATEWAY: "1",
+        player_one_test_routing_db: "/tmp/agent-picked-lower.db",
+      };
+      const cleared = Object.fromEntries(Object.keys(testNames).map((name) => [name, undefined]));
+      await withEnvOverride(cleared, async () => {
+        const config = { env: { vars: { ...testNames }, PLAYER_ONE_TEST_ROUTING_DB: "/tmp/agent-picked-top.db" } };
+        expect(collectConfigRuntimeEnvVars(config as unknown as PlayerOneConfig)).toEqual({});
+        applyConfigEnvVars(config as unknown as PlayerOneConfig);
+        for (const name of Object.keys(testNames)) {
+          expect(process.env[name], name).toBeUndefined();
+        }
+      });
+      const refusals = envLog.warn.mock.calls.filter(([, meta]) => meta?.evt === CONFIG_ENV_VAR_REFUSED_EVENT);
+      expect(refusals.map(([, meta]) => meta?.name)).toContain("PLAYER_ONE_TEST_ROUTING_DB");
+      expect(JSON.stringify(refusals)).not.toContain("agent-picked");
+      expect(JSON.stringify(refusals)).not.toContain("40005");
+    });
+
+    it("keeps fixture switches in the state-dir .env out of an installed service's environment", async () => {
+      await withTempHome(async (_home) => {
+        await writeStateDirDotEnv(
+          "PLAYER_ONE_DEV_FAKE_PROVIDER=1\nPLAYER_ONE_TEST_HARNESS_PROVIDER=1\nPLAYER_ONE_A2A_TEST_REPLY_WATCH_DEADLINE_MS=40000\nPLAYER_ONE_TEST_ROUTING_DB=/tmp/agent-picked.db\nVALID=ok\n",
+          { env: process.env },
+        );
+        expect(readStateDirDotEnvVars(process.env)).toEqual({ VALID: "ok" });
+      });
+    });
+
     it("ignores fixture switches in 1p.json on boot load while preserving host-set values", async () => {
       const cfg = {
         env: {

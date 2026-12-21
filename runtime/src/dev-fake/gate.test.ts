@@ -8,9 +8,9 @@ import { DEV_FAKE_CHANNEL_ID, isDevFakeChannelEnabled, isDevFakeProviderEnabled,
 /**
  * The dev-fake gate. The provider opens on `PLAYER_ONE_DEV_FAKE_PROVIDER=1`; the
  * fake operator channel also refuses any Kubernetes pod, because every customer
- * tenant is one and the variable alone can be written from inside a tenant
- * (`1p.json` `env.vars`, the state directory's `.env`), while neither can
- * remove `KUBERNETES_SERVICE_HOST`.
+ * tenant is one. `1p.json` `env.vars` and the state directory's `.env` no longer
+ * set the variable (config/config-env-vars.ts, infra/dotenv.ts); the pod check
+ * stays as defense-in-depth.
  */
 
 type Case = { env: Record<string, string | undefined>; provider: boolean; channel: boolean; what: string };

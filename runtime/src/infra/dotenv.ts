@@ -2,6 +2,27 @@ import fs from "node:fs";
 import path from "node:path";
 import dotenv from "dotenv";
 import { resolvePlayerOneStateDir } from "../canon/paths.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
+import { isFixtureProviderEnvVarName } from "./host-env-security.js";
+
+const log = createSubsystemLogger("env");
+
+/** Exported so a log sweep or a test matches the refusal exactly. */
+export const STATE_DIR_DOTENV_VAR_REFUSED_EVENT = "state-dir-dotenv-var-refused";
+
+const reportedRefusals = new Set<string>();
+
+/** Once per name and process, never with its value. */
+function reportRefusedDotEnvVar(key: string): void {
+  if (reportedRefusals.has(key)) {
+    return;
+  }
+  reportedRefusals.add(key);
+  log.warn(`state dir .env var ${key} not applied: only the host's own environment may set it`, {
+    evt: STATE_DIR_DOTENV_VAR_REFUSED_EVENT,
+    name: key,
+  });
+}
 
 /** The state dir's `.env` as process.env named it at boot; unset until `loadDotEnvAtBoot` runs. */
 let bootStateDirEnvFile: string | undefined;
@@ -29,13 +50,38 @@ let namesBeforeBootLoad: ReadonlySet<string> | undefined;
  * read used to copy the file into the gateway's `process.env` unfiltered. The
  * state dir's file is a protected path (`infra/agent-protected-path.ts`), so
  * only the host writes it.
+ *
+ * The development and test fixture switches (`isFixtureProviderEnvVarName`:
+ * `PLAYER_ONE_DEV_FAKE_*`, `PLAYER_ONE_TEST_*`, `PLAYER_ONE_A2A_TEST_*`) are
+ * never taken from the file: they are the host's alone, set in the process or
+ * service unit environment, as config env and a skill's env already refuse
+ * them. The file is protected, but it is the one place below the host an agent
+ * could reach, and this load runs again on every config read. Checked here,
+ * where the file is read, so the gates that read those names (`dev-fake/gate.ts`
+ * stays a leaf) need no idea where a value came from.
  */
-export function loadDotEnv(opts?: { quiet?: boolean }): void {
+// `quiet` is kept for callers; the load itself never prints.
+export function loadDotEnv(_opts?: { quiet?: boolean }): void {
   const stateDirEnvFile = bootStateDirEnvFile ?? path.join(resolvePlayerOneStateDir(process.env), ".env");
   if (!fs.existsSync(stateDirEnvFile)) {
     return;
   }
-  dotenv.config({ quiet: opts?.quiet ?? true, path: stateDirEnvFile, override: false });
+  let parsed: Record<string, string>;
+  try {
+    parsed = dotenv.parse(fs.readFileSync(stateDirEnvFile));
+  } catch {
+    return;
+  }
+  for (const [key, value] of Object.entries(parsed)) {
+    if (isFixtureProviderEnvVarName(key)) {
+      reportRefusedDotEnvVar(key);
+      continue;
+    }
+    // Never override a name already set (dotenv's `override: false`).
+    if (process.env[key] === undefined) {
+      process.env[key] = value;
+    }
+  }
 }
 
 /**
@@ -65,5 +111,8 @@ export const __testing = {
   forgetBootStateDir(): void {
     bootStateDirEnvFile = undefined;
     namesBeforeBootLoad = undefined;
+  },
+  resetReportedRefusals(): void {
+    reportedRefusals.clear();
   },
 };
