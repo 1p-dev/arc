@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { readAcpSessionEntry } from "../../acp/runtime/session-meta.js";
+import { isOrdinaryAgentAuthorizedForHarnessTarget } from "../../agents/agent-harness/ordinary-eligibility.js";
 import { getAgentHarness } from "../../agents/agent-harness/store.js";
 import {
   harnessSessionHasPolicy,
@@ -10,13 +12,15 @@ import { scrubHarnessArgsFor } from "../../agents/tool-result-mask/harness-secre
 import type { AnyAgentTool } from "../../agents/tools/common.js";
 import { TEAMMATE_SEND_TOOL_NAME, TEAMMATE_TOOL_NAME } from "../../agents/tools/policy/teammate-tools.js";
 import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
+import type { SessionEntry } from "../../config/sessions/types.js";
 import { type AgentToolDoorOutcome, invokeAgentDoorTool } from "../../gateway/agent-tool-door-invoke.js";
 import { type AgentToolDoorRefusal, openAgentToolDoor } from "../../gateway/agent-tool-door.js";
 import { sessionTurnUseContext } from "../../gateway/harness-pool/key-turn-context.js";
 import { isSessionHalted } from "../../gateway/session-lifecycle-state.js";
 import { recordLoopHolderAround } from "../../infra/loop-holders.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import type { TurnOrigin } from "../../sessions/message-origin.js";
+import { type TurnOrigin, turnIsInside } from "../../sessions/message-origin.js";
+import { readSessionTarget } from "../../sessions/session-target.js";
 import { teamChatTurnChain } from "../../sessions/team-chat-turn-chain.js";
 import type { TeamChatCausalChain } from "../../sessions/team-chat.js";
 import { harnessSessionVaultTool } from "../harness-session/vault-tool.js";
@@ -89,6 +93,8 @@ export type SessionAgentToolDeps = {
   vaultTool: (cfg: PlayerOneConfig, sessionKey: string) => AnyAgentTool | null;
   /** The agent's `agent_harness` row (`agent-harness/store.ts`); the store's own when left out. */
   harnessOf?: (agentId: string) => { readOnly: boolean } | undefined;
+  /** Session entry reader for ordinary-agent harness target and owner-authority checks. */
+  readSessionEntry?: (sessionKey: string) => SessionEntry | undefined;
   /** The values its prose is masked of (`agents/tool-result-mask/harness-secrets.ts`); the real ones when left out. */
   secretValues?: (sessionKey: string) => Promise<readonly string[]>;
 };
@@ -217,14 +223,40 @@ function buildSessionAgentToolsInner(
 ): McpSessionToolDefinition[] {
   const cfg = deps.loadConfig();
   const sessionKey = actor.sessionKey;
-  // Only a harness agent's own row gives a harness session a policy (`harness-permissions/tools.ts`, review M6).
+  const sandboxed = deps.sandboxed(cfg, sessionKey);
+  // Only a harness agent's own row — or a runtime-recorded harness session for an
+  // eligible ordinary trusted agent — gives a harness session a policy (review M6).
   const row = (deps.harnessOf ?? getAgentHarness)(actor.agentId);
+  let ordinaryTrustedAgent = false;
+  let sessionHasOwnerAuthority = false;
   if (!harnessSessionHasPolicy(row)) {
-    log.info(`evt=mcp_agent_tools_refused ${actor.logId} type=not_a_harness_agent session=${sessionKey}`);
-    return [];
+    if (!sandboxed && deps.harnessOf === undefined) {
+      const entry = (deps.readSessionEntry ?? ((key: string) => readAcpSessionEntry({ sessionKey: key, cfg })?.entry))(
+        sessionKey,
+      );
+      const target = readSessionTarget({ sessionKey, entry });
+      if (
+        target.status === "valid" &&
+        target.target.kind === "harness" &&
+        isOrdinaryAgentAuthorizedForHarnessTarget({
+          agentId: actor.agentId,
+          harness: target.target.harness,
+          placeKind: target.target.place.kind,
+          cfg,
+        })
+      ) {
+        ordinaryTrustedAgent = true;
+        sessionHasOwnerAuthority = entry?.ownerAuthority === true;
+      }
+    }
+    if (!ordinaryTrustedAgent) {
+      log.info(`evt=mcp_agent_tools_refused ${actor.logId} type=not_a_harness_agent session=${sessionKey}`);
+      return [];
+    }
   }
+  const effectiveRow: { readOnly: boolean } = row ?? { readOnly: false };
   const wantedNames = options?.onlyToolNames
-    ? [...options.onlyToolNames].filter((name) => !reserved.has(name) && harnessToolServed(name, row))
+    ? [...options.onlyToolNames].filter((name) => !reserved.has(name) && harnessToolServed(name, effectiveRow))
     : undefined;
   if (wantedNames && wantedNames.length === 0) {
     return [];
@@ -236,7 +268,6 @@ function buildSessionAgentToolsInner(
   // The turn the harness session holds, from its own session (never the request): a key its tools ask for is judged by
   // it when no run is held here (T-1207). The operator's session is inside; a contact's or an unknown one is outside.
   const useContext = sessionTurnUseContext(sessionKey);
-  const sandboxed = deps.sandboxed(cfg, sessionKey);
   // Between turns (`!turn.runId`), carry the session's starting/latest turn origin into `invokeAgentDoorTool` so
   // `outside-turn-gate` judges it with `isOutsideTurnForGate` (including `origin === "api"` on sandboxed agents)
   // while keeping operator-started harnesses working between turns (T-b491e53fd0ad).
@@ -245,10 +276,19 @@ function buildSessionAgentToolsInner(
       ? actor.betweenTurnsOrigin()
       : explicitTurnOriginOf(turn.origin)
     : undefined;
-  // What a harness is never served, and as whom, are the harness rules' (`harness-permissions/tools.ts`).
-  const limits = harnessToolDoorLimits(reserved);
-  const openFor = (doorTurn: { runId?: string; origin: TurnOrigin }) =>
-    deps.openDoor({
+  const openFor = (doorTurn: { runId?: string; origin: TurnOrigin }) => {
+    const turnSenderIsOwner =
+      ordinaryTrustedAgent &&
+      sessionHasOwnerAuthority &&
+      !sandboxed &&
+      turnIsInside(doorTurn.origin) &&
+      doorTurn.origin.sessionRefused !== true;
+    // What a harness is never served, and as whom, are the harness rules' (`harness-permissions/tools.ts`).
+    const limits = harnessToolDoorLimits(reserved, {
+      ordinaryTrustedAgent,
+      senderIsOwner: turnSenderIsOwner,
+    });
+    return deps.openDoor({
       cfg,
       sessionKey,
       ...(singleToolName ? { toolName: singleToolName } : {}),
@@ -268,6 +308,7 @@ function buildSessionAgentToolsInner(
         useContext,
       },
     });
+  };
   const wantsMessaging = wantedNames ? wantedNames.some((name) => MESSAGING_TOOL_NAMES.has(name)) : true;
   const needsSendDoor = !turn.runId && wantsMessaging && options?.includeSendDoor !== false;
   const onlyMessaging = Boolean(wantedNames && wantedNames.every((name) => MESSAGING_TOOL_NAMES.has(name)));
@@ -296,7 +337,7 @@ function buildSessionAgentToolsInner(
   // stay in the served universe when policy permits both: `HARNESS_TOOL_KERNEL` lists `teammate_send` up front and
   // `teammate` loads on demand via `tools_load` when starting a chat (B2 option b).
   const tools = withSendTools(door.tools, sendDoor)
-    .filter((tool) => (!wantedSet || wantedSet.has(tool.name)) && harnessToolServed(tool.name, row))
+    .filter((tool) => (!wantedSet || wantedSet.has(tool.name)) && harnessToolServed(tool.name, effectiveRow))
     .flatMap((tool) =>
       tool.name === VAULT_TOOL_NAME
         ? [deps.vaultTool(cfg, sessionKey)].filter((own): own is AnyAgentTool => Boolean(own))

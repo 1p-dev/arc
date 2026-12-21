@@ -17,6 +17,7 @@ import {
   describeFoldUnindexed,
   foldRetryCandidatePaths,
   isBenignFoldUnindexedReason,
+  isFoldFailureUnindexedReason,
   isHealthyFoldVerdict,
 } from "../../runtime/src/knowledge/fold-unindexed.js";
 import { readFoldIndexHealthReport } from "../../runtime/src/knowledge/fold-client.js";
@@ -506,12 +507,70 @@ describe("Fold's verdict words", () => {
 });
 
 describe("benign reasons", () => {
-  it("classifies the four reasons nobody need act on", () => {
-    for (const reason of ["tiny_file", "no_chunks", "binary_file", "excluded_by_pattern"]) {
+  it("classifies the five reasons nobody need act on", () => {
+    for (const reason of ["tiny_file", "no_chunks", "binary_file", "excluded_by_pattern", "unreadable"]) {
       expect(isBenignFoldUnindexedReason(reason)).toBe(true);
     }
     for (const reason of ["file_too_large", "summary_failed", "embedding_failed", "something_new"]) {
       expect(isBenignFoldUnindexedReason(reason)).toBe(false);
     }
+  });
+
+  it("treats Fold's unreadable skip row as settled and benign, not actionable or failed", () => {
+    const exampleRow = {
+      path: "notes/secret.md",
+      size: 420,
+      reason: "unreadable",
+      failure_stage: null,
+      error: "Failed to open notes/secret.md: Permission denied (os error 13)",
+      transient: false,
+      last_attempt: "2026-12-20T11:30:00Z",
+      job_id: "<job-id>",
+      origin: "indexer",
+    };
+    const parsed = readFoldIndexHealthReport(
+      foldNestedHealthBody({
+        verdict: "healthy",
+        files_seen: 10,
+        files_indexed: 9,
+        files_skipped: 1,
+        files_failed: 0,
+        unindexed_by_reason: { unreadable: 1 },
+        failed_by_stage: {},
+        unindexed_files: { files: [exampleRow], total: 1, offset: 0, limit: 50 },
+      }),
+    );
+    if (!parsed) {
+      throw new Error("unreadable health report must parse");
+    }
+    expect(parsed.unindexed).toHaveLength(1);
+    expect(parsed.unindexed[0]).toMatchObject({
+      path: "notes/secret.md",
+      size: 420,
+      reason: "unreadable",
+      failure_stage: null,
+      error: "Failed to open notes/secret.md: Permission denied (os error 13)",
+      transient: false,
+      last_attempt: "2026-12-20T11:30:00Z",
+      job_id: "<job-id>",
+      origin: "indexer",
+    });
+
+    expect(isBenignFoldUnindexedReason("unreadable")).toBe(true);
+    expect(isFoldFailureUnindexedReason("unreadable")).toBe(false);
+
+    const block = buildFoldUnindexedBlockFromReport({
+      projectName: "notes",
+      report: parsed,
+      checkedAt: "2026-12-20T11:31:00Z",
+    });
+    expect(block.actionable).toBe(0);
+    expect(block.failed).toBe(0);
+    expect(block.skipped).toBe(1);
+    expect(block.retrying).toBe(0);
+    expect(block.byReason).toEqual({ unreadable: 1 });
+    expect(block.verdict).toBe("healthy");
+    expect(block.summary).toBe("Everything Fold can index in notes is indexed.");
+    expect(foldRetryCandidatePaths(parsed.unindexed)).toEqual([]);
   });
 });

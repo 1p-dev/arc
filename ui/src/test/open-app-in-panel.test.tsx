@@ -89,12 +89,12 @@ describe("opening an app in the side panel", () => {
     choice.view = { panel: "whole" };
     const { result } = renderHook(() => useOpenAppInPanel(KEY));
     await act(async () => {
-      await result.current("arc-live", "Live arc", { panel: "tab", tab: "now" });
+      await result.current("arc-live", "Live arc", { panel: "tab", tab: "activity" });
     });
     expect(panelsApi.open).toHaveBeenCalledWith({
       kind: "app",
-      title: "Live arc: Now",
-      source: { appName: "arc-live", query: "tab=now&single=1" },
+      title: "Live arc: Activity",
+      source: { appName: "arc-live", query: "tab=activity&single=1" },
       fresh: true,
     });
   });

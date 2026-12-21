@@ -95,11 +95,11 @@ for (const theme of ["light", "dark"]) {
       };
     });
 
-    // Also open Pool Settings modal and verify the machine row is excluded there.
-    await page.locator("[data-pool-settings-trigger]").click();
-    await page.locator('[role="dialog"]').waitFor({ timeout: 10000 });
-    const modalText = await page.locator('[role="dialog"]').innerText();
-    const modalClean = !modalText.includes("workstation-wsl") && !modalText.includes("Google Antigravity");
+    // Also open the pool's Add account popover and verify the machine row is excluded there.
+    await page.locator("[data-pool-add-account]").click();
+    await page.locator("[data-pool-add-account-popover]").waitFor({ timeout: 10000 });
+    const popoverText = await page.locator("[data-pool-add-account-popover]").innerText();
+    const popoverClean = !popoverText.includes("workstation-wsl") && !popoverText.includes("Google Antigravity");
 
     const hasMachineRow = summary.rows.includes("google-antigravity:node-workstation-wsl");
     const ok =
@@ -112,9 +112,9 @@ for (const theme of ["light", "dark"]) {
       summary.defaultTab.includes("3") &&
       summary.machineLinkText === "Computers' own sign-ins are managed in Admin › Harnesses › Machines." &&
       summary.machineLinkHref === "/admin/harnesses?tab=machines" &&
-      modalClean;
+      popoverClean;
     if (!ok) failures += 1;
-    console.log(JSON.stringify({ shot: shotName, ok, layout, summary, modalClean, errors }));
+    console.log(JSON.stringify({ shot: shotName, ok, layout, summary, popoverClean, errors }));
   } catch (err) {
     failures += 1;
     console.log(JSON.stringify({ shot: shotName, error: String(err), errors }));

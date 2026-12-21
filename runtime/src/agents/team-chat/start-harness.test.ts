@@ -448,7 +448,7 @@ describe("teammate start of a harness agent", () => {
     });
     expect(await startHarnessTeammate({ ...START, model: "anthropic/claude-opus-4-6" }, TURN, deps)).toMatchObject({
       status: "accepted",
-      warning: "may bill per use",
+      warning: expect.stringContaining("may bill per use"),
     });
   });
 });

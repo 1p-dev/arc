@@ -20,6 +20,9 @@ const world = vi.hoisted(() => ({
   storeFails: false,
   poolFails: false,
   startScopeFails: false,
+  sessionReadThrows: false,
+  sessionReadFailed: false,
+  sessionEntry: undefined as Record<string, unknown> | undefined,
   list: [] as Array<{ profileId: string; needsOk?: true }>,
   listByProject: {} as Record<string, Array<{ profileId: string; needsOk?: true }>>,
   anyPoolList: [] as Array<{ profileId: string; needsOk?: true }>,
@@ -30,6 +33,21 @@ const world = vi.hoisted(() => ({
   resolvedStartScopes: [] as Array<Record<string, unknown>>,
 }));
 
+vi.mock("../../acp/runtime/session-meta.js", () => ({
+  readAcpSessionEntry: () => {
+    if (world.sessionReadThrows) {
+      throw new Error("session store fault");
+    }
+    return {
+      cfg: {},
+      storePath: "/tmp/sessions.json",
+      sessionKey: "agent:test:acp:1",
+      storeSessionKey: "agent:test:acp:1",
+      entry: world.sessionEntry,
+      storeReadFailed: world.sessionReadFailed,
+    };
+  },
+}));
 vi.mock("../agent-harness/store.js", () => ({ getAgentHarness: () => world.row }));
 vi.mock("../auth-profiles/store.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../auth-profiles/store.js")>()),
@@ -116,6 +134,9 @@ describe("readHarnessAgentUseFacts", () => {
     world.storeFails = false;
     world.poolFails = false;
     world.startScopeFails = false;
+    world.sessionReadThrows = false;
+    world.sessionReadFailed = false;
+    world.sessionEntry = undefined;
     world.askedEffective = [];
     world.askedAnyPool = [];
     world.resolvedScopes = [];
@@ -285,5 +306,48 @@ describe("readHarnessAgentUseFacts", () => {
       unreadable: true,
     });
     expect(world.askedAnyPool).toHaveLength(0);
+  });
+
+  it("checks the session's target harness when context names one instead of the agent row's default harness", async () => {
+    world.row = { harness: "claude", machine: null };
+    world.store = {
+      version: 1,
+      profiles: {
+        "openai-codex:plan": { type: "oauth", provider: "openai-codex", expires: 0 },
+      },
+    };
+    world.list = [{ profileId: "openai-codex:plan" }];
+
+    expect(
+      await readHarnessAgentUseFacts("coder", {
+        projectId: "proj-1",
+        harness: "codex",
+      }),
+    ).toEqual({
+      kind: "pooled",
+      harness: "Codex",
+      anyAllowed: true,
+    });
+    expect(world.askedEffective[0]).toMatchObject({ harness: "codex" });
+  });
+
+  it("fails closed on session-row read throws or storeReadFailed even for an ordinary agent", async () => {
+    world.row = undefined;
+    world.sessionReadThrows = true;
+    expect(await readHarnessAgentUseFacts("ordinary-worker", { sessionKey: "agent:ordinary-worker:acp:1" })).toEqual({
+      kind: "pooled",
+      harness: "this session",
+      anyAllowed: false,
+      unreadable: true,
+    });
+
+    world.sessionReadThrows = false;
+    world.sessionReadFailed = true;
+    expect(await readHarnessAgentUseFacts("ordinary-worker", { sessionKey: "agent:ordinary-worker:acp:1" })).toEqual({
+      kind: "pooled",
+      harness: "this session",
+      anyAllowed: false,
+      unreadable: true,
+    });
   });
 });
