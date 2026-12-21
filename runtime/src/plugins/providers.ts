@@ -191,7 +191,14 @@ type CachedActiveProviderManifestsEntry = {
   configCacheGen: number;
   catalogueRevision: number;
   envRootsKey: string;
-  pluginsJson: string;
+  /**
+   * True when the entry was built from the pinned runtime config snapshot: its plugins block is keyed by
+   * object reference plus `configCacheGen` (the snapshot is replaced, never mutated), with no serialisation.
+   * Otherwise it is keyed by `pluginsJson`.
+   */
+  pinned: boolean;
+  pluginsRef: PlayerOneConfig["plugins"];
+  pluginsJson: string | null;
   selection: ActiveProviderManifestSelection;
   /** Per-snapshot memo for `isProviderExtensionInstalled(providerId, credType)`. */
   installedByKey: Map<string, boolean>;
@@ -317,8 +324,14 @@ function selectActiveProviderManifestsSnapshot(params: {
   if (!canCache) {
     return { selection: selectActiveProviderManifestsUncached(params, effectiveConfig) };
   }
-  const pluginsJson = serializePluginsConfigForCacheKey(effectiveConfig.plugins);
-  if (pluginsJson === null) {
+  const pinned =
+    params.config === undefined &&
+    typeof getRuntimeConfigSnapshot === "function" &&
+    effectiveConfig === getRuntimeConfigSnapshot();
+  const pluginsRef = effectiveConfig.plugins;
+  // A large plugins block costs more to stringify than a lookup saves, so the pinned snapshot skips it.
+  const pluginsJson = pinned ? null : serializePluginsConfigForCacheKey(pluginsRef);
+  if (!pinned && pluginsJson === null) {
     return { selection: selectActiveProviderManifestsUncached(params, effectiveConfig) };
   }
   const cache = activeProviderManifestsCache();
@@ -342,7 +355,8 @@ function selectActiveProviderManifestsSnapshot(params: {
     cached.configCacheGen === configCacheGen &&
     cached.catalogueRevision === catalogueRevision &&
     cached.envRootsKey === envRootsKey &&
-    cached.pluginsJson === pluginsJson
+    cached.pinned === pinned &&
+    (pinned ? cached.pluginsRef === pluginsRef : cached.pluginsJson === pluginsJson)
   ) {
     return { selection: cached.selection, installedByKey: cached.installedByKey };
   }
@@ -363,6 +377,8 @@ function selectActiveProviderManifestsSnapshot(params: {
       configCacheGen: getConfigCacheGeneration(),
       catalogueRevision: curatedCatalogueRevision(),
       envRootsKey,
+      pinned,
+      pluginsRef,
       pluginsJson,
       selection,
       installedByKey,

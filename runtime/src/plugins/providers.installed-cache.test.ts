@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resolveAuthProfileOrderForUse } from "../agents/auth-profiles/order.js";
 import { clearRuntimeAuthProfileStoreSnapshots, saveAuthProfileStore } from "../agents/auth-profiles/store.js";
 import { evaluateAvailability } from "../agents/availability/evaluate.js";
@@ -22,6 +22,7 @@ import {
   getActiveProviderManifestSelectionCountForTests,
   isProviderExtensionInstalled,
   resolveRouterManagementOwner,
+  selectActiveProviderManifestRecords,
 } from "./providers.js";
 import { uninstallPlugin } from "./uninstall.js";
 
@@ -390,6 +391,80 @@ describe("active provider manifest snapshot memoization", () => {
     expect(isProviderExtensionInstalled("op-custom", "api_key")).toBe(false);
     expect(resolveRouterManagementOwner({ provider: "cliproxy" })).toBeUndefined();
     expect(getActiveProviderManifestSelectionCountForTests()).toBe(3);
+  });
+
+  describe("plugins block keying", () => {
+    function pluginsStringifyCalls(spy: { mock: { calls: unknown[][] } }, plugins: unknown): number {
+      return spy.mock.calls.filter((call) => call[0] === plugins).length;
+    }
+
+    it("keys the pinned runtime snapshot on the plugins reference without serialising it", () => {
+      writeProviderPlugin({ dir: path.join(bundledDir, "openai"), id: "openai", providers: ["openai"] });
+      const plugins = { enabled: true, entries: { openai: { enabled: true } } };
+      setRuntimeConfigSnapshot({ plugins });
+      clearActiveProviderManifestsCacheForTests();
+
+      const spy = vi.spyOn(JSON, "stringify");
+      try {
+        for (let i = 0; i < 5; i += 1) {
+          isProviderExtensionInstalled("openai", "api_key");
+        }
+        expect(getActiveProviderManifestSelectionCountForTests()).toBe(1);
+        expect(pluginsStringifyCalls(spy, plugins)).toBe(0);
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    it("still serialises the plugins block for an explicit config", () => {
+      writeProviderPlugin({ dir: path.join(bundledDir, "openai"), id: "openai", providers: ["openai"] });
+      const plugins = { enabled: true, entries: { openai: { enabled: true } } };
+      const config: PlayerOneConfig = { plugins };
+      clearActiveProviderManifestsCacheForTests();
+
+      const spy = vi.spyOn(JSON, "stringify");
+      try {
+        selectActiveProviderManifestRecords({ config });
+        selectActiveProviderManifestRecords({ config });
+        expect(getActiveProviderManifestSelectionCountForTests()).toBe(1);
+        expect(pluginsStringifyCalls(spy, plugins)).toBe(2);
+        // An equal-by-value config built afresh still hits the explicit-config memo.
+        selectActiveProviderManifestRecords({ config: { plugins: structuredClone(plugins) } });
+        expect(getActiveProviderManifestSelectionCountForTests()).toBe(1);
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    it("does not serve a pinned entry to an explicit config or the reverse", () => {
+      writeProviderPlugin({ dir: path.join(bundledDir, "openai"), id: "openai", providers: ["openai"] });
+      const plugins = { enabled: true, entries: { openai: { enabled: true } } };
+      setRuntimeConfigSnapshot({ plugins });
+      clearActiveProviderManifestsCacheForTests();
+
+      selectActiveProviderManifestRecords();
+      selectActiveProviderManifestRecords({ config: { plugins } });
+      expect(getActiveProviderManifestSelectionCountForTests()).toBe(2);
+      selectActiveProviderManifestRecords();
+      expect(getActiveProviderManifestSelectionCountForTests()).toBe(3);
+    });
+
+    it("drops the pinned memo when the snapshot is swapped for one with an equal plugins block", () => {
+      writeProviderPlugin({ dir: path.join(bundledDir, "openai"), id: "openai", providers: ["openai"] });
+      const plugins = { enabled: true, entries: { openai: { enabled: true } } };
+      setRuntimeConfigSnapshot({ plugins });
+      clearActiveProviderManifestsCacheForTests();
+
+      isProviderExtensionInstalled("openai", "api_key");
+      isProviderExtensionInstalled("openai", "api_key");
+      expect(getActiveProviderManifestSelectionCountForTests()).toBe(1);
+
+      setRuntimeConfigSnapshot({ plugins: structuredClone(plugins) });
+      isProviderExtensionInstalled("openai", "api_key");
+      expect(getActiveProviderManifestSelectionCountForTests()).toBe(2);
+      isProviderExtensionInstalled("openai", "api_key");
+      expect(getActiveProviderManifestSelectionCountForTests()).toBe(2);
+    });
   });
 
   it("bypasses the memo when manifest caching is disabled via env", () => {
