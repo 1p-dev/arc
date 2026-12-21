@@ -12,6 +12,7 @@ import { isOperatorDisableActive } from "../../canon/availability.js";
 import { type BillingPhrase, phraseCanBill } from "../../canon/billing-phrase.js";
 import { credentialIdentity } from "./credential-identity.js";
 import type { HarnessListedAccount } from "./list.js";
+import type { BelongsElsewhere } from "./other-pools.js";
 import type { PoolAccount } from "./standing.js";
 
 /** Router-derived account facts carried on operator-only `harnesses.pool.get` entries. */
@@ -109,14 +110,18 @@ export function listEntry(
   };
 }
 
-/** The accounts not in the list that could serve a harness's models: any provider's that serves chat. */
+/**
+ * The accounts not in the list that could serve a harness's models: any provider's that serves chat, leaving out
+ * accounts that belong to another Account Pool (`other-pools.ts`, D-1214).
+ */
 export function addableAccounts(
   store: AuthProfileStore,
   listed: readonly HarnessListedAccount[],
   served: (provider: string, profileId: string) => boolean,
+  belongsElsewhere?: BelongsElsewhere,
 ): HarnessPoolAddable[] {
   return Object.keys(store.profiles)
-    .filter((profileId) => !listed.some((account) => account.profileId === profileId))
+    .filter((profileId) => !listed.some((account) => account.profileId === profileId) && !belongsElsewhere?.(profileId))
     .flatMap((profileId) => {
       const cred = store.profiles[profileId];
       if (!cred || cred.type === "machine") {

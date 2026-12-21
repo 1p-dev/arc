@@ -3,11 +3,12 @@
  *
  * Wire contract (shared with Admin Accounts & Pools UI):
  * - `pools.list` (READ): `{ pools: PoolListRow[], defaultPoolId: "default", agentPools: Record<agentId, poolId>, unpooledProfileIds: string[] }`;
- *   a row is `AccountPool & { readyCount?: number; accountCount: number; apiKeyCount: number; payerSummary: string }`,
+ *   a row is `AccountPool & { revision: string | null; readyCount?: number; accountCount: number; apiKeyCount: number; payerSummary: string }`,
  *   the payer in the words the cross-payer card uses (`describePoolPayer`); `unpooledProfileIds` lists eligible
  *   pool-member accounts not currently in any pool (e.g. newly synced router accounts awaiting placement on multi-pool installs)
- * - `pools.create` (WRITE): `{ name?, accountOrder?, disabledKinds?, strategy?, placement? }` -> `{ pool: AccountPool }`
- * - `pools.update` (WRITE): `{ id, name?, accountOrder?, disabledKinds?, strategy?, placement? }` -> `{ pool: AccountPool }`
+ * - `pools.create` (WRITE): `{ name?, accountOrder?, disabledKinds?, strategy?, placement?, harnessSignInRefs?, allowedHarnesses? }` -> `{ pool: PoolListRow }`
+ * - `pools.update` (WRITE): `{ id, name?, accountOrder?, disabledKinds?, strategy?, placement?, harnessSignInRefs?, allowedHarnesses?, expectedRevision? }` -> `{ pool: PoolListRow }`
+ *   (refuses with `pool_conflict` and `details: { poolId, currentRevision, pool }` when `expectedRevision` does not match or stored values are unreadable)
  * - `pools.delete` (WRITE): `{ id }` -> `{ ok: true }` (refuses `id === "default"`)
  * - `pools.assignProject` (ADMIN): `{ projectId, allowedPools?, defaultPoolId? }` -> `{ ok: true }`
  * - `pools.assignAgent` (ADMIN): `{ agentId, poolId }` -> `{ ok: true }`
@@ -45,14 +46,20 @@ import {
 import { finishOperatorPoolsWrite } from "../../agents/routing/pool-operator-write.js";
 import {
   type AccountPool,
+  AccountPoolConflictError,
+  type AccountPoolConflictReason,
+  AccountPoolMissingError,
   type AccountPoolStrategy,
   buildDefaultPoolAccountOrder,
   clearAgentPool,
+  computeAccountPoolRevision,
   DEFAULT_ACCOUNT_POOL_ID,
   DEFAULT_ACCOUNT_POOL_NAME,
   deleteAccountPool,
   listAccountPools,
+  listAccountPoolsWithRevision,
   listAgentPools,
+  matchesAccountPoolExpected,
   normalizeAccountPoolAllowedHarnesses,
   normalizeAccountPoolDisabledKinds,
   normalizeAccountPoolHarnessSignInRefs,
@@ -63,6 +70,7 @@ import {
   type PoolAllowedHarnessesPolicy,
   type PoolHarnessId,
   readAccountPool,
+  readAccountPoolWithRevision,
   removeProfileFromNamedAccountPools,
   resolvePoolAllowedHarnessesPolicy,
   seedDefaultAccountPoolFromLegacy,
@@ -115,6 +123,8 @@ export type PoolHarnessSignInRefView = {
 export type PoolHarnessSignInStatus = "none" | "available" | "partial" | "unavailable" | "invalid";
 
 export type PoolListRow = AccountPool & {
+  /** Canonical content revision hash for optimistic concurrency on `pools.update`, or `null` when stored values are unreadable/invalid. */
+  revision: string | null;
   readyCount?: number;
   accountCount: number;
   /** Number of live non-seat API keys bound to this pool. */
@@ -152,12 +162,13 @@ function summarizePoolHarnessSignInStatus(
 
 function buildPoolListRow(params: {
   pool: AccountPool;
+  revision: string | null;
   store: AuthProfileStore | null;
   apiKeyCounts: ReadonlyMap<string, number>;
   now: number;
   redactSignInDetails?: boolean;
 }): PoolListRow {
-  const { pool, store, apiKeyCounts, now, redactSignInDetails } = params;
+  const { pool, revision, store, apiKeyCounts, now, redactSignInDetails } = params;
   const accountOrder = filterOutMachineProfiles(pool.accountOrder, store);
   const visiblePool = accountOrder.length === pool.accountOrder.length ? pool : { ...pool, accountOrder };
   const rawAllowedHarnessesPolicy = resolvePoolAllowedHarnessesPolicy(visiblePool);
@@ -184,6 +195,7 @@ function buildPoolListRow(params: {
         ? { allowedHarnessesError: SOFTWARE_CALLER_INVALID_ALLOWED_HARNESSES_REASON }
         : {}),
       allowedHarnessesPolicy,
+      revision,
       accountCount: accountOrder.length,
       readyCount: countReadyAccounts(accountOrder, store, now),
       apiKeyCount: apiKeyCounts.get(pool.id) ?? 0,
@@ -200,6 +212,7 @@ function buildPoolListRow(params: {
       ? { allowedHarnesses: [...rawAllowedHarnessesPolicy.harnesses] }
       : {}),
     allowedHarnessesPolicy: rawAllowedHarnessesPolicy,
+    revision,
     accountCount: accountOrder.length,
     readyCount: countReadyAccounts(accountOrder, store, now),
     apiKeyCount: apiKeyCounts.get(pool.id) ?? 0,
@@ -295,6 +308,40 @@ function nonMachineAccountOrderByProvider(store: AuthProfileStore | null): Recor
 }
 
 export const POOL_REMOVE_LAST_POOL = "pool_remove_last_pool";
+export const POOL_CONFLICT = "pool_conflict";
+
+function refusePoolConflict(
+  respond: Parameters<GatewayRequestHandler>[0]["respond"],
+  params: {
+    poolId: string;
+    reason: AccountPoolConflictReason;
+    currentPool: AccountPool;
+    currentRevision: string | null;
+    store: AuthProfileStore | null;
+  },
+): void {
+  const now = Date.now();
+  const apiKeyCounts = safeCountLiveApiKeysByPool(now);
+  const pool = buildPoolListRow({
+    pool: params.currentPool,
+    revision: params.currentRevision,
+    store: params.store,
+    apiKeyCounts,
+    now,
+  });
+  respond(false, undefined, {
+    code: POOL_CONFLICT,
+    message:
+      params.reason === "unreadable"
+        ? "This pool has unreadable or invalid stored values and needs repair. Reload the pool to review and repair it."
+        : "This pool changed since it was loaded. Reload the pool and try saving again.",
+    details: {
+      poolId: params.poolId,
+      currentRevision: params.currentRevision,
+      pool,
+    },
+  });
+}
 
 export type PoolOrphan = { id: string; routerCopy?: true };
 
@@ -488,14 +535,16 @@ const listPools: GatewayRequestHandler = ({ respond, client }) => {
   try {
     const store = safeReadAuthStore();
     const now = Date.now();
-    const stored = listAccountPools();
-    const hasDefault = stored.some((pool) => pool.id === DEFAULT_ACCOUNT_POOL_ID);
+    const stored = listAccountPoolsWithRevision();
+    const hasDefault = stored.some((entry) => entry.pool.id === DEFAULT_ACCOUNT_POOL_ID);
     const defaultFallback = isRoutingStorePoolsLost() ? emptyDefaultFailClosedPool() : synthesizeDefaultPool(store);
-    const pools = hasDefault ? stored : [defaultFallback, ...stored];
+    const entries = hasDefault
+      ? stored
+      : [{ pool: defaultFallback, revision: computeAccountPoolRevision(defaultFallback) }, ...stored];
     const apiKeyCounts = safeCountLiveApiKeysByPool(now);
     const redactSignInDetails = isPlatformCallerClient(client);
-    const rows: PoolListRow[] = pools.map((pool) =>
-      buildPoolListRow({ pool, store, apiKeyCounts, now, redactSignInDetails }),
+    const rows: PoolListRow[] = entries.map(({ pool, revision }) =>
+      buildPoolListRow({ pool, revision, store, apiKeyCounts, now, redactSignInDetails }),
     );
     const unpooledProfileIds = listUnpooledProfileIds(rows, store);
     // Every agent's own pool (bounded by agent count), so Agent settings read the binding without a request each.
@@ -608,10 +657,19 @@ const createPool: GatewayRequestHandler = ({ params, respond, client }) => {
       ...(allowedHarnesses ? { allowedHarnesses } : {}),
     });
     finishOperatorPoolsWrite(store);
+    const storedEntry = readAccountPoolWithRevision(pool.id);
+    const now = Date.now();
+    const row = buildPoolListRow({
+      pool: storedEntry?.pool ?? pool,
+      revision: storedEntry?.revision ?? null,
+      store,
+      apiKeyCounts: safeCountLiveApiKeysByPool(now),
+      now,
+    });
     log.info(
       `evt=pool-created id=${pool.id} accounts=${pool.accountOrder.length} signInRefs=${pool.harnessSignInRefs?.length ?? 0} allowedHarnesses=${pool.allowedHarnesses ? pool.allowedHarnesses.join(",") : "all"} strategy=${pool.strategy.kind} placement=${pool.placement ?? "inherit"}`,
     );
-    respond(true, { pool }, undefined);
+    respond(true, { pool: row }, undefined);
   } catch (err) {
     respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
   }
@@ -629,12 +687,44 @@ const updatePool: GatewayRequestHandler = ({ params, respond, client }) => {
     return;
   }
 
+  const hasExpectedRevision = "expectedRevision" in params && params.expectedRevision !== undefined;
+  let expectedRevision: string | null | undefined;
+  if (hasExpectedRevision) {
+    if (params.expectedRevision === null) {
+      expectedRevision = null;
+    } else if (typeof params.expectedRevision === "string" && params.expectedRevision.trim().length > 0) {
+      expectedRevision = params.expectedRevision.trim();
+    } else {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "expectedRevision must be a non-empty string."));
+      return;
+    }
+  }
+
   try {
     const store = safeReadAuthStore();
     if (id === DEFAULT_ACCOUNT_POOL_ID) {
+      if (hasExpectedRevision && !readAccountPool(DEFAULT_ACCOUNT_POOL_ID)) {
+        const defaultFallback = isRoutingStorePoolsLost() ? emptyDefaultFailClosedPool() : synthesizeDefaultPool(store);
+        const fallbackRevision = computeAccountPoolRevision(defaultFallback);
+        const check = matchesAccountPoolExpected(
+          { pool: defaultFallback, revision: fallbackRevision },
+          { kind: "revision", revision: expectedRevision ?? null },
+        );
+        if (!check.ok) {
+          refusePoolConflict(respond, {
+            poolId: DEFAULT_ACCOUNT_POOL_ID,
+            reason: check.reason,
+            currentPool: defaultFallback,
+            currentRevision: fallbackRevision,
+            store,
+          });
+          return;
+        }
+      }
       ensureDefaultPoolSeeded(store);
     }
-    const existing = readAccountPool(id);
+    const existingEntry = readAccountPoolWithRevision(id);
+    const existing = existingEntry?.pool;
     if (!existing) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `Account pool "${id}" does not exist.`));
       return;
@@ -705,6 +795,23 @@ const updatePool: GatewayRequestHandler = ({ params, respond, client }) => {
 
     const orphans = orphansOfPoolChange(new Map([[existing.id, accountOrder]]));
     if (orphans.length > 0) {
+      if (hasExpectedRevision) {
+        const currentRevision = existingEntry.revision;
+        const check = matchesAccountPoolExpected(
+          { pool: existing, revision: currentRevision },
+          { kind: "revision", revision: expectedRevision ?? null },
+        );
+        if (!check.ok) {
+          refusePoolConflict(respond, {
+            poolId: existing.id,
+            reason: check.reason,
+            currentPool: existing,
+            currentRevision,
+            store,
+          });
+          return;
+        }
+      }
       refuseOrphans(respond, orphans);
       return;
     }
@@ -726,9 +833,26 @@ const updatePool: GatewayRequestHandler = ({ params, respond, client }) => {
           ...(hasHarnessSignInRefs ? { harnessSignInRefs: params.harnessSignInRefs as string[] | null } : {}),
           ...(hasAllowedHarnesses ? { allowedHarnesses: params.allowedHarnesses as PoolHarnessId[] | null } : {}),
         },
-        { repair: true },
+        {
+          ...(hasExpectedRevision ? { expected: { kind: "revision", revision: expectedRevision ?? null } } : {}),
+          repair: true,
+        },
       );
     } catch (writeErr) {
+      if (writeErr instanceof AccountPoolConflictError) {
+        refusePoolConflict(respond, {
+          poolId: writeErr.poolId,
+          reason: writeErr.reason,
+          currentPool: writeErr.currentPool,
+          currentRevision: writeErr.currentRevision,
+          store,
+        });
+        return;
+      }
+      if (writeErr instanceof AccountPoolMissingError) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, writeErr.message));
+        return;
+      }
       if (
         writeErr instanceof Error &&
         (writeErr.message.startsWith("invalid_account_pool_") || writeErr.message === "account_pool_name_required")
@@ -739,10 +863,19 @@ const updatePool: GatewayRequestHandler = ({ params, respond, client }) => {
       throw writeErr;
     }
     finishOperatorPoolsWrite(store);
+    const storedEntry = readAccountPoolWithRevision(pool.id);
+    const now = Date.now();
+    const row = buildPoolListRow({
+      pool: storedEntry?.pool ?? pool,
+      revision: storedEntry?.revision ?? null,
+      store,
+      apiKeyCounts: safeCountLiveApiKeysByPool(now),
+      now,
+    });
     log.info(
       `evt=pool-updated id=${pool.id} accounts=${pool.accountOrder.length} signInRefs=${pool.harnessSignInRefs?.length ?? 0} allowedHarnesses=${pool.allowedHarnesses ? pool.allowedHarnesses.join(",") : "all"} strategy=${pool.strategy.kind} placement=${pool.placement ?? "inherit"}`,
     );
-    respond(true, { pool }, undefined);
+    respond(true, { pool: row }, undefined);
   } catch (err) {
     respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
   }

@@ -55,7 +55,7 @@ Opening one Space has eight tabs:
 
 The header pills show the Space's physical location and **Fold binding**, the semantic index that makes recall work. Wherever Fold is named, send the operator to this Space's Fold tab or to the global Fold page.
 
-- A system recalls well only when it is **attached to a Fold project**. The detail view shows whether one is attached and flags a broken or missing binding; when none is attached, the `memory_system_attach_fold` tool binds one (the page's **Attach** panel does the same), after which agents can semantically recall from it.
+- A system recalls well only when it is **attached to a Fold project**. The detail view shows whether one is attached and flags a broken or missing binding; when none is attached, the `memory_system_attach_fold` tool binds one (the page's **Attach** panel does the same), after which agents can semantically recall from it. When Fold itself is not answering, the header pill and Fold tab show **Not answering** and omit repair actions until Fold is back.
 - When a system's files have moved on disk, the `fold_relocate` tool re-points its existing Fold project at the new root without re-indexing -- same project, new home. That is a change of address; changing the shape *inside* a Space is `modernise-memory-space`, and moving a Space to a different home is `migrate-memory-systems`.
 - When recall is missing entries the operator can plainly see on disk, the fix is usually an attach then a rescan -- the binding first, then the reconcile.
 - A full re-index reprocesses the whole Space and can use substantial tokens. The `fold_indexing` tool reads the indexed scale first and requires `confirm_full_reindex: true`. **Index changes** skips unchanged files and needs no confirmation.

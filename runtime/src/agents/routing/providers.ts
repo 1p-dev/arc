@@ -2,6 +2,7 @@ import type { RankedModelNeed } from "../../catalog/curated-models.js";
 import type { SessionPoolAssignedBy } from "../../config/sessions/types.js";
 import type { RoutingListRef, RoutingPredicate } from "../../config/types.model-routing.js";
 import { type ModelRole, roleForSurface } from "./roles.js";
+import type { ResolvedPoolRef } from "./session-pool-rule.js";
 
 /**
  * Everything the Model Router may match on for one run. Assembled at each
@@ -55,13 +56,17 @@ export type RoutingContext = {
    * the context gets without its need.
    */
   account?: { provider: string; profileId?: string; model?: string; thinking?: string };
-  /** Active account pool id for pool-aware routing and strategy lookup (D-1203). */
+  /** Active account pool id for pool-aware routing and strategy lookup. */
   poolId?: string;
+  /** Internal-only already-resolved pool for this turn/run; never accepted from outside input. */
+  resolvedPool?: ResolvedPoolRef;
   /**
    * Who assigned the chat's `poolId` (`SessionEntry.poolAssignedBy`). It only names the tier the pool came from
    * (`ResolvedRoute.poolSource`: `inherited` reads as `session_inherited`); it never changes which pool wins.
    */
   sessionPoolAssignedBy?: SessionPoolAssignedBy;
+  /** Internal provenance flag carried from `SessionEntry.poolInheritedFromOperator`. */
+  sessionPoolInheritedFromOperator?: true;
   /** Active project id for project-scoped routing rules. */
   projectId?: string;
   /**

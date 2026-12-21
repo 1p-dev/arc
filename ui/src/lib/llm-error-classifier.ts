@@ -33,6 +33,7 @@ export type ModelFailureAttempt = {
   reason?: string;
   status?: number;
   code?: string;
+  until?: number;
 };
 
 export type ModelFailureSummary = {
@@ -45,6 +46,7 @@ export type TerminalModelFailurePresentation = {
   provider?: string;
   title: string;
   message: string;
+  resetAt?: number;
   action: {
     label: string;
     // "/" is the chat itself: a malformed-conversation failure is fixed by
@@ -132,6 +134,7 @@ export function parseTerminalModelFailure(value: unknown): TerminalModelFailureP
       ...(typeof attempt.reason === "string" && { reason: attempt.reason }),
       ...(typeof attempt.status === "number" && { status: attempt.status }),
       ...(typeof attempt.code === "string" && { code: attempt.code }),
+      ...(typeof attempt.until === "number" && Number.isFinite(attempt.until) && { until: attempt.until }),
     });
   }
   const availableProviders = Array.isArray(value.availableProviders)
@@ -146,6 +149,7 @@ export function parseTerminalModelFailure(value: unknown): TerminalModelFailureP
   return {
     reason: value.reason,
     ...(typeof value.provider === "string" && { provider: value.provider }),
+    ...(typeof value.resetAt === "number" && Number.isFinite(value.resetAt) && { resetAt: value.resetAt }),
     // Additive and optional: the parser has always dropped unknown keys, so an
     // older row simply arrives without these and the panel does not render.
     ...(typeof value.why === "string" && { why: value.why }),

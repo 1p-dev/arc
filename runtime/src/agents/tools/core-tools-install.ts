@@ -778,6 +778,7 @@ export function installCoreAgentTools(): void {
       runId: ctx.runId,
       senderIsOwner: ctx.senderIsOwner,
       ownerAuthoritySource: ctx.ownerAuthoritySource,
+      operatorDeviceTurn: ctx.operatorDeviceTurn,
     }),
   );
   // Shares of this chat's files with other instances (private-repo/1p/plans/shared-documents/ D28).
