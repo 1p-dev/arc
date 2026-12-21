@@ -245,6 +245,21 @@ export function resolveAudioSay(
   }
   if (own) {
     const status = isAudioSayProvider(own) ? deps.status(own) : undefined;
+    if (status && !status.connected && status.reason === "not-in-pool") {
+      // The chat's pool lacks the own voice's provider: name only the chat's own pool (the seam's `poolName`, set for
+      // the turn's own person), never the seam's sentence, whose account can be another pool's.
+      const pool = status.poolName?.trim();
+      return refuse(
+        {
+          code: "agent_voice_unavailable",
+          message: pool
+            ? `This agent's own voice is on ${own}, and this chat's pool ${pool} has no account for it. The clip was not made on another provider, because a voice is never moved to another provider's. Switch the chat's pool, or change the agent's voice with the voice tool (set_voice).`
+            : "This agent's own voice can't speak in this chat's account pool.",
+          details: { provider: own, reason: status.reason, ...(pool ? { pool } : {}) },
+        },
+        { provider: own, decidedBy: "agent" },
+      );
+    }
     if (!status || !status.connected) {
       return refuse(
         {

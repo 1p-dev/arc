@@ -126,6 +126,26 @@ describe("audio_say names why no voice can serve", () => {
     expect(audioSayConnectionRefusalCode("not-in-pool")).toBe("provider_not_in_pool");
   });
 
+  it("names only the chat's pool when the agent's own voice is on a provider the pool lacks, never another pool's account", () => {
+    // G1 holds OpenAI's account, so voice can serve there, but not the agent's own voice, on ElevenLabs.
+    writePool("g1", "G1", ["openai:default", "brave:g1"]);
+    const ownVoice = { ttsProvider: "elevenlabs" } as AudioSayDeps["agentVoice"];
+    const inside = sayDeps(VOICE_STORE, { ...INSIDE, poolId: "g1" });
+    expect(inside.connected).toEqual(["openai"]);
+    const owner = refusalOf(resolveAudioSay({ agentId: "main", request: {} }, { ...inside, agentVoice: ownVoice }));
+    expect(owner.code).toBe("agent_voice_unavailable");
+    expect(owner.message).toContain("this chat's pool G1 has no account for it");
+    expect(owner.details).toEqual({ provider: "elevenlabs", reason: "not-in-pool", pool: "G1" });
+    expect(JSON.stringify(owner)).not.toMatch(ACCOUNT_IDS);
+
+    const outside = sayDeps(VOICE_STORE, { ...OUTSIDER, poolId: "g1" });
+    const outsider = refusalOf(resolveAudioSay({ agentId: "main", request: {} }, { ...outside, agentVoice: ownVoice }));
+    expect(outsider.message).toBe("This agent's own voice can't speak in this chat's account pool.");
+    expect(outsider.details).toEqual({ provider: "elevenlabs", reason: "not-in-pool" });
+    expect(JSON.stringify(outsider)).not.toMatch(ACCOUNT_IDS);
+    expect(JSON.stringify(outsider)).not.toMatch(/G1/);
+  });
+
   it("tells a non-owner the reason only: no account id, no pool name", () => {
     const turn = { ...OUTSIDER, poolId: "g1" };
     // The seam sets no pool name for an outsider's turn.

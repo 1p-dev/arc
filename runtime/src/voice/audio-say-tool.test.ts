@@ -216,6 +216,48 @@ describe("what audio_say refuses before it spends anything", () => {
       message: "store unreadable",
     });
   });
+
+  it("says voice is still starting while the gateway's warm-up says so, and not connected once it is ready", async () => {
+    credentials.connectedVoiceProviders.mockReturnValue([]);
+    const g = globalThis as Record<string, unknown>;
+    const saved = g.__gatewayWarmupState;
+    try {
+      g.__gatewayWarmupState = { status: "starting" };
+      expect(await run({ text: "hello" })).toMatchObject({ error: "voice_starting" });
+      g.__gatewayWarmupState = { status: "ready" };
+      expect(await run({ text: "hello" })).toMatchObject({ error: "provider_not_connected" });
+    } finally {
+      if (saved === undefined) {
+        delete g.__gatewayWarmupState;
+      } else {
+        g.__gatewayWarmupState = saved;
+      }
+    }
+  });
+
+  it("names only the chat's own pool when the key read finds the provider outside it, never the seam's account", async () => {
+    const { VoiceConnectionError } = await import("./connection.js");
+    const seamSentence = "ElevenLabs (API key) isn't in this chat's account pool, G1.";
+    credentials.resolveVoiceConnection.mockRejectedValueOnce(
+      new VoiceConnectionError("elevenlabs", "not-in-pool", seamSentence, "elevenlabs:default", "G1"),
+    );
+    const owner = await run({ text: "hello" });
+    expect(owner).toMatchObject({
+      error: "provider_not_in_pool",
+      message: "This chat's pool G1 has no speech account. Switch the chat's pool, or add a speech account to G1.",
+    });
+    expect(JSON.stringify(owner)).not.toMatch(/\(API key\)|elevenlabs:default/);
+    // An outsider's turn: the seam sets no pool name, so the reason only.
+    credentials.resolveVoiceConnection.mockRejectedValueOnce(
+      new VoiceConnectionError("elevenlabs", "not-in-pool", "This isn't in this chat's account pool."),
+    );
+    const outsider = await run({ text: "hello" });
+    expect(outsider).toMatchObject({
+      error: "provider_not_in_pool",
+      message: "This chat's account pool has no speech account.",
+    });
+    expect(JSON.stringify(outsider)).not.toMatch(/G1|elevenlabs:/);
+  });
 });
 
 describe("which provider, voice and model it picks", () => {
