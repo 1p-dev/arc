@@ -326,6 +326,9 @@ interface ChatModelContextValue {
   /** Runtime-only: report run activity so pendingApply clears when the next
    *  turn starts with the new settings. */
   notifyRunState: (running: boolean) => void;
+  /** Runtime-only: read the overrides deferred for a new chat's first turn
+   *  without draining them, so a refused start can retry with the same picks. */
+  peekPendingSessionSettings: () => SessionOverridesDraft;
   /** Runtime-only: read and clear the overrides deferred for a new chat's first
    *  turn. Returns an empty object when nothing was deferred. */
   consumePendingSessionSettings: () => SessionOverridesDraft;
@@ -559,14 +562,23 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
   // Picker settings chosen before the first message of a new chat. Drained by
   // the runtime when it sends that turn so the session is born in this mode.
   const pendingRef = useRef<SessionOverridesDraft>({});
+  // Tracks which agent id the pending `runOn` pick belongs to so switching
+  // agents before the chat starts drops it without mutating refs during render.
+  const pendingRunOnAgentRef = useRef<string>(agentId ?? "");
   // Reset any drafted start-time Run on pick when switching agents before the chat starts.
   if (runOnAgentSeed !== (agentId ?? "")) {
     setRunOnAgentSeed(agentId ?? "");
     if (!chatStartedRef.current) {
-      delete pendingRef.current.runOn;
       setRunOn(null);
     }
   }
+  useEffect(() => {
+    const nextAgent = agentId ?? "";
+    if (!chatStartedRef.current && pendingRunOnAgentRef.current !== nextAgent) {
+      delete pendingRef.current.runOn;
+      pendingRunOnAgentRef.current = nextAgent;
+    }
+  }, [agentId]);
   // Last server-confirmed settings. Live changes are optimistic, so failed
   // queued patches must revert to this truth rather than another optimistic pick.
   const confirmedSettingsRef = useRef<{
@@ -1103,6 +1115,7 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
   const selectRunOn = useCallback((harness: string | null) => {
     if (chatStartedRef.current && sessionKeyRef.current) return;
     const normalized = typeof harness === "string" ? harness.trim() : "";
+    pendingRunOnAgentRef.current = agentId ?? "";
     if (!normalized || normalized === "auto") {
       delete pendingRef.current.runOn;
       setRunOn(null);
@@ -1110,7 +1123,7 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
     }
     pendingRef.current.runOn = normalized;
     setRunOn(normalized);
-  }, []);
+  }, [agentId]);
 
   const selectEffort = useCallback(
     (level: string) => {
@@ -1186,8 +1199,19 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
     [gw],
   );
 
+  const peekPendingSessionSettings = useCallback((): SessionOverridesDraft => {
+    const snapshot: SessionOverridesDraft = { ...pendingRef.current };
+    if (pendingRunOnAgentRef.current !== (agentId ?? "")) {
+      delete snapshot.runOn;
+    }
+    return snapshot;
+  }, [agentId]);
+
   const consumePendingSessionSettings = useCallback((): SessionOverridesDraft => {
-    const drained = pendingRef.current;
+    const drained: SessionOverridesDraft = { ...pendingRef.current };
+    if (pendingRunOnAgentRef.current !== (agentId ?? "")) {
+      delete drained.runOn;
+    }
     pendingRef.current = {};
     // A pool in the bag goes out with this message: from here the chat's own route is what says whether it landed.
     if (typeof drained.poolId === "string") {
@@ -1200,11 +1224,11 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
     // picker (lib/sessionPinSync.ts), and the read-back's level must show.
     preQueuedModelRef.current = undefined;
     unansweredPickRef.current = { effort: false, fast: false };
-    // The first message carries Auto; the session's read-back then shows the
-    // model it chose.
+    // The first message carries Auto and Run on; clear their new-chat drafts on drain.
     setAutoModel(false);
+    setRunOn(null);
     return drained;
-  }, []);
+  }, [agentId]);
 
   const applyPendingSessionSettings = useCallback(
     async (
@@ -1458,6 +1482,7 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
                 restoreRepinNotice,
                 restoreAccountBilling,
                 notifyRunState,
+                peekPendingSessionSettings,
                 consumePendingSessionSettings,
                 applyPendingSessionSettings,
                 confirmPendingSessionSettings,

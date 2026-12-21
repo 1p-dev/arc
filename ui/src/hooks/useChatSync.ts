@@ -6485,6 +6485,13 @@ export function useChatSync(
     } = params;
     try {
       const gatewayAttachments = queueGatewayAttachments(attachments);
+      let queueOverrides: Record<string, unknown> | undefined;
+      if (sessionOverrides) {
+        const rest = { ...sessionOverrides };
+        // `chat.queue.enqueue` rejects `runOn` (session-overrides.ts); never forward it on the queue path.
+        delete rest.runOn;
+        if (Object.keys(rest).length > 0) queueOverrides = rest;
+      }
       const res = await gateway.request("chat.queue.enqueue", {
         sessionKey: key,
         idempotencyKey: id,
@@ -6493,7 +6500,7 @@ export function useChatSync(
         ...(displayText ? { displayText } : {}),
         ...(gatewayAttachments.length ? { attachments: gatewayAttachments } : {}),
         ...(extraSystemPrompt ? { extraSystemPrompt } : {}),
-        ...(sessionOverrides ? { sessionOverrides } : {}),
+        ...(queueOverrides ? { sessionOverrides: queueOverrides } : {}),
         ...(uiResponse ? { uiResponse } : {}),
       });
       if (!res.ok) {
@@ -6650,19 +6657,34 @@ export function useChatSync(
           ? rawRunOn.trim()
           : undefined;
       // `chat.queue.enqueue` does not carry start-time `runOn`; route an idle first message
-      // with an explicit `runOn` pick directly to `agent` (which also handles voice-recorder refs).
+      // with an explicit `runOn` pick directly to `agent` (even if the queue is paused, has
+      // waiting items, or carries voice-recorder refs). If the server queue must be used
+      // (hosted chat or an already-running turn), refuse before enqueueing rather than sending
+      // an unsupported `runOn` override into `chat.queue.enqueue`.
+      const canBypassQueueForStartRunOn =
+        Boolean(startRunOn) &&
+        !hostedChatRef.current &&
+        !isRunningRef.current &&
+        !liveCompactionOnRef.current &&
+        !getActiveAutoContinuationPending();
       const useServerQueue =
         isRunningRef.current ||
         liveCompactionOnRef.current ||
         Boolean(getActiveAutoContinuationPending()) ||
-        queueState.paused ||
-        queueState.items.length > 0 ||
-        // An earlier send is still on its way to the queue: this one goes behind it, not around it.
-        serverEnqueueTailsRef.current.has(key) ||
         hostedChatRef.current ||
-        (durableReferenceSend && !startRunOn);
+        (!canBypassQueueForStartRunOn &&
+          (queueState.paused ||
+            queueState.items.length > 0 ||
+            // An earlier send is still on its way to the queue: this one goes behind it, not around it.
+            serverEnqueueTailsRef.current.has(key) ||
+            durableReferenceSend));
 
       if (useServerQueue) {
+        if (startRunOn) {
+          const message = "Start-time Run on cannot be used on a hosted or queued chat.";
+          toast.error(message);
+          throw new SendPreAcceptError(message);
+        }
         // Shown as a queue row at once, in the same task as the composer empties, until the server's own row takes
         // its place. A typed stop is answered without a row, so it gets none here either.
         const gatewayAttachments = queueGatewayAttachments(preparedAttachments);

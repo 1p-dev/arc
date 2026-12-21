@@ -317,6 +317,8 @@ export interface ChatComposerCtx {
    * assistant-ui's restore-the-cancelled-message-into-the-input behaviour.
    */
   stopNonce: number;
+  /** True when the chat cannot use start-time Run on (remote agent, hosted chat, or read-only). */
+  runOnBlocked?: boolean;
   /** Send a message programmatically (a card press). */
   sendMessage: (
     text: string,
@@ -346,6 +348,7 @@ const ChatComposerContext = createContext<ChatComposerCtx>({
   pauseQueue: () => {},
   resumeQueue: () => {},
   stopNonce: 0,
+  runOnBlocked: false,
   sendMessage: async () => {},
 });
 
@@ -717,13 +720,48 @@ function ChatSessionRuntime({
   const uploadAbortRef = useRef<AbortController | null>(null);
   const audioChunkSendChainRef = useRef<Promise<void>>(Promise.resolve());
 
-  const effectiveKey = useMemo(
-    () => sessionKey ?? newChatSessionKey(agentName),
-    // Only generate once -- intentionally exclude agentName from deps
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [sessionKey],
-  );
-  const draftId = composerDraftId ?? sessionKey ?? effectiveKey;
+  const chatModelSendRef = useChatModelSendRef();
+  const chatStartedRef = useChatModelChatStartedRef();
+  const chatSessionSettingsQueueRef = useChatModelSessionSettingsQueueRef();
+  const chatSessionSettingsAppliedRef = useChatModelSessionSettingsAppliedRef();
+  const chatSessionSettingsCancelRef = useChatModelSessionSettingsCancelRef();
+  const chatSessionKeyRef = useChatModelSessionKeyRef();
+  const {
+    restoreModel,
+    restorePinActor,
+    restoreChatChoice,
+    isModelPickPending,
+    restoreSettings,
+    restoreFallback,
+    restoreRouteDecision,
+    restoreTemporaryFallback,
+    restoreRepinNotice,
+    restoreAccountBilling,
+    notifyRunState,
+    activeModel,
+    runOn,
+    peekPendingSessionSettings,
+    consumePendingSessionSettings,
+    awaitPendingSessionSettings,
+    revertQueuedModel,
+  } = useChatModel();
+
+  const [baseNewKey] = useState(() => newChatSessionKey(agentName));
+  const [startedNewKey, setStartedNewKey] = useState<string | null>(null);
+  if (sessionKey && startedNewKey !== null) {
+    setStartedNewKey(null);
+  }
+  // A harness agent's new chat starts on an `:acp:` key, which the runtime
+  // refuses for `runOn: "arc"` (open-chat.ts:561-565). Switch an unsent new
+  // chat to a regular `:aa:` key while Arc is picked, and lock the key once
+  // the first turn is accepted so draining `runOn` never flips it back.
+  const effectiveKey =
+    sessionKey ??
+    startedNewKey ??
+    (runOn === "arc" && baseNewKey.includes(":acp:")
+      ? baseNewKey.replace(":acp:", ":aa:")
+      : baseNewKey);
+  const draftId = composerDraftId ?? sessionKey ?? baseNewKey;
   // Whether this chat's agent runs on another instance, from the roster's
   // execution kind and never from the id. The session key's agent first: it is
   // the one the gateway resolves the send by.
@@ -795,30 +833,6 @@ function ChatSessionRuntime({
       replyToMessage: m.replyToMessage,
     }));
   }, [initialMessages]);
-
-  const chatModelSendRef = useChatModelSendRef();
-  const chatStartedRef = useChatModelChatStartedRef();
-  const chatSessionSettingsQueueRef = useChatModelSessionSettingsQueueRef();
-  const chatSessionSettingsAppliedRef = useChatModelSessionSettingsAppliedRef();
-  const chatSessionSettingsCancelRef = useChatModelSessionSettingsCancelRef();
-  const chatSessionKeyRef = useChatModelSessionKeyRef();
-  const {
-    restoreModel,
-    restorePinActor,
-    restoreChatChoice,
-    isModelPickPending,
-    restoreSettings,
-    restoreFallback,
-    restoreRouteDecision,
-    restoreTemporaryFallback,
-    restoreRepinNotice,
-    restoreAccountBilling,
-    notifyRunState,
-    activeModel,
-    consumePendingSessionSettings,
-    awaitPendingSessionSettings,
-    revertQueuedModel,
-  } = useChatModel();
 
   // An explicitly-passed sessionKey means an existing (committed) session, so
   // the model picker should switch live rather than defer to a first message.
@@ -1481,34 +1495,14 @@ function ChatSessionRuntime({
       const uploadAbort = new AbortController();
       uploadAbortRef.current = uploadAbort;
 
-      // Session-mode overrides (model/effort/fast/...) the user picked before
-      // typing. Only the first message of a brand-new chat carries them, so the
-      // runtime can start the session in that mode; later messages send none.
+      // Session-mode overrides (model/effort/fast/runOn/...) the user picked
+      // before typing. Only peek here so a refused start (e.g. Run on refusal
+      // or offline failure) keeps the pick and unstarted state for retry; drain
+      // and mark started only once `submitMessage` accepts the turn.
       let firstTurnOverrides: Record<string, unknown> | undefined;
-
-      // Signal that a conversation has started (for header back-arrow visibility
-      // and URL update via onChatStarted)
-      if (!chatActiveFiredRef.current) {
-        chatActiveFiredRef.current = true;
-        // These three re-render the page, so they wait until the composer's
-        // clear and the message have committed together (see afterSendFlush).
-        afterSendFlush(() => {
-          setChatActive(true);
-          onChatStartedRef.current?.(effectiveKey);
-          // Operator actually started a chat with this agent -> record usage
-          // (ranks the selector / agents page / quick-switch row). Fires once
-          // per chat thanks to the chatActiveFiredRef guard.
-          recordAgentUsage(gateway, parseAgentIdFromKey(effectiveKey) ?? agentName);
-        });
-        stampNewChatProject();
-        // Brand-new chat (no explicit sessionKey): drain the picker's deferred
-        // overrides into this first turn. After this the picker switches to
-        // live mode (chatStartedRef), so subsequent picks send directives.
-        if (!sessionKey) {
-          const drained = consumePendingSessionSettings();
-          if (Object.keys(drained).length > 0) firstTurnOverrides = drained;
-        }
-        chatStartedRef.current = true;
+      if (!chatActiveFiredRef.current && !sessionKey) {
+        const peeked = peekPendingSessionSettings();
+        if (Object.keys(peeked).length > 0) firstTurnOverrides = peeked;
       }
 
       const textParts = message.content.filter(
@@ -1578,6 +1572,29 @@ function ChatSessionRuntime({
             sendOptions,
           );
         }
+
+        // Signal that a conversation has started only after the gateway accepts
+        // the turn, so a refused start keeps pending overrides (e.g. Run on)
+        // and the unstarted picker intact for retry.
+        if (!chatActiveFiredRef.current) {
+          chatActiveFiredRef.current = true;
+          chatStartedRef.current = true;
+          if (!sessionKey) {
+            setStartedNewKey(effectiveKey);
+            consumePendingSessionSettings();
+          }
+          stampNewChatProject();
+          // These three re-render the page, so they wait until the composer's
+          // clear and the message have committed together (see afterSendFlush).
+          afterSendFlush(() => {
+            setChatActive(true);
+            onChatStartedRef.current?.(effectiveKey);
+            // Operator actually started a chat with this agent -> record usage
+            // (ranks the selector / agents page / quick-switch row). Fires once
+            // per chat thanks to the chatActiveFiredRef guard.
+            recordAgentUsage(gateway, parseAgentIdFromKey(effectiveKey) ?? agentName);
+          });
+        }
       } catch (error) {
         if (error instanceof Error && error.name === "AbortError") {
           return;
@@ -1618,19 +1635,12 @@ function ChatSessionRuntime({
     if (chatStartedRef.current && !(await awaitPendingSessionSettings())) {
       throw new Error("The voice note is still saved, but the chat settings were not ready. Try sending it again.");
     }
-    // Signal chat started for audio recordings (same as text messages)
+    // Peek deferred overrides before sending; drain and mark started only once
+    // the start is accepted so a refused voice send retries with the same pick.
     let firstTurnOverrides: Record<string, unknown> | undefined;
-    if (!chatActiveFiredRef.current) {
-      chatActiveFiredRef.current = true;
-      setChatActive(true);
-      onChatStartedRef.current?.(effectiveKey);
-      recordAgentUsage(gateway, parseAgentIdFromKey(effectiveKey) ?? agentName);
-      stampNewChatProject();
-      if (!sessionKey) {
-        const drained = consumePendingSessionSettings();
-        if (Object.keys(drained).length > 0) firstTurnOverrides = drained;
-      }
-      chatStartedRef.current = true;
+    if (!chatActiveFiredRef.current && !sessionKey) {
+      const peeked = peekPendingSessionSettings();
+      if (Object.keys(peeked).length > 0) firstTurnOverrides = peeked;
     }
 
     const store = getVoiceMediaStore();
@@ -1744,12 +1754,26 @@ function ChatSessionRuntime({
         ...(firstTurnOverrides ? { sessionOverrides: firstTurnOverrides } : {}),
       },
     );
+
+    if (!chatActiveFiredRef.current) {
+      chatActiveFiredRef.current = true;
+      chatStartedRef.current = true;
+      if (!sessionKey) {
+        setStartedNewKey(effectiveKey);
+        consumePendingSessionSettings();
+      }
+      setChatActive(true);
+      onChatStartedRef.current?.(effectiveKey);
+      recordAgentUsage(gateway, parseAgentIdFromKey(effectiveKey) ?? agentName);
+      stampNewChatProject();
+    }
   }, [
     effectiveKey,
     gateway,
     submitMessage,
     setChatActive,
     sessionKey,
+    peekPendingSessionSettings,
     consumePendingSessionSettings,
     awaitPendingSessionSettings,
     chatStartedRef,
@@ -1827,6 +1851,7 @@ function ChatSessionRuntime({
     pauseQueue: readOnly ? ignoreChatMutation : pauseQueue,
     resumeQueue: readOnly ? ignoreChatMutation : resumeQueue,
     stopNonce,
+    runOnBlocked: Boolean(readOnly || remoteAgent || hostedChat),
     sendMessage: submitMessage,
   }), [
     effectiveKey,
@@ -1847,6 +1872,8 @@ function ChatSessionRuntime({
     pauseQueue,
     resumeQueue,
     stopNonce,
+    remoteAgent,
+    hostedChat,
     submitMessage,
     readOnly,
   ]);

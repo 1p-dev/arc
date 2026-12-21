@@ -65,12 +65,38 @@ class StartRunOnGateway {
         }, 0);
         return { ok: true, payload: { runId: "run-cmd-1" } };
       }
+      if (method === "chat.queue.pause") {
+        return {
+          ok: true,
+          payload: {
+            queue: {
+              sessionKey: _params.sessionKey,
+              revision: 2,
+              paused: true,
+              pauseReason: "operator",
+              items: [
+                {
+                  id: "q-1",
+                  kind: "message",
+                  text: "Already queued",
+                  status: "queued",
+                  createdAt: Date.now(),
+                },
+              ],
+            },
+          },
+        };
+      }
       if (method === "chat.queue.enqueue") {
         return {
-          ok: false,
-          error: {
-            code: "INVALID_REQUEST",
-            message: "sessionOverrides contains an unsupported field: runOn",
+          ok: true,
+          payload: {
+            queue: {
+              sessionKey: _params.sessionKey,
+              revision: 3,
+              paused: false,
+              items: [],
+            },
           },
         };
       }
@@ -188,5 +214,50 @@ describe("useChatSync start-time runOn delivery", () => {
       message: "/status",
       runOn: "codex",
     });
+  });
+
+  it("routes start-time runOn through agent instead of chat.queue.enqueue even when composer queue is paused", async () => {
+    const { result } = mountSync();
+    await act(async () => {
+      result.current.pauseQueue();
+    });
+    expect(result.current.isQueuePaused).toBe(true);
+    await act(async () => {
+      await result.current.sendMessage("Start with claude", undefined, undefined, undefined, {
+        sessionOverrides: { runOn: "claude" },
+      });
+    });
+
+    expect(gw.calls("chat.queue.enqueue")).toHaveLength(0);
+    const agentCalls = gw.calls("agent");
+    expect(agentCalls).toHaveLength(1);
+    expect(agentCalls[0]).toMatchObject({
+      sessionKey: "agent:assistant:chat-new-1",
+      sessionOverrides: { runOn: "claude" },
+    });
+  });
+
+  it("never forwards runOn into chat.queue.enqueue on a hosted chat", async () => {
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <GatewayContext.Provider value={gw as never}>{children}</GatewayContext.Provider>
+    );
+    const { result } = renderHook(
+      () => useChatSync("agent:assistant:a2a:hosted-1", { agentId: "assistant", hostedChat: true }),
+      { wrapper },
+    );
+
+    let thrown: unknown = null;
+    try {
+      await act(async () => {
+        await result.current.sendMessage("Hi", undefined, undefined, undefined, {
+          sessionOverrides: { runOn: "claude" },
+        });
+      });
+    } catch (err) {
+      thrown = err;
+    }
+
+    expect(thrown).toBeInstanceOf(Error);
+    expect(gw.calls("chat.queue.enqueue")).toHaveLength(0);
   });
 });

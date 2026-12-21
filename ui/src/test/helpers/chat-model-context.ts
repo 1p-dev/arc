@@ -82,6 +82,7 @@ export function fakeChatModel(overrides: Partial<ChatModelValue> = {}): ChatMode
     restoreRepinNotice: vi.fn(),
     restoreAccountBilling: vi.fn(),
     notifyRunState: vi.fn(),
+    peekPendingSessionSettings: () => ({}),
     consumePendingSessionSettings: () => ({}),
     applyPendingSessionSettings: async () => null,
     confirmPendingSessionSettings: vi.fn(),
