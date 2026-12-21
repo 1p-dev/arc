@@ -2,7 +2,12 @@ import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
-import { countLibuvWorkerThreads, GATEWAY_THREAD_POOL_SIZE, sizeGatewayThreadPool } from "./gateway-thread-pool.js";
+import {
+  countLibuvWorkerThreads,
+  GATEWAY_THREAD_POOL_SIZE,
+  logGatewayThreadPool,
+  sizeGatewayThreadPool,
+} from "./gateway-thread-pool.js";
 
 const RUNTIME_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -104,5 +109,37 @@ describe.runIf(process.platform === "linux")("in a real process", () => {
 describe("countLibuvWorkerThreads", () => {
   it("answers null where the task directory cannot be read", () => {
     expect(countLibuvWorkerThreads("/nonexistent/task")).toBeNull();
+  });
+});
+
+describe("logGatewayThreadPool", () => {
+  const capture = () => {
+    const lines: Array<[string, string]> = [];
+    return {
+      lines,
+      log: { info: (line: string) => lines.push(["info", line]), warn: (line: string) => lines.push(["warn", line]) },
+    };
+  };
+
+  it("says the running count at info when it matches", () => {
+    const { lines, log } = capture();
+    logGatewayThreadPool(8, 8, log);
+    expect(lines).toEqual([["info", "[gateway] file thread pool: 8 workers (asked for 8)"]]);
+  });
+
+  it("warns when the running count differs from the size asked for", () => {
+    const { lines, log } = capture();
+    logGatewayThreadPool(8, 4, log);
+    expect(lines).toHaveLength(1);
+    expect(lines[0][0]).toBe("warn");
+    expect(lines[0][1]).toContain("4 workers running, but 8 were asked for");
+  });
+
+  it("says the count is unknown where it cannot be read", () => {
+    const { lines, log } = capture();
+    logGatewayThreadPool(8, null, log);
+    expect(lines).toEqual([
+      ["info", "[gateway] file thread pool: asked for 8 workers; the running count is unknown on this platform"],
+    ]);
   });
 });

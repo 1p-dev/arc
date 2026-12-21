@@ -3,7 +3,11 @@ import { spawn } from "node:child_process";
 import { enableCompileCache } from "node:module";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
-import { countLibuvWorkerThreads, sizeGatewayThreadPool } from "./bootstrap/gateway-thread-pool.js";
+import {
+  countLibuvWorkerThreads,
+  logGatewayThreadPool,
+  sizeGatewayThreadPool,
+} from "./bootstrap/gateway-thread-pool.js";
 import { CLI_COMMAND_NAME, CLI_WRAPPER_ENTRY_PAIRS } from "./canon/cli-launcher.js";
 import { formatProductVersionLine } from "./canon/product-name.js";
 import { getPrimaryCommand, isRootHelpInvocation, isRootVersionInvocation } from "./cli/argv.js";
@@ -146,10 +150,7 @@ if (
 
   if (!ensureCliRespawnReady()) {
     if (threadPool.applied) {
-      // The count read back from the running threads, so the log shows the size took effect.
-      console.log(
-        `[gateway] file thread pool: ${countLibuvWorkerThreads() ?? "unknown"} workers (asked for ${threadPool.size})`,
-      );
+      logGatewayThreadPool(threadPool.size, countLibuvWorkerThreads());
     }
     const parsed = parseCliProfileArgs(process.argv);
     if (!parsed.ok) {

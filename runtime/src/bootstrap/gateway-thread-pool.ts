@@ -80,3 +80,29 @@ export function countLibuvWorkerThreads(taskDir = "/proc/self/task"): number | n
     return null;
   }
 }
+
+/**
+ * The boot line that shows whether the size took effect: the worker count read
+ * back from the running threads beside the size asked for. A different count
+ * means something used the pool before it was sized, and warns.
+ */
+export function logGatewayThreadPool(
+  asked: number,
+  workers: number | null,
+  log: { info: (line: string) => void; warn: (line: string) => void } = {
+    info: (line) => console.log(line),
+    warn: (line) => console.warn(line),
+  },
+): void {
+  if (workers === null) {
+    log.info(`[gateway] file thread pool: asked for ${asked} workers; the running count is unknown on this platform`);
+    return;
+  }
+  if (workers !== asked) {
+    log.warn(
+      `[gateway] file thread pool: ${workers} workers running, but ${asked} were asked for; something used the pool before it was sized`,
+    );
+    return;
+  }
+  log.info(`[gateway] file thread pool: ${workers} workers (asked for ${asked})`);
+}
