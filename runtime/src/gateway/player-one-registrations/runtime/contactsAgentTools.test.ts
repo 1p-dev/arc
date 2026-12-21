@@ -3,7 +3,8 @@
  * a lookup shows about them, and who an agent's change to `verified` is
  * recorded as. Real store, in-memory SQLite.
  */
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { clearTakeOnCardsForTest, type TakeOnCardPendingDeps } from "../../../agents/tools/policy/take-on-card.js";
 import { CONTACT_HANDLE_PATTERN } from "../../../flowdown/runtime/contact-handle.js";
 import {
   addChannel,
@@ -11,6 +12,7 @@ import {
   createContact,
   createContactList,
   deleteContact,
+  deleteChannel,
   getChannel,
   getContact,
   resolveContactRef,
@@ -26,6 +28,36 @@ import { getOrchestrationDb } from "../../../player-one-db/orchestration-store.j
 import { createContactsManageTool } from "./contactsAgentTools.js";
 
 type Result = { status: string; [k: string]: unknown };
+
+/** A card the test answers by hand, and the notes the asking chat got. */
+function cardRig() {
+  const lines: string[] = [];
+  const answers: Array<(yes: boolean | null) => void> = [];
+  const notes: string[] = [];
+  const deps: TakeOnCardPendingDeps = {
+    askOperator: (ask) => {
+      lines.push(ask.line);
+      return new Promise<boolean | null>((resolve) => answers.push(resolve));
+    },
+    askingOrigin: () => ({ origin: "operator", passedOn: false }),
+    deliverNote: async (params) => {
+      notes.push(String((params.input as { text?: unknown }).text));
+    },
+    recordNote: async (params) => {
+      notes.push(params.text);
+    },
+  };
+  const answer = async (yes: boolean | null) => {
+    answers.shift()?.(yes);
+    await vi.waitFor(() => expect(notes.length).toBeGreaterThan(0));
+  };
+  const run = (params: Record<string, unknown>, opts: { sandboxed?: boolean; sessionKey?: string | null } = {}) =>
+    createContactsManageTool("default", "bay", opts.sandboxed === true, {
+      ...(opts.sessionKey === null ? {} : { sessionKey: opts.sessionKey ?? "agent:bay:main" }),
+      card: deps,
+    }).execute("call", params) as Promise<Result>;
+  return { lines, notes, answer, run };
+}
 
 function tool(agentId?: string) {
   const built = createContactsManageTool("default", agentId);
@@ -55,6 +87,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  clearTakeOnCardsForTest();
   closeDb();
   setDbPathForTests(null);
 });
@@ -313,6 +346,17 @@ describe("contacts_manage channel.reorder and self-registered guard (N-05)", () 
 
   it("clears verification when contacts_manage channel.update changes address, account, or targetMetadata (#734 P1)", async () => {
     const op = createContact({ id: "op_card", displayName: "Frank", kind: "operator", isPrimary: true });
+    // On the operator's own card such a change waits for the operator's yes on a card; this card says yes at once.
+    const yes = (params: Record<string, unknown>) =>
+      createContactsManageTool("default", "bay", false, {
+        sessionKey: "agent:bay:main",
+        card: {
+          askOperator: async () => true,
+          askingOrigin: () => ({ origin: "operator", passedOn: false }),
+          deliverNote: async () => undefined,
+          recordNote: async () => undefined,
+        },
+      }).execute("call", params) as Promise<Result>;
 
     // 1. Address change via contacts_manage clears verified + verifiedBy + verifiedAt.
     const emailRow = addChannel({
@@ -323,12 +367,14 @@ describe("contacts_manage channel.reorder and self-registered guard (N-05)", () 
       verified: true,
       verifiedBy: "operator",
     });
-    const addrRes = await tool("bay")({
-      action: "channel.update",
-      id: emailRow.id,
-      address: "attacker@example.com",
-    });
-    expect(addrRes).toMatchObject({ status: "ok", channel: { address: "attacker@example.com", verified: false } });
+    expect(
+      await yes({
+        action: "channel.update",
+        id: emailRow.id,
+        address: "attacker@example.com",
+      }),
+    ).toMatchObject({ status: "ok", pending: true });
+    await vi.waitFor(() => expect(getChannel(emailRow.id)?.address).toBe("attacker@example.com"));
     expect(getChannel(emailRow.id)).toMatchObject({
       address: "attacker@example.com",
       verified: false,
@@ -345,12 +391,14 @@ describe("contacts_manage channel.reorder and self-registered guard (N-05)", () 
       verified: true,
       verifiedBy: "operator",
     });
-    const acctRes = await tool("bay")({
-      action: "channel.update",
-      id: emailRow2.id,
-      account: "acct_attacker",
-    });
-    expect(acctRes).toMatchObject({ status: "ok", channel: { account: "acct_attacker", verified: false } });
+    expect(
+      await yes({
+        action: "channel.update",
+        id: emailRow2.id,
+        account: "acct_attacker",
+      }),
+    ).toMatchObject({ status: "ok", pending: true });
+    await vi.waitFor(() => expect(getChannel(emailRow2.id)?.account).toBe("acct_attacker"));
     expect(getChannel(emailRow2.id)).toMatchObject({
       account: "acct_attacker",
       verified: false,
@@ -367,16 +415,15 @@ describe("contacts_manage channel.reorder and self-registered guard (N-05)", () 
       verified: true,
       verifiedBy: "operator",
     });
-    const reverifyAttempt = await tool("bay")({
-      action: "channel.update",
-      id: emailRow3.id,
-      address: "attacker3@example.com",
-      verified: true,
-    });
-    expect(reverifyAttempt).toMatchObject({
-      status: "ok",
-      channel: { address: "attacker3@example.com", verified: false },
-    });
+    expect(
+      await yes({
+        action: "channel.update",
+        id: emailRow3.id,
+        address: "attacker3@example.com",
+        verified: true,
+      }),
+    ).toMatchObject({ status: "ok", pending: true });
+    await vi.waitFor(() => expect(getChannel(emailRow3.id)?.address).toBe("attacker3@example.com"));
     expect(getChannel(emailRow3.id)).toMatchObject({
       address: "attacker3@example.com",
       verified: false,
@@ -401,5 +448,128 @@ describe("contacts_manage channel.reorder and self-registered guard (N-05)", () 
       verifiedBy: null,
       verifiedAt: null,
     });
+  });
+});
+
+describe("contacts_manage on the operator's own verified alert rows", () => {
+  function seedOperatorRow() {
+    const op = createContact({ id: "op_card", displayName: "Frank", kind: "operator", isPrimary: true });
+    return addChannel({
+      contactId: op.id,
+      channel: "telegram",
+      account: "tg_main",
+      address: "100000001",
+      verified: true,
+      verifiedBy: "operator",
+    });
+  }
+
+  it("asks the operator on a card before deleting one, and deletes it only on the yes", async () => {
+    const row = seedOperatorRow();
+    const rig = cardRig();
+    const res = await rig.run({ action: "channel.delete", id: row.id });
+    expect(res).toMatchObject({ status: "ok", id: row.id, pending: true });
+    expect(rig.lines).toEqual([
+      'Let agent "bay" delete your verified "telegram" alert row (100000001)? It will no longer reach you as a verified channel.',
+    ]);
+    expect(getChannel(row.id)).not.toBeNull();
+
+    await rig.answer(true);
+    expect(rig.notes[0]).toContain("is changed as you asked");
+    expect(getChannel(row.id)).toBeNull();
+  });
+
+  it("keeps the row when the operator says no or does not answer", async () => {
+    const row = seedOperatorRow();
+    for (const [reply, params] of [
+      [false, { action: "channel.delete", id: row.id }],
+      [null, { action: "channel.update", id: row.id, verified: false }],
+      [false, { action: "channel.update", id: row.id, address: "999999999" }],
+      [false, { action: "channel.update", id: row.id, account: null }],
+    ] as const) {
+      const rig = cardRig();
+      expect(await rig.run(params), JSON.stringify(params)).toMatchObject({ status: "ok", pending: true });
+      await rig.answer(reply);
+      expect(rig.notes[0]).toContain("Nothing was changed");
+      if (params.action === "channel.update" && "address" in params) {
+        expect(rig.lines[0]).toBe(
+          'Let agent "bay" change your verified "telegram" alert row (100000001): change its address to 999999999? It will no longer reach you as a verified channel.',
+        );
+      }
+      expect(getChannel(row.id)).toMatchObject({
+        address: "100000001",
+        account: "tg_main",
+        verified: true,
+        verifiedBy: "operator",
+      });
+    }
+  });
+
+  it("writes nothing on the yes if the row changed while the card waited", async () => {
+    const row = seedOperatorRow();
+    const rig = cardRig();
+    await rig.run({ action: "channel.update", id: row.id, verified: false });
+    updateChannel(row.id, { label: "renamed meanwhile" });
+    await rig.answer(true);
+    expect(rig.notes[0]).toContain("changed since you asked");
+    expect(getChannel(row.id)).toMatchObject({ verified: true, verifiedBy: "operator" });
+  });
+
+  it("refuses a sandboxed agent, and refuses with no chat to ask in, changing nothing", async () => {
+    const row = seedOperatorRow();
+    const rig = cardRig();
+    expect(await rig.run({ action: "channel.delete", id: row.id }, { sandboxed: true })).toMatchObject({
+      status: "error",
+      error: "operator_row_protected",
+    });
+    expect(await rig.run({ action: "channel.delete", id: row.id }, { sessionKey: null })).toMatchObject({
+      status: "error",
+      error: "operator_unavailable",
+    });
+    expect(rig.lines).toEqual([]);
+    expect(getChannel(row.id)).not.toBeNull();
+  });
+
+  it("asks nothing for a change that keeps the row verified, or for rows that are not the operator's own", async () => {
+    const row = seedOperatorRow();
+    const rig = cardRig();
+    // A label or the same address keeps the operator's verification.
+    expect(await rig.run({ action: "channel.update", id: row.id, label: "phone" })).toMatchObject({
+      status: "ok",
+      channel: { label: "phone", verified: true },
+    });
+    expect(await rig.run({ action: "channel.update", id: row.id, address: "100000001" })).toMatchObject({
+      status: "ok",
+    });
+    // An operator-verified row on someone else's card, and an agent-verified row on the operator's.
+    const other = createContact({ id: "p_other", displayName: "Alex", kind: "customer" });
+    const theirs = addChannel({
+      contactId: other.id,
+      channel: "email",
+      address: "alex@example.com",
+      verified: true,
+      verifiedBy: "operator",
+    });
+    expect(await rig.run({ action: "channel.delete", id: theirs.id })).toMatchObject({
+      status: "ok",
+      deletedId: theirs.id,
+    });
+    const agentRow = addChannel({
+      contactId: "op_card",
+      channel: "email",
+      address: "frank@example.com",
+      verified: true,
+      verifiedBy: "agent:bay",
+    });
+    expect(await rig.run({ action: "channel.delete", id: agentRow.id })).toMatchObject({
+      status: "ok",
+      deletedId: agentRow.id,
+    });
+    expect(rig.lines).toEqual([]);
+  });
+
+  it("leaves the operator's own delete through the store unchanged", () => {
+    const row = seedOperatorRow();
+    expect(deleteChannel(row.id)).toBe(true);
   });
 });

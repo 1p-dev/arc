@@ -34,6 +34,8 @@
 // public chatbot cannot verify the visitor it is talking to.
 
 import { randomUUID } from "node:crypto";
+import { visibleOnCard } from "../../../agents/tools/policy/card-text.js";
+import { raiseTakeOnCardPending, type TakeOnCardPendingDeps } from "../../../agents/tools/policy/take-on-card.js";
 import { MCP_CHANNEL_ID } from "../../../canon/channel-ids.js";
 import {
   addChannel,
@@ -49,12 +51,14 @@ import {
   getContact,
   getContactList,
   getContactListByName,
+  getPrimaryContact,
   InvalidChannelReorderError,
   listAllContacts,
   listContactLists,
   listContacts,
   MAIN_LIST_ID,
   mergeContacts,
+  OPERATOR_VERIFIER,
   AgentCardFieldRefusal,
   ContactCardProtectedError,
   reorderChannels,
@@ -129,7 +133,20 @@ function validateAddressForChannel(channel: string, address: string): string | n
     : `Channel '${channel}' does not support persistent addresses. Use 'new' or 'session:<id>'.`;
 }
 
-export function createContactsManageTool(workspaceId: string | undefined, agentId?: string, sandboxed = false) {
+/** Who is asking, so a change to the operator's own verified alert rows can be put to the operator on a card. */
+export type ContactsManageAsker = {
+  sessionKey?: string;
+  runId?: string;
+  /** The card's dependencies; the operator's exec approval card by default. */
+  card?: TakeOnCardPendingDeps;
+};
+
+export function createContactsManageTool(
+  workspaceId: string | undefined,
+  agentId?: string,
+  sandboxed = false,
+  asker: ContactsManageAsker = {},
+) {
   return {
     name: "contacts_manage",
     label: "Contacts Directory",
@@ -291,9 +308,15 @@ export function createContactsManageTool(workspaceId: string | undefined, agentI
         case "channel.add":
           return doChannelAdd(params, agentVerifier(agentId));
         case "channel.update":
-          return doChannelUpdate(params, agentVerifier(agentId));
-        case "channel.delete":
-          return doChannelDelete(params);
+        case "channel.delete": {
+          const held = await askBeforeChangingOperatorRow(action, params, { agentId, sandboxed, ...asker });
+          if (held) {
+            return held;
+          }
+          return action === "channel.update"
+            ? doChannelUpdate(params, agentVerifier(agentId))
+            : doChannelDelete(params);
+        }
         case "channel.reorder":
           return doChannelReorder(params);
         case "list":
@@ -706,6 +729,115 @@ function doChannelUpdate(params: Record<string, unknown>, verifiedBy: string): T
     }
     return err("db_error", (e as Error).message);
   }
+}
+
+/**
+ * A row on the operator's own card that the operator verified: their alerts, exec approvals and reply settlement go
+ * there. An agent's delete of one, or an update that would end its verification (`verified: false`, or a new address or
+ * account, which `updateChannel` unverifies), waits for the operator's yes on a card and is written only if the row is
+ * still as the card showed it. A sandboxed agent is refused. The operator's own edits (Contacts, Alerts) are unchanged.
+ */
+function isOperatorVerifiedOperatorRow(row: ContactChannel): boolean {
+  if (!row.verified || row.verifiedBy !== OPERATOR_VERIFIER) {
+    return false;
+  }
+  return getPrimaryContact({ listId: MAIN_LIST_ID }, "operator")?.id === row.contactId;
+}
+
+/** What an update would do to an operator-verified row that ends its verification, or null when it keeps it. */
+function unverifyingChange(row: ContactChannel, params: Record<string, unknown>): string | null {
+  if (params.verified === false) {
+    return "mark it unverified";
+  }
+  if (typeof params.address === "string" && params.address !== row.address) {
+    return `change its address to ${visibleOnCard(params.address)}`;
+  }
+  if ((typeof params.account === "string" || params.account === null) && (params.account ?? null) !== row.account) {
+    return params.account === null ? "clear its account" : `change its account to ${visibleOnCard(params.account)}`;
+  }
+  return null;
+}
+
+async function askBeforeChangingOperatorRow(
+  action: "channel.update" | "channel.delete",
+  params: Record<string, unknown>,
+  asker: ContactsManageAsker & { agentId?: string; sandboxed: boolean },
+): Promise<ToolResult | null> {
+  const id = optString(params.id);
+  const row = id ? getChannel(id) : null;
+  if (!id || !row || !isOperatorVerifiedOperatorRow(row)) {
+    return null;
+  }
+  const change = action === "channel.delete" ? "delete it" : unverifyingChange(row, params);
+  if (!change) {
+    return null;
+  }
+  const what = `the operator's verified ${row.channel} row ${id}`;
+  if (asker.sandboxed) {
+    return err(
+      "operator_row_protected",
+      `A sandboxed agent cannot ${change}: ${what} is the operator's own. Nothing was changed.`,
+    );
+  }
+  const line =
+    `Let agent "${visibleOnCard(asker.agentId ?? "unknown")}" ` +
+    (action === "channel.delete" ? "delete" : "change") +
+    ` your verified "${visibleOnCard(row.channel)}" alert row (${visibleOnCard(row.address)})` +
+    (action === "channel.delete" ? "" : `: ${change}`) +
+    "? It will no longer reach you as a verified channel.";
+  const asked = JSON.stringify(row);
+  const raised = await raiseTakeOnCardPending(
+    {
+      line,
+      turn: {
+        sessionKey: asker.sessionKey ?? null,
+        agentId: asker.agentId ?? null,
+        ...(asker.runId ? { runId: asker.runId } : {}),
+      },
+      ...(asker.agentId ? { agentId: asker.agentId } : {}),
+    },
+    async (answer) => {
+      if (answer !== "yes") {
+        return {
+          event: answer === "expired" ? "expired" : "denied",
+          text:
+            answer === "expired"
+              ? `The operator did not answer the card in time. Nothing was changed on ${what}.`
+              : `The operator said no on the card. Nothing was changed on ${what}.`,
+        };
+      }
+      const now = getChannel(id);
+      if (!now || JSON.stringify(now) !== asked) {
+        return {
+          event: "denied",
+          text: `The operator said yes on the card, but ${what} changed since you asked, so nothing was changed. Check it with contact.get before asking again.`,
+        };
+      }
+      const result =
+        action === "channel.delete" ? doChannelDelete(params) : doChannelUpdate(params, agentVerifier(asker.agentId));
+      return result.status === "error"
+        ? {
+            event: "denied",
+            text: `The operator said yes on the card, but ${what} could not be changed (${result.error}).`,
+          }
+        : {
+            event: "completed",
+            text: `The operator said yes on the card, and ${what} is changed as you asked. Continue the task.`,
+          };
+    },
+    asker.card,
+  );
+  if (!raised.ok) {
+    return err(raised.error === "busy" ? "operator_busy" : "operator_unavailable", raised.message);
+  }
+  return ok({
+    id,
+    pending: true,
+    approvalId: raised.approvalId,
+    message:
+      `${what} is the operator's own, so I asked the operator on a card to ${change}; nothing is changed until they ` +
+      "say yes. Carry on with the rest of your work: you will be told in this chat when they answer. Do not ask again meanwhile.",
+  });
 }
 
 function doChannelDelete(params: Record<string, unknown>): ToolResult {
