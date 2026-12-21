@@ -411,6 +411,32 @@ read_env_value() {
   return 1
 }
 
+# Warn (without failing) if shell COMPOSE_* steering exports differ from .env:
+# this script strips them before calling docker compose, but a manual
+# `docker compose` the user runs in the same shell would inherit them.
+warn_shell_compose_vars() {
+  local env_file="$1"
+  local var shell_val env_val env_has
+  for var in COMPOSE_PROFILES COMPOSE_PROJECT_NAME COMPOSE_FILE; do
+    if [[ -z "${!var+x}" ]]; then
+      continue
+    fi
+    shell_val="${!var}"
+    env_has=0
+    env_val=""
+    if [[ -f "$env_file" ]] && env_val="$(read_env_value "$env_file" "$var")"; then
+      env_has=1
+    fi
+    if (( env_has == 0 )); then
+      [[ -n "$shell_val" ]] || continue
+    elif [[ "$shell_val" == "$env_val" ]]; then
+      continue
+    fi
+    # shellcheck disable=SC2016  # backticks are literal text
+    printf 'Note: %s is set in your shell; this script ignores it, but a plain `docker compose` you run yourself in this shell would use it. Run `unset %s` first.\n' "$var" "$var" >&2
+  done
+}
+
 # Format a value safely for compose-go's .env parser.
 # Double-quoting with \, ", and $ escaped handles single quotes, spaces, '#',
 # and literal '$' without Compose interpolation or parser errors.
@@ -1985,6 +2011,7 @@ main() {
   # shellcheck disable=SC2059
   printf "$MSG_STEP_WRITE_ENV_FMT\n" "$install_dir"
   write_env_file "$install_dir" "$target_version" "$username" "$password" "$public_url" "$http_port" "$with_voice"
+  warn_shell_compose_vars "${install_dir}/.env"
   if [[ "$FOLD_EMBED_VAR" == "OLLAMA_URL" ]]; then
     check_fold_ollama "$FOLD_EMBED_VALUE"
   fi

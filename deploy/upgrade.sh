@@ -556,6 +556,32 @@ read_env_value() {
   return 1
 }
 
+# Warn (without failing) if shell COMPOSE_* steering exports differ from .env:
+# this script strips them before calling docker compose, but a manual
+# `docker compose` the user runs in the same shell would inherit them.
+warn_shell_compose_vars() {
+  local env_file="$1"
+  local var shell_val env_val env_has
+  for var in COMPOSE_PROFILES COMPOSE_PROJECT_NAME COMPOSE_FILE; do
+    if [[ -z "${!var+x}" ]]; then
+      continue
+    fi
+    shell_val="${!var}"
+    env_has=0
+    env_val=""
+    if [[ -f "$env_file" ]] && env_val="$(read_env_value "$env_file" "$var")"; then
+      env_has=1
+    fi
+    if (( env_has == 0 )); then
+      [[ -n "$shell_val" ]] || continue
+    elif [[ "$shell_val" == "$env_val" ]]; then
+      continue
+    fi
+    # shellcheck disable=SC2016  # backticks are literal text
+    printf 'Note: %s is set in your shell; this script ignores it, but a plain `docker compose` you run yourself in this shell would use it. Run `unset %s` first.\n' "$var" "$var" >&2
+  done
+}
+
 format_env_value() {
   local val="$1"
   if [[ "$val" =~ ^[A-Za-z0-9_./:@+-]*$ ]]; then
@@ -2514,6 +2540,7 @@ main() {
     local switch_dir
     switch_dir="$(CDPATH='' cd -- "${OPT_DIR%/}" && pwd)"
     [[ -f "${switch_dir}/.env" ]] || die "Cannot find ${switch_dir}/.env. Pass --dir <install-dir>." 1
+    warn_shell_compose_vars "${switch_dir}/.env"
     if (( OPT_SWITCH_EMBEDDING == 1 )); then
       switch_embedding_provider "$switch_dir"
     else
@@ -2529,6 +2556,7 @@ main() {
   install_dir="$(CDPATH='' cd -- "${OPT_DIR%/}" && pwd)"
   local env_file="${install_dir}/.env"
   [[ -f "$env_file" ]] || die "Cannot find ${env_file}. Run install.sh first or pass --dir <install-dir>." 1
+  warn_shell_compose_vars "$env_file"
 
   local current_ver
   current_ver="$(read_env_value "$env_file" "ARC_VERSION" || true)"

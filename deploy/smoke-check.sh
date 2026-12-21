@@ -68,6 +68,64 @@ parse_env_value() {
   fi
 }
 
+read_env_value() {
+  local file="$1"
+  local target_key="$2"
+  local line trimmed_line key val last_val="" found=0
+  [[ -f "$file" ]] || return 1
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%$'\r'}"
+    trimmed_line="${line#"${line%%[![:space:]]*}"}"
+    case "$trimmed_line" in
+      ''|\#*) continue ;;
+    esac
+    if [[ "$trimmed_line" == *=* ]]; then
+      key="${trimmed_line%%=*}"
+      val="${trimmed_line#*=}"
+      if [[ "$key" =~ ^export[[:space:]]+(.+)$ ]]; then
+        key="${BASH_REMATCH[1]}"
+      fi
+      key="${key#"${key%%[![:space:]]*}"}"
+      key="${key%"${key##*[![:space:]]}"}"
+      if [[ "$key" == "$target_key" ]]; then
+        last_val="$(parse_env_value "$val")"
+        found=1
+      fi
+    fi
+  done < "$file"
+  if (( found == 1 )); then
+    printf '%s' "$last_val"
+    return 0
+  fi
+  return 1
+}
+
+# Warn (without failing) if shell COMPOSE_* steering exports differ from .env:
+# this script strips them before calling docker compose, but a manual
+# `docker compose` the user runs in the same shell would inherit them.
+warn_shell_compose_vars() {
+  local env_file="$1"
+  local var shell_val env_val env_has
+  for var in COMPOSE_PROFILES COMPOSE_PROJECT_NAME COMPOSE_FILE; do
+    if [[ -z "${!var+x}" ]]; then
+      continue
+    fi
+    shell_val="${!var}"
+    env_has=0
+    env_val=""
+    if [[ -f "$env_file" ]] && env_val="$(read_env_value "$env_file" "$var")"; then
+      env_has=1
+    fi
+    if (( env_has == 0 )); then
+      [[ -n "$shell_val" ]] || continue
+    elif [[ "$shell_val" == "$env_val" ]]; then
+      continue
+    fi
+    # shellcheck disable=SC2016  # backticks are literal text
+    printf 'Note: %s is set in your shell; this script ignores it, but a plain `docker compose` you run yourself in this shell would use it. Run `unset %s` first.\n' "$var" "$var" >&2
+  done
+}
+
 # Read HTTP_PORT from deploy/.env (takes precedence over a shell HTTP_PORT)
 # and optional SMOKE_* flags without exporting secrets from .env.
 ENV_HTTP_PORT=""
@@ -92,6 +150,8 @@ if [[ -f "$SCRIPT_DIR/.env" ]]; then
     fi
   done < "$SCRIPT_DIR/.env"
 fi
+
+warn_shell_compose_vars "$SCRIPT_DIR/.env"
 
 # Variables owned by .env (secrets, service wiring, and Compose steering).
 # Unset before calling `docker compose` so host shell exports never redirect

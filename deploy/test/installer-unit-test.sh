@@ -3401,13 +3401,20 @@ HOSTILE_SEED_PW="evil-shell-pw" # secret-scan-ok: fake test value
 
 # install.sh under hostile exports (including PLAYER_ONE_SEED_PASSWORD when --password-file is passed)
 : > "${ENVCHK_STATE}/compose-env.log"
-env "${HOSTILE_ENV[@]}" PLAYER_ONE_SEED_PASSWORD="$HOSTILE_SEED_PW" \
+set +e
+out="$(env "${HOSTILE_ENV[@]}" PLAYER_ONE_SEED_PASSWORD="$HOSTILE_SEED_PW" \
   PATH="${ENVCHK_BIN}:$PATH" STUB_DOCKER_STATE="$ENVCHK_STATE" \
   ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
   "${DEPLOY_DIR}/install.sh" --non-interactive --skip-smoke --no-voice "${PROV[@]}" \
     --version v4.1.0 --dir "$ENVCHK_DIR" --tarball-url "file://${TGZ_410}" \
-    --username "admin" --password-file "$PW_FILE" --url "http://localhost:8080" >/dev/null 2>&1
+    --username "admin" --password-file "$PW_FILE" --url "http://localhost:8080" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "12c: install.sh succeeds under hostile exports"
 assert_clean_compose_env "install.sh"
+for cvar in COMPOSE_PROFILES COMPOSE_PROJECT_NAME COMPOSE_FILE; do
+  assert_contains "$out" "Note: ${cvar} is set in your shell; this script ignores it, but a plain \`docker compose\` you run yourself in this shell would use it. Run \`unset ${cvar}\` first." "12c: install.sh notes conflicting shell ${cvar}"
+done
 assert_contains "$(cat "${ENVCHK_DIR}/.env")" "FOLD_URL=http://fold:3030" "12c: install.sh wrote bundled FOLD_URL to .env despite hostile shell export"
 assert_not_contains "$(cat "${ENVCHK_DIR}/.env")" "evil.example" "12c: install.sh .env contains no hostile FOLD_URL"
 assert_not_contains "$(cat "${ENVCHK_DIR}/.env")" "FOLD_TOKEN=leak" "12c: install.sh .env contains no hostile FOLD_TOKEN"
@@ -3415,11 +3422,18 @@ assert_not_contains "$(cat "${ENVCHK_DIR}/.env")" "FOLD_TOKEN=leak" "12c: instal
 # upgrade.sh under hostile exports
 : > "${ENVCHK_STATE}/compose-env.log"
 ENVCHK_BKP_PARENT="${WORK_ROOT}/envchk-backups"
-env "${HOSTILE_ENV[@]}" PLAYER_ONE_SEED_PASSWORD="$HOSTILE_SEED_PW" \
+set +e
+out="$(env "${HOSTILE_ENV[@]}" PLAYER_ONE_SEED_PASSWORD="$HOSTILE_SEED_PW" \
   PATH="${ENVCHK_BIN}:$PATH" STUB_DOCKER_STATE="$ENVCHK_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
   "${ENVCHK_DIR}/upgrade.sh" v4.2.0 --backup --backup-dir "$ENVCHK_BKP_PARENT" --skip-smoke \
-    --tarball-url "file://${TGZ_420}" >/dev/null 2>&1
+    --tarball-url "file://${TGZ_420}" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "12c: upgrade.sh succeeds under hostile exports"
 assert_clean_compose_env "upgrade.sh"
+for cvar in COMPOSE_PROFILES COMPOSE_PROJECT_NAME COMPOSE_FILE; do
+  assert_contains "$out" "Note: ${cvar} is set in your shell; this script ignores it, but a plain \`docker compose\` you run yourself in this shell would use it. Run \`unset ${cvar}\` first." "12c: upgrade.sh notes conflicting shell ${cvar}"
+done
 
 # restore.sh under hostile exports
 ENVCHK_BKP="$(find "$ENVCHK_BKP_PARENT" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
@@ -3457,14 +3471,65 @@ out="$(env "${HOSTILE_ENV[@]}" PLAYER_ONE_SEED_PASSWORD="$HOSTILE_SEED_PW" \
 rc=$?
 set -e
 assert_eq "$rc" "0" "12c: smoke-check.sh succeeds under hostile exports"
+for cvar in COMPOSE_PROFILES COMPOSE_PROJECT_NAME COMPOSE_FILE; do
+  assert_contains "$out" "Note: ${cvar} is set in your shell; this script ignores it, but a plain \`docker compose\` you run yourself in this shell would use it. Run \`unset ${cvar}\` first." "12c: smoke-check.sh notes conflicting shell ${cvar}"
+done
 smk_env_log="$(cat "${ENVCHK_STATE}/smoke-compose-env.log" 2>/dev/null || true)"
 assert_contains "$smk_env_log" "=== compose " "12c: smoke-check.sh invoked docker compose"
 for leaked in "FOLD_URL=" "FOLD_TOKEN=" "PLAYER_ONE_GATEWAY_TOKEN=" "COMPOSE_FILE=" "COMPOSE_PROJECT_NAME=" "COMPOSE_PROFILES=" "COMPOSE_ENV_FILES=" "HTTP_PORT=" "ARC_VERSION="; do
   assert_not_contains "$smk_env_log" "$leaked" "12c: smoke-check.sh: compose never sees shell ${leaked%=}"
 done
 
-# 12d. README notes that settings come from .env and shell exports are ignored.
+# 12c2. COMPOSE_* shell note stays silent when unset or equal to .env (install.sh, upgrade.sh, smoke-check.sh).
+ENVCHK_EQ_DIR="${WORK_ROOT}/envchk-eq-install"
+set +e
+out="$(env -u COMPOSE_PROFILES -u COMPOSE_PROJECT_NAME -u COMPOSE_FILE \
+  COMPOSE_PROFILES=voice-bot \
+  PATH="${ENVCHK_BIN}:$PATH" STUB_DOCKER_STATE="$ENVCHK_STATE" \
+  ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  "${DEPLOY_DIR}/install.sh" --non-interactive --skip-smoke --with-voice "${PROV[@]}" \
+    --version v4.1.0 --dir "$ENVCHK_EQ_DIR" --tarball-url "file://${TGZ_410}" \
+    --username "admin" --password-file "$PW_FILE" --url "http://localhost:8080" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "12c2: install.sh passes when shell COMPOSE_PROFILES equals .env"
+assert_not_contains "$out" "Note: COMPOSE_" "12c2: install.sh prints no note when COMPOSE_PROFILES equals .env and others are unset"
+
+printf 'COMPOSE_PROJECT_NAME=custom-arc\nCOMPOSE_FILE=docker-compose.yml\n' >> "${ENVCHK_EQ_DIR}/.env"
+set +e
+out="$(env -u COMPOSE_PROFILES -u COMPOSE_PROJECT_NAME -u COMPOSE_FILE \
+  COMPOSE_PROFILES=voice-bot COMPOSE_PROJECT_NAME=custom-arc COMPOSE_FILE=docker-compose.yml \
+  PATH="${ENVCHK_BIN}:$PATH" STUB_DOCKER_STATE="$ENVCHK_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  "${ENVCHK_EQ_DIR}/upgrade.sh" v4.2.0 --no-backup --skip-smoke --dry-run \
+    --tarball-url "file://${TGZ_420}" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "12c2: upgrade.sh passes when shell COMPOSE_* equal .env"
+assert_not_contains "$out" "Note: COMPOSE_" "12c2: upgrade.sh prints no note when shell COMPOSE_* equal .env"
+
+set +e
+out="$(env -u COMPOSE_PROFILES -u COMPOSE_PROJECT_NAME -u COMPOSE_FILE \
+  COMPOSE_PROFILES=voice-bot COMPOSE_PROJECT_NAME=custom-arc COMPOSE_FILE=docker-compose.yml \
+  PATH="${ENVCHK_SMK_BIN}:$PATH" SMOKE_TIMEOUT_S=1 STUB_FOLD_PROVIDERS="$PROVIDERS_OK" \
+  "${ENVCHK_EQ_DIR}/smoke-check.sh" http://arc.test 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "12c2: smoke-check.sh passes when shell COMPOSE_* equal .env"
+assert_not_contains "$out" "Note: COMPOSE_" "12c2: smoke-check.sh prints no note when shell COMPOSE_* equal .env"
+
+set +e
+out="$(env -u COMPOSE_PROFILES -u COMPOSE_PROJECT_NAME -u COMPOSE_FILE \
+  PATH="${ENVCHK_SMK_BIN}:$PATH" SMOKE_TIMEOUT_S=1 STUB_FOLD_PROVIDERS="$PROVIDERS_OK" \
+  "${ENVCHK_EQ_DIR}/smoke-check.sh" http://arc.test 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "12c2: smoke-check.sh passes when shell COMPOSE_* are unset"
+assert_not_contains "$out" "Note: COMPOSE_" "12c2: smoke-check.sh prints no note when shell COMPOSE_* are unset"
+
+# 12d. README notes that settings come from .env and shell exports are ignored, plus the COMPOSE_* unset note.
 assert_contains "$(cat "${DEPLOY_DIR}/README.md")" "come from \`.env\` only; shell exports of those names are ignored" "12d: deploy/README.md documents .env-only rule"
+assert_contains "$(cat "${DEPLOY_DIR}/README.md")" "COMPOSE_PROFILES" "12d: deploy/README.md documents COMPOSE_* shell note"
+assert_contains "$(cat "${DEPLOY_DIR}/README.md")" "reminding you to \`unset\` it" "12d: deploy/README.md mentions unset for COMPOSE_*"
 
 # ============================================================================
 # 12. macOS Colima host port-forward check after docker compose up -d

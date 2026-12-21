@@ -281,6 +281,8 @@ To enable real-time voice calls in the same Compose stack:
 
 Secrets, provider keys, and service wiring come from `.env` only; shell exports of those names are ignored (image overrides such as `PLAYER_ONE_*_IMAGE` and `FOLD_IMAGE`, `HTTP_PORT`, Traefik host labels, and `ui` build arguments remain Compose-interpolated).
 
+If `COMPOSE_PROFILES`, `COMPOSE_PROJECT_NAME`, or `COMPOSE_FILE` is exported in your shell and differs from `.env`, `install.sh`, `upgrade.sh`, and `smoke-check.sh` ignore it and print a note reminding you to `unset` it before running `docker compose` yourself.
+
 ### Runtime (`gateway`)
 
 | Variable | Required | Default | Description |
