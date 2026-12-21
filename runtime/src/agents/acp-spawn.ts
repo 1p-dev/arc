@@ -26,7 +26,9 @@ import {
 } from "../acp/control-plane/manager.runtime-controls.js";
 import { validateRuntimeCwdInput } from "../acp/control-plane/runtime-options.js";
 import { cleanupFailedAcpSpawn, type AcpSpawnRuntimeCloseHandle } from "../acp/control-plane/spawn.js";
+import type { HarnessSeatWaitInfo } from "../acp/harness-seat.js";
 import { resolveAcpSessionCwd } from "../acp/runtime/session-identifiers.js";
+import type { HarnessId } from "../canon/harnesses/index.js";
 import { loadConfig } from "../config/config.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { getSessionEntry, resolveStorePath, SessionStore, type SessionEntry } from "../config/sessions.js";
@@ -48,14 +50,17 @@ import { scheduledJobsStamp } from "../sessions/turn-scheduled-jobs.js";
 import { trashedLabelHolderNote } from "../trash/chat-trash-label.js";
 import { ensureAcpSpawnCwd } from "./acp-spawn-cwd.js";
 import { resolveAcpSpawnStreamLogPath, startAcpSpawnParentStreamRelay } from "./acp-spawn-parent-stream.js";
-import { resolveHarnessAgentTarget } from "./agent-harness/start-target.js";
+import { claimGatewayUnfencedWarning } from "./agent-harness/gateway-unfenced-warning.js";
+import { resolveSessionStartTarget } from "./agent-harness/session-target-decision.js";
 import {
   harnessSpawnRequesterRefusal,
   isAcpEnabledByPolicy,
   resolveAcpAgentPolicyError,
 } from "./harness-permissions/index.js";
+import { stampHelperOwnerAuthority } from "./helper-owner-authority.js";
 import { resolveInheritedPoolIdForChild } from "./routing/active-pool.js";
 import { isAuthorizedSessionAgent } from "./session-agent-authority.js";
+import type { SessionOwnerAuthoritySource } from "./session-owner-authority.js";
 import type { OperatorDeviceTurn } from "./tools/policy/operator-devices.js";
 import { resolveInternalSessionKey, resolveMainSessionAlias } from "./tools/sessions-helpers.js";
 import { readRunTurnOrigin } from "./turn-origin.js";
@@ -70,8 +75,10 @@ const ACP_SPAWN_SOURCE_TOOL = "sessions_spawn";
 
 export type SpawnAcpParams = {
   task: string;
-  /** The harness agent (`agent-harness/`): its chat is keyed by this id, and runs on the harness its row names. */
+  /** The harness agent (`agent-harness/`): its chat is keyed by this id, and runs on the harness decided at start. */
   agentId: string;
+  /** Internal target harness override already decided by a start door; not exposed on tools or RPCs. */
+  harness?: HarnessId;
   label?: string;
   /**
    * A few words naming the job, from the spawning agent. Becomes the child
@@ -118,6 +125,9 @@ export type SpawnAcpContext = {
    * and answers is counted to the limit as any exchange is (security review of lane J, M2).
    */
   teamChatChain?: TeamChatCausalChain;
+  /** Starter's owner authority facts, carried only to ordinary trusted agents' harness chats. */
+  senderIsOwner?: boolean;
+  ownerAuthoritySource?: SessionOwnerAuthoritySource;
 };
 
 export type SpawnAcpResult = {
@@ -125,6 +135,8 @@ export type SpawnAcpResult = {
   childSessionKey?: string;
   runId?: string;
   note?: string;
+  warning?: string;
+  waiting?: HarnessSeatWaitInfo;
   error?: string;
 };
 
@@ -220,6 +232,8 @@ async function initializeAcpSpawnRuntime(params: {
   modelInitiatedBy?: ModelInitiatedBy;
   effort?: string;
   effortFromAgentDefault?: true;
+  machine?: string;
+  signInHome?: string;
 }): Promise<AcpSpawnInitializedRuntime> {
   const storePath = resolveStorePath(params.cfg.session?.store, {
     agentId: params.targetAgentId,
@@ -254,6 +268,8 @@ async function initializeAcpSpawnRuntime(params: {
     ...(params.modelInitiatedBy ? { modelInitiatedBy: params.modelInitiatedBy } : {}),
     ...(params.effort ? { effort: params.effort } : {}),
     ...(params.effortFromAgentDefault ? { effortFromAgentDefault: true as const } : {}),
+    ...(params.machine ? { machine: params.machine } : {}),
+    ...(params.signInHome ? { signInHome: params.signInHome } : {}),
     backendId: params.cfg.acp?.backend,
   });
 
@@ -340,29 +356,66 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
   }
 
   // A harness agent's chat is keyed and stored by its own id, and runs on the
-  // harness its row names, in its home (round contract 3; plan
-  // `harness-agents`, decisions 2 and 4).
+  // harness decided for this start, in its home.
   const targetAgentId = normalizeAgentId(params.agentId);
-  const harnessAgent = resolveHarnessAgentTarget({ agentId: targetAgentId, folder: params.cwd });
-  if (harnessAgent.kind === "none") {
+  const effectiveProjectId =
+    params.projectId ??
+    (() => {
+      try {
+        return getSessionProjectId(requesterInternalKey)?.trim();
+      } catch {
+        return undefined;
+      }
+    })();
+  const inheritedPoolId = resolveInheritedPoolIdForChild({
+    parentSessionPoolId: requesterEntry?.poolId,
+    parentSessionPoolAssignedBy: requesterEntry?.poolAssignedBy,
+    parentSessionPoolInheritedFromOperator: requesterEntry?.poolInheritedFromOperator,
+    parentSessionPoolCoversChildren: requesterEntry?.poolCoversChildren,
+    parentAgentId: resolveAgentIdFromSessionKey(requesterInternalKey),
+    parentProjectId: effectiveProjectId,
+  });
+  const harnessDecision = await resolveSessionStartTarget({
+    agentId: targetAgentId,
+    cfg,
+    folder: params.cwd,
+    ...(params.harness ? { requestedHarness: params.harness } : {}),
+    poolScope: {
+      agentId: targetAgentId,
+      ...(effectiveProjectId ? { projectId: effectiveProjectId } : {}),
+      ...(inheritedPoolId ? { sessionPoolId: inheritedPoolId, sessionPoolAssignedBy: "inherited" as const } : {}),
+    },
+    forAgent: true,
+  });
+  if (harnessDecision.kind === "none") {
     return {
       status: "error",
       error: `${targetAgentId} runs on no coding harness, so no harness session is started for it.`,
     };
   }
-  if (harnessAgent.kind === "refused") {
+  if (harnessDecision.kind === "native") {
     return {
       status: "error",
-      error: harnessAgent.error,
+      error: `${targetAgentId} is routed to run natively on Arc for this start, not on an external coding harness.`,
     };
   }
-  const { target } = harnessAgent;
+  if (harnessDecision.kind === "refused") {
+    return {
+      status:
+        harnessDecision.code === "acp_disabled" || harnessDecision.code === "acp_harness_not_allowed"
+          ? "forbidden"
+          : "error",
+      error: harnessDecision.error,
+    };
+  }
+  const { target } = harnessDecision;
   const acpAgentId = target.harness;
   // On a paired computer the folder is the transport's to pick there (lane B):
   // no folder of this installation is made, checked or given for it.
   const requestedCwd = target.machine === null ? target.cwd : undefined;
-  const explicitModel = params.model?.trim() || undefined;
-  const requestedModel = explicitModel ?? target.row.model ?? undefined;
+  const explicitModel = params.model?.trim() || (target.switched ? target.entryModel : undefined) || undefined;
+  const requestedModel = explicitModel ?? target.row?.model ?? undefined;
+  const requestedEffort = params.effort ?? (target.switched ? target.entryThinking : undefined);
   const agentPolicyError = resolveAcpAgentPolicyError(cfg, acpAgentId);
   if (agentPolicyError) {
     return {
@@ -440,26 +493,14 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
   let sessionCreated = false;
   let initializedRuntime: AcpSpawnRuntimeCloseHandle | undefined;
   let modelNotice: string | undefined;
-  const inheritedPoolId = resolveInheritedPoolIdForChild({
-    parentSessionPoolId: requesterEntry?.poolId,
-    parentSessionPoolAssignedBy: requesterEntry?.poolAssignedBy,
-    parentSessionPoolCoversChildren: requesterEntry?.poolCoversChildren,
-    parentAgentId: resolveAgentIdFromSessionKey(requesterInternalKey),
-    parentProjectId:
-      params.projectId ??
-      (() => {
-        try {
-          return getSessionProjectId(requesterInternalKey)?.trim();
-        } catch {
-          return undefined;
-        }
-      })(),
-  });
+  let seatWait: HarnessSeatWaitInfo | undefined;
   try {
     await callGateway({
       method: "sessions.patch",
       params: {
         key: sessionKey,
+        failIfExists: true,
+        initiatedBy: "agent",
         spawnedBy: requesterInternalKey,
         ...(inheritedPoolId ? { poolId: inheritedPoolId, poolAssignedBy: "inherited" as const } : {}),
         messageOrigin: originToRecord(spawningTurnOrigin),
@@ -491,6 +532,18 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
     } else {
       inheritSessionProjectId(requesterInternalKey, sessionKey);
     }
+    if (target.ordinaryAgent) {
+      await stampHelperOwnerAuthority({
+        helperSessionKey: sessionKey,
+        starter: {
+          senderIsOwner: ctx.senderIsOwner,
+          ownerAuthoritySource: ctx.ownerAuthoritySource,
+          origin: spawningTurnOrigin,
+        },
+      }).catch((err) => {
+        log.warn(`acp spawn: owner authority stamp failed for ${sessionKey}: ${summarizeError(err)}`);
+      });
+    }
     await ctx.afterCreate?.(sessionKey);
     // Forward children index on the spawner's own record (see subagent-spawn).
     // Non-fatal: the registry + child-side spawnedBy still record the link.
@@ -514,11 +567,16 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
       cwd: spawnCwd,
       model: requestedModel,
       ...(explicitModel ? { pinModel: true, modelInitiatedBy: "agent" as const } : {}),
-      ...(params.effort ? { effort: params.effort } : {}),
+      ...(requestedEffort ? { effort: requestedEffort } : {}),
       ...(params.effortFromAgentDefault ? { effortFromAgentDefault: true as const } : {}),
+      ...(target.ordinaryAgent && target.machine !== null ? { machine: target.machine.name } : {}),
+      ...(target.signInHome ? { signInHome: target.signInHome } : {}),
     });
     initializedRuntime = initializedSession.runtimeCloseHandle;
-    if (explicitModel) {
+    seatWait = initializedSession.initialized.seatWait;
+    // Skip eager live-model verification while queued for a machine seat so `teammate start` returns `waiting`
+    // immediately; `applyManagerRuntimeControls` enforces `verifyOwnSignInPinnedModel` once the first turn claims its seat.
+    if (explicitModel && !seatWait) {
       await verifyOwnSignInPinnedModel({
         ...initializedSession.initialized,
         sessionKey,
@@ -609,10 +667,23 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
     parentRelay.dispose();
     startParentRelay(childRunId);
   }
+  const warningClaim = target.gatewayUnfenced
+    ? claimGatewayUnfencedWarning({
+        agentId: targetAgentId,
+        harness: acpAgentId,
+        agentKind: target.ordinaryAgent ? "ordinary" : "harness-folder",
+        sessionKey,
+      })
+    : { warnedNow: false as const };
+  const baseNote = seatWait
+    ? `${seatWait.message}. ${ACP_SPAWN_SESSION_ACCEPTED_NOTE}`
+    : ACP_SPAWN_SESSION_ACCEPTED_NOTE;
   return {
     status: "accepted",
     childSessionKey: sessionKey,
     runId: childRunId,
-    note: withModelNotice(ACP_SPAWN_SESSION_ACCEPTED_NOTE, modelNotice),
+    note: withModelNotice(baseNote, modelNotice),
+    ...(seatWait ? { waiting: seatWait } : {}),
+    ...(warningClaim.warnedNow ? { warning: warningClaim.warning } : {}),
   };
 }

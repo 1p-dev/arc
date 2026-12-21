@@ -18,10 +18,19 @@
  *   as `harness_pools` does for the quota hold, and only the operator's yes writes it.
  */
 
+import { authProfileDisplayName, PROVIDER_ACCOUNT_NAME_MAX_LENGTH } from "../../canon/account-name.js";
+import { harnessDisplayName, ownSignInHarnessOfProvider } from "../../canon/harnesses/index.js";
+import {
+  MACHINE_SIGN_IN_METADATA,
+  machineSignInHarnessOfProvider,
+  parseMachineSignInRef,
+} from "../../canon/machine-sign-in.js";
 import {
   PLACEMENT_STOP_POOL_ID,
   PLACEMENT_STOP_TARGET_ID,
+  type PoolAssignAddedSignInSummary,
   describePlacementStopChange,
+  describePoolAssignChangeAsked,
 } from "../../canon/permission-requests-pool-assign.js";
 import {
   DEFAULT_PLACEMENT_STOP_PERCENT_LEFT,
@@ -32,9 +41,25 @@ import { isRoutingKind, ROUTING_KINDS } from "../../canon/routing-kinds.js";
 import type { SessionPoolAssignedBy } from "../../config/sessions/types.js";
 import { withLoopbackGateway } from "../../gateway/loopback/client.js";
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
-import { getProject, getSessionProjectId, resolveProjectIdByIdOrName } from "../../projects/store.js";
+import { listMachines } from "../../machines/store.js";
+import type { MachineRecord } from "../../machines/types.js";
+import {
+  DEFAULT_PROJECT_ID,
+  DEFAULT_PROJECT_NAME,
+  getProject,
+  getSessionProjectId,
+  listProjectIdsForEntities,
+  listProjects,
+  resolveProjectIdByIdOrName,
+} from "../../projects/store.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
+import { type AgentHarnessRow, listAgentHarnesses } from "../agent-harness/store.js";
+import { resolveMachineSignInRef } from "../auth-profiles/machine-sign-in-credential.js";
 import { PLACEMENT_STRATEGIES, type PlacementStrategy } from "../auth-profiles/placer.js";
+import { ensureAuthProfileStore } from "../auth-profiles/store.js";
+import type { AuthProfileStore, MachineSignInCredential } from "../auth-profiles/types.js";
+import { ownSignInEmailWords } from "../harnesses/machine-sign-in-account.js";
+import { resolveMachineSignInProjectIds } from "../harnesses/machine-sign-in-usage.js";
 import {
   type ActivePoolResolutionDeps,
   checkCrossPayerPoolAccess,
@@ -47,9 +72,16 @@ import {
   type AccountPool,
   DEFAULT_ACCOUNT_POOL_ID,
   DEFAULT_ACCOUNT_POOL_NAME,
+  listAccountPools,
+  normalizeAccountPoolAllowedHarnesses,
+  normalizeAccountPoolHarnessSignInRefs,
   normalizeAccountPoolId,
   normalizeAccountPoolPlacement,
+  POOL_HARNESS_IDS,
+  type PoolAllowedHarnessesPolicy,
+  type PoolHarnessId,
   readAccountPool,
+  resolvePoolAllowedHarnessesPolicy,
 } from "../routing/pools-store.js";
 import { askForAccess, type AskForAccessResult } from "./permission-request-tool.js";
 import {
@@ -64,6 +96,8 @@ export const ROUTING_POOL_ACTIONS = [
   "check_pool_capability",
   "set_pool_placement",
   "set_placement_stop",
+  "set_pool_harness_sign_ins",
+  "set_pool_allowed_harnesses",
 ] as const;
 export type RoutingPoolAction = (typeof ROUTING_POOL_ACTIONS)[number];
 
@@ -94,7 +128,155 @@ export type RoutingPoolToolDeps = {
   readSessionProject?: (sessionKey: string) => RoutingPoolProjectSummary | null;
   readProjectByIdOrName?: (projectRef: string) => RoutingPoolProjectSummary | null | ProjectLookupResult;
   readSessionEntry?: (sessionKey: string) => { poolId?: string; poolAssignedBy?: SessionPoolAssignedBy } | undefined;
+  readAuthStore?: () => AuthProfileStore | null;
+  listPools?: () => AccountPool[];
+  listProjects?: () => RoutingPoolProjectSummary[];
+  listMachines?: () => MachineRecord[];
+  listAgentHarnesses?: () => Array<Pick<AgentHarnessRow, "agentId" | "harness" | "machine" | "signInHome">>;
+  listProjectIdsForAgents?: (agentIds: readonly string[]) => Map<string, string[]>;
 };
+
+function sanitizeSingleLineDisplay(raw: string | undefined, max: number): string | undefined {
+  if (typeof raw !== "string") {
+    return undefined;
+  }
+  const cleaned = raw
+    .replace(/\p{Cc}+/gu, " ")
+    .replace(/\s+/gu, " ")
+    .trim();
+  if (!cleaned) {
+    return undefined;
+  }
+  return cleaned.length > max ? cleaned.slice(0, max).trim() || undefined : cleaned;
+}
+
+function defaultReadAuthStore(): AuthProfileStore | null {
+  try {
+    return ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
+  } catch {
+    return null;
+  }
+}
+
+function safeList<T>(fn: () => T[]): T[] {
+  try {
+    return fn();
+  } catch {
+    return [];
+  }
+}
+
+function projectIdsServedByPool(poolId: string, projects: readonly RoutingPoolProjectSummary[]): Set<string> {
+  const normalizedPoolId = poolId.trim().toLowerCase();
+  const served = new Set<string>();
+  for (const project of projects) {
+    if (effectiveAllowedPoolsForProject(project).includes(normalizedPoolId)) {
+      served.add(project.id);
+    }
+  }
+  return served;
+}
+
+function resolveSignInDisplayFacts(params: {
+  ref: string;
+  cred: MachineSignInCredential;
+  targetPoolId: string;
+  allPools: readonly AccountPool[];
+  projects: readonly RoutingPoolProjectSummary[];
+  servedProjectIds: ReadonlySet<string>;
+  poolServesNoProject: boolean;
+  machinesByNodeId: ReadonlyMap<string, MachineRecord>;
+  machinesByName: ReadonlyMap<string, MachineRecord>;
+  agentHarnesses: readonly Pick<AgentHarnessRow, "agentId" | "harness" | "machine" | "signInHome">[];
+  listProjectIdsForAgents?: (agentIds: readonly string[]) => Map<string, string[]>;
+}): PoolAssignAddedSignInSummary {
+  const parsed = parseMachineSignInRef(params.ref, { requireRegisteredProvider: false });
+  const provider = params.cred.provider;
+  const nodeId = params.cred.nodeId || parsed?.nodeId || "";
+  const home = params.cred.home ?? parsed?.home;
+  const harnessId = ownSignInHarnessOfProvider(provider) ?? machineSignInHarnessOfProvider(provider);
+  const harnessName = sanitizeSingleLineDisplay(harnessId ? harnessDisplayName(harnessId) : provider, 64) ?? "Harness";
+
+  const machine = params.machinesByNodeId.get(nodeId);
+  const computerName =
+    sanitizeSingleLineDisplay(
+      machine?.name ?? params.cred.metadata?.[MACHINE_SIGN_IN_METADATA.computerName] ?? nodeId,
+      80,
+    ) ?? nodeId;
+
+  const displayName = sanitizeSingleLineDisplay(authProfileDisplayName(params.cred), PROVIDER_ACCOUNT_NAME_MAX_LENGTH);
+  const account = sanitizeSingleLineDisplay(ownSignInEmailWords(params.cred), 120);
+
+  const otherPools = params.allPools
+    .filter((pool) => pool.id !== params.targetPoolId && pool.harnessSignInRefs?.includes(params.ref))
+    .map((pool) => sanitizeSingleLineDisplay(`${pool.name} (paid by ${describePoolPayer(pool)})`, 200))
+    .filter((entry): entry is string => Boolean(entry));
+
+  const projectNameById = new Map<string, string>();
+  projectNameById.set(DEFAULT_PROJECT_ID, DEFAULT_PROJECT_NAME);
+  for (const project of params.projects) {
+    if (project.name?.trim()) {
+      projectNameById.set(project.id, project.name.trim());
+    }
+  }
+
+  const usedProjectIds = harnessId
+    ? resolveMachineSignInProjectIds(
+        { harness: harnessId, nodeId, ...(home ? { home } : {}) },
+        {
+          agents: () => [...params.agentHarnesses],
+          readMachine: (name) => params.machinesByName.get(name.trim().toLowerCase()),
+          listProjectIdsForAgents:
+            params.listProjectIdsForAgents ?? ((agentIds) => listProjectIdsForEntities("agent", agentIds)),
+        },
+      )
+    : [];
+
+  const usedByProjects = usedProjectIds
+    .map((id) => sanitizeSingleLineDisplay(projectNameById.get(id) ?? id, 120))
+    .filter((name): name is string => Boolean(name));
+
+  const otherProjectsWarning = params.poolServesNoProject
+    ? []
+    : usedProjectIds
+        .filter((id) => !params.servedProjectIds.has(id))
+        .map((id) => sanitizeSingleLineDisplay(projectNameById.get(id) ?? id, 120))
+        .filter((name): name is string => Boolean(name));
+
+  return {
+    profileId: params.ref,
+    ...(displayName ? { displayName } : {}),
+    harnessName,
+    computerName,
+    ...(home ? { home } : {}),
+    ...(account ? { account } : {}),
+    ...(otherPools.length > 0 ? { otherPools } : {}),
+    ...(usedByProjects.length > 0 ? { usedByProjects } : {}),
+    ...(otherProjectsWarning.length > 0 ? { otherProjectsWarning } : {}),
+  };
+}
+
+function resolveRemovedSignInLabel(
+  ref: string,
+  authStore: AuthProfileStore | null,
+  machinesByNodeId: ReadonlyMap<string, MachineRecord>,
+): string | undefined {
+  const parsed = parseMachineSignInRef(ref, { requireRegisteredProvider: false });
+  if (!parsed) {
+    return undefined;
+  }
+  const cred = resolveMachineSignInRef(ref, authStore);
+  const harnessId = ownSignInHarnessOfProvider(parsed.provider) ?? machineSignInHarnessOfProvider(parsed.provider);
+  const harnessName = harnessId ? harnessDisplayName(harnessId) : parsed.provider;
+  const computerName =
+    machinesByNodeId.get(parsed.nodeId)?.name ??
+    cred?.metadata?.[MACHINE_SIGN_IN_METADATA.computerName] ??
+    parsed.nodeId;
+  const homeWords = parsed.home ? `home ${parsed.home}` : "default home";
+  const displayName = sanitizeSingleLineDisplay(authProfileDisplayName(cred), PROVIDER_ACCOUNT_NAME_MAX_LENGTH);
+  const location = `${harnessName} on ${computerName}, ${homeWords}`;
+  return sanitizeSingleLineDisplay(displayName ? `${displayName} (${location})` : location, 160);
+}
 
 function ok(data: Record<string, unknown>) {
   return { status: "ok", ...data };
@@ -158,13 +340,15 @@ function normalizeProjectLookup(raw: RoutingPoolProjectSummary | null | ProjectL
 function resolvePoolSummary(
   poolId: string,
   readPool: (poolId: string) => AccountPool | undefined,
-): Pick<AccountPool, "id" | "name" | "isDefault"> | undefined {
+): AccountPool | undefined {
   if (poolId === DEFAULT_ACCOUNT_POOL_ID) {
     return (
       readPool(DEFAULT_ACCOUNT_POOL_ID) ?? {
         id: DEFAULT_ACCOUNT_POOL_ID,
         name: DEFAULT_ACCOUNT_POOL_NAME,
         isDefault: true,
+        accountOrder: [],
+        strategy: { kind: "inherit" },
       }
     );
   }
@@ -319,9 +503,27 @@ export async function runRoutingPoolAction(
     }
     const allowedPools = effectiveAllowedPoolsForProject(inspectedProject ?? undefined);
     const payload = await rpc<{
-      pools?: Array<AccountPool & { readyCount?: number; accountCount: number }>;
+      pools?: Array<
+        AccountPool & {
+          readyCount?: number;
+          accountCount: number;
+          allowedHarnessesPolicy?: PoolAllowedHarnessesPolicy;
+        }
+      >;
       defaultPoolId?: string;
     }>("pools.list", {});
+
+    const normalizedPools = (payload.pools ?? []).map((pool) => {
+      const allowedHarnessesPolicy = pool.allowedHarnessesPolicy ?? resolvePoolAllowedHarnessesPolicy(pool);
+      const { allowedHarnesses: _rawAllowed, ...rest } = pool;
+      return {
+        ...rest,
+        ...(allowedHarnessesPolicy.mode === "restricted"
+          ? { allowedHarnesses: [...allowedHarnessesPolicy.harnesses] }
+          : {}),
+        allowedHarnessesPolicy,
+      };
+    });
 
     const inspectingDifferentProject = Boolean(requestedProjectRef) && inspectedProject?.id !== sessionProject?.id;
     const activeDeps: ActivePoolResolutionDeps | undefined =
@@ -343,7 +545,7 @@ export async function runRoutingPoolAction(
       activeDeps,
     );
     return ok({
-      pools: payload.pools ?? [],
+      pools: normalizedPools,
       defaultPoolId: payload.defaultPoolId ?? DEFAULT_ACCOUNT_POOL_ID,
       activePoolId: active.poolId,
       activePoolSource: active.source,
@@ -447,6 +649,257 @@ export async function runRoutingPoolAction(
 
   if (action === "set_placement_stop") {
     return await setPlacementStop(params, deps, { sessionKey, requesterAgentId });
+  }
+
+  if (action === "set_pool_harness_sign_ins") {
+    const turn: OperatorDeviceTurn = {
+      ...deps.operatorDeviceTurn,
+      ...(sessionKey && !deps.operatorDeviceTurn?.sessionKey ? { sessionKey } : {}),
+      ...(requesterAgentId && !deps.operatorDeviceTurn?.agentId ? { agentId: requesterAgentId } : {}),
+      turnAct: true,
+    };
+    const denial = resolveOperatorDeviceDenial(turn);
+    if (denial) {
+      return err(
+        "operator_only",
+        `Refused: pool harness sign-in references can only be changed from an operator or inside agent turn, and ${describeOperatorDeviceDenial(denial)}. Nothing was changed.`,
+      );
+    }
+    let poolId: string;
+    try {
+      poolId = normalizeAccountPoolId(params.poolId);
+    } catch {
+      return err("invalid_params", "set_pool_harness_sign_ins requires a valid poolId (e.g. 'default', 'g1').");
+    }
+    if (!("harnessSignInRefs" in params) || params.harnessSignInRefs === undefined) {
+      return err(
+        "invalid_params",
+        "set_pool_harness_sign_ins requires harnessSignInRefs: an array of machine sign-in account ids (<provider>:<nodeId>[~<home>]), or null to clear.",
+      );
+    }
+    let nextRefs: string[] | null;
+    try {
+      nextRefs = normalizeAccountPoolHarnessSignInRefs(params.harnessSignInRefs) ?? null;
+    } catch (error) {
+      return err("invalid_params", error instanceof Error ? error.message : String(error));
+    }
+    const targetPool = resolvePoolSummary(poolId, readPool);
+    if (!targetPool) {
+      return err("not_found", `Account pool "${poolId}" does not exist. Use action='pools' to list pools.`);
+    }
+    const authStore = deps.readAuthStore ? deps.readAuthStore() : defaultReadAuthStore();
+    const resolvedByRef = new Map<string, MachineSignInCredential>();
+    if (nextRefs) {
+      for (const ref of nextRefs) {
+        const cred = resolveMachineSignInRef(ref, authStore);
+        if (!cred) {
+          return err(
+            "not_found",
+            `Harness sign-in "${ref}" does not exist or is not an active machine sign-in. Connect it on its computer first.`,
+          );
+        }
+        resolvedByRef.set(ref, cred);
+      }
+    }
+    const previousHarnessSignInRefs =
+      targetPool.harnessSignInRefs && targetPool.harnessSignInRefs.length > 0
+        ? [...targetPool.harnessSignInRefs]
+        : null;
+    const previousHarnessSignInRefsInvalid = Boolean(targetPool.harnessSignInRefsError);
+    const prevSet = new Set(previousHarnessSignInRefs ?? []);
+    const nextSet = new Set(nextRefs ?? []);
+    const addedRefs = (nextRefs ?? []).filter((ref) => !prevSet.has(ref));
+    const removedRefs = (previousHarnessSignInRefs ?? []).filter((ref) => !nextSet.has(ref));
+
+    const machines = safeList(deps.listMachines ?? listMachines);
+    const machinesByNodeId = new Map<string, MachineRecord>();
+    const machinesByName = new Map<string, MachineRecord>();
+    for (const machine of machines) {
+      machinesByName.set(machine.name.trim().toLowerCase(), machine);
+      if (machine.kind === "sidekick") {
+        machinesByNodeId.set(machine.nodeId, machine);
+      }
+    }
+
+    let addedHarnessSignIns: PoolAssignAddedSignInSummary[] | undefined;
+    let poolServesNoProject = false;
+    if (addedRefs.length > 0) {
+      const allPools = safeList(deps.listPools ?? listAccountPools);
+      const projects = safeList(deps.listProjects ?? listProjects);
+      const agentHarnesses = safeList(deps.listAgentHarnesses ?? listAgentHarnesses);
+      const servedProjectIds = projectIdsServedByPool(targetPool.id, projects);
+      poolServesNoProject = servedProjectIds.size === 0;
+      addedHarnessSignIns = addedRefs.map((ref) =>
+        resolveSignInDisplayFacts({
+          ref,
+          cred: resolvedByRef.get(ref)!,
+          targetPoolId: targetPool.id,
+          allPools,
+          projects,
+          servedProjectIds,
+          poolServesNoProject,
+          machinesByNodeId,
+          machinesByName,
+          agentHarnesses,
+          listProjectIdsForAgents: deps.listProjectIdsForAgents,
+        }),
+      );
+    }
+
+    let removedHarnessSignInLabels: Record<string, string> | undefined;
+    if (removedRefs.length > 0) {
+      const labels: Record<string, string> = {};
+      for (const ref of removedRefs) {
+        const label = resolveRemovedSignInLabel(ref, authStore, machinesByNodeId);
+        if (label) {
+          labels[ref] = label;
+        }
+      }
+      if (Object.keys(labels).length > 0) {
+        removedHarnessSignInLabels = labels;
+      }
+    }
+
+    const payerSummary = describePoolPayer(targetPool);
+    const change = {
+      kind: "pool-assign" as const,
+      poolId: targetPool.id,
+      poolName: targetPool.name,
+      payerSummary,
+      targetKind: "harness-sign-ins" as const,
+      targetId: targetPool.id,
+      coversChildren: true,
+      harnessSignInRefs: nextRefs,
+      previousHarnessSignInRefs,
+      ...(previousHarnessSignInRefsInvalid ? { previousHarnessSignInRefsInvalid: true as const } : {}),
+      ...(addedHarnessSignIns ? { addedHarnessSignIns } : {}),
+      ...(removedHarnessSignInLabels ? { removedHarnessSignInLabels } : {}),
+      ...(poolServesNoProject ? { poolServesNoProject: true as const } : {}),
+    };
+    const defaultWords = describePoolAssignChangeAsked(change);
+    const reason =
+      typeof params.reason === "string" && params.reason.trim()
+        ? params.reason.trim()
+        : `${defaultWords.charAt(0).toUpperCase()}${defaultWords.slice(1)}.`;
+    const ask = deps.askAccess ?? askForAccess;
+    const asked: AskForAccessResult = await ask({
+      requesterId: requesterAgentId,
+      change,
+      reason,
+      sessionKey: sessionKey || undefined,
+      operatorDeviceTurn: turn,
+    });
+    if (!asked.ok) {
+      return err("confirmation_refused", asked.message, {
+        requiresConfirmation: true,
+        poolId: targetPool.id,
+        poolName: targetPool.name,
+        payerSummary,
+        harnessSignInRefs: nextRefs,
+      });
+    }
+    return {
+      status: "pending",
+      requiresConfirmation: true,
+      requestId: asked.requestId,
+      question: asked.question,
+      poolId: targetPool.id,
+      poolName: targetPool.name,
+      payerSummary,
+      harnessSignInRefs: nextRefs,
+      message: asked.message,
+      ...(asked.alreadyAsked ? { alreadyAsked: true } : {}),
+    };
+  }
+
+  if (action === "set_pool_allowed_harnesses") {
+    const turn: OperatorDeviceTurn = {
+      ...deps.operatorDeviceTurn,
+      ...(sessionKey && !deps.operatorDeviceTurn?.sessionKey ? { sessionKey } : {}),
+      ...(requesterAgentId && !deps.operatorDeviceTurn?.agentId ? { agentId: requesterAgentId } : {}),
+      turnAct: true,
+    };
+    const denial = resolveOperatorDeviceDenial(turn);
+    if (denial) {
+      return err(
+        "operator_only",
+        `Refused: pool allowed harnesses can only be changed from an operator or inside agent turn, and ${describeOperatorDeviceDenial(denial)}. Nothing was changed.`,
+      );
+    }
+    let poolId: string;
+    try {
+      poolId = normalizeAccountPoolId(params.poolId);
+    } catch {
+      return err("invalid_params", "set_pool_allowed_harnesses requires a valid poolId (e.g. 'default', 'g1').");
+    }
+    if (!("allowedHarnesses" in params) || params.allowedHarnesses === undefined) {
+      return err(
+        "invalid_params",
+        `set_pool_allowed_harnesses requires allowedHarnesses: a non-empty array from ${POOL_HARNESS_IDS.join(", ")}, or null for all compatible.`,
+      );
+    }
+    let nextAllowed: PoolHarnessId[] | null;
+    try {
+      nextAllowed = normalizeAccountPoolAllowedHarnesses(params.allowedHarnesses) ?? null;
+    } catch (error) {
+      return err("invalid_params", error instanceof Error ? error.message : String(error));
+    }
+    const targetPool = resolvePoolSummary(poolId, readPool);
+    if (!targetPool) {
+      return err("not_found", `Account pool "${poolId}" does not exist. Use action='pools' to list pools.`);
+    }
+    const previousAllowedHarnessesInvalid = Boolean(targetPool.allowedHarnessesError);
+    const previousAllowedHarnesses =
+      !previousAllowedHarnessesInvalid && targetPool.allowedHarnesses && targetPool.allowedHarnesses.length > 0
+        ? [...targetPool.allowedHarnesses]
+        : null;
+    const payerSummary = describePoolPayer(targetPool);
+    const change = {
+      kind: "pool-assign" as const,
+      poolId: targetPool.id,
+      poolName: targetPool.name,
+      payerSummary,
+      targetKind: "allowed-harnesses" as const,
+      targetId: targetPool.id,
+      coversChildren: true,
+      allowedHarnesses: nextAllowed,
+      previousAllowedHarnesses,
+      ...(previousAllowedHarnessesInvalid ? { previousAllowedHarnessesInvalid: true as const } : {}),
+    };
+    const defaultWords = describePoolAssignChangeAsked(change);
+    const reason =
+      typeof params.reason === "string" && params.reason.trim()
+        ? params.reason.trim()
+        : `${defaultWords.charAt(0).toUpperCase()}${defaultWords.slice(1)}.`;
+    const ask = deps.askAccess ?? askForAccess;
+    const asked: AskForAccessResult = await ask({
+      requesterId: requesterAgentId,
+      change,
+      reason,
+      sessionKey: sessionKey || undefined,
+      operatorDeviceTurn: turn,
+    });
+    if (!asked.ok) {
+      return err("confirmation_refused", asked.message, {
+        requiresConfirmation: true,
+        poolId: targetPool.id,
+        poolName: targetPool.name,
+        payerSummary,
+        allowedHarnesses: nextAllowed,
+      });
+    }
+    return {
+      status: "pending",
+      requiresConfirmation: true,
+      requestId: asked.requestId,
+      question: asked.question,
+      poolId: targetPool.id,
+      poolName: targetPool.name,
+      payerSummary,
+      allowedHarnesses: nextAllowed,
+      message: asked.message,
+      ...(asked.alreadyAsked ? { alreadyAsked: true } : {}),
+    };
   }
 
   const project = sessionProject;

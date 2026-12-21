@@ -8,11 +8,11 @@
  * Nothing here names an account: a profile chooses models, and the accounts that serve them stay the harness's own list.
  */
 
-import { resolveHarnessRoute } from "../../agents/harness-model.js";
+import { type HarnessRoute, resolveHarnessRoute } from "../../agents/harness-model.js";
 import { splitTrailingAuthProfile } from "../../agents/model-ref-profile.js";
 import { normalizeProviderId } from "../../agents/provider-id.js";
 import { readRoutingProfile, sessionRoutingProfileId } from "../../agents/routing/profiles.js";
-import { formatChainEntry, splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
+import { isChainEntryThinkingLevel, splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
 import { curatedRowsForProvider, type EffortLevel } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { readHarnessPoolProviders } from "./providers.js";
@@ -44,20 +44,35 @@ export type SessionProfileReads = {
   /** A profile's chain entries; undefined when there is no such profile. */
   profileModels: (id: string, cfg: PlayerOneConfig | undefined) => string[] | undefined;
   /** What the harness's rule resolves to when its profile names no chain (`resolveHarnessRoute`). */
-  ruleModel: (harness: string, cfg: PlayerOneConfig | undefined) => string | undefined;
+  ruleModel: (harness: string, cfg: PlayerOneConfig | undefined) => HarnessModelCandidate | string | undefined;
   poolProviders: (harness: string, cfg: PlayerOneConfig | undefined) => string[];
 };
 
+function routedModelCandidate(
+  routed: Pick<HarnessRoute, "model" | "thinking" | "profileId"> | undefined,
+): HarnessModelCandidate | undefined {
+  if (!routed) {
+    return undefined;
+  }
+  const ref = routed.model.trim();
+  const slash = ref.indexOf("/");
+  if (slash <= 0 || slash >= ref.length - 1) {
+    return undefined;
+  }
+  const profileId = routed.profileId?.trim() || undefined;
+  const rawThinking = typeof routed.thinking === "string" ? routed.thinking.trim().toLowerCase() : undefined;
+  const thinking = rawThinking && isChainEntryThinkingLevel(rawThinking) ? rawThinking : undefined;
+  return {
+    provider: normalizeProviderId(ref.slice(0, slash)),
+    id: ref.slice(slash + 1),
+    ...(thinking ? { thinking } : {}),
+    ...(profileId ? { profileId } : {}),
+  };
+}
+
 const defaultReads: SessionProfileReads = {
   profileModels: (id, cfg) => readRoutingProfile(id, cfg ? { cfg } : {})?.models,
-  ruleModel: (harness, cfg) => {
-    const routed = resolveHarnessRoute(harness, cfg ? { cfg } : undefined);
-    if (!routed) {
-      return undefined;
-    }
-    const base = routed.profileId ? `${routed.model}@${routed.profileId}` : routed.model;
-    return formatChainEntry(base, routed.thinking);
-  },
+  ruleModel: (harness, cfg) => routedModelCandidate(resolveHarnessRoute(harness, cfg ? { cfg } : undefined)),
   poolProviders: readHarnessPoolProviders,
 };
 
@@ -126,7 +141,7 @@ export function readHarnessSessionCandidates(
   if (models.length === 0) {
     // A built-in profile whose rule picks some other way: the router's answer for it.
     const ruled = reads.ruleModel(harness, cfg);
-    const candidate = ruled ? chainEntryCandidate(ruled) : undefined;
+    const candidate = typeof ruled === "string" ? chainEntryCandidate(ruled) : ruled;
     models = candidate ? [candidate] : [];
   }
   const fallbackProviders = () => reads.poolProviders(harness, cfg);

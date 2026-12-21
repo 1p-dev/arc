@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { fixtureModel, useFixtureCatalogue } from "../../../test/helpers/models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
+import { createSessionTarget } from "../../sessions/session-target.js";
 import { type AgentHarnessRow, defaultAgentHarnessRow } from "../agent-harness/store.js";
 import { harnessChatModelRef, harnessChatModelRefusal } from "./chat-model-check.js";
 import {
@@ -272,5 +273,33 @@ describe("the model a harness reply was written on", () => {
   it("is nothing when no model is known, so the row keeps its placeholder", async () => {
     expect(await harnessTurnModel({ cfg, sessionKey: KEY, meta: acpEntry().acp }, deps())).toBeUndefined();
     expect(await harnessTurnModel({ cfg, sessionKey: KEY, meta: undefined }, deps())).toBeUndefined();
+  });
+
+  it("uses the session's recorded sessionTarget harness (or start-time harness) instead of the agent row's default harness", async () => {
+    const arcModels = vi.fn(async () => served(top(), small()));
+    const using = deps({ row: () => row({ harness: "claude" }), arcModels });
+    const built = createSessionTarget({
+      sessionKey: KEY,
+      kind: "harness",
+      harness: "codex",
+      place: { kind: "gateway" },
+      recordedAt: 1,
+    });
+    expect(built.ok).toBe(true);
+    if (!built.ok) {
+      return;
+    }
+    const switchedEntry: SessionEntry = {
+      ...acpEntry({ agent: "codex" }),
+      sessionTarget: built.target,
+    };
+    const fromRecorded = await harnessChatModels({ cfg, sessionKey: KEY, entry: switchedEntry }, using);
+    expect(fromRecorded?.harness).toBe("codex");
+    expect(arcModels).toHaveBeenCalledWith(expect.objectContaining({ harness: "codex" }));
+
+    arcModels.mockClear();
+    const fromStart = await harnessChatModels({ cfg, sessionKey: KEY, harness: "codex" }, using);
+    expect(fromStart?.harness).toBe("codex");
+    expect(arcModels).toHaveBeenCalledWith(expect.objectContaining({ harness: "codex" }));
   });
 });

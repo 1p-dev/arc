@@ -1,12 +1,47 @@
+import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { ENGRAM_AGENT_ID, PASSTHROUGH_AGENT_ID } from "../../projects/types.js";
 import { isAcpSessionKey, isValidAgentId, normalizeAgentId, parseAgentSessionKey } from "../../routing/session-key.js";
+import { readSessionTarget } from "../../sessions/session-target.js";
+import { readHarnessAgentState } from "../agent-harness/execution-kind.js";
+import { isOrdinaryAgentAuthorizedForHarnessTarget } from "../agent-harness/ordinary-eligibility.js";
 import { getAgentHarness } from "../agent-harness/store.js";
 import { readHarnessAgentForRefusal } from "./agent-reading.js";
 
 const log = createSubsystemLogger("acp-session-authority");
+
+function isAuthorizedOrdinaryHarnessSessionEntry(params: {
+  sessionKey: string;
+  entry: SessionEntry | undefined;
+  cfg?: PlayerOneConfig;
+}): boolean {
+  const { sessionKey, entry, cfg } = params;
+  if (!entry?.sessionId?.trim() || !entry.acp) {
+    return false;
+  }
+  const target = readSessionTarget({ sessionKey, entry });
+  if (target.status !== "valid" || target.target.kind !== "harness") {
+    return false;
+  }
+  const parsed = parseAgentSessionKey(sessionKey);
+  const metadataAgentId = entry.acp.agent?.trim();
+  if (!parsed || !isValidAgentId(parsed.agentId) || !isValidAgentId(metadataAgentId)) {
+    return false;
+  }
+  const agentId = normalizeAgentId(parsed.agentId);
+  const harness = normalizeAgentId(metadataAgentId);
+  if (normalizeAgentId(target.target.harness) !== harness) {
+    return false;
+  }
+  return isOrdinaryAgentAuthorizedForHarnessTarget({
+    agentId,
+    harness: target.target.harness,
+    placeKind: target.target.place.kind,
+    ...(cfg ? { cfg } : {}),
+  });
+}
 
 /**
  * Whose chat a session key is, as far as coding harnesses decide it, for the
@@ -15,16 +50,35 @@ const log = createSubsystemLogger("acp-session-authority");
  * that is no ACP chat, such as `agent:claude:main`, is refused, since its turns
  * run on its harness and never on Arc's own runner (plan `harness-agents`,
  * part 2), so an embedded agent with no prompt of its own is never started for
- * it; any other key is not the harness rules' to answer. A harness agent whose
- * row cannot be read is still refused (`agent-reading.ts`).
+ * it; an ordinary-form key carrying a runtime-recorded harness `sessionTarget`
+ * gains harness authority only from that recorded target for an eligible
+ * ordinary trusted agent; any other key is not the harness rules' to answer. A
+ * harness agent whose row cannot be read is still refused (`agent-reading.ts`).
  */
 export function harnessSessionKeyAuthority(params: {
   sessionKey: string;
   entry: SessionEntry | undefined;
   agentId: string;
+  cfg?: PlayerOneConfig;
 }): "allowed" | "refused" | "not_a_harness_key" {
   if (isAcpSessionKey(params.sessionKey)) {
-    return isAuthorizedAcpSession(params.sessionKey, params.entry) ? "allowed" : "refused";
+    return isAuthorizedAcpSession(params.sessionKey, params.entry, params.cfg) ? "allowed" : "refused";
+  }
+  const target = readSessionTarget({ sessionKey: params.sessionKey, entry: params.entry });
+  if (target.status === "invalid") {
+    return "refused";
+  }
+  if (target.status === "valid" && target.target.kind === "harness") {
+    return isAuthorizedOrdinaryHarnessSessionEntry({
+      sessionKey: params.sessionKey,
+      entry: params.entry,
+      ...(params.cfg ? { cfg: params.cfg } : {}),
+    })
+      ? "allowed"
+      : "refused";
+  }
+  if (target.status === "valid" && target.target.kind === "native") {
+    return readHarnessAgentState(params.agentId) === "unreadable" ? "refused" : "not_a_harness_key";
   }
   return readHarnessAgentForRefusal(params.agentId) === "ordinary" ? "not_a_harness_key" : "refused";
 }
@@ -33,21 +87,17 @@ export function harnessSessionKeyAuthority(params: {
  * ACP key shape is routing metadata, not authority. Generic runtime surfaces
  * may address an ACP chat only after the trusted ACP runtime has initialized
  * matching metadata on an existing session entry.
- *
- * Matching means one of two things (round contract 3, plan `harness-agents`):
- * the key's agent is the harness itself (`agent:claude:acp:<uuid>` with
- * `acp.agent` `claude`, the chats from before harness agents and those of the
- * seeded `claude` and `codex`), or the key's agent is a harness agent whose
- * `agent_harness` row names that harness (`agent:robin:acp:<uuid>` with
- * `acp.agent` `claude`, when robin runs on Claude Code). Any other agent's key
- * carrying a harness's metadata is refused, and so is every key while the row
- * cannot be read.
  */
 export function isAuthorizedAcpSession(
   sessionKey: string | undefined | null,
   entry: SessionEntry | undefined,
+  cfg?: PlayerOneConfig,
 ): boolean {
-  if (!entry?.sessionId?.trim() || !entry.acp || !isAcpSessionKey(sessionKey)) {
+  if (!sessionKey || !entry?.sessionId?.trim() || !entry.acp || !isAcpSessionKey(sessionKey)) {
+    return false;
+  }
+  const target = readSessionTarget({ sessionKey, entry });
+  if (target.status === "invalid" || (target.status === "valid" && target.target.kind !== "harness")) {
     return false;
   }
   const parsed = parseAgentSessionKey(sessionKey);
@@ -60,6 +110,20 @@ export function isAuthorizedAcpSession(
     return false;
   }
   const harness = normalizeAgentId(metadataAgentId);
+  if (target.status === "valid") {
+    if (normalizeAgentId(target.target.harness) !== harness) {
+      return false;
+    }
+    if (agentId === harness || harnessOfAgent(agentId) !== undefined) {
+      return true;
+    }
+    return isOrdinaryAgentAuthorizedForHarnessTarget({
+      agentId,
+      harness: target.target.harness,
+      placeKind: target.target.place.kind,
+      ...(cfg ? { cfg } : {}),
+    });
+  }
   return agentId === harness || harnessOfAgent(agentId) === harness;
 }
 

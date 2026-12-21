@@ -188,6 +188,8 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // facts only, no credential or agent state, so a read like `models.list`.
     "voice.models",
     "routing.get",
+    // Eligible harnesses for a routing entry / agent / pool (operator connection only, enforced in handler).
+    "routing.eligibleHarnesses",
     // Every routing profile and who uses it (agents/routing/profiles.ts): no credential, a read like routing.get.
     "routing.profiles.list",
     "routing.test",
@@ -633,10 +635,19 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "apps.remove",
     "apps.place",
     "apps.unplace",
+    // Configurable sidebar pages (`apps.pages.*`): titles are workspace content, so list and
+    // mutations are WRITE-scoped like `apps.placements`.
+    "apps.pages.list",
+    "apps.pages.create",
+    "apps.pages.update",
+    "apps.pages.delete",
+    "apps.pages.reset",
     // An Arc app opened as its own client: its credential minted and renewed, from the operator's own page only
     // (`isOperatorCaller`, apps/app-session-rpc.ts). WRITE as the app's own scopes are; never reachable from an app.
     "apps.session.mint",
     "apps.session.renew",
+    // One-time whole-site app confirmation, from the operator's own paired device only (never an agent or app).
+    "apps.siteWide.confirm",
     // A no-op an app's host sends over the app's own connection when the person switches project, so the gateway's
     // current project for that connection follows the picker (apps/permissions/). Harmless from any other caller.
     "apps.session.context",

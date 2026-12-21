@@ -13,7 +13,12 @@
  */
 
 import { billingPhraseOfRow, isBillingPhrase, phraseCanBill } from "../../canon/billing-phrase.js";
-import { formatChainEntry, splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
+import {
+  CHAIN_ENTRY_THINKING_LEVELS,
+  formatChainEntry,
+  isChainEntryThinkingLevel,
+  splitTrailingThinkingLevel,
+} from "../../canon/chain-entry.js";
 import type { DecidingLevel } from "../../canon/model-routability.js";
 import {
   CHAT_ROUTE_SETTING,
@@ -412,6 +417,12 @@ export async function resolveModelDefault(input: {
   }
   if (effortAsked && setting !== "cheap" && setting !== "fast") {
     return { ok: false, reason: "only the cheap and fast picks carry an effort" };
+  }
+  if (effortAsked && !isChainEntryThinkingLevel(effortAsked)) {
+    return {
+      ok: false,
+      reason: `'${effortAsked}' is not an effort level; choose one of ${CHAIN_ENTRY_THINKING_LEVELS.join(", ")}`,
+    };
   }
   const ref = splitModelRef(entry.ref);
   if (!ref) {

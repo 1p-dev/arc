@@ -262,6 +262,21 @@ export const AgentSummarySchema = Type.Object(
           /** Its routing profile, or null for its harness's built-in one (`builtInRoutingProfile`). */
           routingProfile: Type.Union([NonEmptyString, Type.Null()]),
           builtInRoutingProfile: NonEmptyString,
+          /** Shared machine-seat lock held by each live session process, or null when unset. */
+          seat: Type.Optional(
+            Type.Union([
+              Type.Object(
+                {
+                  resource: NonEmptyString,
+                  seats: Type.Integer({ minimum: 1, maximum: 1000 }),
+                  onFull: Type.Union([Type.Literal("queue"), Type.Literal("refuse")]),
+                  waitMinutes: Type.Optional(Type.Number({ exclusiveMinimum: 0, maximum: 1440 })),
+                },
+                { additionalProperties: false },
+              ),
+              Type.Null(),
+            ]),
+          ),
           /** A harness on the person's own sign-in on its computer, which takes no routing profile; absent for any other. */
           ownSignIn: Type.Optional(Type.Literal(true)),
           /**
@@ -425,6 +440,16 @@ export const ModelsListParamsSchema = Type.Object(
 // messages come from one source of truth.
 
 export const RoutingGetParamsSchema = Type.Object({}, { additionalProperties: false });
+
+export const RoutingEligibleHarnessesParamsSchema = Type.Object(
+  {
+    entry: Type.Optional(NonEmptyString),
+    agentId: Type.Optional(NonEmptyString),
+    projectId: Type.Optional(NonEmptyString),
+    poolId: Type.Optional(NonEmptyString),
+  },
+  { additionalProperties: false },
+);
 
 export const RoutingSetParamsSchema = Type.Object(
   {

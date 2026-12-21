@@ -12,6 +12,7 @@ import { resolveStorePath, SessionStore } from "../../config/sessions.js";
 import { resolveAllAgentsFilePath, resolveHarnessAgentsFilePath } from "../../instructions/store.js";
 import { changeMachine } from "../../machines/store.js";
 import { closePlayerOneDb } from "../../player-one-db/database.js";
+import { createSessionTarget } from "../../sessions/session-target.js";
 import { harnessSessionBrief } from "./hand-over-session.js";
 import {
   buildHarnessHandOver,
@@ -452,5 +453,33 @@ describe("an instruction file over the cap", () => {
     const prompt = (await buildHarnessHandOver({ agentId: "robin", sessionKey: KEY }, deps)).systemPrompt;
     expect(prompt).toContain("AGENTS-MARKER");
     expect(prompt).not.toContain("left out");
+  });
+
+  it("uses the session's recorded or passed harness name instead of the agent row's default harness", async () => {
+    const passed = await buildHarnessHandOver({ agentId: "robin", sessionKey: KEY, harness: "codex" }, deps);
+    expect(passed.systemPrompt).toContain("You are Robin, an Arc agent running on Codex");
+    expect(passed.systemPrompt).not.toContain("running on Claude Code");
+
+    const built = createSessionTarget({
+      sessionKey: KEY,
+      kind: "harness",
+      harness: "codex",
+      place: { kind: "gateway" },
+      recordedAt: 1,
+    });
+    expect(built.ok).toBe(true);
+    if (!built.ok) {
+      return;
+    }
+    const storePath = resolveStorePath(undefined, { agentId: "robin" });
+    await SessionStore.mutate(storePath, KEY, () => ({
+      sessionId: "s-codex",
+      updatedAt: 1,
+      sessionTarget: built.target,
+    }));
+    const fromStore = await buildHarnessHandOver({ agentId: "robin", sessionKey: KEY }, deps);
+    expect(fromStore.systemPrompt).toContain("You are Robin, an Arc agent running on Codex");
+    const firstPrompt = await harnessAgentFirstPromptBrief({ sessionKey: KEY }, deps);
+    expect(firstPrompt).toContain("You are Robin, an Arc agent running on Codex");
   });
 });

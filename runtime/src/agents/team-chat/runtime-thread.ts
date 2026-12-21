@@ -52,6 +52,8 @@ import {
 } from "../../sessions/session-key-utils.js";
 import { leadKeyOf, starterKeyOf } from "../../sessions/session-lineage.js";
 import { originOfSessionRow } from "../../sessions/session-origin.js";
+import { writeSessionTarget } from "../../sessions/session-target-store.js";
+import { createSessionTarget } from "../../sessions/session-target.js";
 import { writeSpawnChatTitle } from "../../sessions/spawn-chat-identity.js";
 import type { TeamChatCausalChain, TeamChatRecord, TeamChatRunContext } from "../../sessions/team-chat.js";
 import { type ScheduledJobsCarrier, scheduledJobsStamp } from "../../sessions/turn-scheduled-jobs.js";
@@ -730,6 +732,8 @@ async function createTeamChatSession(params: {
   poolAssignedBy?: "operator" | "agent" | "inherited";
   /** Optional paired partner session (`pairWith`), already validated. */
   pairWith?: ResolvedPairTarget;
+  /** True when a harness agent is starting natively on Arc (`harness=arc`): stamps native sessionTarget. */
+  nativeSessionTarget?: true;
   loadSessionEntry?: AgentChatToolContext["loadSessionEntry"];
   cfg: AgentChatToolContext["cfg"];
   /** How far the starter reaches below it: whether it may take a label from an ended session there. */
@@ -907,6 +911,7 @@ async function createTeamChatSession(params: {
       resolveInheritedPoolIdForChild({
         parentSessionPoolId: parentEntry?.poolId,
         parentSessionPoolAssignedBy: parentEntry?.poolAssignedBy,
+        parentSessionPoolInheritedFromOperator: parentEntry?.poolInheritedFromOperator,
         parentSessionPoolCoversChildren: parentEntry?.poolCoversChildren,
         parentAgentId: params.oriented.senderAgentId,
         parentProjectId,
@@ -971,23 +976,50 @@ async function createTeamChatSession(params: {
     if (refused) {
       throw new Error(refused.message ?? `The gateway refused the model ${refused.candidate ?? ""}`.trim());
     }
-    // The operator's owner flag, when the turn starting it is the operator's own (`helper-owner-authority.ts`):
-    // before its tools are handed over, so the hand-over and its first turn both see it. A failed write leaves the
-    // new chat without it, never the start undone.
-    try {
-      const carried = await (params.deps.stampHelperOwnerAuthority ?? stampHelperOwnerAuthority)({
-        helperSessionKey: params.oriented.recipientSessionKey,
-        starter: params.starterAuthority,
+    if (params.nativeSessionTarget) {
+      const createdRow = (params.loadSessionEntry ?? loadSessionEntry)(params.oriented.recipientSessionKey).entry;
+      const expectedSessionId = typeof createdRow?.sessionId === "string" ? createdRow.sessionId.trim() : "";
+      const nativeTarget = createSessionTarget({
+        sessionKey: params.oriented.recipientSessionKey,
+        agentId: params.oriented.recipientAgentId,
+        kind: "native",
+        harness: "arc",
       });
-      if (carried) {
-        log.info(
-          `evt=helper-owner-authority-carried session=${params.oriented.recipientSessionKey} from=${params.oriented.senderSessionKey}`,
+      if (!nativeTarget.ok) {
+        throw new Error(nativeTarget.error);
+      }
+      if (!expectedSessionId) {
+        throw new Error("The new native Arc chat's session row was not found; nothing was started.");
+      }
+      const written = await writeSessionTarget({
+        sessionKey: params.oriented.recipientSessionKey,
+        expectedSessionId,
+        target: nativeTarget.target,
+        cfg: params.cfg,
+      });
+      if (!written.ok) {
+        throw new Error(written.error);
+      }
+    }
+    // The operator's owner flag, when the turn starting it is the operator's own (`helper-owner-authority.ts`):
+    // before its tools are handed over, so the hand-over and its first turn both see it. A harness agent running
+    // natively on Arc never inherits owner authority. A failed write leaves the new chat without it, never the start undone.
+    if (!params.nativeSessionTarget) {
+      try {
+        const carried = await (params.deps.stampHelperOwnerAuthority ?? stampHelperOwnerAuthority)({
+          helperSessionKey: params.oriented.recipientSessionKey,
+          starter: params.starterAuthority,
+        });
+        if (carried) {
+          log.info(
+            `evt=helper-owner-authority-carried session=${params.oriented.recipientSessionKey} from=${params.oriented.senderSessionKey}`,
+          );
+        }
+      } catch (error) {
+        log.warn(
+          `team chat: owner flag not carried to ${params.oriented.recipientSessionKey}: ${formatErrorMessage(error)}`,
         );
       }
-    } catch (error) {
-      log.warn(
-        `team chat: owner flag not carried to ${params.oriented.recipientSessionKey}: ${formatErrorMessage(error)}`,
-      );
     }
     // Its files, texts, skills and tools, once its row and project exist, so
     // every file is checked against the workspace it will be read from and
@@ -1233,6 +1265,8 @@ export async function startTeamChatExchange(params: {
   /** Explicit account pool assigned on start (already cross-payer checked); omitted inherits parent pool. */
   poolId?: string;
   poolAssignedBy?: "operator" | "agent" | "inherited";
+  /** True when a harness agent is starting natively on Arc (`harness=arc`). */
+  nativeSessionTarget?: true;
   message: string;
   context: AgentChatToolContext;
   options: AgentChatRuntimeOptions;
@@ -1394,6 +1428,7 @@ export async function startTeamChatExchange(params: {
             ...(params.projectId ? { projectId: params.projectId } : {}),
             ...(params.poolId ? { poolId: params.poolId, poolAssignedBy: params.poolAssignedBy } : {}),
             ...(params.pairWith ? { pairWith: params.pairWith } : {}),
+            ...(params.nativeSessionTarget ? { nativeSessionTarget: true as const } : {}),
             loadSessionEntry: params.context.loadSessionEntry,
             cfg: params.context.cfg,
             origin: originToRecord(params.senderOrigin),

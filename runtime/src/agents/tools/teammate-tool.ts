@@ -1,6 +1,9 @@
 import { Type } from "@sinclair/typebox";
 import { isA2aHostedSessionKeyShape } from "../../a2a/conversation/hosted-turn.js";
+import { loadConfig } from "../../config/config.js";
+import { getSessionProjectId } from "../../projects/store.js";
 import { HEADLINE_MAX_CHARS } from "../../shared/headline.js";
+import { parseRequestedRunOn, resolveSessionStartTarget } from "../agent-harness/session-target-decision.js";
 import { type HarnessAgentReading, readHarnessAgentForRefusal } from "../harness-permissions/index.js";
 import { namesARemoteTeammate } from "../team-chat/remote-teammate.js";
 import { createAgentChatRuntime } from "../team-chat/runtime.js";
@@ -228,15 +231,13 @@ const TeammateToolSchema = Type.Object({
     Type.String({
       minLength: 1,
       maxLength: 512,
-      description:
-        "start of a harness agent only: the folder it starts in, relative to its home, such as a repository or worktree made there. Left out, its home.",
+      description: "start of a harness agent only: folder inside its home (defaults to its home).",
     }),
   ),
   keys: Type.Optional(
     Type.Array(Type.String({ minLength: 1, maxLength: 220 }), {
       maxItems: 8,
-      description:
-        "start of a harness agent only: Vault items it reads as files, each vault:{id}, each granted to that agent first (vault-use says how). You never get the key.",
+      description: "start of a harness agent only: granted Vault items (vault:{id}) read as files.",
     }),
   ),
   among: Type.Optional(
@@ -258,6 +259,13 @@ const TeammateToolSchema = Type.Object({
       maxLength: 512,
       description:
         "start only. Pair with a worker below you (sessionKey or label) to settle one job directly and report once.",
+    }),
+  ),
+  runOn: Type.Optional(
+    Type.String({
+      minLength: 1,
+      maxLength: 32,
+      description: "start only. Harness to run on (arc, claude, codex, antigravity, auto).",
     }),
   ),
 });
@@ -332,6 +340,12 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
         // schema, and before anything is looked up or created.
         return jsonResult({ status: "error", error: `message is required for ${action}.` });
       }
+      if (action !== "start" && input.runOn !== undefined) {
+        return jsonResult({
+          status: "error",
+          error: `${String(action)} does not accept runOn: where a chat runs is chosen only when starting a new chat with action=start. A running chat cannot move to another harness.`,
+        });
+      }
       if (action === "start") {
         // agentId is optional: left off, the runtime places the work
         // (`team-chat/start-team.ts`), in an arc as out of one.
@@ -351,6 +365,17 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
           // The routes before harness agents: a harness is now an agent of its own, started by its id.
           return jsonResult({ status: "error", error: HARNESS_START_MOVED });
         }
+        const parsedRunOn = parseRequestedRunOn(input.runOn);
+        if (!parsedRunOn.ok) {
+          return jsonResult({ status: "error", error: parsedRunOn.error });
+        }
+        const requestedHarness = parsedRunOn.value;
+        if (requestedHarness !== undefined && !(typeof input.agentId === "string" && input.agentId.trim())) {
+          return jsonResult({
+            status: "error",
+            error: "runOn requires agentId to be named when starting a chat. Nothing was started.",
+          });
+        }
         const named = namesHarnessAgent(input.agentId);
         if (named === "unreadable") {
           return jsonResult({
@@ -359,8 +384,93 @@ export function createTeammateTool(options?: AgentChatRuntimeOptions): AnyAgentT
           });
         }
         if (named === "harness") {
-          // A harness agent, whose harness is configured on it (team-chat/start-harness.ts).
-          return jsonResult(await startHarnessTeammate(input, options ?? {}));
+          const harnessAgentId = typeof input.agentId === "string" ? input.agentId.trim() : "";
+          const cfg = options?.loadConfig?.() ?? options?.config ?? loadConfig();
+          const starterKey = typeof options?.agentSessionKey === "string" ? options.agentSessionKey.trim() : "";
+          const projectId =
+            (typeof input.project === "string" && input.project.trim() ? input.project.trim() : undefined) ??
+            (starterKey
+              ? (() => {
+                  try {
+                    return getSessionProjectId(starterKey)?.trim() || undefined;
+                  } catch {
+                    return undefined;
+                  }
+                })()
+              : undefined);
+          if (harnessAgentId) {
+            const harnessDecision = await resolveSessionStartTarget({
+              agentId: harnessAgentId,
+              cfg,
+              ...(typeof input.folder === "string" && input.folder.trim() ? { folder: input.folder.trim() } : {}),
+              ...(requestedHarness ? { requestedHarness } : {}),
+              poolScope: { agentId: harnessAgentId, ...(projectId ? { projectId } : {}) },
+              forAgent: true,
+            });
+            if (harnessDecision.kind === "native") {
+              if (input.folder !== undefined || input.keys !== undefined) {
+                return jsonResult({
+                  status: "error",
+                  error:
+                    "folder and keys go with a coding harness, not a native Arc chat. Leave them out. Nothing was started.",
+                });
+              }
+              input.__nativeSessionTarget = true;
+            } else if (harnessDecision.kind === "refused" && requestedHarness !== undefined) {
+              return jsonResult({
+                status:
+                  harnessDecision.code === "acp_disabled" || harnessDecision.code === "acp_harness_not_allowed"
+                    ? "forbidden"
+                    : "error",
+                error: harnessDecision.error,
+              });
+            } else {
+              // A harness agent running on a coding harness (team-chat/start-harness.ts).
+              return jsonResult(await startHarnessTeammate(input, options ?? {}));
+            }
+          } else {
+            return jsonResult(await startHarnessTeammate(input, options ?? {}));
+          }
+        }
+        if (
+          named === "ordinary" &&
+          typeof input.agentId === "string" &&
+          input.agentId.trim() &&
+          !namesARemoteTeammate(input.agentId)
+        ) {
+          const cfg = options?.loadConfig?.() ?? options?.config ?? loadConfig();
+          const starterKey = typeof options?.agentSessionKey === "string" ? options.agentSessionKey.trim() : "";
+          const projectId =
+            (typeof input.project === "string" && input.project.trim() ? input.project.trim() : undefined) ??
+            (starterKey
+              ? (() => {
+                  try {
+                    return getSessionProjectId(starterKey)?.trim() || undefined;
+                  } catch {
+                    return undefined;
+                  }
+                })()
+              : undefined);
+          const ordinaryDecision = await resolveSessionStartTarget({
+            agentId: input.agentId.trim(),
+            cfg,
+            ...(typeof input.folder === "string" && input.folder.trim() ? { folder: input.folder.trim() } : {}),
+            ...(requestedHarness ? { requestedHarness } : {}),
+            poolScope: { agentId: input.agentId.trim(), ...(projectId ? { projectId } : {}) },
+            forAgent: true,
+          });
+          if (ordinaryDecision.kind === "target") {
+            return jsonResult(await startHarnessTeammate(input, options ?? {}));
+          }
+          if (ordinaryDecision.kind === "refused") {
+            return jsonResult({
+              status:
+                ordinaryDecision.code === "acp_disabled" || ordinaryDecision.code === "acp_harness_not_allowed"
+                  ? "forbidden"
+                  : "error",
+              error: ordinaryDecision.error,
+            });
+          }
         }
         if (input.folder !== undefined || input.keys !== undefined) {
           return jsonResult({

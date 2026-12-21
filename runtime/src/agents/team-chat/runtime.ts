@@ -614,7 +614,7 @@ export function createAgentChatRuntime(
         })();
         const alreadyApprovedOnParent =
           parentEntry?.poolId?.trim().toLowerCase() === explicitStartPoolId &&
-          parentEntry.poolAssignedBy === "operator" &&
+          (parentEntry.poolAssignedBy === "operator" || parentEntry.poolInheritedFromOperator === true) &&
           parentEntry.poolCoversChildren !== false;
         const hasSpawnGrant =
           !alreadyApprovedOnParent &&
@@ -964,6 +964,7 @@ export function createAgentChatRuntime(
       pin,
       ...(compaction ? { compaction } : {}),
       ...(pairWith ? { pairWith } : {}),
+      ...(args.__nativeSessionTarget === true ? { nativeSessionTarget: true as const } : {}),
     });
     if (!started.ok) {
       return started.result;

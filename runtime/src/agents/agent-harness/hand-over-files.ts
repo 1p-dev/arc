@@ -24,7 +24,7 @@ import { hasMeaningfulInstructionContent } from "../../instructions/store.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { readPresentInstructionScopes } from "../prompt-config/instruction-files.js";
 import { joinPromptFileBlocks } from "../prompt/file-blocks.js";
-import { readHarnessHomeHeldSync } from "./home-files.js";
+import { readHarnessHomeHeldSync, readWorkspaceFileHeldSync } from "./home-files.js";
 import { HARNESS_HOME_INSTRUCTIONS_FILE, HARNESS_HOME_ROLE_FILE } from "./home.js";
 import type { HarnessAgentTarget } from "./start-target.js";
 
@@ -54,15 +54,20 @@ function leftOut(
 }
 
 /** The site, practices, project and agent files that have something in them, in that order. */
-export async function readHarnessInstructionFiles(target: HarnessAgentTarget, sessionKey: string): Promise<string> {
+export async function readHarnessInstructionFiles(
+  target: HarnessAgentTarget,
+  sessionKey: string,
+  opts?: { ordinaryAgent?: boolean },
+): Promise<string> {
   const withPath = target.machine === null;
+  const readHeld = opts?.ordinaryAgent ? readWorkspaceFileHeldSync : readHarnessHomeHeldSync;
   const present = await readPresentInstructionScopes({
     sessionKey,
     workspaceDir: target.home,
     includeAgentScope: true,
     includeHarnessScope: true,
     heldMaxBytes: HARNESS_INSTRUCTION_MAX_BYTES,
-    agentScopeReader: (maxBytes) => readHarnessHomeHeldSync(target.home, HARNESS_HOME_INSTRUCTIONS_FILE, maxBytes),
+    agentScopeReader: (maxBytes) => readHeld(target.home, HARNESS_HOME_INSTRUCTIONS_FILE, maxBytes),
   });
   return joinPromptFileBlocks(
     present.map((file) => {
@@ -87,10 +92,11 @@ export async function readHarnessInstructionFiles(target: HarnessAgentTarget, se
 }
 
 /** ROLE.md as the prompt carries it, or nothing; its path only where the harness can reach it. */
-export function readHarnessRole(target: HarnessAgentTarget): string | undefined {
+export function readHarnessRole(target: HarnessAgentTarget, opts?: { ordinaryAgent?: boolean }): string | undefined {
   const withPath = target.machine === null;
   const filePath = path.join(target.home, HARNESS_HOME_ROLE_FILE);
-  const held = readHarnessHomeHeldSync(target.home, HARNESS_HOME_ROLE_FILE, HARNESS_INSTRUCTION_MAX_BYTES);
+  const readHeld = opts?.ordinaryAgent ? readWorkspaceFileHeldSync : readHarnessHomeHeldSync;
+  const held = readHeld(target.home, HARNESS_HOME_ROLE_FILE, HARNESS_INSTRUCTION_MAX_BYTES);
   if (held.kind === "too_large") {
     return leftOut(
       target.agentId,

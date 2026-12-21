@@ -1,3 +1,4 @@
+import { eligibleHarnessesForEntry } from "../../agents/agent-harness/session-target-decision.js";
 import { withAuthProfileStoreReadScope } from "../../agents/auth-profiles/store.js";
 import { modelKey } from "../../agents/model-key.js";
 import { splitTrailingAuthProfile } from "../../agents/model-ref-profile.js";
@@ -47,6 +48,7 @@ import {
   validateRoutingActivateParams,
   validateRoutingAgentsMayAskSetParams,
   validateRoutingDeactivateParams,
+  validateRoutingEligibleHarnessesParams,
   validateRoutingFlagshipsParams,
   validateRoutingGetParams,
   validateRoutingModelSetIgnoredParams,
@@ -59,7 +61,12 @@ import {
 } from "../protocol/index.js";
 import { loadSessionEntry } from "../session-utils.lookup.js";
 import { isOperatorCaller } from "./agent-config-writer.js";
-import { describeRoutingTestPools, withNamedProject, withSimulatedAgentProject } from "./routing-pool-context.js";
+import {
+  describeRoutingTestPools,
+  withNamedProject,
+  withOperatorSimulatedPool,
+  withSimulatedAgentProject,
+} from "./routing-pool-context.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 // Model Router control plane. Routing data lives in the runtime-owned SQLite
@@ -414,7 +421,7 @@ export const routingHandlers: GatewayRequestHandlers = {
       const chatContext = chat
         ? chatRoutingContext({ sessionKey: chat.canonicalKey ?? chatSessionKey, entry: chat.entry })
         : undefined;
-      const routingContext = chatContext
+      const baseRoutingContext = chatContext
         ? withNamedProject(chatContext, { chatStored: chat?.entry !== undefined, projectId: simulated.projectId })
         : withSimulatedAgentProject(
             jobSimulationContext({
@@ -423,6 +430,17 @@ export const routingHandlers: GatewayRequestHandlers = {
               readChat: (sessionKey) => loadSessionEntry(sessionKey).entry,
             }),
           );
+      const simulatedPool = withOperatorSimulatedPool({
+        context: baseRoutingContext,
+        rawPoolId: rawContext?.poolId,
+        hasChatSession: Boolean(chatSessionKey || simulated.sessionId),
+        client,
+      });
+      if (!simulatedPool.ok) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, simulatedPool.error));
+        return;
+      }
+      const routingContext = simulatedPool.context;
       const route = resolveRoute({ cfg, context: routingContext });
       // The effective thinking level of every chain entry, primary first,
       // from the same ladder every attempt runs (agents/thinking-resolution.ts)
@@ -485,7 +503,12 @@ export const routingHandlers: GatewayRequestHandlers = {
           ...(routeDecision ? { routeDecision } : {}),
           // The pool in force and why, the chat's own pool, and its project's policy, from the one resolution above
           // (agents/routing/active-pool.ts) so the chooser never recomputes the hierarchy.
-          ...describeRoutingTestPools({ route, context: routingContext, chatEntry: chat?.entry }),
+          ...describeRoutingTestPools({
+            route,
+            context: routingContext,
+            chatEntry: chat?.entry,
+            ...(simulatedPool.applied ? { simulatedPoolApplied: true } : {}),
+          }),
           effort,
           passedOver,
           // A job by need: where its model came from, as resolveModelForJob names it (`session-model` when the
@@ -637,6 +660,47 @@ export const routingHandlers: GatewayRequestHandlers = {
         reason: p.reason,
       });
       respond(true, { ok: true }, undefined);
+    } catch (err) {
+      respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
+    }
+  },
+
+  "routing.eligibleHarnesses": async ({ params, respond, client }) => {
+    if (!validateRoutingEligibleHarnessesParams(params)) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          `invalid routing.eligibleHarnesses params: ${formatValidationErrors(validateRoutingEligibleHarnessesParams.errors)}`,
+        ),
+      );
+      return;
+    }
+    if (!isOperatorCaller(client)) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          "routing.eligibleHarnesses is available on the operator's connection only.",
+          {
+            details: { reason: "operator_only" },
+          },
+        ),
+      );
+      return;
+    }
+    try {
+      const p = params as { entry?: string; agentId?: string; projectId?: string; poolId?: string };
+      const result = eligibleHarnessesForEntry({
+        cfg: loadConfig(),
+        ...(p.entry ? { entry: p.entry } : {}),
+        ...(p.agentId ? { agentId: p.agentId } : {}),
+        ...(p.projectId ? { projectId: p.projectId } : {}),
+        ...(p.poolId ? { poolId: p.poolId } : {}),
+      });
+      respond(true, result, undefined);
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
     }

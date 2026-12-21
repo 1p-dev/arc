@@ -29,6 +29,7 @@
  */
 
 import { readHarnessTurnOrigin } from "../../acp/control-plane/harness-turn-origin.js";
+import { getAgentHarness } from "../../agents/agent-harness/store.js";
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import { ensureAuthProfileStore } from "../../agents/auth-profiles.js";
 import { accountUseRefusal } from "../../agents/auth-profiles/account-use-refusal.js";
@@ -37,13 +38,14 @@ import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { normalizeProviderIdForAuth } from "../../agents/provider-id.js";
 import { UNREADABLE_ACCOUNT_POOL_ID } from "../../agents/routing/pools-store.js";
 import { isProviderStatedUsageWindowReason } from "../../canon/availability.js";
-import { harnessDefinitionOf } from "../../canon/harnesses/index.js";
+import { harnessDefinitionOf, isHarnessId } from "../../canon/harnesses/index.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { DEFAULT_ON_LIMIT, type RoutingOnLimit } from "../../config/types.model-routing.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { harnessSessionModelsOfKey } from "../../seat-keys/harness-session-registry.js";
 import type { TurnUseContext } from "../../sessions/turn-use-context.js";
+import { checkPoolAllowsHarness } from "./allowed-harnesses.js";
 import type { PoolLimit } from "./answer.js";
 import { resolveApiKeyPolicy } from "./api-key-policy.js";
 import { type HarnessCaller, resolveHarnessCaller } from "./caller.js";
@@ -296,6 +298,7 @@ export function openHarnessPool(params: {
       const scope: HarnessPoolScope = {
         ...(caller.sessionPoolId ? { sessionPoolId: caller.sessionPoolId } : {}),
         ...(caller.sessionPoolAssignedBy ? { sessionPoolAssignedBy: caller.sessionPoolAssignedBy } : {}),
+        ...(caller.sessionPoolInheritedFromOperator ? { sessionPoolInheritedFromOperator: true as const } : {}),
         ...(caller.projectId ? { projectId: caller.projectId } : {}),
         agentId: caller.agentId?.trim() || resolveAgentIdFromSessionKey(caller.sessionKey),
       };
@@ -538,14 +541,37 @@ function readHarnessListedAndPool(params: {
     }
     return result;
   };
+  const poolHarness = (() => {
+    const agentId = scope?.agentId?.trim();
+    if (!agentId || isHarnessId(agentId)) {
+      return undefined;
+    }
+    try {
+      return getAgentHarness(agentId) === undefined ? "arc" : undefined;
+    } catch {
+      return undefined;
+    }
+  })();
   const effective = resolveEffectiveHarnessPool({
     harness,
+    ...(poolHarness ? { poolHarness } : {}),
     ...(scope ? { scope } : {}),
     store,
     ...(cfg ? { cfg } : {}),
   });
   if (effective.unreadable) {
     return { unreadable: true, ...(effective.poolId ? { poolId: effective.poolId } : {}) };
+  }
+  if (isHarnessId(harness)) {
+    const allowance = checkPoolAllowsHarness(effective, harness);
+    if (!allowance.ok) {
+      if (allowance.code === "pool_harness_not_allowed") {
+        const poolId = effective.source !== "legacy" ? effective.poolId : undefined;
+        return { unreadable: false, listed: [], ...(poolId ? { poolId } : {}) };
+      }
+      const poolId = effective.source !== "legacy" ? effective.poolId : undefined;
+      return { unreadable: true, ...(poolId ? { poolId } : {}) };
+    }
   }
   if (effective.source !== "legacy") {
     const { pool, poolId, record } = effective;

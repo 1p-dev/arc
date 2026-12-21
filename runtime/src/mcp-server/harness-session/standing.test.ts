@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
+import { createSessionTarget } from "../../sessions/session-target.js";
 import type { HarnessSessionPrincipal } from "./credential.js";
 import { harnessSessionDisplayName, harnessSessionStarter, readHarnessSessionStanding } from "./standing.js";
 
@@ -113,6 +114,64 @@ describe("whether a harness session's credential still stands", () => {
   it("takes a dashboard's parent as the starter when nothing spawned it", () => {
     expect(harnessSessionStarter(entry({ spawnedBy: undefined, parentSessionKey: STARTER }))).toBe(STARTER);
     expect(harnessSessionStarter(entry({ spawnedBy: " ", parentSessionKey: undefined }))).toBeUndefined();
+  });
+
+  it("stands for a harness agent running a switched session recorded in sessionTarget, and refuses mismatch or policy exclusion", () => {
+    const robin = "agent:robin:acp:55555555-5555-4555-8555-555555555555";
+    const switchedPrincipal: HarnessSessionPrincipal = {
+      credentialId: "hs_sw",
+      sessionKey: robin,
+      agentId: "robin",
+      agent: "codex",
+    };
+    const codexTarget = createSessionTarget({
+      sessionKey: robin,
+      kind: "harness",
+      harness: "codex",
+      place: { kind: "gateway" },
+      recordedAt: 1,
+    });
+    const claudeTarget = createSessionTarget({
+      sessionKey: robin,
+      kind: "harness",
+      harness: "claude",
+      place: { kind: "gateway" },
+      recordedAt: 1,
+    });
+    expect(codexTarget.ok && claudeTarget.ok).toBe(true);
+    if (!codexTarget.ok || !claudeTarget.ok) {
+      return;
+    }
+    const switchedEntry = entry({
+      spawnedBy: undefined,
+      acp: {
+        backend: "arc",
+        agent: "codex",
+        runtimeSessionName: "x",
+        mode: "persistent",
+        state: "idle",
+        lastActivityAt: 1,
+      },
+      sessionTarget: codexTarget.target,
+    });
+    expect(standing(switchedEntry, {}, switchedPrincipal).ok).toBe(true);
+    // Allowed list must include the session's running harness (codex), not just robin's row harness (claude).
+    expect(
+      standing(switchedEntry, { acp: { allowedAgents: ["claude"] } } as PlayerOneConfig, switchedPrincipal),
+    ).toEqual({ ok: false, reason: "harness_off" });
+    expect(
+      standing(switchedEntry, { acp: { allowedAgents: ["codex"] } } as PlayerOneConfig, switchedPrincipal).ok,
+    ).toBe(true);
+    // Recorded target disagreeing with principal/acp harness is refused as session_gone.
+    expect(standing({ ...switchedEntry, sessionTarget: claudeTarget.target }, {}, switchedPrincipal)).toEqual({
+      ok: false,
+      reason: "session_gone",
+    });
+    // Agent whose harness row is gone still fails standing even with a recorded sessionTarget.
+    expect(standing(switchedEntry, {}, { ...switchedPrincipal, agentId: "nobody-now" })).toEqual({
+      ok: false,
+      reason: "harness_off",
+    });
   });
 });
 

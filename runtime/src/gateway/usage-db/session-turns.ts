@@ -3,6 +3,7 @@ import { normaliseServedModelName, readInternalServedModel } from "../../agents/
 import { resolveTurnPoolIdOfSession } from "../../agents/routing/session-pool-scope.js";
 import { currentTurnUseScope } from "../../agents/turn-use-scope.js";
 import { normalizeUsage, type UsageLike } from "../../agents/usage.js";
+import { engramSleepSlugFromSessionKey, resolveEngramSleepRoutingProject } from "../../engram/sleep-routing-project.js";
 import { parseAgentSessionKey } from "../../routing/session-key.js";
 import { recordUsageEvent } from "./store.js";
 
@@ -71,11 +72,31 @@ function readTimestamp(value: unknown): number | undefined {
   return undefined;
 }
 
+function resolveSleepRoutingProjectId(sessionKey: string): string | undefined {
+  if (!engramSleepSlugFromSessionKey(sessionKey)) {
+    return undefined;
+  }
+  try {
+    const routing = resolveEngramSleepRoutingProject(sessionKey);
+    return routing.kind === "project" ? routing.projectId : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function poolOfTurn(input: SessionTurnInput, sessionKey: string): { poolId?: string } {
-  const poolId =
-    input.poolId?.trim() ||
-    currentTurnUseScope()?.poolId ||
-    (input.now === undefined ? resolveTurnPoolIdOfSession({ sessionKey }) : undefined);
+  const explicitOrScoped = input.poolId?.trim() || currentTurnUseScope()?.poolId;
+  if (explicitOrScoped) {
+    return { poolId: explicitOrScoped };
+  }
+  if (input.now !== undefined) {
+    return {};
+  }
+  const projectId = resolveSleepRoutingProjectId(sessionKey);
+  const poolId = resolveTurnPoolIdOfSession({
+    sessionKey,
+    ...(projectId ? { projectId } : {}),
+  });
   return poolId ? { poolId } : {};
 }
 
