@@ -1714,6 +1714,83 @@ PATH="${OVR_BIN}:$PATH" STUB_DOCKER_STATE="$OVR_STATE" ARC_UPGRADE_SKIP_NOTES_AP
 assert_contains "$(cat "${OVR_DIR_G}/.env")" "TRAEFIK_IMAGE=traefik:v3.6.25" "8g: unquoted default with inline comment classifies as default and moves"
 assert_contains "$(cat "${OVR_DIR_G}/.env")" "QDRANT_IMAGE=registry.example.com/qdrant:v1.99.0 # custom override" "8g: unquoted override with inline comment survives untouched"
 
+# 8g2. Quoted defaults and overrides, with and without inline comments, across upgrade.sh,
+#      install.sh, restore.sh, and smoke-check.sh (compose-compatible parsing).
+OVR_DIR_G2="${WORK_ROOT}/ovr-g2"
+setup_ovr_install "$OVR_DIR_G2"
+sed -i 's|^TRAEFIK_IMAGE=.*|TRAEFIK_IMAGE="traefik:v3.6.20" # note|' "${OVR_DIR_G2}/.env"
+sed -i "s|^QDRANT_IMAGE=.*|QDRANT_IMAGE='qdrant/qdrant:v1.13.5' # single-quoted default|" "${OVR_DIR_G2}/.env"
+sed -i 's|^FOLD_VERSION=.*|FOLD_VERSION="0.6.3"|' "${OVR_DIR_G2}/.env"
+PATH="${OVR_BIN}:$PATH" STUB_DOCKER_STATE="$OVR_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  "${OVR_DIR_G2}/upgrade.sh" v4.2.0 --no-backup --skip-smoke --tarball-url "file://${TGZ_OVR_420}" >/dev/null 2>&1
+assert_contains "$(cat "${OVR_DIR_G2}/.env")" "TRAEFIK_IMAGE=traefik:v3.6.25" "8g2: double-quoted default with inline comment moves to new default"
+assert_contains "$(cat "${OVR_DIR_G2}/.env")" "QDRANT_IMAGE=qdrant/qdrant:v1.13.6" "8g2: single-quoted default with inline comment moves to new default"
+assert_contains "$(cat "${OVR_DIR_G2}/.env")" "FOLD_VERSION=0.6.4" "8g2: double-quoted default without comment moves to new default"
+
+OVR_DIR_G3="${WORK_ROOT}/ovr-g3"
+setup_ovr_install "$OVR_DIR_G3"
+sed -i 's|^TRAEFIK_IMAGE=.*|TRAEFIK_IMAGE="traefik:v3.6-custom" # keep me|' "${OVR_DIR_G3}/.env"
+sed -i "s|^QDRANT_IMAGE=.*|QDRANT_IMAGE='registry.example.com/qdrant:v1.99.0' # keep me|" "${OVR_DIR_G3}/.env"
+PATH="${OVR_BIN}:$PATH" STUB_DOCKER_STATE="$OVR_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  "${OVR_DIR_G3}/upgrade.sh" v4.2.0 --no-backup --skip-smoke --tarball-url "file://${TGZ_OVR_420}" >/dev/null 2>&1
+assert_contains "$(cat "${OVR_DIR_G3}/.env")" 'TRAEFIK_IMAGE="traefik:v3.6-custom" # keep me' "8g2: double-quoted override with inline comment survives untouched"
+assert_contains "$(cat "${OVR_DIR_G3}/.env")" "QDRANT_IMAGE='registry.example.com/qdrant:v1.99.0' # keep me" "8g2: single-quoted override with inline comment survives untouched"
+
+# Direct reader matrix across install.sh, upgrade.sh, restore.sh, and smoke-check.sh
+ENV_PARSE_FIXTURE="${WORK_ROOT}/env-parse-fixture.env"
+cat > "$ENV_PARSE_FIXTURE" <<'ENVFIX'
+UNQUOTED=plain-val
+UNQUOTED_COMMENT=plain-val # inline comment
+UNQUOTED_HASH=abc#def # comment after hash
+DQ_PLAIN="dq-val"
+DQ_COMMENT="dq-val" # trailing "comment"
+DQ_INNER_HASH="dq # kept" # trailing comment
+DQ_ESCAPED="a\"b\$c\\d" # escaped quotes
+SQ_PLAIN='sq-val'
+SQ_COMMENT='sq-val' # trailing 'comment'
+SQ_INNER_HASH='sq # kept' # trailing comment
+HTTP_PORT="9191" # custom port
+ENVFIX
+for script_name in install.sh upgrade.sh restore.sh; do
+  parse_script="${DEPLOY_DIR}/${script_name}"
+  for pair in \
+    "UNQUOTED|plain-val" \
+    "UNQUOTED_COMMENT|plain-val" \
+    "UNQUOTED_HASH|abc#def" \
+    "DQ_PLAIN|dq-val" \
+    "DQ_COMMENT|dq-val" \
+    "DQ_INNER_HASH|dq # kept" \
+    'DQ_ESCAPED|a"b$c\d' \
+    "SQ_PLAIN|sq-val" \
+    "SQ_COMMENT|sq-val" \
+    "SQ_INNER_HASH|sq # kept" \
+    "HTTP_PORT|9191"; do
+    k="${pair%%|*}"
+    want="${pair#*|}"
+    got="$(bash -c 'source <(sed -e "s/^main \"\$@\"\$//" "$1"); read_env_value "$2" "$3"' _ "$parse_script" "$ENV_PARSE_FIXTURE" "$k")"
+    assert_eq "$got" "$want" "8g2: ${script_name} read_env_value ${k}"
+  done
+done
+# smoke-check.sh parses quoted HTTP_PORT with inline comment
+SMK_PARSE_DIR="${WORK_ROOT}/smk-parse-dir"
+mkdir -p "$SMK_PARSE_DIR"
+cp "${DEPLOY_DIR}/smoke-check.sh" "$SMK_PARSE_DIR/"
+printf 'HTTP_PORT="9292" # custom port\n' > "${SMK_PARSE_DIR}/.env"
+SMK_PARSE_BIN="${WORK_ROOT}/smk-parse-bin"
+mkdir -p "$SMK_PARSE_BIN"
+cat > "${SMK_PARSE_BIN}/curl" <<'STUBC'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "${SMK_PARSE_CURL_LOG:?}"
+exit 7
+STUBC
+chmod +x "${SMK_PARSE_BIN}/curl"
+: > "${WORK_ROOT}/smk-parse-curl.log"
+set +e
+PATH="${SMK_PARSE_BIN}:$PATH" SMK_PARSE_CURL_LOG="${WORK_ROOT}/smk-parse-curl.log" SMOKE_TIMEOUT_S=0 SMOKE_UI_TIMEOUT_S=0 SMOKE_CHECK_DOCKER=0 \
+  "${SMK_PARSE_DIR}/smoke-check.sh" >/dev/null 2>&1
+set -e
+assert_contains "$(cat "${WORK_ROOT}/smk-parse-curl.log")" "http://localhost:9292/health" "8g2: smoke-check.sh parses quoted HTTP_PORT with inline comment"
+
 # 8h. Pre-pull honours docker-compose.override.yml when present
 OVR_DIR_H="${WORK_ROOT}/ovr-h"
 setup_ovr_install "$OVR_DIR_H"

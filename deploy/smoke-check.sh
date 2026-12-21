@@ -18,22 +18,76 @@ set -euo pipefail
 
 SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)"
 
+# Parse one value from a KEY=VALUE .env line the way Docker Compose (compose-go) does:
+# a quoted value ends at its closing quote; an unquoted value ends at whitespace + '#'.
+parse_env_value() {
+  local val="$1"
+  local val_trimmed="${val#"${val%%[![:space:]]*}"}"
+  if [[ "$val_trimmed" == \'* ]]; then
+    local rest="${val_trimmed:1}"
+    if [[ "$rest" == *\'* ]]; then
+      printf '%s' "${rest%%\'*}"
+      return 0
+    fi
+    printf '%s' "$val_trimmed"
+    return 0
+  elif [[ "$val_trimmed" == \"* ]]; then
+    local out="" ch next i=1 len=${#val_trimmed} closed=0
+    while (( i < len )); do
+      ch="${val_trimmed:i:1}"
+      if [[ "$ch" == "\\" && $((i + 1)) -lt len ]]; then
+        next="${val_trimmed:i+1:1}"
+        case "$next" in
+          '"'|'$'|'\') out+="$next" ;;
+          *) out+="\\$next" ;;
+        esac
+        i=$((i + 2))
+      elif [[ "$ch" == '"' ]]; then
+        closed=1
+        break
+      else
+        out+="$ch"
+        i=$((i + 1))
+      fi
+    done
+    if (( closed == 1 )); then
+      printf '%s' "$out"
+      return 0
+    fi
+    printf '%s' "$val_trimmed"
+    return 0
+  else
+    if [[ "$val_trimmed" == \#* ]]; then
+      printf ''
+      return 0
+    fi
+    val="${val_trimmed%%[[:space:]]#*}"
+    val="${val%"${val##*[![:space:]]}"}"
+    printf '%s' "$val"
+    return 0
+  fi
+}
+
 # Read HTTP_PORT from deploy/.env (takes precedence over a shell HTTP_PORT)
 # and optional SMOKE_* flags without exporting secrets from .env.
 ENV_HTTP_PORT=""
 if [[ -f "$SCRIPT_DIR/.env" ]]; then
   while IFS= read -r line || [[ -n "$line" ]]; do
     line="${line%$'\r'}"
-    [[ -z "$line" || "$line" == \#* ]] && continue
-    if [[ "$line" =~ ^([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]]; then
-      key="${BASH_REMATCH[1]}"
-      val="${BASH_REMATCH[2]}"
-      val="${val#\"}" ; val="${val%\"}"
-      val="${val#\'}" ; val="${val%\'}"
+    trimmed_line="${line#"${line%%[![:space:]]*}"}"
+    [[ -z "$trimmed_line" || "$trimmed_line" == \#* ]] && continue
+    if [[ "$trimmed_line" == *=* ]]; then
+      key="${trimmed_line%%=*}"
+      val="${trimmed_line#*=}"
+      if [[ "$key" =~ ^export[[:space:]]+(.+)$ ]]; then
+        key="${BASH_REMATCH[1]}"
+      fi
+      key="${key#"${key%%[![:space:]]*}"}"
+      key="${key%"${key##*[![:space:]]}"}"
       if [[ "$key" == "HTTP_PORT" ]]; then
-        ENV_HTTP_PORT="$val"
-      elif [[ "$key" == SMOKE_* && -z "${!key+x}" ]]; then
-        export "$key=$val"
+        ENV_HTTP_PORT="$(parse_env_value "$val")"
+      elif [[ "$key" =~ ^SMOKE_[A-Za-z0-9_]*$ && -z "${!key+x}" ]]; then
+        export "$key=$(parse_env_value "$val")"
       fi
     fi
   done < "$SCRIPT_DIR/.env"

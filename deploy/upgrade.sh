@@ -479,6 +479,56 @@ parse_env_key() {
   printf '%s' "$raw_key"
 }
 
+# Parse one value from a KEY=VALUE .env line the way Docker Compose (compose-go) does:
+# a quoted value ends at its closing quote; an unquoted value ends at whitespace + '#'.
+parse_env_value() {
+  local val="$1"
+  local val_trimmed="${val#"${val%%[![:space:]]*}"}"
+  if [[ "$val_trimmed" == \'* ]]; then
+    local rest="${val_trimmed:1}"
+    if [[ "$rest" == *\'* ]]; then
+      printf '%s' "${rest%%\'*}"
+      return 0
+    fi
+    printf '%s' "$val_trimmed"
+    return 0
+  elif [[ "$val_trimmed" == \"* ]]; then
+    local out="" ch next i=1 len=${#val_trimmed} closed=0
+    while (( i < len )); do
+      ch="${val_trimmed:i:1}"
+      if [[ "$ch" == "\\" && $((i + 1)) -lt len ]]; then
+        next="${val_trimmed:i+1:1}"
+        case "$next" in
+          '"'|'$'|'\') out+="$next" ;;
+          *) out+="\\$next" ;;
+        esac
+        i=$((i + 2))
+      elif [[ "$ch" == '"' ]]; then
+        closed=1
+        break
+      else
+        out+="$ch"
+        i=$((i + 1))
+      fi
+    done
+    if (( closed == 1 )); then
+      printf '%s' "$out"
+      return 0
+    fi
+    printf '%s' "$val_trimmed"
+    return 0
+  else
+    if [[ "$val_trimmed" == \#* ]]; then
+      printf ''
+      return 0
+    fi
+    val="${val_trimmed%%[[:space:]]#*}"
+    val="${val%"${val##*[![:space:]]}"}"
+    printf '%s' "$val"
+    return 0
+  fi
+}
+
 read_env_value() {
   local file="$1"
   local target_key="$2"
@@ -494,26 +544,7 @@ read_env_value() {
       key="$(parse_env_key "${trimmed_line%%=*}")"
       val="${trimmed_line#*=}"
       if [[ "$key" == "$target_key" ]]; then
-        if [[ "$val" == \'*\' && ${#val} -ge 2 ]]; then
-          val="${val:1:${#val}-2}"
-          val="${val//\\\'/\'}"
-        elif [[ "$val" == \"*\" && ${#val} -ge 2 ]]; then
-          val="${val:1:${#val}-2}"
-          val="${val//\\\"/\"}"
-          val="${val//\\\$/\$}"
-          val="${val//\\\\/\\}"
-        else
-          # Unquoted value: strip inline comment (# preceded by whitespace, or leading #)
-          # and trailing whitespace, matching compose-go's dotenv parser.
-          local val_trimmed="${val#"${val%%[![:space:]]*}"}"
-          if [[ "$val_trimmed" == \#* ]]; then
-            val=""
-          else
-            val="${val%%[[:space:]]#*}"
-            val="${val%"${val##*[![:space:]]}"}"
-          fi
-        fi
-        last_val="$val"
+        last_val="$(parse_env_value "$val")"
         found=1
       fi
     fi
