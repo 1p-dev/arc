@@ -47,6 +47,7 @@ The upgrade script shows the release notes, offers a full backup of Arc and Fold
 - Pass `--backup` to back up without prompting, or `--no-backup` to skip the backup.
 - Moving to an older version is refused unless you pass `--restore <backup-dir>`.
 - The upgrade checks RAM and free disk first, with the installer's limits (8 GiB, 15 GiB). Pass `--force-preflight` to go on anyway.
+- `upgrade.sh` replaces `.env` by a rename, so a symlinked `.env` becomes a plain file; point the link back afterwards if you keep `.env` elsewhere.
 
 **Fold comes with the upgrade.** An Arc installed without Fold gets Fold and qdrant on its next upgrade, with no `.env` step: the gateway makes Fold's token itself (see [Fold's token](#folds-token)). Fold still needs an embedding provider. If `.env` has none, `./upgrade.sh` stops before changing anything and names the flag to add one, for example:
 
