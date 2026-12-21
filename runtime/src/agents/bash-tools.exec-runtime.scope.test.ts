@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearConfigCache, type PlayerOneConfig } from "../config/config.js";
 import {
   EXEC_SCOPE_DESCRIPTION,
+  EXEC_SCOPE_LAUNCH_FAILURE_NOTE,
   EXEC_SYSTEMD_SLICE,
   resetExecScopeProbeCacheForTests,
   resolveDefaultExecScopePolicy,
@@ -258,22 +259,102 @@ describe("runExecProcess systemd scope integration", () => {
     expect(spawnMock).toHaveBeenCalledTimes(1);
   });
 
-  it.skipIf(!isLinux)(
-    "retries unwrapped ONCE when systemd-run fails pre-exec (exit 1, 0 stdout, bus stderr)",
-    async () => {
-      spawnMock
-        .mockImplementationOnce(async (input) => {
-          input.onStderr?.("Failed to connect to bus: No medium found\n");
-          return makeManagedRun({ exitCode: 1 });
-        })
-        .mockImplementationOnce(async (input) => {
-          input.onStdout?.("real-output\n");
-          return makeManagedRun({ exitCode: 0 });
-        });
+  // A command's own stderr can read exactly like systemd-run's ("Failed to
+  // connect to bus" from a nested systemctl, "Operation not permitted" from a
+  // write), so no post-exit guess may ever run a command a second time.
+  it.skipIf(!isLinux).each([
+    { mode: "child" as const, usePty: false },
+    { mode: "pty" as const, usePty: true },
+  ])("never re-runs a $mode command whose own error reads like systemd-run, and cools down", async ({ usePty }) => {
+    let sideEffects = 0;
+    spawnMock.mockImplementation(async (input) => {
+      sideEffects += 1;
+      if (sideEffects === 1) {
+        const text = "Failed to connect to bus: No medium found\n";
+        if (input.mode === "pty") {
+          input.onStdout?.(text);
+        } else {
+          input.onStderr?.(text);
+        }
+        return makeManagedRun({ exitCode: 1 });
+      }
+      return makeManagedRun({ exitCode: 0 });
+    });
 
-      const handle = await runExecProcess({
-        command: "echo real-output",
-        workdir: process.cwd(),
+    const handle = await runExecProcess({
+      command: "echo once >> ledger && systemctl --user is-active foo",
+      workdir: process.cwd(),
+      env: { PATH: "/usr/bin" },
+      usePty,
+      warnings: [],
+      maxOutput: 10_000,
+      pendingMaxOutput: 10_000,
+      notifyOnExit: false,
+      timeoutSec: 30,
+      scopeProbeDeps: availableProbeDeps,
+    });
+    const outcome = await handle.promise;
+
+    expect(sideEffects).toBe(1);
+    expect(spawnMock).toHaveBeenCalledTimes(1);
+    expect(outcome.exitCode).toBe(1);
+    expect(outcome.aggregated).toContain("Failed to connect to bus");
+    expect(outcome.aggregated).toContain(EXEC_SCOPE_LAUNCH_FAILURE_NOTE);
+    expect(logWarnMock).toHaveBeenCalledWith(expect.stringContaining("rerun=false"));
+
+    // The cooldown sends the next command unscoped, PTY included.
+    const next = await runExecProcess({
+      command: "echo next",
+      workdir: process.cwd(),
+      env: { PATH: "/usr/bin" },
+      usePty,
+      warnings: [],
+      maxOutput: 10_000,
+      pendingMaxOutput: 10_000,
+      notifyOnExit: false,
+      timeoutSec: 30,
+      scopeProbeDeps: availableProbeDeps,
+    });
+    await next.promise;
+    const nextCall = spawnMock.mock.calls[1]?.[0];
+    expect(nextCall?.systemdScopeUnit).toBeUndefined();
+    if (nextCall?.mode === "pty") {
+      expect(nextCall.ptyArgv).toBeUndefined();
+    } else {
+      expect(nextCall?.argv[0]).toBe("/bin/bash");
+    }
+  });
+
+  it.skipIf(!isLinux)("adds no scope note to an ordinary failure", async () => {
+    spawnMock.mockImplementationOnce(async (input) => {
+      input.onStderr?.("grep: nothing.txt: No such file or directory\n");
+      return makeManagedRun({ exitCode: 2 });
+    });
+    const handle = await runExecProcess({
+      command: "grep x nothing.txt",
+      workdir: process.cwd(),
+      env: { PATH: "/usr/bin" },
+      usePty: false,
+      warnings: [],
+      maxOutput: 10_000,
+      pendingMaxOutput: 10_000,
+      notifyOnExit: false,
+      timeoutSec: 30,
+      scopeProbeDeps: availableProbeDeps,
+    });
+    const outcome = await handle.promise;
+    expect(outcome.aggregated).not.toContain(EXEC_SCOPE_LAUNCH_FAILURE_NOTE);
+    expect(spawnMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.skipIf(!isLinux)("does not retry unscoped when the spawn fails for a bad working directory", async () => {
+    spawnMock.mockRejectedValueOnce(
+      Object.assign(new Error("spawn /bin/bash ENOENT"), { code: "ENOENT", syscall: "uv_chdir" }),
+    );
+    await expect(
+      runExecProcess({
+        command: "echo hi",
+        workdir: "/nonexistent-dir",
         env: { PATH: "/usr/bin" },
         usePty: false,
         warnings: [],
@@ -282,20 +363,67 @@ describe("runExecProcess systemd scope integration", () => {
         notifyOnExit: false,
         timeoutSec: 30,
         scopeProbeDeps: availableProbeDeps,
-      });
-      const outcome = await handle.promise;
+      }),
+    ).rejects.toThrow("ENOENT");
+    expect(spawnMock).toHaveBeenCalledTimes(1);
+  });
 
-      expect(outcome.status).toBe("completed");
-      expect(outcome.exitCode).toBe(0);
-      expect(outcome.aggregated).toBe("real-output");
-      expect(outcome.aggregated).not.toContain("Failed to connect to bus");
-      expect(spawnMock).toHaveBeenCalledTimes(2);
-      const secondCall = spawnMock.mock.calls[1]?.[0];
-      expect(secondCall?.mode === "child" ? secondCall.argv : null).toEqual(["/bin/bash", "-c", "echo real-output"]);
-      expect(secondCall?.systemdScopeUnit).toBeUndefined();
-      expect(logWarnMock).toHaveBeenCalledWith(expect.stringContaining("evt=exec.scope.fallback"));
-    },
-  );
+  it.skipIf(!isLinux)("sizes a budgeted command above its admitted share and the slice above the pool", async () => {
+    const GiB = 1024 ** 3;
+    const slices: Array<{ high?: string; max?: string }> = [];
+    spawnMock.mockImplementationOnce(async () => makeManagedRun({ exitCode: 0 }));
+    const handle = await runExecProcess({
+      command: "echo sized",
+      workdir: process.cwd(),
+      env: { PATH: "/usr/bin" },
+      usePty: false,
+      warnings: [],
+      maxOutput: 10_000,
+      pendingMaxOutput: 10_000,
+      notifyOnExit: false,
+      timeoutSec: 30,
+      memoryBudget: { memoryLimitBytes: 1.5 * GiB, nodeHeapMiB: 1024, sampleMilliseconds: 500 },
+      scopePolicy: resolveDefaultExecScopePolicy(64 * GiB),
+      scopeEnvelope: { aggregatePoolBytes: 3 * GiB, perCommandLimitBytes: 2 * GiB },
+      scopeProbeDeps: {
+        ...availableProbeDeps,
+        applySliceProperties: (_env, _policy, opts) => {
+          slices.push({ high: opts?.sliceMemoryHigh, max: opts?.sliceMemoryMax });
+          return { ok: true };
+        },
+      },
+    });
+    await handle.promise;
+    const call = spawnMock.mock.calls[0]?.[0];
+    const argv = call?.mode === "child" ? call.argv : [];
+    expect(argv).toContain("MemoryHigh=2304M");
+    expect(argv).toContain("MemoryMax=2560M");
+    expect(slices[0]).toEqual({ high: "3328M", max: "3584M" });
+  });
+
+  it.skipIf(!isLinux)("gives a run with no admitted budget the slice's caps, not the 2G default", async () => {
+    const GiB = 1024 ** 3;
+    spawnMock.mockImplementationOnce(async () => makeManagedRun({ exitCode: 0 }));
+    const handle = await runExecProcess({
+      command: "make build",
+      workdir: process.cwd(),
+      env: { PATH: "/usr/bin" },
+      usePty: false,
+      warnings: [],
+      maxOutput: 10_000,
+      pendingMaxOutput: 10_000,
+      notifyOnExit: false,
+      timeoutSec: 30,
+      scopePolicy: resolveDefaultExecScopePolicy(64 * GiB),
+      scopeEnvelope: { aggregatePoolBytes: 3 * GiB, perCommandLimitBytes: 1 * GiB },
+      scopeProbeDeps: availableProbeDeps,
+    });
+    await handle.promise;
+    const call = spawnMock.mock.calls[0]?.[0];
+    const argv = call?.mode === "child" ? call.argv : [];
+    expect(argv).toContain("MemoryHigh=3328M");
+    expect(argv).toContain("MemoryMax=3584M");
+  });
 
   it.skipIf(!isLinux)("retries unwrapped ONCE on ENOENT spawn error", async () => {
     spawnMock
@@ -323,6 +451,36 @@ describe("runExecProcess systemd scope integration", () => {
     expect(outcome.status).toBe("completed");
     expect(outcome.aggregated).toBe("plain-ok");
     expect(spawnMock).toHaveBeenCalledTimes(2);
+  });
+
+  it.skipIf(!isLinux)("keeps the terminal when only systemd-run fails to spawn for a PTY", async () => {
+    spawnMock
+      .mockRejectedValueOnce(Object.assign(new Error("posix_spawnp failed."), { code: undefined }))
+      .mockImplementationOnce(async (input) => {
+        input.onStdout?.("pty-ok\r\n");
+        return makeManagedRun({ exitCode: 0 });
+      });
+    const warnings: string[] = [];
+    const handle = await runExecProcess({
+      command: "echo pty-ok",
+      workdir: process.cwd(),
+      env: { PATH: "/usr/bin" },
+      usePty: true,
+      warnings,
+      maxOutput: 10_000,
+      pendingMaxOutput: 10_000,
+      notifyOnExit: false,
+      timeoutSec: 30,
+      scopeProbeDeps: availableProbeDeps,
+    });
+    const outcome = await handle.promise;
+    expect(outcome.status).toBe("completed");
+    expect(spawnMock).toHaveBeenCalledTimes(2);
+    const retry = spawnMock.mock.calls[1]?.[0];
+    expect(retry?.mode).toBe("pty");
+    expect(retry?.mode === "pty" ? retry.ptyArgv : "not-pty").toBeUndefined();
+    expect(retry?.systemdScopeUnit).toBeUndefined();
+    expect(warnings).toEqual([]);
   });
 
   it.skipIf(!isLinux)("does NOT wrap sandboxed (Docker/SSH) exec commands", async () => {

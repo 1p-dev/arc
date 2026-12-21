@@ -8,17 +8,19 @@ import {
   DEFAULT_EXEC_SCOPE_SLICE_MEMORY_MAX,
   EXEC_SCOPE_DESCRIPTION,
   EXEC_SYSTEMD_SLICE,
-  isExecScopeLaunchFailure,
+  isSystemdRunSpawnError,
   isValidExecScopeUnitName,
   markExecScopeFallbackCooldown,
   parseSystemdAbsoluteMemoryBytes,
   probeExecSystemdScopeAvailability,
   resetExecScopeProbeCacheForTests,
   resolveDefaultExecScopePolicy,
-  resolveEffectiveExecCommandScopeCaps,
+  looksLikeExecScopeLaunchFailure,
+  resolveExecScopeCaps,
   resolveExecScopePolicy,
   stopExecSystemdScope,
 } from "./exec-systemd-scope.js";
+import { resolveExecScopeAdmissionEnvelope } from "./resource-exec-budget.js";
 
 const GiB = 1024 ** 3;
 const MiB = 1024 ** 2;
@@ -103,23 +105,38 @@ describe("exec-systemd-scope", () => {
     });
   });
 
-  describe("resolveEffectiveExecCommandScopeCaps", () => {
-    it("lifts unconfigured default caps above an admitted memoryBudget with headroom", () => {
+  describe("resolveExecScopeCaps", () => {
+    it("lifts a budgeted command's default caps above its admitted share with headroom", () => {
       const policy = resolveDefaultExecScopePolicy(32 * GiB);
       // mai standard 1024 MiB admission -> high lifts to 1280M (1024 + 256), max stays 2G (>= 1536M)
-      const maiCaps = resolveEffectiveExecCommandScopeCaps({ policy, memoryBudgetBytes: 1024 * MiB });
+      const maiCaps = resolveExecScopeCaps({
+        policy,
+        hasBudget: true,
+        memoryBudgetBytes: 1024 * MiB,
+        totalMemoryBytes: 32 * GiB,
+      });
       expect(maiCaps.memoryHigh).toBe("1280M");
       expect(maiCaps.memoryMax).toBe("2G");
 
       // 2560 MiB admission -> high lifts to 2816M, max lifts to 3G (3072M)
-      const bigCaps = resolveEffectiveExecCommandScopeCaps({ policy, memoryBudgetBytes: 2560 * MiB });
+      const bigCaps = resolveExecScopeCaps({
+        policy,
+        hasBudget: true,
+        memoryBudgetBytes: 2560 * MiB,
+        totalMemoryBytes: 32 * GiB,
+      });
       expect(bigCaps.memoryHigh).toBe("2816M");
       expect(bigCaps.memoryMax).toBe("3G");
     });
 
     it("keeps full default headroom for lightweight 128 MiB commands", () => {
       const policy = resolveDefaultExecScopePolicy(32 * GiB);
-      const caps = resolveEffectiveExecCommandScopeCaps({ policy, memoryBudgetBytes: 128 * MiB });
+      const caps = resolveExecScopeCaps({
+        policy,
+        hasBudget: true,
+        memoryBudgetBytes: 128 * MiB,
+        totalMemoryBytes: 32 * GiB,
+      });
       expect(caps.memoryHigh).toBe("1G");
       expect(caps.memoryMax).toBe("2G");
     });
@@ -129,15 +146,77 @@ describe("exec-systemd-scope", () => {
         {
           resources: {
             exec: {
-              scope: { memoryHigh: "1536M", memoryMax: "2G" },
+              scope: { memoryHigh: "1536M", memoryMax: "2G", sliceMemoryHigh: "2G", sliceMemoryMax: "3G" },
             },
           },
         } as never,
         32 * GiB,
       );
-      const caps = resolveEffectiveExecCommandScopeCaps({ policy, memoryBudgetBytes: 2048 * MiB });
-      expect(caps.memoryHigh).toBe("1536M");
-      expect(caps.memoryMax).toBe("2G");
+      const caps = resolveExecScopeCaps({
+        policy,
+        envelope: { aggregatePoolBytes: 4 * GiB, perCommandLimitBytes: 2 * GiB },
+        hasBudget: true,
+        memoryBudgetBytes: 2048 * MiB,
+        totalMemoryBytes: 32 * GiB,
+      });
+      expect(caps).toEqual({ memoryHigh: "1536M", memoryMax: "2G", sliceMemoryHigh: "2G", sliceMemoryMax: "3G" });
+    });
+
+    // mai: an 8 GiB gateway unit, exec.maxMemoryMiB 1024, so admission's pool is
+    // 4 GiB. At 5c7c258156 the slice stayed 2G/3G (and host fractions would clamp
+    // it to 2.8G on an 8 GiB host), so the kernel killed under Arc's own guard.
+    it("puts the slice above mai's admitted pool, through the host clamp, on an 8 GiB host", () => {
+      const host = 8 * GiB;
+      const cfg = { resources: { exec: { maxMemoryMiB: 1024 } } } as never;
+      const envelope = resolveExecScopeAdmissionEnvelope({ cfg, limitBytes: 8 * GiB, totalMemoryBytes: host });
+      expect(envelope).toEqual({ aggregatePoolBytes: 4 * GiB, perCommandLimitBytes: 1 * GiB });
+      const policy = resolveExecScopePolicy(cfg, host);
+      // The default policy alone is host-fraction clamped well under the pool.
+      expect(parseSystemdAbsoluteMemoryBytes(policy.sliceMemoryMax)).toBeLessThan(4 * GiB);
+
+      const caps = resolveExecScopeCaps({
+        policy,
+        envelope,
+        hasBudget: true,
+        memoryBudgetBytes: 1 * GiB,
+        totalMemoryBytes: host,
+      });
+      expect(parseSystemdAbsoluteMemoryBytes(caps.sliceMemoryHigh)).toBeGreaterThanOrEqual(4 * GiB + 256 * MiB);
+      expect(parseSystemdAbsoluteMemoryBytes(caps.sliceMemoryMax)).toBeGreaterThanOrEqual(4 * GiB + 512 * MiB);
+      expect(parseSystemdAbsoluteMemoryBytes(caps.memoryMax)).toBeGreaterThanOrEqual(1 * GiB + 512 * MiB);
+      expect(parseSystemdAbsoluteMemoryBytes(caps.memoryHigh)).toBeGreaterThanOrEqual(1 * GiB + 256 * MiB);
+    });
+
+    it("gives a run with no admitted budget the slice's caps on an 8 GiB host", () => {
+      const host = 8 * GiB;
+      const cfg = { resources: { exec: { maxMemoryMiB: 1024 } } } as never;
+      const envelope = resolveExecScopeAdmissionEnvelope({ cfg, limitBytes: 8 * GiB, totalMemoryBytes: host });
+      const policy = resolveExecScopePolicy(cfg, host);
+      const caps = resolveExecScopeCaps({ policy, envelope, hasBudget: false, totalMemoryBytes: host });
+      expect(caps.memoryMax).toBe(caps.sliceMemoryMax);
+      expect(caps.memoryHigh).toBe(caps.sliceMemoryHigh);
+      expect(parseSystemdAbsoluteMemoryBytes(caps.memoryMax)).toBeGreaterThan(2 * GiB);
+    });
+
+    it("never lifts past host RAM, and keeps high at or under max", () => {
+      const host = 2 * GiB;
+      const policy = resolveDefaultExecScopePolicy(host);
+      const caps = resolveExecScopeCaps({
+        policy,
+        envelope: { aggregatePoolBytes: 1.6 * GiB, perCommandLimitBytes: 1.6 * GiB },
+        hasBudget: true,
+        memoryBudgetBytes: 1.6 * GiB,
+        totalMemoryBytes: host,
+      });
+      for (const value of Object.values(caps)) {
+        expect(parseSystemdAbsoluteMemoryBytes(value)).toBeLessThanOrEqual(host);
+      }
+      expect(parseSystemdAbsoluteMemoryBytes(caps.memoryHigh)).toBeLessThanOrEqual(
+        parseSystemdAbsoluteMemoryBytes(caps.memoryMax) ?? 0,
+      );
+      expect(parseSystemdAbsoluteMemoryBytes(caps.sliceMemoryHigh)).toBeLessThanOrEqual(
+        parseSystemdAbsoluteMemoryBytes(caps.sliceMemoryMax) ?? 0,
+      );
     });
   });
 
@@ -364,91 +443,51 @@ describe("exec-systemd-scope", () => {
     });
   });
 
-  describe("isExecScopeLaunchFailure (non-idempotent-safe fallback)", () => {
-    it("returns true on spawn error (ENOENT)", () => {
-      expect(
-        isExecScopeLaunchFailure({
-          spawnError: Object.assign(new Error("spawn systemd-run ENOENT"), { code: "ENOENT" }),
-          exitCode: null,
-          exitSignal: null,
-          stdoutBytes: 0,
-          stderrTail: "",
-        }),
-      ).toBe(true);
+  describe("isSystemdRunSpawnError (the only unscoped retry)", () => {
+    it("is true only when systemd-run itself never ran", () => {
+      expect(isSystemdRunSpawnError(Object.assign(new Error("spawn systemd-run ENOENT"), { code: "ENOENT" }))).toBe(
+        true,
+      );
+      expect(isSystemdRunSpawnError(Object.assign(new Error("x"), { code: "EACCES", path: "systemd-run" }))).toBe(true);
+      expect(isSystemdRunSpawnError(new Error("posix_spawnp failed."))).toBe(true);
     });
 
-    it("NEVER retries a silent exit-1 command (protects non-idempotent commands)", () => {
+    it("is false for a bad working directory, other binaries and non-errors", () => {
       expect(
-        isExecScopeLaunchFailure({
-          spawnError: null,
-          exitCode: 1,
-          exitSignal: null,
-          stdoutBytes: 0,
-          stderrTail: "",
-        }),
+        isSystemdRunSpawnError(
+          Object.assign(new Error("spawn systemd-run ENOENT"), { code: "ENOENT", syscall: "uv_chdir" }),
+        ),
       ).toBe(false);
+      expect(isSystemdRunSpawnError(Object.assign(new Error("spawn /bin/bash ENOENT"), { code: "ENOENT" }))).toBe(
+        false,
+      );
+      expect(isSystemdRunSpawnError(new Error("PTY support is unavailable"))).toBe(false);
+      expect(isSystemdRunSpawnError(null)).toBe(false);
     });
+  });
 
-    it("NEVER retries when stdout bytes were already emitted", () => {
+  describe("looksLikeExecScopeLaunchFailure (cooldown and note only, never a re-run)", () => {
+    const base = { exitCode: 1, exitSignal: null, stdoutBytes: 0 } as const;
+    it("matches exit 1 + no stdout + systemd-run-shaped text", () => {
       expect(
-        isExecScopeLaunchFailure({
-          spawnError: null,
-          exitCode: 1,
-          exitSignal: null,
-          stdoutBytes: 12,
-          stderrTail: "Failed to connect to bus: No medium found",
-        }),
-      ).toBe(false);
-    });
-
-    it("NEVER retries non-1 exit codes or signal deaths", () => {
-      expect(
-        isExecScopeLaunchFailure({
-          spawnError: null,
-          exitCode: 2,
-          exitSignal: null,
-          stdoutBytes: 0,
-          stderrTail: "Failed to connect to bus: No medium found",
-        }),
-      ).toBe(false);
-      expect(
-        isExecScopeLaunchFailure({
-          spawnError: null,
-          exitCode: 1,
-          exitSignal: "SIGTERM",
-          stdoutBytes: 0,
-          stderrTail: "Failed to connect to bus: No medium found",
-        }),
-      ).toBe(false);
-    });
-
-    it("retries ONLY on exit 1 + zero stdout + strict systemd-run stderr", () => {
-      expect(
-        isExecScopeLaunchFailure({
-          spawnError: null,
-          exitCode: 1,
-          exitSignal: null,
-          stdoutBytes: 0,
-          stderrTail: "Failed to connect to bus: No medium found\n",
-        }),
+        looksLikeExecScopeLaunchFailure({ ...base, stderrTail: "Failed to connect to bus: No medium found\n" }),
       ).toBe(true);
       expect(
-        isExecScopeLaunchFailure({
-          spawnError: null,
-          exitCode: 1,
-          exitSignal: null,
-          stdoutBytes: 0,
+        looksLikeExecScopeLaunchFailure({
+          ...base,
           stderrTail: "Failed to start transient scope unit: Connection timed out",
         }),
       ).toBe(true);
+    });
+
+    it("does not match silent exits, stdout, other codes, signals or ordinary errors", () => {
+      const bus = "Failed to connect to bus: No medium found";
+      expect(looksLikeExecScopeLaunchFailure({ ...base, stderrTail: "" })).toBe(false);
+      expect(looksLikeExecScopeLaunchFailure({ ...base, stdoutBytes: 12, stderrTail: bus })).toBe(false);
+      expect(looksLikeExecScopeLaunchFailure({ ...base, exitCode: 2, stderrTail: bus })).toBe(false);
+      expect(looksLikeExecScopeLaunchFailure({ ...base, exitSignal: "SIGTERM", stderrTail: bus })).toBe(false);
       expect(
-        isExecScopeLaunchFailure({
-          spawnError: null,
-          exitCode: 1,
-          exitSignal: null,
-          stdoutBytes: 0,
-          stderrTail: "grep: /nonexistent: No such file or directory",
-        }),
+        looksLikeExecScopeLaunchFailure({ ...base, stderrTail: "grep: /nonexistent: No such file or directory" }),
       ).toBe(false);
     });
   });

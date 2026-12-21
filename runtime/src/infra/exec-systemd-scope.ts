@@ -89,7 +89,7 @@ export type ExecScopeProbeDeps = {
   applySliceProperties?: (
     env: NodeJS.ProcessEnv,
     policy: ExecScopePolicy,
-    opts?: { includeCpuWeight?: boolean },
+    opts?: { includeCpuWeight?: boolean; sliceMemoryHigh?: string; sliceMemoryMax?: string },
   ) => { ok: true } | { ok: false; detail: string };
   now?: () => number;
 };
@@ -248,38 +248,95 @@ export function resolveExecScopePolicy(cfg?: PlayerOneConfig, totalMemoryBytes =
 }
 
 /**
- * Resolves the effective per-command MemoryHigh / MemoryMax so an admitted
- * `memoryBudget` is never starved or silently OOM-killed below Arc's own PSS
- * limit. Unconfigured defaults lift above `memoryBudgetBytes` with page-cache
- * headroom (+256 MiB high / +512 MiB max); explicit operator caps are kept.
+ * What Arc's own exec memory admission allows on this instance, from the same
+ * formula (`resolveExecAdmissionLimits`) applied to the gateway's cgroup limit.
+ * The scope caps are sized from it so the kernel never kills before Arc's own
+ * guard does.
  */
-export function resolveEffectiveExecCommandScopeCaps(params: {
+export type ExecScopeAdmissionEnvelope = {
+  /** The shared pool every admitted exec reserves from. */
+  aggregatePoolBytes: number;
+  /** The most one admitted command may reserve. */
+  perCommandLimitBytes: number;
+};
+
+export type ExecScopeCaps = {
+  memoryHigh: string;
+  memoryMax: string;
+  sliceMemoryHigh: string;
+  sliceMemoryMax: string;
+};
+
+function positiveBytes(value: number | null | undefined): number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0;
+}
+
+/**
+ * Resolves the per-command and shared-slice MemoryHigh / MemoryMax.
+ *
+ * Arc's guard fires first: unconfigured slice caps sit at or above the admitted
+ * pool (+256 MiB high / +512 MiB max for page cache), and unconfigured
+ * per-command caps at or above what one admitted command may reserve. A run
+ * with no admitted budget (an approved run, or admission failing open) has no
+ * Arc guard at all, so its per-command caps are the slice's: it may use what
+ * all exec may use, and the slice still keeps it off the gateway.
+ *
+ * Lifted values are clamped to host RAM only, never to the default host
+ * fractions, so a clamp can't pull a cap back under the pool. Explicit
+ * operator values are kept as written.
+ */
+export function resolveExecScopeCaps(params: {
   policy: ExecScopePolicy;
+  envelope?: ExecScopeAdmissionEnvelope | null;
+  /** True when this command was admitted with a budget (and so runs under Arc's guard). */
+  hasBudget: boolean;
+  /** The command's own admitted budget, when it has one. */
   memoryBudgetBytes?: number | null;
-}): { memoryHigh: string; memoryMax: string } {
-  const baseHigh = parseSystemdAbsoluteMemoryBytes(params.policy.memoryHigh) ?? DEFAULT_CMD_HIGH_BYTES;
-  const baseMax = parseSystemdAbsoluteMemoryBytes(params.policy.memoryMax) ?? DEFAULT_CMD_MAX_BYTES;
-  const budget = params.memoryBudgetBytes;
-  if (typeof budget !== "number" || !Number.isFinite(budget) || budget <= 0) {
-    return { memoryHigh: params.policy.memoryHigh, memoryMax: params.policy.memoryMax };
-  }
-  const liftedHigh = params.policy.memoryHighExplicit
-    ? baseHigh
-    : Math.max(baseHigh, budget + EXEC_SCOPE_MEMORY_BUDGET_HIGH_HEADROOM_BYTES);
-  const liftedMax = params.policy.memoryMaxExplicit
-    ? baseMax
-    : Math.max(baseMax, budget + EXEC_SCOPE_MEMORY_BUDGET_MAX_HEADROOM_BYTES);
-  const effectiveMax = Math.max(liftedHigh, liftedMax);
-  const effectiveHigh = Math.min(liftedHigh, effectiveMax);
+  totalMemoryBytes?: number;
+}): ExecScopeCaps {
+  const { policy } = params;
+  const total = positiveBytes(params.totalMemoryBytes ?? os.totalmem());
+  const hostCap = total > 0 ? total : Number.POSITIVE_INFINITY;
+  const pool = positiveBytes(params.envelope?.aggregatePoolBytes);
+  const perCommand = Math.max(
+    positiveBytes(params.envelope?.perCommandLimitBytes),
+    positiveBytes(params.memoryBudgetBytes),
+  );
+  const lift = (base: number, needed: number): number => Math.max(base, Math.min(hostCap, needed));
+
+  const baseSliceHigh = parseSystemdAbsoluteMemoryBytes(policy.sliceMemoryHigh) ?? DEFAULT_SLICE_HIGH_BYTES;
+  const baseSliceMax = parseSystemdAbsoluteMemoryBytes(policy.sliceMemoryMax) ?? DEFAULT_SLICE_MAX_BYTES;
+  const sliceMaxBytes = policy.sliceMemoryMaxExplicit
+    ? baseSliceMax
+    : lift(baseSliceMax, pool > 0 ? pool + EXEC_SCOPE_MEMORY_BUDGET_MAX_HEADROOM_BYTES : 0);
+  const sliceHighLifted = policy.sliceMemoryHighExplicit
+    ? baseSliceHigh
+    : lift(baseSliceHigh, pool > 0 ? pool + EXEC_SCOPE_MEMORY_BUDGET_HIGH_HEADROOM_BYTES : 0);
+  const sliceHighBytes = policy.sliceMemoryHighExplicit ? sliceHighLifted : Math.min(sliceHighLifted, sliceMaxBytes);
+
+  const baseHigh = parseSystemdAbsoluteMemoryBytes(policy.memoryHigh) ?? DEFAULT_CMD_HIGH_BYTES;
+  const baseMax = parseSystemdAbsoluteMemoryBytes(policy.memoryMax) ?? DEFAULT_CMD_MAX_BYTES;
+  const neededMax = params.hasBudget
+    ? perCommand > 0
+      ? perCommand + EXEC_SCOPE_MEMORY_BUDGET_MAX_HEADROOM_BYTES
+      : 0
+    : sliceMaxBytes;
+  const neededHigh = params.hasBudget
+    ? perCommand > 0
+      ? perCommand + EXEC_SCOPE_MEMORY_BUDGET_HIGH_HEADROOM_BYTES
+      : 0
+    : sliceHighBytes;
+  const cmdMaxBytes = policy.memoryMaxExplicit ? baseMax : lift(baseMax, neededMax);
+  const cmdHighLifted = policy.memoryHighExplicit ? baseHigh : lift(baseHigh, neededHigh);
+  const cmdHighBytes = policy.memoryHighExplicit ? cmdHighLifted : Math.min(cmdHighLifted, cmdMaxBytes);
+
+  const show = (bytes: number, base: number, raw: string, explicit: boolean): string =>
+    explicit && bytes === base ? raw : formatSystemdMemorySize(bytes);
   return {
-    memoryHigh:
-      effectiveHigh === baseHigh && params.policy.memoryHighExplicit
-        ? params.policy.memoryHigh
-        : formatSystemdMemorySize(effectiveHigh),
-    memoryMax:
-      effectiveMax === baseMax && params.policy.memoryMaxExplicit
-        ? params.policy.memoryMax
-        : formatSystemdMemorySize(effectiveMax),
+    memoryHigh: show(cmdHighBytes, baseHigh, policy.memoryHigh, policy.memoryHighExplicit),
+    memoryMax: show(cmdMaxBytes, baseMax, policy.memoryMax, policy.memoryMaxExplicit),
+    sliceMemoryHigh: show(sliceHighBytes, baseSliceHigh, policy.sliceMemoryHigh, policy.sliceMemoryHighExplicit),
+    sliceMemoryMax: show(sliceMaxBytes, baseSliceMax, policy.sliceMemoryMax, policy.sliceMemoryMaxExplicit),
   };
 }
 
@@ -404,11 +461,11 @@ function defaultRunScopeProbe(
 function defaultApplySliceProperties(
   env: NodeJS.ProcessEnv,
   policy: ExecScopePolicy,
-  opts?: { includeCpuWeight?: boolean },
+  opts?: { includeCpuWeight?: boolean; sliceMemoryHigh?: string; sliceMemoryMax?: string },
 ): { ok: true } | { ok: false; detail: string } {
   const props = [
-    `MemoryHigh=${policy.sliceMemoryHigh}`,
-    `MemoryMax=${policy.sliceMemoryMax}`,
+    `MemoryHigh=${opts?.sliceMemoryHigh ?? policy.sliceMemoryHigh}`,
+    `MemoryMax=${opts?.sliceMemoryMax ?? policy.sliceMemoryMax}`,
     ...(opts?.includeCpuWeight !== false ? [`CPUWeight=${policy.cpuWeight}`] : []),
   ];
   const result = spawnSync("systemctl", ["--user", "set-property", "--runtime", EXEC_SYSTEMD_SLICE, ...props], {
@@ -435,16 +492,22 @@ function defaultApplySliceProperties(
 }
 
 /**
- * Checks once per (bus environment, policy) whether local exec commands can be
- * isolated in `app-playerone_exec.slice` via `systemd-run --user --scope`.
- * Skips silently on non-Linux, disabled policy, containers, and hosts without a
- * reachable systemd user bus. Tolerates hosts without `cpu` delegation by
- * degrading to memory-only slice properties instead of failing open.
+ * Checks once per (bus environment, policy, slice caps) whether local exec
+ * commands can be isolated in `app-playerone_exec.slice` via
+ * `systemd-run --user --scope`, and sets the slice's caps. Skips silently on
+ * non-Linux, disabled policy, containers, and hosts without a reachable systemd
+ * user bus. Tolerates hosts without `cpu` delegation by degrading to
+ * memory-only slice properties instead of failing open. The slice caps come
+ * from `resolveExecScopeCaps` with the instance's admission envelope, which
+ * changes only with config or the gateway's own limit, so the slice is set
+ * again only then.
  */
 export function probeExecSystemdScopeAvailability(params?: {
   platform?: NodeJS.Platform;
   env?: NodeJS.ProcessEnv;
   policy?: ExecScopePolicy;
+  envelope?: ExecScopeAdmissionEnvelope | null;
+  totalMemoryBytes?: number;
   deps?: ExecScopeProbeDeps;
 }): ExecScopeProbeResult {
   const platform = params?.platform ?? process.platform;
@@ -461,14 +524,21 @@ export function probeExecSystemdScopeAvailability(params?: {
   }
 
   const env = params?.env ?? process.env;
+  const { sliceMemoryHigh, sliceMemoryMax } = resolveExecScopeCaps({
+    policy,
+    envelope: params?.envelope,
+    hasBudget: true,
+    ...(params?.totalMemoryBytes !== undefined ? { totalMemoryBytes: params.totalMemoryBytes } : {}),
+  });
+  const sliceOpts = { sliceMemoryHigh, sliceMemoryMax };
   const cacheKey = [
     platform,
     env.XDG_RUNTIME_DIR?.trim() ?? "",
     env.DBUS_SESSION_BUS_ADDRESS?.trim() ?? "",
     policy.memoryHigh,
     policy.memoryMax,
-    policy.sliceMemoryHigh,
-    policy.sliceMemoryMax,
+    sliceMemoryHigh,
+    sliceMemoryMax,
     String(policy.cpuWeight),
   ].join("|");
   const cached = probeCache.get(cacheKey);
@@ -496,7 +566,7 @@ export function probeExecSystemdScopeAvailability(params?: {
   }
 
   const applySlice = params?.deps?.applySliceProperties ?? defaultApplySliceProperties;
-  const sliceWithCpu = applySlice(env, policy, { includeCpuWeight: true });
+  const sliceWithCpu = applySlice(env, policy, { includeCpuWeight: true, ...sliceOpts });
   if (sliceWithCpu.ok) {
     const result: ExecScopeProbeResult = {
       available: true,
@@ -509,7 +579,7 @@ export function probeExecSystemdScopeAvailability(params?: {
 
   // Host may not delegate the `cpu` controller to user units: retry memory-only
   // on the slice so page-cache isolation still works.
-  const sliceMemOnly = applySlice(env, policy, { includeCpuWeight: false });
+  const sliceMemOnly = applySlice(env, policy, { includeCpuWeight: false, ...sliceOpts });
   if (sliceMemOnly.ok) {
     const result: ExecScopeProbeResult = {
       available: true,
@@ -554,7 +624,10 @@ export function buildExecSystemdScopeLaunch(params: {
   childEnv: Record<string, string>;
   hostEnv?: NodeJS.ProcessEnv;
   policy: ExecScopePolicy;
+  /** The command's admitted budget; null or absent means it runs without Arc's guard. */
   memoryBudgetBytes?: number | null;
+  envelope?: ExecScopeAdmissionEnvelope | null;
+  totalMemoryBytes?: number;
   probeResult: Extract<ExecScopeProbeResult, { available: true }>;
   shortId?: string;
 }): ExecSystemdScopeLaunch {
@@ -565,9 +638,13 @@ export function buildExecSystemdScopeLaunch(params: {
   const rawShortId = params.shortId ?? crypto.randomBytes(4).toString("hex");
   const safeShortId = sanitizeExecScopeSegment(rawShortId).slice(0, 12) || "run";
   const scopeUnit = `${EXEC_SCOPE_UNIT_PREFIX}${safeSession}-${safeShortId}.scope`;
-  const caps = resolveEffectiveExecCommandScopeCaps({
+  const budget = positiveBytes(params.memoryBudgetBytes);
+  const caps = resolveExecScopeCaps({
     policy: params.policy,
-    memoryBudgetBytes: params.memoryBudgetBytes,
+    envelope: params.envelope,
+    hasBudget: budget > 0,
+    memoryBudgetBytes: budget,
+    ...(params.totalMemoryBytes !== undefined ? { totalMemoryBytes: params.totalMemoryBytes } : {}),
   });
 
   const hostEnv = params.hostEnv ?? process.env;
@@ -623,36 +700,60 @@ export function buildExecSystemdScopeLaunch(params: {
   };
 }
 
-const STRICT_SYSTEMD_RUN_ERROR_RE =
+const SYSTEMD_RUN_ERROR_RE =
   /^(?:Failed to (?:connect to bus|start transient scope unit|create bus connection|parse|set|allocate)|Unknown (?:property|assignment)|Operation not permitted|Cannot determine user|systemd-run:)/im;
 
 /**
- * Distinguishes a pre-exec `systemd-run` failure from a command's own exit so
- * non-idempotent commands (e.g. `rm foo && false` exiting 1 with empty stderr)
- * are NEVER double-executed on fallback.
+ * True only when a spawn error means `systemd-run` itself never ran (ENOENT,
+ * EACCES or EPERM on `systemd-run`, or the PTY's `posix_spawnp`), so the
+ * command cannot have started and running it unscoped is its first and only
+ * run. Never true for a bad working directory (`uv_chdir`).
  */
-export function isExecScopeLaunchFailure(params: {
-  spawnError: Error | null;
+export function isSystemdRunSpawnError(err: unknown): boolean {
+  if (!err || typeof err !== "object") {
+    return false;
+  }
+  const nodeErr = err as NodeJS.ErrnoException & { path?: unknown; syscall?: unknown };
+  if (nodeErr.syscall === "uv_chdir") {
+    return false;
+  }
+  const code = nodeErr.code;
+  const errPath = typeof nodeErr.path === "string" ? nodeErr.path : "";
+  const syscall = typeof nodeErr.syscall === "string" ? nodeErr.syscall : "";
+  const message = err instanceof Error ? err.message : String(err);
+  if (errPath === "systemd-run" || syscall === "spawn systemd-run") {
+    return code === "ENOENT" || code === "EACCES" || code === "EPERM";
+  }
+  if (/systemd-run|posix_spawnp/i.test(message)) {
+    return code === undefined || code === "ENOENT" || code === "EACCES" || code === "EPERM";
+  }
+  return false;
+}
+
+/**
+ * A guess, after the run has ended, that `systemd-run` failed before the
+ * command started: exit 1, no signal, no stdout, and systemd-run-shaped text.
+ * The command's own output can look the same, so this NEVER decides a re-run:
+ * once spawned, a command is never run again. It only starts the fallback
+ * cooldown (the next commands run unscoped for a while) and adds a note to the
+ * result. A false match costs one cooldown.
+ */
+export function looksLikeExecScopeLaunchFailure(params: {
   exitCode: number | null;
   exitSignal: NodeJS.Signals | number | null;
   stdoutBytes: number;
   stderrTail: string;
 }): boolean {
-  if (params.spawnError) {
-    return true;
-  }
-  if (params.exitCode !== 1 || params.exitSignal != null) {
-    return false;
-  }
-  if (params.stdoutBytes > 0) {
+  if (params.exitCode !== 1 || params.exitSignal != null || params.stdoutBytes > 0) {
     return false;
   }
   const trimmed = params.stderrTail.trim();
-  if (!trimmed) {
-    return false;
-  }
-  return STRICT_SYSTEMD_RUN_ERROR_RE.test(trimmed);
+  return trimmed.length > 0 && SYSTEMD_RUN_ERROR_RE.test(trimmed);
 }
+
+export const EXEC_SCOPE_LAUNCH_FAILURE_NOTE =
+  "Note: Arc's exec scope (systemd-run) may have failed before this command started; " +
+  "it was not run again. The next commands run unscoped for a short while, so run it again if it did not start.";
 
 /**
  * Stops a validated `player-one-exec-*.scope` unit by name via

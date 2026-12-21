@@ -243,6 +243,48 @@ function admissionConstraintNote(params: {
   return "Multiple protected-exec limits constrain this command.";
 }
 
+/**
+ * The pool and per-command share admission applies to a memory ceiling. One
+ * formula for admission and for the exec scope caps, so the kernel's caps can't
+ * drift below what Arc admits.
+ */
+export function resolveExecAdmissionLimits(
+  resolved: ResolvedExecMemoryConfig,
+  ceilingBytes: number,
+): { perCommandBytes: number; aggregatePoolBytes: number; operatorCeilingBytes: number; policyLimitBytes: number } {
+  const perCommandBytes = ceilingBytes * resolved.memoryFraction;
+  const aggregatePoolBytes = ceilingBytes * resolved.aggregateMemoryFraction;
+  const operatorCeilingBytes = resolved.maxMemoryMiB ? resolved.maxMemoryMiB * MIB : Number.POSITIVE_INFINITY;
+  const policyLimitBytes = Math.min(perCommandBytes, aggregatePoolBytes, operatorCeilingBytes);
+  return { perCommandBytes, aggregatePoolBytes, operatorCeilingBytes, policyLimitBytes };
+}
+
+/**
+ * The most admission could ever allow on this instance: the limits at the
+ * gateway's own cgroup limit (or host RAM where it has none, and never above
+ * host RAM). Admission's own ceiling is never above that limit, so caps sized
+ * from this sit at or above every admitted pool and command. Used by the exec
+ * scope caps; null when the host size is unknown.
+ */
+export function resolveExecScopeAdmissionEnvelope(params: {
+  cfg?: PlayerOneConfig;
+  limitBytes: number | null | undefined;
+  totalMemoryBytes: number;
+}): { aggregatePoolBytes: number; perCommandLimitBytes: number } | null {
+  const total =
+    Number.isFinite(params.totalMemoryBytes) && params.totalMemoryBytes > 0 ? params.totalMemoryBytes : null;
+  const limit = validBytes(params.limitBytes) && params.limitBytes > 0 ? params.limitBytes : null;
+  const ceilingBytes = limit !== null && total !== null ? Math.min(limit, total) : (limit ?? total);
+  if (ceilingBytes === null) {
+    return null;
+  }
+  const limits = resolveExecAdmissionLimits(resolveExecMemoryConfig(params.cfg), ceilingBytes);
+  return {
+    aggregatePoolBytes: Math.floor(limits.aggregatePoolBytes),
+    perCommandLimitBytes: Math.floor(limits.policyLimitBytes),
+  };
+}
+
 export function resolveExecMemoryAdmission(params: ExecMemoryAdmissionInput): ExecMemoryAdmission {
   const resolved = resolveExecMemoryConfig(params.cfg);
   const containerLimitBytes = params.containerLimitBytes;
@@ -259,16 +301,16 @@ export function resolveExecMemoryAdmission(params: ExecMemoryAdmissionInput): Ex
   }
 
   const reserveBytes = Math.max(resolved.minReserveMiB * MIB, containerLimitBytes * resolved.reserveFraction);
-  const perCommandBytes = containerLimitBytes * resolved.memoryFraction;
-  const aggregatePoolBytes = containerLimitBytes * resolved.aggregateMemoryFraction;
+  const { perCommandBytes, aggregatePoolBytes, operatorCeilingBytes, policyLimitBytes } = resolveExecAdmissionLimits(
+    resolved,
+    containerLimitBytes,
+  );
   const aggregateRemainingBytes = Math.max(0, aggregatePoolBytes - Math.max(0, params.activeReservedBytes));
   const safeHeadroomBytes = Math.max(0, containerLimitBytes - containerWorkingSetBytes - reserveBytes);
-  const operatorCeilingBytes = resolved.maxMemoryMiB ? resolved.maxMemoryMiB * MIB : Number.POSITIVE_INFINITY;
   const requestedCeilingBytes =
     typeof params.requestedMemoryMiB === "number" && Number.isFinite(params.requestedMemoryMiB)
       ? Math.floor(Math.max(DEFAULT_EXEC_LIGHTWEIGHT_MEMORY_MIB, params.requestedMemoryMiB)) * MIB
       : Number.POSITIVE_INFINITY;
-  const policyLimitBytes = Math.min(perCommandBytes, aggregatePoolBytes, operatorCeilingBytes);
   const policyAvailableBytes = Math.min(policyLimitBytes, requestedCeilingBytes);
   const availableBytes = Math.floor(
     Math.min(perCommandBytes, aggregateRemainingBytes, safeHeadroomBytes, operatorCeilingBytes, requestedCeilingBytes),
