@@ -52,6 +52,7 @@ import {
   type NotificationChannel,
 } from "../../notifications/index.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
+import { normaliseChannelTargets, type OperatorChannelTargets } from "./registry.js";
 import {
   listUnverifiedOperatorChannelRows,
   readOperatorChannelConfig,
@@ -339,6 +340,12 @@ describe("operator channel config verifiedBy attribution (T-2fc70f194207)", () =
       ).toBe(false);
     }
   });
+  /** The operator's channels and routing as the tool reads them, typed for the reads below. */
+  function operatorConfig(): { channels: OperatorChannelTargets; routing: Record<string, string[]> } {
+    const doc = readOperatorChannelConfig(paths);
+    return { channels: normaliseChannelTargets(doc.channels), routing: doc.routing ?? {} };
+  }
+
   /** A card the test answers by hand, and the notes the asking chat got. */
   function cardRig() {
     const lines: string[] = [];
@@ -388,11 +395,11 @@ describe("operator channel config verifiedBy attribution (T-2fc70f194207)", () =
     expect(rig.lines).toEqual([
       'Let agent "main" remove your "telegram" alert channel (1 target you verified)? Alerts will stop going there.',
     ]);
-    expect(readOperatorChannelConfig(paths).channels.telegram).toHaveLength(1);
+    expect(operatorConfig().channels.telegram).toHaveLength(1);
 
     await rig.answer(true);
     expect(rig.notes[0]).toContain('the change to the "telegram" channel is made');
-    const after = readOperatorChannelConfig(paths);
+    const after = operatorConfig();
     expect(after.channels.telegram).toBeUndefined();
     expect(after.routing.urgent).toEqual(["in-app"]);
   });
@@ -405,7 +412,7 @@ describe("operator channel config verifiedBy attribution (T-2fc70f194207)", () =
       (await tool.execute("call-clear", { action: "clear", channel: " Telegram" })).content[0].text,
     );
     expect(res).toMatchObject({ channel: "telegram", pending: true });
-    expect(readOperatorChannelConfig(paths).channels.telegram).toHaveLength(1);
+    expect(operatorConfig().channels.telegram).toHaveLength(1);
   });
 
   it("operator_channel_config clear keeps the operator's channel when the operator says no or does not answer", async () => {
@@ -416,7 +423,7 @@ describe("operator channel config verifiedBy attribution (T-2fc70f194207)", () =
       await tool.execute("call-clear", { action: "clear", channel: "telegram" });
       await rig.answer(reply);
       expect(rig.notes[0]).toContain("Nothing was changed in");
-      expect(readOperatorChannelConfig(paths).channels.telegram).toHaveLength(1);
+      expect(operatorConfig().channels.telegram).toHaveLength(1);
     }
   });
 
@@ -433,7 +440,7 @@ describe("operator channel config verifiedBy attribution (T-2fc70f194207)", () =
     );
     await rig.answer(true);
     expect(rig.notes[0]).toContain("changed since you asked");
-    expect(readOperatorChannelConfig(paths).channels.telegram).toHaveLength(2);
+    expect(operatorConfig().channels.telegram).toHaveLength(2);
   });
 
   it("operator_channel_config clear of a channel with no operator-verified targets raises no card", async () => {
@@ -443,7 +450,7 @@ describe("operator channel config verifiedBy attribution (T-2fc70f194207)", () =
     const res = JSON.parse((await tool.execute("call-clear", { action: "clear", channel: "slack" })).content[0].text);
     expect(res).toMatchObject({ removed: "slack" });
     expect(rig.lines).toEqual([]);
-    expect(readOperatorChannelConfig(paths).routing.urgent).toEqual(["in-app"]);
+    expect(operatorConfig().routing.urgent).toEqual(["in-app"]);
   });
 
   it("operator_channel_config clear with no chat to ask in refuses and removes nothing", async () => {
@@ -455,7 +462,7 @@ describe("operator channel config verifiedBy attribution (T-2fc70f194207)", () =
     );
     expect(res).toMatchObject({ error: "operator_unavailable" });
     expect(rig.lines).toEqual([]);
-    expect(readOperatorChannelConfig(paths).channels.telegram).toHaveLength(1);
+    expect(operatorConfig().channels.telegram).toHaveLength(1);
   });
 
   it("operator.setConfig clearing a channel (the operator's own clear) removes it at once, with no card", async () => {
@@ -470,7 +477,7 @@ describe("operator channel config verifiedBy attribution (T-2fc70f194207)", () =
       isWebchatConnect: () => false,
     });
     expect(respond).toHaveBeenCalledWith(true, expect.anything());
-    expect(readOperatorChannelConfig(paths).channels.telegram).toBeUndefined();
+    expect(operatorConfig().channels.telegram).toBeUndefined();
   });
   it("operator_channel_config set that drops an operator-verified channel with null asks on a card first", async () => {
     await seedOperatorTelegram();
@@ -483,11 +490,11 @@ describe("operator channel config verifiedBy attribution (T-2fc70f194207)", () =
     expect(rig.lines).toEqual([
       'Let agent "main" remove or change 1 alert target you verified on "telegram"? Alerts may stop going there.',
     ]);
-    expect(readOperatorChannelConfig(paths).channels.telegram).toHaveLength(1);
+    expect(operatorConfig().channels.telegram).toHaveLength(1);
 
     await rig.answer(true);
     expect(rig.notes[0]).toContain("the change to the alert channels is made");
-    expect(readOperatorChannelConfig(paths).channels.telegram).toBeUndefined();
+    expect(operatorConfig().channels.telegram).toBeUndefined();
   });
 
   it("operator_channel_config set that replaces or changes an operator-verified target keeps it unless the operator says yes", async () => {
@@ -526,7 +533,7 @@ describe("operator channel config verifiedBy attribution (T-2fc70f194207)", () =
       expect(res, JSON.stringify(channels)).toMatchObject({ pending: true });
       await rig.answer(false);
       expect(rig.notes[0]).toContain("Nothing was changed in");
-      expect(readOperatorChannelConfig(paths).channels.telegram, JSON.stringify(channels)).toEqual([
+      expect(operatorConfig().channels.telegram, JSON.stringify(channels)).toEqual([
         { chat_id: "100001", account: "tg-main" },
       ]);
     }
@@ -537,7 +544,7 @@ describe("operator channel config verifiedBy attribution (T-2fc70f194207)", () =
     const rig = cardRig();
     const tool = createOperatorChannelConfigTool("main", "agent:main:main", { card: rig.deps });
     await tool.execute("call-set", { action: "set", channels: { telegram: null }, routing: { low: ["telegram"] } });
-    expect(readOperatorChannelConfig(paths).routing.low ?? []).not.toContain("telegram");
+    expect(operatorConfig().routing.low ?? []).not.toContain("telegram");
     await writeOperatorChannelConfig(
       { channels: { telegram: [{ chat_id: "100001", account: "tg-main" }, { chat_id: "100002" }] } },
       paths,
@@ -545,7 +552,7 @@ describe("operator channel config verifiedBy attribution (T-2fc70f194207)", () =
     );
     await rig.answer(true);
     expect(rig.notes[0]).toContain("changed since you asked");
-    const after = readOperatorChannelConfig(paths);
+    const after = operatorConfig();
     expect(after.channels.telegram).toHaveLength(2);
     expect(after.routing.low ?? []).not.toContain("telegram");
   });
@@ -565,7 +572,7 @@ describe("operator channel config verifiedBy attribution (T-2fc70f194207)", () =
     );
     expect(res).toMatchObject({ message: "Operator channel config updated." });
     expect(rig.lines).toEqual([]);
-    const after = readOperatorChannelConfig(paths);
+    const after = operatorConfig();
     expect(after.channels.telegram).toEqual([{ chat_id: "100001", account: "tg-main" }]);
     expect(after.routing.low).toEqual(["telegram"]);
   });

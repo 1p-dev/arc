@@ -1124,7 +1124,7 @@ describe("2026-11-30-operator-channels-to-contact-card migration & mai parity", 
     // so the row stays unverified for operator routing until the operator verifies it via the UI.
     // The operator's own email targets are sent back as they are, so the set only adds one.
     const tool = createOperatorChannelConfigTool("main", "sess:test");
-    const operatorEmails = readOperatorChannelConfig(paths).channels.email ?? [];
+    const operatorEmails = normaliseChannelTargets(readOperatorChannelConfig(paths).channels).email ?? [];
     const setRes = await tool.execute("call-agent-set", {
       action: "set",
       channels: {
