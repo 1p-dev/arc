@@ -29,7 +29,7 @@ const inFlight = new Set<string>();
  * The pin's provider and model: an explicit provider, else a `provider/model`
  * value. A bare model with no provider is left alone rather than guessed.
  */
-function pinRef(entry: SessionEntry): { provider: string; model: string } | undefined {
+export function supersedablePinRef(entry: SessionEntry): { provider: string; model: string } | undefined {
   const model = entry.modelOverride?.trim();
   if (!model) {
     return undefined;
@@ -59,7 +59,7 @@ export function supersedeSessionModelPin(params: {
   if (!entry) {
     return false;
   }
-  const ref = pinRef(entry);
+  const ref = supersedablePinRef(entry);
   const successor = ref ? curatedSuccessor(ref.provider, ref.model) : undefined;
   if (!ref || !successor) {
     return false;
@@ -86,7 +86,9 @@ export function supersedeSessionModelPin(params: {
     )
     .then((updated) => {
       if (updated?.modelOverride === after) {
-        log.info(`moved chat ${sessionKey} from superseded ${ref.provider}/${ref.model} to ${successor}`);
+        log.info(
+          `moved chat ${sessionKey} from superseded ${ref.provider}/${ref.model} to ${ref.provider}/${successor}`,
+        );
       }
     })
     .catch((err) => {
