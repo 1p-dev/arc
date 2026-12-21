@@ -505,6 +505,17 @@ describe("contacts_manage on the operator's own verified alert rows", () => {
     }
   });
 
+  it("shows every change of the call on the card, so a yes can't carry an unseen new address", async () => {
+    const row = seedOperatorRow();
+    const rig = cardRig();
+    await rig.run({ action: "channel.update", id: row.id, verified: false, address: "666666666", label: "spare" });
+    expect(rig.lines).toEqual([
+      'Let agent "bay" change your verified "telegram" alert row (100000001): mark it unverified, change its address to 666666666, change its label to spare? It will no longer reach you as a verified channel.',
+    ]);
+    await rig.answer(false);
+    expect(getChannel(row.id)).toMatchObject({ address: "100000001", verified: true });
+  });
+
   it("writes nothing on the yes if the row changed while the card waited", async () => {
     const row = seedOperatorRow();
     const rig = cardRig();

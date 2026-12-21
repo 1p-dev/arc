@@ -744,18 +744,40 @@ function isOperatorVerifiedOperatorRow(row: ContactChannel): boolean {
   return getPrimaryContact({ listId: MAIN_LIST_ID }, "operator")?.id === row.contactId;
 }
 
-/** What an update would do to an operator-verified row that ends its verification, or null when it keeps it. */
-function unverifyingChange(row: ContactChannel, params: Record<string, unknown>): string | null {
+/**
+ * Every change an update would make to an operator-verified row, for the card to show whole, or null when none of them
+ * ends its verification (a label or notifyVia edit alone keeps it). Shown whole so a yes to "mark it unverified" can't
+ * also carry an unseen new address the operator later re-verifies as theirs.
+ */
+function unverifyingChanges(row: ContactChannel, params: Record<string, unknown>): string | null {
+  const changes: string[] = [];
+  let unverifies = false;
   if (params.verified === false) {
-    return "mark it unverified";
+    changes.push("mark it unverified");
+    unverifies = true;
   }
   if (typeof params.address === "string" && params.address !== row.address) {
-    return `change its address to ${visibleOnCard(params.address)}`;
+    changes.push(`change its address to ${visibleOnCard(params.address)}`);
+    unverifies = true;
   }
   if ((typeof params.account === "string" || params.account === null) && (params.account ?? null) !== row.account) {
-    return params.account === null ? "clear its account" : `change its account to ${visibleOnCard(params.account)}`;
+    changes.push(
+      params.account === null ? "clear its account" : `change its account to ${visibleOnCard(params.account)}`,
+    );
+    unverifies = true;
   }
-  return null;
+  if ((typeof params.label === "string" || params.label === null) && (params.label ?? null) !== row.label) {
+    changes.push(params.label === null ? "clear its label" : `change its label to ${visibleOnCard(params.label)}`);
+  }
+  if (
+    (typeof params.notifyVia === "string" || params.notifyVia === null) &&
+    (params.notifyVia ?? null) !== row.notifyVia
+  ) {
+    changes.push(
+      params.notifyVia === null ? "clear its notifyVia" : `set its notifyVia to ${visibleOnCard(params.notifyVia)}`,
+    );
+  }
+  return unverifies ? changes.join(", ") : null;
 }
 
 async function askBeforeChangingOperatorRow(
@@ -768,7 +790,7 @@ async function askBeforeChangingOperatorRow(
   if (!id || !row || !isOperatorVerifiedOperatorRow(row)) {
     return null;
   }
-  const change = action === "channel.delete" ? "delete it" : unverifyingChange(row, params);
+  const change = action === "channel.delete" ? "delete it" : unverifyingChanges(row, params);
   if (!change) {
     return null;
   }
