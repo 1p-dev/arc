@@ -1041,6 +1041,10 @@ export function eligibleHarnessesForEntry(
   const pool =
     activePool && !activePool.unreadable ? { id: activePool.pool.id, name: activePool.pool.name } : undefined;
   const now = params.now ?? Date.now();
+  const store =
+    modelRef && activePool && !activePool.unreadable
+      ? (params.store ?? ensureAuthProfileStore(resolvePlayerOneCodingAgentDir()))
+      : undefined;
   let cachedFamilyReader = deps.familyHarnessesOf;
   const getFamilyReader = () => (cachedFamilyReader ??= pluginFamilyReader(params.cfg));
   const lookupMeta =
@@ -1115,8 +1119,7 @@ export function eligibleHarnessesForEntry(
             reason: `${def.displayName} cannot reach ${modelRef.bare} through Arc's endpoint.`,
           };
         }
-        if (activePool && !activePool.unreadable) {
-          const store = params.store ?? ensureAuthProfileStore(resolvePlayerOneCodingAgentDir());
+        if (activePool && !activePool.unreadable && store) {
           const familyHarnessesOf = getFamilyReader();
           const list = listedAccountsFromPool({
             pool: activePool.pool,

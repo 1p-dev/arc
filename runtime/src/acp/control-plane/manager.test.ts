@@ -11,17 +11,28 @@ const hoisted = vi.hoisted(() => {
   const readAcpSessionEntryMock = vi.fn();
   const upsertAcpSessionMetaMock = vi.fn();
   const requireAcpRuntimeBackendMock = vi.fn();
+  const checkHarnessSessionPoolAllowedMock = vi.fn();
   return {
     listAcpSessionEntriesMock,
     readAcpSessionEntryMock,
     upsertAcpSessionMetaMock,
     requireAcpRuntimeBackendMock,
+    checkHarnessSessionPoolAllowedMock,
   };
 });
 
 vi.mock("../runtime/session-meta.js", () => ({
   listAcpSessionEntries: (params: unknown) => hoisted.listAcpSessionEntriesMock(params),
-  readAcpSessionEntry: (params: unknown) => hoisted.readAcpSessionEntryMock(params),
+  readAcpSessionEntry: (params: unknown) => {
+    const res: unknown = hoisted.readAcpSessionEntryMock(params);
+    if (res && typeof res === "object" && !("entry" in res) && "acp" in res) {
+      return {
+        ...(res as Record<string, unknown>),
+        entry: { acp: (res as { acp?: SessionAcpMeta }).acp },
+      };
+    }
+    return res;
+  },
   upsertAcpSessionMeta: (params: unknown) => hoisted.upsertAcpSessionMetaMock(params),
 }));
 
@@ -33,6 +44,7 @@ vi.mock("./harness-endpoint.runtime.js", () => ({
   readHarnessEndpointModels: async () => ({ main: "claude-opus-5-5", served: [] }),
   ensureHarnessSessionKey: async () => ({ keyId: "ak_test" }),
   endTakenHarnessSessionKey: async () => {},
+  checkHarnessSessionPoolAllowed: (params: unknown) => hoisted.checkHarnessSessionPoolAllowedMock(params),
 }));
 
 vi.mock("../runtime/registry.js", async (importOriginal) => {
@@ -167,6 +179,7 @@ describe("AcpSessionManager", () => {
     hoisted.readAcpSessionEntryMock.mockReset();
     hoisted.upsertAcpSessionMetaMock.mockReset().mockResolvedValue(null);
     hoisted.requireAcpRuntimeBackendMock.mockReset();
+    hoisted.checkHarnessSessionPoolAllowedMock.mockReset().mockResolvedValue({ ok: true });
   });
 
   it("marks ACP-shaped sessions without metadata as stale", () => {
@@ -2729,5 +2742,39 @@ describe("AcpSessionManager", () => {
         clearMeta: true,
       }),
     ).rejects.toThrow("disk locked");
+  });
+
+  it("fails closed when the session's settled pool refuses the harness on turn resume", async () => {
+    const runtimeState = createRuntime();
+    hoisted.requireAcpRuntimeBackendMock.mockReturnValue({
+      id: "acpx",
+      runtime: runtimeState.runtime,
+    });
+    hoisted.readAcpSessionEntryMock.mockReturnValue({
+      sessionKey: "agent:codex:acp:session-1",
+      storeSessionKey: "agent:codex:acp:session-1",
+      acp: readySessionMeta(),
+    });
+    hoisted.checkHarnessSessionPoolAllowedMock.mockResolvedValueOnce({
+      ok: false,
+      code: "pool_harness_not_allowed",
+      error: 'Account pool "Strict" does not allow Codex. Nothing was started.',
+    });
+
+    const manager = new AcpSessionManager();
+    await expect(
+      manager.runTurn({
+        cfg: baseCfg,
+        sessionKey: "agent:codex:acp:session-1",
+        text: "blocked turn",
+        mode: "prompt",
+        requestId: "r-pool-refused",
+      }),
+    ).rejects.toMatchObject({
+      code: "ACP_SESSION_INIT_FAILED",
+      message: expect.stringContaining("does not allow Codex"),
+    });
+    expect(runtimeState.ensureSession).not.toHaveBeenCalled();
+    expect(runtimeState.runTurn).not.toHaveBeenCalled();
   });
 });
