@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { Notice, NoticeEnd, NoticeText, NoticeTitle } from "@/components/ui/notice";
+import { Notice, NoticeText, NoticeTitle } from "@/components/ui/notice";
 import { Switch } from "@/components/ui/switch";
 import { POOL_HARNESS_IDS, POOL_NATIVE_HARNESS_ID, type AccountPool } from "@/gateway/accountPools";
 import { poolHarnessLabel } from "@/lib/accountPoolDisplay";
@@ -98,20 +98,22 @@ export function PoolAllowedHarnessesRow({
         <Notice tone="danger" accent role="alert" data-allowed-harnesses-invalid>
           <AlertTriangle aria-hidden="true" />
           <NoticeTitle>Allowed harnesses could not be read</NoticeTitle>
-          <NoticeText>{policy.reason}</NoticeText>
-          <NoticeEnd>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={busy}
-              onClick={() => void onChangeAllowed(null)}
-              data-allowed-harnesses-repair-reset
-              className="h-8 rounded-full px-3 text-xs [corner-shape:round] [@media(pointer:coarse)]:min-h-11"
-            >
-              Reset to all compatible
-            </Button>
-          </NoticeEnd>
+          <NoticeText className="space-y-2">
+            <p className="text-xs">{policy.reason}</p>
+            <div className="pt-0.5">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={busy}
+                onClick={() => void onChangeAllowed(null)}
+                data-allowed-harnesses-repair-reset
+                className="h-8 rounded-full px-3 text-xs [corner-shape:round] [@media(pointer:coarse)]:min-h-11"
+              >
+                Reset to all compatible
+              </Button>
+            </div>
+          </NoticeText>
         </Notice>
       ) : null}
 
@@ -198,7 +200,10 @@ export function PoolAllowedHarnessesRow({
                       <p className="text-sm font-medium text-foreground">
                         {label}
                         {harnessId === POOL_NATIVE_HARNESS_ID ? (
-                          <span className="ml-1.5 text-xs font-normal text-muted-foreground">built-in</span>
+                          <>
+                            {" "}
+                            <span className="ml-1 text-xs font-normal text-muted-foreground">built-in</span>
+                          </>
                         ) : null}
                       </p>
                       <p className="text-xs text-muted-foreground">{description}</p>
