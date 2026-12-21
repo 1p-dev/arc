@@ -184,6 +184,20 @@ function Earlier({ previous }: { previous: NonNullable<EntryCard["updated"]>["pr
   );
 }
 
+/** Split an outcome whose summary already opens with its label (e.g. "Withdrawn" + "Withdrawn by Mai · …") so the word
+ *  is never printed twice, keeping the lead medium-weight and any trailing detail muted. */
+function outcomeParts(outcome: { label: string; summary?: string }): { lead: string; rest?: string } {
+  const label = outcome.label.trim();
+  const summary = outcome.summary?.trim() ?? "";
+  if (!summary) return { lead: label };
+  if (label && summary.toLowerCase().startsWith(`${label.toLowerCase()} `)) {
+    const dot = summary.indexOf(" · ");
+    if (dot >= 0) return { lead: summary.slice(0, dot), rest: summary.slice(dot + 3) };
+    return { lead: summary };
+  }
+  return { lead: label, rest: summary };
+}
+
 export function InboxEntryCard({
   card,
   who,
@@ -294,11 +308,16 @@ export function InboxEntryCard({
       {outcome || decide ? (
         <div className="mt-4 border-t border-border pt-4">
           {outcome ? (
-            <p data-testid="inbox-entry-outcome" className="flex items-center gap-2 text-sm text-foreground">
-              <Check className="h-4 w-4 shrink-0 text-[hsl(var(--status-done))]" aria-hidden="true" />
-              <span className="font-medium">{outcome.label}</span>
-              {outcome.summary ? <span className="text-muted-foreground">· {outcome.summary}</span> : null}
-            </p>
+            (() => {
+              const parts = outcomeParts(outcome);
+              return (
+                <p data-testid="inbox-entry-outcome" className="flex items-center gap-2 text-sm text-foreground">
+                  <Check className="h-4 w-4 shrink-0 text-[hsl(var(--status-done))]" aria-hidden="true" />
+                  <span className="font-medium">{parts.lead}</span>
+                  {parts.rest ? <span className="text-muted-foreground">· {parts.rest}</span> : null}
+                </p>
+              );
+            })()
           ) : decide ? (
             <Choices card={card} decide={decide} compact={compact} />
           ) : null}

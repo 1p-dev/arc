@@ -488,6 +488,37 @@ describe("an Inbox entry with no body", () => {
     await waitFor(() => expect(screen.getByTestId("inbox-entry-outcome")).toBeTruthy());
     expect(state.threadProps?.readOnlyNotice).toBe("This entry is settled.");
   });
+
+  it("says Withdrawn once in the outcome footer of a withdrawn entry, matching the list row wording", async () => {
+    state.thread = threadOf(
+      {
+        ...OPEN,
+        status: "cancelled",
+        cancelledAt: "2026-12-21T12:00:00.000Z",
+        cancelReason: "withdrawn by the asking chat: the operator answered it in the chat",
+      },
+      { body: null, messages: [] },
+    );
+    mount("history");
+    const outcome = await screen.findByTestId("inbox-entry-outcome");
+    expect(outcome.textContent).toBe("Withdrawn by Lumi· the operator answered it in the chat");
+    expect(outcome.textContent?.match(/withdrawn/gi)).toHaveLength(1);
+
+    cleanup();
+    state.thread = threadOf(
+      {
+        ...OPEN,
+        status: "cancelled",
+        cancelledAt: "2026-12-21T12:00:00.000Z",
+        cancelReason: "withdrawn by the asking chat:",
+      },
+      { body: null, messages: [] },
+    );
+    mount("history");
+    const bare = await screen.findByTestId("inbox-entry-outcome");
+    expect(bare.textContent).toBe("Withdrawn by Lumi");
+    expect(bare.textContent?.match(/withdrawn/gi)).toHaveLength(1);
+  });
 });
 
 describe("settling an entry while it is open moves the Inbox on (Frank, 17 Dec 2026)", () => {
