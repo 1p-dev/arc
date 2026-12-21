@@ -394,8 +394,8 @@ export const onboardHandlers: GatewayRequestHandlers = {
       const requestedProfileId = typeof input?.profileId === "string" ? input.profileId.trim() : "";
       const planProfileId =
         requestedProfileId && isPlayerOnePlanAccount(requestedProfileId) ? requestedProfileId : undefined;
-      // What depends on this account (and the router accounts that go with it) is checked first, for every account
-      // (D-1221): anything but pinned chats refuses; pinned chats ask once (`disconnect-references.ts`).
+      // What depends on this account (and the router accounts that go with it) is checked first, for every account:
+      // anything but pinned chats refuses; pinned chats ask once (`disconnect-references.ts`).
       if (requestedProfileId) {
         let goingWith: string[] = [];
         try {

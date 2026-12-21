@@ -202,7 +202,7 @@ export function ConnectedProviderDetailModal({
   const [removing, setRemoving] = useState(false);
   const [membershipAsk, setMembershipAsk] = useState<PoolMembershipAsk | null>(null);
   const [membershipNote, setMembershipNote] = useState<string | null>(null);
-  // What depends on the account answers before any other ask (D-1221): chats only ask once and "Remove" carries the
+  // What depends on the account answers before any other ask: chats only ask once and "Remove" carries the
   // fingerprint through every later ask; anything else refuses and the window only closes.
   const [dependentsAsk, setDependentsAsk] = useState<{
     name: string;

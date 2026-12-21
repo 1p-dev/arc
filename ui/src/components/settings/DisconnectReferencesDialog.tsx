@@ -65,7 +65,7 @@ function spawnedByLine(line: { agentId: string; chats: number }): string {
 /**
  * Disconnecting while things still name the connection (T-763d03a052cd): says what is left, in counts. When only
  * chats name it, it asks once and nothing is removed until "Disconnect anyway"; Cancel leaves everything as it was.
- * When anything else does (`refuses`), the runtime lets nothing through (D-1221), so the window only shows the list
+ * When anything else does (`refuses`), the runtime lets nothing through, so the window only shows the list
  * and how to fix it, with one "Close" button.
  *
  * `mode="account"` is the same window for removing an account (`account_dependents_left`): "Remove {account}?" with a

@@ -94,7 +94,7 @@ describe("DisconnectReferencesDialog in mai's shape", () => {
   });
 });
 
-describe("DisconnectReferencesDialog when it refuses (D-1221)", () => {
+describe("DisconnectReferencesDialog when it refuses", () => {
   it("says it can't be disconnected yet, shows the list and the runtime's fix, and offers only Close", () => {
     const onConfirm = vi.fn();
     const onCancel = vi.fn();

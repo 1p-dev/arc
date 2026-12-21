@@ -53,7 +53,7 @@ function err(code: string, message: string, extra: Record<string, unknown> = {})
 function referencesLeftOf(error: unknown):
   | {
       message: string;
-      /** True when something other than chats still names it: refused, and no confirm lets it through (D-1221). */
+      /** True when something other than chats still names it: refused, and no confirm lets it through. */
       refuses: boolean;
       check: ReferencesCheck;
       planProfiles?: string[];

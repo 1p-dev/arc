@@ -313,7 +313,7 @@ describe("disconnectRouterAsOperator", () => {
     expect(removeProvider).not.toHaveBeenCalled();
   });
 
-  it("never acknowledges away a routing rule, agent or setting that still uses the router (D-1221)", async () => {
+  it("never acknowledges away a routing rule, agent or setting that still uses the router", async () => {
     const gates: unknown[] = [];
     const removeProvider = vi.fn();
     const answer = await disconnectRouterAsOperatorFor("player-one-cloud", undefined, {

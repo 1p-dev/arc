@@ -1,7 +1,7 @@
 // `providers` action=disconnect (T-763d03a052cd): with nothing naming the connection it is removed at once, as before;
 // with things left, `providers.delete` removes nothing and the tool asks to confirm with the counted list, and only the
 // confirmed call (bound to that list) removes it. While anything but chats names it, the gateway refuses for good
-// (D-1221) and the tool passes that refusal on with no confirm.
+// and the tool passes that refusal on with no confirm.
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { clearConfirmTokensForTest } from "../confirm/tokens.js";

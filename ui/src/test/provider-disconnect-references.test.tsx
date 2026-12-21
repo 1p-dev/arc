@@ -4,7 +4,7 @@
  * Removing a provider's last account on Accounts disconnects it (T-763d03a052cd). When harness agents, cron jobs,
  * chats, routing chains or settings still name it, the runtime removes nothing and answers the counted list. When only
  * chats name it the page asks once, and only "Disconnect anyway" sends the removal again with the list's fingerprint;
- * "Keep it" removes nothing. When anything else does (`refuses`, D-1221) the page shows the list with "Close" only.
+ * "Keep it" removes nothing. When anything else does (`refuses`) the page shows the list with "Close" only.
  */
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";

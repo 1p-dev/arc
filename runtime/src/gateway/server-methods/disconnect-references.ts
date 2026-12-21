@@ -1,5 +1,5 @@
 /**
- * Before something others depend on is removed, what depends on it is checked first (D-1221: refuse, name what depends
+ * Before something others depend on is removed, what depends on it is checked first (refuse, name what depends
  * on it, and say how to fix it; never move it automatically).
  *
  * - `disconnectGate`: `providers.delete`, and `onboard.auth.remove` when it takes a provider's last account, run the
@@ -47,7 +47,7 @@ export type ReferencesLeftPayload = {
   message: string;
   /**
    * True when something other than chats still names it: the disconnect is refused and no acknowledgement lets it
-   * through (D-1221: refuse, name it, say how to fix it). False when only chats do: the owner's one confirm goes ahead,
+   * through (refuse, name it, say how to fix it). False when only chats do: the owner's one confirm goes ahead,
    * and each chat stops and asks on its next turn.
    */
   refuses: boolean;
@@ -302,7 +302,7 @@ function accountCheckFailedPayload(accounts: readonly string[]): AccountDependen
 }
 
 /**
- * Before any account is removed (D-1221): what depends on it is listed, and the removal is refused while anything but
+ * Before any account is removed: what depends on it is listed, and the removal is refused while anything but
  * chats does. Chats pinned to it only inform: the same call with `acknowledged` set to the answer's fingerprint goes
  * ahead, and each chat stops on its next turn and asks. A check that cannot run refuses.
  */

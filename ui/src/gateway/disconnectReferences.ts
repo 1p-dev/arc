@@ -20,7 +20,7 @@ export type ReferencesLeft = {
   message: string;
   /**
    * True when something other than chats still names the connection: the runtime refuses and no acknowledgement lets
-   * it through, so the page only shows the list (D-1221). False when only chats do: one confirm goes ahead. An answer
+   * it through, so the page only shows the list. False when only chats do: one confirm goes ahead. An answer
    * without it (an older runtime) is read as refusing.
    */
   refuses: boolean;
@@ -130,7 +130,7 @@ export function referencesCountLines(left: Pick<ReferencesLeft, "counts">): Arra
 }
 
 /**
- * Removing any account while things depend on it (D-1221): `onboard.auth.remove` answers `account_dependents_left`
+ * Removing any account while things depend on it: `onboard.auth.remove` answers `account_dependents_left`
  * before any other ask and removes nothing. Chats pinned to it only inform (one confirm, sent again with
  * `acknowledgeDependents` set to the fingerprint); anything else refuses until each listed place is changed to another
  * account (`runtime/src/gateway/server-methods/disconnect-references.ts` `accountDependentsGate`).

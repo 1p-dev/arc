@@ -534,7 +534,7 @@ export function disconnectCountsLine(check: Pick<DisconnectCheck, "counts">): st
 }
 
 /**
- * What depends on accounts about to be removed (D-1221: refuse, name what depends on it, and say how to fix it). The
+ * What depends on accounts about to be removed. The
  * same passes as the disconnect check, in account mode: only what names one of the accounts counts (an owner's chat
  * pin, a model pinned with `@account`, a routing entry, a setting, a harness agent's model, a harness list entry, a
  * cron job), never a provider-wide `provider/model` that the provider's other accounts keep serving. Two more groups

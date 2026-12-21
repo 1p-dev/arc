@@ -112,7 +112,7 @@ export async function disconnectRouterAsOperatorFor(
   const gateOf = deps.disconnectGate ?? disconnectGate;
   let gate = await gateOf(provider, undefined);
   // While a routing rule, an agent, a harness list, a cron job or a setting still uses the router, it stays: the
-  // extension cannot acknowledge that away (D-1221), and its message names what to change first. Only chats pinned to
+  // extension cannot acknowledge that away, and its message names what to change first. Only chats pinned to
   // it are acknowledged here (each stops on its next turn and asks).
   if (!gate.go && gate.payload.refuses !== false) {
     return { ok: false, code: "unavailable", message: gate.payload.message };

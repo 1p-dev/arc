@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 
 /**
- * Removing any account while things depend on it (D-1221): `onboard.auth.remove` answers `account_dependents_left`
+ * Removing any account while things depend on it: `onboard.auth.remove` answers `account_dependents_left`
  * before any other ask. When anything but chats depends on it (`refuses`), the page shows the list and how to fix it
  * with "Close" only, and nothing is sent again. When only chats are pinned to it, "Remove" sends the same removal with
  * `acknowledgeDependents`, and that answer is carried through the later asks of the same removal.

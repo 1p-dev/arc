@@ -1,4 +1,4 @@
-// What depends on accounts about to be removed (D-1221): the retarget passes in account mode count only what names
+// What depends on accounts about to be removed: the retarget passes in account mode count only what names
 // the account itself, one test per kind, and a provider-wide reference never counts.
 
 import fs from "node:fs";

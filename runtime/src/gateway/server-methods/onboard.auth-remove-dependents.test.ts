@@ -1,5 +1,5 @@
 /**
- * Removing one of several accounts (D-1221) through the real `onboard.auth.remove` and the real account check: chats
+ * Removing one of several accounts through the real `onboard.auth.remove` and the real account check: chats
  * pinned to it are asked about once and then the removal goes ahead and is recorded; anything else that depends on it
  * (here a routing rule) refuses, even with the answer's fingerprint. Only the chat list is in memory; routing.db and
  * the credential store are the real ones on scratch files.
@@ -141,7 +141,7 @@ afterEach(() => {
   fs.rmSync(stateDir, { recursive: true, force: true });
 });
 
-describe("onboard.auth.remove of one of several accounts (D-1221)", () => {
+describe("onboard.auth.remove of one of several accounts", () => {
   it("asks once about chats pinned to it, then removes it on the confirmed call and records the removal", async () => {
     const [ok, asked] = await remove({ profileId: "anthropic:first" });
     expect(ok).toBe(false);

@@ -1,4 +1,4 @@
-// The disconnect gate and the account gate (D-1221): while anything but chats depends on what goes, it is refused
+// The disconnect gate and the account gate: while anything but chats depends on what goes, it is refused
 // with the list and no acknowledgement lets it through; chats alone are asked about once; a check that cannot run
 // refuses.
 

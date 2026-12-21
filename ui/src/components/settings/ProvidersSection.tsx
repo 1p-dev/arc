@@ -2003,7 +2003,7 @@ export function ProvidersSection({
     confirmPoolIds?: string[];
     confirmConfigEntries?: string[];
   } | null>(null);
-  // Removing any account while things depend on it answers first with the list (D-1221): only chats pinned to it ask
+  // Removing any account while things depend on it answers first with the list: only chats pinned to it ask
   // once, and "Remove" sends the same removal with its fingerprint, carried through every later ask; anything else
   // refuses, and the window only closes.
   const [dependentsAsk, setDependentsAsk] = useState<{
