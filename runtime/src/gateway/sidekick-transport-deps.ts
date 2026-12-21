@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { SidekickTransportDeps } from "../acp/harness-client/transport-sidekick.js";
 import { loadConfig, type PlayerOneConfig } from "../config/config.js";
+import { NODE_NOT_CONNECTED } from "../infra/node-process-stream-call.js";
 import { isNodeCommandAllowed, resolveNodeCommandAllowlist } from "./node-command-policy.js";
 import type { NodeRegistry } from "./node-registry.js";
 
@@ -37,7 +38,7 @@ export function sidekickTransportDeps(
     allowed: (nodeId, command) => {
       const node = registry.get(nodeId);
       if (!node) {
-        return { ok: false, reason: "node not connected" };
+        return { ok: false, reason: "node not connected", code: NODE_NOT_CONNECTED };
       }
       const verdict = isNodeCommandAllowed({
         command,

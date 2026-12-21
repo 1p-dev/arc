@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../config/config.js";
+import {
+  isFinalStreamError,
+  NODE_COMMAND_NOT_ALLOWED,
+  NODE_NOT_CONNECTED,
+  nodeProcessStreamCaller,
+} from "../infra/node-process-stream-call.js";
 import { SIDEKICK_PROCESS_STREAM_VERBS } from "../infra/sidekick-process-stream.js";
 import { sidekickTransportDeps } from "./sidekick-transport-deps.js";
 
@@ -32,8 +38,36 @@ describe("sidekickTransportDeps", () => {
     const deps = sidekickTransportDeps(registry(), () => ({}));
     expect(deps.allowed?.("n1", "screen.capture")).toMatchObject({ ok: false });
     const gone = sidekickTransportDeps(registry(false), () => ({}));
-    expect(gone.allowed?.("n1", "process.stream.open")).toEqual({ ok: false, reason: "node not connected" });
+    expect(gone.allowed?.("n1", "process.stream.open")).toEqual({
+      ok: false,
+      reason: "node not connected",
+      code: NODE_NOT_CONNECTED,
+    });
     expect(gone.connected("n1")).toBe(false);
+  });
+
+  // A kill sent once the computer has gone is not the policy's refusal, and
+  // must not be logged as one: it was never sent at all.
+  it("answers a call for a node that is gone as not connected, sends nothing, and does not wait", async () => {
+    const reg = registry(false);
+    const deps = sidekickTransportDeps(reg, () => ({}));
+    const call = nodeProcessStreamCaller({
+      invoke: deps.invoke,
+      connected: deps.connected,
+      allowed: deps.allowed,
+      nodeId: "n1",
+      reconnectWindowMs: 60_000,
+      ended: () => false,
+    });
+    const answer = await call("process.stream.kill", { streamId: "s1", graceMs: 2_000 }, 1_000);
+    expect(answer.ok).toBe(false);
+    if (answer.ok) {
+      return;
+    }
+    expect(answer.error.code).toBe(NODE_NOT_CONNECTED);
+    expect(answer.error.code).not.toBe(NODE_COMMAND_NOT_ALLOWED);
+    expect(isFinalStreamError(answer.error)).toBe(true);
+    expect(reg.invoke).not.toHaveBeenCalled();
   });
 
   it("invokes in process with a fresh idempotency key each time", async () => {

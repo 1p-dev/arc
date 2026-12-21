@@ -3402,7 +3402,9 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     sessionInputStop: () => {
       stopMachineQuotaMonitor?.();
       unbindSignInProbe?.();
-      void stopArcHarnessBackend?.();
+      // Close waits for what is left of this (each harness's own graceful
+      // `session/close`) before it kills the paired computers' streams.
+      const harnessBackendStopped = stopArcHarnessBackend?.();
       stopIdleCompaction?.();
       stopRunNoticeExpirySweep?.();
       stopStaleWaitSweep?.();
@@ -3414,6 +3416,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       clearGatewaySessionInputRuntime();
       clearGatewayConnectionRuntime(connectionService?.runtime);
       clearGatewayConnectionsRuntime();
+      return harnessBackendStopped;
     },
     nodePresenceTimers,
     broadcast,

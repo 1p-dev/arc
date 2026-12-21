@@ -5,6 +5,7 @@ import { stopAllBrowserLoginSessions } from "../browser/human-login.js";
 import type { CanvasHostHandler, CanvasHostServer } from "../canvas-host/server.js";
 import { type ChannelId, listChannelPlugins } from "../channels/plugins/index.js";
 import { stopGmailWatcher } from "../hooks/gmail-watcher.js";
+import { endAllNodeProcessStreams } from "../infra/node-process-streams.js";
 import type { ResourceGovernor } from "../infra/resource-governor.js";
 import type { ResourceMonitor } from "../infra/resource-monitor.js";
 import type { SentryRunner } from "../infra/sentry-runner.js";
@@ -15,7 +16,10 @@ import { CLOSE_CGROUP_STOP_GRACE_MS, terminateSystemdCgroupChildren } from "./cg
 import {
   boundedCloseStep,
   CLOSE_BROWSER_STEP_BUDGET_MS,
+  CLOSE_HARNESS_SESSION_CLOSE_WAIT_MS,
   CLOSE_HTTP_GRACE_MS,
+  CLOSE_PROCESS_STREAM_STOP_BUDGET_MS,
+  CLOSE_PROCESS_STREAMS_STEP_BUDGET_MS,
   CLOSE_STEP_BUDGET_MS,
   CLOSE_WS_GRACE_MS,
   type CloseTiming,
@@ -27,6 +31,9 @@ const logClose = createSubsystemLogger("gateway");
 
 const DEFAULT_CLOSE_TIMING: CloseTiming = {
   stepBudgetMs: CLOSE_STEP_BUDGET_MS,
+  processStreamsStepBudgetMs: CLOSE_PROCESS_STREAMS_STEP_BUDGET_MS,
+  harnessSessionCloseWaitMs: CLOSE_HARNESS_SESSION_CLOSE_WAIT_MS,
+  processStreamStopBudgetMs: CLOSE_PROCESS_STREAM_STOP_BUDGET_MS,
   browserStepBudgetMs: CLOSE_BROWSER_STEP_BUDGET_MS,
   wsGraceMs: CLOSE_WS_GRACE_MS,
   httpGraceMs: CLOSE_HTTP_GRACE_MS,
@@ -54,7 +61,11 @@ export function createGatewayCloseHandler(params: {
   noteCleanShutdown: () => void;
   updateCheckStop?: (() => void) | null;
   foldUnindexedSweepStop?: (() => void) | null;
-  sessionInputStop?: (() => void) | null;
+  /**
+   * Stops session input and the harness backend; answers the harness backend's stop when it has one, which close
+   * waits for (bounded) before it kills the paired computers' streams, so a harness's own `session/close` gets its grace.
+   */
+  sessionInputStop?: (() => void | Promise<unknown>) | null;
   nodePresenceTimers: Map<string, ReturnType<typeof setInterval>>;
   broadcast: (event: string, payload: unknown, opts?: { dropIfSlow?: boolean }) => void;
   tickInterval: ReturnType<typeof setInterval>;
@@ -88,6 +99,11 @@ export function createGatewayCloseHandler(params: {
    * Defaults to `terminateSystemdCgroupChildren`; pass `null` to skip in tests.
    */
   cgroupChildrenStop?: (() => Promise<void>) | null;
+  /**
+   * Ends the paired computers' process streams while their nodes are still connected; defaults to
+   * `endAllNodeProcessStreams`. Tests pass their own.
+   */
+  processStreamsStop?: (budgetMs: number) => Promise<unknown>;
   wss: WebSocketServer;
   httpServer: HttpServer;
   httpServers?: HttpServer[];
@@ -158,8 +174,11 @@ export function createGatewayCloseHandler(params: {
         /* ignore */
       }
       await bootJobsStopped;
+      let harnessBackendStopped: Promise<unknown> | undefined;
       try {
-        params.sessionInputStop?.();
+        const stopped = params.sessionInputStop?.();
+        // Never rejects: a failure there is not this close's to report.
+        harnessBackendStopped = stopped ? Promise.resolve(stopped).catch(() => undefined) : undefined;
       } catch {
         /* ignore */
       }
@@ -360,6 +379,30 @@ export function createGatewayCloseHandler(params: {
       } catch (err) {
         warnStep("chat run state clear", err);
       }
+      // A harness's process on a paired computer is killed over its node's
+      // connection, so it has to happen here, before the sockets below close:
+      // a kill sent after them never reaches the computer, and the process
+      // runs on until Sidekick's lease ends it, holding one of the
+      // connection's stream slots. Stop and restart alike; each stream has
+      // its own budget inside the step's. First, what is left of the harnesses'
+      // own stop (started with session input above): a harness still in its
+      // graceful `session/close` is not killed under it. Usually that has
+      // finished already and costs nothing. The step's bound is the whole of
+      // it: see `CLOSE_PROCESS_STREAMS_STEP_BUDGET_MS` for the stop budget.
+      const stopStreams = params.processStreamsStop ?? ((budgetMs) => endAllNodeProcessStreams({ budgetMs }));
+      await boundedCloseStep("process streams stop", timing.processStreamsStepBudgetMs, async () => {
+        if (harnessBackendStopped) {
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          await Promise.race([
+            harnessBackendStopped,
+            new Promise<void>((resolve) => {
+              timer = setTimeout(resolve, timing.harnessSessionCloseWaitMs);
+            }),
+          ]);
+          clearTimeout(timer);
+        }
+        await stopStreams(timing.processStreamStopBudgetMs);
+      });
       for (const c of params.clients) {
         try {
           c.socket.close(1012, "service restart");
