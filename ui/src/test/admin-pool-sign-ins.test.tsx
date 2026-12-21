@@ -213,6 +213,8 @@ describe("accountPools gateway parsing and write contract", () => {
 
   it("omits harnessSignInRefs and allowedHarnesses when undefined and passes null when cleared", async () => {
     const req = vi.fn(async () => ({
+      type: "res" as const,
+      id: "req-1",
       ok: true,
       payload: {
         pool: {
@@ -352,7 +354,7 @@ describe("PoolHarnessSignInsSection", () => {
     const expiredSignIn: MachineSignInRecord = {
       ...SIGN_IN_ONLINE,
       signedIn: false,
-      probeStatus: "expired",
+      probeStatus: "ok",
     };
     const poolWithExpired: AccountPool = {
       ...BASE_POOL,
