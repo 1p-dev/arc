@@ -174,6 +174,11 @@ const CENSUS: Record<string, { branches: number; machine: string }> = {
     branches: 2,
     machine: "keys and tokens only: a sign-in on a computer holds no Vault item, so binds none (itemEndpointsVia)",
   },
+  "src/gateway/server-methods/usage.ts": {
+    branches: 2,
+    machine:
+      "display-only usage.status enrichment reads credentialExpiresAt for oauth/token only; a machine sign-in has no stored expiry so passes undefined and nothing is routed or refused on it",
+  },
   "src/infra/provider-usage.auth.ts": {
     branches: 7,
     machine: "keys, tokens and OAuth only; the per-key usage reads list keys and tokens only (B-5b)",
@@ -271,7 +276,10 @@ const MACHINE_CENSUS: Record<string, { mentions: number; does: string }> = {
   "src/agents/auth-profiles/agent-use.ts": { mentions: 2, does: "its own agent-use switch" },
   "src/agents/auth-profiles/credential-state.ts": { mentions: 1, does: "never eligible" },
   "src/agents/auth-profiles/extension-ready.ts": { mentions: 2, does: "whether its extension is installed" },
-  "src/agents/auth-profiles/machine-sign-in-credential.ts": { mentions: 3, does: "parses the record; no secret ref" },
+  "src/agents/auth-profiles/machine-sign-in-credential.ts": {
+    mentions: 4,
+    does: "parses and resolves the record; no secret ref",
+  },
   "src/agents/auth-profiles/migrate-saved-choices.ts": { mentions: 1, does: "skipped" },
   "src/agents/auth-profiles/oauth.ts": { mentions: 1, does: "resolves no key" },
   "src/agents/auth-profiles/onboard-status.ts": { mentions: 3, does: "its own Accounts row" },
@@ -294,6 +302,10 @@ const MACHINE_CENSUS: Record<string, { mentions: number; does: string }> = {
   "src/agents/model-auth-label.ts": { mentions: 1, does: "its own label" },
   "src/agents/models-config.providers.ts": { mentions: 1, does: "skipped as a provider's auth" },
   "src/agents/providers/player-one-plans-own-chat.ts": { mentions: 2, does: "ineligible" },
+  "src/agents/routing/pool-operator-write.ts": {
+    mentions: 1,
+    does: "filtered out when seeding or synthesizing Default Pool",
+  },
   "src/agents/routing/router.ts": { mentions: 3, does: "skipped" },
   "src/agents/tools/account-usage-load.ts": { mentions: 1, does: "listed apart; no read" },
   "src/auto-reply/reply/directive-handling.auth.ts": { mentions: 2, does: "its own label" },

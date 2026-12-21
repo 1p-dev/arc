@@ -5,7 +5,11 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { closeUsageDb, setUsageDbPathForTests } from "../gateway/usage-db/database.js";
 import { recordUsageEvent, type UsageEventInput } from "../gateway/usage-db/store.js";
 import { holdHarnessSessionKey, resetHarnessSessionKeysForTests } from "../seat-keys/harness-session-registry.js";
-import { harnessTurnEndpointUsage } from "./acp-turn-endpoint-usage.js";
+import {
+  failedTurnProxyCallMessage,
+  harnessTurnEndpointCalls,
+  harnessTurnEndpointUsage,
+} from "./acp-turn-endpoint-usage.js";
 
 // What a harness turn spent is what the endpoint recorded for the session's own key since the turn took the session.
 // Another session's calls, a call from before the turn and a call that billed nothing must never count, or one chat's
@@ -107,5 +111,71 @@ describe("a harness turn's usage from the endpoint's calls", () => {
       },
     );
     expect(usage).toBeUndefined();
+  });
+});
+
+describe("a harness turn's endpoint call outcomes", () => {
+  it("counts ok, error, and aborted proxy calls and keeps the last call and last error details", () => {
+    call({ at: TURN_START - 10, outcome: "error", upstreamStatus: 500, errorReason: "upstream_5xx" });
+    call({ at: TURN_START + 10, outcome: "error", upstreamStatus: 502, errorReason: "upstream_5xx" });
+    call({ at: TURN_START + 20, outcome: "error", upstreamStatus: 429, errorReason: "rate_limit" });
+    call({ at: TURN_START + 25, subjectId: "ak_two", outcome: "ok" });
+
+    const summary = harnessTurnEndpointCalls({ sessionKey: SESSION, sinceMs: TURN_START });
+    expect(summary).toEqual({
+      ok: 0,
+      error: 2,
+      aborted: 0,
+      lastCall: {
+        outcome: "error",
+        ts: TURN_START + 20,
+        model: "anthropic/claude-opus-5-5",
+        upstreamStatus: 429,
+        errorReason: "rate_limit",
+      },
+      lastError: {
+        ts: TURN_START + 20,
+        model: "anthropic/claude-opus-5-5",
+        upstreamStatus: 429,
+        errorReason: "rate_limit",
+      },
+    });
+    expect(failedTurnProxyCallMessage(summary, undefined)).toContain("429");
+    expect(failedTurnProxyCallMessage(summary, undefined)).toContain("rate_limit");
+  });
+
+  it("keeps lastError when a later call succeeded, and returns no failure message", () => {
+    call({ at: TURN_START + 10, outcome: "error", upstreamStatus: 502, errorReason: "upstream_5xx" });
+    call({ at: TURN_START + 20, outcome: "ok" });
+
+    const summary = harnessTurnEndpointCalls({ sessionKey: SESSION, sinceMs: TURN_START });
+    expect(summary).toEqual({
+      ok: 1,
+      error: 1,
+      aborted: 0,
+      lastCall: { outcome: "ok", ts: TURN_START + 20, model: "anthropic/claude-opus-5-5" },
+      lastError: {
+        ts: TURN_START + 10,
+        model: "anthropic/claude-opus-5-5",
+        upstreamStatus: 502,
+        errorReason: "upstream_5xx",
+      },
+    });
+    expect(failedTurnProxyCallMessage(summary, TURN_START + 5)).toBeUndefined();
+  });
+
+  it("returns undefined without throwing for an unkeyed session or unreadable log", () => {
+    expect(harnessTurnEndpointCalls({ sessionKey: "agent:claude:acp:own-login", sinceMs: TURN_START })).toBeUndefined();
+    expect(
+      harnessTurnEndpointCalls(
+        { sessionKey: SESSION, sinceMs: TURN_START },
+        {
+          keyIdOf: () => "ak_one",
+          summarizeOutcomes: () => {
+            throw new Error("database is locked");
+          },
+        },
+      ),
+    ).toBeUndefined();
   });
 });

@@ -357,4 +357,22 @@ describe("ResponsiveTabHeader", () => {
     expect(strip()).not.toContain("budget.xlsx");
     expect(screen.getByRole("button", { name: "More tabs" })).toBeInTheDocument();
   });
+
+  it("shows newly appended tabs when the strip has no laid-out width yet (e.g. jsdom)", () => {
+    const stripFor = (labels: string[]) => (
+      <ResponsiveTabHeader data-testid="tab-header" overflowLabel="More tabs">
+        {labels.map((label, index) => (
+          <ResponsiveTab key={label} active={index === 0}>{label}</ResponsiveTab>
+        ))}
+      </ResponsiveTabHeader>
+    );
+    const { rerender } = render(stripFor(["Dashboard", "Activity"]));
+    const visibleLabels = () =>
+      Array.from(screen.getByTestId("tab-header").querySelectorAll("[data-tab-header-tabs] > button")).map((b) => b.textContent);
+    expect(visibleLabels()).toEqual(["Dashboard", "Activity"]);
+
+    rerender(stripFor(["Dashboard", "Activity", "Organization", "Tasks", "Decisions"]));
+    expect(visibleLabels()).toEqual(["Dashboard", "Activity", "Organization", "Tasks", "Decisions"]);
+    expect(screen.queryByRole("button", { name: "More tabs" })).not.toBeInTheDocument();
+  });
 });
