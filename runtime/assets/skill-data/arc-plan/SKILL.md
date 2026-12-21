@@ -1,13 +1,11 @@
 ---
 name: arc-plan
-description: "Experimental: arcs are not in production use yet. Writing the plan that a medium or big piece of work in an arc starts with: a short cover page everyone on the work reads whole (the ask, what the asker will have when it is done, what exists already, what is left out, what it is checked on, the steps, what needs a yes), with one file per section under it, kept in the division's folder where every item links to it. Load when your lead asks for a plan, or before you start work that needs one."
+description: "Writing the plan that a medium or big piece of work in an arc starts with: a short cover page everyone on the work reads whole (the ask, what the asker will have when it is done, what exists already, what is left out, what it is checked on, the steps, what needs a yes), with one file per section under it, kept in the division's folder where every item links to it. Load when your lead asks for a plan, or before you start work that needs one."
 tier: deferred
 tags: [arc, plan, planning, cover-page, sections, steps, scope, left-out, check, owner, lead, worker]
 ---
 
 # Planning work in an arc
-
-> **Experimental: arcs are not in production use yet.**
 
 No medium or big work starts until its plan is created, confirmed or updated, and agreed. Each worker sees only its own item, so without one page they all read, good pieces add up to something nobody asked for. The plan is that page, with the detail under it. A pack adds what one kind of work needs, such as `arc-coding-plan` for code.
 

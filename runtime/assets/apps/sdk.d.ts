@@ -33,8 +33,8 @@ export interface AppResponse<T = unknown> {
   error?: { code: string; message: string };
 }
 
-/** A place in Arc, `link` (outside https page in a new tab), or `workspace` (`workspace://` file/folder in a tab). */
-export type OpenKind = "chat" | "session" | "agent" | "job" | "link" | "workspace" | "inbox";
+/** A place in Arc, `link` (outside https page in a new tab), `workspace` (`workspace://` file/folder in a tab), or `new-chat` (fresh chat with an agent, or `""` for the install's main agent). */
+export type OpenKind = "chat" | "session" | "agent" | "job" | "link" | "workspace" | "inbox" | "new-chat";
 
 /** Uploaded voice-note attachment returned by host-delegated `captureVoice`. */
 export interface VoiceAttachmentRef {
@@ -62,10 +62,12 @@ export interface AppGateway {
   onStatus(fn: (status: AppStatus) => void): () => void;
   onTheme(fn: (mode: "light" | "dark") => void): () => void;
   /**
-   * Ask the page to open a chat, session, agent or job, or an outside https page (`link`, its address as `ref`). A chat
-   * takes a draft for its composer, never sent. Opens only on the person's own click or key. No answer.
+   * Ask the page to open a chat, session, agent or job, start a `new-chat` (empty `ref` for the install's main agent;
+   * `prompt` and optional `skills` kick off the conversation), or open an outside https page (`link`, its address as
+   * `ref`). An existing chat takes a `draft` for its composer, never sent. Opens only on the person's own click or key.
+   * No answer.
    */
-  open(kind: OpenKind, ref: string, options?: { draft?: string }): void;
+  open(kind: OpenKind, ref: string, options?: { draft?: string; prompt?: string; skills?: string[] }): void;
   /** Ask the page whether a `workspace://` ref is openable in this app's project (false until confirmed). */
   canOpen(kind: "workspace", ref: string): Promise<boolean>;
   openChat(sessionKey: string): void;

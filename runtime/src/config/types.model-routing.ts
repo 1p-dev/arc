@@ -73,13 +73,13 @@ export type RoutingNeed = "fast" | "cheap";
  * Named, reusable ordered model chain (index 0 = primary).
  *
  * Every entry, here and in an inline `{ models }` ref, a per-chat route or an
- * activation, is `provider/model[@profile][ [level] ]` (canon/chain-entry.ts):
- * an optional account, then an optional thinking level in brackets that
- * belongs to THAT entry and follows it through fallback, e.g.
- * `<provider>/<model>[high]`, `<provider>/<model>[medium]`. No
- * brackets means the entry has no level of its own and the defaults ladder
- * decides (canon/thinking-precedence.ts). The router strips the level before
- * it parses the ref and carries it on `ResolvedRoute.thinking`.
+ * activation, is `provider/model[@profile][ [level][,harness=<id>] ]`
+ * (canon/chain-entry.ts): an optional account, then an optional trailing
+ * bracket carrying a thinking level and/or a harness preference (`arc` or a
+ * canonical harness id; absent means Auto) that belong to THAT entry and
+ * follow it through edits and fallback. No thinking token means the defaults
+ * ladder decides (canon/thinking-precedence.ts). The router strips the bracket
+ * before it parses the ref and carries thinking on `ResolvedRoute.thinking`.
  */
 export type RoutingList = {
   label?: string;
@@ -164,6 +164,7 @@ export type RoutingDiagnosticCode =
   | "unknown_list"
   | "unknown_role"
   | "empty_model_chain"
+  | "invalid_chain_entry"
   | "model_not_routable_in_chain"
   | "shadowed_rule"
   | "flowdown_stages_collapsed";

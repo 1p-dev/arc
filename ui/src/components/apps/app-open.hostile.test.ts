@@ -179,6 +179,7 @@ describe("an id never names another route", () => {
   it.each([
     ["the all-agents page", { t: "open", kind: "agent", ref: "all" }],
     ["the all-agents page in capitals", { t: "open", kind: "agent", ref: "ALL" }],
+    ["the all-agents page via new-chat", { t: "open", kind: "new-chat", ref: "all", prompt: "Help" }],
     ["the jobs view route", { t: "open", kind: "job", ref: "view" }],
   ])("reads %s as no open", (_why, message) => {
     expect(readAppOpen(message)).toBeNull();
