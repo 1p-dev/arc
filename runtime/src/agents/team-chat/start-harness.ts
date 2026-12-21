@@ -1,6 +1,7 @@
 import { getAcpRuntimeBackend } from "../../acp/runtime/registry.js";
 import {
   harnessDefinitionOf,
+  type HarnessId,
   harnessKeyFileDelivery,
   harnessOwnModelOf,
   harnessOwnModelValue,
@@ -20,7 +21,11 @@ import {
   teamChatHopLimitReached,
 } from "../../sessions/team-chat.js";
 import { spawnAcpDirect } from "../acp-spawn.js";
+import { claimGatewayUnfencedWarning } from "../agent-harness/gateway-unfenced-warning.js";
+import { resolveSessionStartTarget } from "../agent-harness/session-target-decision.js";
+import { parseRequestedRunOn } from "../agent-harness/session-target-decision.js";
 import { resolveHarnessAgentTarget } from "../agent-harness/start-target.js";
+import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { harnessChatEffortRefusal } from "../harness-chat-model/chat-efforts.js";
 import { type HarnessChatModels, harnessChatModels } from "../harness-chat-model/chat-models.js";
 import { isHarnessModelRef } from "../harness-chat-model/model-ref.js";
@@ -28,6 +33,7 @@ import type { HarnessPinGate } from "../harness-chat-model/pin-gate.js";
 import { chooseHarnessChatSettings } from "../harness-chat-model/write.js";
 import {
   type HarnessAgentUseDeps,
+  harnessAgentUseRefusal,
   harnessTeammateStartRefusal,
   type ScheduledMakerDeps,
   scheduledHarnessTurnRefusal,
@@ -43,7 +49,12 @@ import {
   type HarnessKeyStartRecord,
   type HarnessStartKeys,
 } from "./start-harness-keys.js";
-import { readStartProject, type StartProjectAnswer, type StartProjectDeps } from "./start-project.js";
+import {
+  DEFAULT_START_PROJECT_DEPS,
+  readStartProject,
+  type StartProjectAnswer,
+  type StartProjectDeps,
+} from "./start-project.js";
 import type { AgentChatRuntimeOptions } from "./target.js";
 
 /**
@@ -120,6 +131,8 @@ export type StartHarnessDeps = {
   agentUse?: HarnessAgentUseDeps;
   /** Whether a paired computer advertises `sidekick.process:open-keys`; the live ACP backend's lookup when left out. */
   computerSupportsOpenKeys?: (nodeId: string) => boolean;
+  /** Optional auth profile store override for tests. */
+  store?: AuthProfileStore;
 };
 
 function defaultComputerSupportsOpenKeys(nodeId: string): boolean {
@@ -148,15 +161,17 @@ function readText(value: unknown): string {
 
 const no = (answer: Answer) => ({ ok: false as const, answer });
 
-/** The harness agent a start names, its home, and the folder it starts in (`start`, absolute; `folder`, as given). */
+/** The harness agent (or ordinary agent running on a harness) a start names, its home, and its start folder. */
 type HarnessStartSubject = {
   agentId: string;
-  harness: string;
+  harness: HarnessId;
   folder: string;
   home: string;
   start: string;
   machine: string | null;
   machineNodeId: string | null;
+  /** True when the subject is an ordinary Arc agent running a chat on a harness. */
+  isOrdinaryAgent?: true;
   /** Its agent's default effort, which a start that names none starts on where its model takes it. */
   defaultEffort: string | null;
   /** Its agent's default model was the operator's own choice, which stands as his yes for starts on it. */
@@ -167,12 +182,16 @@ type HarnessStartSubject = {
 
 function readSubject(
   args: Record<string, unknown>,
-): { ok: true; subject: HarnessStartSubject } | { ok: false; answer: Answer } {
+): { ok: true; subject: HarnessStartSubject } | { ok: false; ordinaryAgentId?: string; answer: Answer } {
   const agentId = readText(args.agentId);
   const folder = readText(args.folder);
   const target = resolveHarnessAgentTarget({ agentId, folder: folder || undefined });
   if (target.kind === "none") {
-    return no(refuse(`${agentId} runs on no coding harness, so start it without folder or keys. Nothing was started.`));
+    return {
+      ok: false,
+      ordinaryAgentId: agentId,
+      answer: refuse(`${agentId} runs on no coding harness, so start it without folder or keys. Nothing was started.`),
+    };
   }
   if (target.kind === "refused") {
     return no(refuse(target.error));
@@ -212,23 +231,93 @@ export async function startHarnessTeammate(
   options: AgentChatRuntimeOptions,
   deps: StartHarnessDeps = defaultStartHarnessDeps(),
 ): Promise<Answer> {
-  const read = readSubject(args);
-  if (!read.ok) {
-    return read.answer;
-  }
-  const { subject } = read;
-  const harness = subject.harness;
   const starterKey = readText(options.agentSessionKey);
+  const cfg = options.loadConfig?.() ?? options.config ?? loadConfig();
+  const parsedRunOn = parseRequestedRunOn(args.runOn);
+  if (!parsedRunOn.ok) {
+    return refuse(parsedRunOn.error);
+  }
+  const requestedHarness = parsedRunOn.value;
+  const read = readSubject(args);
+  let subject: HarnessStartSubject;
+  let preResolvedOrdinaryTarget:
+    | Extract<Awaited<ReturnType<typeof resolveSessionStartTarget>>, { kind: "target" }>["target"]
+    | undefined;
+  let preResolvedFiling: ReturnType<typeof readStartProject> | undefined;
+  let preResolvedProjectId: string | undefined;
+  if (!read.ok) {
+    if (!read.ordinaryAgentId) {
+      return read.answer;
+    }
+    const filing = readStartProject(
+      { raw: args.project, starterKey, targetAgentId: read.ordinaryAgentId },
+      deps.startProject,
+    );
+    if (!filing.ok) {
+      return refuse(filing.error, filing.status);
+    }
+    const effectiveProjectId =
+      filing.projectId ??
+      (() => {
+        try {
+          return (deps.startProject ?? DEFAULT_START_PROJECT_DEPS).sessionProject(starterKey)?.trim() || undefined;
+        } catch {
+          return undefined;
+        }
+      })();
+    const folder = readText(args.folder);
+    const ordinaryDecision = await resolveSessionStartTarget({
+      agentId: read.ordinaryAgentId,
+      cfg,
+      ...(folder ? { folder } : {}),
+      ...(requestedHarness ? { requestedHarness } : {}),
+      poolScope: {
+        agentId: read.ordinaryAgentId,
+        ...(effectiveProjectId ? { projectId: effectiveProjectId } : {}),
+      },
+      forAgent: true,
+      ...(deps.store ? { store: deps.store } : {}),
+    });
+    if (ordinaryDecision.kind === "none" || ordinaryDecision.kind === "native") {
+      return read.answer;
+    }
+    if (ordinaryDecision.kind === "refused") {
+      return refuse(
+        ordinaryDecision.error,
+        ordinaryDecision.code === "acp_disabled" || ordinaryDecision.code === "acp_harness_not_allowed"
+          ? "forbidden"
+          : "error",
+      );
+    }
+    preResolvedOrdinaryTarget = ordinaryDecision.target;
+    preResolvedFiling = filing;
+    preResolvedProjectId = effectiveProjectId;
+    subject = {
+      agentId: ordinaryDecision.target.agentId,
+      harness: ordinaryDecision.target.harness,
+      folder,
+      home: ordinaryDecision.target.home,
+      start: ordinaryDecision.target.cwd,
+      machine: ordinaryDecision.target.machine?.name ?? null,
+      machineNodeId: ordinaryDecision.target.machine?.nodeId ?? null,
+      isOrdinaryAgent: true,
+      defaultEffort: null,
+      defaultModelByOperator: false,
+      allowedModels: [],
+    };
+  } else {
+    subject = read.subject;
+  }
+  let harness: HarnessId = subject.harness;
   for (const [field, why] of Object.entries(NOT_FOR_A_HARNESS)) {
     if (args[field] !== undefined) {
       return refuse(`${field} does not go with a harness agent: ${why}. Nothing was started.`);
     }
   }
   const runId = options.operatorDeviceTurn?.runId ?? options.runId;
-  const cfg = options.loadConfig?.() ?? options.config ?? loadConfig();
   // Where the harness chat is filed (`start-project.ts`), resolved once after who-may-start checks pass and reused
   // below for keys and spawn.
-  let cachedFiling: StartProjectAnswer | undefined;
+  let cachedFiling: StartProjectAnswer | undefined = preResolvedFiling;
   const getFiling = (): StartProjectAnswer =>
     (cachedFiling ??= readStartProject(
       { raw: args.project, starterKey, targetAgentId: subject.agentId },
@@ -240,7 +329,7 @@ export async function startHarnessTeammate(
       starterKey,
       runId,
       cfg,
-      agentId: subject.agentId,
+      ...(subject.isOrdinaryAgent ? {} : { agentId: subject.agentId }),
       resolveProject: getFiling,
     },
     deps,
@@ -292,7 +381,8 @@ export async function startHarnessTeammate(
   if (!arcStart.ok) {
     return refuse(arcStart.message);
   }
-  if (isManagerRole(arcStart.value.role)) {
+  // An ordinary trusted agent's own harness chat keeps its lead and session-start rights.
+  if (!subject.isOrdinaryAgent && isManagerRole(arcStart.value.role)) {
     return refuse("A harness is a worker: it cannot start sessions, so it cannot lead. Leave role out.");
   }
   const decided = decideArcStartTeam({
@@ -306,8 +396,8 @@ export async function startHarnessTeammate(
   }
   const { founds, ...placed } = decided.value;
   // A new id founds a division that the session started for it leads, and a
-  // harness leads nothing (`decideArcStartTeam`).
-  if (founds) {
+  // harness agent leads nothing (`decideArcStartTeam`).
+  if (!subject.isOrdinaryAgent && founds) {
     return refuse(
       `${placed.team} is neither your division nor the one you lead, so naming it founds a division, led by the session started for it as its manager, which a harness cannot be. Name your division, or leave arcDivision out. Nothing was started.`,
     );
@@ -320,6 +410,67 @@ export async function startHarnessTeammate(
   const filing = getFiling();
   if (!filing.ok) {
     return refuse(filing.error, filing.status);
+  }
+  const effectiveProjectId =
+    preResolvedProjectId ??
+    filing.projectId ??
+    (() => {
+      try {
+        return (deps.startProject ?? DEFAULT_START_PROJECT_DEPS).sessionProject(starterKey)?.trim() || undefined;
+      } catch {
+        return undefined;
+      }
+    })();
+  const decidedTarget = preResolvedOrdinaryTarget
+    ? preResolvedOrdinaryTarget
+    : await (async () => {
+        const targetDecision = await resolveSessionStartTarget({
+          agentId: subject.agentId,
+          cfg,
+          ...(subject.folder ? { folder: subject.folder } : {}),
+          ...(requestedHarness ? { requestedHarness } : {}),
+          poolScope: { agentId: subject.agentId, ...(effectiveProjectId ? { projectId: effectiveProjectId } : {}) },
+          forAgent: true,
+          ...(deps.store ? { store: deps.store } : {}),
+        });
+        if (targetDecision.kind === "refused") {
+          return targetDecision;
+        }
+        if (targetDecision.kind === "native") {
+          return {
+            kind: "refused" as const,
+            code: "native_arc_start_required",
+            error: `${subject.agentId} is routed to run natively on Arc for this start, not on a coding harness. Nothing was started.`,
+          };
+        }
+        return targetDecision.kind === "target" ? targetDecision.target : undefined;
+      })();
+  if (decidedTarget && "kind" in decidedTarget && decidedTarget.kind === "refused") {
+    return refuse(
+      decidedTarget.error,
+      decidedTarget.code === "acp_disabled" || decidedTarget.code === "acp_harness_not_allowed" ? "forbidden" : "error",
+    );
+  }
+  const resolvedDecidedTarget = decidedTarget && !("kind" in decidedTarget) ? decidedTarget : undefined;
+  if (resolvedDecidedTarget && (resolvedDecidedTarget.harness !== subject.harness || subject.isOrdinaryAgent)) {
+    harness = resolvedDecidedTarget.harness;
+    subject = { ...subject, harness };
+    const { agentUse: agentUseDeps } = deps;
+    const switchedAgentUse = await harnessAgentUseRefusal(
+      {
+        agentId: subject.agentId,
+        harness,
+        starterSessionKey: starterKey,
+        ...(resolvedDecidedTarget.machine ? { machine: resolvedDecidedTarget.machine.name } : {}),
+        ...(resolvedDecidedTarget.signInHome ? { signInHome: resolvedDecidedTarget.signInHome } : {}),
+        ...(effectiveProjectId ? { projectId: effectiveProjectId } : {}),
+        origin: { passedOn: true },
+      },
+      ...(agentUseDeps ? [agentUseDeps] : []),
+    );
+    if (switchedAgentUse) {
+      return refuse(`${switchedAgentUse} Nothing was started.`, "forbidden");
+    }
   }
   const paired = resolvePairWithTarget({ raw: args.pairWith, starterKey }, deps.pairWith?.resolve);
   if (!paired.ok) {
@@ -351,13 +502,24 @@ export async function startHarnessTeammate(
   const namedModel = readText(args.model);
   const namedEffort = readText(args.effort);
   const label = readText(args.label);
+  const routedModel =
+    !namedModel && resolvedDecidedTarget?.switched && resolvedDecidedTarget.entryModel
+      ? resolvedDecidedTarget.entryModel
+      : "";
+  const routedEffort =
+    !namedEffort && resolvedDecidedTarget?.switched && resolvedDecidedTarget.entryThinking
+      ? resolvedDecidedTarget.entryThinking
+      : "";
   // The harness's first task goes in as a plain `agent` call (`acp-spawn.ts`), not as a team-chat message, so there is
   // no record to hold a headline: a start that gave one is told it was not kept, and not refused.
   const headlineGiven = readText(args.headline) !== "";
   const start = async (): Promise<Answer> => {
     // Every start, a plain one included: the model it will run is checked whether it names one or runs the agent's
     // default (security review of lane I, M-1).
-    const settings = await chooseStartSettings({ subject, cfg, model: namedModel, effort: namedEffort }, deps);
+    const settings = await chooseStartSettings(
+      { subject, cfg, model: namedModel || routedModel, effort: namedEffort || routedEffort },
+      deps,
+    );
     if (!settings.ok) {
       return refuse(settings.error);
     }
@@ -365,6 +527,7 @@ export async function startHarnessTeammate(
       {
         task: readText(args.message),
         agentId: subject.agentId,
+        ...(resolvedDecidedTarget?.switched || requestedHarness ? { harness } : {}),
         ...(subject.folder ? { cwd: subject.folder } : {}),
         ...(label ? { label } : {}),
         ...(readText(args.title) ? { title: readText(args.title) } : {}),
@@ -379,6 +542,9 @@ export async function startHarnessTeammate(
         sandboxed: options.sandboxed,
         operatorDeviceTurn: options.operatorDeviceTurn,
         teamChatChain,
+        ...(subject.isOrdinaryAgent
+          ? { senderIsOwner: options.senderIsOwner, ownerAuthoritySource: options.ownerAuthoritySource }
+          : {}),
         afterCreate: async (sessionKey) => {
           if ((placed.team || placed.role) && !(await deps.arcTeams.write({ sessionKey, ...placed }))) {
             throw new Error("The harness's team could not be recorded: the session store has no row for it.");
@@ -419,6 +585,22 @@ export async function startHarnessTeammate(
         ? (deps.computerSupportsOpenKeys ?? defaultComputerSupportsOpenKeys)(subject.machineNodeId)
         : false;
     const keyFileDelivery = harnessKeyFileDelivery({ harness, onComputer: subject.machine !== null, openKeys });
+    const gatewayWarning =
+      spawned.warning ??
+      (deps.spawn !== spawnAcpDirect && resolvedDecidedTarget?.gatewayUnfenced
+        ? (() => {
+            const claim = claimGatewayUnfencedWarning({
+              agentId: subject.agentId,
+              harness,
+              agentKind: subject.isOrdinaryAgent ? "ordinary" : "harness-folder",
+              sessionKey: spawned.childSessionKey,
+            });
+            return claim.warnedNow ? claim.warning : undefined;
+          })()
+        : undefined);
+    const warnings = [gatewayWarning, headlineGiven ? HARNESS_START_KEEPS_NO_HEADLINE : undefined].filter(
+      (part): part is string => Boolean(part),
+    );
     return {
       status: "accepted",
       sessionKey: spawned.childSessionKey,
@@ -448,7 +630,7 @@ export async function startHarnessTeammate(
         : {}),
       ...(spawned.waiting ? { waiting: spawned.waiting } : {}),
       ...(spawned.note ? { note: spawned.note } : {}),
-      ...(headlineGiven ? { warning: HARNESS_START_KEEPS_NO_HEADLINE } : {}),
+      ...(warnings.length > 0 ? { warning: warnings.join(" ") } : {}),
     };
   };
   if (!namedModel) {
@@ -542,7 +724,11 @@ async function chooseStartSettings(
   { ok: true; model?: string; effort?: string; effortFromAgentDefault?: true } | { ok: false; error: string }
 > {
   const sessionKey = `agent:${params.subject.agentId}:acp:start`;
-  const models = await (deps.models ?? harnessChatModels)({ cfg: params.cfg, sessionKey });
+  const models = await (deps.models ?? harnessChatModels)({
+    cfg: params.cfg,
+    sessionKey,
+    harness: params.subject.harness,
+  });
   if (!models) {
     return {
       ok: false,

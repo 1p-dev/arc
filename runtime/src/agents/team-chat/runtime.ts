@@ -286,12 +286,13 @@ export function createAgentChatRuntime(
     ...(overrides?.stampHelperOwnerAuthority ? { stampHelperOwnerAuthority: overrides.stampHelperOwnerAuthority } : {}),
     pairWith: overrides?.pairWith ?? { write: writePairedWith },
   };
-  // `approved` is the operator's yes on a take-on card for this very send (below), passed only by this runtime when
-  // the card is answered: never an argument the agent can give.
+  // `approved` is the operator's yes on a take-on card for this very send (below), and `internal` carries
+  // runtime-only start flags (`nativeSessionTarget`), passed only by this runtime: never arguments the agent can give.
   const run = async (
     args: Record<string, unknown>,
     _onUpdate?: AgentToolUpdateCallback<unknown>,
     approved?: ApprovedTakeOn,
+    internal?: { nativeSessionTarget?: true },
   ): Promise<AgentToolResult<unknown>> => {
     // Tool instances live for the whole embedded attempt, but site_admin can
     // change A2A policy during that attempt. Resolve against the current
@@ -964,6 +965,7 @@ export function createAgentChatRuntime(
       pin,
       ...(compaction ? { compaction } : {}),
       ...(pairWith ? { pairWith } : {}),
+      ...(internal?.nativeSessionTarget === true ? { nativeSessionTarget: true as const } : {}),
     });
     if (!started.ok) {
       return started.result;
@@ -1188,7 +1190,11 @@ export function createAgentChatRuntime(
     });
   }
 
-  return (args: Record<string, unknown>, onUpdate?: AgentToolUpdateCallback<unknown>) => run(args, onUpdate);
+  return (
+    args: Record<string, unknown>,
+    onUpdate?: AgentToolUpdateCallback<unknown>,
+    internal?: { nativeSessionTarget?: true },
+  ) => run(args, onUpdate, undefined, internal);
 }
 
 /** The operator's yes on a take-on card, for one send: where it goes, and as what. */

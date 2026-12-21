@@ -106,6 +106,7 @@ const BASE_METHODS = [
   "models.news",
   "models.rankingSources",
   "routing.get",
+  "routing.eligibleHarnesses",
   "routing.set",
   "routing.profiles.list",
   "routing.profiles.set",

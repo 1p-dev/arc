@@ -72,6 +72,10 @@ export type AcpInitializeSessionInput = {
   effort?: string;
   /** True when `effort` was seeded from the agent's `harness.effort` default rather than explicitly picked. */
   effortFromAgentDefault?: true;
+  /** Paired computer name chosen from the settled pool for an ordinary agent's machine-signed-in harness start. */
+  machine?: string;
+  /** Sign-in home chosen from the settled pool for a switched machine-signed-in harness start. */
+  signInHome?: string;
   backendId?: string;
 };
 
@@ -237,6 +241,10 @@ export type AcpSessionManagerDeps = {
    * (`manager.hand-over.ts`). Absent, the real one, loaded on a harness session's first route.
    */
   harnessAgentRouting?: (sessionKey: string) => Promise<HarnessAgentRouting | undefined>;
+  /** Optional fallback wait cap in ms for paired-computer stream-slot queueing when no `seat.waitMinutes` is set (tests). */
+  streamSlotWaitMs?: number;
+  /** Optional poll interval in ms for paired-computer stream-slot queueing (tests). */
+  streamSlotPollMs?: number;
 };
 
 export const DEFAULT_DEPS: AcpSessionManagerDeps = {

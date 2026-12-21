@@ -392,16 +392,24 @@ describe("authority, legacy compatibility, and fail-closed corrupt target handli
       }),
     ).toBe(false);
 
-    // Valid bound native target on a harness-only agent (robin) still fails existing harness-agent authority.
+    // Valid bound native target on a harness agent (robin) authorizes native Arc execution
+    // (deliberate Commit 7 behavior), while an unrecorded ordinary key for robin stays refused.
     const robinNativeKey = "agent:robin:main";
     const robinNativeTarget = mustTarget({ sessionKey: robinNativeKey, kind: "native", recordedAt: 10 });
     expect(
       harnessSessionKeyAuthority({
         sessionKey: robinNativeKey,
         agentId: "robin",
-        entry: { sessionId: "s-3", updatedAt: 1, sessionTarget: robinNativeTarget },
+        entry: { sessionId: "s-3", updatedAt: 1 },
       }),
     ).toBe("refused");
+    expect(
+      harnessSessionKeyAuthority({
+        sessionKey: robinNativeKey,
+        agentId: "robin",
+        entry: { sessionId: "s-3", updatedAt: 1, sessionTarget: robinNativeTarget },
+      }),
+    ).toBe("not_a_harness_key");
 
     // Valid bound harness target for robin matching its harness passes.
     const robinHarnessTarget = mustTarget({

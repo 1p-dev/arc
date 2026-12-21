@@ -2,13 +2,15 @@ import { harnessAgentHome } from "../../agents/agent-harness/start-target.js";
 import { getAgentHarness } from "../../agents/agent-harness/store.js";
 import { listAgentOwnMcpServers } from "../../agents/harness-mcp-own-store.js";
 import { ownMcpServerMayRun } from "../../agents/harness-permissions/index.js";
-import { harnessDefinition } from "../../canon/harnesses/index.js";
+import { harnessDefinition, type HarnessId } from "../../canon/harnesses/index.js";
 import { checkAgentMcpServer } from "../../config/agent-mcp-server-check.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { normalizeConfiguredMcpServers } from "../../config/mcp-config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { parseAgentSessionKey } from "../../routing/session-key.js";
+import { readSessionTarget } from "../../sessions/session-target.js";
 import { harnessMcpSecretFiller } from "../../vault/harness-mcp-secrets.js";
+import { readAcpSessionEntry } from "../runtime/session-meta.js";
 import { buildHarnessSessionMcpServers, type HarnessSessionMcpServers } from "./harness-mcp-servers.js";
 
 /**
@@ -33,6 +35,8 @@ const NONE: HarnessSessionMcpServers = { servers: [], notices: [] };
 export async function harnessAgentSessionMcpServers(params: {
   cfg: PlayerOneConfig;
   sessionKey: string;
+  /** The session's bound harness when it differs from the agent row's default harness. */
+  harness?: HarnessId;
   /** The agent's own servers (`agents/harness-mcp-own-store.ts`); a test hands in its own. */
   listOwn?: typeof listAgentOwnMcpServers;
   /** The agent's home, which a path in its own server must stay inside; a test hands in its own. */
@@ -87,10 +91,22 @@ export async function harnessAgentSessionMcpServers(params: {
       kept.push({ name: checked.name, entry: checked.entry });
     }
   }
+  let sessionHarness: HarnessId = params.harness ?? row.harness;
+  if (!params.harness) {
+    try {
+      const entry = readAcpSessionEntry({ sessionKey: params.sessionKey, cfg: params.cfg })?.entry;
+      const target = readSessionTarget({ sessionKey: params.sessionKey, entry });
+      if (target.status === "valid" && target.target.kind === "harness") {
+        sessionHarness = target.target.harness;
+      }
+    } catch {
+      // Fall back to the agent row's harness when the session entry cannot be read.
+    }
+  }
   const result = await buildHarnessSessionMcpServers({
     registry: { ...registry, ...Object.fromEntries(kept.map((server) => [server.name, server.entry])) },
     names: [...row.mcpServers, ...kept.map((server) => server.name)],
-    quirks: harnessDefinition(row.harness).mcp.quirks,
+    quirks: harnessDefinition(sessionHarness).mcp.quirks,
     fillRef: harnessMcpSecretFiller(params.sessionKey),
   });
   result.notices.push(...ownNotices);

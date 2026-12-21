@@ -132,6 +132,8 @@ export const ChatSendParamsSchema = Type.Object(
      * repair's instruction). Model-only: it rides the message's hidden context, in its own turn or steered in.
      */
     extraSystemPrompt: Type.Optional(Type.String()),
+    /** Start-time-only harness selection for a new chat (`arc`, `claude`, `codex`, `antigravity`, ... or `"auto"`). */
+    runOn: Type.Optional(NonEmptyString),
   },
   { additionalProperties: false },
 );
