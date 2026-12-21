@@ -3,7 +3,7 @@ import fsPromises from "node:fs/promises";
 import path from "node:path";
 import { credentialAccountIdentity, provenDifferentAccount } from "../../canon/profile-identity.js";
 import { saveJsonFileAtomic, saveJsonFileAtomicAsync } from "../../infra/json-file.js";
-import { ACCOUNT_PLACES_PER_KIND_MIGRATION_ID } from "../../migrations/2026-11-14-account-places-per-kind.js";
+import { ACCOUNT_PLACES_PER_KIND_MIGRATION_ID } from "../../migrations/account-places-per-kind-id.js";
 import { playerOneMigrationMarkerKey } from "../../migrations/marker-key.js";
 import { getPlayerOneDb, resolvePlayerOneDbPath } from "../../player-one-db/database.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
