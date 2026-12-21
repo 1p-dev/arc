@@ -3,9 +3,10 @@ import { spawn } from "node:child_process";
 import { enableCompileCache } from "node:module";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+import { countLibuvWorkerThreads, sizeGatewayThreadPool } from "./bootstrap/gateway-thread-pool.js";
 import { CLI_COMMAND_NAME, CLI_WRAPPER_ENTRY_PAIRS } from "./canon/cli-launcher.js";
 import { formatProductVersionLine } from "./canon/product-name.js";
-import { isRootHelpInvocation, isRootVersionInvocation } from "./cli/argv.js";
+import { getPrimaryCommand, isRootHelpInvocation, isRootVersionInvocation } from "./cli/argv.js";
 import { applyCliProfileEnv, parseCliProfileArgs } from "./cli/profile.js";
 import { normalizeWindowsArgv } from "./cli/windows-argv.js";
 import { buildCliRespawnPlan } from "./entry.respawn.js";
@@ -46,6 +47,9 @@ if (
 ) {
   // Imported as a dependency — skip all entry-point side effects.
 } else {
+  // First, before anything else here can touch libuv's thread pool: its size
+  // is fixed when it first takes work (see gateway-thread-pool.ts).
+  const threadPool = await sizeGatewayThreadPool({ command: getPrimaryCommand(process.argv) });
   const { installGaxiosFetchCompat } = await import("./infra/gaxios-fetch-compat.js");
 
   await installGaxiosFetchCompat();
@@ -141,6 +145,12 @@ if (
   process.argv = normalizeWindowsArgv(process.argv);
 
   if (!ensureCliRespawnReady()) {
+    if (threadPool.applied) {
+      // The count read back from the running threads, so the log shows the size took effect.
+      console.log(
+        `[gateway] file thread pool: ${countLibuvWorkerThreads() ?? "unknown"} workers (asked for ${threadPool.size})`,
+      );
+    }
     const parsed = parseCliProfileArgs(process.argv);
     if (!parsed.ok) {
       // Keep it simple; Commander will handle rich help/errors after we strip flags.

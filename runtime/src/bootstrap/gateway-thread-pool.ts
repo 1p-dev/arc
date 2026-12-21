@@ -1,0 +1,82 @@
+import fs from "node:fs";
+
+// No project imports: a test loads this file in a fresh Node process to
+// show the size takes effect there.
+
+/**
+ * libuv's thread pool size for the gateway process.
+ *
+ * Every `fs.promises` call (and dns.lookup, crypto's scrypt, zlib) runs on
+ * libuv's thread pool, which has 4 threads unless UV_THREADPOOL_SIZE says
+ * otherwise. Each file-watcher subscribe (`@parcel/watcher`) holds one pool
+ * thread while it walks its whole tree, and the subscribes queue on one lock,
+ * so the boot's four watch roots held all four threads for 18-29 s: every file
+ * read in the gateway waited behind them, and the first turns after a restart
+ * spent about 20 s building their prompts. Measured with four subscribes over
+ * generated trees, the worst file read was the whole walk at 4 threads and
+ * under 125 ms at 8; resident memory did not change measurably.
+ */
+export const GATEWAY_THREAD_POOL_SIZE = 8;
+
+const POOL_SIZE_ENV = "UV_THREADPOOL_SIZE";
+
+export type GatewayThreadPoolResult =
+  | { applied: false; reason: "not-gateway" | "operator-set" }
+  | { applied: true; size: number };
+
+/**
+ * Sizes the thread pool for a `gateway` command, unless the operator set
+ * UV_THREADPOOL_SIZE themselves (their value always wins).
+ *
+ * libuv reads the variable once, when the pool first takes work, so this must
+ * run before anything in the process touches the pool. It sets the variable,
+ * starts the pool with one stat, then removes the variable again: the gateway
+ * keeps its larger pool, and the shells, harnesses and plugins it starts
+ * inherit no setting they did not have.
+ */
+export async function sizeGatewayThreadPool(params: {
+  /** The CLI's primary command (`getPrimaryCommand(process.argv)`). */
+  command: string | null;
+  env?: NodeJS.ProcessEnv;
+  startPool?: () => Promise<unknown>;
+}): Promise<GatewayThreadPoolResult> {
+  const env = params.env ?? process.env;
+  if (params.command !== "gateway") {
+    return { applied: false, reason: "not-gateway" };
+  }
+  if (env[POOL_SIZE_ENV]?.trim()) {
+    return { applied: false, reason: "operator-set" };
+  }
+  env[POOL_SIZE_ENV] = String(GATEWAY_THREAD_POOL_SIZE);
+  try {
+    await (params.startPool ?? (() => fs.promises.stat(process.execPath)))();
+  } catch {
+    // The stat only starts the pool; its answer does not matter.
+  } finally {
+    delete env[POOL_SIZE_ENV];
+  }
+  return { applied: true, size: GATEWAY_THREAD_POOL_SIZE };
+}
+
+/**
+ * How many libuv pool threads this process runs, from the thread names in
+ * /proc (Linux only; null elsewhere or when /proc cannot be read). Lets the
+ * boot log show the size that actually took effect.
+ */
+export function countLibuvWorkerThreads(taskDir = "/proc/self/task"): number | null {
+  try {
+    let count = 0;
+    for (const task of fs.readdirSync(taskDir)) {
+      try {
+        if (fs.readFileSync(`${taskDir}/${task}/comm`, "utf8").trim() === "libuv-worker") {
+          count += 1;
+        }
+      } catch {
+        // A thread that ended between the listing and the read.
+      }
+    }
+    return count;
+  } catch {
+    return null;
+  }
+}
