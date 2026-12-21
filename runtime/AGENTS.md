@@ -23,7 +23,7 @@ The npm package is `player-one` and the directory is `runtime/`. Import the plug
 ## Code rules (kept from upstream — they still hold)
 
 - TypeScript ESM, strict typing, no `@ts-nocheck`, no `no-explicit-any` disables. Oxlint + Oxfmt.
-- Code shape (types, validation at the boundary, effects in deps, failures) is in [code-shape](../dev-skills/code-shape/SKILL.md), and which logger gateway code uses is in [logging](../dev-skills/logging/SKILL.md).
+- Code conventions are in [Conventions and contributing](../docs/technical/develop/contributing.md#conventions). Gateway code logs through a subsystem logger, `createSubsystemLogger("gateway/<area>")` from `src/logging/subsystem.ts`.
 - American spelling in code, comments and docs inside `runtime/` (matches the existing half-million LOC; the rest of the repository uses British English).
 - Do not mix `await import("x")` and static `import ... from "x"` for the same module in production paths; use a `*.runtime.ts` boundary for lazy loading, and check `pnpm build` output for `[INEFFECTIVE_DYNAMIC_IMPORT]` warnings.
 - Extension boundaries: extension production code imports only `player-one/plugin-sdk/<subpath>` plus its own local barrels — never core `src/**`, `src/plugin-sdk-internal/**`, or another extension's `src/**`. Add a public SDK subpath when a new seam is needed.
