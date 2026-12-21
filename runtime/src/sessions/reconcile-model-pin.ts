@@ -276,14 +276,18 @@ function persistRepinCas(params: {
             return undefined;
           }
           const next: SessionEntry = { ...current };
-          // A repin moves the pin, not who chose it: Auto's and an agent's pins keep their stamp, so they never read as
-          // the operator's own pick (which alone may use a router connection).
+          // A repin moves the pin, not who chose it: Auto's and an agent's pins keep their stamp, and a promoted
+          // fallback stays one, so none of them reads as the operator's own pick (which alone may use a router
+          // connection).
           const initiatedBy = readModelInitiatedBy(current.modelInitiatedBy);
           applyModelOverrideToSessionEntry({
             entry: next,
             selection: { provider: params.target.provider, model: params.target.model },
             ...(initiatedBy ? { initiatedBy } : {}),
           });
+          if (current.modelPromotedFrom !== undefined) {
+            next.modelPromotedFrom = current.modelPromotedFrom;
+          }
           next.repinNotice = params.repinNotice;
           return next;
         },
@@ -625,6 +629,7 @@ export function reconcileSessionModelPinDetailed(params: {
         } else {
           // Keeps who chose the pin (see `persistRepinCas`).
           const initiatedBy = readModelInitiatedBy(entry.modelInitiatedBy);
+          const promotedFrom = entry.modelPromotedFrom;
           applyModelOverrideToSessionEntry({
             entry,
             selection: {
@@ -633,6 +638,9 @@ export function reconcileSessionModelPinDetailed(params: {
             },
             ...(initiatedBy ? { initiatedBy } : {}),
           });
+          if (promotedFrom !== undefined) {
+            entry.modelPromotedFrom = promotedFrom;
+          }
         }
         entry.repinNotice = repinNotice;
         if (params.persistRepin !== false && params.storePath && params.sessionKey) {

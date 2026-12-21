@@ -527,7 +527,7 @@ describe("reconcileSessionModelPin", () => {
       }),
     };
 
-    for (const by of [undefined, "auto", "agent"] as const) {
+    for (const by of [undefined, "auto", "agent", "promoted"] as const) {
       it(`keeps ${by ?? "the operator's (no stamp)"} on the repinned entry and the persisted row`, async () => {
         setDiscoveredModelMetadata("cliproxy", "claude-haiku-5-5", { canonicalRef: "anthropic/claude-haiku-5-5" });
         const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "repin-keeps-stamp-"));
@@ -539,7 +539,11 @@ describe("reconcileSessionModelPin", () => {
           const stored = makeEntry({
             providerOverride: "anthropic",
             modelOverride: "claude-haiku-5-5@anthropic:via:cliproxy:a1",
-            ...(by ? { modelInitiatedBy: by } : {}),
+            ...(by === "promoted"
+              ? { modelPromotedFrom: "anthropic/claude-opus-5-5" }
+              : by
+                ? { modelInitiatedBy: by }
+                : {}),
           });
           await saveSessionStore(storePath, { [sessionKey]: stored });
           const entry = { ...stored };
@@ -558,7 +562,8 @@ describe("reconcileSessionModelPin", () => {
           for (const row of [entry, persisted]) {
             expect(row?.providerOverride).toBe("cliproxy");
             expect(row?.modelOverride).toBe("claude-haiku-5-5");
-            expect(row?.modelInitiatedBy).toBe(by);
+            expect(row?.modelInitiatedBy).toBe(by === "promoted" ? undefined : by);
+            expect(row?.modelPromotedFrom).toBe(by === "promoted" ? "anthropic/claude-opus-5-5" : undefined);
             // Only the operator's own pin may then use the router (model-selection, the walk): Auto's and an agent's
             // are refused there.
             expect(isOperatorModelPin(row)).toBe(by === undefined);
