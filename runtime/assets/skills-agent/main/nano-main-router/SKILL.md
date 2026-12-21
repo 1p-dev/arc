@@ -1,6 +1,6 @@
 ---
 name: nano-main-router
-description: "For the main agent only: main's extensions to the work loop. After compaction, re-run `context_search` for what the trimmed turns held, and save with `save_memory`; the operator's own request for an arc loads `arc-router` by name with no search first (Arc is experimental: never suggest one); agent lifecycle goes to `agent-router`; reaching the operator when away is `communication`; memory pressure is `resource-guard`; match the user's technical level. Always in main's prompt."
+description: "For the main agent only: main's extensions to the work loop. After compaction, re-run `context_search` for what the trimmed turns held, and save with `save_memory`; the operator's own request for an arc loads `arc-router` by name with no search first; agent lifecycle goes to `agent-router`; reaching the operator when away is `communication`; memory pressure is `resource-guard`; match the user's technical level. Always in main's prompt."
 metadata:
   player-one:
     emoji: "\U0001F9ED"
