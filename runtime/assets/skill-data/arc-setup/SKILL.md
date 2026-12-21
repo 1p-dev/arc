@@ -1,6 +1,6 @@
 ---
 name: arc-setup
-description: "Experimental: arcs are not in production use yet. Setting up an arc, only once the operator has asked for one: confirming the work fits, agreeing the divisions with the operator, making the arc's repos, folders and memory spaces, finding the memory spaces they already have, and starting the operator's chat and the leads. Read arc-router first."
+description: "Setting up an arc, only once the operator has asked for one: confirming the work fits, agreeing the divisions with the operator, making the arc's repos, folders and memory spaces, finding the memory spaces they already have, and starting the operator's chat and the leads. Read arc-router first."
 tier: deferred
 tags: [arc, setup, start, interview, divisions, leads, memory, arc-repo, operator]
 disable-model-invocation: true

@@ -1,13 +1,11 @@
 ---
 name: arc-coding
-description: "Experimental: arcs are not in production use yet. The coding pack for an arc: what a lead, a worker and setup add on top of their role skills when the work is code. Repositories and their memory, worktrees and branches, checks, reviews and merges. Load beside arc-lead, arc-worker or arc-setup when a division writes code."
+description: "The coding pack for an arc: what a lead, a worker and setup add on top of their role skills when the work is code. Repositories and their memory, worktrees and branches, checks, reviews and merges. Load beside arc-lead, arc-worker or arc-setup when a division writes code."
 tier: deferred
 tags: [arc, coding, code, repository, worktree, branch, pull-request, review, checks, harness, pack]
 ---
 
 # Coding in an arc
-
-> **Experimental: arcs are not in production use yet.**
 
 ## Time comes first
 People wait on everything you do, so treat their time as precious. These are guidelines, not rules: use your judgement and keep it simple.

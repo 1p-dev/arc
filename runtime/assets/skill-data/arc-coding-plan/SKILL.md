@@ -1,13 +1,11 @@
 ---
 name: arc-coding-plan
-description: "Experimental: arcs are not in production use yet. What a plan for code adds to arc-plan: what exists today read from a running install, every kind of data and state a screen will show, a real install with real data as the thing it is checked on, steps cut by area of code, and the review and the final check sized into the plan. Load beside arc-plan when the work being planned is code."
+description: "What a plan for code adds to arc-plan: what exists today read from a running install, every kind of data and state a screen will show, a real install with real data as the thing it is checked on, steps cut by area of code, and the review and the final check sized into the plan. Load beside arc-plan when the work being planned is code."
 tier: deferred
 tags: [arc, coding, plan, planning, code, repository, steps, real-data, screen, review, pack]
 ---
 
 # Planning code in an arc
-
-> **Experimental: arcs are not in production use yet.**
 
 This adds what code needs to `arc-plan`; it changes none of it. Getting up to speed first is as `coding-best-practices` says.
 

@@ -1,13 +1,11 @@
 ---
 name: arc-team-room
-description: "Experimental: arcs are not in production use yet. Only for an arc whose repos are hosted and shared with other teams, each running its own arc: who owns which division, how to ask another team, team names, keeping in step through the repo, and the room, a session shared with another team's arc for talk. Leads write what applies into their division's directive."
+description: "Only for an arc whose repos are hosted and shared with other teams, each running its own arc: who owns which division, how to ask another team, team names, keeping in step through the repo, and the room, a session shared with another team's arc for talk. Leads write what applies into their division's directive."
 tier: deferred
 tags: [arc, teams, sharing, remote, inbox, owner, room, a2a, other-installation, colleagues]
 ---
 
 # Sharing an arc with other teams
-
-> **Experimental: arcs are not in production use yet.**
 
 Load this only where the arc's repos are hosted and other teams work on them from their own arcs. A lead writes what applies to its division into the division's directive, so its workers get it there and no arc without teams carries any of it.
 

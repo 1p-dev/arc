@@ -1,6 +1,6 @@
 ---
 name: arc-router
-description: "Experimental: arcs are not in production use yet. What an arc is, in full: a way to run long-running, heavy work across several divisions from one chat, built on memory and light sessions. Why, its shape, how work moves end to end, rounds, the record and memory, what the operator decides, how an arc grows, and which skill each role loads. Read to understand arcs or to explain one; setting one up is arc-setup."
+description: "What an arc is, in full: a way to run long-running, heavy work across several divisions from one chat, built on memory and light sessions. Why, its shape, how work moves end to end, rounds, the record and memory, what the operator decides, how an arc grows, and which skill each role loads. Read to understand arcs or to explain one; setting one up is arc-setup."
 tier: deferred
 tags: [arc, arcs, what-is, organisation, divisions, leads, workers, rounds, memory, context, record, long-running]
 disable-model-invocation: true

@@ -1,13 +1,11 @@
 ---
 name: arc-coding-setup
-description: "Experimental: arcs are not in production use yet. Getting an arc's repos ready before any autonomous coding: who does it, sized to the work, what is missing, the audit of any rules and orchestration, the checklist each repo passes on evidence, and the readiness report that hands over to training. Load from arc-setup when the work is code."
+description: "Getting an arc's repos ready before any autonomous coding: who does it, sized to the work, what is missing, the audit of any rules and orchestration, the checklist each repo passes on evidence, and the readiness report that hands over to training. Load from arc-setup when the work is code."
 tier: deferred
 tags: [arc, coding, setup, readiness, repository, agents-md, dev-skills, build, ci, memory, audit, rules]
 ---
 
 # Getting repos ready for autonomous coding
-
-> **Experimental: arcs are not in production use yet.**
 
 Arc does not do autonomous coding on a repo until it is ready: a pass on every line of the checklist below. Every repo also waits for its index: testing it or coding in it before the index is finished and healthy is forbidden.
 
