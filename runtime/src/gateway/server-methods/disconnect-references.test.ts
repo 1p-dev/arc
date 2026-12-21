@@ -1,12 +1,18 @@
-// The disconnect gate (T-763d03a052cd): with anything still naming the connection, a disconnect answers the counted
-// list and goes ahead only with that exact list acknowledged; with nothing, or when the check cannot run, it goes
-// ahead as before. It never refuses for good.
+// The disconnect gate and the account gate (D-1221): while anything but chats depends on what goes, it is refused
+// with the list and no acknowledgement lets it through; chats alone are asked about once; a check that cannot run
+// refuses.
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { DisconnectCheck } from "../../agents/providers/retarget/retarget.js";
+import type { AccountDependentsCheck, DisconnectCheck } from "../../agents/providers/retarget/retarget.js";
 import { maiShapedInstall } from "../../agents/providers/retarget/retarget.test-helpers.js";
 import { setRoutingDbPathForTests } from "../../agents/routing/store.js";
-import { DISCONNECT_REFERENCES_LISTED, disconnectGate, lastAccountProvider } from "./disconnect-references.js";
+import {
+  accountDependentsGate,
+  DISCONNECT_REFERENCES_LISTED,
+  disconnectGate,
+  lastAccountProvider,
+  viaAccountsOf,
+} from "./disconnect-references.js";
 
 afterEach(() => {
   setRoutingDbPathForTests(null);
@@ -45,8 +51,9 @@ describe("disconnectGate", () => {
       return;
     }
     expect(asked.payload.error).toBe("references_left");
+    expect(asked.payload.refuses).toBe(false);
     expect(asked.payload.message).toBe(
-      "3 chats still name 1p-provider. Disconnecting leaves them on models nothing serves until each is changed. Retarget them onto another connection first, or confirm to disconnect anyway.",
+      "3 chats still name 1p-provider. Each stops on its next turn and asks for another model or account. Confirm to disconnect it.",
     );
     expect(asked.payload.check).toMatchObject({ total: 3, fingerprint: "fp-1", more: 0 });
 
@@ -68,14 +75,47 @@ describe("disconnectGate", () => {
     }
   });
 
-  it("never stops a disconnect because the check itself failed", async () => {
+  it("refuses when the check itself failed: it cannot say nothing depends on it", async () => {
     const gate = await disconnectGate("1p-provider", undefined, {
       stores: () => ({}) as never,
       check: async () => {
         throw new Error("routing store locked");
       },
     });
-    expect(gate.go).toBe(true);
+    expect(gate.go).toBe(false);
+    if (!gate.go) {
+      expect(gate.payload.refuses).toBe(true);
+      expect(gate.payload.message).toContain("could not be checked");
+    }
+  });
+
+  it("refuses for good while anything but chats names it, whatever the acknowledgement", async () => {
+    const withRule: DisconnectCheck = {
+      ...checkOf(2),
+      references: [...checkOf(2).references, { group: "routing", where: "routing rule coder" }],
+      counts: { harnessAgents: 0, cronJobs: 0, chats: 2, routing: 1, settings: 0 },
+      total: 3,
+    };
+    const deps = { stores: () => ({}) as never, check: async () => withRule };
+    const asked = await disconnectGate("1p-provider", undefined, deps);
+    expect(asked.go).toBe(false);
+    if (!asked.go) {
+      expect(asked.payload.refuses).toBe(true);
+      expect(asked.payload.message).toBe(
+        "2 chats and 1 routing chain or fallback still name 1p-provider, so it was not disconnected. Change each one listed to another connection first (or retarget them all onto one), then disconnect it.",
+      );
+    }
+    expect((await disconnectGate("1p-provider", "fp-1", deps)).go).toBe(false);
+  });
+
+  it("passes a router's synced accounts to the check", async () => {
+    const check = vi.fn(async () => checkOf(0));
+    await disconnectGate("cliproxy", undefined, {
+      stores: () => ({}) as never,
+      check,
+      viaAccounts: () => ["anthropic:via:cliproxy:a2"],
+    });
+    expect(check).toHaveBeenCalledWith({}, "cliproxy", ["anthropic:via:cliproxy:a2"]);
   });
 
   it("counts a mai-shaped install through the real planner", async () => {
@@ -84,10 +124,11 @@ describe("disconnectGate", () => {
     expect(gate.go).toBe(false);
     if (!gate.go) {
       expect(gate.payload.message).toMatch(/^1 harness agent, 1 cron job, 4 chats, /);
+      expect(gate.payload.refuses).toBe(true);
       const again = await disconnectGate("1p-provider", gate.payload.check.fingerprint, {
         stores: () => install.stores,
       });
-      expect(again.go).toBe(true);
+      expect(again.go).toBe(false);
     }
   });
 });
@@ -125,5 +166,128 @@ describe("lastAccountProvider", () => {
     expect(lastAccountProvider("cliproxy:default", router)).toBe("cliproxy");
     const withOwnKey = { profiles: { ...router.profiles, "cliproxy:hand": { provider: "cliproxy" } } };
     expect(lastAccountProvider("cliproxy:default", withOwnKey)).toBeUndefined();
+  });
+});
+
+describe("viaAccountsOf", () => {
+  it("names the synced accounts whose connection is one of the router's own accounts", () => {
+    const store = {
+      profiles: {
+        "cliproxy:default": { provider: "cliproxy" },
+        "cliproxy:other": { provider: "cliproxy" },
+        "anthropic:via:cliproxy:a2": {
+          provider: "anthropic",
+          type: "api_key",
+          via: { adapter: "cliproxy", connectionProfileId: "cliproxy:default", prefix: "cp", ref: "a2", label: "A2" },
+        },
+        "anthropic:via:cliproxy:a9": {
+          provider: "anthropic",
+          type: "api_key",
+          via: {
+            adapter: "cliproxy",
+            connectionProfileId: "team-router:default",
+            prefix: "cp",
+            ref: "a9",
+            label: "A9",
+          },
+        },
+        "anthropic:direct": { provider: "anthropic" },
+      },
+    };
+    expect(viaAccountsOf("cliproxy", store as never)).toEqual(["anthropic:via:cliproxy:a2"]);
+    expect(viaAccountsOf("anthropic", store as never)).toEqual([]);
+  });
+});
+
+function accountCheckOf(counts: Partial<AccountDependentsCheck["counts"]>): AccountDependentsCheck {
+  const full = {
+    chats: 0,
+    spawnedChats: 0,
+    harnessAgents: 0,
+    cronJobs: 0,
+    routing: 0,
+    settings: 0,
+    authOrder: 0,
+    pools: 0,
+    ...counts,
+  };
+  const references: AccountDependentsCheck["references"] = [];
+  for (let i = 0; i < full.chats; i += 1) {
+    references.push({
+      group: "chats",
+      where: `chat agent:main:aa:${i} authProfileOverride`,
+      sessionKey: `agent:main:aa:${i}`,
+    });
+  }
+  for (let i = 0; i < full.spawnedChats; i += 1) {
+    references.push({
+      group: "spawnedChats",
+      where: `chat agent:local-dev:subagent:${i} authProfileOverride`,
+      sessionKey: `agent:local-dev:subagent:${i}`,
+      spawnerAgentId: "local-dev",
+    });
+  }
+  if (full.pools > 0) {
+    references.push({ group: "pools", where: "account pool G1 (g1)" });
+  }
+  return {
+    accounts: ["anthropic:work"],
+    references,
+    counts: full,
+    total: Object.values(full).reduce((a, b) => a + b, 0),
+    unread: [],
+    fingerprint: "afp",
+  };
+}
+
+describe("accountDependentsGate", () => {
+  const stores = () => ({}) as never;
+
+  it("goes ahead when nothing depends on the account", async () => {
+    expect(
+      (await accountDependentsGate(["anthropic:work"], undefined, { stores, check: async () => accountCheckOf({}) }))
+        .go,
+    ).toBe(true);
+  });
+
+  it("asks once when only chats are pinned to it, spawned ones one line per spawning agent", async () => {
+    const deps = { stores, check: async () => accountCheckOf({ chats: 2, spawnedChats: 3 }) };
+    const asked = await accountDependentsGate(["anthropic:work"], undefined, deps);
+    expect(asked.go).toBe(false);
+    if (!asked.go) {
+      expect(asked.payload.error).toBe("account_dependents_left");
+      expect(asked.payload.refuses).toBe(false);
+      expect(asked.payload.check.spawnedBy).toEqual([{ agentId: "local-dev", chats: 3 }]);
+      expect(asked.payload.check.references.map((ref) => ref.group)).toEqual(["chats", "chats"]);
+      expect(asked.payload.message).toBe(
+        "2 chats pinned to it and 3 spawned chats pinned to it. Each stops on its next turn and asks for another account or model (a spawned chat asks the chat that started it). Confirm to remove anthropic:work.",
+      );
+    }
+    expect((await accountDependentsGate(["anthropic:work"], "afp", deps)).go).toBe(true);
+  });
+
+  it("refuses for good while anything but chats depends on it, even with the fingerprint", async () => {
+    const deps = { stores, check: async () => accountCheckOf({ chats: 1, pools: 1 }) };
+    const asked = await accountDependentsGate(["anthropic:work"], "afp", deps);
+    expect(asked.go).toBe(false);
+    if (!asked.go) {
+      expect(asked.payload.refuses).toBe(true);
+      expect(asked.payload.message).toBe(
+        "anthropic:work is still used by 1 chat pinned to it and 1 account pool it would leave empty, so it was not removed. Removing it would leave them on an account that no longer exists. Change each one listed to another account first, then remove it.",
+      );
+    }
+  });
+
+  it("refuses when the check cannot run", async () => {
+    const gate = await accountDependentsGate(["anthropic:work"], "afp", {
+      stores,
+      check: async () => {
+        throw new Error("routing store locked");
+      },
+    });
+    expect(gate.go).toBe(false);
+    if (!gate.go) {
+      expect(gate.payload.refuses).toBe(true);
+    }
   });
 });

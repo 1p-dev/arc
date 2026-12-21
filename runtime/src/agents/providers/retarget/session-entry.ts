@@ -15,6 +15,7 @@
 //   dropped.
 
 import type { SessionEntry } from "../../../config/sessions/types.js";
+import { splitTrailingAuthProfile } from "../../model-ref-profile.js";
 import { mapProfileId, namesProfile, retargetModelRef, sameProvider, type RetargetIds } from "./refs.js";
 import type { RetargetReference } from "./types.js";
 
@@ -30,6 +31,10 @@ export function retargetSessionEntry(
   const note = (kind: RetargetReference["kind"], field: string, before: string, after: string | null) =>
     references.push({ kind, where: `${where} ${field}`, before, after });
 
+  if (ids.accountsOnly) {
+    return accountReferences(ids, entry, where);
+  }
+
   const provider = entry.providerOverride?.trim();
   if (provider && sameProvider(provider, ids.from)) {
     next.providerOverride = ids.to;
@@ -39,6 +44,15 @@ export function retargetSessionEntry(
     if (moved !== undefined) {
       next.modelOverride = moved;
       note("chat-pin", "modelOverride", entry.modelOverride, moved);
+    }
+  }
+
+  // A check that also counts accounts stored under another provider (a router's synced accounts): a model pinned with
+  // one of them beside its upstream provider (`anthropic` + `model@anthropic:via:cliproxy:a2`) depends on it too.
+  if (ids.accounts && provider && !sameProvider(provider, ids.from) && entry.modelOverride) {
+    const pinnedAccount = splitTrailingAuthProfile(entry.modelOverride).profile;
+    if (pinnedAccount && ids.accounts.has(pinnedAccount)) {
+      note("chat-pin", "modelOverride", entry.modelOverride, null);
     }
   }
 
@@ -85,4 +99,53 @@ export function retargetSessionEntry(
   }
 
   return references.length > 0 ? { next, references } : undefined;
+}
+
+/**
+ * A chat pinned by its owner (`user`), as account placement reads it: a pin stored before the source was recorded and
+ * never moved by a compaction counts as the owner's (`place-session-account.ts`).
+ */
+export function isOwnerAccountPin(entry: SessionEntry): boolean {
+  if (!entry.authProfileOverride?.trim()) {
+    return false;
+  }
+  // `spawn` (a spawned chat's inherited pin, being added beside `user`) counts as named on purpose, like `user`.
+  const source: string | undefined = entry.authProfileOverrideSource;
+  return (
+    source === "user" ||
+    source === "spawn" ||
+    (source === undefined && typeof entry.authProfileOverrideCompactionCount !== "number")
+  );
+}
+
+/**
+ * Account mode (a check before removing `ids.accounts`): what in one chat depends on one of the accounts. Only what
+ * someone chose counts: the owner's account pin and a model pinned with `@account`. The placer's own pick, Auto's
+ * choice and a harness session's sticky account are placed again on the next turn as they are today, so nobody's
+ * choice is lost and they are not listed. Nothing is rewritten: there is no target.
+ */
+const ENDED_SUBAGENT_STATUSES: ReadonlySet<string> = new Set(["done", "failed", "killed", "timeout"]);
+
+/** A spawned chat whose run has ended for good: it takes no more turns, so nothing it pins is in use. */
+export function isEndedSpawnedChat(entry: SessionEntry): boolean {
+  return (
+    Boolean(entry.spawnedBy?.trim()) && typeof entry.status === "string" && ENDED_SUBAGENT_STATUSES.has(entry.status)
+  );
+}
+
+function accountReferences(ids: RetargetIds, entry: SessionEntry, where: string): SessionEntryRetarget | undefined {
+  if (isEndedSpawnedChat(entry)) {
+    return undefined;
+  }
+  const references: RetargetReference[] = [];
+  const account = entry.authProfileOverride?.trim();
+  if (account && namesProfile(ids, account) && isOwnerAccountPin(entry)) {
+    references.push({ kind: "chat-account", where: `${where} authProfileOverride`, before: account, after: null });
+  }
+  const pinned = entry.modelOverride?.trim();
+  const pinnedAccount = pinned ? splitTrailingAuthProfile(pinned).profile : undefined;
+  if (pinned && pinnedAccount && namesProfile(ids, pinnedAccount)) {
+    references.push({ kind: "chat-pin", where: `${where} modelOverride`, before: pinned, after: null });
+  }
+  return references.length > 0 ? { next: entry, references } : undefined;
 }

@@ -73,7 +73,7 @@ import { isAuthoritativeRouterOperator } from "../router-panel/rpc.js";
 import { forgetRouterPanelSessions } from "../router-panel/signin.js";
 import { invalidateHelloOnboardingCache } from "../server/ws-connection/hello-onboarding-cache.js";
 import { isOwnerOperatorCaller } from "./agent-config-writer.js";
-import { disconnectGate, lastAccountProvider } from "./disconnect-references.js";
+import { accountDependentsGate, disconnectGate, lastAccountProvider } from "./disconnect-references.js";
 import { withAccountUses } from "./onboard-account-use.js";
 import { withAgentUse } from "./onboard-agent-use.js";
 import { deviceSignInStarter, readProviderDeviceSignIn, startProviderDeviceSignIn } from "./onboard-device-sign-in.js";
@@ -385,6 +385,7 @@ export const onboardHandlers: GatewayRequestHandlers = {
             profileId?: unknown;
             removeDerivedCount?: unknown;
             acknowledgeReferences?: unknown;
+            acknowledgeDependents?: unknown;
             confirmPlayerOnePlanRemove?: unknown;
             confirmPoolIds?: unknown;
             confirmConfigEntries?: unknown;
@@ -393,8 +394,29 @@ export const onboardHandlers: GatewayRequestHandlers = {
       const requestedProfileId = typeof input?.profileId === "string" ? input.profileId.trim() : "";
       const planProfileId =
         requestedProfileId && isPlayerOnePlanAccount(requestedProfileId) ? requestedProfileId : undefined;
-      // Removing a provider's last account disconnects it: what still names the provider is checked first, and
-      // with anything left the answer lists it until the same call acknowledges that list (`disconnect-references.ts`).
+      // What depends on this account (and the router accounts that go with it) is checked first, for every account
+      // (D-1221): anything but pinned chats refuses; pinned chats ask once (`disconnect-references.ts`).
+      if (requestedProfileId) {
+        let goingWith: string[] = [];
+        try {
+          goingWith = virtualAccountProfilesOf(
+            loadAuthProfileStore({ mode: "canonical-no-external-sync" }),
+            requestedProfileId,
+          );
+        } catch {
+          goingWith = [];
+        }
+        const dependents = await accountDependentsGate(
+          [requestedProfileId, ...goingWith],
+          input?.acknowledgeDependents,
+        );
+        if (!dependents.go) {
+          respond(false, dependents.payload, undefined);
+          return;
+        }
+      }
+      // Removing a provider's last account disconnects it: what still names the provider is checked too, and with
+      // anything left the answer lists it (`disconnect-references.ts`).
       const last = requestedProfileId ? lastAccountProvider(requestedProfileId) : undefined;
       if (last) {
         const gate = await disconnectGate(last, input?.acknowledgeReferences);

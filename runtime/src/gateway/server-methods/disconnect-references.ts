@@ -1,23 +1,38 @@
 /**
- * A disconnect checks what still names the connection first (T-763d03a052cd). `providers.delete`, and
- * `onboard.auth.remove` when it takes a provider's last account, run the retarget planner's disconnect check
- * (`agents/providers/retarget/retarget.ts` `checkDisconnect`). When harness agents, cron jobs, chats, routing chains
- * or settings still name it, the call answers `references_left` with the counted list and a fingerprint, and removes
- * nothing; the same call with `acknowledgeReferences` set to that fingerprint goes ahead. It never refuses for good
- * (D-1130-own-setup-is-a-yes): the owner may mean to disconnect anyway, or retarget first. The page asks with the
- * list; the `providers` tool turns it into its confirm step. A check that cannot run never stops a disconnect.
+ * Before something others depend on is removed, what depends on it is checked first (D-1221: refuse, name what depends
+ * on it, and say how to fix it; never move it automatically).
+ *
+ * - `disconnectGate`: `providers.delete`, and `onboard.auth.remove` when it takes a provider's last account, run the
+ *   retarget planner's disconnect check (`agents/providers/retarget/retarget.ts` `checkDisconnect`), counting a
+ *   router's synced accounts with it. While harness agents, cron jobs, routing chains or settings still name it, the
+ *   call answers `references_left` with `refuses: true` and the list, and no acknowledgement lets it through: the
+ *   owner changes each one first (or retargets them). When only chats name it, the answer asks once; the same call with
+ *   `acknowledgeReferences` set to the fingerprint goes ahead, and each chat stops and asks on its next turn.
+ * - `accountDependentsGate`: `onboard.auth.remove` for every account, in the same way: pinned chats ask once, and
+ *   anything else (a rule, an agent's model, a harness list, a cron job, an account order or a pool left empty)
+ *   refuses. Spawned chats are counted per spawning agent; ended ones are not counted.
+ *
+ * A check that cannot run refuses.
  */
 
 import { virtualAccountConnectionOf } from "../../agents/auth-profiles/adapter-sync.js";
 import { loadAuthProfileStore } from "../../agents/auth-profiles/store.js";
 import type { AuthProfileCredential } from "../../agents/auth-profiles/types.js";
 import {
+  ACCOUNT_DEPENDENT_GROUPS,
+  type AccountDependentGroup,
+  type AccountDependentReference,
+  type AccountDependentsCheck,
+  type AccountDependentsExtras,
+  accountDependentsCountsLine,
+  checkAccountDependents,
   checkDisconnect,
   type DisconnectCheck,
   disconnectCountsLine,
   type RetargetStores,
 } from "../../agents/providers/retarget/retarget.js";
 import { liveRetargetStores } from "../../agents/providers/retarget/stores.js";
+import { listAccountPools } from "../../agents/routing/pools-store.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 
 const log = createSubsystemLogger("gateway/providers");
@@ -30,6 +45,12 @@ export const REFERENCES_LEFT = "references_left";
 export type ReferencesLeftPayload = {
   error: typeof REFERENCES_LEFT;
   message: string;
+  /**
+   * True when something other than chats still names it: the disconnect is refused and no acknowledgement lets it
+   * through (D-1221: refuse, name it, say how to fix it). False when only chats do: the owner's one confirm goes ahead,
+   * and each chat stops and asks on its next turn.
+   */
+  refuses: boolean;
   check: Omit<DisconnectCheck, "references"> & {
     references: DisconnectCheck["references"];
     /** Places named beyond the list's cap. */
@@ -37,17 +58,76 @@ export type ReferencesLeftPayload = {
   };
 };
 
+/** Groups that only inform: a chat pinned to what goes stops on its next turn and asks, so it never blocks. */
+const INFORMING_GROUPS: ReadonlySet<DisconnectCheck["references"][number]["group"]> = new Set(["chats"]);
+
+function refusesDisconnect(check: Pick<DisconnectCheck, "counts">): boolean {
+  return Object.entries(check.counts).some(
+    ([group, n]) => n > 0 && !INFORMING_GROUPS.has(group as DisconnectCheck["references"][number]["group"]),
+  );
+}
+
 export type DisconnectGate = { go: true; check?: DisconnectCheck } | { go: false; payload: ReferencesLeftPayload };
 
 export type DisconnectGateDeps = {
   stores?: () => RetargetStores;
   check?: typeof checkDisconnect;
+  /** The accounts synced through this connection, stored under other providers (`viaAccountsOf` by default). */
+  viaAccounts?: (from: string) => string[];
 };
 
-/** The answer's sentence: what still names it, and the two ways on. */
+/**
+ * The synced accounts behind a router connection: every virtual account whose connection is one of `from`'s own
+ * accounts. They are stored under their upstream's provider (`anthropic:via:cliproxy:a2`, where `cliproxy` names the
+ * adapter type, not the connection), so only the credential's own connection link says whose they are.
+ */
+export function viaAccountsOf(from: string, store: ProfilesView = loadAuthProfileStore() as ProfilesView): string[] {
+  const provider = from.trim().toLowerCase();
+  if (!provider) {
+    return [];
+  }
+  const own = new Set(
+    Object.entries(store.profiles)
+      .filter(([id, entry]) => entry && providerOfProfile(id, entry) === provider)
+      .map(([id]) => id),
+  );
+  if (own.size === 0) {
+    return [];
+  }
+  const out: string[] = [];
+  for (const [id, entry] of Object.entries(store.profiles)) {
+    const connection = entry ? virtualAccountConnectionOf(entry as AuthProfileCredential) : undefined;
+    if (connection && own.has(connection) && !own.has(id)) {
+      out.push(id);
+    }
+  }
+  return out.toSorted();
+}
+
+/** The answer's sentence: what still names it, and how to fix it. */
 export function referencesLeftMessage(check: Pick<DisconnectCheck, "from" | "counts" | "unread">): string {
   const unread = check.unread.length > 0 ? ` (not all read: ${check.unread.join("; ")})` : "";
-  return `${disconnectCountsLine(check)} still name ${check.from}${unread}. Disconnecting leaves them on models nothing serves until each is changed. Retarget them onto another connection first, or confirm to disconnect anyway.`;
+  if (refusesDisconnect(check)) {
+    return `${disconnectCountsLine(check)} still name ${check.from}${unread}, so it was not disconnected. Change each one listed to another connection first (or retarget them all onto one), then disconnect it.`;
+  }
+  return `${disconnectCountsLine(check)} still name ${check.from}${unread}. Each stops on its next turn and asks for another model or account. Confirm to disconnect it.`;
+}
+
+function checkFailedPayload(from: string): ReferencesLeftPayload {
+  return {
+    error: REFERENCES_LEFT,
+    message: `What still uses ${from} could not be checked, so it was not disconnected. Try again; if it keeps failing, the gateway log says why.`,
+    refuses: true,
+    check: {
+      from,
+      references: [],
+      more: 0,
+      counts: { harnessAgents: 0, cronJobs: 0, chats: 0, routing: 0, settings: 0 },
+      total: 0,
+      unread: ["the check could not run"],
+      fingerprint: "",
+    },
+  };
 }
 
 export async function disconnectGate(
@@ -57,15 +137,23 @@ export async function disconnectGate(
 ): Promise<DisconnectGate> {
   let check: DisconnectCheck;
   try {
-    check = await (deps.check ?? checkDisconnect)((deps.stores ?? liveRetargetStores)(), from);
+    let via: string[] = [];
+    try {
+      via = (deps.viaAccounts ?? viaAccountsOf)(from);
+    } catch {
+      via = [];
+    }
+    check = await (deps.check ?? checkDisconnect)((deps.stores ?? liveRetargetStores)(), from, via);
   } catch (err) {
+    // Fail closed: a check that cannot run cannot say nothing depends on it.
     log.warn(`evt=disconnect_check_failed provider=${from} error=${err instanceof Error ? err.message : String(err)}`);
-    return { go: true };
+    return { go: false, payload: checkFailedPayload(from) };
   }
   if (check.total === 0) {
     return { go: true, check };
   }
-  if (typeof acknowledged === "string" && acknowledged.trim() === check.fingerprint) {
+  const refuses = refusesDisconnect(check);
+  if (!refuses && typeof acknowledged === "string" && acknowledged.trim() === check.fingerprint) {
     log.info(
       `evt=disconnect_with_references provider=${from} total=${check.total} ${Object.entries(check.counts)
         .map(([group, n]) => `${group}=${n}`)
@@ -79,6 +167,7 @@ export async function disconnectGate(
     payload: {
       error: REFERENCES_LEFT,
       message: referencesLeftMessage(check),
+      refuses,
       check: {
         ...rest,
         references: references.slice(0, DISCONNECT_REFERENCES_LISTED),
@@ -121,4 +210,158 @@ export function lastAccountProvider(
       virtualAccountConnectionOf(other as AuthProfileCredential) !== profileId,
   );
   return others ? undefined : provider;
+}
+
+export const ACCOUNT_DEPENDENTS_LEFT = "account_dependents_left";
+
+/** Groups that only inform: a chat pinned to the account stops on its next turn and asks, so it never blocks. */
+const INFORMING_ACCOUNT_GROUPS: ReadonlySet<AccountDependentGroup> = new Set(["chats", "spawnedChats"]);
+
+export type AccountDependentsPayload = {
+  error: typeof ACCOUNT_DEPENDENTS_LEFT;
+  message: string;
+  /**
+   * True when something other than chats depends on the accounts (a routing rule, an agent's model, a harness list,
+   * a cron job, an account order or a pool left empty): the removal is refused and no confirm lets it through. False
+   * when only chats do: one confirm with `acknowledgeDependents` set to the fingerprint goes ahead.
+   */
+  refuses: boolean;
+  check: Omit<AccountDependentsCheck, "references"> & {
+    /** Every place but spawned chats, up to the cap; chats carry their session key. */
+    references: AccountDependentReference[];
+    /** Places beyond the cap. */
+    more: number;
+    /** Spawned chats pinned to the accounts, one line per spawning agent. */
+    spawnedBy: Array<{ agentId: string; chats: number }>;
+  };
+};
+
+export type AccountDependentsGate =
+  | { go: true; check?: AccountDependentsCheck }
+  | { go: false; payload: AccountDependentsPayload };
+
+export type AccountDependentsGateDeps = {
+  stores?: () => RetargetStores;
+  check?: typeof checkAccountDependents;
+  pools?: AccountDependentsExtras["pools"];
+  keepsOtherAccounts?: AccountDependentsExtras["keepsOtherAccounts"];
+};
+
+/** Whether `provider` has a stored account outside `going` (read once per check). */
+function keepsOtherAccountsIn(going: ReadonlySet<string>): (provider: string) => boolean {
+  let store: ProfilesView | undefined;
+  return (provider) => {
+    try {
+      store ??= loadAuthProfileStore() as ProfilesView;
+    } catch {
+      return true;
+    }
+    const wanted = provider.trim().toLowerCase();
+    return Object.entries(store.profiles).some(
+      ([id, entry]) => entry && !going.has(id) && providerOfProfile(id, entry) === wanted,
+    );
+  };
+}
+
+function refusesAccountRemoval(check: Pick<AccountDependentsCheck, "counts">): boolean {
+  return Object.entries(check.counts).some(
+    ([group, n]) => n > 0 && !INFORMING_ACCOUNT_GROUPS.has(group as AccountDependentGroup),
+  );
+}
+
+/** The answer's sentence: what depends on the accounts, and how to fix it. */
+export function accountDependentsMessage(
+  check: Pick<AccountDependentsCheck, "accounts" | "counts" | "unread">,
+): string {
+  const names = check.accounts.join(", ");
+  const unread = check.unread.length > 0 ? ` (not all read: ${check.unread.join("; ")})` : "";
+  if (refusesAccountRemoval(check)) {
+    return `${names} is still used by ${accountDependentsCountsLine(check)}${unread}, so it was not removed. Removing it would leave them on an account that no longer exists. Change each one listed to another account first, then remove it.`;
+  }
+  return `${accountDependentsCountsLine(check)}${unread}. Each stops on its next turn and asks for another account or model (a spawned chat asks the chat that started it). Confirm to remove ${names}.`;
+}
+
+function accountCheckFailedPayload(accounts: readonly string[]): AccountDependentsPayload {
+  return {
+    error: ACCOUNT_DEPENDENTS_LEFT,
+    message: `What still uses ${accounts.join(", ")} could not be checked, so it was not removed. Try again; if it keeps failing, the gateway log says why.`,
+    refuses: true,
+    check: {
+      accounts: [...accounts],
+      references: [],
+      more: 0,
+      spawnedBy: [],
+      counts: Object.fromEntries(
+        ACCOUNT_DEPENDENT_GROUPS.map((group) => [group, 0]),
+      ) as AccountDependentsCheck["counts"],
+      total: 0,
+      unread: ["the check could not run"],
+      fingerprint: "",
+    },
+  };
+}
+
+/**
+ * Before any account is removed (D-1221): what depends on it is listed, and the removal is refused while anything but
+ * chats does. Chats pinned to it only inform: the same call with `acknowledged` set to the answer's fingerprint goes
+ * ahead, and each chat stops on its next turn and asks. A check that cannot run refuses.
+ */
+export async function accountDependentsGate(
+  profileIds: readonly string[],
+  acknowledged: unknown,
+  deps: AccountDependentsGateDeps = {},
+): Promise<AccountDependentsGate> {
+  const accounts = [...new Set(profileIds.map((id) => id.trim()).filter(Boolean))];
+  if (accounts.length === 0) {
+    return { go: true };
+  }
+  let check: AccountDependentsCheck;
+  try {
+    check = await (deps.check ?? checkAccountDependents)((deps.stores ?? liveRetargetStores)(), accounts, {
+      pools: deps.pools ?? listAccountPools,
+      keepsOtherAccounts: deps.keepsOtherAccounts ?? keepsOtherAccountsIn(new Set(accounts)),
+    });
+  } catch (err) {
+    log.warn(
+      `evt=account_dependents_check_failed accounts=${accounts.length} error=${err instanceof Error ? err.message : String(err)}`,
+    );
+    return { go: false, payload: accountCheckFailedPayload(accounts) };
+  }
+  if (check.total === 0) {
+    return { go: true, check };
+  }
+  const refuses = refusesAccountRemoval(check);
+  if (!refuses && typeof acknowledged === "string" && acknowledged.trim() === check.fingerprint) {
+    log.info(
+      `evt=account_remove_with_pinned_chats accounts=${check.accounts.length} chats=${check.counts.chats} spawnedChats=${check.counts.spawnedChats}`,
+    );
+    return { go: true, check };
+  }
+  const { references, ...rest } = check;
+  const listed = references.filter((ref) => ref.group !== "spawnedChats");
+  const bySpawner = new Map<string, Set<string>>();
+  for (const ref of references) {
+    if (ref.group === "spawnedChats" && ref.sessionKey) {
+      const agentId = ref.spawnerAgentId ?? "unknown";
+      const chats = bySpawner.get(agentId) ?? new Set<string>();
+      chats.add(ref.sessionKey);
+      bySpawner.set(agentId, chats);
+    }
+  }
+  return {
+    go: false,
+    payload: {
+      error: ACCOUNT_DEPENDENTS_LEFT,
+      message: accountDependentsMessage(check),
+      refuses,
+      check: {
+        ...rest,
+        references: listed.slice(0, DISCONNECT_REFERENCES_LISTED),
+        more: Math.max(0, listed.length - DISCONNECT_REFERENCES_LISTED),
+        spawnedBy: [...bySpawner.entries()]
+          .map(([agentId, chats]) => ({ agentId, chats: chats.size }))
+          .toSorted((a, b) => b.chats - a.chats || a.agentId.localeCompare(b.agentId)),
+      },
+    },
+  };
 }
