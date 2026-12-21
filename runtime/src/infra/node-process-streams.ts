@@ -174,9 +174,11 @@ export function recordNodeProcessStreamObservedLimit(nodeId: string, limit: unkn
   return parsed;
 }
 
-/** Clears any refusal-observed stream limit for `nodeId` (called on node disconnect so reconnects re-read caps). */
+/** Clears any refusal-observed stream limit for `nodeId` (called on disconnect and register so reconnects re-read caps). */
 export function clearNodeProcessStreamObservedLimit(nodeId: string): void {
-  slotState.observedLimits?.delete(nodeId);
+  if (slotState.observedLimits?.delete(nodeId)) {
+    wakeNodeQueueWaiters(nodeId);
+  }
 }
 
 /**
