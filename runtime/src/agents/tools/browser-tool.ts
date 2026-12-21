@@ -6,6 +6,7 @@ import { CDP_RELAY_DETACH_TIMEOUT_MS, type CdpRelayEndpoint } from "../../browse
 import { runWithReattach } from "../../browser/cdp-relay/reattach.js";
 import {
   ensureCdpRelayEndpointForNode,
+  failCdpRelayEndpointForNode,
   getCdpRelayEndpointForNode,
   stopCdpRelayEndpointForNode,
   type CdpRelayNodeInvoke,
@@ -87,6 +88,14 @@ import { executeExpectedAct, executeLocateAct, isLocateRequest, readExpectation 
 import { runOnBrowserNode } from "./browser-tool.node-queue.js";
 import { executeRead, readQuestion, readScope } from "./browser-tool.read.js";
 import {
+  clearRememberedTabSnapshots,
+  forgetTabSnapshot,
+  getRememberedTabSnapshot,
+  remapActRequestRefs,
+  rememberTabSnapshot,
+} from "./browser-tool.ref-memory.js";
+import { isPreActionReattachStaleError } from "./browser-tool.refusal.js";
+import {
   clearRelaySnapshotRefs,
   hasLiveRelaySnapshotRefs,
   noteRelaySnapshotRefs,
@@ -112,6 +121,7 @@ import {
 } from "./browser-tool.targets.js";
 import { type AnyAgentTool, imageResultFromFile, jsonResult, readStringParam, ToolInputError } from "./common.js";
 import { callGatewayTool } from "./gateway.js";
+import { sidekickCodeInMessage, sidekickDetailInMessage } from "./nodes-screen-capture.js";
 import { listNodes, resolveNodeIdFromList, type NodeListNode } from "./nodes-utils.js";
 import { deviceTakeOverRefusal } from "./policy/device-take-over.js";
 import { type OperatorDeviceTurn, resolveOperatorDeviceRefusal } from "./policy/operator-devices.js";
@@ -567,6 +577,10 @@ async function listBrowserTargets(params: {
   };
 }
 
+/**
+ * Invoke `browser.proxy` on a Sidekick node. Per-node serialization lives in
+ * `proxyRequest` so both proxy and CDP relay escalation share one queue slot.
+ */
 async function callBrowserProxy(params: {
   nodeId: string;
   method: string;
@@ -577,8 +591,6 @@ async function callBrowserProxy(params: {
   profile?: string;
   /** Which chat is asking (`sidekickChatToken`), for a person's own browser. */
   chat?: string;
-  /** One call at a time to this node: the person's own browser serves one tab at a time (browser-tool.node-queue.ts). */
-  serial?: boolean;
 }): Promise<BrowserProxyResult> {
   const proxyTimeoutMs =
     typeof params.timeoutMs === "number" && Number.isFinite(params.timeoutMs)
@@ -589,27 +601,25 @@ async function callBrowserProxy(params: {
   // screenshot, heavy snapshots) before the extension can return its own answer.
   const nodeInvokeTimeoutMs = proxyTimeoutMs + Math.floor(BROWSER_PROXY_GATEWAY_TIMEOUT_SLACK_MS / 2);
   const gatewayTimeoutMs = proxyTimeoutMs + BROWSER_PROXY_GATEWAY_TIMEOUT_SLACK_MS;
-  const invoke = () =>
-    browserToolDeps.callGatewayTool<{ payloadJSON?: string; payload?: string }>(
-      "node.invoke",
-      { timeoutMs: gatewayTimeoutMs },
-      {
-        nodeId: params.nodeId,
-        command: "browser.proxy",
-        params: {
-          method: params.method,
-          path: params.path,
-          query: params.query,
-          body: params.body,
-          timeoutMs: proxyTimeoutMs,
-          profile: params.profile,
-          ...(params.chat ? { chat: params.chat } : {}),
-        },
-        timeoutMs: nodeInvokeTimeoutMs,
-        idempotencyKey: crypto.randomUUID(),
+  const payload = await browserToolDeps.callGatewayTool<{ payloadJSON?: string; payload?: string }>(
+    "node.invoke",
+    { timeoutMs: gatewayTimeoutMs },
+    {
+      nodeId: params.nodeId,
+      command: "browser.proxy",
+      params: {
+        method: params.method,
+        path: params.path,
+        query: params.query,
+        body: params.body,
+        timeoutMs: proxyTimeoutMs,
+        profile: params.profile,
+        ...(params.chat ? { chat: params.chat } : {}),
       },
-    );
-  const payload = params.serial ? await runOnBrowserNode(params.nodeId, invoke) : await invoke();
+      timeoutMs: nodeInvokeTimeoutMs,
+      idempotencyKey: crypto.randomUUID(),
+    },
+  );
   const parsed =
     payload?.payload ??
     (typeof payload?.payloadJSON === "string" && payload.payloadJSON
@@ -686,12 +696,21 @@ function readNodeErrorCode(err: unknown): string {
     return structured;
   }
   const message = err instanceof Error ? err.message : String(err);
-  return /^([A-Z][A-Z0-9_]{2,}):\s/.exec(message)?.[1] ?? "";
+  return /^([A-Z][A-Z0-9_]{2,}):\s/.exec(message)?.[1] ?? sidekickCodeInMessage(message)?.[0] ?? "";
 }
 
 function withoutLeadingCode(message: string, code: string): string {
   const prefix = `${code}: `;
-  return code && message.startsWith(prefix) ? message.slice(prefix.length) : message;
+  if (code && message.startsWith(prefix)) {
+    return message.slice(prefix.length);
+  }
+  if (code) {
+    const match = sidekickCodeInMessage(message);
+    if (match?.[0] === code) {
+      return sidekickDetailInMessage(message, match) ?? message;
+    }
+  }
+  return message;
 }
 
 /**
@@ -1398,6 +1417,7 @@ export function createBrowserTool(opts?: {
       // the extension and cannot escalate into opening a new CDP relay).
       if (nodeTarget && action === "stop" && (getCdpRelayEndpointForNode(nodeTarget.nodeId) || nodeTarget.personal)) {
         clearRelaySnapshotRefs(nodeTarget.nodeId);
+        clearRememberedTabSnapshots(nodeTarget.nodeId);
         if (getCdpRelayEndpointForNode(nodeTarget.nodeId)) {
           await stopCdpRelayEndpointForNode(nodeTarget.nodeId, "the chat finished with this browser");
           return jsonResult({ ok: true, nodeId: nodeTarget.nodeId, detached: true });
@@ -1421,14 +1441,7 @@ export function createBrowserTool(opts?: {
       }
 
       const namedTabId = sidekickTabIdOf(typeof params.targetId === "string" ? params.targetId.trim() : undefined);
-      let relay: BrowserRelaySession | null =
-        nodeTarget && wantsRelay
-          ? await openBrowserRelay({
-              nodeTarget,
-              ...(opts?.agentSessionKey ? { agentSessionKey: opts.agentSessionKey } : {}),
-              ...(namedTabId === undefined ? {} : { tabId: namedTabId }),
-            })
-          : null;
+      let relay: BrowserRelaySession | null = null;
 
       const resolvedTarget = target === "node" ? undefined : target;
       const baseUrl = nodeTarget
@@ -1497,8 +1510,8 @@ export function createBrowserTool(opts?: {
       // The attachment a request runs on: the one up already, unless the
       // request names another of the person's tabs, which moves it there.
       const relayFor = async (target: BrowserNodeTarget, request: BrowserRouteRequest) => {
-        const tabId = sidekickTabIdNamedBy(request);
-        if (relay && (tabId === undefined || relay.endpoint.tabId === tabId)) {
+        const tabId = sidekickTabIdNamedBy(request) ?? namedTabId;
+        if (relay && !relay.endpoint.closed && (tabId === undefined || relay.endpoint.tabId === tabId)) {
           return relay;
         }
         relay = await openBrowserRelay({
@@ -1520,17 +1533,80 @@ export function createBrowserTool(opts?: {
 
       const runRequestOverRelay = async (target: BrowserNodeTarget, request: BrowserRouteRequest): Promise<unknown> => {
         const result = await runOverRelay(await relayFor(target, request), request);
-        if (request.method.toUpperCase() === "GET" && request.path === "/snapshot" && relay) {
-          noteRelaySnapshotRefs({
-            nodeId: target.nodeId,
-            endpoint: relay.endpoint,
+        if (request.method.toUpperCase() === "GET" && request.path === "/snapshot") {
+          const resultTarget =
+            result && typeof result === "object" && !Array.isArray(result)
+              ? (result as { targetId?: unknown }).targetId
+              : undefined;
+          const tab =
+            (typeof resultTarget === "string" && resultTarget.trim() ? resultTarget.trim() : undefined) ||
+            routeRequestTargetId(request) ||
+            (relay?.endpoint.tabId !== undefined ? String(relay.endpoint.tabId) : undefined);
+          forgetTabSnapshot({
             sessionKey: opts?.agentSessionKey,
+            nodeId: target.nodeId,
+            targetId: tab,
           });
+          if (relay) {
+            noteRelaySnapshotRefs({
+              nodeId: target.nodeId,
+              endpoint: relay.endpoint,
+              sessionKey: opts?.agentSessionKey,
+            });
+          }
         }
         return result;
       };
 
-      const proxyRequest = nodeTarget
+      const asAiSnapshot = (
+        value: unknown,
+      ): { format: "ai"; url: string; snapshot: string; targetId?: string; truncated: boolean } | null => {
+        if (!value || typeof value !== "object" || Array.isArray(value)) {
+          return null;
+        }
+        const record = value as Record<string, unknown>;
+        if (record.format !== "ai" || typeof record.url !== "string" || typeof record.snapshot !== "string") {
+          return null;
+        }
+        return {
+          format: "ai",
+          url: record.url,
+          snapshot: record.snapshot,
+          truncated: record.truncated === true,
+          ...(typeof record.targetId === "string" && record.targetId.trim()
+            ? { targetId: record.targetId.trim() }
+            : {}),
+        };
+      };
+
+      const recordPersonalSnapshot = (
+        request: BrowserRouteRequest & { rememberRefs?: boolean },
+        result: unknown,
+      ): void => {
+        if (!nodeTarget?.personal || request.method.toUpperCase() !== "GET" || request.path !== "/snapshot") {
+          return;
+        }
+        const snap = asAiSnapshot(result);
+        const tab = snap?.targetId || routeRequestTargetId(request) || "";
+        if (!request.rememberRefs || !snap || !tab) {
+          forgetTabSnapshot({
+            sessionKey: opts?.agentSessionKey,
+            nodeId: nodeTarget.nodeId,
+            targetId: tab || undefined,
+          });
+          return;
+        }
+        rememberTabSnapshot({
+          sessionKey: opts?.agentSessionKey,
+          nodeId: nodeTarget.nodeId,
+          targetId: tab,
+          url: snap.url,
+          snapshot: snap.snapshot,
+          truncated: snap.truncated,
+        });
+      };
+
+      const runProxyRequestOnce = nodeTarget
         ? async (request: {
             method: string;
             path: string;
@@ -1539,8 +1615,9 @@ export function createBrowserTool(opts?: {
             timeoutMs?: number;
             profile?: string;
             holdToProxy?: boolean;
+            rememberRefs?: boolean;
           }) => {
-            if (relay) {
+            if (wantsRelay || relay) {
               return await runRequestOverRelay(nodeTarget, request);
             }
             // Element refs from a snapshot taken over the CDP relay (such as a
@@ -1561,27 +1638,115 @@ export function createBrowserTool(opts?: {
             ) {
               return await runRequestOverRelay(nodeTarget, request);
             }
-            try {
+            const sendProxy = async (next: typeof request) => {
               const proxy = await callBrowserProxy({
                 nodeId: nodeTarget.nodeId,
-                method: request.method,
-                path: request.path,
-                query: request.query,
-                body: request.body,
-                timeoutMs: request.timeoutMs,
-                profile: request.profile,
+                method: next.method,
+                path: next.path,
+                query: next.query,
+                body: next.body,
+                timeoutMs: next.timeoutMs,
+                profile: next.profile,
                 // So the browser keeps a tab per chat: a request that names no
                 // tab is about the one THIS chat was in, or the one in front.
                 chat: sidekickChatToken(opts?.agentSessionKey),
-                serial: await isExtensionNode(),
               });
-              if (proxyRequestAttachesPage(request)) {
+              if (proxyRequestAttachesPage(next)) {
                 clearRelaySnapshotRefs(nodeTarget.nodeId);
+                // Any page-attaching browser.proxy call makes the extension's
+                // Playwright reclaim Chrome's single debugger from the CDP relay,
+                // leaving a gateway-side relay endpoint dead on the extension
+                // side. Drop it locally (without sending detach) so the next
+                // relayed call attaches cleanly instead of hitting
+                // SIDEKICK_TARGET_NOT_FOUND. Non-attaching calls (tabs, status)
+                // leave the warm relay untouched.
+                if (getCdpRelayEndpointForNode(nodeTarget.nodeId)) {
+                  await failCdpRelayEndpointForNode(nodeTarget.nodeId, "extension reclaimed the tab for browser.proxy");
+                }
               }
+              recordPersonalSnapshot(next, proxy.result);
               const mapping = await persistProxyFiles(proxy.files);
               applyProxyPaths(proxy.result, mapping);
               return proxy.result;
+            };
+            try {
+              return await sendProxy(request);
             } catch (err) {
+              // On a personal browser, switching tabs between snapshot and act
+              // causes the extension's `requireRefsFromThisAttachment` to refuse
+              // with a pre-action re-attach `SIDEKICK_STALE_ELEMENT` before any
+              // Playwright command runs. Take one full fresh snapshot (without
+              // overwriting the agent's remembered snapshot), verify same URL
+              // and a single unique identity match in both snapshots for every
+              // ref, and retry once; otherwise fail closed with the original
+              // refusal.
+              if (
+                nodeTarget.personal &&
+                request.method.toUpperCase() === "POST" &&
+                request.path === "/act" &&
+                requestUsesSnapshotRefs(request) &&
+                isPreActionReattachStaleError(err)
+              ) {
+                const targetTab = routeRequestTargetId(request);
+                let freshSnap: ReturnType<typeof asAiSnapshot> = null;
+                let rememberedBeforeRefresh = targetTab
+                  ? getRememberedTabSnapshot({
+                      sessionKey: opts?.agentSessionKey,
+                      nodeId: nodeTarget.nodeId,
+                      targetId: targetTab,
+                    })
+                  : undefined;
+                const canRemap =
+                  !targetTab || (rememberedBeforeRefresh !== undefined && !rememberedBeforeRefresh.truncated);
+                if (canRemap) {
+                  try {
+                    const snapProxy = await callBrowserProxy({
+                      nodeId: nodeTarget.nodeId,
+                      method: "GET",
+                      path: "/snapshot",
+                      query: {
+                        format: "ai",
+                        refs: "aria",
+                        maxChars: 0,
+                        ...(targetTab ? { targetId: targetTab } : {}),
+                      },
+                      profile: request.profile,
+                      chat: sidekickChatToken(opts?.agentSessionKey),
+                    });
+                    freshSnap = asAiSnapshot(snapProxy.result);
+                    if (freshSnap) {
+                      const resolvedTab = freshSnap.targetId || targetTab || "";
+                      rememberedBeforeRefresh ??= resolvedTab
+                        ? getRememberedTabSnapshot({
+                            sessionKey: opts?.agentSessionKey,
+                            nodeId: nodeTarget.nodeId,
+                            targetId: resolvedTab,
+                          })
+                        : undefined;
+                    }
+                  } catch {
+                    // Fresh look failed: fail closed with the original stale refusal.
+                    freshSnap = null;
+                  }
+                }
+                const remapped =
+                  freshSnap && rememberedBeforeRefresh
+                    ? remapActRequestRefs({
+                        body: request.body,
+                        remembered: rememberedBeforeRefresh,
+                        freshUrl: freshSnap.url,
+                        freshSnapshot: freshSnap.snapshot,
+                        freshTruncated: freshSnap.truncated,
+                      })
+                    : null;
+                if (remapped) {
+                  return await sendProxy({ ...request, body: remapped });
+                }
+                if (getCdpRelayEndpointForNode(nodeTarget.nodeId)) {
+                  await failCdpRelayEndpointForNode(nodeTarget.nodeId, "extension reclaimed the tab for browser.proxy");
+                }
+                throw err;
+              }
               // The extension answers what it serves itself in one round trip,
               // and says so by name when it serves none. That refusal is the
               // only honest signal that this call needs the whole protocol, so
@@ -1596,12 +1761,30 @@ export function createBrowserTool(opts?: {
                 request.holdToProxy ||
                 readNodeErrorCode(err) !== SIDEKICK_UNKNOWN_COMMAND
               ) {
+                if (
+                  proxyRequestAttachesPage(request) &&
+                  readNodeErrorCode(err) !== SIDEKICK_UNKNOWN_COMMAND &&
+                  getCdpRelayEndpointForNode(nodeTarget.nodeId)
+                ) {
+                  await failCdpRelayEndpointForNode(nodeTarget.nodeId, "extension reclaimed the tab for browser.proxy");
+                }
                 throw err;
               }
               return await runRequestOverRelay(nodeTarget, request);
             }
           }
         : null;
+
+      // Queue both proxy and CDP relay calls per Sidekick browser node so
+      // parallel calls in one turn (such as reading five tabs at once) run one
+      // tab at a time instead of ending each other's relay attachment.
+      const proxyRequest =
+        nodeTarget && runProxyRequestOnce
+          ? async (request: Parameters<typeof runProxyRequestOnce>[0]) => {
+              const run = () => runProxyRequestOnce(request);
+              return (await isExtensionNode()) ? await runOnBrowserNode(nodeTarget.nodeId, run) : await run();
+            }
+          : null;
 
       // Whether the browser behind this call masks secret fields in its own snapshot: the person's browser
       // through the extension does (`[masked]`); over the relay, or on a headless node host or the managed
@@ -1629,7 +1812,8 @@ export function createBrowserTool(opts?: {
         const node = await browserNodeRecord();
         return isSidekickBrowserSurfaceNode(node) && (node?.caps ?? []).includes(SIDEKICK_CAPTURE_SHAPE_CAP);
       };
-      const maskedByExtension = async (): Promise<boolean> => relay === null && (await isExtensionNode());
+      const maskedByExtension = async (): Promise<boolean> =>
+        !wantsRelay && relay === null && (await isExtensionNode());
       const secretProbe = createSecretProbe({ baseUrl, profile, proxyRequest, maskedByExtension });
 
       switch (action) {
@@ -1860,6 +2044,7 @@ export function createBrowserTool(opts?: {
             {
               shapes:
                 proxyRequest !== null &&
+                !wantsRelay &&
                 relay === null &&
                 !screenshotUsesRelayRefs &&
                 (await extensionShapesCaptures()),
