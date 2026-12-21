@@ -103,6 +103,17 @@ describe("exactMatch", () => {
     const dupButtons = [candidate(2, "Approve", "", "button"), candidate(3, "Approve", "", "button")];
     expect(exactMatch(dupButtons, "the Approve button")).toBeNull();
   });
+
+  it("matches desktop UIA and macOS AX control roles intentionally via locateAmong", () => {
+    const winControls = [candidate(1, "Save", "", "Button"), candidate(2, "Email", "", "Edit")];
+    expect(exactMatch(winControls, "the Save button")?.ref).toBe("e1");
+    expect(exactMatch(winControls, "the Email field")?.ref).toBe("e2");
+    expect(exactMatch(winControls, "the button")).toBeNull();
+
+    const macControls = [candidate(3, "Save", "", "AXButton"), candidate(4, "Email", "", "AXTextField")];
+    expect(exactMatch(macControls, "the Save button")?.ref).toBe("e3");
+    expect(exactMatch(macControls, "the Email text field")?.ref).toBe("e4");
+  });
 });
 
 describe("closest", () => {

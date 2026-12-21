@@ -576,6 +576,10 @@ async function listBrowserTargets(params: {
   };
 }
 
+/**
+ * Invoke `browser.proxy` on a Sidekick node. Per-node serialization lives in
+ * `proxyRequest` so both proxy and CDP relay escalation share one queue slot.
+ */
 async function callBrowserProxy(params: {
   nodeId: string;
   method: string;
@@ -586,8 +590,6 @@ async function callBrowserProxy(params: {
   profile?: string;
   /** Which chat is asking (`sidekickChatToken`), for a person's own browser. */
   chat?: string;
-  /** One call at a time to this node: the person's own browser serves one tab at a time (browser-tool.node-queue.ts). */
-  serial?: boolean;
 }): Promise<BrowserProxyResult> {
   const proxyTimeoutMs =
     typeof params.timeoutMs === "number" && Number.isFinite(params.timeoutMs)
@@ -598,27 +600,25 @@ async function callBrowserProxy(params: {
   // screenshot, heavy snapshots) before the extension can return its own answer.
   const nodeInvokeTimeoutMs = proxyTimeoutMs + Math.floor(BROWSER_PROXY_GATEWAY_TIMEOUT_SLACK_MS / 2);
   const gatewayTimeoutMs = proxyTimeoutMs + BROWSER_PROXY_GATEWAY_TIMEOUT_SLACK_MS;
-  const invoke = () =>
-    browserToolDeps.callGatewayTool<{ payloadJSON?: string; payload?: string }>(
-      "node.invoke",
-      { timeoutMs: gatewayTimeoutMs },
-      {
-        nodeId: params.nodeId,
-        command: "browser.proxy",
-        params: {
-          method: params.method,
-          path: params.path,
-          query: params.query,
-          body: params.body,
-          timeoutMs: proxyTimeoutMs,
-          profile: params.profile,
-          ...(params.chat ? { chat: params.chat } : {}),
-        },
-        timeoutMs: nodeInvokeTimeoutMs,
-        idempotencyKey: crypto.randomUUID(),
+  const payload = await browserToolDeps.callGatewayTool<{ payloadJSON?: string; payload?: string }>(
+    "node.invoke",
+    { timeoutMs: gatewayTimeoutMs },
+    {
+      nodeId: params.nodeId,
+      command: "browser.proxy",
+      params: {
+        method: params.method,
+        path: params.path,
+        query: params.query,
+        body: params.body,
+        timeoutMs: proxyTimeoutMs,
+        profile: params.profile,
+        ...(params.chat ? { chat: params.chat } : {}),
       },
-    );
-  const payload = params.serial ? await runOnBrowserNode(params.nodeId, invoke) : await invoke();
+      timeoutMs: nodeInvokeTimeoutMs,
+      idempotencyKey: crypto.randomUUID(),
+    },
+  );
   const parsed =
     payload?.payload ??
     (typeof payload?.payloadJSON === "string" && payload.payloadJSON
@@ -1637,9 +1637,6 @@ export function createBrowserTool(opts?: {
                 // So the browser keeps a tab per chat: a request that names no
                 // tab is about the one THIS chat was in, or the one in front.
                 chat: sidekickChatToken(opts?.agentSessionKey),
-                // Serialized around the whole request (proxy + relay escalation)
-                // by `proxyRequest` below so two paths never race on one tab.
-                serial: false,
               });
               if (proxyRequestAttachesPage(next)) {
                 clearRelaySnapshotRefs(nodeTarget.nodeId);
@@ -1702,7 +1699,6 @@ export function createBrowserTool(opts?: {
                       },
                       profile: request.profile,
                       chat: sidekickChatToken(opts?.agentSessionKey),
-                      serial: false,
                     });
                     freshSnap = asAiSnapshot(snapProxy.result);
                     if (freshSnap) {

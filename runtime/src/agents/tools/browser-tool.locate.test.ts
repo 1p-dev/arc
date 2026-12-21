@@ -516,6 +516,18 @@ describe("through the Sidekick extension (live, 2026-11-02)", () => {
     expect(result.details).toMatchObject({ ok: true, steps: [{ outcome: "acted" }] });
   });
 
+  it("does not treat Sidekick's mid-batch re-attach refusal as a pre-action re-attach", async () => {
+    const midBatch =
+      "SIDEKICK_STALE_ELEMENT: Arc let go of this tab, or attached to it again, partway through the batch, so the refs the rest of it was aimed with no longer point anywhere. Take a new snapshot and use its refs.";
+    const probe = scripted({ snapshots: [SNAPSHOT], actErrors: [midBatch, midBatch] });
+    expect((await run({ kind: "click", find: "continue to payment" })).details).toMatchObject({
+      steps: [{ outcome: "failed" }],
+    });
+    // Non-pre-action stale gets only the existing 1 re-locate (2 snapshots total) and no settle pause.
+    expect(probe.snapshots()).toBe(2);
+    expect(probe.pauses).toEqual([]);
+  });
+
   it("gives up after one retry, and never retries a failure that is not a stale ref", async () => {
     const stale = "SIDEKICK_STALE_ELEMENT: refs no longer point anywhere";
     scripted({ snapshots: [SNAPSHOT], actErrors: [stale, stale] });

@@ -1708,6 +1708,42 @@ describe("ref remap after pre-action re-attach SIDEKICK_STALE_ELEMENT on a perso
     expect(midAction.snapshots()).toBe(1);
     expect(midAction.actsSent).toHaveLength(1);
 
+    // Mid-batch re-attach refusal ("partway through the batch") is never retried even if thrown.
+    resetRememberedTabSnapshotsForTests();
+    const midBatch = setupReattachProxy({
+      snaps: [
+        {
+          targetId: "3",
+          url: "http://127.0.0.1:8174/tabs.html?tab=3",
+          snapshot: '- button "Approve" [ref=e20]',
+        },
+      ],
+      actErrors: [
+        {
+          code: "SIDEKICK_STALE_ELEMENT",
+          message:
+            "Arc let go of this tab, or attached to it again, partway through the batch, so the refs the rest of it was aimed with no longer point anywhere. Take a new snapshot and use its refs.",
+        },
+      ],
+    });
+    await tool.execute?.("call-mid-batch-1", {
+      node: BROWSER,
+      action: "snapshot",
+      targetId: "3",
+      snapshotFormat: "ai",
+      refs: "aria",
+    });
+    await expect(
+      tool.execute?.("call-mid-batch-2", {
+        node: BROWSER,
+        action: "act",
+        targetId: "3",
+        request: { kind: "click", ref: "e20", targetId: "3" },
+      }),
+    ).rejects.toThrow(/partway through the batch/);
+    expect(midBatch.snapshots()).toBe(1);
+    expect(midBatch.actsSent).toHaveLength(1);
+
     // Retry fails a second time: stops after one retry.
     resetRememberedTabSnapshotsForTests();
     const twice = setupReattachProxy({
