@@ -1753,6 +1753,73 @@ describe("gateway agent handler", () => {
     );
   });
 
+  it("applies a queued row's pool as the operator's pick when the durable dispatch carries the row's pool stamp", async () => {
+    // The voice note path: `chat.queue.enqueue` stamped the pool on an owner connection, and the queue's dispatch
+    // calls this RPC on a write-scoped synthetic client with `internal.allowPoolOverride` for that row alone.
+    mockMainSessionEntry({ sessionId: "existing-session-id" });
+    let persisted: Record<string, Record<string, unknown>> = {};
+    mocks.updateSessionStoreKeys.mockImplementation(async ({ mutate: updater }) => {
+      const store: Record<string, Record<string, unknown>> = { "agent:main:main": buildExistingMainStoreEntry() };
+      const result = await updater(store);
+      persisted = store;
+      return result;
+    });
+    mocks.agentCommand.mockResolvedValue({ payloads: [{ text: "ok" }], meta: { durationMs: 100 } });
+
+    await invokeAgent(
+      {
+        message: "[voice note]",
+        agentId: "main",
+        sessionKey: "agent:main:main",
+        sessionOverrides: { poolId: "g1", poolCoversChildren: true },
+        idempotencyKey: "test-start-on-pool-queued-stamp",
+      },
+      {
+        client: {
+          connect: { scopes: ["operator.write"] },
+          internal: { allowPoolOverride: true },
+        } as AgentHandlerArgs["client"],
+      },
+    );
+
+    expect(persisted["agent:main:main"]).toMatchObject({
+      poolId: "g1",
+      poolAssignedBy: "operator",
+      poolCoversChildren: true,
+    });
+  });
+
+  it("refuses a queued row's pool when its dispatch carries no pool stamp", async () => {
+    const respond = vi.fn();
+    const callsBefore = mocks.agentCommand.mock.calls.length;
+    const writesBefore = mocks.updateSessionStoreKeys.mock.calls.length;
+
+    await invokeAgent(
+      {
+        message: "[voice note]",
+        agentId: "main",
+        sessionKey: "agent:main:main",
+        sessionOverrides: { poolId: "g1" },
+        idempotencyKey: "test-start-on-pool-queued-unstamped",
+      },
+      {
+        client: {
+          connect: { scopes: ["operator.write"] },
+          internal: { allowMessageOrigin: true, allowRemoteAuthorAttribution: true },
+        } as AgentHandlerArgs["client"],
+        respond,
+      },
+    );
+
+    expect(mocks.agentCommand).toHaveBeenCalledTimes(callsBefore);
+    expect(mocks.updateSessionStoreKeys).toHaveBeenCalledTimes(writesBefore);
+    expect(respond).toHaveBeenCalledWith(
+      false,
+      undefined,
+      expect.objectContaining({ message: "account pool overrides are not authorized for this caller." }),
+    );
+  });
+
   it("refuses an empty first-turn poolId before anything runs", async () => {
     const respond = vi.fn();
     const callsBefore = mocks.agentCommand.mock.calls.length;

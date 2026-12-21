@@ -24,6 +24,7 @@ import type { ClearCooldownWaitOnStopResult, SessionInputQueueStore } from "./st
 import {
   composerRowTouchableBy,
   hasTrustedModelOverrideAuthorization,
+  hasTrustedPoolOverrideAuthorization,
   hasTrustedOwnerRunAuthority,
   hasTrustedOwnerTurnAuthorization,
   hasTrustedSteerProvenance,
@@ -595,6 +596,8 @@ function validateStoredPayload(
     (payload.steerMode !== "interrupt" || (interruptEligible && payload.consumeOnClaim === undefined)) &&
     (payload.runAuthority === undefined || hasTrustedOwnerRunAuthority(payload)) &&
     (payload.modelOverrideAuthorized === undefined || hasTrustedModelOverrideAuthorization(payload)) &&
+    (payload.poolOverrideAuthorized === undefined ||
+      (options.composerItem === true && hasTrustedPoolOverrideAuthorization(payload))) &&
     (payload.ownerTurnAuthorized === undefined || hasTrustedOwnerTurnAuthorization(payload)) &&
     (payload.steerProvenance === undefined || (options.composerItem === true && hasTrustedSteerProvenance(payload)))
   );
@@ -2560,6 +2563,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       attachments?: unknown[];
       steerMode: SessionInputSteerMode;
       modelOverrideAuthorized?: true;
+      poolOverrideAuthorized?: true;
       ownerTurnAuthorized?: true;
       steerProvenance?: InputProvenance;
       composerAuthor?: ComposerRowAuthor;
@@ -2571,7 +2575,9 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     } {
       const sessionKey = cleanRequiredString(params.delivery.sessionKey, "sessionKey");
       const idempotencyKey = cleanRequiredString(params.delivery.idempotencyKey, "idempotencyKey");
-      const effectiveSteerMode: SessionInputSteerMode = params.modelOverrideAuthorized ? "defer" : params.steerMode;
+      // A stored authorization applies only to a turn the row starts, never to one it joins.
+      const effectiveSteerMode: SessionInputSteerMode =
+        params.modelOverrideAuthorized || params.poolOverrideAuthorized ? "defer" : params.steerMode;
       const result = deps.store.enqueueComposerMessage({
         delivery: {
           ...params.delivery,
@@ -2582,6 +2588,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         attachments: params.attachments,
         steerMode: effectiveSteerMode,
         ...(params.modelOverrideAuthorized ? { modelOverrideAuthorized: true } : {}),
+        ...(params.poolOverrideAuthorized ? { poolOverrideAuthorized: true } : {}),
         ...(params.ownerTurnAuthorized ? { ownerTurnAuthorized: true } : {}),
         ...(params.steerProvenance ? { steerProvenance: params.steerProvenance } : {}),
         ...(params.composerAuthor ? { composerAuthor: params.composerAuthor } : {}),

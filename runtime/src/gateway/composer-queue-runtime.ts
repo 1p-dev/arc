@@ -31,6 +31,7 @@ export type GatewayComposerQueueService = {
     attachments?: unknown[];
     steerMode: SessionInputSteerMode;
     modelOverrideAuthorized?: true;
+    poolOverrideAuthorized?: true;
     ownerTurnAuthorized?: true;
     steerProvenance?: InputProvenance;
     composerAuthor?: ComposerRowAuthor;

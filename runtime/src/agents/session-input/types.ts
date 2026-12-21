@@ -252,6 +252,13 @@ export type StoredSessionInputPayload = {
   /** Gateway-stamped proof that this row's session model override was authorised. */
   modelOverrideAuthorized?: true;
   /**
+   * Gateway-stamped proof that this row's account pool override (`sessionOverrides.poolId` / `poolCoversChildren`)
+   * was queued on an owner connection (`chat.queue.enqueue`, the `composerSteerProvenance` bar): the dispatch may
+   * then apply it as the `agent` RPC applies an owner's pick. Never caller supplied; an edit by any other connection
+   * clears it (`editComposerItem`).
+   */
+  poolOverrideAuthorized?: true;
+  /**
    * Gateway-stamped proof that the owner wrote this message, privately in a
    * chat another instance opened, on an owner-bearing connection: the turn it
    * starts is the owner's, for that turn only (`agents/session-owner-authority.ts`,
@@ -458,6 +465,45 @@ export function requestsSessionModelOverride(input: unknown): boolean {
   return (
     Object.prototype.hasOwnProperty.call(user.sessionOverrides, "model") &&
     (user.sessionOverrides as { model?: unknown }).model !== undefined
+  );
+}
+
+export function requestsSessionPoolOverride(input: unknown): boolean {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    return false;
+  }
+  const user = input as { kind?: unknown; sessionOverrides?: unknown };
+  if (
+    user.kind !== "user" ||
+    !user.sessionOverrides ||
+    typeof user.sessionOverrides !== "object" ||
+    Array.isArray(user.sessionOverrides)
+  ) {
+    return false;
+  }
+  const overrides = user.sessionOverrides as { poolId?: unknown; poolCoversChildren?: unknown };
+  return overrides.poolId !== undefined || overrides.poolCoversChildren !== undefined;
+}
+
+/**
+ * Exact durable shape that may restore an owner's account pool pick: a deferred person's message that asks for a pool,
+ * with the store's own run identity and the owner connection's steer stamp (which only that kind of connection
+ * writes, at enqueue and at edit).
+ */
+export function hasTrustedPoolOverrideAuthorization(payload: {
+  input?: unknown;
+  runDispatchId?: unknown;
+  steerMode?: unknown;
+  poolOverrideAuthorized?: unknown;
+  steerProvenance?: unknown;
+}): boolean {
+  return (
+    payload.poolOverrideAuthorized === true &&
+    typeof payload.runDispatchId === "string" &&
+    payload.runDispatchId.trim().length > 0 &&
+    payload.steerMode === "defer" &&
+    requestsSessionPoolOverride(payload.input) &&
+    hasTrustedSteerProvenance(payload)
   );
 }
 

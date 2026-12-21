@@ -1817,6 +1817,7 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
       attachments?: unknown[];
       steerMode: SessionInputSteerMode;
       modelOverrideAuthorized?: true;
+      poolOverrideAuthorized?: true;
       ownerTurnAuthorized?: true;
       steerProvenance?: InputProvenance;
       composerAuthor?: ComposerRowAuthor;
@@ -1839,6 +1840,7 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
         ...(params.delivery.delivery ? { delivery: params.delivery.delivery } : {}),
         steerMode: params.steerMode,
         ...(params.modelOverrideAuthorized ? { modelOverrideAuthorized: true } : {}),
+        ...(params.poolOverrideAuthorized ? { poolOverrideAuthorized: true } : {}),
         ...(params.ownerTurnAuthorized ? { ownerTurnAuthorized: true } : {}),
         ...(params.steerProvenance ? { steerProvenance: params.steerProvenance } : {}),
         ...(params.composerAuthor ? { composerAuthor: params.composerAuthor } : {}),
@@ -2111,7 +2113,10 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
         // The new text is the editor's word: its steer stamp is the editing connection's, never the author's. Except
         // where the edit keeps another author's voice note: the transcript replaces the text before the steer
         // (`service.ts`), so those words are still the voice note's author's, and they carry no stamp.
-        const { steerProvenance: authorsStamp, ...unstamped } = payload;
+        // The pool stamp goes with the author's steer stamp: only an editor that would mint it (an owner connection, the
+        // one kind that carries a steer stamp) keeps it. Anyone else's edit leaves the pool ask unstamped, so the
+        // dispatch refuses it rather than applying it as the owner's pick.
+        const { steerProvenance: authorsStamp, poolOverrideAuthorized: poolStamp, ...unstamped } = payload;
         const keepsAnotherAuthorsAudio = (payload.input.attachments?.length ?? 0) > 0 && authorsStamp === undefined;
         // An editor whose own rows state their provenance (an app) states it on the row it edits too, so an owner app's
         // edit of the operator's row runs as the app's words, not the operator's. A same-kind edit restates the same.
@@ -2125,7 +2130,10 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
             ...(nextInputProvenance ? { inputProvenance: nextInputProvenance } : {}),
           },
           ...(params.steerProvenance && nextInputProvenance === undefined && !keepsAnotherAuthorsAudio
-            ? { steerProvenance: params.steerProvenance }
+            ? {
+                steerProvenance: params.steerProvenance,
+                ...(poolStamp ? { poolOverrideAuthorized: poolStamp } : {}),
+              }
             : {}),
         };
         db.prepare(
