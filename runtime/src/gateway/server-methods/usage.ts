@@ -114,8 +114,7 @@ function statusFromAuthStore(
   }
   const stats = store.usageStats?.[row.profileId];
   const operatorDisable = store.operatorDisabled?.[row.profileId];
-  const agentDisable = store.agentDisabled?.[row.profileId];
-  if (!stats && !operatorDisable && !agentDisable) {
+  if (!stats && !operatorDisable) {
     return undefined;
   }
   const profile = store.profiles?.[row.profileId];
@@ -124,7 +123,6 @@ function statusFromAuthStore(
     provider: profile?.provider ?? row.provider,
     profileId: row.profileId,
     operatorDisable,
-    agentDisable,
     credentialExpiresAt: profile?.type === "oauth" || profile?.type === "token" ? profile.expires : undefined,
     now,
   });
