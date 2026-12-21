@@ -247,7 +247,10 @@ async function deleteFailedSpawnRowInProcessFallback(params: {
 }): Promise<boolean> {
   try {
     const survivor = SessionStore.get(params.storePath, params.sessionKey);
+    // No row means nothing to delete. canDeleteOrphanRow's guard narrows its
+    // own params object, not this binding, so check it here too.
     if (
+      !survivor ||
       !canDeleteOrphanRow({
         entry: survivor,
         storePath: params.storePath,
