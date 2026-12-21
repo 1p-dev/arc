@@ -572,6 +572,8 @@ export async function runFlowInstantiate(params: {
     const bindingsPath = join(newDir, "bindings.json");
     const overrides = isPlainObject(params.bindings) ? params.bindings : {};
     const overrideKeys = Object.keys(overrides);
+    // The merged bindings the acceptance must read: the copy's bindings.smoke.json would otherwise win in smoke mode.
+    let overriddenBindingsText: string | null = null;
     if (overrideKeys.length > 0) {
       try {
         const rawBindings = readContainedFlowFileSync(containmentRoot, bindingsPath);
@@ -580,7 +582,8 @@ export async function runFlowInstantiate(params: {
         }
         const current = JSON.parse(rawBindings) as Record<string, unknown>;
         const next = { ...current, ...overrides };
-        writeContainedFlowFileAtomicSync(containmentRoot, bindingsPath, `${JSON.stringify(next, null, 2)}\n`);
+        overriddenBindingsText = `${JSON.stringify(next, null, 2)}\n`;
+        writeContainedFlowFileAtomicSync(containmentRoot, bindingsPath, overriddenBindingsText);
       } catch (e) {
         if ((e as Error).message.startsWith("flow_instantiate:")) {
           throw e;
@@ -669,12 +672,15 @@ export async function runFlowInstantiate(params: {
     }
 
     const nextMakerOrigin = patchedFlowMakerOrigin(prior.makerOrigin, flowBuildMakerOriginOfTurn(params.patchingTurn));
-    const acceptance = await withFlowBuildAcceptanceCopy(stagedBuildArtifact, (acceptanceArtifact) =>
+    const acceptance = await withFlowBuildAcceptanceCopy(stagedBuildArtifact, (acceptanceArtifact, acceptanceCwd) =>
       runAcceptanceSmokeSuite({
         workspaceId,
         flowName: newFlowName,
         flowPath: newFlowPath,
-        artifact: acceptanceArtifact,
+        artifact:
+          overriddenBindingsText === null
+            ? acceptanceArtifact
+            : stagePatchedAcceptanceConfig(acceptanceArtifact, acceptanceCwd, overriddenBindingsText),
         shape: prior.shape,
         directCallable: Boolean(prior.entryPointInputSchema),
         cases: smokeCases,
