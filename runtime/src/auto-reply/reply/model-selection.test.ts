@@ -9,7 +9,7 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions.js";
 import { SessionStore } from "../../config/sessions/session-store.js";
 import { closeSessionsDb, setSessionsDbPathForTests } from "../../config/sessions/sessions-db.js";
-import { createModelSelectionState } from "./model-selection.js";
+import { createModelSelectionState, resolveStoredModelOverride } from "./model-selection.js";
 
 vi.mock("../../agents/model-catalog.js", () => ({
   loadModelCatalog: vi.fn(async () => [
@@ -767,6 +767,16 @@ describe("createModelSelectionState logs its decision", () => {
   it("has no pinFrom for a pin that did not move", async () => {
     const line = await decide(makeEntry({ providerOverride: "openai", modelOverride: "gpt-4o" }));
     expect(line).not.toContain("pinFrom=");
+  });
+
+  it("keeps supersededFrom off the public resolveStoredModelOverride return value", async () => {
+    const { curatedSuccessor } = await import("../../catalog/curated-models.js");
+    const successor = curatedSuccessor("anthropic", "claude-opus-5")!;
+    const stored = resolveStoredModelOverride({
+      sessionEntry: makeEntry({ providerOverride: "anthropic", modelOverride: "claude-opus-5" }),
+    });
+    expect(stored).toMatchObject({ provider: "anthropic", model: successor, source: "session" });
+    expect(stored).not.toHaveProperty("supersededFrom");
   });
 
   it("names a channel's own model when it stands in for the route", async () => {

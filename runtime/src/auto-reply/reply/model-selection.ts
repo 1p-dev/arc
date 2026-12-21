@@ -93,8 +93,6 @@ export type StoredModelOverride = {
   authProfileOverride?: string;
   authProfileOverrideSource?: "auto" | "user";
   source: "session" | "parent";
-  /** The pin as stored, `provider/model`, when this read moved it off a superseded model. */
-  supersededFrom?: string;
 };
 
 function resolveModelOverrideFromEntry(entry?: SessionEntry): {
@@ -163,7 +161,7 @@ function resolveStoredModelOverrideInternal(params: {
   /** Internal-only already-resolved pool for this turn/run. */
   resolvedPool?: ResolvedPoolRef;
   agentId?: string;
-}): StoredModelOverride | null {
+}): StoredModelOverrideInternal | null {
   let effectivePoolId = params.poolId?.trim() || undefined;
   let resolvedPool = params.resolvedPool;
   if (!resolvedPool && !effectivePoolId && params.sessionEntry) {
@@ -198,7 +196,7 @@ function resolveStoredModelOverrideInternal(params: {
   }
   // Point-query the parent entry (O(1)) rather than materialising the whole store.
   const parentEntry = SessionStore.get(params.storePath, parentKey);
-  const parentReconcile = reconcileSessionModelPinDetailed({
+  const { supersededFrom: parentFrom } = reconcileSessionModelPinDetailed({
     entry: parentEntry,
     cfg: params.cfg,
     storePath: params.storePath,
@@ -210,11 +208,7 @@ function resolveStoredModelOverrideInternal(params: {
   if (!parentOverride) {
     return null;
   }
-  return {
-    ...parentOverride,
-    source: "parent",
-    ...(parentReconcile.supersededFrom ? { supersededFrom: parentReconcile.supersededFrom } : {}),
-  };
+  return { ...parentOverride, source: "parent", ...(parentFrom ? { supersededFrom: parentFrom } : {}) };
 }
 
 export function resolveStoredModelOverride(params: {
@@ -227,7 +221,7 @@ export function resolveStoredModelOverride(params: {
   /** Active account pool ID so pin reconciliation evaluates availability within the pool. */
   poolId?: string;
 }): StoredModelOverride | null {
-  return resolveStoredModelOverrideInternal({
+  const resolved = resolveStoredModelOverrideInternal({
     sessionEntry: params.sessionEntry,
     storePath: params.storePath,
     sessionKey: params.sessionKey,
@@ -235,7 +229,17 @@ export function resolveStoredModelOverride(params: {
     cfg: params.cfg,
     poolId: params.poolId,
   });
+  if (!resolved) {
+    return null;
+  }
+  const { supersededFrom: _supersededFrom, ...publicOverride } = resolved;
+  return publicOverride;
 }
+
+type StoredModelOverrideInternal = StoredModelOverride & {
+  /** The pin as stored, `provider/model`, when this read moved it off a superseded model. */
+  supersededFrom?: string;
+};
 
 function scoreFuzzyMatch(params: {
   provider: string;
