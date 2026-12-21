@@ -37,6 +37,7 @@ import {
   findRoutingUnavailable,
   readRoutingUnavailableModels,
 } from "./model-routing-status.js";
+import { stripSandboxedAccountProfile, stripSandboxedRouterAccount } from "./providers-sandbox-emails.js";
 import { billingWords } from "./routing-row-words.js";
 import { getResolvedSessionEffort } from "./session-effort.js";
 import { readWhoamiServedBy } from "./whoami-served-by.js";
@@ -249,13 +250,12 @@ export function createWhoamiTool(registrationCtx?: WhoamiRegistrationContext) {
           match = findProvider(status, provider);
           accountSource = match ? "first-match" : null;
         }
-        // A sandboxed session reads no account email, and no router label or ref (review-768 P2-3): an email hashes to
-        // the router's ref offline.
+        // A sandboxed session reads no account email, personal names, provider ids, or router label/ref.
         const ownAccount = match?.account ?? null;
-        const account = sandboxed && ownAccount ? { ...ownAccount, email: undefined } : ownAccount;
+        const account = sandboxed && ownAccount ? stripSandboxedAccountProfile(ownAccount) : ownAccount;
         const routerAccount = match?.routerAccount
           ? sandboxed
-            ? (({ label: _label, ref: _ref, ...rest }) => rest)(match.routerAccount)
+            ? stripSandboxedRouterAccount(match.routerAccount)
             : match.routerAccount
           : undefined;
         const providerAccountCount = provider

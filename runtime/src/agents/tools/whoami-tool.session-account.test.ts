@@ -31,14 +31,64 @@ vi.mock("../auth-profiles/onboard-status.js", async (importOriginal) => ({
         customName: "API",
         billing: "pay_per_use",
       },
-      { id: "anthropic:d4", provider: "anthropic", type: "oauth", source: "profile", customName: "D4" },
+      {
+        id: "anthropic:d4",
+        provider: "anthropic",
+        type: "oauth",
+        source: "profile",
+        customName: "D4",
+        account: {
+          provider: "anthropic",
+          profileSource: "oauth",
+          email: "owner-d4@example.test", // pii-ok: fake address for sandbox strip coverage
+          name: "Alex Direct",
+          plan: "max",
+          planLabel: "Claude Max 20x",
+          orgName: "Direct Org",
+          rateTier: "default_claude_max_20x",
+          accountId: "direct-acct-id",
+          userId: "direct-user-id",
+          accountUserId: "direct-acct-user-id",
+          fetchedAt: 1,
+          details: {
+            displayName: "Alex D",
+            organizationUuid: "direct-org-uuid",
+            accountId: "direct-acct-id",
+            userId: "direct-user-id",
+            accountUserId: "direct-acct-user-id",
+            hasClaudeMax: true,
+          },
+        },
+      },
       {
         id: "cliproxy:a1",
         provider: "cliproxy",
         type: "api_key",
         source: "profile",
-        routerAccount: { prefix: "a1", type: "claude", label: "router-label-a1", plan: "Claude Code" },
-        account: { email: "owner-a1@example.test" }, // pii-ok: a fake address the sandboxed answer must drop
+        routerAccount: {
+          prefix: "a1",
+          type: "claude",
+          label: "router-label-a1",
+          ref: "router-ref-a1",
+          plan: "Claude Code",
+        },
+        account: {
+          provider: "anthropic",
+          profileSource: "oauth",
+          email: "owner-a1@example.test", // pii-ok: a fake address the sandboxed answer must drop
+          name: "Alex Router",
+          plan: "max",
+          planLabel: "Claude Max 20x",
+          orgName: "Router Org",
+          accountId: "router-acct-id",
+          fetchedAt: 1,
+          details: {
+            displayName: "Alex R",
+            organizationUuid: "router-org-uuid",
+            viaRef: "router-ref-a1",
+            hasClaudeMax: true,
+          },
+        },
       },
       { id: "cliproxy:a2", provider: "cliproxy", type: "api_key", source: "profile", routerAccount: { prefix: "a2" } },
     ],
@@ -100,7 +150,9 @@ describe("whoami in an outsider's turn (T-1207 Done Gate)", () => {
     row.meta = { sessionId: "s", updatedAt: 1, lastTurn } as never;
     const outsiders = await whoami("anthropic", undefined, false, { outside: true, unattended: false });
     expect(outsiders.accountId).toBeNull();
-    expect(JSON.stringify(outsiders)).not.toMatch(/anthropic:d4|"D4"|@/);
+    expect(JSON.stringify(outsiders)).not.toMatch(
+      /anthropic:d4|"D4"|@|Alex Direct|Alex D|Direct Org|direct-acct-id|direct-user-id|direct-acct-user-id|direct-org-uuid/,
+    );
     expect(await whoami()).toMatchObject({ accountId: "anthropic:d4", accountLabel: "D4" });
   });
 });
@@ -193,17 +245,76 @@ describe("whoami: a derived router account", () => {
       prefix: "a1",
       type: "claude",
       label: "router-label-a1",
+      ref: "router-ref-a1",
       plan: "Claude Code",
     });
   });
 
-  // review-768 P2-3: a sandboxed session reads no router label or ref, and no account email.
-  it("gives a sandboxed session the account by plan and prefix, with no label, ref or email", async () => {
+  // A sandboxed session reads no router label or ref, and no account email, personal names or provider ids.
+  it("gives a sandboxed session the router account by plan and prefix, with no label, ref, email, names, or provider ids", async () => {
     row.meta = { sessionId: "s", updatedAt: 1, authProfileOverride: "cliproxy:a1" };
     const answer = await whoami("cliproxy", undefined, true);
     expect(String(answer.accountLabel)).not.toContain("router-label-a1");
     expect(answer.routerAccount).toEqual({ prefix: "a1", type: "claude", plan: "Claude Code" });
-    expect((answer.account as { email?: unknown } | null)?.email).toBeUndefined();
+    expect(answer.account).toEqual({
+      provider: "anthropic",
+      profileSource: "oauth",
+      plan: "max",
+      planLabel: "Claude Max 20x",
+      fetchedAt: 1,
+      details: { hasClaudeMax: true },
+    });
+    const text = JSON.stringify(answer);
+    for (const secret of [
+      "router-label-a1",
+      "router-ref-a1",
+      "owner-a1@example.test", // pii-ok: fake address
+      "Alex Router",
+      "Alex R",
+      "Router Org",
+      "router-acct-id",
+      "router-org-uuid",
+    ]) {
+      expect(text).not.toContain(secret);
+    }
+  });
+
+  it("strips personal names and provider ids from a direct OAuth account for a sandboxed session while keeping plan metadata", async () => {
+    row.meta = { sessionId: "s", updatedAt: 1, authProfileOverride: "anthropic:d4" };
+    const trusted = await whoami("anthropic", undefined, false);
+    expect(trusted.account).toMatchObject({
+      email: "owner-d4@example.test", // pii-ok: fake address
+      name: "Alex Direct",
+      orgName: "Direct Org",
+      accountId: "direct-acct-id",
+      userId: "direct-user-id",
+      accountUserId: "direct-acct-user-id",
+      details: { displayName: "Alex D", organizationUuid: "direct-org-uuid", hasClaudeMax: true },
+    });
+
+    const sandboxedAnswer = await whoami("anthropic", undefined, true);
+    expect(sandboxedAnswer.account).toEqual({
+      provider: "anthropic",
+      profileSource: "oauth",
+      plan: "max",
+      planLabel: "Claude Max 20x",
+      rateTier: "default_claude_max_20x",
+      fetchedAt: 1,
+      details: { hasClaudeMax: true },
+    });
+    const text = JSON.stringify(sandboxedAnswer);
+    for (const secret of [
+      "owner-d4@example.test", // pii-ok: fake address
+      "Alex Direct",
+      "Alex D",
+      "Direct Org",
+      "direct-acct-id",
+      "direct-user-id",
+      "direct-acct-user-id",
+      "direct-org-uuid",
+    ]) {
+      expect(text).not.toContain(secret);
+    }
   });
 
   it("names one the router no longer lists by its prefix", async () => {
