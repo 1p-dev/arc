@@ -170,28 +170,20 @@ export type WireModelServingRefusal = {
 };
 
 /**
- * Operator-facing label for an account in the model picker: operator name first, then sign-in email, then plain
- * credential kind ("sign-in" or "API key"), with ` · via <router>` for virtual accounts. Never falls back to a raw
- * profile id suffix (such as a UUID or `:default`).
+ * Operator-facing label for an account in the model picker: operator name first, then plain credential kind
+ * ("sign-in", "API key", or "included"), with ` · via <router>` for virtual accounts. Never falls back to an email
+ * or a raw profile id suffix (such as a UUID or `:default`).
  */
 function servingAccountLabel(store: AuthProfileStore, profileId: string): string {
   const credential = store.profiles?.[profileId]; // secret-scan-ok -- typed runtime value, not a literal secret
   const explicitName = authProfileDisplayName(credential);
-  const directEmail =
-    typeof (credential as { email?: unknown } | undefined)?.email === "string"
-      ? (credential as { email: string }).email.trim() || undefined
-      : undefined;
-  const virtualEmail = isVirtualAccountCredential(credential) ? credential.display?.email : undefined;
-  const email = directEmail ?? virtualEmail;
   const viaLabel = isVirtualAccountCredential(credential) ? credential.via.label : undefined;
-  const kind = !explicitName && !email && credential ? accountKindOfStoredProfile(store, profileId) : undefined;
-  const fallbackKind =
-    kind === "subscription" ? "sign-in" : kind === "included" ? "included" : kind === "api" ? "API key" : undefined;
+  const accountKind = credential ? (accountKindOfStoredProfile(store, profileId) ?? credential.type) : undefined;
   return describeProviderAccount({
     profileId,
     ...(credential ? { provider: credential.provider } : {}),
-    ...(explicitName ? { accountName: explicitName } : fallbackKind ? { accountName: fallbackKind } : {}),
-    ...(email ? { email } : {}),
+    ...(explicitName ? { accountName: explicitName } : {}),
+    ...(accountKind ? { accountKind } : {}),
     ...(viaLabel ? { viaLabel } : {}),
   }).subject;
 }

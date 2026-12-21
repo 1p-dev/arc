@@ -621,6 +621,58 @@ describe("noConnectedProviderFailure", () => {
     });
     expect(presentation.reason).toBe("timeout");
   });
+
+  it("scopes availability hints to the turn's pool and says when no other account in the pool can serve", () => {
+    const attempt = {
+      provider: "t-route",
+      model: "probe",
+      error: "401 unauthorized",
+      reason: "auth" as const,
+      dispatched: true as const,
+    };
+
+    const emptyPool = presentTerminalModelFailure({
+      attempts: [attempt],
+      availableProviderIds: [],
+      poolHint: { fenced: true, name: "Route test" },
+    });
+    expect(emptyPool.message).toContain("No other account in Route test can serve this; add one to the pool.");
+    expect(emptyPool.message).not.toContain("is connected");
+
+    const unnamedPool = presentTerminalModelFailure({
+      attempts: [attempt],
+      availableProviderIds: [],
+      poolHint: { fenced: true },
+    });
+    expect(unnamedPool.message).toContain(
+      "No other account in this chat's account pool can serve this; add one to the pool.",
+    );
+
+    const oneInPool = presentTerminalModelFailure({
+      attempts: [attempt],
+      availableProviderIds: ["openai"],
+      poolHint: { fenced: true, name: "Route test" },
+    });
+    expect(oneInPool.message).toContain(
+      "OpenAI is connected in Route test but is not in this agent's model chain. Switch to it or add it under Admin → Routing & Models.",
+    );
+
+    const twoInPool = presentTerminalModelFailure({
+      attempts: [attempt],
+      availableProviderIds: ["openai", "groq"],
+      poolHint: { fenced: true, name: "Route test" },
+    });
+    expect(twoInPool.message).toContain("1 other connected provider in Route test is also available.");
+
+    const outsider = presentTerminalModelFailure({
+      attempts: [attempt],
+      availableProviderIds: ["openai"],
+      poolHint: { fenced: true, name: "Route test", outside: true },
+    });
+    expect(outsider.message).not.toContain("Route test");
+    expect(outsider.message).not.toContain("OpenAI");
+    expect(outsider.message).not.toContain("add one to the pool");
+  });
 });
 
 describe("cooldown wait reset and rate-limit-burst classification", () => {
