@@ -25,7 +25,12 @@ import {
   verifyOwnSignInPinnedModel,
 } from "../acp/control-plane/manager.runtime-controls.js";
 import { validateRuntimeCwdInput } from "../acp/control-plane/runtime-options.js";
-import { cleanupFailedAcpSpawn, type AcpSpawnRuntimeCloseHandle } from "../acp/control-plane/spawn.js";
+import {
+  cleanupFailedAcpSpawn,
+  readFirstDispatchStart,
+  scheduleUnconfirmedDispatchRecheck,
+  type AcpSpawnRuntimeCloseHandle,
+} from "../acp/control-plane/spawn.js";
 import type { HarnessSeatWaitInfo } from "../acp/harness-seat.js";
 import { resolveAcpSessionCwd } from "../acp/runtime/session-identifiers.js";
 import { loadConfig } from "../config/config.js";
@@ -132,6 +137,17 @@ export type SpawnAcpResult = {
 
 export const ACP_SPAWN_SESSION_ACCEPTED_NOTE =
   "persistent ACP session stays active after this task; continue in its linked child session.";
+
+/** The first task's dispatch went unanswered, but the gateway had taken it. */
+export const ACP_SPAWN_SLOW_CONFIRM_NOTE = "Started, but Arc was slow to confirm; the reply may be late.";
+
+/**
+ * The gateway answered the dispatch with a refusal: its run did not start.
+ * Anything else (a client timeout, a dropped connection) leaves it unknown.
+ */
+function isGatewayAnsweredRefusal(err: unknown): boolean {
+  return err instanceof Error && err.name === "GatewayClientRequestError";
+}
 
 /**
  * The line the spawner reads first when the harness's CLI does not offer the
@@ -603,19 +619,65 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
       childRunId = response.runId.trim();
     }
   } catch (err) {
+    if (isGatewayAnsweredRefusal(err)) {
+      parentRelay?.dispose();
+      await cleanupFailedAcpSpawn({
+        cfg,
+        sessionKey,
+        shouldDeleteSession: true,
+        sessionCreated: true,
+        expectedSpawnedBy: requesterInternalKey,
+        deleteTranscript: true,
+        runtimeCloseHandle: initializedRuntime,
+      });
+      return {
+        status: "error",
+        error: summarizeError(err),
+        childSessionKey: sessionKey,
+      };
+    }
+    // Unanswered (timed out or cut off): the gateway may have taken the run
+    // all the same, and a session whose run started is never removed.
+    const start = await readFirstDispatchStart({
+      storePath: resolveStorePath(cfg.session?.store, { agentId: targetAgentId }),
+      agentId: targetAgentId,
+      sessionKey,
+      idempotencyKey: childIdem,
+    });
+    if (start.state === "started" && start.source === "transcript") {
+      // In the session, but with no receipt to show for it: never "accepted"
+      // on that alone, and never removed either.
+      log.warn(`acp spawn: first dispatch for ${sessionKey} unconfirmed, in its transcript without a receipt: kept`);
+      parentRelay?.dispose();
+      return {
+        status: "error",
+        error: `${summarizeError(err)}. Arc could not confirm the start, but the session holds the task and is kept: look at it before starting another.`,
+        childSessionKey: sessionKey,
+      };
+    }
+    if (start.state === "started") {
+      log.warn(`acp spawn: first dispatch for ${sessionKey} unconfirmed but started (${start.source}): kept`);
+      // The relay watches childIdem, the run's id, and stays.
+      const slowNote = `${ACP_SPAWN_SLOW_CONFIRM_NOTE} ${ACP_SPAWN_SESSION_ACCEPTED_NOTE}`;
+      return {
+        status: "accepted",
+        childSessionKey: sessionKey,
+        runId: childIdem,
+        note: withModelNotice(seatWait ? `${seatWait.message}. ${slowNote}` : slowNote, modelNotice),
+        ...(seatWait ? { waiting: seatWait } : {}),
+      };
+    }
     parentRelay?.dispose();
-    await cleanupFailedAcpSpawn({
+    scheduleUnconfirmedDispatchRecheck({
       cfg,
       sessionKey,
-      shouldDeleteSession: true,
-      sessionCreated: true,
+      idempotencyKey: childIdem,
       expectedSpawnedBy: requesterInternalKey,
-      deleteTranscript: true,
       runtimeCloseHandle: initializedRuntime,
     });
     return {
       status: "error",
-      error: summarizeError(err),
+      error: `${summarizeError(err)}. Its run shows no sign of starting; the session is removed in about 30 seconds unless it starts by then.`,
       childSessionKey: sessionKey,
     };
   }

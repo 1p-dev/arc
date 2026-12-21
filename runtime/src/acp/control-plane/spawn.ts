@@ -1,12 +1,15 @@
 import path from "node:path";
+import { findRecordedSessionInputOutcome } from "../../agents/session-input/store.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveStorePath, SessionStore, type SessionEntry } from "../../config/sessions.js";
 import { resolveSessionFilePath, resolveSessionTranscriptPathInDir } from "../../config/sessions/paths.js";
 import { callGateway } from "../../gateway/call.js";
 import { logVerbose } from "../../globals.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { getPlayerOneDb } from "../../player-one-db/database.js";
 import { parseAgentSessionKey } from "../../routing/session-key.js";
 import { readTranscriptFileSync } from "../../sessions/transcript-file.js";
+import { findAnyClientMessageOrIdempotencyKeyInTranscriptTail } from "../../sessions/transcript-idempotency.js";
 import { getAcpSessionManager } from "./manager.js";
 
 const log = createSubsystemLogger("acp/spawn");
@@ -34,13 +37,13 @@ export type AcpSpawnRuntimeCloseHandle = {
   handle: { sessionKey: string; backend: string; runtimeSessionName: string };
 };
 
-function hasTranscriptAssistantReply(entry: SessionEntry, storePath: string, agentId: string | undefined): boolean {
+function transcriptCandidates(entry: SessionEntry, storePath: string, agentId: string | undefined): Set<string> {
+  const candidates = new Set<string>();
   const sessionId = entry.sessionId?.trim();
   if (!sessionId) {
-    return false;
+    return candidates;
   }
   const sessionsDir = path.dirname(storePath);
-  const candidates = new Set<string>();
   if (entry.sessionFile?.trim()) {
     try {
       candidates.add(resolveSessionFilePath(sessionId, { sessionFile: entry.sessionFile }, { sessionsDir, agentId }));
@@ -53,7 +56,11 @@ function hasTranscriptAssistantReply(entry: SessionEntry, storePath: string, age
   } catch {
     // Ignore invalid ids; no candidate to read.
   }
-  for (const filePath of candidates) {
+  return candidates;
+}
+
+function hasTranscriptAssistantReply(entry: SessionEntry, storePath: string, agentId: string | undefined): boolean {
+  for (const filePath of transcriptCandidates(entry, storePath, agentId)) {
     try {
       const content = readTranscriptFileSync(filePath);
       for (const line of content.split(/\r?\n/)) {
@@ -307,6 +314,127 @@ function scheduleLateOrphanRecheck(params: {
         sessionCreated: false,
         expectedSpawnedBy: params.expectedSpawnedBy,
         why: `row landed after a timed-out sessions.patch`,
+        requireSessionId: true,
+      });
+    },
+  };
+  // unref: one pending look must never hold the gateway open at shutdown.
+  recheck.timer = setTimeout(() => void recheck.run(), LATE_ORPHAN_RECHECK_MS);
+  recheck.timer.unref?.();
+  pendingLateOrphanRechecks.add(recheck);
+}
+
+/**
+ * Whether the gateway took a first `agent` dispatch whose answer the client
+ * never got: the durable receipt `agent` writes before it answers "accepted"
+ * (or the input queue's row for it), then the key in the transcript's tail.
+ * "unknown" when the receipt store cannot be read: never a reason to delete,
+ * never a reason to say it started.
+ */
+export async function readFirstDispatchStart(params: {
+  storePath: string;
+  agentId: string | undefined;
+  sessionKey: string;
+  idempotencyKey: string;
+}): Promise<{ state: "started"; source: "receipt" | "queued" | "transcript" } | { state: "not-started" | "unknown" }> {
+  try {
+    const outcome = findRecordedSessionInputOutcome(getPlayerOneDb(), params.sessionKey, params.idempotencyKey);
+    if (outcome === "processed") {
+      return { state: "started", source: "receipt" };
+    }
+    if (outcome === "queued") {
+      return { state: "started", source: "queued" };
+    }
+  } catch (err) {
+    log.warn(`acp-spawn: dispatch receipt read failed for ${params.sessionKey}: ${String(err)}`);
+    return { state: "unknown" };
+  }
+  const entry = SessionStore.get(params.storePath, params.sessionKey);
+  if (entry) {
+    for (const filePath of transcriptCandidates(entry, params.storePath, params.agentId)) {
+      if (await findAnyClientMessageOrIdempotencyKeyInTranscriptTail(filePath, [params.idempotencyKey])) {
+        return { state: "started", source: "transcript" };
+      }
+    }
+  }
+  return { state: "not-started" };
+}
+
+/**
+ * After a first `agent` dispatch that was not confirmed and showed no sign of
+ * starting: look once more later, since the gateway may still be about to take
+ * it. Only a run that still shows no sign of starting is rolled back, and only
+ * through the locked compare-and-delete on the row's sessionId.
+ */
+export function scheduleUnconfirmedDispatchRecheck(params: {
+  cfg: PlayerOneConfig;
+  sessionKey: string;
+  idempotencyKey: string;
+  expectedSpawnedBy?: string;
+  runtimeCloseHandle?: AcpSpawnRuntimeCloseHandle;
+}): void {
+  const agentId = parseAgentSessionKey(params.sessionKey)?.agentId;
+  const storePath = resolveStorePath(params.cfg.session?.store, { agentId });
+  const recheck: LateOrphanRecheck = {
+    timer: undefined as unknown as NodeJS.Timeout,
+    run: async () => {
+      clearTimeout(recheck.timer);
+      if (!pendingLateOrphanRechecks.delete(recheck)) {
+        return;
+      }
+      const start = await readFirstDispatchStart({
+        storePath,
+        agentId,
+        sessionKey: params.sessionKey,
+        idempotencyKey: params.idempotencyKey,
+      });
+      const row = SessionStore.get(storePath, params.sessionKey);
+      if (
+        start.state !== "not-started" ||
+        !canDeleteOrphanRow({
+          entry: row,
+          storePath,
+          agentId,
+          sessionCreated: true,
+          expectedSpawnedBy: params.expectedSpawnedBy,
+        })
+      ) {
+        log.info(
+          `acp-spawn: kept ${params.sessionKey} after an unconfirmed first dispatch (${
+            start.state === "started"
+              ? `started, by ${start.source}`
+              : start.state === "unknown"
+                ? "start unknown"
+                : "row not this start's to remove"
+          })`,
+        );
+        return;
+      }
+      if (params.runtimeCloseHandle) {
+        await params.runtimeCloseHandle.runtime
+          .close({ handle: params.runtimeCloseHandle.handle, reason: "spawn-failed" })
+          .catch((err) => {
+            logVerbose(`acp-spawn: runtime cleanup close failed for ${params.sessionKey}: ${String(err)}`);
+          });
+      }
+      await getAcpSessionManager()
+        .closeSession({
+          cfg: params.cfg,
+          sessionKey: params.sessionKey,
+          reason: "spawn-failed",
+          allowBackendUnavailable: true,
+          requireAcpSession: false,
+        })
+        .catch((err) => {
+          logVerbose(`acp-spawn: manager cleanup close failed for ${params.sessionKey}: ${String(err)}`);
+        });
+      await deleteFailedSpawnRowInProcessFallback({
+        storePath,
+        agentId,
+        sessionKey: params.sessionKey,
+        sessionCreated: true,
+        expectedSpawnedBy: params.expectedSpawnedBy,
+        why: "first agent dispatch never confirmed and its run never started",
         requireSessionId: true,
       });
     },
