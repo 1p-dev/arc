@@ -268,7 +268,7 @@ describe("active-pool resolution hierarchy", () => {
     ).toBeUndefined();
   });
 
-  it("keeps a child session on the pool inherited from its parent agent when the project has no pool settings", () => {
+  it("never carries a pool inherited from the parent agent into a child in a project with no pool settings", () => {
     const inherited = resolveInheritedPoolIdForChild({ parentAgentId: "designer", parentProjectId: "proj-none" }, deps);
     expect(inherited).toBe("studio");
 
@@ -281,13 +281,75 @@ describe("active-pool resolution hierarchy", () => {
       },
       deps,
     );
-    expect(childInherited).toMatchObject({ poolId: "studio", source: "session_inherited", exists: true });
+    expect(childInherited).toMatchObject({ poolId: DEFAULT_ACCOUNT_POOL_ID, source: "default" });
 
     const childPreCreation = resolveActivePoolForContext(
       { parentPoolId: inherited, agentId: "general", projectId: "proj-none" },
       deps,
     );
-    expect(childPreCreation).toMatchObject({ poolId: "studio", source: "session_inherited", exists: true });
+    expect(childPreCreation).toMatchObject({ poolId: DEFAULT_ACCOUNT_POOL_ID, source: "default" });
+  });
+});
+
+describe("a project with no pool settings borrows no other project's pool", () => {
+  // Two projects on one installation, as on a live one: project A pays from its own pool (g1); project B has no pool
+  // settings, so its chats pay from Default Pool.
+  const G1_POOL: AccountPool = {
+    id: "g1",
+    name: "G1",
+    isDefault: false,
+    accountOrder: ["anthropic:local-a", "anthropic:local-b"],
+    strategy: { kind: "inherit" },
+  };
+  const pools: Record<string, AccountPool> = { default: DEFAULT_POOL, g1: G1_POOL };
+  const deps = {
+    readPool: (id: string) => pools[id],
+    readDefaultPool: () => DEFAULT_POOL,
+    readAgentPool: () => undefined,
+    readProjectPoolPolicyStrict: (projectId: string) =>
+      projectId === "proj-a"
+        ? { status: "present" as const, defaultPoolId: "g1", allowedPools: ["g1"] }
+        : { status: "absent" as const },
+  };
+
+  it("never runs a g1-inherited, agent-set, unattributed or pre-creation parent pool in another project on g1", () => {
+    const fromProjectA = resolveInheritedPoolIdForChild(
+      { parentAgentId: "local-lead", parentProjectId: "proj-a" },
+      deps,
+    );
+    expect(fromProjectA).toBe("g1");
+
+    for (const context of [
+      { sessionPoolId: "g1", sessionPoolAssignedBy: "inherited" as const },
+      { sessionPoolId: "g1", sessionPoolAssignedBy: "agent" as const },
+      { sessionPoolId: "g1" },
+      { parentPoolId: "g1" },
+    ]) {
+      const resolved = resolveActivePoolForContext({ ...context, agentId: "main", projectId: "proj-b" }, deps);
+      expect(resolved, JSON.stringify(context)).toMatchObject({ poolId: DEFAULT_ACCOUNT_POOL_ID, source: "default" });
+      expect(resolved.pool?.accountOrder ?? []).not.toContain("anthropic:local-a");
+    }
+  });
+
+  it("keeps an inherited Default Pool, the operator's own pick, and g1 in its own project", () => {
+    expect(
+      resolveActivePoolForContext(
+        { sessionPoolId: "default", sessionPoolAssignedBy: "inherited", agentId: "main", projectId: "proj-b" },
+        deps,
+      ),
+    ).toMatchObject({ poolId: DEFAULT_ACCOUNT_POOL_ID });
+    expect(
+      resolveActivePoolForContext(
+        { sessionPoolId: "g1", sessionPoolAssignedBy: "operator", agentId: "main", projectId: "proj-b" },
+        deps,
+      ),
+    ).toMatchObject({ poolId: "g1", source: "session_explicit", exists: true });
+    expect(
+      resolveActivePoolForContext(
+        { sessionPoolId: "g1", sessionPoolAssignedBy: "inherited", agentId: "local-lead", projectId: "proj-a" },
+        deps,
+      ),
+    ).toMatchObject({ poolId: "g1", source: "session_inherited", exists: true });
   });
 });
 
