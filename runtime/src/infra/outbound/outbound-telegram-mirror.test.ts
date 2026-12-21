@@ -111,12 +111,12 @@ describe("outbound Telegram mirror for sandboxed bound agent (T-1210)", () => {
   }
 
   it("mirrors main's @username send into the sandboxed agent's numeric peer session, matching inbound routing", async () => {
-    const evaNumericId = "555000124";
+    const ninaNumericId = "555000124";
     const storeTemplate = path.join(tmpDir, "agents", "{agentId}", "sessions", "sessions.json");
     const cfg = makeConfig(storeTemplate);
-    const { handleAction } = registerTelegramSendPlugin(evaNumericId);
+    const { handleAction } = registerTelegramSendPlugin(ninaNumericId);
 
-    const inboundPeerId = resolveTelegramDirectPeerId({ chatId: evaNumericId, senderId: evaNumericId });
+    const inboundPeerId = resolveTelegramDirectPeerId({ chatId: ninaNumericId, senderId: ninaNumericId });
     const inboundRoute = resolveAgentRoute({
       cfg,
       channel: "telegram",
@@ -124,7 +124,7 @@ describe("outbound Telegram mirror for sandboxed bound agent (T-1210)", () => {
       peer: { kind: "direct", id: inboundPeerId },
     });
     expect(inboundRoute.agentId).toBe("local-dev-assistant");
-    expect(inboundRoute.sessionKey).toBe(`agent:local-dev-assistant:telegram:local-sage:direct:${evaNumericId}`);
+    expect(inboundRoute.sessionKey).toBe(`agent:local-dev-assistant:telegram:local-sage:direct:${ninaNumericId}`);
 
     const sendResult = await runMessageAction({
       cfg,
@@ -176,10 +176,10 @@ describe("outbound Telegram mirror for sandboxed bound agent (T-1210)", () => {
   });
 
   it("mirrors to the bound sandboxed agent even when caller omits agentId and sessionKey", async () => {
-    const evaNumericId = "555000124";
+    const ninaNumericId = "555000124";
     const storeTemplate = path.join(tmpDir, "agents", "{agentId}", "sessions", "sessions.json");
     const cfg = makeConfig(storeTemplate);
-    registerTelegramSendPlugin(evaNumericId);
+    registerTelegramSendPlugin(ninaNumericId);
 
     await runMessageAction({
       cfg,
@@ -192,7 +192,7 @@ describe("outbound Telegram mirror for sandboxed bound agent (T-1210)", () => {
       },
     });
 
-    const expectedKey = `agent:local-dev-assistant:telegram:local-sage:direct:${evaNumericId}`;
+    const expectedKey = `agent:local-dev-assistant:telegram:local-sage:direct:${ninaNumericId}`;
     const sandboxStorePath = resolveStorePath(cfg.session?.store, { agentId: "local-dev-assistant" });
     const peerEntry = getSessionEntry(sandboxStorePath, expectedKey);
     expect(peerEntry?.sessionFile).toBeTruthy();

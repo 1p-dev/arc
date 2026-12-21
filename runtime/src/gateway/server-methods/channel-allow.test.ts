@@ -48,17 +48,17 @@ describe("who may message a bot, as the page lists and removes them", () => {
   it("lists the approved senders with the name recorded on approval, and a bare id without one", async () => {
     await addChannelAllowFromStoreEntry({ channel: "telegram", entry: "111", accountId: "default" });
     await addChannelAllowFromStoreEntry({ channel: "telegram", entry: "222", accountId: "default" });
-    await setChannelAllowFromLabel({ channel: "telegram", entry: "111", label: "@branko", accountId: "default" });
+    await setChannelAllowFromLabel({ channel: "telegram", entry: "111", label: "@alex", accountId: "default" });
     const [ok, payload, error] = await call("channel.allow.list", { channel: "telegram" });
     expect(error).toBeUndefined();
     expect(ok).toBe(true);
-    expect(payload?.entries).toEqual([{ id: "111", label: "@branko" }, { id: "222" }]);
+    expect(payload?.entries).toEqual([{ id: "111", label: "@alex" }, { id: "222" }]);
   });
 
   it("removes a sender, from the legacy unscoped list too, and forgets their name", async () => {
     await addChannelAllowFromStoreEntry({ channel: "telegram", entry: "111", accountId: "default" });
     await addChannelAllowFromStoreEntry({ channel: "telegram", entry: "111" });
-    await setChannelAllowFromLabel({ channel: "telegram", entry: "111", label: "@branko", accountId: "default" });
+    await setChannelAllowFromLabel({ channel: "telegram", entry: "111", label: "@alex", accountId: "default" });
     const [ok, payload] = await call("channel.allow.remove", { channel: "telegram", id: "111" });
     expect(ok).toBe(true);
     expect(payload).toMatchObject({ removed: true });

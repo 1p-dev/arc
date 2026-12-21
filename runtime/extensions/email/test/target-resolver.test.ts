@@ -19,11 +19,11 @@ describe("email targetResolver.looksLikeId (raw address vs contact name)", () =>
   it("treats an email address as a direct target", () => {
     expect(looksLikeId!("me@example.com")).toBe(true);
     expect(looksLikeId!("a@example.com, b@example.org")).toBe(true);
-    expect(looksLikeId!("Alex Morgan <frank@example.net>")).toBe(true);
+    expect(looksLikeId!("Alex Morgan <alex@example.net>")).toBe(true);
   });
 
   it("treats a bare name as a contact-directory lookup, not a direct id", () => {
-    expect(looksLikeId!("Frank")).toBe(false);
+    expect(looksLikeId!("Alex")).toBe(false);
     expect(looksLikeId!("the finance team")).toBe(false);
     expect(looksLikeId!("")).toBe(false);
   });

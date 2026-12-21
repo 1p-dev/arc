@@ -46,7 +46,7 @@ describe("entryThreadRows", () => {
 });
 
 describe("entryCardOf", () => {
-  const dmitry = {
+  const alex = {
     ...pending,
     question: "Send Alex a word yourself to unblock Fold production?",
     tagline: "Fold in production is stuck on two things only Alex can do",
@@ -60,10 +60,10 @@ describe("entryCardOf", () => {
   };
 
   it("draws the title once, the one-liner, and the description in full", () => {
-    const card = entryCardOf(thread({ request: dmitry }), dmitry);
-    expect(card.question).toBe(dmitry.question);
-    expect(card.oneLiner).toBe(dmitry.tagline);
-    expect(card.description).toBe(dmitry.context);
+    const card = entryCardOf(thread({ request: alex }), alex);
+    expect(card.question).toBe(alex.question);
+    expect(card.oneLiner).toBe(alex.tagline);
+    expect(card.description).toBe(alex.context);
     expect(card.body).toEqual({ markdown: "", uiIds: [] });
   });
 
@@ -75,7 +75,7 @@ describe("entryCardOf", () => {
   });
 
   it("gives each choice its own effect, the recommended one first", () => {
-    const card = entryCardOf(thread({ request: { ...dmitry, recommendation: "Keep waiting" } }), { ...dmitry, recommendation: "Keep waiting" });
+    const card = entryCardOf(thread({ request: { ...alex, recommendation: "Keep waiting" } }), { ...alex, recommendation: "Keep waiting" });
     expect(card.options).toEqual([
       { label: "Keep waiting", effect: "We wait for their sessions; no date." },
       { label: "I'll message him", effect: "I'll send you a two-line draft to forward to Alex." },

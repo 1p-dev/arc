@@ -82,10 +82,10 @@ const PROVIDERS: Array<{ id: string; customName?: string } & Record<string, unkn
     account: {
       provider: "anthropic",
       profileSource: "oauth",
-      email: "frank@example.com",
+      email: "alex@example.com",
       name: "Alex Morgan",
       planLabel: "Claude Max",
-      orgName: "Frank's Organisation",
+      orgName: "Alex's Organisation",
       rateTier: "default_claude_max_5x",
       accountId: "4f6b2c1e-9a3d-4e8b-b1f2-7c0d5e6a9b81",
       fetchedAt: NOW - 6 * 60_000,
@@ -118,7 +118,7 @@ const PROVIDERS: Array<{ id: string; customName?: string } & Record<string, unkn
     account: {
       provider: "openai-codex",
       profileSource: "oauth",
-      email: "frank@example.com",
+      email: "alex@example.com",
       planLabel: "ChatGPT Plus",
       accountId: "b7d1e0f4-2c3a-4d5e-8f60-1a2b3c4d5e6f",
       fetchedAt: NOW - 12 * 60_000,
@@ -154,7 +154,7 @@ const PROVIDERS: Array<{ id: string; customName?: string } & Record<string, unkn
     routable: true,
     accountKind: "subscription",
     accountPlan: true,
-    account: { provider: "xai", profileSource: "oauth", email: "frank@example.com", planLabel: "SuperGrok", fetchedAt: NOW - 30 * 60_000 },
+    account: { provider: "xai", profileSource: "oauth", email: "alex@example.com", planLabel: "SuperGrok", fetchedAt: NOW - 30 * 60_000 },
     catalogueAccount: {
       plan: "oauth",
       billingNote: "A SuperGrok or X Premium+ sign-in uses your subscription. An API key is billed per token against your xAI API credits.",

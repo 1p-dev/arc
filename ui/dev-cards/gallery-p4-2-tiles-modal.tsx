@@ -55,7 +55,7 @@ const ACCOUNTS = [
     account: {
       provider: "anthropic",
       profileSource: "oauth",
-      email: "frank@example.com",
+      email: "alex@example.com",
       name: "Alex Morgan",
       planLabel: "Claude Max",
       orgName: "Personal",

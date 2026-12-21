@@ -169,7 +169,7 @@ const gateway = {
       return ok({
         identity:
           page === "user" && state === "plain"
-            ? { contactId: "contact_operator", displayName: "Frank" }
+            ? { contactId: "contact_operator", displayName: "Alex" }
             : { contactId: "contact_operator", displayName: "Alex Morgan", description: "Founder, Player One" },
       });
     }

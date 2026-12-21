@@ -49,8 +49,8 @@ describe("email threading tool context", () => {
 
   it("keeps subaddressing so the reply reaches the address that wrote", () => {
     // Session keys may normalise `+tag` away; a reply target must not.
-    const result = build({ From: "user+probe@example.com", To: "us@example.com" });
-    expect(result?.currentChannelId).toBe("user+probe@example.com");
+    const result = build({ From: "alex+probe@example.com", To: "us@example.com" });
+    expect(result?.currentChannelId).toBe("alex+probe@example.com");
   });
 
   it("passes hasRepliedRef straight back so reply threading keeps working", () => {

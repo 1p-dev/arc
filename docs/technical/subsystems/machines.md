@@ -79,7 +79,7 @@ For `local`, `get` says to run commands here with `exec` and names `acp-router` 
 
 Anyone but a sandboxed session may read and change the list. There is no owner gate, no operator-only action and no prompt, as with other tools: adding, removing and re-pointing a server, and removing a damaged record by its handle, are open to every turn, whoever started it, a channel contact, a hook, a cron run or an app on the API included.
 
-Two rulings of Frank's, both of 2026-11-12, decide this. The first: warnings are kept few, so that people still read them. The second: the machines tool does not gate on the owner flag. The one operator-only switch this work had, the seat-key switch on the API keys page, went with machine seat keys (below).
+Two operator rulings, both of 2026-11-12, decide this. The first: warnings are kept few, so that people still read them. The second: the machines tool does not gate on the owner flag. The one operator-only switch this work had, the seat-key switch on the API keys page, went with machine seat keys (below).
 
 The one rule is of who the session is, not who is speaking, and it is the one `lock` has for a sandboxed session. The tool refuses every action, with `sandbox_forbidden`, to a sandboxed session, the passthrough agent, an agent-to-agent chat, and a turn a remote peer started (the operator's own harness acting for them over MCP, which carries the owner flag, is not a peer, and neither is a harness agent's session of this installation reporting to the chat that started it, here or on a paired computer: `isRemotePeerInputProvenance`, `runtime/src/sessions/input-provenance.ts`). Sandboxed agents do not hold the tool at all, so this is a second line.
 

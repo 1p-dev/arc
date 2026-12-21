@@ -26,7 +26,7 @@ export const INVALID_TIMEZONE_CODE = "invalid_timezone";
 
 /** The expected form, as a refusal names it. */
 export const IANA_TIME_ZONE_EXPECTED =
-  "a canonical IANA time zone name in Region/City form, such as Europe/Malta or America/New_York";
+  "a canonical IANA time zone name in Region/City form, such as Europe/London or America/New_York";
 
 const MAX_TIME_ZONE_LENGTH = 64;
 const MAX_SUGGESTIONS = 5;

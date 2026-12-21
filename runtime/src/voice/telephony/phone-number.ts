@@ -1,8 +1,8 @@
 /**
  * Telephone numbers, in one form. Every number a line stores (its own, the
  * operator's) and every number a provider reports is reduced to E.164 here
- * and compared as such, so "00442079460123", "+442079460123" and
- * "(+44) 2079460123" are one number, and a number typed without its country
+ * and compared as such, so "0044 20 79460123", "+44 20 7946 0123" and
+ * "(+44) 20-7946-0123" are one number, and a number typed without its country
  * code is refused rather than stored and silently never matched (operator
  * steer, 2026-09-04: with operator numbers now granting the chat's owner
  * authority, a stored form that cannot match downgrades the operator without

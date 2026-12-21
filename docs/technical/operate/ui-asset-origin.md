@@ -65,7 +65,7 @@ The CDN sets no cookies and needs no credentials: the browser sends none to it.
 
 ## Player One's CDN
 
-Player One's hosted installations use one asset origin, `https://ui-edge.1p.dev`, an R2 bucket named `ui-edge` behind it, for every environment (Dmitry's team, 30 Nov 2026). Every name under `/assets/` holds a content hash, so one bucket holds every version for test and production alike. The platform sets `PLAYER_ONE_UI_ASSET_ORIGIN` on its shared UI Deployments.
+Player One's hosted installations use one asset origin, `https://ui-edge.1p.dev`, an R2 bucket named `ui-edge` behind it, for every environment (30 Nov 2026). Every name under `/assets/` holds a content hash, so one bucket holds every version for test and production alike. The platform sets `PLAYER_ONE_UI_ASSET_ORIGIN` on its shared UI Deployments.
 
 Arc's own UI builds fill it. When `ui-build.yml` publishes an image, its `ui-assets-cdn` job copies that image's `/assets/`, taken from the published image by its digest, into each bucket named in the repository variable `UI_ASSETS_BUCKET` (space- or comma-separated; today `ui-edge`), with `scripts/ci/ui-assets-to-cdn.sh`. The copy only adds (`rclone copy --ignore-existing`), sets the `Cache-Control` above on every file and the `Content-Type` from the extension, and leaves out the `.br` and `.gz` copies nginx serves, since the CDN compresses for itself. Before copying it checks that every `/assets/` file `index.html` names is there and that the entry script is the one the image's start check expects. The bucket's CORS policy (`GET` and `HEAD` from `*`) sends `Access-Control-Allow-Origin`.
 

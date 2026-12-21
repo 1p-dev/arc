@@ -339,7 +339,7 @@ export function createOnboardingCompleteTool(agentId: string, sessionKey?: strin
             timezone: {
               type: "string",
               description:
-                "Their time zone as a canonical IANA name such as Europe/Malta, once they have confirmed it. Omit it when you do not know.",
+                "Their time zone as a canonical IANA name such as Europe/Paris, once they have confirmed it. Omit it when you do not know.",
             },
             notes: {
               type: "string",
