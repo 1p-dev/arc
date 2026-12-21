@@ -49,6 +49,8 @@
  * - `apps/app-credential.ts`: mints a credential with the scopes it is handed, `APP_CREDENTIAL_SCOPES` when none.
  * - `apps/app-session-rpc.ts`: `appScopesAtMint` for every mint, and `appConnectionOf`, for the device an app mints as
  *   and for `apps.session.context`, the no-op an app's host sends on a project switch.
+ * - `apps/site-wide-rpc.ts`: `appConnectionOf`, so `apps.siteWide.confirm` refuses every app connection in addition to
+ *   the method gate.
  * - `gateway/app-connections.ts`: `appConnectionOf`, to close an ended credential's sockets.
  * - `gateway/server-methods/operator.ts`: `appAnswerer`, so an answer an app gives an operator request is recorded as
  *   the operator's from that app (`via: "arc-app"`, its key and title), never as the channel the params name.
@@ -113,7 +115,9 @@ export { appCallerKey, appConnectionOf, isAppClient, type AppMarkedClient } from
 export {
   APP_ANSWER_METHODS,
   APP_OPERATOR_PROJECT_METHODS,
+  APP_PAGE_WRITE_METHODS,
   APP_SESSION_METHODS,
+  APP_SITE_WIDE_CONFIRM_METHOD,
   APP_METHOD_REFUSED_CODE,
   APP_REFUSED_METHODS,
   APP_REFUSED_PREFIXES,
@@ -139,6 +143,7 @@ export {
   appProjectScope,
   appSessionInProject,
   type AppCall,
+  type AppCallProjectOptions,
   type AppProjectLookup,
   type AppProjectScope,
 } from "./project-fence.js";

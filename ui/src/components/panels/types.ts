@@ -5,7 +5,7 @@
  * than dropped, so a newer runtime never makes a tab vanish.
  */
 
-export const PANEL_TAB_KINDS = ["file", "folder", "url", "browser", "flow", "forge", "provider-approval", "card", "team", "app"] as const;
+export const PANEL_TAB_KINDS = ["file", "folder", "url", "browser", "flow", "forge", "provider-approval", "card", "team", "app", "page"] as const;
 export type PanelTabKind = (typeof PANEL_TAB_KINDS)[number];
 
 export type PanelTabView = Record<string, string | number | boolean | null>;
@@ -31,6 +31,8 @@ export type PanelTab = {
     projectId?: string;
     /** An app tab's view to open at: one of its tabs alone (`tab=decisions&single=1`), when the person chose that. */
     query?: string;
+    /** A configurable page tab's page id (`apps.pages.list`, such as `"dashboard"`). */
+    pageId?: string;
     /** A file tab's highlighted lines, 1-based: what the agent pointed the person at. */
     line?: number;
     lineEnd?: number;

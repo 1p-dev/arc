@@ -152,4 +152,30 @@ describe("session index read cache", () => {
     });
     expect(gateway.request).toHaveBeenCalledTimes(1);
   });
+
+  it("never calls session_index.get for synthetic inbox-entry scope keys or malformed keys", async () => {
+    const gateway = new MockGatewayClient();
+    clearSessionIndexReadCache(gateway as never);
+    gateway.request.mockResolvedValue({
+      ok: true,
+      payload: { session: null },
+    });
+
+    for (const nonSessionKey of ["inbox-entry:", "inbox-entry:op_123", "", "   ", "agent:main:", ":main"]) {
+      const loaded = await loadSessionIndexEntry(gateway as never, nonSessionKey);
+      expect(loaded, nonSessionKey).toBeNull();
+    }
+
+    const emptyScope = renderHook(() => useSessionIndexEntry("inbox-entry:"), {
+      wrapper: wrapperFor(gateway),
+    });
+    const entryScope = renderHook(() => useSessionIndexEntry("inbox-entry:op_123"), {
+      wrapper: wrapperFor(gateway),
+    });
+
+    await Promise.resolve();
+    expect(emptyScope.result.current).toBeNull();
+    expect(entryScope.result.current).toBeNull();
+    expect(gateway.request).not.toHaveBeenCalled();
+  });
 });
