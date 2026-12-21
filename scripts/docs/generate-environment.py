@@ -281,8 +281,8 @@ CURATED: dict[str, tuple[str, str, str]] = {
     "PLAYER_ONE_WATCHDOG_DRILL_BLOCK_AFTER_MS": (DIAG, "Deliberately block the event loop after this many milliseconds, so a watchdog restart can be observed. Only honoured when the watchdog is armed.", "off"),
 
     # --- development switches ---
-    "PLAYER_ONE_DEV_FAKE_PROVIDER": (DEV, "Start the loopback echo provider used to exercise compaction and overflow. Leave unset on a live installation. Host or unit environment only (`isFixtureProviderEnvVarName`): refused in config `env.vars` and skill env.", "off"),
-    "PLAYER_ONE_DEV_FAKE_PROVIDER_PORT": (DEV, "Port for that provider. Host or unit environment only (`isFixtureProviderEnvVarName`): refused in config `env.vars` and skill env.", "`19790`"),
+    "PLAYER_ONE_DEV_FAKE_PROVIDER": (DEV, "Start the loopback echo provider used to exercise compaction and overflow. Leave unset on a live installation. Host or unit environment only (`isFixtureProviderEnvVarName`): refused in config `env.vars`, skill env and the state dir's `.env`.", "off"),
+    "PLAYER_ONE_DEV_FAKE_PROVIDER_PORT": (DEV, "Port for that provider. Host or unit environment only (`isFixtureProviderEnvVarName`): refused in config `env.vars`, skill env and the state dir's `.env`.", "`19790`"),
     "PLAYER_ONE_DEV_FAKE_PROVIDER_FAIL_MODE": (DEV, "Failure mode it simulates.", "none"),
     "PLAYER_ONE_DEV_FAKE_PROVIDER_FAIL_EVERY": (DEV, "Fail every nth request.", "never"),
     "PLAYER_ONE_DEV_FAKE_PROVIDER_STREAM_FAIL_AFTER": (DEV, "Break the stream after this many chunks.", "never"),

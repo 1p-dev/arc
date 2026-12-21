@@ -98,6 +98,8 @@ Two deterministic fixtures exist so a behavioural test never pins a curated mode
 2. For context overflow, provider failures and real tool loops, enable `PLAYER_ONE_DEV_FAKE_PROVIDER=1`. It registers `player-one-dev-fake/*` models pinned to `dev-fake-*` agents by fixture-owned router rules, so a fake test cannot fall through to a paid model.
 3. For a catalogue test, assert an invariant rather than an id, and derive the flagship with `recommendedModelForProvider(provider)`.
 
+Set both switches, and every other `PLAYER_ONE_TEST_*`, `PLAYER_ONE_DEV_FAKE_*` and `PLAYER_ONE_A2A_TEST_*` name, in the process or service unit environment (the shell, the test runner, a systemd drop-in or a pod spec). Config `env.vars`, a skill's env and the state dir's `.env` all refuse them, and a refused name is logged once by name.
+
 A live run against a real provider is the exception, and the isolation it gives up is the reason. Every other run gets a sealed environment from `runtime/test/setup.ts`: a temporary home, `PLAYER_ONE_CONFIG_PATH` and `PLAYER_ONE_STATE_DIR` deleted so state is derived from that home, channel tokens and provider API keys cleared, and a fetch guard that throws on any non-loopback host unless `PLAYER_ONE_TEST_ALLOW_NETWORK=1`. A live run sets `PLAYER_ONE_LIVE_TEST=1`, and the setup then steps aside and uses your real home, real state directory and real credentials. So when you need one:
 
 1. Point it at a development installation you own, never at one that is in use. `pnpm -C runtime test:live` runs `src/**/*.live.test.ts` with one worker.
