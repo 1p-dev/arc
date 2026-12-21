@@ -284,7 +284,7 @@ describe("resolveClientIp", () => {
 describe("resolveRequestClientIpOrDirectLoopback", () => {
   const trusted = ["127.0.0.1", "::1", "10.0.0.0/8"];
   const req = (remoteAddress: string | undefined, headers: Record<string, string | undefined> = {}) =>
-    ({ socket: { remoteAddress }, headers }) as unknown as IncomingMessage;
+    ({ socket: { remoteAddress }, headers: { host: "127.0.0.1:18789", ...headers } }) as unknown as IncomingMessage;
 
   it.each([
     { name: "proxied, no XFF, non-loopback proxy", remote: "10.0.0.5", headers: {}, expected: undefined },
@@ -330,7 +330,26 @@ describe("resolveRequestClientIpOrDirectLoopback", () => {
       headers: { "x-forwarded-for": "198.51.100.7" },
       expected: "198.51.100.7",
     },
+    { name: "proxied, Via only", remote: "127.0.0.1", headers: { via: "1.1 proxy" }, expected: undefined },
+    {
+      name: "proxied, X-Forwarded-Proto only",
+      remote: "127.0.0.1",
+      headers: { "x-forwarded-proto": "https" },
+      expected: undefined,
+    },
+    {
+      name: "loopback socket, no forwarding headers, public Host (a proxy that dropped its headers)",
+      remote: "127.0.0.1",
+      headers: { host: "gateway.example.com" },
+      expected: undefined,
+    },
     { name: "direct loopback, no headers", remote: "127.0.0.1", headers: {}, expected: "127.0.0.1" },
+    {
+      name: "direct loopback, localhost Host",
+      remote: "127.0.0.1",
+      headers: { host: "localhost:18789" },
+      expected: "127.0.0.1",
+    },
     { name: "direct IPv6 loopback, no headers", remote: "::1", headers: {}, expected: "::1" },
     {
       name: "direct mapped loopback, no headers",

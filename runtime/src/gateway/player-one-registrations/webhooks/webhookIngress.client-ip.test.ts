@@ -42,7 +42,7 @@ function makeReq(remoteAddress: string, headers: Record<string, string> = {}): I
   };
   stream.method = "POST";
   stream.url = "/webhooks/ip-hook";
-  stream.headers = { "content-type": "application/json", ...headers };
+  stream.headers = { host: "127.0.0.1:18789", "content-type": "application/json", ...headers };
   stream.socket = { remoteAddress };
   stream.end(Buffer.from("{}", "utf8"));
   return stream as unknown as IncomingMessage;

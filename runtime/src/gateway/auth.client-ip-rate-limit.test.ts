@@ -27,7 +27,7 @@ async function wrongToken(params: {
     connectAuth: { token: "wrong" },
     req: {
       socket: { remoteAddress: params.remoteAddress },
-      headers: { host: "gateway.local", ...params.headers },
+      headers: { host: "127.0.0.1:18789", ...params.headers },
     } as never,
     trustedProxies: params.trustedProxies,
     rateLimiter: params.limiter,
@@ -81,6 +81,14 @@ describe("shared-secret rate limit when the client is unknown", () => {
     expect(await wrongToken({ limiter, trustedProxies: TRUSTED_PROXIES, ...client("198.51.100.8") })).toBe(
       "token_mismatch",
     );
+  });
+
+  it("rate-limits a loopback socket with no forwarding headers but a public Host, as a proxy that dropped its headers", async () => {
+    const limiter = createLimiter();
+    const viaProxy = { remoteAddress: "127.0.0.1", headers: { host: "gateway.example.com" } };
+    expect(await wrongToken({ limiter, trustedProxies: TRUSTED_PROXIES, ...viaProxy })).toBe("token_mismatch");
+    expect(await wrongToken({ limiter, trustedProxies: TRUSTED_PROXIES, ...viaProxy })).toBe("token_mismatch");
+    expect(await wrongToken({ limiter, trustedProxies: TRUSTED_PROXIES, ...viaProxy })).toBe("rate_limited");
   });
 
   it("keeps a direct loopback request with no forwarding headers exempt, with or without loopback as a trusted proxy", async () => {

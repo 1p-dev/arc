@@ -194,22 +194,15 @@ export function resolveRequestClientIp(
   });
 }
 
-/** Whether the request carries any header a reverse proxy adds to name the client. */
-function hasClientForwardingHeaders(req: IncomingMessage): boolean {
-  const headers = req.headers ?? {};
-  return Boolean(
-    headers["x-forwarded-for"] || headers["x-real-ip"] || headers["x-forwarded-host"] || headers["forwarded"],
-  );
-}
-
 /**
  * The client address for an IP allowlist or a rate-limit key, or undefined when
  * it cannot be determined.
  *
- * Same as `resolveRequestClientIp`, with one fallback: a loopback socket that
- * carries no forwarding headers is taken as the direct local caller it looks
- * like. That keeps a local process (CLI, curl) counted as loopback when loopback
- * is itself a trusted proxy, as it was before.
+ * Same as `resolveRequestClientIp`, with one fallback: a request that
+ * `isDirectLoopbackRequest` reads as direct (loopback socket, loopback Host, no
+ * forwarding header of any kind) is taken as the local caller it is. That keeps
+ * a local process (CLI, curl to localhost) counted as loopback when loopback is
+ * itself a trusted proxy, as it was before.
  *
  * Every other unresolved case stays undefined, and callers must treat it as
  * unknown: a request from a trusted proxy whose forwarding headers name no
@@ -226,11 +219,7 @@ export function resolveRequestClientIpOrDirectLoopback(
   if (resolved || !req) {
     return resolved;
   }
-  const remote = req.socket?.remoteAddress;
-  if (remote && isLoopbackAddress(remote) && !hasClientForwardingHeaders(req)) {
-    return remote;
-  }
-  return undefined;
+  return isDirectLoopbackRequest(req) ? req.socket?.remoteAddress : undefined;
 }
 
 export function isLocalGatewayAddress(ip: string | undefined): boolean {
@@ -392,6 +381,36 @@ export function isLocalishHost(hostHeader?: string): boolean {
     return false;
   }
   return isLoopbackHost(host) || host.endsWith(".ts.net");
+}
+
+/** Whether a request carries any header a proxy adds when it relays one: `Forwarded`, `Via`, `X-Real-IP` or any `X-Forwarded-*`. */
+export function hasForwardingHeaders(req: IncomingMessage): boolean {
+  return Object.keys(req.headers ?? {}).some(
+    (name) => name === "forwarded" || name === "via" || name === "x-real-ip" || name.startsWith("x-forwarded-"),
+  );
+}
+
+/**
+ * A request opened straight to this process from this host: a loopback peer
+ * socket, a loopback Host header, and no forwarding header of any kind.
+ *
+ * For checks about the runtime talking to itself (such as the loopback
+ * handshake window), not for auth or identity, which keep
+ * `isLocalDirectRequest`. Unlike that check it does not consult
+ * `gateway.trustedProxies`: a reverse proxy on loopback always adds its
+ * forwarding headers, so anything it relays reads as not direct here, while
+ * the runtime's own loopback sockets (which carry none) read as direct even
+ * when loopback is a trusted proxy.
+ */
+export function isDirectLoopbackRequest(req?: IncomingMessage): boolean {
+  if (!req || !isLoopbackAddress(req.socket?.remoteAddress)) {
+    return false;
+  }
+  if (hasForwardingHeaders(req)) {
+    return false;
+  }
+  const host = resolveHostName(req.headers?.host);
+  return Boolean(host) && isLoopbackHost(host);
 }
 
 /**
