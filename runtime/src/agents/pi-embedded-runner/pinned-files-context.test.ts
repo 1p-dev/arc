@@ -219,9 +219,19 @@ describe("the pinned-files text", () => {
     expect(prepared).toBeDefined();
     expect(prepared?.text).toContain(bigBody);
     expect(prepared?.text).toContain(
-      "Pinned over 16 KB: arc/WORKING.md (18 KB). Trim it, or unpin it and search for it instead.",
+      "Pinned over 16 KB: arc/WORKING.md (18 KB). Trim it in this turn: keep live state, move older material to an archive file beside it, or unpin it and search for it instead.",
     );
     expect(pinnedCopyBlocks(prepared?.text ?? "").map((block) => block.key)).toEqual(["arc/WORKING.md"]);
+
+    // Multiple oversized delivered pins list each largest-first on one trim prompt line.
+    const bigNote = "n".repeat(20 * 1024);
+    const preparedBoth = await preparePinnedFiles({
+      sessionKey: SELF,
+      entry: { pins: [file("arc/WORKING.md"), note("text:0a1b2c3d", bigNote, SELF)] },
+    });
+    expect(preparedBoth?.text).toContain(
+      "Pinned over 16 KB: text:0a1b2c3d (20 KB), arc/WORKING.md (18 KB). Trim them in this turn: keep live state, move older material to an archive file beside each, or unpin them and search for them instead.",
+    );
 
     // When a later copy marks the oversized file as given="earlier" (not re-sent in full),
     // the delivery note does not repeat for it.

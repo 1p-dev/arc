@@ -4,6 +4,8 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { ensureSessionTranscriptHeader, loadSessionStore, type SessionEntry } from "../../config/sessions.js";
+import type { SessionPin } from "../../config/sessions/types.js";
+import { PIN_FILE_WARNING_BYTES } from "../../sessions/session-pins.js";
 import { recordMemoryReminderReply, runMemoryReminderIfNeeded } from "./agent-runner-memory.js";
 import {
   DEFAULT_MEMORY_REMINDER_INITIAL_DELAY_MS,
@@ -182,5 +184,95 @@ describe("runMemoryReminderIfNeeded", () => {
 
     expect(await readReminderMessages(fixture.transcriptPath)).toEqual([]);
     expect(loadSessionStore(fixture.storePath, "test")[fixture.sessionKey].memoryReminderReplyCount).toBe(3);
+  });
+
+  it("appends a one-line trim prompt when a pinned file exceeds 16 KB without modifying the file", async () => {
+    const nowMs = 4_000_000;
+    const workspace = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "player-one-memory-pins-")));
+    tempDirs.push(workspace);
+    await fs.mkdir(path.join(workspace, "arc"), { recursive: true });
+    const bigBody = "w".repeat(20 * 1024);
+    const bigPath = path.join(workspace, "arc", "WORKING.md");
+    await fs.writeFile(bigPath, bigBody, "utf-8");
+
+    const pins: SessionPin[] = [
+      { id: "file:11111111", kind: "file", value: "arc/WORKING.md", by: { sessionKey: "agent:main:test" }, at: 1 },
+    ];
+    const fixture = await createFixture({
+      memoryReminderNextAt: nowMs,
+      memoryReminderReplyCount: DEFAULT_MEMORY_REMINDER_REPLY_THRESHOLD,
+      spawnedWorkspaceDir: workspace,
+      pins,
+    });
+
+    await runReminder(fixture, { nowMs });
+
+    const reminders = await readReminderMessages(fixture.transcriptPath);
+    expect(reminders).toHaveLength(1);
+    expect(reminders[0]?.message?.content).toBe(
+      `[system] ${MEMORY_REMINDER_TEXT}\nPinned over 16 KB: arc/WORKING.md (20 KB). Trim it in this turn: keep live state, move older material to an archive file beside it, or unpin it and search for it instead.`,
+    );
+    expect(await fs.readFile(bigPath, "utf-8")).toBe(bigBody);
+  });
+
+  it("appends a one-line trim prompt for oversized pinned text and lists multiple oversized pins largest-first", async () => {
+    const nowMs = 4_500_000;
+    const workspace = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "player-one-memory-pins-")));
+    tempDirs.push(workspace);
+    await fs.mkdir(path.join(workspace, "arc"), { recursive: true });
+    await fs.writeFile(path.join(workspace, "arc", "WORKING.md"), "w".repeat(36 * 1024), "utf-8");
+
+    const pins: SessionPin[] = [
+      { id: "file:11111111", kind: "file", value: "arc/WORKING.md", by: { sessionKey: "agent:main:test" }, at: 1 },
+      {
+        id: "text:22222222",
+        kind: "text",
+        value: "r".repeat(37 * 1024),
+        by: { sessionKey: "agent:main:test" },
+        at: 2,
+      },
+    ];
+    const fixture = await createFixture({
+      memoryReminderNextAt: nowMs,
+      memoryReminderReplyCount: DEFAULT_MEMORY_REMINDER_REPLY_THRESHOLD,
+      spawnedWorkspaceDir: workspace,
+      pins,
+    });
+
+    await runReminder(fixture, { nowMs });
+
+    const reminders = await readReminderMessages(fixture.transcriptPath);
+    expect(reminders).toHaveLength(1);
+    expect(reminders[0]?.message?.content).toBe(
+      `[system] ${MEMORY_REMINDER_TEXT}\nPinned over 16 KB: text:22222222 (37 KB), arc/WORKING.md (36 KB). Trim them in this turn: keep live state, move older material to an archive file beside each, or unpin them and search for them instead.`,
+    );
+  });
+
+  it("adds nothing to the reminder when pinned files and texts are within the 16 KB limit", async () => {
+    const nowMs = 5_000_000;
+    const workspace = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "player-one-memory-pins-")));
+    tempDirs.push(workspace);
+    await fs.mkdir(path.join(workspace, "arc"), { recursive: true });
+    await fs.writeFile(path.join(workspace, "arc", "SMALL.md"), "s".repeat(4 * 1024), "utf-8");
+    await fs.writeFile(path.join(workspace, "arc", "AT-LIMIT.md"), "a".repeat(PIN_FILE_WARNING_BYTES), "utf-8");
+
+    const pins: SessionPin[] = [
+      { id: "file:11111111", kind: "file", value: "arc/SMALL.md", by: { sessionKey: "agent:main:test" }, at: 1 },
+      { id: "file:22222222", kind: "file", value: "arc/AT-LIMIT.md", by: { sessionKey: "agent:main:test" }, at: 2 },
+      { id: "text:33333333", kind: "text", value: "short note", by: { sessionKey: "agent:main:test" }, at: 3 },
+      { id: "skill:handbook", kind: "skill", value: "handbook", by: { sessionKey: "agent:main:test" }, at: 4 },
+    ];
+    const fixture = await createFixture({
+      memoryReminderNextAt: nowMs,
+      memoryReminderReplyCount: DEFAULT_MEMORY_REMINDER_REPLY_THRESHOLD,
+      spawnedWorkspaceDir: workspace,
+      pins,
+    });
+
+    await runReminder(fixture, { nowMs });
+
+    const reminders = await readReminderMessages(fixture.transcriptPath);
+    expect(reminders).toHaveLength(1);
+    expect(reminders[0]?.message?.content).toBe(`[system] ${MEMORY_REMINDER_TEXT}`);
   });
 });
