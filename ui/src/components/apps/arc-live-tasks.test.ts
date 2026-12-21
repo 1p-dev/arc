@@ -415,16 +415,19 @@ describe("the Tasks tab", () => {
       },
       setCount,
     };
-    runArcLiveScripts(scripts());
+    // Load activity.js too (scripts() omits it) so ?tab=activity&single=1 actually mounts Activity as the active tab
+    // and keeps Tasks hidden, matching Dashboard's hidden shared Live arc frame after Now's removal.
+    runArcLiveScripts(arcLiveScripts().filter((name) => !name.startsWith("__ui/") && name !== "org.js"));
     await settle();
 
     // Still on Activity (Tasks panel hidden), yet the host already received the 5 filed waiting/blocked tasks.
+    expect((document.getElementById("panel-activity") as HTMLElement).hidden).toBe(false);
     expect(panel().hidden).toBe(true);
     const taskCounts = setCount.mock.calls.filter(([view]) => view === "tasks").map(([, n]) => n);
     expect(taskCounts.at(-1)).toBe(5);
     // Open and Done sections are still deferred until the Tasks tab is actually shown.
     const readsBeforeShow = gw.request.mock.calls
-      .filter(([method]) => method === "arc.records.list")
+      .filter(([method, params]) => method === "arc.records.list" && (params as { kind?: string }).kind === "task")
       .map(([, params]) => params as { section?: string[] });
     expect(readsBeforeShow.some((p) => JSON.stringify(p.section) === '["waiting","blocked"]')).toBe(true);
     expect(readsBeforeShow.some((p) => JSON.stringify(p.section) === '["open"]')).toBe(false);
@@ -435,7 +438,7 @@ describe("the Tasks tab", () => {
     await settle();
     expect(panel().hidden).toBe(false);
     const readsAfterShow = gw.request.mock.calls
-      .filter(([method]) => method === "arc.records.list")
+      .filter(([method, params]) => method === "arc.records.list" && (params as { kind?: string }).kind === "task")
       .map(([, params]) => params as { section?: string[] });
     expect(readsAfterShow.some((p) => JSON.stringify(p.section) === '["open"]')).toBe(true);
     expect(setCount.mock.calls.filter(([view]) => view === "tasks").at(-1)?.[1]).toBe(5);
