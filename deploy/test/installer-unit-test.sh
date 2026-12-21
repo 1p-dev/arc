@@ -703,6 +703,36 @@ assert_eq "$(cat "${UPG_STATE}/volumes/arc_player-one-state/vault.db")" "sqlite-
 assert_eq "$(cat "${UPG_STATE}/volumes/arc_fold-data/fold.db-wal")" "wal-v1" "restore.sh restores fold.db-wal alongside fold.db"
 assert_eq "$(cat "${UPG_STATE}/volumes/arc_fold-secret/token")" "fold_abcd1234_faketoken" "restore.sh restores fold-secret (Fold's token) with fold-data" # secret-scan-ok: fake test value
 
+# 4h2. Non-default HTTP_PORT in backup .env is reflected in restore.sh's closing URL
+BKP_PORT_NO_URL="${WORK_ROOT}/bkp-port-no-url"
+cp -a "$BACKUP_DIR" "$BKP_PORT_NO_URL"
+grep -v '^PLAYER_ONE_PUBLIC_URL=' "${BKP_PORT_NO_URL}/.env" | sed 's/^HTTP_PORT=.*/HTTP_PORT=9090/' > "${BKP_PORT_NO_URL}/.env.tmp"
+mv "${BKP_PORT_NO_URL}/.env.tmp" "${BKP_PORT_NO_URL}/.env"
+chmod 600 "${BKP_PORT_NO_URL}/.env"
+(cd "$BKP_PORT_NO_URL" && sha256sum ./*.tar.gz .env docker-compose.yml versions.env manifest.env > SHA256SUMS)
+out="$(PATH="${UPG_BIN}:$PATH" STUB_DOCKER_STATE="$UPG_STATE" \
+  "${INSTALL_DIR}/restore.sh" "$BKP_PORT_NO_URL" --yes --skip-smoke 2>&1)"
+assert_contains "$out" "Restore complete. Arc v4.1.0 is running at: http://localhost:9090" "4h2: restore.sh uses HTTP_PORT when PLAYER_ONE_PUBLIC_URL is unset"
+
+BKP_PORT_DEFAULT_URL="${WORK_ROOT}/bkp-port-default-url"
+cp -a "$BACKUP_DIR" "$BKP_PORT_DEFAULT_URL"
+sed -i 's/^HTTP_PORT=.*/HTTP_PORT=9091/' "${BKP_PORT_DEFAULT_URL}/.env"
+(cd "$BKP_PORT_DEFAULT_URL" && sha256sum ./*.tar.gz .env docker-compose.yml versions.env manifest.env > SHA256SUMS)
+out="$(PATH="${UPG_BIN}:$PATH" STUB_DOCKER_STATE="$UPG_STATE" \
+  "${INSTALL_DIR}/restore.sh" "$BKP_PORT_DEFAULT_URL" --yes --skip-smoke 2>&1)"
+assert_contains "$out" "Restore complete. Arc v4.1.0 is running at: http://localhost:9091" "4h2: restore.sh uses non-default HTTP_PORT when PLAYER_ONE_PUBLIC_URL is still localhost:8080"
+
+BKP_PORT_CUSTOM_URL="${WORK_ROOT}/bkp-port-custom-url"
+cp -a "$BACKUP_DIR" "$BKP_PORT_CUSTOM_URL"
+sed -i 's|^PLAYER_ONE_PUBLIC_URL=.*|PLAYER_ONE_PUBLIC_URL=https://arc.example.com|; s|^HTTP_PORT=.*|HTTP_PORT=9092|' "${BKP_PORT_CUSTOM_URL}/.env"
+(cd "$BKP_PORT_CUSTOM_URL" && sha256sum ./*.tar.gz .env docker-compose.yml versions.env manifest.env > SHA256SUMS)
+out="$(PATH="${UPG_BIN}:$PATH" STUB_DOCKER_STATE="$UPG_STATE" \
+  "${INSTALL_DIR}/restore.sh" "$BKP_PORT_CUSTOM_URL" --yes --skip-smoke 2>&1)"
+assert_contains "$out" "Restore complete. Arc v4.1.0 is running at: https://arc.example.com" "4h2: restore.sh preserves explicit public URL when behind a proxy on another HTTP_PORT"
+# Restore the original v4.1.0 .env for subsequent 4i tests
+cp "${BACKUP_DIR}/.env" "${INSTALL_DIR}/.env"
+chmod 600 "${INSTALL_DIR}/.env"
+
 # 4i. Upgrade failure messages (with backup vs --no-backup) when smoke-check fails
 cat > "${INSTALL_DIR}/smoke-check.sh" <<'EOF'
 #!/usr/bin/env bash

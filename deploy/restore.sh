@@ -432,7 +432,7 @@ main() {
   validate_backup "$backup_dir"
 
   # 2. Load backup metadata (project name and helper image come ONLY from the live install, never the backup).
-  local backup_ver backup_ts project_name backup_env_project volumes_csv public_url helper_image="$DEFAULT_BACKUP_HELPER_IMAGE"
+  local backup_ver backup_ts project_name backup_env_project volumes_csv http_port public_url helper_image="$DEFAULT_BACKUP_HELPER_IMAGE"
   backup_ver="$(read_env_value "${backup_dir}/manifest.env" "ARC_VERSION" || true)"
   backup_ver="${backup_ver#v}"
   backup_ts="$(read_env_value "${backup_dir}/manifest.env" "BACKUP_CREATED_AT" || echo "unknown")"
@@ -443,7 +443,13 @@ main() {
     die "$(printf "$MSG_PROJECT_MISMATCH_REFUSED_FMT" "$backup_dir" "$backup_env_project" "$project_name")" 1
   fi
   volumes_csv="$(read_env_value "${backup_dir}/manifest.env" "VOLUMES_INCLUDED" || true)"
-  public_url="$(read_env_value "${backup_dir}/.env" "PLAYER_ONE_PUBLIC_URL" || echo "http://localhost:8080")"
+  http_port="$(read_env_value "${backup_dir}/.env" "HTTP_PORT" || true)"
+  http_port="${http_port:-8080}"
+  public_url="$(read_env_value "${backup_dir}/.env" "PLAYER_ONE_PUBLIC_URL" || true)"
+  public_url="${public_url%/}"
+  if [[ -z "$public_url" || ( "$public_url" == "http://localhost:8080" && "$http_port" != "8080" ) ]]; then
+    public_url="http://localhost:${http_port}"
+  fi
 
   if [[ -f "${install_dir}/versions.env" ]]; then
     local hi
