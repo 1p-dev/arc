@@ -201,7 +201,10 @@ describe("set_voice", () => {
       message: "This isn't in this chat's account pool.",
     }));
     const outsider = await setVoice({ provider: "elevenlabs", ttsVoiceId: "voice-abc" });
-    expect(outsider).toMatchObject({ error: "provider_not_in_pool", message: "This chat's account pool has no speech account." });
+    expect(outsider).toMatchObject({
+      error: "provider_not_in_pool",
+      message: "This chat's account pool has no speech account.",
+    });
     expect(JSON.stringify(outsider)).not.toMatch(/G1|\(work\)|elevenlabs:/);
     expect(setAgentVoiceConfig).not.toHaveBeenCalled();
   });
