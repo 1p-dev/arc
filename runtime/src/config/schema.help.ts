@@ -780,7 +780,7 @@ export const FIELD_HELP: Record<string, string> = {
   "auth.placement.reserve":
     "Auth profile ID kept back under the \"reserve\" strategy for managers' sessions and the operator's chats, while the other accounts have room.",
   "auth.placement.stopPercentLeft":
-    "Percent left (0-50, default 3) at which an account takes no new session while another has room, unless its provider stops that plan earlier (a Claude Pro stops at 75% used). 0 uses each account to its limit. An account whose weekly window resets within a day is used first, so its room is not lost. Only the operator sets it; an agent's config write that changes it is refused.",
+    "Percent left (0-50, default 3) at which an account takes no new session while another has room, unless its provider stops that plan earlier (a Claude Pro stops at 75% used). 0 uses each account to its limit. An account whose weekly window resets within a day, with more room left than it would use before then, is used first, so that room is not lost. Only the operator sets it; an agent's config write that changes it is refused.",
   "auth.cooldowns":
     "Cooldown/backoff controls for temporary profile suppression after billing-related failures and retry windows. Use these to prevent rapid re-selection of profiles that are still blocked.",
   "auth.cooldowns.billingBackoffHours":

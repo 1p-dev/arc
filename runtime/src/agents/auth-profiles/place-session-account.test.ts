@@ -534,7 +534,8 @@ describe("router via accounts keep their real Claude placement profile", () => {
         "anthropic:via:cliproxy:a4": { fiveHour: 10, week: 83 },
         "anthropic:via:cliproxy:a3": { fiveHour: 5, week: 79 },
         "anthropic:via:cliproxy:a1": { fiveHour: 0, week: 83 },
-        "anthropic:via:cliproxy:a7": { fiveHour: 40, week: 37 },
+        // a7's 5-hour window is its scarce one (spread scores the fuller of the two windows), so a3 and a4 lead.
+        "anthropic:via:cliproxy:a7": { fiveHour: 90, week: 37 },
       };
       const s = viaStore();
       const shared = viaDeps(readings);
