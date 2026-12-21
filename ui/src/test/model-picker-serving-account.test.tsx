@@ -7,7 +7,7 @@ import type { ModelChoice, ProviderMeta } from "@/monitors/hooks";
 import type { ModelAvailabilityVerdict } from "@/lib/modelAvailability";
 import { ModelPickerModal } from "@/components/ModelPickerModal";
 import { ModelRow } from "@/components/chat/model-picker/ModelRow";
-import { modelRowFacts } from "@/components/chat/model-picker/pickerRows";
+import { modelCostLine, modelRowFacts } from "@/components/chat/model-picker/pickerRows";
 import { ModelPickerPanel } from "@/components/chat/model-picker/ModelPickerPanel";
 import type { ModelEffortState } from "@/hooks/useModelEffortState";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
@@ -418,5 +418,161 @@ describe("T-1207: ModelPickerModal shows serving account, Pay per use tag, refus
     );
     expect(screen.getByText("No models you can pick: every account is off in Arc")).toBeTruthy();
     expect(screen.getByText("Open Accounts")).toBeTruthy();
+  });
+});
+
+describe("placed plan switched off in Arc beside an only-when-picked API key", () => {
+  const XAI_PROVIDERS: ProviderMeta[] = [
+    {
+      id: "anthropic:default",
+      provider: "anthropic",
+      source: "profile",
+      type: "oauth",
+      accountKind: "subscription",
+      place: "routable",
+      routable: true,
+      uses: { arc: { allowed: true } },
+    },
+    {
+      id: "xai:default",
+      provider: "xai",
+      source: "profile",
+      type: "oauth",
+      accountKind: "subscription",
+      place: "routable",
+      routable: true,
+      uses: { arc: { allowed: false } },
+    },
+    {
+      id: "xai:api-key",
+      provider: "xai",
+      source: "profile",
+      type: "api_key",
+      accountKind: "api",
+      place: "not_routable",
+      routable: false,
+      uses: { arc: { allowed: true } },
+    },
+  ];
+
+  const XAI_NEVER_REFUSED = makeModel("xai", "grok-4.7", "Grok 4.7", {
+    billing: "pay_per_use",
+    cost: { input: 2, output: 6 },
+    servingRefusal: {
+      code: "only_when_picked",
+      placedLabel: "xAI (sign-in)",
+      keptOutLabel: "xAI (API key)",
+      message: "xAI (sign-in) is switched off in Arc. xAI (API key) is used for chat only when you pick it.",
+    },
+    verdict: makeVerdict({
+      automatic: false,
+      pickable: false,
+      enabled: true,
+      canBill: true,
+      billingPhrase: "pay_per_use",
+      reason: "only_when_picked_model",
+      explanation: "xAI (sign-in) is switched off in Arc. xAI (API key) is used for chat only when you pick it.",
+    }),
+  });
+
+  const XAI_SWITCHED_OFF = makeModel("xai", "grok-4.20-0309-non-reasoning", "Grok 4.20 Non-Reasoning", {
+    off: true,
+    billing: "pay_per_use",
+    verdict: makeVerdict({
+      automatic: false,
+      pickable: false,
+      enabled: false,
+      canBill: true,
+      billingPhrase: "pay_per_use",
+      reason: "disabled_model_for_kind",
+      explanation: "Grok 4.20 Non-Reasoning is switched off for chat.",
+    }),
+  });
+
+  it("keeps Subscription + single Off in Arc chip on provider row, plain heading, no billing chip, Off in Arc line, and Only when picked on never-switched rows in ModelPickerPanel", () => {
+    mocks.models = [PLAIN_SIGNIN, XAI_NEVER_REFUSED, XAI_SWITCHED_OFF];
+    mocks.providers = XAI_PROVIDERS;
+
+    render(
+      <MemoryRouter>
+        <Dialog open>
+          <DialogContent>
+            <ModelPickerPanel
+              layout="columns"
+              state={makePanelState()}
+              onClose={() => {}}
+              onMoreDetails={() => {}}
+              searchRef={{ current: null }}
+              providersRef={{ current: null }}
+              modelsRef={{ current: null }}
+            />
+          </DialogContent>
+        </Dialog>
+      </MemoryRouter>,
+    );
+
+    const xaiProviderBtn = document.querySelector('[data-provider="xai"]') as HTMLElement;
+    expect(xaiProviderBtn).toBeTruthy();
+    expect(within(xaiProviderBtn).getByText("Sub")).toBeTruthy();
+    expect(within(xaiProviderBtn).getByText("Off in Arc")).toBeTruthy();
+    expect(within(xaiProviderBtn).queryByText("API")).toBeNull();
+
+    fireEvent.click(xaiProviderBtn);
+
+    const modelsList = screen.getByRole("group", { name: "xAI models" });
+    // Only one "Off in Arc" badge — on the provider row, not repeated on the list heading.
+    expect(modelsList.firstElementChild?.textContent?.trim()).toBe("xAI · Subscription");
+    expect(document.querySelectorAll("[data-group-off-in-arc]")).toHaveLength(1);
+
+    const grokRow = modelsList.querySelector('[data-model-row="xai/grok-4.7"]') as HTMLElement;
+    expect(grokRow).toBeTruthy();
+    expect(within(grokRow).getByText("Won't fall back")).toBeTruthy();
+    expect(within(grokRow).getByText("Only when picked")).toBeTruthy();
+    expect(within(grokRow).queryByText("Pay per use")).toBeNull();
+    expect(within(grokRow).queryByText("API")).toBeNull();
+    expect(grokRow.querySelector("[data-serving-refusal]")?.textContent).toBe(
+      "Off in Arc. Switch it on in Accounts to use it.",
+    );
+    expect(grokRow.textContent).not.toContain("API key");
+
+    // Expanded details omit paid per-token API cost on refused rows.
+    expect(modelCostLine(XAI_NEVER_REFUSED, "subscription")).toBeNull();
+
+    // Switched-off rows inside an off-in-Arc group also omit Pay per use.
+    fireEvent.click(within(modelsList).getByRole("button", { name: /Switched off \(1\)/i }));
+    const offRow = modelsList.querySelector('[data-model-row="xai/grok-4.20-0309-non-reasoning"]') as HTMLElement;
+    expect(offRow).toBeTruthy();
+    expect(within(offRow).queryByText("Pay per use")).toBeNull();
+  });
+
+  it("keeps Subscription + single Off in Arc chip on group card and Off in Arc wording in ModelPickerModal", () => {
+    render(
+      <MemoryRouter>
+        <ModelPickerModal
+          models={[PLAIN_SIGNIN, XAI_NEVER_REFUSED, XAI_SWITCHED_OFF]}
+          connectedProviders={XAI_PROVIDERS}
+          onSelect={() => {}}
+          onClose={() => {}}
+        />
+      </MemoryRouter>,
+    );
+
+    const xaiGroup = document.querySelector('[data-model-group="xai"]') as HTMLElement;
+    expect(xaiGroup).toBeTruthy();
+    expect(xaiGroup.querySelector('[data-account-kind="subscription"]')?.textContent).toBe("Subscription");
+    expect(within(xaiGroup).getByText("Off in Arc")).toBeTruthy();
+    expect(document.querySelectorAll("[data-group-off-in-arc]")).toHaveLength(1);
+
+    const grokBtn = within(xaiGroup).getByRole("button", { name: /Use Grok 4\.7/i });
+    expect(within(grokBtn).getByText("Won't fall back")).toBeTruthy();
+    expect(within(grokBtn).getByText("Only when picked")).toBeTruthy();
+    expect(within(grokBtn).queryByText("Pay per use")).toBeNull();
+    expect(within(grokBtn).queryByText("API")).toBeNull();
+    expect(grokBtn.querySelector("[data-serving-refusal]")?.textContent).toBe(
+      "Off in Arc. Switch it on in Accounts to use it.",
+    );
+
+    const offBtn = within(xaiGroup).getByRole("button", { name: /Use Grok 4\.20 Non-Reasoning/i });
+    expect(within(offBtn).queryByText("API")).toBeNull();
   });
 });

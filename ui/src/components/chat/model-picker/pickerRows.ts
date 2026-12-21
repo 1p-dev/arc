@@ -37,6 +37,8 @@ export interface PickerFamily {
   models: ModelChoice[];
   /** Shared by every provider in the family; undefined when they differ. */
   accountKind?: AccountKind;
+  /** True when the placed account for this group is switched off in Arc and no live row is actively served. */
+  offInArc?: boolean;
 }
 
 /**
@@ -51,6 +53,8 @@ export function buildPickerFamilies(params: {
   providerOrder: readonly string[];
   isSubscriptionProvider: (provider: string) => boolean;
   accountKindOf: (provider: string) => AccountKind | undefined;
+  /** True when the provider's placed account is switched off in Arc. */
+  isOffInArc?: (provider: string) => boolean;
   /** Optional display label for a serving router account (e.g. operator customName). */
   routerLabelOf?: (provider: string) => string | undefined;
   everyModel?: boolean;
@@ -75,6 +79,13 @@ export function buildPickerFamilies(params: {
   ).map(({ family, models }) => {
     const kinds = new Set(models.map((m) => params.accountKindOf(m.provider)));
     const [only] = [...kinds];
+    const providerIds = [...new Set(models.map((m) => m.provider))];
+    const offInArc =
+      !params.everyModel &&
+      Boolean(params.isOffInArc) &&
+      providerIds.length > 0 &&
+      providerIds.every((provider) => params.isOffInArc?.(provider)) &&
+      !models.some((m) => !isModelSwitchedOff(m) && Boolean(m.servedBy));
     return {
       id: family.id,
       label: family.label,
@@ -83,6 +94,7 @@ export function buildPickerFamilies(params: {
       ...(family.router ? { via: family.router.label } : {}),
       models: [...models].sort(family.id === "ollama" ? compareOllamaModels : compareModelsByRelease),
       accountKind: kinds.size === 1 ? only : undefined,
+      ...(offInArc ? { offInArc: true } : {}),
     };
   });
 }
@@ -337,7 +349,7 @@ export interface CapabilityChip {
 export function capabilityChips(
   m: ModelChoice,
   accountKind: AccountKind | undefined,
-  options: { routerPicks?: boolean; hideUpstream?: boolean; harness?: boolean } = {},
+  options: { routerPicks?: boolean; hideUpstream?: boolean; harness?: boolean; groupOffInArc?: boolean } = {},
 ): CapabilityChip[] {
   const chips: CapabilityChip[] = [];
   // Left out inside the group of the very service it names (`groupNamesRowUpstream`): the heading says it.
@@ -348,7 +360,9 @@ export function capabilityChips(
   if (options.routerPicks) {
     chips.push({ key: "router-picks", label: ROUTER_PICKS_MARK.label, title: ROUTER_PICKS_MARK.title, tone: "neutral" });
   }
-  const arcRefused = !options.harness && Boolean(m.servingRefusal);
+  const arcRefused =
+    !options.harness &&
+    (Boolean(m.servingRefusal) || (Boolean(options.groupOffInArc) && isModelSwitchedOff(m) && !m.servedBy));
   const billing = arcRefused
     ? undefined
     : billingPhraseFromWire((options.harness ? undefined : m.servedBy?.billing) ?? m.verdict?.billingPhrase ?? m.billing);
@@ -479,6 +493,7 @@ export function modelCostLine(
   accountKind: AccountKind | undefined,
   options: { harness?: boolean } = {},
 ): string | null {
+  if (!options.harness && m.servingRefusal) return null;
   const billing = billingPhraseFromWire(
     (options.harness ? undefined : m.servedBy?.billing) ?? m.verdict?.billingPhrase ?? m.billing,
   );

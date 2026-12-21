@@ -25,7 +25,7 @@ import { servedBillingNote } from "@/lib/billingPhrase";
 import { sameModelServedVia } from "@/lib/provider-display";
 import { ACCOUNT_KIND_LABELS, accountKindTitle, type AccountKind } from "@/lib/accountKind";
 import { clampEffortToSpec, effortName } from "@/lib/effort";
-import { isModelNotUsedInArc, nearestModelAvailabilityDeadline } from "@/lib/modelAvailability";
+import { availabilityToneClasses, isModelNotUsedInArc, nearestModelAvailabilityDeadline } from "@/lib/modelAvailability";
 import { modelRowMatchesRef } from "@/lib/foldedModelRef";
 import { resolveModelRow } from "@/lib/resolveModelRow";
 import { splitModelRef } from "@/monitors/hooks";
@@ -208,6 +208,7 @@ export function ModelPickerPanel({
         providerOrder,
         isSubscriptionProvider: (provider) => isSubscriptionServed(providerRow(providerRows, provider)),
         accountKindOf,
+        isOffInArc: (provider) => !harness && providerRow(providerRows, provider)?.uses?.arc?.allowed === false,
         routerLabelOf,
         everyModel: harness !== undefined,
         routers: connected.routers,
@@ -521,6 +522,7 @@ export function ModelPickerPanel({
             showProvider ? { logo: family.logo, providerId: family.logoId ?? family.id, label: family.label } : undefined
           }
           muted={!isCataloguedModel(model)}
+          groupOffInArc={family.offInArc}
         />
       );
     });
@@ -799,9 +801,22 @@ export function ModelPickerPanel({
         ) : (
           <span className="min-w-0 flex-1 truncate">{family.label}</span>
         )}
-        {!stacked && family.accountKind && (
-          <span title={accountKindTitle(family.accountKind)} className={cn(CHIP_BASE, CHIP_NEUTRAL)}>
-            {ACCOUNT_SHORT[family.accountKind]}
+        {((!stacked && family.accountKind) || family.offInArc) && (
+          <span className="flex shrink-0 items-center gap-1">
+            {!stacked && family.accountKind && (
+              <span title={accountKindTitle(family.accountKind)} className={cn(CHIP_BASE, CHIP_NEUTRAL)}>
+                {ACCOUNT_SHORT[family.accountKind]}
+              </span>
+            )}
+            {family.offInArc && (
+              <span
+                data-group-off-in-arc
+                title="The placed account for this group is switched off in Arc. Turn it back on in Admin → Accounts."
+                className={cn(CHIP_BASE, availabilityToneClasses("intent"))}
+              >
+                Off in Arc
+              </span>
+            )}
           </span>
         )}
         {holds && <Check className={cn("h-4 w-4 shrink-0", OK_TEXT)} strokeWidth={2} aria-label="holds the model in use" />}

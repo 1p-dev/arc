@@ -484,6 +484,19 @@ function normaliseProviderId(provider: string): string {
  * full-screen picker and the composer popover, and a rule implemented twice is
  * a rule that drifts.
  */
+function providerRowPriority(row: {
+  place?: "routable" | "not_routable";
+  routable?: boolean;
+  uses?: { arc?: { allowed?: boolean } };
+}): number {
+  const usableInArc = row.uses?.arc?.allowed !== false;
+  const keptOutForChat = row.routable === false || row.place === "not_routable";
+  if (!keptOutForChat && usableInArc) return 3;
+  if (!keptOutForChat) return 2;
+  if (usableInArc) return 1;
+  return 0;
+}
+
 export function collapseProviderRows<
   T extends {
     provider: string;
@@ -491,6 +504,8 @@ export function collapseProviderRows<
     type?: string;
     accountPlan?: boolean;
     accountKind?: AccountKind;
+    place?: "routable" | "not_routable";
+    routable?: boolean;
     uses?: { arc?: { allowed?: boolean } };
   },
 >(
@@ -504,10 +519,10 @@ export function collapseProviderRows<
       map.set(key, row);
       continue;
     }
-    const rowUsableInArc = row.uses?.arc?.allowed !== false;
-    const existingUsableInArc = existing.uses?.arc?.allowed !== false;
-    if (rowUsableInArc !== existingUsableInArc) {
-      if (rowUsableInArc) map.set(key, row);
+    const rowPriority = providerRowPriority(row);
+    const existingPriority = providerRowPriority(existing);
+    if (rowPriority !== existingPriority) {
+      if (rowPriority > existingPriority) map.set(key, row);
       continue;
     }
     if (credentialRank(row) > credentialRank(existing)) {

@@ -36,6 +36,8 @@ type Row = {
   type?: string;
   accountPlan?: boolean;
   catalogueAccount?: unknown;
+  place?: "routable" | "not_routable";
+  routable?: boolean;
   uses?: { arc?: { allowed?: boolean } };
 };
 
@@ -152,6 +154,35 @@ describe("collapsing onboard.status rows", () => {
       uses: { arc: { allowed: false } },
     };
     expect(collapseProviderRows([offKey, offOauth]).get("xai")?.type).toBe("oauth");
+  });
+
+  it("keeps a placed account switched off in Arc over an only-when-picked API key", () => {
+    const offPlacedPlan: Row = {
+      provider: "xai",
+      source: "profile",
+      type: "oauth",
+      place: "routable",
+      routable: true,
+      uses: { arc: { allowed: false } },
+    };
+    const keptOutKey: Row = {
+      provider: "xai",
+      source: "profile",
+      type: "api_key",
+      place: "not_routable",
+      routable: false,
+      uses: { arc: { allowed: true } },
+    };
+    expect(collapseProviderRows([offPlacedPlan, keptOutKey]).get("xai")?.type).toBe("oauth");
+    expect(collapseProviderRows([keptOutKey, offPlacedPlan]).get("xai")?.type).toBe("oauth");
+
+    // Once the API key is itself placed for chat and usable in Arc, it takes over.
+    const placedActiveKey: Row = {
+      ...keptOutKey,
+      place: "routable",
+      routable: true,
+    };
+    expect(collapseProviderRows([offPlacedPlan, placedActiveKey]).get("xai")?.type).toBe("api_key");
   });
 
   it("survives an absent provider list", () => {
