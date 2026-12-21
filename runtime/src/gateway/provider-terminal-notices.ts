@@ -24,17 +24,15 @@ const log = createSubsystemLogger("agents/auth");
 // from server.impl.ts next to the credential-degradation notices.
 
 /**
- * "Claude (FRANK)" when the operator named or signed the account, else
- * "Claude" -- and never the bare profile id, which is what the dashboard row
- * showed the operator as "default" on 2026-09-15. The rule is the canon's; the
- * event already carries the operator name or the sign-in email as
- * `accountLabel`, and the profile id is the canon's own last resort.
+ * "Claude (FRANK)" when the operator named the account, else "Claude (sign-in)"
+ * -- never the bare profile id or a sign-in email. The rule is the canon's.
  */
 export function describeTerminalAccount(event: OAuthTerminalCredentialEvent | OAuthTransientStreakEvent): string {
   return describeProviderAccount({
     provider: event.provider,
     profileId: event.profileId,
     ...(event.accountLabel ? { accountName: event.accountLabel } : {}),
+    accountKind: "subscription",
   }).subject;
 }
 
