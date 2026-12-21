@@ -49,7 +49,12 @@ import {
   type HarnessKeyStartRecord,
   type HarnessStartKeys,
 } from "./start-harness-keys.js";
-import { DEFAULT_START_PROJECT_DEPS, readStartProject, type StartProjectDeps } from "./start-project.js";
+import {
+  DEFAULT_START_PROJECT_DEPS,
+  readStartProject,
+  type StartProjectAnswer,
+  type StartProjectDeps,
+} from "./start-project.js";
 import type { AgentChatRuntimeOptions } from "./target.js";
 
 /**
@@ -134,15 +139,17 @@ function defaultComputerSupportsOpenKeys(nodeId: string): boolean {
   return getAcpRuntimeBackend("arc")?.runtime.computerSupportsOpenKeys?.(nodeId) === true;
 }
 
-const DEFAULT_DEPS: StartHarnessDeps = {
-  spawn: spawnAcpDirect,
-  mayStartHarness: sessionMayStartHarness,
-  startOutsideRouting,
-  arcTeams: {
-    read: readArcTeamEntryFromStore,
-    write: writeArcTeam,
-  },
-};
+function defaultStartHarnessDeps(): StartHarnessDeps {
+  return {
+    spawn: spawnAcpDirect,
+    mayStartHarness: sessionMayStartHarness,
+    startOutsideRouting,
+    arcTeams: {
+      read: readArcTeamEntryFromStore,
+      write: writeArcTeam,
+    },
+  };
+}
 
 type Answer = { status: string; error?: string } & Record<string, unknown>;
 
@@ -222,7 +229,7 @@ function startedWhere(subject: HarnessStartSubject): Record<string, string> {
 export async function startHarnessTeammate(
   args: Record<string, unknown>,
   options: AgentChatRuntimeOptions,
-  deps: StartHarnessDeps = DEFAULT_DEPS,
+  deps: StartHarnessDeps = defaultStartHarnessDeps(),
 ): Promise<Answer> {
   const starterKey = readText(options.agentSessionKey);
   const cfg = options.loadConfig?.() ?? options.config ?? loadConfig();
@@ -308,9 +315,23 @@ export async function startHarnessTeammate(
     }
   }
   const runId = options.operatorDeviceTurn?.runId ?? options.runId;
+  // Where the harness chat is filed (`start-project.ts`), resolved once after who-may-start checks pass and reused
+  // below for keys and spawn.
+  let cachedFiling: StartProjectAnswer | undefined = preResolvedFiling;
+  const getFiling = (): StartProjectAnswer =>
+    (cachedFiling ??= readStartProject(
+      { raw: args.project, starterKey, targetAgentId: subject.agentId },
+      deps.startProject,
+    ));
   // Who may start one is the harness rules' (`harness-permissions/start.ts`).
   const startRefusal = await harnessTeammateStartRefusal(
-    { starterKey, runId, cfg, ...(subject.isOrdinaryAgent ? {} : { agentId: subject.agentId }) },
+    {
+      starterKey,
+      runId,
+      cfg,
+      ...(subject.isOrdinaryAgent ? {} : { agentId: subject.agentId }),
+      resolveProject: getFiling,
+    },
     deps,
   );
   if (startRefusal) {
@@ -386,9 +407,7 @@ export async function startHarnessTeammate(
   // Where the harness chat is filed: the starter's project unless the start names another its own agent is linked to
   // and this harness agent works in (`start-project.ts`), refused before anything exists. The harness start rules
   // above have already passed: the project decides where the chat is filed, and nothing else.
-  const filing =
-    preResolvedFiling ??
-    readStartProject({ raw: args.project, starterKey, targetAgentId: subject.agentId }, deps.startProject);
+  const filing = getFiling();
   if (!filing.ok) {
     return refuse(filing.error, filing.status);
   }
@@ -441,6 +460,7 @@ export async function startHarnessTeammate(
       {
         agentId: subject.agentId,
         harness,
+        starterSessionKey: starterKey,
         ...(resolvedDecidedTarget.machine ? { machine: resolvedDecidedTarget.machine.name } : {}),
         ...(resolvedDecidedTarget.signInHome ? { signInHome: resolvedDecidedTarget.signInHome } : {}),
         ...(effectiveProjectId ? { projectId: effectiveProjectId } : {}),
@@ -608,6 +628,7 @@ export async function startHarnessTeammate(
             }
           : { keys: harnessKeys.map(({ itemId, env }) => ({ item: `vault:{${itemId}}`, env })) }
         : {}),
+      ...(spawned.waiting ? { waiting: spawned.waiting } : {}),
       ...(spawned.note ? { note: spawned.note } : {}),
       ...(warnings.length > 0 ? { warning: warnings.join(" ") } : {}),
     };

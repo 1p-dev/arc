@@ -223,7 +223,7 @@ export function readOperatorCardFactsFromStore(): OperatorCardFacts | undefined 
 
 /**
  * How the operator's chats draw messages between agents: the card's value, or
- * the default (`show`) when nobody has set one.
+ * the default (`compact`) when nobody has set one.
  */
 export function readOperatorTeamChatDisplay(): TeamChatDisplayMode {
   return ensureOperatorCard().teamChatDisplay ?? DEFAULT_TEAM_CHAT_DISPLAY;
@@ -231,7 +231,7 @@ export function readOperatorTeamChatDisplay(): TeamChatDisplayMode {
 
 /**
  * Read the operator's instance-wide `team_chat_display` setting without
- * creating a card, returning the default (`show`) when no card exists yet.
+ * creating a card, returning the default (`compact`) when no card exists yet.
  */
 export function peekOperatorTeamChatDisplay(): TeamChatDisplayMode {
   return peekPrimaryOperatorTeamChatDisplay() ?? DEFAULT_TEAM_CHAT_DISPLAY;

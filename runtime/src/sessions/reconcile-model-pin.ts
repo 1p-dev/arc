@@ -353,6 +353,12 @@ export function reconcileSessionModelPinDetailed(params: {
   sessionKey?: string;
   poolId?: string;
   resolvedPool?: ResolvedPoolRef;
+  /**
+   * Whether a lazy repin (Case 3) may be persisted back to the session store.
+   * Turn paths leave this true; read paths (`chat.activity`, `chat.history`)
+   * pass `false` so merely opening a chat never rewrites its stored pin.
+   */
+  persistRepin?: boolean;
   deps?: ReconcileSessionModelPinDeps;
 }): ReconcileSessionModelPinResult {
   const empty: ReconcileSessionModelPinResult = {
@@ -558,21 +564,31 @@ export function reconcileSessionModelPinDetailed(params: {
       if (!sameModelAndProfile) {
         const beforeProvider = entry.providerOverride;
         const beforeModel = entry.modelOverride;
+        // Capture before applyModelOverrideToSessionEntry mutates entry.updatedAt so
+        // read-only views (persistRepin: false) emit a stable notice timestamp across polls.
+        const stableNoticeAt = entry.updatedAt ?? 0;
         const repinNotice: RepinNotice = {
           oldModel: pinnedRef,
           newModel: nextRef,
           reason: verdict.explanation,
-          at: now,
+          at: params.persistRepin === false ? stableNoticeAt : now,
         };
-        applyModelOverrideToSessionEntry({
-          entry,
-          selection: {
-            provider: targetSelection.provider,
-            model: targetModel,
-          },
-        });
+        if (params.persistRepin === false && !sameModelTarget) {
+          applyModelOverrideToSessionEntry({
+            entry,
+            selection: { isDefault: true },
+          });
+        } else {
+          applyModelOverrideToSessionEntry({
+            entry,
+            selection: {
+              provider: targetSelection.provider,
+              model: targetModel,
+            },
+          });
+        }
         entry.repinNotice = repinNotice;
-        if (params.storePath && params.sessionKey) {
+        if (params.persistRepin !== false && params.storePath && params.sessionKey) {
           persistRepinCas({
             storePath: params.storePath,
             sessionKey: params.sessionKey,
@@ -609,6 +625,7 @@ export function reconcileSessionModelPin(params: {
   sessionKey?: string;
   poolId?: string;
   resolvedPool?: ResolvedPoolRef;
+  persistRepin?: boolean;
   deps?: ReconcileSessionModelPinDeps;
 }): boolean {
   return reconcileSessionModelPinDetailed(params).changed;

@@ -117,7 +117,7 @@ describe("the media walk follows the turn's account pool", () => {
 
   it("in a G1 turn, the pool refusal for a provider G1 does not hold benches no Default account", async () => {
     const disk = makeDisk();
-    const refusal = new FailoverError('No eligible auth profile in pool "g1" for provider "anthropic".', {
+    const refusal = new FailoverError("Anthropic isn't in this chat's account pool, G1.", {
       reason: "auth",
       provider: "anthropic",
     });

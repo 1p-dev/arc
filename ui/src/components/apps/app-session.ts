@@ -13,19 +13,33 @@ import type { ResponseFrame } from "@/gateway/types";
 export const APPS_SESSION_MINT = "apps.session.mint";
 export const APPS_SESSION_RENEW = "apps.session.renew";
 
-/** An Arc app names the project it is opened in (`projectId`), the one project it reaches. */
-export type AppRefWire = { source: "arc"; name: string; projectId?: string } | { source: "project"; projectId: string; name: string };
+/**
+ * An Arc app names the project it is opened in (`projectId`), the one project it reaches.
+ * When opened as a tab on a configurable page, `pageId` and `itemId` identify the stored item so the runtime
+ * resolves whole-site scope server-side from `apps.pages`.
+ */
+export type AppRefWire =
+  | { source: "arc"; name: string; projectId?: string; pageId?: string; itemId?: string }
+  | { source: "project"; projectId: string; name: string; pageId?: string; itemId?: string };
 
-export type AppSession = { credential: string; instanceId: string; src: string; expiresAt: number };
+export type AppSession = {
+  credential: string;
+  instanceId: string;
+  src: string;
+  expiresAt: number;
+  siteWide?: true;
+};
 
 export type UiRequest = (method: string, params: Record<string, unknown>) => Promise<ResponseFrame>;
 
 export class AppSessionError extends Error {
   readonly code: string;
-  constructor(message: string, code: string) {
+  readonly reason?: string;
+  constructor(message: string, code: string, reason?: string) {
     super(message);
     this.name = "AppSessionError";
     this.code = code;
+    this.reason = reason;
   }
 }
 
@@ -47,11 +61,17 @@ export function isAppFrameSrc(src: unknown, instanceId: string): src is string {
 
 export function readAppSession(payload: unknown): AppSession | null {
   if (!payload || typeof payload !== "object") return null;
-  const { credential, instanceId, src, expiresAt } = payload as Record<string, unknown>;
+  const { credential, instanceId, src, expiresAt, siteWide } = payload as Record<string, unknown>;
   const expires = readInstant(expiresAt);
   if (typeof credential !== "string" || credential.length === 0 || credential.length > MAX_CREDENTIAL_CHARS) return null;
   if (typeof instanceId !== "string" || !isAppFrameSrc(src, instanceId) || expires === null) return null;
-  return { credential, instanceId, src, expiresAt: expires };
+  return {
+    credential,
+    instanceId,
+    src,
+    expiresAt: expires,
+    ...(siteWide === true ? { siteWide: true as const } : {}),
+  };
 }
 
 /** One call on the page's own connection; a refusal (an error frame, or an answer `{ ok: false }`) is thrown with its sentence. */
@@ -60,7 +80,9 @@ async function call(uiRequest: UiRequest, method: string, params: Record<string,
   const payload = res.payload && typeof res.payload === "object" ? (res.payload as Record<string, unknown>) : {};
   if (res.ok && payload.ok !== false) return payload;
   const message = typeof payload.message === "string" ? payload.message : (res.error?.message ?? "The app could not be opened.");
-  throw new AppSessionError(message, typeof payload.code === "string" ? payload.code : (res.error?.code ?? "failed"));
+  const code = typeof payload.code === "string" ? payload.code : (res.error?.code ?? "failed");
+  const reason = typeof payload.reason === "string" ? payload.reason : undefined;
+  throw new AppSessionError(message, code, reason);
 }
 
 export async function mintAppSession(uiRequest: UiRequest, ref: AppRefWire): Promise<AppSession> {

@@ -26,6 +26,7 @@ import {
 } from "../acp/control-plane/manager.runtime-controls.js";
 import { validateRuntimeCwdInput } from "../acp/control-plane/runtime-options.js";
 import { cleanupFailedAcpSpawn, type AcpSpawnRuntimeCloseHandle } from "../acp/control-plane/spawn.js";
+import type { HarnessSeatWaitInfo } from "../acp/harness-seat.js";
 import { resolveAcpSessionCwd } from "../acp/runtime/session-identifiers.js";
 import type { HarnessId } from "../canon/harnesses/index.js";
 import { loadConfig } from "../config/config.js";
@@ -135,6 +136,7 @@ export type SpawnAcpResult = {
   runId?: string;
   note?: string;
   warning?: string;
+  waiting?: HarnessSeatWaitInfo;
   error?: string;
 };
 
@@ -491,6 +493,7 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
   let sessionCreated = false;
   let initializedRuntime: AcpSpawnRuntimeCloseHandle | undefined;
   let modelNotice: string | undefined;
+  let seatWait: HarnessSeatWaitInfo | undefined;
   try {
     await callGateway({
       method: "sessions.patch",
@@ -570,7 +573,10 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
       ...(target.signInHome ? { signInHome: target.signInHome } : {}),
     });
     initializedRuntime = initializedSession.runtimeCloseHandle;
-    if (explicitModel) {
+    seatWait = initializedSession.initialized.seatWait;
+    // Skip eager live-model verification while queued for a machine seat so `teammate start` returns `waiting`
+    // immediately; `applyManagerRuntimeControls` enforces `verifyOwnSignInPinnedModel` once the first turn claims its seat.
+    if (explicitModel && !seatWait) {
       await verifyOwnSignInPinnedModel({
         ...initializedSession.initialized,
         sessionKey,
@@ -669,11 +675,15 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
         sessionKey,
       })
     : { warnedNow: false as const };
+  const baseNote = seatWait
+    ? `${seatWait.message}. ${ACP_SPAWN_SESSION_ACCEPTED_NOTE}`
+    : ACP_SPAWN_SESSION_ACCEPTED_NOTE;
   return {
     status: "accepted",
     childSessionKey: sessionKey,
     runId: childRunId,
-    note: withModelNotice(ACP_SPAWN_SESSION_ACCEPTED_NOTE, modelNotice),
+    note: withModelNotice(baseNote, modelNotice),
+    ...(seatWait ? { waiting: seatWait } : {}),
     ...(warningClaim.warnedNow ? { warning: warningClaim.warning } : {}),
   };
 }

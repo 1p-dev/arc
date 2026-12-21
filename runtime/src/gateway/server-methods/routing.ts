@@ -61,7 +61,12 @@ import {
 } from "../protocol/index.js";
 import { loadSessionEntry } from "../session-utils.lookup.js";
 import { isOperatorCaller } from "./agent-config-writer.js";
-import { describeRoutingTestPools, withNamedProject, withSimulatedAgentProject } from "./routing-pool-context.js";
+import {
+  describeRoutingTestPools,
+  withNamedProject,
+  withOperatorSimulatedPool,
+  withSimulatedAgentProject,
+} from "./routing-pool-context.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 // Model Router control plane. Routing data lives in the runtime-owned SQLite
@@ -416,7 +421,7 @@ export const routingHandlers: GatewayRequestHandlers = {
       const chatContext = chat
         ? chatRoutingContext({ sessionKey: chat.canonicalKey ?? chatSessionKey, entry: chat.entry })
         : undefined;
-      const routingContext = chatContext
+      const baseRoutingContext = chatContext
         ? withNamedProject(chatContext, { chatStored: chat?.entry !== undefined, projectId: simulated.projectId })
         : withSimulatedAgentProject(
             jobSimulationContext({
@@ -425,6 +430,17 @@ export const routingHandlers: GatewayRequestHandlers = {
               readChat: (sessionKey) => loadSessionEntry(sessionKey).entry,
             }),
           );
+      const simulatedPool = withOperatorSimulatedPool({
+        context: baseRoutingContext,
+        rawPoolId: rawContext?.poolId,
+        hasChatSession: Boolean(chatSessionKey || simulated.sessionId),
+        client,
+      });
+      if (!simulatedPool.ok) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, simulatedPool.error));
+        return;
+      }
+      const routingContext = simulatedPool.context;
       const route = resolveRoute({ cfg, context: routingContext });
       // The effective thinking level of every chain entry, primary first,
       // from the same ladder every attempt runs (agents/thinking-resolution.ts)
@@ -487,7 +503,12 @@ export const routingHandlers: GatewayRequestHandlers = {
           ...(routeDecision ? { routeDecision } : {}),
           // The pool in force and why, the chat's own pool, and its project's policy, from the one resolution above
           // (agents/routing/active-pool.ts) so the chooser never recomputes the hierarchy.
-          ...describeRoutingTestPools({ route, context: routingContext, chatEntry: chat?.entry }),
+          ...describeRoutingTestPools({
+            route,
+            context: routingContext,
+            chatEntry: chat?.entry,
+            ...(simulatedPool.applied ? { simulatedPoolApplied: true } : {}),
+          }),
           effort,
           passedOver,
           // A job by need: where its model came from, as resolveModelForJob names it (`session-model` when the

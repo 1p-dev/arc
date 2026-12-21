@@ -57,6 +57,7 @@ export function isPersonsOwnChatTurn(origin: TurnOrigin, entry: HarnessTurnEntry
 /** Session/project scope passed to `readFacts` so pooled harnesses check the session's own pool. */
 export type HarnessAgentUseFactsContext = {
   sessionKey?: string;
+  starterSessionKey?: string;
   projectId?: string;
   sessionPoolId?: string;
   sessionPoolAssignedBy?: SessionPoolAssignedBy;
@@ -127,6 +128,7 @@ export async function harnessAgentUseRefusal(
   params: {
     agentId?: string;
     sessionKey?: string;
+    starterSessionKey?: string;
     projectId?: string;
     sessionPoolId?: string;
     sessionPoolAssignedBy?: SessionPoolAssignedBy;
@@ -146,6 +148,7 @@ export async function harnessAgentUseRefusal(
   }
   const factsContext: HarnessAgentUseFactsContext | undefined =
     params.sessionKey ||
+    params.starterSessionKey ||
     params.projectId ||
     params.sessionPoolId ||
     params.harness ||
@@ -153,6 +156,7 @@ export async function harnessAgentUseRefusal(
     params.signInHome
       ? {
           ...(params.sessionKey ? { sessionKey: params.sessionKey } : {}),
+          ...(params.starterSessionKey ? { starterSessionKey: params.starterSessionKey } : {}),
           ...(params.projectId ? { projectId: params.projectId } : {}),
           ...(params.sessionPoolId ? { sessionPoolId: params.sessionPoolId } : {}),
           ...(params.sessionPoolAssignedBy ? { sessionPoolAssignedBy: params.sessionPoolAssignedBy } : {}),

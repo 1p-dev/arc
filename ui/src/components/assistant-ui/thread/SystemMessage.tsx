@@ -83,6 +83,7 @@ const SystemEntryRenderer = memo(function SystemEntryRenderer({
         provider?: string;
         modelId?: string;
         credentialType?: string;
+        accountKind?: "api" | "subscription" | "included";
         initiatedBy?: ModelInitiatedBy;
         thinkingLevel?: string;
       }
@@ -93,6 +94,7 @@ const SystemEntryRenderer = memo(function SystemEntryRenderer({
         provider={modelChange.provider}
         modelId={modelChange.modelId}
         credentialType={modelChange.credentialType}
+        accountKind={modelChange.accountKind}
         initiatedBy={modelChange.initiatedBy}
         thinkingLevel={modelChange.thinkingLevel}
         animateEntrance={animateEntrance}
