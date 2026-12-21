@@ -142,7 +142,7 @@ export const SIDEKICK_STREAM_UNKNOWN = "SIDEKICK_STREAM_UNKNOWN";
 export const SIDEKICK_STREAM_OFFSET = "SIDEKICK_STREAM_OFFSET";
 /** The stream's input is closed, or the process stopped reading it. */
 export const SIDEKICK_STREAM_CLOSED = "SIDEKICK_STREAM_CLOSED";
-/** The connection already has as many streams as it may (16). */
+/** The connection already has as many streams as it may (default 16; newer Sidekicks advertise `sidekick.process:stream-limit:<N>` and report `details.limit`). */
 export const SIDEKICK_STREAM_LIMIT = "SIDEKICK_STREAM_LIMIT";
 /**
  * How many streams one connection may hold: Sidekick's `MAX_STREAMS` (`crates/stream`), mirrored for the status line
