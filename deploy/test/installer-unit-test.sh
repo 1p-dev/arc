@@ -5143,7 +5143,6 @@ echo "=== 14. Fold env allowlist and memory-search proof check ==="
 ALLOW_FIXED_VARS=(
   ADMIN_API_KEY
   ADMIN_BOOTSTRAP_TOKEN
-  ANTHROPIC_MODEL
   ATTACHMENTS_PATH
   CHUNK_SUMMARY_BATCH
   CHUNK_SUMMARY_CONCURRENCY
@@ -5169,6 +5168,7 @@ ALLOW_FIXED_VARS=(
   OLLAMA_EMBEDDING_MODEL
   OLLAMA_PRIORITY
   OLLAMA_SEARCH_PRIORITY
+  OPENAI_API_KEY
   OPENAI_MODEL
   OPENAI_EMBEDDING_MODEL
   OPENAI_COMPAT_API_KEY
@@ -5234,10 +5234,11 @@ allow_args+=(
   "PLAYER_ONE_GATEWAY_TOKEN=gw_derived_secret" # secret-scan-ok: fake test value
   "PLAYER_ONE_INTERNAL_SECRET=internal_secret_drop" # secret-scan-ok: fake test value
   "PLAYER_ONE_SEED_PASSWORD=seed_pw_drop" # secret-scan-ok: fake test value
-  "OPENAI_API_KEY=sk-gateway-hint-drop" # secret-scan-ok: fake test value
   "ANTHROPIC_API_KEY=sk-ant-gateway-hint-drop" # secret-scan-ok: fake test value
   "ANTHROPIC_OAUTH_TOKEN=ant-oauth-arc-only-drop" # secret-scan-ok: fake test value
+  "ANTHROPIC_MODEL=claude-sonnet-4-5-drop"
   "GEMINI_API_KEY=gem-unused-by-fold-drop" # secret-scan-ok: fake test value
+  "FOLD_HEAL_CAP_SINCE=2026-12-01T00:00:00Z"
   "TELEGRAM_BOT_TOKEN=tg-drop"
 )
 
@@ -5266,10 +5267,11 @@ for denied in \
   PLAYER_ONE_GATEWAY_TOKEN \
   PLAYER_ONE_INTERNAL_SECRET \
   PLAYER_ONE_SEED_PASSWORD \
-  OPENAI_API_KEY \
   ANTHROPIC_API_KEY \
   ANTHROPIC_OAUTH_TOKEN \
+  ANTHROPIC_MODEL \
   GEMINI_API_KEY \
+  FOLD_HEAL_CAP_SINCE \
   TELEGRAM_BOT_TOKEN; do
   assert_not_contains "$allow_env" "${denied}=" "14c: ${denied} does not reach Fold"
 done
@@ -5307,7 +5309,7 @@ argv_rc=$?
 set -e
 assert_eq "$argv_rc" "0" "14d2: entrypoint reaches final setpriv exec cleanly"
 assert_eq "$argv_out" "EXEC_ARGV: [--reuid=1000] [--regid=1000] [--clear-groups] [--no-new-privs] [/app/fold]" "14d2: final exec argv contains only fixed setpriv flags and /app/fold"
-for secret_val in fold_allow001_tok gk_allow_test gem-unused-by-fold-drop gw_derived_secret local-qwen must_not_reach_fold; do
+for secret_val in fold_allow001_tok gk_allow_test gem-unused-by-fold-drop gw_derived_secret local-qwen must_not_reach_fold claude-sonnet-4-5-drop val_OPENAI_API_KEY; do
   assert_not_contains "$argv_out" "$secret_val" "14d2: env value ${secret_val} never appears in final exec argv"
 done
 
@@ -5330,6 +5332,7 @@ OLLAMA_URL=# comment immediately after equals means empty
 OPENAI_API_KEY=gateway-only-openai-hint-never-passed # secret-scan-ok: fake test value
 ANTHROPIC_API_KEY=gateway-only-anthropic-hint-never-passed # secret-scan-ok: fake test value
 ANTHROPIC_OAUTH_TOKEN=arc-only-oauth-token-never-passed # secret-scan-ok: fake test value
+ANTHROPIC_MODEL=claude-sonnet-4-5-excluded
 GEMINI_API_KEY=unused-gemini-key-never-passed # secret-scan-ok: fake test value
 ENVEOF
 # Strip test-only secret-scan markers while keeping real inline comments intact.
@@ -5403,6 +5406,46 @@ rc=$?
 set -e
 assert_eq "$rc" "1" "14e: smoke-check fails (not warns) when GET /providers/embedding returns non-array JSON (e.g. 401)"
 assert_contains "$out" "[FAIL] Could not read Fold's embedding providers" "14e: non-array /providers/embedding produces FAIL"
+
+# Fold-scoped compose parse must ignore the ui service's environment: block.
+ALLOW_SMK_UI_DIR="${WORK_ROOT}/allow-smk-ui"
+mkdir -p "$ALLOW_SMK_UI_DIR"
+cp "${DEPLOY_DIR}/smoke-check.sh" "${ALLOW_SMK_DIR}/.env" "$ALLOW_SMK_UI_DIR/"
+awk '
+  /^  ui:$/ { in_ui = 1 }
+  in_ui && /^    environment:$/ {
+    print
+    print "      UI_ONLY_SENTINEL: \"1\""
+    in_ui = 0
+    next
+  }
+  { print }
+' "${DEPLOY_DIR}/docker-compose.yml" > "${ALLOW_SMK_UI_DIR}/docker-compose.yml"
+set +e
+out="$(PATH="${SMK_BIN}:$PATH" SMOKE_TIMEOUT_S=1 STUB_FOLD_PROVIDERS="$PROVIDERS_OK" STUB_FOLD_PID1_ENV_NAMES="$PID1_NAMES_ALL" "${ALLOW_SMK_UI_DIR}/smoke-check.sh" http://arc.test 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "14e: fold-scoped compose parse ignores ui service environment: block"
+assert_contains "$out" "[PASS] Fold process environment received all expected Fold and provider settings" "14e: ui environment vars are not expected in Fold PID 1"
+
+# Smoke-check must FAIL when the fold-scoped compose parse returns no names (even when ui has environment:).
+ALLOW_SMK_EMPTY_DIR="${WORK_ROOT}/allow-smk-empty-compose"
+mkdir -p "$ALLOW_SMK_EMPTY_DIR"
+cp "${DEPLOY_DIR}/smoke-check.sh" "${ALLOW_SMK_DIR}/.env" "$ALLOW_SMK_EMPTY_DIR/"
+awk '
+  /^  fold:$/ { in_fold = 1; print; next }
+  in_fold && /^  [a-zA-Z0-9_-]+:/ { in_fold = 0; skip_env = 0; print; next }
+  in_fold && /^    environment:$/ { skip_env = 1; next }
+  skip_env && /^    [a-zA-Z0-9_-]+:/ { skip_env = 0; print; next }
+  skip_env { next }
+  { print }
+' "${DEPLOY_DIR}/docker-compose.yml" > "${ALLOW_SMK_EMPTY_DIR}/docker-compose.yml"
+set +e
+out="$(PATH="${SMK_BIN}:$PATH" SMOKE_TIMEOUT_S=1 STUB_FOLD_PROVIDERS="$PROVIDERS_OK" STUB_FOLD_PID1_ENV_NAMES="$PID1_NAMES_ALL" "${ALLOW_SMK_EMPTY_DIR}/smoke-check.sh" http://arc.test 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "14e: smoke-check fails when compose fold environment: parse returns no names"
+assert_contains "$out" "[FAIL] Could not read expected Fold environment names from ${ALLOW_SMK_EMPTY_DIR}/docker-compose.yml" "14e: empty fold compose parse produces FAIL"
 
 echo
 echo "Unit test summary: ${PASS} passed, ${FAIL} failed"

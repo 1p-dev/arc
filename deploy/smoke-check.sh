@@ -93,51 +93,65 @@ run_compose() {
   )
 }
 
+# Print ONLY the non-empty variable names from the fold service's environment:
+# block in docker-compose.yml. Returns non-zero if the file is missing or the
+# fold-scoped parse yields no names (other services such as ui are ignored).
+fold_compose_env_names() {
+  local compose_file="$1"
+  local names=""
+  if [[ -f "$compose_file" ]]; then
+    names="$(awk '
+      { sub(/\r$/, "") }
+      /^  fold:$/ { in_fold = 1; next }
+      in_fold && (/^  [a-zA-Z0-9_-]+:/ || /^[^[:space:]#]/) { exit }
+      in_fold && /^    environment:$/ { in_env = 1; next }
+      in_env && /^    [a-zA-Z0-9_-]+:/ { exit }
+      in_env {
+        if ($0 ~ /^[[:space:]]*#/ || $0 ~ /^[[:space:]]*$/) next
+        if ($0 ~ /^      [A-Za-z_][A-Za-z0-9_]*:[[:space:]]*/) {
+          line = $0
+          sub(/^      /, "", line)
+          colon = index(line, ":")
+          key = substr(line, 1, colon - 1)
+          val = substr(line, colon + 1)
+          sub(/^[[:space:]]+/, "", val)
+          if (substr(val, 1, 1) == "\"") {
+            rest = substr(val, 2)
+            q = index(rest, "\"")
+            val = (q > 0) ? substr(rest, 1, q - 1) : val
+          } else if (substr(val, 1, 1) == "\047") {
+            rest = substr(val, 2)
+            q = index(rest, "\047")
+            val = (q > 0) ? substr(rest, 1, q - 1) : val
+          } else {
+            sub(/[[:space:]]+#.*$/, "", val)
+            sub(/[[:space:]]+$/, "", val)
+          }
+          if (val != "") print key
+        }
+      }
+    ' "$compose_file" | sort -u)"
+  fi
+  [[ -n "$names" ]] || return 1
+  printf '%s\n' "$names"
+}
+
 # Print ONLY the variable names (never values) expected in Fold's PID 1
 # environment: always the non-empty names from fold's environment: block in
 # docker-compose.yml plus the entrypoint-derived admin tokens, plus
 # LLM_PROVIDER_ARC_API_KEY when .env sets PLAYER_ONE_GATEWAY_TOKEN, plus any
 # non-empty Fold LLM or embedding provider settings configured in .env.
-# Gateway-only/unused keys (OPENAI_API_KEY, ANTHROPIC_API_KEY,
-# ANTHROPIC_OAUTH_TOKEN, GEMINI_API_KEY) stay excluded.
+# Gateway-only/excluded keys (OPENAI_API_KEY cleared in compose's fold
+# environment:, ANTHROPIC_API_KEY, ANTHROPIC_OAUTH_TOKEN, ANTHROPIC_MODEL,
+# GEMINI_API_KEY) stay excluded from .env expectations.
 fold_expected_env_names() {
   local env_file="$1"
   local compose_file="$2"
+  local compose_names
+  compose_names="$(fold_compose_env_names "$compose_file")" || return 1
   {
     printf '%s\n' ADMIN_API_KEY ADMIN_BOOTSTRAP_TOKEN
-    if [[ -f "$compose_file" ]]; then
-      awk '
-        /^  fold:$/ { in_fold = 1; next }
-        in_fold && /^  [a-zA-Z0-9_-]+:/ { exit }
-        in_fold && /^    environment:$/ { in_env = 1; next }
-        in_env && /^    [a-zA-Z0-9_-]+:/ { exit }
-        in_env {
-          sub(/\r$/, "")
-          if ($0 ~ /^[[:space:]]*#/ || $0 ~ /^[[:space:]]*$/) next
-          if ($0 ~ /^      [A-Za-z_][A-Za-z0-9_]*:[[:space:]]*/) {
-            line = $0
-            sub(/^      /, "", line)
-            colon = index(line, ":")
-            key = substr(line, 1, colon - 1)
-            val = substr(line, colon + 1)
-            sub(/^[[:space:]]+/, "", val)
-            if (substr(val, 1, 1) == "\"") {
-              rest = substr(val, 2)
-              q = index(rest, "\"")
-              val = (q > 0) ? substr(rest, 1, q - 1) : val
-            } else if (substr(val, 1, 1) == "\047") {
-              rest = substr(val, 2)
-              q = index(rest, "\047")
-              val = (q > 0) ? substr(rest, 1, q - 1) : val
-            } else {
-              sub(/[[:space:]]+#.*$/, "", val)
-              sub(/[[:space:]]+$/, "", val)
-            }
-            if (val != "") print key
-          }
-        }
-      ' "$compose_file"
-    fi
+    printf '%s\n' "$compose_names"
     if [[ -f "$env_file" ]]; then
       awk '
         {
@@ -204,8 +218,7 @@ fold_expected_env_names() {
                 k == "OPENAI_MODEL" || k == "OPENAI_EMBEDDING_MODEL" || \
                 k == "OPENAI_COMPAT_API_KEY" || k == "OPENAI_COMPAT_BASE_URL" || \
                 k == "OPENAI_COMPAT_EXTRA_HEADERS" || k == "OPENAI_COMPAT_MODEL" || \
-                k == "OPENAI_COMPAT_PRIORITY" || \
-                k == "ANTHROPIC_MODEL") {
+                k == "OPENAI_COMPAT_PRIORITY") {
               print k
             }
           }
@@ -451,22 +464,26 @@ if [[ "$CHECK_DOCKER" == "1" ]] && command -v docker >/dev/null 2>&1 && [[ -f "$
           # configured in .env actually reached Fold's PID 1 environment after the
           # allowlisted start. Compare variable names only: values never leave the
           # container or reach logs.
-          expected_fold_env_names="$(fold_expected_env_names "$SCRIPT_DIR/.env" "$SCRIPT_DIR/docker-compose.yml")"
-          fold_pid1_env_names="$("${fold_compose[@]}" exec -T fold sh -c 'tr "\n\0" " \n" < /proc/1/environ 2>/dev/null | grep -E "^[A-Za-z_][A-Za-z0-9_]*=" | cut -d= -f1 | sort -u' 2>/dev/null || true)"
-          if [[ -z "$fold_pid1_env_names" ]]; then
-            fail "Could not read Fold process environment names (/proc/1/environ) to verify required settings reached Fold"
+          expected_fold_env_names=""
+          if ! expected_fold_env_names="$(fold_expected_env_names "$SCRIPT_DIR/.env" "$SCRIPT_DIR/docker-compose.yml")"; then
+            fail "Could not read expected Fold environment names from $SCRIPT_DIR/docker-compose.yml"
           else
-            missing_fold_env_names=()
-            while IFS= read -r expected_name; do
-              [[ -z "$expected_name" ]] && continue
-              if ! grep -qxF "$expected_name" <<<"$fold_pid1_env_names"; then
-                missing_fold_env_names+=("$expected_name")
-              fi
-            done <<<"$expected_fold_env_names"
-            if (( ${#missing_fold_env_names[@]} > 0 )); then
-              fail "Fold process environment is missing expected setting(s): ${missing_fold_env_names[*]}"
+            fold_pid1_env_names="$("${fold_compose[@]}" exec -T fold sh -c 'tr "\n\0" " \n" < /proc/1/environ 2>/dev/null | grep -E "^[A-Za-z_][A-Za-z0-9_]*=" | cut -d= -f1 | sort -u' 2>/dev/null || true)"
+            if [[ -z "$fold_pid1_env_names" ]]; then
+              fail "Could not read Fold process environment names (/proc/1/environ) to verify required settings reached Fold"
             else
-              ok "Fold process environment received all expected Fold and provider settings"
+              missing_fold_env_names=()
+              while IFS= read -r expected_name; do
+                [[ -z "$expected_name" ]] && continue
+                if ! grep -qxF "$expected_name" <<<"$fold_pid1_env_names"; then
+                  missing_fold_env_names+=("$expected_name")
+                fi
+              done <<<"$expected_fold_env_names"
+              if (( ${#missing_fold_env_names[@]} > 0 )); then
+                fail "Fold process environment is missing expected setting(s): ${missing_fold_env_names[*]}"
+              else
+                ok "Fold process environment received all expected Fold and provider settings"
+              fi
             fi
           fi
           if (( fold_has_embedding == 1 )); then
