@@ -259,6 +259,16 @@ describe("signing a home in again, or for the first time", () => {
   });
 });
 
+/** A routing table, pools and redirects that name nothing. */
+const NO_REFERENCES = {
+  readTable: () => ({}),
+  listPools: () => [],
+  readRedirects: () => ({ profiles: new Map<string, string>(), modelRefs: new Map<string, string>() }),
+};
+
+/** A chain entry pinned to the home's account. */
+const HOME_ENTRY = `google-antigravity/gemini-3-pro@${HOME_ID}`;
+
 describe("forgetting a sign-in home", () => {
   function deps(overrides: Partial<ForgetSignInHomeDeps> = {}): ForgetSignInHomeDeps & {
     deleteProfile: ReturnType<typeof vi.fn>;
@@ -266,12 +276,11 @@ describe("forgetting a sign-in home", () => {
     return {
       readMachine: (name) => MACHINES.find((m) => m.name === name),
       listHarnesses: () => [],
-      listPools: () => [],
-      routingNaming: () => ({ rules: [], defaultChain: false }),
       liveSessionsOn: () => [],
       store: () => storeWith({ [HOME_ID]: account("node-wsl", HOME) }),
       deleteProfile: vi.fn(async () => ({ status: "deleted" })),
       ...overrides,
+      references: { ...NO_REFERENCES, ...overrides.references },
     } as ForgetSignInHomeDeps & {
       deleteProfile: ReturnType<typeof vi.fn>;
     };
@@ -303,10 +312,12 @@ describe("forgetting a sign-in home", () => {
   it("refuses while an agent runs in it, a pool lists it or a session is open on it, naming each", async () => {
     const d = deps({
       listHarnesses: () => [harnessRow("agy-c", "dev-wsl", HOME), harnessRow("agy-own", "dev-wsl", null)],
-      listPools: () => [
-        { id: "p1", name: "Coders", accountOrder: [], harnessSignInRefs: [HOME_ID] },
-        { id: "p2", name: "Other", accountOrder: [], harnessSignInRefs: ["google-antigravity:node-wsl"] },
-      ],
+      references: {
+        listPools: () => [
+          { id: "p1", name: "Coders", accountOrder: [], harnessSignInRefs: [HOME_ID] },
+          { id: "p2", name: "Other", accountOrder: [], harnessSignInRefs: ["google-antigravity:node-wsl"] },
+        ],
+      },
       liveSessionsOn: (target) => (target.nodeId === "node-wsl" && target.home === HOME ? ["agent:agy-c:acp:1"] : []),
     });
     const result = await forgetSignInHome({ harness: "antigravity", machine: "dev-wsl", home: HOME }, d);
@@ -328,27 +339,84 @@ describe("forgetting a sign-in home", () => {
     ],
     [
       "a pool naming it among its sign-ins",
-      { listPools: () => [{ id: "p1", name: "Coders", accountOrder: [], harnessSignInRefs: [HOME_ID] }] },
+      {
+        references: { listPools: () => [{ id: "p1", name: "Coders", accountOrder: [], harnessSignInRefs: [HOME_ID] }] },
+      },
       { pools: ["Coders"] },
       /pools Coders list it: take it out of them first/u,
     ],
     [
       "a pool naming it in its account order",
-      { listPools: () => [{ id: "p2", name: "Ordered", accountOrder: [HOME_ID] }] },
+      { references: { listPools: () => [{ id: "p2", name: "Ordered", accountOrder: [HOME_ID] }] } },
       { pools: ["Ordered"] },
       /pools Ordered list it/u,
     ],
     [
       "a pool whose sign-in list cannot be read",
-      { listPools: () => [{ id: "p3", name: "Broken", accountOrder: [], harnessSignInRefsError: "unreadable" }] },
+      {
+        references: {
+          listPools: () => [{ id: "p3", name: "Broken", accountOrder: [], harnessSignInRefsError: "unreadable" }],
+        },
+      },
       { pools: ["Broken"] },
       /pools Broken list it/u,
     ],
     [
       "a routing rule and the default chain naming it",
-      { routingNaming: () => ({ rules: ["coding"], defaultChain: true }) },
-      { routing: ["coding", "default chain"] },
-      /routing \(coding, default chain\) names it: take it out of those first/u,
+      {
+        references: {
+          readTable: () => ({
+            rules: [{ id: "coding", use: { models: [HOME_ENTRY] } }],
+            default: { models: [HOME_ENTRY] },
+          }),
+        },
+      },
+      { routing: ["rule coding", "default chain"] },
+      /routing \(rule coding, default chain\) names it: remove those entries first/u,
+    ],
+    [
+      "a named routing list no rule uses (an agent's routing profile, say)",
+      { references: { readTable: () => ({ lists: { "agy-profile": { models: ["x/y", HOME_ENTRY] } } }) } },
+      { routing: ["list agy-profile"] },
+      /routing \(list agy-profile\) names it: remove those entries first/u,
+    ],
+    [
+      "another harness agent's allowed models naming it",
+      { listHarnesses: () => [{ ...harnessRow("agy-other", "dev-wsl", "other-home"), models: [HOME_ENTRY] }] },
+      { agentModels: ["agy-other"] },
+      /agents agy-other name it in their models: change their model first/u,
+    ],
+    [
+      "another harness agent's chosen model naming it",
+      { listHarnesses: () => [{ ...harnessRow("agy-other", "dev-wsl", "other-home"), model: HOME_ENTRY }] },
+      { agentModels: ["agy-other"] },
+      /agents agy-other name it in their models/u,
+    ],
+    [
+      "a migration redirect to it",
+      {
+        references: {
+          readRedirects: () => ({
+            profiles: new Map([["google-antigravity:old", HOME_ID]]),
+            modelRefs: new Map<string, string>(),
+          }),
+        },
+      },
+      { redirects: 1 },
+      /1 migration redirect\(s\) name it: remove them first/u,
+    ],
+    [
+      "a model-reference redirect naming it",
+      {
+        references: {
+          readRedirects: () => ({
+            profiles: new Map<string, string>(),
+            modelRefs: new Map([["google-antigravity/old-model", HOME_ENTRY]]),
+          }),
+        },
+      },
+      { redirects: 1 },
+      /migration redirect/u,
     ],
     [
       "a live session settled on it",
@@ -356,7 +424,7 @@ describe("forgetting a sign-in home", () => {
       { sessions: ["agent:x:acp:1"] },
       /1 session\(s\) are open on it: end them first/u,
     ],
-  ] as Array<[string, Partial<ForgetSignInHomeDeps>, Record<string, string[]>, RegExp]>)(
+  ] as Array<[string, Partial<ForgetSignInHomeDeps>, Record<string, unknown>, RegExp]>)(
     "refuses while %s, naming it and the fix, and changes nothing",
     async (_name, overrides, usedBy, fix) => {
       const d = deps(overrides);
@@ -370,8 +438,10 @@ describe("forgetting a sign-in home", () => {
 
   it("refuses when the routing rules cannot be read, rather than guess", async () => {
     const d = deps({
-      routingNaming: () => {
-        throw new Error("unreadable");
+      references: {
+        readTable: () => {
+          throw new Error("unreadable");
+        },
       },
     });
     expect(await forgetSignInHome({ harness: "antigravity", machine: "dev-wsl", home: HOME }, d)).toMatchObject({

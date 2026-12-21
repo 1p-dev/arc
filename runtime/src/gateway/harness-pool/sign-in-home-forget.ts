@@ -5,11 +5,12 @@
  *
  * Refused while anything still uses the home, naming each user and what to do about it, to whoever asked (Frank,
  * D-1221-refuse-and-name-the-fix-dont-silently-move: "The operator should be told to move the project, or the agent
- * trying to do it ... dont try and automate it"): an agent whose row runs in it, a pool that lists it (among its sign-ins,
- * `harnessSignInRefs`, or in its account order; a pool whose list cannot be read counts), a routing rule or the default
- * chain that names it, or a session open on it now. Nothing is unlisted, moved or ended for them, and no other home
- * takes its place: by the time the account is deleted, `deleteAuthProfile`'s own clean-up of routing and pool order has
- * nothing left to do.
+ * trying to do it ... dont try and automate it"): an agent whose row runs in it, a session open on it now, or anything
+ * else that names its account (`findAccountReferences`, the same places a removal's clean-up rewrites): any routing
+ * chain (a named list, a rule, the default), another harness agent's allowed or chosen model, a pool's account order or
+ * sign-in list (a pool whose list cannot be read counts), or a migration redirect. Nothing is unlisted, moved or ended
+ * for them, and no other home takes its place. The delete then runs with `afterwards: "report"`, so a reference that
+ * appeared after the check is never rewritten either: it is logged, and stays dangling, which fails closed.
  *
  * Nothing on the computer is touched: the folder and the CLI's sign-in in it stay where they are, and nothing is copied
  * anywhere. Removing the home from the last pool is not this: a pool membership never disconnects a login.
@@ -20,9 +21,11 @@ import { isMachineSignInCredential } from "../../agents/auth-profiles/machine-si
 import { deleteAuthProfile } from "../../agents/auth-profiles/profiles.js";
 import { loadAuthProfileStore } from "../../agents/auth-profiles/store.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
-import { listAccountPools, type AccountPool } from "../../agents/routing/pools-store.js";
-import { routingNamingAccounts } from "../../agents/routing/removed-account-entries.js";
-import { readRoutingTable } from "../../agents/routing/store.js";
+import {
+  type AccountReferenceReads,
+  findAccountReferences,
+  LIVE_ACCOUNT_REFERENCE_READS,
+} from "../../agents/routing/account-references.js";
 import { ownSignInProviderOf } from "../../canon/harnesses/index.js";
 import { isMachineSignInHome, machineSignInProfileId } from "../../canon/machine-sign-in.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -44,18 +47,27 @@ export type ForgetSignInHomeResult =
         | "home_in_use"
         | "store_unavailable";
       message: string;
-      /** For `home_in_use`: who still uses the home, by kind (routing: rule ids, and "default chain"). */
-      usedBy?: { agents: string[]; pools: string[]; routing: string[]; sessions: string[] };
+      /** For `home_in_use`: who still uses the home, by kind. */
+      usedBy?: {
+        /** Agents whose row runs in the home. */
+        agents: string[];
+        /** Other harness agents whose allowed or chosen model names it. */
+        agentModels: string[];
+        pools: string[];
+        /** Routing lists, rule ids, and "default chain". */
+        routing: string[];
+        redirects: number;
+        sessions: string[];
+      };
     };
 
 export type ForgetSignInHomeDeps = {
   readMachine?: (name: string) => MachineRecord | undefined;
-  listHarnesses?: () => Array<Pick<AgentHarnessRow, "agentId" | "harness" | "machine" | "signInHome">>;
-  listPools?: () => Array<
-    Pick<AccountPool, "id" | "name" | "accountOrder" | "harnessSignInRefs" | "harnessSignInRefsError">
+  listHarnesses?: () => Array<
+    Pick<AgentHarnessRow, "agentId" | "harness" | "machine" | "signInHome" | "models" | "model">
   >;
-  /** The routing rules, and whether the default chain, that name these accounts by `@profile`. */
-  routingNaming?: (profileIds: ReadonlySet<string>) => { rules: string[]; defaultChain: boolean };
+  /** The other reads `findAccountReferences` takes (routing table, pools, redirects); the live ones when absent. */
+  references?: Partial<AccountReferenceReads>;
   /**
    * The sessions open now on that computer and home (the ACP manager's `liveHarnessSessionsOn`). Required, so no
    * caller can forget a home without asking what runs on it.
@@ -103,7 +115,8 @@ export async function forgetSignInHome(
     return { ok: false, code: "not_found", message: `Arc keeps no sign-in for ${where}.` };
   }
 
-  const agents = (deps.listHarnesses ?? listAgentHarnesses)()
+  const listHarnesses = deps.listHarnesses ?? listAgentHarnesses;
+  const agents = listHarnesses()
     .filter(
       (row) =>
         row.harness.trim().toLowerCase() === harness &&
@@ -111,48 +124,59 @@ export async function forgetSignInHome(
         row.machine?.trim().toLowerCase() === machine.name,
     )
     .map((row) => row.agentId);
-  let pools: string[];
+  let refs: ReturnType<typeof findAccountReferences>;
   try {
-    // A pool whose sign-in list cannot be read may list it: kept, and named, rather than guessed.
-    pools = (deps.listPools ?? listAccountPools)()
-      .filter(
-        (pool) =>
-          pool.harnessSignInRefsError !== undefined ||
-          pool.harnessSignInRefs?.includes(profileId) ||
-          pool.accountOrder?.includes(profileId),
-      )
-      .map((pool) => pool.name || pool.id);
+    refs = findAccountReferences(profileId, {
+      ...LIVE_ACCOUNT_REFERENCE_READS,
+      listHarnesses,
+      ...deps.references,
+    });
   } catch {
-    return { ok: false, code: "store_unavailable", message: `The pools could not be read; ${where} was kept.` };
+    // Any place that cannot be read may name it: kept, rather than guessed.
+    return {
+      ok: false,
+      code: "store_unavailable",
+      message: `The routing rules, pools or agents could not be read; ${where} was kept.`,
+    };
   }
-  let routing: string[];
-  try {
-    const naming = (deps.routingNaming ?? ((ids) => routingNamingAccounts(readRoutingTable(), ids)))(
-      new Set([profileId]),
-    );
-    routing = [...naming.rules, ...(naming.defaultChain ? ["default chain"] : [])];
-  } catch {
-    return { ok: false, code: "store_unavailable", message: `The routing rules could not be read; ${where} was kept.` };
-  }
+  const agentModels = refs.harnessAgents.filter((id) => !agents.includes(id));
+  const pools = [...refs.pools, ...refs.unreadablePools];
+  const routing = [
+    ...refs.routingLists.map((id) => `list ${id}`),
+    ...refs.routingRules.map((id) => `rule ${id}`),
+    ...(refs.defaultChain ? ["default chain"] : []),
+  ];
   const sessions = deps.liveSessionsOn({ nodeId, home });
-  if (agents.length > 0 || pools.length > 0 || routing.length > 0 || sessions.length > 0) {
+  if (
+    agents.length > 0 ||
+    agentModels.length > 0 ||
+    pools.length > 0 ||
+    routing.length > 0 ||
+    refs.redirects > 0 ||
+    sessions.length > 0
+  ) {
     const parts = [
       ...(agents.length > 0 ? [`agents ${agents.join(", ")} run in it: move them to another home first`] : []),
+      ...(agentModels.length > 0
+        ? [`agents ${agentModels.join(", ")} name it in their models: change their model first`]
+        : []),
       ...(pools.length > 0 ? [`pools ${pools.join(", ")} list it: take it out of them first`] : []),
-      ...(routing.length > 0 ? [`routing (${routing.join(", ")}) names it: take it out of those first`] : []),
+      ...(routing.length > 0 ? [`routing (${routing.join(", ")}) names it: remove those entries first`] : []),
+      ...(refs.redirects > 0 ? [`${refs.redirects} migration redirect(s) name it: remove them first`] : []),
       ...(sessions.length > 0 ? [`${sessions.length} session(s) are open on it: end them first`] : []),
     ];
     return {
       ok: false,
       code: "home_in_use",
       message: `The sign-in in ${where} was not forgotten, and nothing was changed: ${parts.join("; ")}.`,
-      usedBy: { agents, pools, routing, sessions },
+      usedBy: { agents, agentModels, pools, routing, redirects: refs.redirects, sessions },
     };
   }
 
-  const deleted = await (deps.deleteProfile ?? (async (id: string) => await deleteAuthProfile({ profileId: id })))(
-    profileId,
-  );
+  // Nothing named it a moment ago; anything that appears before the delete is reported, never rewritten.
+  const deleted = await (
+    deps.deleteProfile ?? (async (id: string) => await deleteAuthProfile({ profileId: id, afterwards: "report" }))
+  )(profileId);
   if (deleted.status === "not_found") {
     return { ok: false, code: "not_found", message: `Arc keeps no sign-in for ${where}.` };
   }
