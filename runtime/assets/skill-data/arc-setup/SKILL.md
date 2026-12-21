@@ -48,7 +48,7 @@ Building
 - [ ] The arc's map of divisions and its decisions, at its root
 - [ ] Each new memory space made, saying what it holds
 - [ ] The memory list for each division: every space it uses, with what it is for
-- [ ] The operator's rules written, short, where each role will see them
+- [ ] The operator's rules written, short, where each role will see them, each with an empty history file beside it, where replaced rules go
 
 Starting
 - [ ] The operator's chat started, pinned with `arc-operator-chat` (`pre-compaction` and `post-compaction`), the map and the operator's rules (both `post-compaction`)
