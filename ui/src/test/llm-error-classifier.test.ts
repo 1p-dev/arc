@@ -120,6 +120,29 @@ describe("parseTerminalModelFailure", () => {
       }),
     ).toBeNull();
   });
+
+  it("preserves resetAt and attempt until timestamps for local-time formatting", () => {
+    const resetAt = Date.parse("2026-12-20T21:46:00.000Z");
+    const parsed = parseTerminalModelFailure({
+      reason: "rate_limit",
+      provider: "openai",
+      title: "OpenAI usage limit reached",
+      message: "Wait for OpenAI to reset at 21:46 UTC, or switch to another connected provider.",
+      resetAt,
+      action: { label: "Review providers", path: "/admin/accounts" },
+      attempts: [
+        {
+          provider: "openai",
+          model: "gpt-6-luna",
+          error: "rate limited",
+          reason: "rate_limit",
+          until: resetAt,
+        },
+      ],
+    });
+    expect(parsed?.resetAt).toBe(resetAt);
+    expect(parsed?.attempts[0]?.until).toBe(resetAt);
+  });
 });
 
 describe("classifyLLMError — transcript corruption", () => {

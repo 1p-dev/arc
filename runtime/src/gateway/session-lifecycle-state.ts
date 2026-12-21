@@ -632,5 +632,14 @@ export async function persistGatewaySessionLifecycleEvent(params: {
         row: sessionEntry.entry,
       });
     }
+    // An own-process harness whose turn ended cleanly with no open wait ends its adapter process promptly
+    // (`acp.runtime.doneProcessIdleSeconds`, T-1213 Part 2), freeing its machine seat while staying resumable.
+    if (ended.outcome === "ended" && isHarnessSession(sessionEntry.canonicalKey, sessionEntry.entry)) {
+      const { maybeMarkHarnessDoneAtRunEnd } = await import("./harness-done-reap.runtime.js");
+      await maybeMarkHarnessDoneAtRunEnd({
+        sessionKey: sessionEntry.canonicalKey,
+        row: sessionEntry.entry,
+      });
+    }
   }
 }

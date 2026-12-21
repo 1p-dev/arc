@@ -340,6 +340,13 @@ export interface AcpRuntime {
   endProcesses?(input: { handle: AcpRuntimeHandle; reason: string }): Promise<boolean>;
 
   /**
+   * Marks an idle own-process session as done (its turn ended with no open wait) so its adapter process is reaped
+   * promptly after `acp.runtime.doneProcessIdleSeconds` while keeping the session resumable. Cleared automatically if
+   * another turn or harness-initiated turn starts first.
+   */
+  markSessionDoneIdle?(input: { handle: AcpRuntimeHandle }): boolean;
+
+  /**
    * Marks the session in use from the manager's turn start (its key files and controls, before `runTurn`) until the
    * answer is called, so nothing that lets idle processes go takes it meanwhile. Absent, nothing is held.
    */

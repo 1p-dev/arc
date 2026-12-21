@@ -1331,6 +1331,36 @@ exports[`tool schemas as data > exports byte-identical schema objects 1`] = `
             "items": {
               "type": "string"
             }
+          },
+          "seat": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "resource": {
+                "type": "string"
+              },
+              "seats": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1000
+              },
+              "onFull": {
+                "type": "string",
+                "enum": [
+                  "queue",
+                  "refuse"
+                ]
+              },
+              "waitMinutes": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "resource",
+              "seats"
+            ]
           }
         },
         "required": [
@@ -1476,6 +1506,36 @@ exports[`tool schemas as data > exports byte-identical schema objects 1`] = `
             "items": {
               "type": "string"
             }
+          },
+          "seat": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "resource": {
+                "type": "string"
+              },
+              "seats": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 1000
+              },
+              "onFull": {
+                "type": "string",
+                "enum": [
+                  "queue",
+                  "refuse"
+                ]
+              },
+              "waitMinutes": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "resource",
+              "seats"
+            ]
           }
         },
         "required": [
