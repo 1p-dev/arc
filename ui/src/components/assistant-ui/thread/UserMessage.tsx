@@ -27,9 +27,9 @@ import { isCompactionRequestText } from "@/components/chat/CompactionRunningIndi
 import { useChatComposer } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { UiResponseCard } from "@/components/ui-cards/chat/UiResponseCard";
 import { cardAnswerEntry } from "@/components/ui-cards/chat/uiResponseEntry";
+import { OperatorAvatar } from "@/components/OperatorAvatar";
 import { useOperatorIdentity } from "@/contexts/OperatorIdentityContext";
 import { HARNESS_PEER_SOURCE_TOOL } from "@/lib/acp-harness";
-import { getAgentAvatarUrl, handleAvatarError } from "@/lib/agentAvatar";
 import { avatarPopClass } from "@/lib/avatarPop";
 import type { UiTeamChatRecord } from "@/lib/message-converter";
 import { localSourceLabel, type UiLocalSource } from "@/lib/localSources";
@@ -163,9 +163,6 @@ export const UserMessage = memo(function UserMessage() {
     const agent = agents.find((candidate) => candidate.id === agentName);
     return agent?.name ?? "the assistant";
   }, [agentName, agents]);
-  // The card's picture, falling back to the generated face; `handleAvatarError`
-  // swaps to that if the picture fails to load.
-  const operatorAvatarUrl = operator.avatarUrl ?? getAgentAvatarUrl({ name: operatorName });
   const rawText = typeof message.content === "string"
     ? message.content
     : extractMessageText(getUserContentParts(message.content));
@@ -514,16 +511,13 @@ export const UserMessage = memo(function UserMessage() {
   const { interruptedAt, cleanText: textContent } = parseInterruptPrefix(rawTextContent);
   const hasText = textContent.trim().length > 0;
   const renderOperatorAvatar = (className: string) => (
-    <img
-      src={operatorAvatarUrl}
-      alt={operatorName}
-      onError={handleAvatarError({ name: operatorName })}
-      className={`w-8 h-8 rounded-full object-cover shrink-0 ring-2 ring-card shadow-sm ${operatorAvatarPopClass} ${className}`}
-      draggable={false}
+    <OperatorAvatar
+      className={cn("h-8 w-8 ring-2 ring-card shadow-sm", operatorAvatarPopClass, className)}
+      initialsClassName="text-xs"
     />
   );
   const desktopOperatorAvatar = !squeezed && outboard && !continues
-    ? renderOperatorAvatar(showName ? "hidden md:block mt-3 -mr-11" : "hidden md:block mt-0 -mr-11")
+    ? renderOperatorAvatar(showName ? "hidden md:inline-flex mt-3 -mr-11" : "hidden md:inline-flex mt-0 -mr-11")
     : null;
   // No extra air under the operator's name: the bubble below carries its own
   // (operator, 2026-09-06: "not so much spacing when it's a bubbled entry").
