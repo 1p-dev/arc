@@ -7,13 +7,14 @@ import ollamaPlugin from "../../extensions/ollama/index.js";
 import { nameAgentsForTests, useAgentCardStoreForTests } from "../../test/helpers/agent-cards.js";
 import { useBundledProviderPlugins } from "../../test/helpers/bundled-provider-plugins.js";
 import { realCatalogue } from "../../test/helpers/models.js";
+import { defaultAgentHarnessRow, setAgentHarness } from "../agents/agent-harness/store.js";
 import type { ModelCatalogEntry } from "../agents/model-catalog.js";
 import { addSubagentRunForTests, resetSubagentRegistryForTests } from "../agents/subagent-registry.js";
 import {
   resetModelFallbackFixture,
   seedConnectedRoutingDefaultChain,
 } from "../agents/test-helpers/model-fallback-config-fixture.js";
-import { ANTIGRAVITY_HARNESS, harnessOwnModelRef } from "../canon/harnesses/index.js";
+import { ANTIGRAVITY_HARNESS, CLAUDE_HARNESS, harnessOwnModelRef } from "../canon/harnesses/index.js";
 import { clearConfigCache, writeConfigFile } from "../config/config.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { composeAgentsIntoConfig } from "../config/mutate.js";
@@ -21,6 +22,7 @@ import { saveSessionStore, type SessionEntry } from "../config/sessions.js";
 import { setSessionsDbPathForTests } from "../config/sessions/sessions-db.js";
 import { setAgentCardPicture } from "../flowdown/runtime/agent-card-picture.js";
 import { ensureAgentCard } from "../flowdown/runtime/agent-card.js";
+import { closePlayerOneDb } from "../player-one-db/database.js";
 import { withStateDirEnv } from "../test-helpers/state-dir-env.js";
 import { withEnv } from "../test-utils/env.js";
 import {
@@ -950,12 +952,16 @@ describe("the sessions list names a harness chat's own model (T-6c1d8e2f9a47)", 
     }
   });
 
-  test("lists no model rather than the instance route default for an unpinned harness session before its first turn", () => {
+  test("lists the harness default rather than the instance route default for an unpinned Antigravity session before its first turn", async () => {
     // The route default comes from the routing store, not the config: seeded so a fallthrough shows up red.
     seedConnectedRoutingDefaultChain(["anthropic/claude-opus-5-5"]);
+    closePlayerOneDb();
     try {
-      const emptyKey = "agent:agy:acp:brand-new";
-      const row = listSessionsFromStore({
+      await setAgentHarness(defaultAgentHarnessRow("agy-pc-d2", ANTIGRAVITY_HARNESS.id));
+      const emptyKey = "agent:agy-pc-d2:acp:brand-new";
+      const missingAcpKey = "agent:agy-pc-d2:acp:missing-meta";
+      const claudeKey = "agent:claude:acp:brand-new";
+      const result = listSessionsFromStore({
         cfg: createModelDefaultsConfig({ primary: "anthropic/claude-opus-5-5" }),
         storePath: "/tmp/nonexistent-sessions.json",
         store: {
@@ -971,13 +977,42 @@ describe("the sessions list names a harness chat's own model (T-6c1d8e2f9a47)", 
               lastActivityAt: 0,
             },
           } as SessionEntry,
+          [missingAcpKey]: {
+            sessionId: "sess-agy-dead",
+            updatedAt: Date.now(),
+          } as SessionEntry,
+          [claudeKey]: {
+            sessionId: "sess-claude-empty",
+            updatedAt: Date.now(),
+            acp: {
+              backend: "arc",
+              agent: CLAUDE_HARNESS.id,
+              runtimeSessionName: "arc:v1:claude",
+              mode: "persistent",
+              state: "running",
+              lastActivityAt: 0,
+            },
+          } as SessionEntry,
         },
         opts: {},
-      }).sessions.find((session) => session.key === emptyKey);
-      expect(row?.modelProvider).toBeUndefined();
-      expect(row?.model).toBeUndefined();
-      expect(row?.requestedModel).toBeUndefined();
+      });
+
+      const agyRow = result.sessions.find((session) => session.key === emptyKey);
+      expect(agyRow?.modelProvider).toBe("antigravity");
+      expect(agyRow?.model).toBe("gemini-4-neon");
+      expect(agyRow?.requestedModel).toBeUndefined();
+
+      // Even an `:acp:` row lacking `entry.acp` never falls through to the gateway's chat default.
+      const deadAgyRow = result.sessions.find((session) => session.key === missingAcpKey);
+      expect(deadAgyRow?.modelProvider).toBe("antigravity");
+      expect(deadAgyRow?.model).toBe("gemini-4-neon");
+
+      // A non-own-sign-in harness with no configured default lists no model rather than the gateway default.
+      const claudeRow = result.sessions.find((session) => session.key === claudeKey);
+      expect(claudeRow?.modelProvider).toBeUndefined();
+      expect(claudeRow?.model).toBeUndefined();
     } finally {
+      closePlayerOneDb();
       resetModelFallbackFixture();
     }
   });

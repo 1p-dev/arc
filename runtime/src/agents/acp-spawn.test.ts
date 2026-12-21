@@ -939,5 +939,221 @@ describe("spawnAcpDirect", () => {
       expect(closeRuntime).toHaveBeenCalledTimes(1);
       expect(gatewayRequests().some((request) => request.method === "agent")).toBe(false);
     });
+
+    it("cleans up a server-written row when sessions.patch times out on the client", async () => {
+      let createdKey = "";
+      hoisted.callGatewayMock.mockImplementation(async (argsUnknown: unknown) => {
+        const args = argsUnknown as { method?: string; params?: Record<string, unknown> };
+        if (args.method === "sessions.patch") {
+          createdKey = String(args.params?.key ?? "");
+          // Simulate the gateway writing the row before the 10 s client timeout fired.
+          sessionStoreGetSpy.mockImplementation((pathArg, keyArg) =>
+            keyArg === createdKey
+              ? {
+                  sessionId: "sess-orphan",
+                  updatedAt: Date.now(),
+                  spawnedBy: STARTER,
+                  label: "admin-visual-check-harnesses",
+                }
+              : realSessionStoreGet(pathArg, keyArg),
+          );
+          throw new Error("gateway timeout after 10000ms");
+        }
+        if (args.method === "sessions.delete") {
+          return { ok: true };
+        }
+        return {};
+      });
+
+      const result = await spawnAcpDirect(
+        createSpawnRequest({ label: "admin-visual-check-harnesses" }),
+        createRequesterContext(),
+      );
+
+      expect(result).toMatchObject({ status: "error", error: "gateway timeout after 10000ms" });
+      expect(createdKey).toMatch(/^agent:codex:acp:/);
+      const deleteCall = gatewayRequests().find((request) => request.method === "sessions.delete");
+      expect(deleteCall?.params).toMatchObject({
+        key: createdKey,
+        internalDeleteKind: "ephemeral",
+        deleteTranscript: true,
+      });
+    });
+
+    it("removes an orphan row via the locked SessionStore fallback when sessions.delete also fails", async () => {
+      const os = await import("node:os");
+      const fs = await import("node:fs");
+      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "acp-spawn-fallback-"));
+      const storePath = path.join(tmpDir, "sessions.json");
+      resolveStorePathSpy.mockReturnValue(storePath);
+      isLabelTakenSpy.mockImplementation((p, label) => sessionConfig.SessionStore.isLabelTaken.call(null, p, label));
+      // Use real SessionStore reads/deletes backed by SQLite for this storePath.
+      sessionStoreGetSpy.mockImplementation((p, key) => realSessionStoreGet(p, key));
+      isLabelTakenSpy.mockRestore();
+
+      let createdKey = "";
+      hoisted.callGatewayMock.mockImplementation(async (argsUnknown: unknown) => {
+        const args = argsUnknown as { method?: string; params?: Record<string, unknown> };
+        if (args.method === "sessions.patch" && args.params?.failIfExists) {
+          createdKey = String(args.params?.key ?? "");
+          await sessionConfig.SessionStore.upsert(storePath, createdKey, {
+            sessionId: "sess-fallback-real",
+            updatedAt: Date.now(),
+            spawnedBy: STARTER,
+            label: "fallback-label",
+          });
+          throw new Error("gateway timeout after 10000ms");
+        }
+        if (args.method === "sessions.delete") {
+          throw new Error("gateway timeout after 30000ms");
+        }
+        return {};
+      });
+
+      try {
+        const result = await spawnAcpDirect(createSpawnRequest({ label: "fallback-label" }), createRequesterContext());
+        expect(result.status).toBe("error");
+        expect(realSessionStoreGet(storePath, createdKey)).toBeUndefined();
+        expect(sessionConfig.SessionStore.isLabelTaken(storePath, "fallback-label")).toBe(false);
+        // No sessions.patch label=null needed because the row was deleted in-process.
+        expect(
+          gatewayRequests().some((request) => request.method === "sessions.patch" && request.params?.label === null),
+        ).toBe(false);
+      } finally {
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+      }
+    });
+
+    it("leaves pre-existing rows untouched when sessions.patch is refused for an existing key or label", async () => {
+      const os = await import("node:os");
+      const fs = await import("node:fs");
+      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "acp-spawn-refused-"));
+      const storePath = path.join(tmpDir, "sessions.json");
+      resolveStorePathSpy.mockReturnValue(storePath);
+
+      try {
+        // Case 1: label clash on a different key — nothing exists under the generated key.
+        hoisted.callGatewayMock.mockImplementationOnce(async () => {
+          throw new Error("label already in use: taken-elsewhere");
+        });
+        const labelClash = await spawnAcpDirect(
+          createSpawnRequest({ label: "taken-elsewhere" }),
+          createRequesterContext(),
+        );
+        expect(labelClash.status).toBe("error");
+        expect(gatewayRequests().some((request) => request.method === "sessions.delete")).toBe(false);
+
+        // Case 2: failIfExists where the row belongs to another starter, has entry.acp, or has assistant replies.
+        const transcriptPath = path.join(tmpDir, "sess-replied.jsonl");
+        fs.writeFileSync(
+          transcriptPath,
+          `${JSON.stringify({ type: "message", message: { role: "assistant", content: "hi" } })}\n`,
+          "utf-8",
+        );
+        for (const existingRow of [
+          { sessionId: "sess-other", updatedAt: Date.now(), spawnedBy: "agent:other:main" },
+          {
+            sessionId: "sess-acp",
+            updatedAt: Date.now(),
+            spawnedBy: STARTER,
+            acp: {
+              backend: "acpx",
+              agent: "codex",
+              runtimeSessionName: "existing",
+              mode: "persistent" as const,
+              state: "idle" as const,
+              lastActivityAt: Date.now(),
+            },
+          },
+          {
+            sessionId: "sess-replied",
+            sessionFile: transcriptPath,
+            updatedAt: Date.now(),
+            spawnedBy: STARTER,
+          },
+        ]) {
+          hoisted.callGatewayMock.mockClear();
+          sessionStoreGetSpy.mockImplementation((p, key) =>
+            key.startsWith("agent:codex:acp:") ? existingRow : realSessionStoreGet(p, key),
+          );
+          hoisted.callGatewayMock.mockImplementationOnce(async () => {
+            throw new Error("session already exists");
+          });
+          const refused = await spawnAcpDirect(createSpawnRequest(), createRequesterContext());
+          expect(refused.status).toBe("error");
+          expect(gatewayRequests().some((request) => request.method === "sessions.delete")).toBe(false);
+        }
+      } finally {
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+      }
+    });
+
+    it("closes runtimeCloseHandle and deletes the session when the first agent dispatch fails", async () => {
+      const closeRuntime = vi.fn(async () => {});
+      hoisted.initializeSessionMock.mockResolvedValueOnce({
+        runtime: { close: closeRuntime },
+        handle: {
+          sessionKey: "agent:codex:acp:agent-fail",
+          backend: "acpx",
+          runtimeSessionName: "agent:codex:acp:agent-fail:runtime",
+        },
+        meta: {
+          backend: "acpx",
+          agent: "codex",
+          runtimeSessionName: "agent:codex:acp:agent-fail:runtime",
+          mode: "persistent",
+          state: "idle",
+          lastActivityAt: Date.now(),
+        },
+      });
+      hoisted.callGatewayMock.mockImplementation(async (argsUnknown: unknown) => {
+        const args = argsUnknown as { method?: string };
+        if (args.method === "agent") {
+          throw new Error("gateway timeout after 10000ms");
+        }
+        return { ok: true };
+      });
+
+      const result = await spawnAcpDirect(createSpawnRequest({ label: "agent-fail" }), createRequesterContext());
+
+      expect(result).toMatchObject({ status: "error", error: "gateway timeout after 10000ms" });
+      expect(closeRuntime).toHaveBeenCalledTimes(1);
+      expect(gatewayRequests().some((request) => request.method === "sessions.delete")).toBe(true);
+    });
+
+    it("leaves a seat-queued (waiting) start accepted without rolling it back", async () => {
+      const closeRuntime = vi.fn(async () => {});
+      const seatWait = {
+        seat: "agy-pc",
+        position: 1,
+        message: "Queued for seat agy-pc (position 1)",
+      };
+      hoisted.initializeSessionMock.mockResolvedValueOnce({
+        runtime: { close: closeRuntime },
+        handle: {
+          sessionKey: "agent:codex:acp:queued",
+          backend: "acpx",
+          runtimeSessionName: "agent:codex:acp:queued:runtime",
+        },
+        meta: {
+          backend: "acpx",
+          agent: "codex",
+          runtimeSessionName: "agent:codex:acp:queued:runtime",
+          mode: "persistent",
+          state: "idle",
+          lastActivityAt: Date.now(),
+        },
+        seatWait,
+      });
+
+      const result = await spawnAcpDirect(createSpawnRequest({ label: "seat-queued" }), createRequesterContext());
+
+      expect(result).toMatchObject({
+        status: "accepted",
+        waiting: seatWait,
+      });
+      expect(closeRuntime).not.toHaveBeenCalled();
+      expect(gatewayRequests().some((request) => request.method === "sessions.delete")).toBe(false);
+    });
   });
 });
