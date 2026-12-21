@@ -52,10 +52,7 @@ describe("the Live arc app's gateway methods", () => {
       "arc.records.list",
       "arc.tree",
       "arc.waiting",
-      "chat.send",
       "journal.query",
-      "operator.explainRequest",
-      "operator.respondToRequest",
     ]);
   });
 
@@ -70,15 +67,15 @@ describe("the Live arc app's gateway methods", () => {
     }
   });
 
-  it("write nowhere but a chat of the project and the inbox's answers", () => {
-    // The app files no record and writes no journal entry: it reads records and the inbox, and its writes are a
-    // message to a chat (held to the project) and inbox actions (held to the project's own asking chats).
+  it("writes nothing to the gateway (read-only)", () => {
+    // The app files no record, writes no journal entry, sends no chat message, and answers no inbox request:
+    // everything that waits on the operator is answered in the Inbox page/panel, never inside Live arc.
     const writes = calledMethods().methods.filter(
       (method) =>
         !/^(arc\.|journal\.query|session_index\.(?:list|search)|sessions\.list|operator\.inbox(?:List|Thread)(?:All)?$|workspace\.files\.signUrl(?:All)?$)/u.test(
           method,
         ),
     );
-    expect(writes).toEqual(["chat.send", "operator.explainRequest", "operator.respondToRequest"]);
+    expect(writes).toEqual([]);
   });
 });

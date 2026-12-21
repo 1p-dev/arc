@@ -1,7 +1,6 @@
 /*
- * The live arc's page (Pulse, mock-up C of 20 Nov 2026): the header, the layouts the page takes at each width
- * (`app.js` sets `data-layout` from the page's own width), Needs you, the lists and the small parts they share. The
- * lanes are `lanes.css`. Motion is transform and opacity only, and none of it plays under reduced motion.
+ * The live arc's shared styles: the header, tabs, shared buttons/dots/faces, Running now, Blocked and on hold, and
+ * the division timeline (`lanes.js`). Motion is transform and opacity only, and none of it plays under reduced motion.
  */
 *, *::before, *::after { box-sizing: border-box; corner-shape: squircle; }
 [hidden] { display: none !important; }
@@ -61,16 +60,6 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 .count.primary { background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); }
 .notice:empty { display: none; }
 
-/* Layouts: one column, or two (what waits on the person beside the work), each column a stack of its own (`layout.js`).
-   The columns share no rows, so a part never waits below a taller one across the page. Neither has a fixed width that
-   could cut what it holds. */
-.cstage { display: grid; gap: 18px; padding-top: 12px; grid-template-columns: minmax(0, 1fr); align-items: start; }
-.cstage[data-layout="two"] { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 24px; }
-@media (min-width: 1400px) { .cstage[data-layout="two"] { grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); } }
-.col { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
-.cstage > [class^="a-"], .col > [class^="a-"] { min-width: 0; }
-.a-running, .a-lanes { container-type: inline-size; min-width: 0; }
-
 /* Sections */
 .sec h2 { display: flex; align-items: baseline; gap: 8px; margin: 0 0 8px; font-size: 16px; line-height: 24px; font-weight: 600; }
 .sec h2 small { font-weight: 400; font-size: 12px; color: hsl(var(--muted-foreground)); }
@@ -93,79 +82,23 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 .chip { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 999px; corner-shape: round; font-size: 11px; background: hsl(var(--muted)); color: hsl(var(--muted-foreground)); }
 .chip.urgent { background: hsl(var(--destructive)); color: hsl(var(--destructive-foreground)); font-weight: 600; }
 
-/* Needs you */
-.nd-card { position: relative; border-radius: 16px; background: hsl(var(--card)); box-shadow: var(--shadow-raised); overflow: hidden; transition: box-shadow 0.2s var(--ease); }
-.nd-card::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: hsl(var(--status-warn)); transition: opacity 0.2s var(--ease); }
-.nd-card[data-n="0"] { box-shadow: var(--shadow-surface); }
-.nd-card[data-n="0"]::before { opacity: 0; }
-.nd-card::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; box-shadow: 0 0 0 1.5px hsl(var(--status-warn) / 0.6), 0 0 14px hsl(var(--status-warn) / 0.25); opacity: 0; }
-.nd-card.pulse::after { animation: ring 1.1s var(--ease) 1; }
-@keyframes ring { 0% { opacity: 0; } 18% { opacity: 1; } 100% { opacity: 0; } }
-.nh { display: flex; align-items: center; gap: 10px; padding: 14px 16px 4px 20px; }
-.nh h2 { font-size: 16px; line-height: 24px; font-weight: 600; }
-.nh h2:focus { outline: none; }
-.nh .sp { flex: 1; }
-.nh .small { font-size: 12px; color: hsl(var(--muted-foreground)); }
-.nlist { display: grid; padding: 2px 6px 8px 10px; }
-.ni { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; padding: 10px; border-radius: 12px; align-items: start; }
-.ni + .ni::before { content: ""; position: absolute; left: 10px; right: 10px; top: -1px; height: 1px; background: hsl(var(--divider) / 0.7); }
-.ni .k { width: 28px; height: 28px; border-radius: 9px; display: grid; place-items: center; background: hsl(var(--status-warn) / 0.16); color: hsl(var(--tone-warning-fg)); }
-/* A question and its context are an agent's words, of any length: they wrap, even unbroken, and never leave the card. */
-.ni h3 { font-size: 14px; line-height: 20px; font-weight: 600; overflow-wrap: anywhere; }
-.ni .need-reason { margin-top: 2px; font-size: 12px; line-height: 17px; font-weight: 500; color: hsl(var(--destructive)); overflow-wrap: anywhere; }
-.ni .ctx { margin-top: 2px; font-size: 13px; line-height: 18px; white-space: pre-line; overflow-wrap: anywhere; }
-/* The question read for a little formatting (question.js), as the web UI's QuestionText draws it: paragraphs and short
-   lists with a small gap, bold, code on the muted ground, and a link underlined in the primary tone. */
-.ni .ctx > * + * { margin-top: 4px; }
-.ni .ctx ul { padding-left: 16px; list-style: disc; }
-.ni .ctx ol { padding-left: 16px; list-style: decimal; }
-.ni .ctx li + li { margin-top: 2px; }
-.ni .ctx strong { font-weight: 600; }
-.ni h3 strong { font-weight: 700; }
-.ni code { padding: 0 4px; border-radius: 4px; background: hsl(var(--muted)); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.92em; }
-.ni .ctx a { color: hsl(var(--primary)); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
-.ni .ctx a:hover { text-decoration: none; }
-.ni .ctx a.ws-link { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; vertical-align: baseline; }
-.ni .ctx a.ws-link .ic { flex: none; }
-.ni .opts { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 6px; margin-top: 6px; font-size: 12px; color: hsl(var(--muted-foreground)); overflow-wrap: anywhere; }
-.ni .opt { display: inline-block; max-width: 100%; height: auto; padding: 2px 8px; border-radius: 10px; line-height: 16px; }
-.ni .meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 3px; font-size: 12px; color: hsl(var(--muted-foreground)); overflow-wrap: anywhere; }
-.ni .who { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; color: hsl(var(--foreground)); }
-.ni .how { margin-top: 4px; font-size: 12px; color: hsl(var(--muted-foreground)); overflow-wrap: anywhere; }
-/* How a question is answered (needs.js, answerBox): a button per choice (an agent's words: they wrap, never leave the
-   card), and a box with Send for the person's own words, always shown. The same box sends a message to the arc's chat. */
+/* Shared buttons and title links */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 8px; font-size: 12px; font-weight: 500; white-space: nowrap; transition: background-color 0.12s var(--ease); }
 .btn-sm { height: 28px; padding: 0 10px; }
 .btn-outline { background: hsl(var(--card)); box-shadow: inset 0 0 0 1px hsl(var(--button-border)); }
 .btn-outline:hover { background: hsl(var(--button-hover)); }
 .btn-primary { background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); }
 .btn-primary:hover { background: color-mix(in srgb, hsl(var(--primary)) 86%, hsl(var(--card))); }
-/* Off while an answer is on its way: the muted ground and text (ui-surfaces), never opacity. */
 .btn:disabled, .btn[aria-disabled="true"], .btn:disabled:hover { background: hsl(var(--muted)); color: hsl(var(--muted-foreground)); box-shadow: none; cursor: default; }
-.ans-input:disabled, .ans-input[aria-disabled="true"] { background: hsl(var(--muted)); color: hsl(var(--muted-foreground)); }
-.ni .ans-area { margin-top: 8px; }
-.ni .ans-area .opts { align-items: center; margin-top: 0; }
-.ni .ans-area .opt { display: inline-flex; gap: 4px; height: auto; min-height: 28px; padding: 4px 10px; border-radius: 8px; white-space: normal; text-align: left; line-height: 18px; font-size: 12px; color: hsl(var(--foreground)); }
-/* The asker's recommended answer (question.js, actions): first, the primary button, with a tick. */
-.ni .ans-area .opt.btn-primary:not(:disabled) { color: hsl(var(--primary-foreground)); }
-/* "N more" and "Explain more": quiet beside the choices, the muted words on no ground until hovered. */
 .btn-ghost { color: hsl(var(--muted-foreground)); }
 .btn-ghost:hover { background: hsl(var(--button-hover)); color: hsl(var(--foreground)); }
-.ni .q-note { padding: 0 4px; font-size: 12px; color: hsl(var(--muted-foreground)); overflow-wrap: anywhere; }
-.ni .q-note:focus { outline: none; }
-.ni .q-note.err { color: hsl(var(--tone-danger-fg)); }
-.ans-other { display: flex; gap: 6px; margin-top: 6px; }
-.ans-input { flex: 1; min-width: 0; height: 28px; padding: 0 10px; border: 0; border-radius: 8px; font: inherit; font-size: 13px; color: hsl(var(--foreground)); background: hsl(var(--card)); box-shadow: inset 0 0 0 1px hsl(var(--input)); }
-.ans-input:focus { outline: 2px solid hsl(var(--focus-ring)); outline-offset: 1px; }
-.ni .how.done { color: hsl(var(--tone-success-fg)); font-weight: 500; }
-/* A question's title is the way into the chat that asked: a button that reads as the title (Frank, 25 Nov 12:05). */
+/* A title is the way into its chat: a button that reads as the title (Frank, 25 Nov 12:05). */
 .title-link { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: 8px; }
 .title-link:hover { text-decoration: underline; text-underline-offset: 3px; }
 .title-link:focus-visible { outline: 2px solid hsl(var(--focus-ring)); outline-offset: 2px; }
 /* About 44px to touch on a phone (ui-responsive), by size where a control can grow and by a hit area where text sits close. */
 @media (pointer: coarse) {
-  .btn, .btn-sm, .ni .ans-area .opt { min-height: 44px; }
-  .ans-input { height: 44px; }
+  .btn, .btn-sm { min-height: 44px; }
   .xr-more { width: 44px; height: 44px; }
   .title-link { position: relative; }
   .title-link::after, .held-pill::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 44px; transform: translateY(-50%); }
@@ -199,22 +132,6 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 .xr-note { font-size: 13px; line-height: 18px; white-space: pre-line; overflow-wrap: anywhere; }
 .lh[hidden], .xrows[hidden] { display: none; }
 
-/* The message to the arc's own chat (needs.js, mountMessage): a quiet card with one box and its Send. */
-.msg-card { padding: 14px 16px; border-radius: 16px; background: hsl(var(--card)); box-shadow: var(--shadow-surface); }
-.msg-card h2 { font-size: 16px; line-height: 24px; font-weight: 600; margin: 0 0 6px; }
-.msg-card .how { margin-top: 4px; font-size: 12px; color: hsl(var(--muted-foreground)); }
-.msg-card .how.done { color: hsl(var(--tone-success-fg)); font-weight: 500; }
-.nmore { padding: 0 20px 12px; font-size: 12px; color: hsl(var(--muted-foreground)); }
-.nclear { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; align-items: center; padding: 6px 16px 16px 20px; }
-.nclear .ok { grid-row: 1 / 3; width: 40px; height: 40px; border-radius: 14px; display: grid; place-items: center; background: hsl(var(--status-done) / 0.14); color: hsl(var(--tone-success-fg)); }
-.nclear b { font-size: 15px; font-weight: 600; }
-.nclear .sub { font-size: 12px; color: hsl(var(--muted-foreground)); }
-/* What waits on the operator is answered in the Inbox: Needs you and Decisions say how many, and open it. */
-.nlink { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 6px 16px 16px 20px; }
-.nlink[hidden] { display: none; }
-.nwait { flex: 1 1 220px; font-size: 14px; line-height: 20px; color: hsl(var(--foreground)); }
-.nunread .ok { background: hsl(var(--destructive) / 0.14); color: hsl(var(--tone-danger-fg)); }
-
 /* Running now */
 .rows { display: grid; gap: 6px; align-items: start; }
 /* Two cards a row only where each has room for its name and its line: a phone or a side panel takes one. */
@@ -247,11 +164,6 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 .cpop .m { margin-bottom: 2px; }
 .cpop .t { overflow-wrap: anywhere; }
 .cpop .hint { margin-top: 4px; font-size: 11px; }
-
-/* Back to Needs you, on one column */
-.jump { position: fixed; left: 50%; bottom: 18px; z-index: 40; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px; border-radius: 999px; corner-shape: round; background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); font-size: 13px; font-weight: 500; box-shadow: var(--shadow-floating); animation: rise 0.2s var(--ease); }
-.jump .count { height: 18px; min-width: 18px; font-size: 11px; }
-@keyframes rise { from { opacity: 0; transform: translateX(-50%) translateY(16px); } }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.001s !important; animation-iteration-count: 1 !important; transition-duration: 0.001s !important; }

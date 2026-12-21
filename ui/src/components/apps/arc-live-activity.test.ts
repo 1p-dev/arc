@@ -617,6 +617,13 @@ describe("the Activity tab in the whole app", () => {
     (document.getElementById("tab-activity") as HTMLButtonElement).click();
     await settle();
     expect(panel.hidden).toBe(false);
+    // The arc timeline sits at the top of Activity, above the feed wrapper.
+    const lanesWrap = panel.querySelector(".act-lanes") as HTMLElement;
+    const feedWrap = panel.querySelector(".act-wrap") as HTMLElement;
+    expect(lanesWrap.hidden).toBe(false);
+    expect(lanesWrap.compareDocumentPosition(feedWrap) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(lanesWrap.querySelector("h2")?.textContent).toContain("The arc, over time");
+    expect([...lanesWrap.querySelectorAll(".lane .nm")].map((n) => n.textContent)).toEqual(["Arc lead", "Brand", "Ops"]);
     expect(feedRows(panel).map(feedSummary)[0]).toBe("Ada | finished | Chat footer tidy-up");
     // Clicking the filed task's title switches to the Tasks tab and opens that task!
     (feedRows(panel)[0].querySelector(".act-f-title") as HTMLButtonElement).click();

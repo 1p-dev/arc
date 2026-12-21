@@ -1,15 +1,15 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { clearArcLiveGlobals, runArcLiveScripts } from "@/components/apps/arc-live.test-helpers";
-import { isAtWork, justFinishedOf, nameOf, runStartsOf, workingGroupsOf } from "@/components/org-popup/org-model";
+import { isAtWork, nameOf, runStartsOf, workingGroupsOf } from "@/components/org-popup/org-model";
 import { readSnapshot } from "@/components/org-popup/org-snapshot";
 import type { OrgJournalEntry, OrgSession } from "@/components/org-popup/org-types";
-import { ADA, DIVISIONS, ENTRIES, HAWK, LUMI, MAI, MIN, NOW, SESSIONS, WREN, journalEntry, session } from "./org-popup-fixtures";
+import { ADA, DIVISIONS, ENTRIES, HAWK, LUMI, MAI, MIN, NOW, SESSIONS, journalEntry, session } from "./org-popup-fixtures";
 
 /**
  * The organisation pop-up (TypeScript, in the UI) and Live arc (plain script,
  * served unbuilt) cannot import one another, so this runs both over the exact
  * same `arc.tree` and `journal.query` gateway responses and checks that they
- * agree on names, who is actively working, and what recently finished.
+ * agree on names and who is actively working.
  */
 
 type Answers = Record<string, unknown>;
@@ -32,7 +32,6 @@ type AppModel = {
   nameOf: (session?: unknown, entry?: unknown, divisionNames?: Map<string, string>) => string;
   divisionNamesOf: (tree: unknown) => Map<string, string>;
   runningOf: (tree: unknown, entries: unknown[]) => Array<{ key: string; name: string; line: string; since: number | null }>;
-  doneOf: (tree: unknown, entries: unknown[], limit: number) => Array<{ key: string; title: string; sessionKey: string }>;
   runStartsOf: (entries: unknown[]) => Map<string, number>;
   isAtWork: (session: OrgSession, starts?: Map<string, number>) => boolean;
 };
@@ -109,16 +108,5 @@ describe("parity between the organisation pop-up and Live arc", () => {
     expect(popupRunningKeys).toEqual(liveRunningKeys);
   });
 
-  it("agrees on the last three completed tasks and milestones", async () => {
-    const gw = gateway(SESSIONS, ENTRIES);
-    const { model, reads } = app();
-
-    const snap = await readSnapshot(gw.request, MAI, NOW);
-    const live = await reads.arc(gw, MAI, NOW);
-    const popupDone = justFinishedOf(snap!, 3).map((item) => ({ key: item.key, title: item.title, sessionKey: item.sessionKey }));
-    const liveDone = model.doneOf(live.tree, live.entries, 3).map((item) => ({ key: item.key, title: item.title, sessionKey: item.sessionKey }));
-
-    expect(popupDone).toEqual(liveDone);
-    expect(popupDone.map((item) => item.sessionKey)).toEqual([ADA, ADA, WREN]);
-  });
+  // Live arc dropped its "Recently done" list (`doneOf`) with the Now tab; completed work lives in Activity and Tasks.
 });

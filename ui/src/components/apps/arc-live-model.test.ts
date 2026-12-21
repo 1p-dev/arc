@@ -12,7 +12,6 @@ type Lane = { id: string; name: string; depth: number; gap: boolean; running: st
 type Thread = { key: string; lane: string; start: number; end: number | null; state: string; before: boolean; slot: number; sessionKey: string };
 type Mark = { id: number; lane: string; kind: string; major: boolean; who: string };
 
-type Card = { id: string; note: string; context: string; options: string[]; who: string; division: string; since: number; urgent: boolean };
 type Row = { key: string; sessionKey: string; title: string; note: string; who: string; division: string };
 type Model = {
   TOP: string;
@@ -20,14 +19,12 @@ type Model = {
   shownName: (text: unknown) => string;
   divisionNamesOf: (tree: unknown) => Map<string, string>;
   lanesOf: (tree: unknown, waiting?: unknown[]) => Lane[];
-  needsOf: (tree: unknown, needItems: unknown[]) => Card[];
   runningOf: (tree: unknown, entries: Entry[]) => Array<{ key: string; since: number | null; line: string; division: string; status: string }>;
   divisionName: (index: unknown, laneId: string, name?: string) => string;
   indexTree: (tree: unknown) => unknown;
   latestChatsOf: (tree: unknown, limit: number) => Array<{ key: string }>;
   feedOf: (tree: unknown, entries: Entry[], limit: number) => Array<{ id: number; who: string; division: string; sessionKey: string }>;
   holdsOf: (tree: unknown, waiting: unknown[]) => { blocked: Array<Row & { since: number }>; onHold: Array<Row & { since: number }> };
-  doneOf: (tree: unknown, entries: Entry[], limit: number) => Array<Row & { at: number }>;
   titleOf: (entry: { headline?: string | null; note?: string } | null) => string;
 };
 type Timeline = {
@@ -40,16 +37,12 @@ type Timeline = {
 
 let model: Model;
 let timeline: Timeline;
-let modeFor: (width: number) => string;
-let mountLayout: (stage: HTMLElement, parts: Record<string, HTMLElement>) => { apply: (width: number) => string };
 
 beforeAll(() => {
   runArcLiveScripts(["dom.js", "model.js", "lanes.js", "lists.js"]);
-  const w = window as unknown as { ArcLiveModel: Model; ArcLiveTimeline: Timeline; ArcLiveLayout: { modeFor: (width: number) => string; mount: typeof mountLayout } };
+  const w = window as unknown as { ArcLiveModel: Model; ArcLiveTimeline: Timeline };
   model = w.ArcLiveModel;
   timeline = w.ArcLiveTimeline;
-  modeFor = w.ArcLiveLayout.modeFor;
-  mountLayout = w.ArcLiveLayout.mount;
 });
 
 const NOW = Date.parse("2026-11-23T12:00:00Z");
@@ -58,23 +51,6 @@ const session = (key: string, extra: Record<string, unknown> = {}): Session => (
 const division = (id: string, name: string, leadKey: string) => ({ id, name, leadKey, managerKeys: [leadKey], counts: {} });
 let ids = 0;
 const entry = (sessionKey: string, minAgo: number, status: string, extra: Record<string, unknown> = {}): Entry => ({ id: (ids += 1), at: NOW - minAgo * MIN, who: sessionKey, sessionKey, status, urgency: "routine", taskId: null, note: `${status} ${minAgo}`, divisions: [], runtime: false, ...extra });
-
-/** One `arc.needs` item, as the gateway answers it: a question the chat asked the operator through the inbox. */
-let asked = 0;
-const need = (sessionKey: string, minAgo: number, extra: Record<string, unknown> = {}) => ({
-  id: `req-${(asked += 1)}`,
-  sessionKey,
-  label: null,
-  divisionId: null,
-  divisionName: null,
-  question: `Question ${minAgo}`,
-  context: null,
-  options: [],
-  urgency: "normal",
-  since: NOW - minAgo * MIN,
-  deadline: null,
-  ...extra,
-});
 
 /** An arc: a management chat, Arc (with UI and Runtime under it, through their leads' manager) and Platform. */
 function tree() {
@@ -270,74 +246,6 @@ describe("the time scale", () => {
   });
 });
 
-describe("Needs you", () => {
-  it("makes a card of each question the operator was asked: the question, its context and choices, who asked and where", () => {
-    const [card] = model.needsOf(tree(), [
-      need("designer", 3, {
-        question: "Which logo should the launch page use?",
-        context: "I recommend the wordmark. With no answer I keep the placeholder.",
-        options: ["Wordmark", "Monogram"],
-        divisionId: "ui-0f8684",
-      }),
-    ]);
-    expect(card).toMatchObject({
-      note: "Which logo should the launch page use?",
-      context: "I recommend the wordmark. With no answer I keep the placeholder.",
-      options: ["Wordmark", "Monogram"],
-      who: "Designer",
-      division: "UI",
-      since: NOW - 3 * MIN,
-      urgent: false,
-    });
-  });
-
-  it("lists them oldest first, keeping the server's order for two asked at the same moment", () => {
-    const cards = model.needsOf(tree(), [need("designer", 1, { id: "newest" }), need("designer", 9, { id: "tie-a" }), need("designer", 9, { id: "tie-b" }), need("designer", 20, { id: "oldest" })]);
-    expect(cards.map((card) => card.id)).toEqual(["oldest", "tie-a", "tie-b", "newest"]);
-  });
-
-  it("is urgent for canonical urgent and legacy critical", () => {
-    const cards = model.needsOf(tree(), ["urgent", "critical", "normal", "low", "fyi", undefined, "major", "emergency"].map((urgency, i) => need("designer", 10 - i, { urgency })));
-    expect(cards.map((card) => card.urgent)).toEqual([true, true, false, false, false, false, false, false]);
-  });
-
-  it("is empty when the operator was asked nothing", () => {
-    expect(model.needsOf(tree(), [])).toEqual([]);
-  });
-
-  it("names an asking chat the tree does not hold by the item's own label, else Unnamed chat, never by its key", () => {
-    const cards = model.needsOf(tree(), [
-      need("agent:main:gone", 9, { label: "Release helper", divisionId: "platform-9f8e7d" }),
-      need("agent:main:gone", 8, { label: "agent:main:gone" }),
-      need("agent:main:gone", 7, { label: null, divisionId: "no-such-1234ab" }),
-    ]);
-    expect(cards.map((card) => [card.who, card.division])).toEqual([
-      ["Release helper", "Platform"],
-      ["Unnamed chat", ""],
-      ["Unnamed chat", ""],
-    ]);
-  });
-
-  it("keeps every choice as text and drops what is not text, whatever the count", () => {
-    const fifty = Array.from({ length: 50 }, (_, i) => `Choice ${i + 1}`);
-    const [many, junk, none, absent] = model.needsOf(tree(), [
-      need("designer", 4, { options: fifty }),
-      need("designer", 3, { options: [null, "", 7, { a: 1 }, "Keep it"] }),
-      need("designer", 2, { options: [] }),
-      need("designer", 1, { options: undefined }),
-    ]);
-    expect(many.options).toEqual(fifty);
-    expect(junk.options).toEqual(["Keep it"]);
-    expect([none.options, absent.options]).toEqual([[], []]);
-  });
-
-  it("carries hostile question, context and choices through untouched, as plain strings", () => {
-    const hostile = "<img src=x onerror=alert(1)>" + "W".repeat(5000);
-    const [card] = model.needsOf(tree(), [need("designer", 1, { question: hostile, context: hostile, options: [hostile] })]);
-    expect([card.note, card.context, card.options]).toEqual([hostile, hostile, [hostile]]);
-  });
-});
-
 describe("the lists", () => {
   it("list the chats running now, the one that spoke last first, with when its run started", () => {
     const running = model.runningOf(tree(), [entry("designer", 12, "active", { runtime: true }), entry("designer", 40, "active", { runtime: true })]);
@@ -472,42 +380,17 @@ describe("the lists", () => {
   });
 
   // Frank, 25 Nov 2026 15:28: rows titled "#254 green at edfaa939b3 (runner-3: …" and "PR #251 at 2be4629e91 (on main …".
-  it("title what is held up and what finished in plain words: the headline, else a first sentence with no id, else the chat", () => {
-    const done = model.doneOf(
-      tree(),
-      [
-        entry("designer", 1, "completed", { taskId: "a", headline: "Logo shipped", note: "Merged at 74224f1f10." }),
-        entry("designer", 2, "completed", { taskId: "b", headline: "Fix in 1p-dev/arc#303", note: "Wordmark drawn. Head e7f6c48edb." }),
-        entry("designer", 3, "completed", { taskId: "c", note: "#254 green at edfaa939b3 (runner-3)." }),
-      ],
-      10,
-    );
-    expect(done.map((row) => row.title)).toEqual(["Logo shipped", "Wordmark drawn.", "Designer"]);
-    const holds = model.holdsOf(tree(), [{ id: 1, taskId: "pr", sessionKey: "designer", status: "waiting", note: "PR #251 at 2be4629e91 (on main a1b17cd16d): tsgo and lint.", since: NOW - MIN }]);
-    expect(holds.onHold.map((row) => [row.title, row.who])).toEqual([["Designer", "Designer"]]);
-  });
-
-  it("list what finished lately newest first, each task once, leaving out the runtime's rows and single steps", () => {
-    const done = (limit: number) =>
-      model.doneOf(
-        tree(),
-        [
-          entry("designer", 1, "completed", { taskId: "logo", note: "Logo picked. The wordmark is on the page." }),
-          entry("ui-lead", 2, "completed", { runtime: true, note: "Run finished." }),
-          entry("designer", 3, "completed", { taskId: "logo", note: "Logo drafted." }),
-          entry("ui-lead", 4, "completed", { scale: "step", note: "Step done." }),
-          entry("platform-lead", 5, "active", { taskId: "deploy", note: "Deploying." }),
-          entry("platform-lead", 6, "completed", { note: "Deploy done." }),
-          entry("main", 7, "completed", { taskId: "brief", note: "Brief written." }),
-        ],
-        limit,
-      );
-    expect(done(10).map((row) => [row.title, row.who, row.division, row.at])).toEqual([
-      ["Logo picked.", "Designer", "UI", NOW - MIN],
-      ["Deploy done.", "Platform manager", "Platform", NOW - 6 * MIN],
-      ["Brief written.", "Launch", "", NOW - 7 * MIN],
+  it("title what is held up in plain words: the headline, else a first sentence with no id, else the chat", () => {
+    const holds = model.holdsOf(tree(), [
+      { id: 1, taskId: "a", sessionKey: "designer", status: "waiting", headline: "Logo review", note: "Merged at 74224f1f10.", since: NOW - MIN },
+      { id: 2, taskId: "b", sessionKey: "designer", status: "waiting", headline: "Fix in 1p-dev/arc#303", note: "Wordmark drawn. Head e7f6c48edb.", since: NOW - 2 * MIN },
+      { id: 3, taskId: "pr", sessionKey: "designer", status: "waiting", note: "PR #251 at 2be4629e91 (on main a1b17cd16d): tsgo and lint.", since: NOW - 3 * MIN },
     ]);
-    expect(done(2).map((row) => row.title)).toEqual(["Logo picked.", "Deploy done."]);
+    expect(holds.onHold.map((row) => [row.title, row.who])).toEqual([
+      ["Logo review", "Designer"],
+      ["Wordmark drawn.", "Designer"],
+      ["Designer", "Designer"],
+    ]);
   });
 });
 
@@ -543,34 +426,5 @@ describe("a row's short title", () => {
     expect(long).toBe("Box whole-tree flakes fixed: cause CPU oversubscription on…");
     // One word longer than the room is cut where the room ends.
     expect(model.titleOf({ note: "a".repeat(80) })).toBe("a".repeat(59) + "…");
-  });
-});
-
-describe("the layout", () => {
-  // Frank, 25 Nov 2026 15:28: one column where two would cramp, and never a third column.
-  it("is one column on a phone, a side panel and a narrow page, and two on a page with room for both", () => {
-    expect([390, 420, 699, 859, 860, 1140, 1440, 2200].map(modeFor)).toEqual(["one", "one", "one", "one", "two", "two", "two", "two"]);
-  });
-
-  // The Arc lead, 25 Nov 2026 16:23: on a wide page Needs you is often empty, so Recently done goes under the write box
-  // rather than at the foot of the long right column. One column keeps its order.
-  it("puts Recently done under the write box in two columns, and after what is held in one", () => {
-    const stage = document.createElement("div");
-    const names = ["needs", "message", "lanes", "running", "holds", "done"];
-    const layout = mountLayout(stage, Object.fromEntries(names.map((name) => [name, Object.assign(document.createElement("section"), { id: name })])));
-    const idOf = (wrap: Element) => wrap.firstElementChild?.id;
-    const columns = () => [...stage.children].map((child) => (child.classList.contains("col") ? [...child.children].map(idOf) : idOf(child)));
-    layout.apply(1440);
-    expect(columns()).toEqual([
-      ["needs", "message", "done"],
-      ["lanes", "running", "holds"],
-    ]);
-    layout.apply(420);
-    expect(columns()).toEqual(["needs", "message", "running", "holds", "done", "lanes"]);
-    layout.apply(1024);
-    expect(columns()).toEqual([
-      ["needs", "message", "done"],
-      ["lanes", "running", "holds"],
-    ]);
   });
 });

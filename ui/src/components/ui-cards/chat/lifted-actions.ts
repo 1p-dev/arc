@@ -3,8 +3,7 @@
  * place only. The main app's entry view hands the hidden actions to every card in its thread through
  * `HiddenCardActionsContext`.
  *
- * The two helpers are Live arc's (apps-ui/EntryThread.tsx), taken as they are. That file keeps its own copy until
- * Live arc's inbox is deleted: changing it means rebuilding the committed chat-thread bundle for apps.
+ * These helpers are the only copy.
  */
 import { createContext } from "react";
 import type { CardRecord } from "@/components/ui-cards/host/cardRecord";

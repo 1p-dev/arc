@@ -1,25 +1,9 @@
 /** @vitest-environment jsdom */
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { appQuestionChoices, appQuestionText } from "@/apps-ui/question-readers";
+import { describe, expect, it, vi } from "vitest";
 import { APP_PORT_KINDS, type AppPortMessage } from "./app-frame-protocol";
 import { pageOpenCheck, readAppOpen } from "./app-open";
 import { APP_WINDOW_OPEN_MESSAGE, readAppWindowOpen } from "./app-open-actions";
 import { relayAppPort, type PortLike } from "./app-relay";
-import { clearArcLiveGlobals, runArcLiveScripts } from "./arc-live.test-helpers";
-
-type QuestionApi = {
-  context: (
-    text: unknown,
-    openLink?: ((href: string) => void) | null,
-    checkWorkspace?: ((href: string) => Promise<boolean> | boolean) | null,
-  ) => HTMLElement | null;
-  openHref: (opener: { open: (kind: string, ref: string) => void }, href: string) => boolean;
-};
-
-afterEach(() => {
-  clearArcLiveGlobals();
-  document.body.innerHTML = "";
-});
 
 function res(ok: boolean, payload?: unknown) {
   return { type: "res" as const, id: "1", ok, payload };
@@ -124,69 +108,6 @@ describe("app open: workspace:// links (A-1127-20)", () => {
       { t: APP_PORT_KINDS.canOpenRes, id: "3", allowed: false },
       { t: APP_PORT_KINDS.canOpenRes, id: "1", allowed: true },
       { t: APP_PORT_KINDS.canOpenRes, id: "2", allowed: false },
-    ]);
-  });
-
-  it("renders workspace:// links in Live arc as plain text until access resolves, and upgrades only allowed links", async () => {
-    (window as unknown as { PlayerOneUI: unknown }).PlayerOneUI = {
-      questionText: appQuestionText,
-      questionChoices: appQuestionChoices,
-    };
-    runArcLiveScripts(["dom.js", "question.js"]);
-    const question = (window as unknown as { ArcLiveQuestion: QuestionApi }).ArcLiveQuestion;
-
-    let resolveAllowed!: (ok: boolean) => void;
-    let resolveDenied!: (ok: boolean) => void;
-    const checkWorkspace = vi.fn((ref: string) => {
-      if (ref.includes("ws-ok")) {
-        return new Promise<boolean>((resolve) => {
-          resolveAllowed = resolve;
-        });
-      }
-      return new Promise<boolean>((resolve) => {
-        resolveDenied = resolve;
-      });
-    });
-
-    const open = vi.fn();
-    const box = question.context(
-      "Review [skill](workspace://ws-ok/skills/SKILL.md), [secret](workspace://ws-other/secret.md), [PR #1](https://github.com/1p-dev/arc/pull/1), and [the chat](/chat/agent/main/main).",
-      (href) => {
-        question.openHref({ open }, href);
-      },
-      checkWorkspace,
-    );
-    expect(box).not.toBeNull();
-    document.body.appendChild(box!);
-
-    // Before access resolves: workspace links are plain text (NO <a href="#workspace">), while https & chat links draw.
-    expect([...box!.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual([
-      "https://github.com/1p-dev/arc/pull/1",
-      "/chat/agent/main/main",
-    ]);
-    expect(box!.querySelector('a[href="#workspace"]')).toBeNull();
-    expect(box!.textContent).toContain("skill");
-    expect(box!.textContent).toContain("secret");
-
-    resolveAllowed(true);
-    resolveDenied(false);
-    await Promise.resolve();
-    await Promise.resolve();
-
-    // After resolution: only ws-ok upgraded to a.ws-link; ws-other remains plain text with no anchor.
-    const links = [...box!.querySelectorAll("a")];
-    expect(links).toHaveLength(3);
-    expect(links[0].className).toBe("ws-link");
-    expect(links[0].getAttribute("href")).toBe("#workspace");
-    expect(links[0].textContent).toBe("skill");
-    expect(links[0].querySelector("svg")).not.toBeNull();
-    expect(links.some((a) => a.textContent === "secret")).toBe(false);
-
-    links.forEach((a) => a.click());
-    expect(open.mock.calls).toEqual([
-      ["workspace", "workspace://ws-ok/skills/SKILL.md"],
-      ["link", "https://github.com/1p-dev/arc/pull/1"],
-      ["chat", "agent:main:main"],
     ]);
   });
 });

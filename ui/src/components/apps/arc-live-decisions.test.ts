@@ -2,11 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { arcLiveFile, arcLiveScripts, clearArcLiveGlobals, runArcLiveScripts } from "./arc-live.test-helpers";
 
 /**
- * The live arc's Decisions tab (`runtime/assets/apps/arc-live/decisions.js`) against a fake SDK: the questions waiting
- * on the operator answered with Now's own component (`ArcLiveNeeds.answerBox`), the filed decisions (`arc.records.list`)
- * settled newest first and those not decided yet, a title that opens the chat holding a decision, a row that opens in
- * place to what it replaces, the calm line where the filed decisions cannot be read, faces, no ids, and lists that
- * hold still while the person types.
+ * The live arc's Decisions tab (`runtime/assets/apps/arc-live/decisions.js`) against a fake SDK: a record only (no
+ * waiting list, badge or answer controls), the filed decisions (`arc.records.list`) settled newest first and those not
+ * decided yet, a title that opens the chat holding a decision, a row that opens in place to what it replaces, the calm
+ * line where the filed decisions cannot be read, faces, no ids, and lists that hold still while focus is on them.
  */
 
 const LEAD = "agent:main:lead";
@@ -177,7 +176,6 @@ async function asked(gw: ReturnType<typeof fakeGateway>) {
 }
 
 const panel = () => document.getElementById("panel-decisions") as HTMLElement;
-const waiting = () => panel().querySelector(".rc-wait") as HTMLElement;
 /** What the page sent that is not one of its reads. */
 const READS = ["arc.tree", "arc.waiting", "arc.needs", "journal.query", "arc.records.list"];
 const sent = (gw: ReturnType<typeof fakeGateway>) => gw.request.mock.calls.filter(([method]) => !READS.includes(method));
@@ -206,61 +204,20 @@ afterEach(() => {
   for (const name of Object.keys(window)) if (name.startsWith("ArcLive")) delete (window as unknown as Record<string, unknown>)[name];
 });
 
-describe("what waits on the operator, on Decisions", () => {
-  // Mai, 17 Dec 2026 14:54: answering his questions anywhere but the Inbox is the old inbox. Decisions is the record of
-  // what was decided: what waits is a count and Open Inbox, and nothing on the page answers it.
-  it("says how many questions wait and opens the Inbox on a press, with nothing on the page to answer them by", async () => {
+describe("Decisions is a record only", () => {
+  it("shows no waiting list, no count, no badge, no Open Inbox link and no answer controls even when questions wait", async () => {
     const gw = start(fakeGateway({ needs: [ROUTINE, asking("plain", 2)] }));
     await settle();
     await openTab("decisions");
-    const wait = waiting();
-    expect([wait.querySelector(".rc-wh .count")?.textContent, wait.querySelector(".nwait")?.textContent, wait.dataset.n]).toEqual(["2", "2 questions wait on you in the Inbox.", "2"]);
-    expect(wait.textContent).not.toContain(ROUTINE.question);
+    expect(panel().querySelector(".rc-wait")).toBeNull();
+    expect(panel().querySelector('[data-testid="arc-decisions-open-inbox"]')).toBeNull();
+    expect(panel().textContent).not.toContain("Waiting on you");
+    expect(panel().textContent).not.toContain(ROUTINE.question);
     expect(panel().querySelectorAll("input, textarea, .ans-area, .ni, .opt")).toHaveLength(0);
-    expect(gw.open).not.toHaveBeenCalled();
-    (wait.querySelector('[data-testid="arc-decisions-open-inbox"]') as HTMLButtonElement).click();
-    expect(gw.open.mock.calls).toEqual([["inbox", ""]]);
-    expect(sent(gw)).toEqual([]);
-  });
-
-  it("counts on as questions are asked and settled, with a + when the read was cut short", async () => {
-    const gw = start(fakeGateway({ needs: [ROUTINE] }));
-    await settle();
-    await openTab("decisions");
-    expect(waiting().querySelector(".nwait")?.textContent).toBe("1 question waits on you in the Inbox.");
-    gw.needs.push(asking("asked-later", 0));
-    await asked(gw);
-    expect(waiting().querySelector(".rc-wh .count")?.textContent).toBe("2");
-    gw.needs.splice(0, 2);
-    await asked(gw);
-    expect([(waiting().querySelector(".nlink") as HTMLElement).hidden, (waiting().querySelector(".rc-calm") as HTMLElement).hidden]).toEqual([true, false]);
-    document.body.innerHTML = "";
-    start(fakeGateway({ needsRead: { ok: true, payload: { ok: true, rootKey: LEAD, truncated: true, items: [ROUTINE, asking("b", 1)] } } }));
-    await settle();
-    await openTab("decisions");
-    expect([waiting().querySelector(".rc-wh .count")?.textContent, waiting().querySelector(".nwait")?.textContent]).toEqual(["2+", "2+ questions wait on you in the Inbox."]);
-  });
-
-  it("puts no number on the Decisions tab: it is the record, and what waits is counted in the Inbox", async () => {
-    start(fakeGateway({ needs: [ROUTINE, asking("plain", 2)] }));
-    await settle();
     const count = document.querySelector("#tab-decisions .count");
     expect(count === null || (count as HTMLElement).hidden).toBe(true);
     expect(document.getElementById("tab-decisions")?.getAttribute("aria-label")).toBeNull();
-  });
-
-  it("goes calm when nothing waits, and never calls it calm when the questions could not be read", async () => {
-    start(fakeGateway({ needs: [] }));
-    await settle();
-    await openTab("decisions");
-    const calm = waiting().querySelector(".rc-calm") as HTMLElement;
-    expect([calm.hidden, calm.textContent, waiting().dataset.n]).toEqual([false, "Nothing waits on you.", "0"]);
-    document.body.innerHTML = "";
-    start(fakeGateway({ needsRead: { ok: false, error: { code: "UNAVAILABLE", message: "The operator inbox is down." } } }));
-    await settle();
-    await openTab("decisions");
-    expect((waiting().querySelector(".rc-calm") as HTMLElement).textContent).toBe("Questions for you could not be read. This is not an all clear: look in the Inbox.");
-    expect((waiting().querySelector(".nlink") as HTMLElement).hidden).toBe(true);
+    expect(sent(gw)).toEqual([]);
   });
 });
 
@@ -270,9 +227,9 @@ describe("the filed decisions", () => {
   it("reads them once the tab is shown: the open ones whole, the settled 24, both newest first", async () => {
     const gw = start();
     await settle();
-    expect(gw.request.mock.calls.filter(([method]) => method === "arc.records.list")).toHaveLength(0);
+    expect(gw.request.mock.calls.filter(([method, params]) => method === "arc.records.list" && params.kind === "decision")).toHaveLength(0);
     await openTab("decisions");
-    expect(gw.request.mock.calls.filter(([method]) => method === "arc.records.list")).toEqual([
+    expect(gw.request.mock.calls.filter(([method, params]) => method === "arc.records.list" && params.kind === "decision")).toEqual([
       ["arc.records.list", { sessionKey: LEAD, kind: "decision", limit: 1000, open: true, order: "newest" }],
       ["arc.records.list", { sessionKey: LEAD, kind: "decision", limit: 24, open: false, order: "newest" }],
     ]);
@@ -484,7 +441,7 @@ describe("the filed decisions", () => {
     ["the search stopped short", refusal("search_incomplete"), "Arc could not find the record repo in this project's workspaces, so its filed decisions are not shown."],
     ["the repo is in a protected folder", refusal("protected_path"), "The record repo is in a protected folder, so its filed decisions are not shown."],
     ["the chat is not known", refusal("unknown_session"), "This chat is not known here, so its arc's filed decisions are not shown."],
-  ])("says why in one calm line when %s, with the questions still on top", async (_how, records, why) => {
+  ])("says why in one calm line when %s", async (_how, records, why) => {
     start(fakeGateway({ records }));
     await settle();
     await openTab("decisions");
@@ -492,8 +449,7 @@ describe("the filed decisions", () => {
     expect(panel().querySelectorAll(".rc")).toHaveLength(0);
     // With no filed decisions to show, the journal's last 7 days are searched, and say so when they hold none.
     expect((panel().querySelector(".rc-empty") as HTMLElement).textContent).toBe("No decision in the journal's last 7 days.");
-    // What waits stays on top, as a count.
-    expect(waiting().querySelector(".rc-wh .count")?.textContent).toBe("1");
+    expect(panel().querySelector(".rc-wait")).toBeNull();
   });
 });
 
@@ -534,8 +490,7 @@ describe("the journal's decisions", () => {
     const times = [...panel().querySelectorAll('.rc-sec[data-section="settled"] .rc time')] as HTMLElement[];
     expect(times.map((t) => t.textContent)).toEqual(["7 min ago", "6 min ago"]);
     expect(times.every((t) => /2026/.test(t.title))).toBe(true);
-    // What waits stays on top, as a count.
-    expect(waiting().querySelector(".rc-wh .count")?.textContent).toBe("1");
+    expect(panel().querySelector(".rc-wait")).toBeNull();
   });
 
   // Arc lead, 25 Nov 2026 15:01: today's decisions say "ruling" or quote Frank, and none began "Decided".
@@ -602,20 +557,19 @@ describe("the whole Decisions page", () => {
     expect([frank.querySelector("img"), frank.textContent]).toEqual([null, "FR"]);
   });
 
-  // Frank, 23 Nov 2026: the screen never moves under someone typing or tapping. The count of what waits is a number,
-  // not a list, so it moves on at once; the settled decisions wait behind their pill while focus is on one of them.
-  it("holds the decisions still while focus is on one, and counts a new question at once", async () => {
+  // Frank, 23 Nov 2026: the screen never moves under someone typing or tapping. The settled decisions wait behind their
+  // pill while focus is on one of them.
+  it("holds the decisions still while focus is on one, and draws a new decision once focus leaves", async () => {
     const gw = start(fakeGateway({ needs: [ROUTINE] }));
     await settle();
     await openTab("decisions");
     const title = panel().querySelector<HTMLButtonElement>(".rc-lists .rc button") as HTMLButtonElement;
     title.focus();
-    gw.needs.push(asking("asked-later", 0));
     gw.decisions.push(record("D-5555eeee", "Launch on a Tuesday", "decided", "Frank", BRAND, "2026-11-25"));
     // The filed decisions are read again on a read of the arc once a minute has passed.
     vi.advanceTimersByTime(60_000);
     await asked(gw);
-    expect(waiting().querySelector(".rc-wh .count")?.textContent).toBe("2");
+    expect(panel().querySelector(".rc-wait")).toBeNull();
     expect(titlesIn("settled")).not.toContain("Launch on a Tuesday");
     expect([...panel().querySelectorAll<HTMLButtonElement>(".held-pill")].filter((pill) => !pill.hidden).map((pill) => pill.textContent)).toEqual(["1 new"]);
     title.blur();

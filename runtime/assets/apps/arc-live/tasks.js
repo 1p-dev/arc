@@ -33,6 +33,8 @@
   var MAX_IDS = 500;
   /** How long the search waits after the last key before it asks the feed. */
   var SEARCH_WAIT_MS = 300;
+  /** Chats drawn under Running now at the top of Tasks. */
+  var RUNNING_LENGTH = 6;
 
   function mount(ctx) {
     var last = null;
@@ -73,9 +75,16 @@
       },
       keyOf,
     );
+    var lists = window.ArcLiveLists;
+    var running = lists && lists.mountRunning ? lists.mountRunning(ctx.openChat) : null;
+    var holds = lists && lists.mountHolds ? lists.mountHolds(ctx.openChat) : null;
+    var runningWrap = running ? h("div", { class: "tk-running", hidden: true }, running.el) : null;
+    var holdsWrap = holds ? h("div", { class: "tk-holds", hidden: true }, holds.el) : null;
     var el = h(
       "section",
       { class: "rc-page rc-tasks" },
+      runningWrap,
+      holdsWrap,
       h("div", { class: "rc-tools" }, search, h("label", { class: "rc-pick" }, h("span", null, "Division"), division)),
       note,
       h("div", { class: "rc-held" }, hold.pill, box),
@@ -622,9 +631,24 @@
       last = read;
       now = at;
       index = model.indexTree(read.tree);
+      if (running && runningWrap) {
+        runningWrap.hidden = false;
+        running.update(model.runningOf(read.tree, read.entries), RUNNING_LENGTH, at);
+      }
+      if (holds && holdsWrap) {
+        holdsWrap.hidden = false;
+        holds.update(model.holdsOf(read.tree, read.waiting ? read.waiting.items : []), at);
+      }
       if (isShown()) readAll(false);
       else if (wantsUnderWay()) readUnderWay(false);
       draw();
+    }
+
+    function onProjectChange() {
+      last = null;
+      root = null;
+      if (runningWrap) runningWrap.hidden = true;
+      if (holdsWrap) holdsWrap.hidden = true;
     }
 
     function shown() {
@@ -636,6 +660,7 @@
     return {
       el: el,
       update: update,
+      onProjectChange: onProjectChange,
       shown: shown,
       showTask: reveal,
       count: function () {
