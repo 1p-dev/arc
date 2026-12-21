@@ -8,7 +8,7 @@
 import { randomUUID } from "node:crypto";
 import { playerOneStatePath } from "../canon/paths.js";
 import { SessionStore } from "../config/sessions.js";
-import { appendSystemEntry, type AppendSystemEntryResult } from "../gateway/system-entry.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { hasActiveVoiceCall } from "./sessions.js";
 
@@ -37,6 +37,8 @@ const modeState = resolveGlobalSingleton<ConversationModeState>(
   Symbol.for("player-one.voice.conversation-mode-state"),
   () => ({ speakBackBySession: new Map<string, ActiveModeRecord>() }),
 );
+
+const log = createSubsystemLogger("voice");
 
 const ENABLE_RETRY_DELAYS_MS = [1_000, 3_000, 10_000] as const;
 
@@ -141,22 +143,51 @@ function modeEntryText(enabled: boolean): string {
   );
 }
 
-function appendModeEntry(record: ActiveModeRecord, enabled: boolean): AppendSystemEntryResult {
-  return appendSystemEntry({
-    sessionKey: record.sessionKey,
-    type: "mode-change",
-    severity: "info",
-    text: modeEntryText(enabled),
-    rollupKey: `mode:${SPEAK_BACK_MODE}`,
-    modelContextLimit: 1,
-    data: {
-      source: "conversation-mode",
-      mode: SPEAK_BACK_MODE,
-      enabled,
-      activationId: record.activationId,
-    },
-    idempotencyKey: `mode:${SPEAK_BACK_MODE}:${enabled ? "on" : "off"}:${record.activationId}`,
-  });
+type PassiveDelivery = typeof import("../agents/session-input/passive-entry.runtime.js");
+let passiveDelivery: PassiveDelivery | undefined;
+
+/**
+ * Tell the chat its mode changed, in transcript order, without waking it.
+ *
+ * Through the passive helper, not a plain `appendSystemEntry`: a toggle mostly
+ * lands while a run is going (the agent is answering), and a direct append
+ * then writes to the file under pi's live session manager. pi parents its next
+ * message on its own in-memory leaf, so the entry is left on a dead side
+ * branch and never reaches the model; only an "on" written between runs got
+ * through, and the agent kept calling audio_say after Speak back was off. The
+ * helper steers the entry into the running turn, or appends it in the
+ * session's lane when nothing runs.
+ *
+ * Only the load is awaited: the steer is decided synchronously on the call,
+ * and a lane append waits for any turn ahead of it, which the toggle must not.
+ */
+async function deliverModeEntry(record: ActiveModeRecord, enabled: boolean): Promise<void> {
+  try {
+    passiveDelivery ??= await import("../agents/session-input/passive-entry.runtime.js");
+  } catch (error) {
+    // The mode itself is already saved; a missing notice must not fail the toggle.
+    log.warn(`speak back mode entry not delivered: ${error instanceof Error ? error.message : String(error)}`);
+    return;
+  }
+  void passiveDelivery
+    .deliverPassiveSystemEntry({
+      sessionKey: record.sessionKey,
+      type: "mode-change",
+      severity: "info",
+      text: modeEntryText(enabled),
+      rollupKey: `mode:${SPEAK_BACK_MODE}`,
+      modelContextLimit: 1,
+      data: {
+        source: "conversation-mode",
+        mode: SPEAK_BACK_MODE,
+        enabled,
+        activationId: record.activationId,
+      },
+      idempotencyKey: `mode:${SPEAK_BACK_MODE}:${enabled ? "on" : "off"}:${record.activationId}`,
+    })
+    .catch((error: unknown) => {
+      log.warn(`speak back mode entry not delivered: ${error instanceof Error ? error.message : String(error)}`);
+    });
 }
 
 async function materialiseEnabledMode(record: ActiveModeRecord): Promise<boolean> {
@@ -168,7 +199,7 @@ async function materialiseEnabledMode(record: ActiveModeRecord): Promise<boolean
   if (current?.activationId === record.activationId && current.agentId === record.agentId) {
     current.pending = false;
   }
-  appendModeEntry(record, true);
+  await deliverModeEntry(record, true);
   return true;
 }
 
@@ -227,7 +258,7 @@ export async function setSpeakBackMode(params: {
   const record: ActiveModeRecord = { activationId, agentId, sessionKey, pending: false };
   const stateResult = await persistSpeakBackMode(record, false);
   if (stateResult !== "no-entry") {
-    appendModeEntry(record, false);
+    await deliverModeEntry(record, false);
   }
   return { enabled: false, changed: true };
 }
