@@ -452,14 +452,12 @@ function lexPieces(text: string, rangeStart: number, rangeEnd: number): Piece[] 
       continue;
     }
 
-    // Arithmetic, `$(( … ))` or a `(( … ))` command: its `<<` is a shift, not a here-document.
-    if ((ch === "$" && next === "(" && text[index + 2] === "(") || (ch === "(" && next === "(" && wordStart < 0)) {
-      const open = ch === "$" ? index + 1 : index;
-      const end = findArithmeticClose(text, open, rangeEnd);
+    // An arithmetic `(( … ))` command: its `<<` is a shift, not a here-document. (`$(( … ))` is bounded by the `$(`
+    // path below, which reads no here-document past its own close.)
+    if (ch === "(" && next === "(" && wordStart < 0) {
+      const end = findArithmeticClose(text, index, rangeEnd);
       if (end >= 0) {
-        if (ch === "(") {
-          endPiece(false);
-        }
+        endPiece(false);
         take(index, end);
         index = end + 1;
         continue;
@@ -745,7 +743,9 @@ function blankExpandableRange(text: string, units: string[], start: number, end:
     // here-document a builtin reads), so `rm -f $S` after it may get `-r`: kept for the loose scan to read.
     if (ch === "$" && text[i + 1] === "{") {
       const close = findBalancedClose(text, i + 1, "{", "}", end);
-      if (close >= 0 && /^!?[A-Za-z_][A-Za-z0-9_]*(?:\[[^\]]*\])?:?=/u.test(text.slice(i + 2, close))) {
+      const inner = close >= 0 ? text.slice(i + 2, close) : "";
+      // A single-word default is kept: `-r` can be a flag, and `x` as IFS can split one out of a later word.
+      if (close >= 0 && /^!?[A-Za-z_][A-Za-z0-9_]*(?:\[[^\]]*\])?:?=/u.test(inner) && !/[\s`]|\$\(/u.test(inner)) {
         i = close + 1;
         continue;
       }

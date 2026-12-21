@@ -719,6 +719,10 @@ const SHELL_FED_NEIGHBOURS_THAT_PASS = [
   'echo "${X:=a}"; (echo ok); rm -f /tmp/a.txt',
   "cat > cfg.sh <<EOF\nDIR=${DIR:=/srv}\nEOF\n(echo ok); rm -f /tmp/a.txt",
   'git commit -m "note ${X:=y} about rm -rf"',
+  // Defaults that hold ordinary text.
+  "echo \"${A:=$(echo 'rm -rf note')}\"",
+  "cat > n.md <<EOF\n${A:=$(echo 'rm -rf note')}\nEOF",
+  'echo "${A:=rm -rf /tmp/v}"',
 ];
 
 describe("a recursive forced delete, for the agent-confirm gate", () => {
