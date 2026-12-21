@@ -33,7 +33,7 @@ import {
 import {
   answerOwnQuestionHere,
   closeOwnEntry,
-  listOwnQuestions,
+  listOwnEntries,
   MAX_OPEN_QUESTIONS_PER_CHAT,
   moveOwnReminder,
   questionReachedAChannel,
@@ -47,6 +47,7 @@ import { QUIET_ASK_DEFAULT_REMIND_MS, QUIET_ASK_MIN_REMIND_MS } from "../../../c
 import type { OperatorRequest } from "../../../channels/operator/registry.js";
 import {
   extractFreeFormNotificationTags,
+  extractNotificationKindFromTags,
   normalizeNotificationLevel,
   URGENT_REASON_REQUIRED_MESSAGE,
   URGENT_REASON_TOO_LONG_MESSAGE,
@@ -216,6 +217,10 @@ const MESSAGES: Record<string, string> = {
   already_dismissed: "That entry was already dismissed by the operator.",
   already_closed: "That entry was already closed.",
   already_cancelled: "That question was already taken off.",
+  already_read:
+    "The operator has already read that information entry, so it can no longer change. Use inform for a new one.",
+  info_takes_no_choices:
+    "An information entry has nothing to answer, so it takes no options or recommendation. Use ask for a question.",
   already_timed_out: "That question has expired.",
   already_sent_to_channels:
     "That question has already gone to the operator's channels, so its text cannot change. Use replace to ask a new one in its place.",
@@ -377,7 +382,7 @@ async function run(
         : failure(informed);
     }
     case "list":
-      return ok({ questions: listOwnQuestions(sessionKey).map(summary) });
+      return ok({ questions: listOwnEntries(sessionKey).map(summary) });
     case "update": {
       const bodyCheck =
         input.body !== undefined ? validateInboxBody(input.body) : { ok: true as const, value: undefined };
@@ -503,12 +508,13 @@ function optional<K extends string>(key: K, value: number | undefined): { [P in 
   return (value === undefined ? {} : { [key]: value }) as { [P in K]?: number };
 }
 
-/** One open question, as `list` shows it. */
+/** One open question, or an unread information entry (`kind: "info"`), as `list` shows it. */
 function summary(request: OperatorRequest) {
   const waitingForReminder = Boolean(request.remindAt) && !request.escalatedAt;
   const freeTags = extractFreeFormNotificationTags(request.tags);
   return {
     requestId: request.id,
+    ...(extractNotificationKindFromTags(request.tags) === "info" ? { kind: "info" } : {}),
     question: request.question,
     ...(request.tagline ? { tagline: request.tagline } : {}),
     ...(request.priority ? { priority: request.priority } : {}),
