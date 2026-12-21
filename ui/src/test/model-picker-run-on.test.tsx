@@ -688,6 +688,97 @@ describe("New-chat Run on picker inside ModelEffortPicker", () => {
     expect(agyRow.textContent).not.toContain("other-pc");
   });
 
+  it("skips unavailable sign-ins from pool.harnessSignIns instead of re-admitting them via harnessSignInRefs", async () => {
+    state.gateway.request.mockImplementation(async (method: string) => {
+      if (method === "routing.test") {
+        return {
+          ok: true,
+          payload: {
+            route: { poolId: "pool-claude", primary: { provider: "openai", model: "gpt-6-sol" }, fallbacks: [], source: "default" },
+            effort: [],
+            activePool: { id: "pool-claude", name: "Claude Code Pool", source: "agent", exists: true },
+            sessionPool: null,
+            projectPoolPolicy: null,
+          },
+        };
+      }
+      if (method === "routing.eligibleHarnesses") {
+        return {
+          ok: true,
+          payload: {
+            pool: { id: "pool-claude", name: "Claude Code Pool" },
+            harnesses: [
+              { harness: "arc", eligible: true },
+              { harness: "antigravity", eligible: true },
+            ],
+          },
+        };
+      }
+      if (method === "pools.list") {
+        return {
+          ok: true,
+          payload: {
+            pools: [
+              {
+                id: "pool-claude",
+                name: "Claude Code Pool",
+                harnessSignInRefs: ["google-antigravity:node-host.example.com-wsl:d1-1p"],
+                harnessSignIns: [
+                  {
+                    profileId: "google-antigravity:node-host.example.com-wsl:d1-1p",
+                    nodeId: "node-host.example.com-wsl",
+                    home: "d1-1p",
+                    available: false,
+                  },
+                ],
+              },
+            ],
+          },
+        };
+      }
+      if (method === "harnesses.signIns.list") {
+        return {
+          ok: true,
+          payload: {
+            now: Date.now(),
+            harness: "antigravity",
+            signIns: [
+              {
+                id: "signin-d1",
+                storeId: "home:d1-1p",
+                harness: "antigravity",
+                machine: "host.example.com-wsl",
+                nodeId: "node-host.example.com-wsl",
+                home: "d1-1p",
+                profileId: "google-antigravity:node-host.example.com-wsl:d1-1p",
+                customName: "D1 1p",
+                signedIn: true,
+                email: null,
+                probeStatus: "ok",
+                agentIds: [],
+                limitHitsToday: 0,
+              },
+            ],
+          },
+        };
+      }
+      return { ok: true, payload: {} };
+    });
+
+    renderNewChatPicker("assistant");
+    const dialog = await openPicker();
+    await act(async () => {
+      fireEvent.click(await waitFor(() => dialog.querySelector<HTMLButtonElement>("[data-run-on-toggle]")!));
+    });
+    const agyRow = await waitFor(() => dialog.querySelector<HTMLButtonElement>('[data-run-on-option="antigravity"]')!);
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(agyRow.textContent).not.toContain("D1 1p");
+    expect(agyRow.textContent).not.toContain("host.example.com-wsl");
+  });
+
   it("fails closed while reloading on model change and disables Use if newly highlighted model refuses picked harness", async () => {
     const OTHER: ModelChoice = {
       ...fixtureModel("api-mini"),

@@ -140,11 +140,6 @@ function pickAntigravitySignInDetailForPool(
 
   const allowedProfileIds = new Set<string>();
   const allowedNodeHomes = new Set<string>();
-  if (Array.isArray(pool.harnessSignInRefs)) {
-    for (const ref of pool.harnessSignInRefs) {
-      if (typeof ref === "string" && ref.trim()) allowedProfileIds.add(ref.trim());
-    }
-  }
   if (Array.isArray(pool.harnessSignIns)) {
     for (const item of pool.harnessSignIns) {
       if (!item || item.available === false) continue;
@@ -154,6 +149,10 @@ function pickAntigravitySignInDetailForPool(
       if (typeof item.nodeId === "string" && item.nodeId.trim()) {
         allowedNodeHomes.add(`${item.nodeId.trim()}\u0000${(item.home ?? "").trim()}`);
       }
+    }
+  } else if (Array.isArray(pool.harnessSignInRefs)) {
+    for (const ref of pool.harnessSignInRefs) {
+      if (typeof ref === "string" && ref.trim()) allowedProfileIds.add(ref.trim());
     }
   }
   if (allowedProfileIds.size === 0 && allowedNodeHomes.size === 0) return undefined;
