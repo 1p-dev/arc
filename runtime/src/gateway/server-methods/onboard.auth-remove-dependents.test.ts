@@ -1,0 +1,191 @@
+/**
+ * Removing one of several accounts (D-1221) through the real `onboard.auth.remove` and the real account check: chats
+ * pinned to it are asked about once and then the removal goes ahead and is recorded; anything else that depends on it
+ * (here a routing rule) refuses, even with the answer's fingerprint. Only the chat list is in memory; routing.db and
+ * the credential store are the real ones on scratch files.
+ */
+
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { clearRuntimeAuthProfileStoreSnapshots, loadAuthProfileStore } from "../../agents/auth-profiles/store.js";
+import type { RetargetStores } from "../../agents/providers/retarget/retarget.js";
+import { closeProvidersStore, setProvidersDbPathForTests } from "../../agents/providers/store.js";
+import { readRemovedAccounts } from "../../agents/routing/removed-accounts.js";
+import {
+  closeRoutingStore,
+  retargetRoutingReferences,
+  setRoutingDbPathForTests,
+  writeRoutingTable,
+} from "../../agents/routing/store.js";
+import type { SessionEntry } from "../../config/sessions/types.js";
+import { ADMIN_SCOPE } from "../method-scopes.js";
+import { GATEWAY_CLIENT_IDS } from "../protocol/client-info.js";
+import type { GatewayClient } from "./types.js";
+
+const chats = vi.hoisted(() => ({ rows: {} as Record<string, unknown> }));
+
+vi.mock("../../agents/providers/retarget/stores.js", () => ({
+  liveRetargetStores: (): RetargetStores => ({
+    targetAccounts: () => [],
+    hasConnection: () => true,
+    targetModels: async () => undefined,
+    routing: (rewrite, opts) => retargetRoutingReferences(rewrite, opts),
+    readConfig: async () => ({}),
+    writeConfig: async () => {},
+    sessions: function* () {
+      for (const [sessionKey, entry] of Object.entries(chats.rows)) {
+        yield { storePath: "/store/main", sessionKey, entry: entry as SessionEntry };
+      }
+    },
+    writeSession: async () => {},
+    harnessAgents: () => [],
+    cronJobs: async () => [],
+  }),
+}));
+vi.mock("../../vault/provider-credentials.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../vault/provider-credentials.js")>()),
+  deleteProviderVaultCredentials: vi.fn(async () => []),
+}));
+vi.mock("../../agents/auth-profiles/auth-config-patch.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/auth-profiles/auth-config-patch.js")>()),
+  flushAuthCaches: vi.fn(),
+}));
+vi.mock("../../agents/model-provider-cache.js", () => ({
+  flushModelProviderCaches: vi.fn(() => ({ cleared: [], failed: [] })),
+}));
+vi.mock("../../infra/provider-usage.load.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../infra/provider-usage.load.js")>()),
+  peekProviderUsageSnapshots: () => [],
+}));
+
+const { onboardHandlers } = await import("./onboard.js");
+
+let stateDir = "";
+let agentDir = "";
+const previous: Record<string, string | undefined> = {};
+
+function makeOperatorClient(): GatewayClient {
+  return {
+    connect: {
+      role: "operator",
+      scopes: [ADMIN_SCOPE],
+      client: { id: GATEWAY_CLIENT_IDS.WEBCHAT_UI, displayName: "Arc Web UI" },
+    },
+  } as unknown as GatewayClient;
+}
+
+async function remove(params: Record<string, unknown>) {
+  const respond = vi.fn();
+  await onboardHandlers["onboard.auth.remove"]({
+    params,
+    respond: respond as never,
+    context: { logGateway: { info: vi.fn(), warn: vi.fn() }, broadcast: vi.fn() } as never,
+    client: makeOperatorClient(),
+    req: { type: "req", id: "1", method: "onboard.auth.remove" },
+    isWebchatConnect: () => false,
+  });
+  return respond.mock.calls[0] as [boolean, Record<string, unknown> | undefined, { code?: string } | undefined];
+}
+
+beforeEach(() => {
+  for (const key of ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_AUTH_SINGLE_STORE", "PLAYER_ONE_AGENT_DIR"]) {
+    previous[key] = process.env[key];
+  }
+  stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "account-remove-dependents-"));
+  agentDir = path.join(stateDir, "agents", "default", "agent");
+  process.env.PLAYER_ONE_STATE_DIR = stateDir;
+  process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
+  process.env.PLAYER_ONE_AGENT_DIR = agentDir;
+  closeProvidersStore();
+  closeRoutingStore();
+  setProvidersDbPathForTests(path.join(stateDir, "providers.db"));
+  setRoutingDbPathForTests(path.join(stateDir, "routing.db"));
+  fs.mkdirSync(agentDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(agentDir, "auth-profiles.json"),
+    JSON.stringify({
+      version: 1,
+      profiles: {
+        "anthropic:first": { type: "api_key", provider: "anthropic", key: "k1" }, // secret-scan-ok -- inert test fixture
+        "anthropic:second": { type: "api_key", provider: "anthropic", key: "k2" }, // secret-scan-ok -- inert test fixture
+      },
+    }),
+    "utf8",
+  );
+  clearRuntimeAuthProfileStoreSnapshots();
+  chats.rows = {
+    "agent:main:aa:1": {
+      sessionId: "s1",
+      updatedAt: 1,
+      authProfileOverride: "anthropic:first",
+      authProfileOverrideSource: "user",
+    },
+  };
+});
+
+afterEach(() => {
+  closeProvidersStore();
+  closeRoutingStore();
+  setProvidersDbPathForTests(null);
+  setRoutingDbPathForTests(null);
+  clearRuntimeAuthProfileStoreSnapshots();
+  for (const [key, value] of Object.entries(previous)) {
+    if (value === undefined) {
+      delete process.env[key];
+    } else {
+      process.env[key] = value;
+    }
+  }
+  fs.rmSync(stateDir, { recursive: true, force: true });
+});
+
+describe("onboard.auth.remove of one of several accounts (D-1221)", () => {
+  it("asks once about chats pinned to it, then removes it on the confirmed call and records the removal", async () => {
+    const [ok, asked] = await remove({ profileId: "anthropic:first" });
+    expect(ok).toBe(false);
+    expect(asked).toMatchObject({ error: "account_dependents_left", refuses: false, check: { counts: { chats: 1 } } });
+    expect(loadAuthProfileStore().profiles["anthropic:first"]).toBeDefined();
+    expect(readRemovedAccounts().has("anthropic:first")).toBe(false);
+
+    const fingerprint = (asked?.check as { fingerprint: string }).fingerprint;
+    const [done] = await remove({ profileId: "anthropic:first", acknowledgeDependents: fingerprint });
+    expect(done).toBe(true);
+    clearRuntimeAuthProfileStoreSnapshots();
+    expect(loadAuthProfileStore().profiles["anthropic:first"]).toBeUndefined();
+    expect(readRemovedAccounts().get("anthropic:first")).toMatchObject({ cause: "operator" });
+  });
+
+  it("refuses while a routing rule is pinned to it, even with the answer's fingerprint, and removes nothing", async () => {
+    writeRoutingTable({
+      rules: [
+        {
+          id: "coder",
+          enabled: true,
+          when: [{ provider: "agent", value: "coder" }],
+          use: { models: ["anthropic/claude-opus-5-5@anthropic:first"] },
+        },
+      ],
+    } as never);
+    const [ok, asked] = await remove({ profileId: "anthropic:first" });
+    expect(ok).toBe(false);
+    expect(asked).toMatchObject({ error: "account_dependents_left", refuses: true, check: { counts: { routing: 1 } } });
+    expect(String(asked?.message)).toContain("so it was not removed");
+
+    const fingerprint = (asked?.check as { fingerprint: string }).fingerprint;
+    const [again, answer] = await remove({ profileId: "anthropic:first", acknowledgeDependents: fingerprint });
+    expect(again).toBe(false);
+    expect(answer).toMatchObject({ refuses: true });
+    clearRuntimeAuthProfileStoreSnapshots();
+    expect(loadAuthProfileStore().profiles["anthropic:first"]).toBeDefined();
+    expect(readRemovedAccounts().has("anthropic:first")).toBe(false);
+  });
+
+  it("removes an account nothing depends on at once", async () => {
+    chats.rows = {};
+    const [ok] = await remove({ profileId: "anthropic:second" });
+    expect(ok).toBe(true);
+    expect(readRemovedAccounts().get("anthropic:second")).toMatchObject({ cause: "operator" });
+  });
+});
