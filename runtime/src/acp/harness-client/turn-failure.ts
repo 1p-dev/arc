@@ -4,6 +4,7 @@
  * in a JSON-RPC frame or the stderr tail and the person read an exit code.
  */
 
+import { providerOfModelRef } from "../../canon/player-one-voice.js";
 import { redactSensitiveText } from "../../logging/redact.js";
 import { harnessSessionGoesThroughEndpoint, heldHarnessSessionKey } from "../../seat-keys/harness-session-registry.js";
 import { describeAdapterFetchFailure } from "./adapter-source.js";
@@ -65,7 +66,7 @@ export function harnessFailureEndpoint(sessionKey: string): HarnessFailureEndpoi
   const main = models?.main?.trim();
   const provider = models?.provider?.trim();
   const name = main
-    ? provider && !main.startsWith(`${provider}/`)
+    ? provider && providerOfModelRef(main) !== provider
       ? `${provider}/${main}`
       : main
     : provider || undefined;

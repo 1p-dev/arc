@@ -176,7 +176,7 @@ describe("an auth failure on an endpoint-routed harness", () => {
     expect(harnessFailureEndpoint("agent:main:acp:routed")).toEqual({ name: "kimi/k3.1-pro" });
   });
 
-  it("does not repeat a provider already in the served model's id", () => {
+  it("does not repeat a provider already in the served model's id, and handles missing provider or model", () => {
     recordHarnessSessionRoute("agent:main:acp:q", true);
     holdHarnessSessionKey({
       keyId: "hk_q",
@@ -185,6 +185,24 @@ describe("an auth failure on an endpoint-routed harness", () => {
       access: { token: "t", endpoints: {}, models: { main: "kimi/k3.1-pro", provider: "kimi", served: [] } }, // secret-scan-ok: fixture
     });
     expect(harnessFailureEndpoint("agent:main:acp:q")).toEqual({ name: "kimi/k3.1-pro" });
+
+    recordHarnessSessionRoute("agent:main:acp:bare", true);
+    holdHarnessSessionKey({
+      keyId: "hk_bare",
+      sessionKey: "agent:main:acp:bare",
+      harness: "kimi",
+      access: { token: "t", endpoints: {}, models: { main: "k3.1-pro", provider: "", served: [] } }, // secret-scan-ok: fixture
+    });
+    expect(harnessFailureEndpoint("agent:main:acp:bare")).toEqual({ name: "k3.1-pro" });
+
+    recordHarnessSessionRoute("agent:main:acp:prov-only", true);
+    holdHarnessSessionKey({
+      keyId: "hk_prov",
+      sessionKey: "agent:main:acp:prov-only",
+      harness: "kimi",
+      access: { token: "t", endpoints: {}, models: { provider: "kimi", served: [] } }, // secret-scan-ok: fixture
+    });
+    expect(harnessFailureEndpoint("agent:main:acp:prov-only")).toEqual({ name: "kimi" });
   });
 });
 
