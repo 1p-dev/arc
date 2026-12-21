@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import { ModelPickerModal } from "@/components/ModelPickerModal";
@@ -6,7 +6,7 @@ import { ModelRoutingEditor } from "@/components/ModelRoutingEditor";
 import { buildPickerFamilies, modelRowFacts } from "@/components/chat/model-picker/pickerRows";
 import { AlsoUsedAutomatically } from "@/components/settings/AlsoUsedAutomatically";
 import { hasAccount } from "@/components/settings/model-lists/kind-rows";
-import { PoolSettingsModal } from "@/components/settings/pools/PoolSettingsModal";
+import { PoolAddAccountControl } from "@/components/settings/pools/PoolAddAccountControl";
 import { buildWhatDecidesTrace } from "@/components/settings/what-decides-trace";
 import { headerChipTileState } from "@/components/shell/provider-status/tile-state";
 import { GatewayContext } from "@/gateway/store";
@@ -243,13 +243,13 @@ describe("Use in Arc across pickers, routing, lists, pools, tiles, and harnesses
     expect(standingOf({ state: "not-used-in-arc" }, Date.now())).toBe("not-used-in-arc");
   });
 
-  it("shows account standing badges before billing chips in PoolSettingsModal", () => {
+  it("shows account standing badges before billing chips in PoolAddAccountControl", () => {
     render(
       <MemoryRouter>
-        <PoolSettingsModal
-          open
-          mode="create"
-          accounts={[
+        <PoolAddAccountControl
+          poolName="Studio"
+          multiPool
+          availableToAdd={[
             {
               id: "google-antigravity:via:cliproxy:a2",
               name: "D1 (Antigravity)",
@@ -267,17 +267,17 @@ describe("Use in Arc across pickers, routing, lists, pools, tiles, and harnesses
               status: { onlyWhenPicked: true, nowMs: Date.now() },
             },
           ]}
-          profiles={[]}
-          onOpenChange={() => {}}
-          onSave={() => {}}
+          onAddExisting={() => {}}
+          onConnectNew={() => {}}
         />
       </MemoryRouter>,
     );
 
-    const checklist = document.querySelector("[data-pool-accounts-checklist]") as HTMLElement;
-    expect(checklist.textContent).toContain("D1 (Antigravity)");
-    expect(checklist.textContent).toContain("Not used in Arc");
-    expect(checklist.textContent).toContain("D1 (Claude)");
-    expect(checklist.textContent).toContain("Only when picked");
+    fireEvent.click(document.querySelector("[data-pool-add-account]")!);
+    const list = document.querySelector("[data-pool-add-accounts-list]") as HTMLElement;
+    expect(list.textContent).toContain("D1 (Antigravity)");
+    expect(list.textContent).toContain("Not used in Arc");
+    expect(list.textContent).toContain("D1 (Claude)");
+    expect(list.textContent).toContain("Only when picked");
   });
 });

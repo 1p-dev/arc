@@ -19,6 +19,30 @@ export const DEFAULT_POOL_NAME = "Default Pool";
 export const ACCOUNT_POOL_PLACEMENTS = ["spread", "fill", "reserve"] as const;
 export type AccountPoolPlacement = (typeof ACCOUNT_POOL_PLACEMENTS)[number];
 
+export {
+  isPoolHarnessId,
+  POOL_HARNESS_IDS,
+  POOL_NATIVE_HARNESS_ID,
+  type PoolHarnessId,
+} from "@/lib/pool-harness-ids";
+
+/** Fail-closed worked-out allowed-harnesses policy returned by `pools.list`. */
+export type PoolAllowedHarnessesPolicy =
+  | { mode: "all-compatible" }
+  | { mode: "restricted"; harnesses: string[] }
+  | { mode: "invalid"; reason: string };
+
+export type PoolHarnessSignInStatus = "signed-in" | "needs-verifying" | "expired" | "unavailable";
+
+export type PoolHarnessSignInRefView = {
+  profileId: string;
+  provider: string;
+  nodeId: string;
+  home?: string;
+  status: PoolHarnessSignInStatus;
+  available: boolean;
+};
+
 export type AccountPoolStrategy =
   | { kind: "inherit" }
   | { kind: "profile"; profileId: string }
@@ -28,11 +52,25 @@ export type AccountPool = {
   id: string;
   name: string;
   isDefault: boolean;
+  /**
+   * Canonical content revision hash for optimistic concurrency on `pools.update`.
+   * `null` means stored values were unreadable and the pool needs repair before saving;
+   * `undefined` when talking to an older runtime without revisions.
+   */
+  revision?: string | null;
   accountOrder: string[];
   disabledKinds?: Partial<Record<RoutingKind, true>>;
   strategy: AccountPoolStrategy;
   /** Optional per-pool account placement strategy; undefined inherits install-wide placement. */
   placement?: AccountPoolPlacement;
+  /** Worked-out allowed-harnesses policy from `pools.list`; absent on older runtimes. Never read `allowedHarnesses` for display. */
+  allowedHarnessesPolicy?: PoolAllowedHarnessesPolicy;
+  /** Present when stored `allowedHarnesses` on this pool were unreadable or invalid. */
+  allowedHarnessesError?: string;
+  /** Resolved machine sign-in references held by this pool (`pools.list` only). */
+  harnessSignIns?: PoolHarnessSignInRefView[];
+  /** Present when stored harness sign-in references on this pool were unreadable or invalid. */
+  harnessSignInRefsError?: string;
   readyCount?: number;
   accountCount: number;
   /** Number of live non-seat model API keys currently bound to this pool. */
@@ -60,15 +98,25 @@ export type CreateAccountPoolInput = {
   disabledKinds?: Partial<Record<RoutingKind, true>>;
   strategy?: AccountPoolStrategy;
   placement?: AccountPoolPlacement | null;
+  /** Machine sign-in references (`undefined` omitted, `null` cleared). */
+  harnessSignInRefs?: string[] | null;
+  /** Permitted harness ids (`undefined` omitted, `null` cleared to all compatible). */
+  allowedHarnesses?: string[] | null;
 };
 
 export type UpdateAccountPoolInput = {
   id: string;
   name?: string;
   accountOrder?: string[];
-  disabledKinds?: Partial<Record<RoutingKind, true>>;
+  disabledKinds?: Partial<Record<RoutingKind, true>> | null;
   strategy?: AccountPoolStrategy;
   placement?: AccountPoolPlacement | null;
+  /** Machine sign-in references (`undefined` untouched, `null` cleared). */
+  harnessSignInRefs?: string[] | null;
+  /** Permitted harness ids (`undefined` untouched, `null` cleared to all compatible). */
+  allowedHarnesses?: string[] | null;
+  /** Revision hash read from the pool row; omitted only when no revision is present. Never send `null`. */
+  expectedRevision?: string;
 };
 
 export type AssignProjectAccountPoolsInput = {
@@ -135,18 +183,106 @@ export function parseAccountPoolPlacement(raw: unknown): AccountPoolPlacement | 
     : undefined;
 }
 
+const POOL_SIGN_IN_STATUSES: ReadonlySet<PoolHarnessSignInStatus> = new Set([
+  "signed-in",
+  "needs-verifying",
+  "expired",
+  "unavailable",
+]);
+
+export function parsePoolAllowedHarnessesPolicy(raw: unknown): PoolAllowedHarnessesPolicy | undefined {
+  if (raw === undefined) return undefined;
+  if (!isRecord(raw) || typeof raw.mode !== "string") {
+    return { mode: "invalid", reason: "Stored allowed harnesses policy is malformed." };
+  }
+  if (raw.mode === "all-compatible") {
+    return { mode: "all-compatible" };
+  }
+  if (raw.mode === "restricted") {
+    if (!Array.isArray(raw.harnesses) || raw.harnesses.length === 0) {
+      return { mode: "invalid", reason: "Stored allowed harnesses list is invalid." };
+    }
+    const seen = new Set<string>();
+    const harnesses: string[] = [];
+    for (const entry of raw.harnesses) {
+      if (typeof entry !== "string" || !entry.trim()) {
+        return { mode: "invalid", reason: "Stored allowed harnesses list contains an invalid entry." };
+      }
+      const normalized = entry.trim().toLowerCase();
+      if (!seen.has(normalized)) {
+        seen.add(normalized);
+        harnesses.push(normalized);
+      }
+    }
+    return { mode: "restricted", harnesses };
+  }
+  if (raw.mode === "invalid") {
+    const reason =
+      typeof raw.reason === "string" && raw.reason.trim()
+        ? raw.reason.trim()
+        : "Stored allowed harnesses value could not be read.";
+    return { mode: "invalid", reason };
+  }
+  return { mode: "invalid", reason: `Unrecognised allowed harnesses policy (${raw.mode}).` };
+}
+
+export function parsePoolHarnessSignIns(raw: unknown): PoolHarnessSignInRefView[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: PoolHarnessSignInRefView[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (!isRecord(item)) continue;
+    const profileId = typeof item.profileId === "string" ? item.profileId.trim() : "";
+    if (!profileId || seen.has(profileId)) continue;
+    seen.add(profileId);
+    const provider = typeof item.provider === "string" ? item.provider.trim() : "";
+    const nodeId = typeof item.nodeId === "string" ? item.nodeId.trim() : "";
+    const home = typeof item.home === "string" && item.home.trim() ? item.home.trim() : undefined;
+    const status: PoolHarnessSignInStatus =
+      typeof item.status === "string" && POOL_SIGN_IN_STATUSES.has(item.status as PoolHarnessSignInStatus)
+        ? (item.status as PoolHarnessSignInStatus)
+        : "unavailable";
+    const available = item.available === true;
+    out.push({
+      profileId,
+      provider,
+      nodeId,
+      ...(home ? { home } : {}),
+      status,
+      available,
+    });
+  }
+  return out;
+}
+
 export function parseAccountPool(raw: unknown): AccountPool | null {
   if (!isRecord(raw)) return null;
   const id = typeof raw.id === "string" ? raw.id.trim() : "";
   if (!id) return null;
   const isDefault = raw.isDefault === true || id === DEFAULT_POOL_ID;
   const name = typeof raw.name === "string" && raw.name.trim() ? raw.name.trim() : isDefault ? DEFAULT_POOL_NAME : id;
+  const revision: string | null | undefined =
+    raw.revision === null
+      ? null
+      : typeof raw.revision === "string" && raw.revision.trim()
+        ? raw.revision.trim()
+        : undefined;
   const accountOrder = Array.isArray(raw.accountOrder)
     ? raw.accountOrder.filter((entry): entry is string => typeof entry === "string" && entry.trim().length > 0)
     : [];
   const disabledKinds = parseDisabledKinds(raw.disabledKinds);
   const strategy = parseAccountPoolStrategy(raw.strategy);
   const placement = parseAccountPoolPlacement(raw.placement);
+  const allowedHarnessesPolicy = parsePoolAllowedHarnessesPolicy(raw.allowedHarnessesPolicy);
+  const allowedHarnessesError =
+    typeof raw.allowedHarnessesError === "string" && raw.allowedHarnessesError.trim()
+      ? raw.allowedHarnessesError.trim()
+      : undefined;
+  const harnessSignIns = parsePoolHarnessSignIns(raw.harnessSignIns);
+  const harnessSignInRefsError =
+    typeof raw.harnessSignInRefsError === "string" && raw.harnessSignInRefsError.trim()
+      ? raw.harnessSignInRefsError.trim()
+      : undefined;
   const readyCount = typeof raw.readyCount === "number" && Number.isFinite(raw.readyCount) ? raw.readyCount : undefined;
   const accountCount =
     typeof raw.accountCount === "number" && Number.isFinite(raw.accountCount) ? raw.accountCount : accountOrder.length;
@@ -159,10 +295,15 @@ export function parseAccountPool(raw: unknown): AccountPool | null {
     id,
     name,
     isDefault,
+    ...(revision !== undefined ? { revision } : {}),
     accountOrder,
     ...(disabledKinds ? { disabledKinds } : {}),
     strategy,
     ...(placement ? { placement } : {}),
+    ...(allowedHarnessesPolicy ? { allowedHarnessesPolicy } : {}),
+    ...(allowedHarnessesError ? { allowedHarnessesError } : {}),
+    ...(harnessSignIns ? { harnessSignIns } : {}),
+    ...(harnessSignInRefsError ? { harnessSignInRefsError } : {}),
     ...(readyCount !== undefined ? { readyCount } : {}),
     accountCount,
     ...(apiKeyCount !== undefined ? { apiKeyCount } : {}),
@@ -271,6 +412,8 @@ export async function createAccountPool(gw: PoolsGateway, input: CreateAccountPo
     ...(input.disabledKinds !== undefined ? { disabledKinds: input.disabledKinds } : {}),
     ...(input.strategy !== undefined ? { strategy: input.strategy } : {}),
     ...(input.placement !== undefined ? { placement: input.placement } : {}),
+    ...(input.harnessSignInRefs !== undefined ? { harnessSignInRefs: input.harnessSignInRefs } : {}),
+    ...(input.allowedHarnesses !== undefined ? { allowedHarnesses: input.allowedHarnesses } : {}),
   });
   if (!res?.ok) {
     throw new Error((res?.error as { message?: string } | undefined)?.message ?? "Could not create pool.");
@@ -357,7 +500,71 @@ function throwIfOrphans(res: { ok?: boolean; error?: unknown } | undefined): voi
   throw new PoolOrphansError(error.message ?? "That would leave accounts in no pool.", accounts, poolsByAccount);
 }
 
+/**
+ * The runtime refused `pools.update` because the pool changed since it was loaded (or its stored values are
+ * unreadable). Carries the fresh pool row (`details.pool`) parsed with `parseAccountPool` so the editor can show
+ * what changed and let the person redo their edit without a silent retry.
+ */
+export class PoolConflictError extends Error {
+  readonly code = "pool_conflict" as const;
+  readonly poolId: string;
+  readonly currentRevision: string | null;
+  readonly pool: AccountPool | null;
+  constructor(
+    message: string,
+    opts: { poolId: string; currentRevision: string | null; pool: AccountPool | null },
+  ) {
+    super(message);
+    this.name = "PoolConflictError";
+    this.poolId = opts.poolId;
+    this.currentRevision = opts.currentRevision;
+    this.pool = opts.pool;
+  }
+}
+
+/** Throw `PoolConflictError` for a `pool_conflict` refusal; otherwise return. */
+function throwIfPoolConflict(res: { ok?: boolean; error?: unknown } | undefined, fallbackPoolId: string): void {
+  const error = res?.error as
+    | { code?: string; message?: string; details?: { poolId?: unknown; currentRevision?: unknown; pool?: unknown } }
+    | undefined;
+  if (res?.ok || error?.code !== "pool_conflict") return;
+  const details = isRecord(error.details) ? error.details : undefined;
+  const detailsPoolId =
+    typeof details?.poolId === "string" && details.poolId.trim() ? details.poolId.trim() : undefined;
+  const rawPool = details?.pool;
+  let pool: AccountPool | null = null;
+  if (
+    isRecord(rawPool) &&
+    Array.isArray(rawPool.accountOrder) &&
+    "revision" in rawPool &&
+    (rawPool.revision === null || (typeof rawPool.revision === "string" && rawPool.revision.trim().length > 0))
+  ) {
+    const parsed = parseAccountPool(rawPool);
+    if (parsed && parsed.id === fallbackPoolId && (!detailsPoolId || parsed.id === detailsPoolId)) {
+      pool = parsed;
+    }
+  }
+  const poolId = detailsPoolId ?? pool?.id ?? fallbackPoolId;
+  const currentRevision =
+    details?.currentRevision === null
+      ? null
+      : typeof details?.currentRevision === "string" && details.currentRevision.trim()
+        ? details.currentRevision.trim()
+        : (pool?.revision ?? null);
+  throw new PoolConflictError(
+    error.message ?? "This pool changed since it was loaded. Reload the pool and try saving again.",
+    { poolId, currentRevision, pool },
+  );
+}
+
 export async function updateAccountPool(gw: PoolsGateway, input: UpdateAccountPoolInput): Promise<AccountPool> {
+  if ((input.expectedRevision as unknown) === null) {
+    throw new Error("This pool's saved settings could not be read and need repair before saving.");
+  }
+  const expectedRevision =
+    typeof input.expectedRevision === "string" && input.expectedRevision.trim().length > 0
+      ? input.expectedRevision.trim()
+      : undefined;
   const res = await gw.request("pools.update", {
     id: input.id,
     ...(input.name !== undefined ? { name: input.name } : {}),
@@ -365,7 +572,11 @@ export async function updateAccountPool(gw: PoolsGateway, input: UpdateAccountPo
     ...(input.disabledKinds !== undefined ? { disabledKinds: input.disabledKinds } : {}),
     ...(input.strategy !== undefined ? { strategy: input.strategy } : {}),
     ...(input.placement !== undefined ? { placement: input.placement } : {}),
+    ...(input.harnessSignInRefs !== undefined ? { harnessSignInRefs: input.harnessSignInRefs } : {}),
+    ...(input.allowedHarnesses !== undefined ? { allowedHarnesses: input.allowedHarnesses } : {}),
+    ...(expectedRevision !== undefined ? { expectedRevision } : {}),
   });
+  throwIfPoolConflict(res, input.id);
   throwIfOrphans(res);
   if (!res?.ok) {
     throw new Error((res?.error as { message?: string } | undefined)?.message ?? "Could not update pool.");
@@ -462,6 +673,7 @@ export type UseAccountPoolsState = {
   error: string | null;
   reload: () => Promise<AccountPoolsListResult | null>;
   setPools: React.Dispatch<React.SetStateAction<AccountPool[]>>;
+  setUnpooledProfileIds: React.Dispatch<React.SetStateAction<string[]>>;
 };
 
 export function useAccountPools(): UseAccountPoolsState {
@@ -513,5 +725,16 @@ export function useAccountPools(): UseAccountPoolsState {
     };
   }, [connected, gw, reload]);
 
-  return { pools, defaultPoolId, agentPools, unpooledProfileIds, supported, loading, error, reload, setPools };
+  return {
+    pools,
+    defaultPoolId,
+    agentPools,
+    unpooledProfileIds,
+    supported,
+    loading,
+    error,
+    reload,
+    setPools,
+    setUnpooledProfileIds,
+  };
 }

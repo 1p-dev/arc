@@ -192,10 +192,13 @@ describe("Admin Harnesses two-mode UI & LLM Endpoints tab", () => {
     // Mode groups exist cleanly.
     expect(container.querySelector('[data-harness-group="endpoint-routed"]')).not.toBeNull();
     expect(container.querySelector('[data-harness-group="machine-signed-in"]')).not.toBeNull();
-    // Pool & profile selectors + Edit pool button exist.
+    // Pool & profile selectors + Manage in Accounts link exist (no Pool Settings modal button).
     expect(container.querySelector("[data-harness-pool-select]")).not.toBeNull();
     expect(container.querySelector("[data-harness-profile-select]")).not.toBeNull();
-    expect(container.querySelector("[data-harness-edit-pool]")).not.toBeNull();
+    expect(container.querySelector("[data-harness-edit-pool]")).toBeNull();
+    const manageLink = container.querySelector("[data-harness-manage-pool-link]") as HTMLAnchorElement | null;
+    expect(manageLink).not.toBeNull();
+    expect(manageLink?.getAttribute("href")).toBe("/admin/accounts?pool=default");
     // Read-only ready accounts preview shows human names & tags, never raw via:cliproxy:a1 IDs.
     expect(container.textContent).toContain("Claude · via CLIProxyAPI · Claude Max 20x");
     expect(container.textContent).not.toContain("via:cliproxy:a1");
@@ -288,7 +291,7 @@ describe("Admin Harnesses two-mode UI & LLM Endpoints tab", () => {
     expect(container.querySelector("[data-endpoints-page]")).not.toBeNull();
   });
 
-  it("opens Pool Settings modal when clicking Edit pool on an endpoint-routed harness", async () => {
+  it("links to the pool's tab in Accounts instead of opening a Pool Settings modal", async () => {
     const { container } = render(
       <MemoryRouter initialEntries={["/admin/harnesses/claude"]}>
         <AdminHarnesses />
@@ -296,9 +299,61 @@ describe("Admin Harnesses two-mode UI & LLM Endpoints tab", () => {
     );
 
     await screen.findByText("Claude Work");
-    fireEvent.click(container.querySelector("[data-harness-edit-pool]")!);
-    await waitFor(() => expect(screen.getByRole("dialog")).toBeInTheDocument());
-    expect(screen.getByText(/Pool settings: Default Pool/)).toBeInTheDocument();
+    expect(container.querySelector("[data-harness-edit-pool]")).toBeNull();
+    const manageLink = screen.getByRole("link", { name: "Manage in Accounts" });
+    expect(manageLink).toHaveAttribute("href", "/admin/accounts?pool=default");
+  });
+
+  it("creates a new pool via CreatePoolDialog from the pool picker and binds the harness to it", async () => {
+    const createdPool = {
+      id: "studio",
+      name: "Studio",
+      isDefault: false,
+      accountOrder: [] as string[],
+      strategy: { kind: "inherit" as const },
+      accountCount: 0,
+    };
+    const calls: Array<{ method: string; params: Record<string, unknown> | undefined }> = [];
+    const baseImpl = state.gateway.request.getMockImplementation()!;
+    state.gateway.request.mockImplementation(async (method: string, params?: Record<string, unknown>) => {
+      calls.push({ method, params });
+      if (method === "pools.create") {
+        return { ok: true, payload: { pool: createdPool } };
+      }
+      if (method === "harnesses.settings.set") {
+        return { ok: true, payload: { ok: true } };
+      }
+      return baseImpl(method, params);
+    });
+
+    const { container } = render(
+      <MemoryRouter initialEntries={["/admin/harnesses/claude"]}>
+        <AdminHarnesses />
+      </MemoryRouter>,
+    );
+
+    await screen.findByText("Claude Work");
+    fireEvent.click(container.querySelector("[data-harness-pool-select]")!);
+    const createBtn = await waitFor(() => {
+      const el = document.querySelector("[data-pool-create]") as HTMLButtonElement | null;
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    fireEvent.click(createBtn);
+
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.getAttribute("data-new-pool-dialog")).not.toBeNull();
+    const input = dialog.querySelector("[data-new-pool-name-input]") as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "Studio" } });
+    fireEvent.click(dialog.querySelector("[data-new-pool-submit]")!);
+
+    await waitFor(() => {
+      expect(calls.find((c) => c.method === "pools.create")?.params).toEqual({ name: "Studio" });
+      expect(calls.find((c) => c.method === "harnesses.settings.set")?.params).toEqual({
+        harness: "claude",
+        poolId: "studio",
+      });
+    });
   });
 
   it("shows a plain-English warning notice when an endpoint-routed harness references a deleted pool ID (P3-1)", async () => {

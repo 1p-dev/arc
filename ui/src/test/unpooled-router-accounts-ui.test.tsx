@@ -408,7 +408,7 @@ describe("Accounts & Pools unplaced router accounts (T-1215)", () => {
     expect(addBtn.disabled).toBe(false);
   });
 
-  it('marks unplaced accounts as "Not in any pool" in Pool settings checklist', async () => {
+  it('marks unplaced accounts as "Not in any pool" in the pool Add account popover', async () => {
     setupGateway({
       providers: [ROUTER_LOCAL, DEFAULT_CLAUDE, G1_CLAUDE, UNPLACED_ROUTER_1],
       pools: [
@@ -422,19 +422,24 @@ describe("Accounts & Pools unplaced router accounts (T-1215)", () => {
     await screen.findByText("Studio Claude");
 
     fireEvent.click(document.querySelector('[data-pool-tab="g1"]') as HTMLButtonElement);
-    fireEvent.click(document.querySelector("[data-pool-settings-trigger]") as HTMLButtonElement);
+    fireEvent.click(document.querySelector("[data-pool-add-account]") as HTMLButtonElement);
 
-    const modal = await screen.findByRole("dialog");
-    const checklist = modal.querySelector("[data-pool-accounts-checklist]") as HTMLElement;
-    expect(checklist).not.toBeNull();
+    const list = await waitFor(() => {
+      const el = document.querySelector("[data-pool-add-accounts-list]") as HTMLElement | null;
+      expect(el).not.toBeNull();
+      return el!;
+    });
 
-    const pill = checklist.querySelector(`[data-pool-account-unpooled="${UNPLACED_ROUTER_1.id}"]`);
+    const pill = list.querySelector(`[data-pool-account-unpooled="${UNPLACED_ROUTER_1.id}"]`);
     expect(pill?.textContent).toBe("Not in any pool");
-    expect(checklist.querySelector(`[data-pool-account-unpooled="${G1_CLAUDE.id}"]`)).toBeNull();
-    expect(checklist.querySelector(`[data-pool-account-unpooled="${DEFAULT_CLAUDE.id}"]`)).toBeNull();
+    expect(list.querySelector(`[data-pool-account-unpooled="${DEFAULT_CLAUDE.id}"]`)).toBeNull();
+    // Already-included G1 account is not offered again.
+    expect(list.querySelector(`[data-pool-add-existing="${G1_CLAUDE.id}"]`)).toBeNull();
 
-    // Order in checklist: initial pool members first, then unpooled accounts, then other accounts.
-    const labels = [...checklist.querySelectorAll("label p.font-medium")].map((el) => el.textContent);
-    expect(labels).toEqual(["g1-main@example.com", "alex@g1.example.com", "Studio Claude"]);
+    // Order in Add account list: unpooled accounts first, then other connected accounts (including routers).
+    const ids = [...list.querySelectorAll("[data-pool-add-existing]")].map((el) =>
+      el.getAttribute("data-pool-add-existing"),
+    );
+    expect(ids).toEqual([UNPLACED_ROUTER_1.id, DEFAULT_CLAUDE.id, ROUTER_LOCAL.id]);
   });
 });

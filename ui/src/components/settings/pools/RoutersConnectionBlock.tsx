@@ -217,7 +217,7 @@ function RouterCard({
               asChild
               variant="outline"
               size="sm"
-              className="h-8 gap-1.5 rounded-full px-3 text-xs [@media(pointer:coarse)]:min-h-10"
+              className="h-8 gap-1.5 rounded-full px-3 text-xs [@media(pointer:coarse)]:min-h-11"
             >
               <a href={managementHref} target="_blank" rel="noopener noreferrer" data-router-open-management={router.provider}>
                 <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -234,7 +234,7 @@ function RouterCard({
               disabled={router.syncing}
               onClick={onSync}
               data-router-refresh={router.provider}
-              className="h-8 gap-1.5 rounded-full px-3 text-xs [@media(pointer:coarse)]:min-h-10"
+              className="h-8 gap-1.5 rounded-full px-3 text-xs [@media(pointer:coarse)]:min-h-11"
             >
               <RefreshCw
                 className={cn("h-3.5 w-3.5 shrink-0", router.syncing && "animate-spin")}
@@ -251,7 +251,7 @@ function RouterCard({
             onClick={onOpenSettings}
             data-router-settings={router.id}
             aria-label={`${router.name}: details`}
-            className="h-8 gap-1.5 rounded-full px-3 text-xs [@media(pointer:coarse)]:min-h-10"
+            className="h-8 gap-1.5 rounded-full px-3 text-xs [@media(pointer:coarse)]:min-h-11"
           >
             <Settings2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             Settings
@@ -274,7 +274,7 @@ function RouterCard({
             size="sm"
             onClick={onFinishSetup}
             data-router-allow={router.id}
-            className="h-7 rounded-full px-3 text-xs [@media(pointer:coarse)]:min-h-10"
+            className="h-7 rounded-full px-3 text-xs [@media(pointer:coarse)]:min-h-11"
           >
             Allow
           </Button>
