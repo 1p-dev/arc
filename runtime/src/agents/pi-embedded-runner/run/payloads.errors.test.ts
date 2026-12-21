@@ -64,6 +64,30 @@ describe("buildEmbeddedRunPayloads", () => {
     });
   }
 
+  it("uses the run's own failure words for an errored last reply, in place of the generic copy", () => {
+    const payloads = buildPayloads({
+      assistantTexts: [],
+      lastAssistant: makeAssistant({ errorMessage: "429 usage_limit_reached", content: [] }),
+      failureText: "⚠️ Usage limit reached for cliproxy/gpt-6.2-astra. It resets at 16:06 UTC.",
+    });
+
+    expect(payloads).toHaveLength(1);
+    expect(payloads[0]).toMatchObject({
+      text: "⚠️ Usage limit reached for cliproxy/gpt-6.2-astra. It resets at 16:06 UTC.",
+      isError: true,
+    });
+  });
+
+  it("ignores the failure words when the last reply did not error", () => {
+    const payloads = buildPayloads({
+      assistantTexts: ["All good."],
+      lastAssistant: makeStoppedAssistant(),
+      failureText: "⚠️ Usage limit reached for cliproxy/gpt-6.2-astra.",
+    });
+
+    expect(payloads.some((payload) => payload.isError)).toBe(false);
+  });
+
   it("suppresses raw API error JSON when the assistant errored", () => {
     const payloads = buildPayloads({
       assistantTexts: [errorJson],

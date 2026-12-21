@@ -115,7 +115,7 @@ import {
   resolveAuthProfileOrder,
   type ResolvedProviderAuth,
 } from "../model-auth.js";
-import { noConnectedProviderFailure } from "../model-fallback-failure.js";
+import { modelUsageLimitTurnText, noConnectedProviderFailure } from "../model-fallback-failure.js";
 import { normalizeProviderIdForAuth, resolveRunModelRef } from "../model-selection.js";
 import { ensurePlayerOneModelsJson } from "../models-config.js";
 import {
@@ -653,7 +653,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
             // A `lock` `granted` turn may have waited on the session or global
             // lane while the claim was released, broken, or expired. Re-check
             // currentness after acquiring the lane before touching the session,
-            // transcript, or model (T-1210). If the DB read throws, let it fail
+            // transcript, or model. If the DB read throws, let it fail
             // closed so session-input retries rather than delivering unverified.
             const lockGrantEntries =
               params.inputSystemEntries ?? (params.inputSystemEntry ? [params.inputSystemEntry] : undefined);
@@ -3577,6 +3577,21 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 // but only the account-failure reporter decides whether that account
                 // is benched or receives a deliberate usage cooldown.
                 const shouldFailover = (!aborted && failoverFailure) || (timedOut && !timedOutDuringCompaction);
+                // A usage limit on this model alone, just recorded as its cooldown (a router's per-model 429): when
+                // nothing else can serve this turn, it reads as the card does from the next turn on.
+                const modelLimitTurnText =
+                  shouldFailover &&
+                  assistantFailureVerdict &&
+                  !assistantFailureVerdict.rescued &&
+                  assistantFailureVerdict.failoverReason === "rate_limit" &&
+                  !assistantFailureVerdict.genuineRateLimit &&
+                  assistantFailureVerdict.cooldownUntil !== undefined
+                    ? modelUsageLimitTurnText({
+                        provider: activeErrorContext.provider,
+                        model: activeErrorContext.model,
+                        resetAtMs: assistantFailureVerdict.cooldownUntil,
+                      })
+                    : undefined;
 
                 if (shouldFailover) {
                   if (cloudCodeAssistFormatError && lastProfileId) {
@@ -3978,6 +3993,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                       inlineToolResultsAllowed: false,
                       didSendViaMessagingTool: attempt.didSendViaMessagingTool,
                       didSendDeterministicApprovalPrompt: attempt.didSendDeterministicApprovalPrompt,
+                      ...(modelLimitTurnText ? { failureText: modelLimitTurnText } : {}),
                     });
                 const malformedToolCall = detectMalformedToolCall(attempt.lastAssistant);
 
