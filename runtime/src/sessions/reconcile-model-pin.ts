@@ -44,6 +44,7 @@ import type { PlayerOneConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions/types.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { redirectMigratedSessionModelPin } from "./migrated-model-pin.js";
+import { readModelInitiatedBy } from "./model-initiated-by.js";
 import { applyModelOverrideToSessionEntry } from "./model-overrides.js";
 import { trackOffPathEntryWrite } from "./off-path-entry-writes.js";
 import { supersedeSessionModelPin } from "./superseded-model-pin.js";
@@ -273,9 +274,13 @@ function persistRepinCas(params: {
             return undefined;
           }
           const next: SessionEntry = { ...current };
+          // A repin moves the pin, not who chose it: Auto's and an agent's pins keep their stamp, so they never read as
+          // the operator's own pick (which alone may use a router connection).
+          const initiatedBy = readModelInitiatedBy(current.modelInitiatedBy);
           applyModelOverrideToSessionEntry({
             entry: next,
             selection: { provider: params.target.provider, model: params.target.model },
+            ...(initiatedBy ? { initiatedBy } : {}),
           });
           next.repinNotice = params.repinNotice;
           return next;
@@ -579,12 +584,15 @@ export function reconcileSessionModelPinDetailed(params: {
             selection: { isDefault: true },
           });
         } else {
+          // Keeps who chose the pin (see `persistRepinCas`).
+          const initiatedBy = readModelInitiatedBy(entry.modelInitiatedBy);
           applyModelOverrideToSessionEntry({
             entry,
             selection: {
               provider: targetSelection.provider,
               model: targetModel,
             },
+            ...(initiatedBy ? { initiatedBy } : {}),
           });
         }
         entry.repinNotice = repinNotice;

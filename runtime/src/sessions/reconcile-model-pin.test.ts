@@ -1,11 +1,18 @@
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   clearDiscoveredModelMetadata,
   setDiscoveredModelMetadata,
 } from "../agents/providers/discovered-model-metadata.js";
+import { isOperatorModelPin } from "../agents/routing/chosen-by.js";
 import type { AvailabilityVerdict } from "../canon/availability-verdict.js";
+import { loadSessionStore, saveSessionStore } from "../config/sessions/store.js";
 import type { SessionEntry } from "../config/sessions/types.js";
-import { reconcileSessionModelPinDetailed } from "./reconcile-model-pin.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
+import { settleOffPathEntryWrites } from "./off-path-entry-writes.js";
+import { type ReconcileSessionModelPinDeps, reconcileSessionModelPinDetailed } from "./reconcile-model-pin.js";
 
 function makeEntry(overrides: Partial<SessionEntry> = {}): SessionEntry {
   return {
@@ -480,5 +487,83 @@ describe("reconcileSessionModelPin", () => {
     expect(onlyPickedEntry.providerOverride).toBe("cliproxy");
     expect(onlyPickedEntry.modelOverride).toBe("claude-sonnet-5-5");
     expect(onlyPickedEntry.repinNotice?.newModel).toBe("cliproxy/claude-sonnet-5-5");
+  });
+
+  describe("a repin keeps who chose the pin", () => {
+    // The same-model repin onto the router connection (Case 1 above): an automatic move, never a new pick.
+    const routerStore = {
+      version: 1,
+      profiles: {
+        "cliproxy:default": { type: "api_key" as const, provider: "cliproxy", key: "k" }, // secret-scan-ok
+      },
+    };
+    const repinDeps: ReconcileSessionModelPinDeps = {
+      now: () => 60_000,
+      evaluateDeps: { store: routerStore },
+      evaluate: (query) =>
+        query.modelRef.provider === "cliproxy" && query.modelRef.model === "claude-haiku-5-5"
+          ? makeVerdict({
+              readyProfiles: ["cliproxy:default"],
+              accounts: [{ profileId: "cliproxy:default", status: "ready", canBill: false }],
+            })
+          : makeVerdict({
+              automatic: false,
+              pickable: false,
+              enabled: false,
+              reason: "not_connected",
+              explanation: "No connected account serves anthropic/claude-haiku-5-5.",
+              readyProfiles: [],
+              accounts: [],
+            }),
+      resolveDefaultRoute: () => ({
+        source: "platform",
+        primary: { provider: "cliproxy", model: "claude-sonnet-5-5" },
+        fallbacks: [],
+      }),
+    };
+
+    for (const by of [undefined, "auto", "agent"] as const) {
+      it(`keeps ${by ?? "the operator's (no stamp)"} on the repinned entry and the persisted row`, async () => {
+        setDiscoveredModelMetadata("cliproxy", "claude-haiku-5-5", { canonicalRef: "anthropic/claude-haiku-5-5" });
+        const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "repin-keeps-stamp-"));
+        closePlayerOneDb();
+        setPlayerOneDbPathForTests(path.join(tmp, "1p.db"));
+        try {
+          const storePath = path.join(tmp, "sessions.json");
+          const sessionKey = "agent:main:main";
+          const stored = makeEntry({
+            providerOverride: "anthropic",
+            modelOverride: "claude-haiku-5-5@anthropic:via:cliproxy:a1",
+            ...(by ? { modelInitiatedBy: by } : {}),
+          });
+          await saveSessionStore(storePath, { [sessionKey]: stored });
+          const entry = { ...stored };
+
+          const result = reconcileSessionModelPinDetailed({
+            entry,
+            cfg: {},
+            storePath,
+            sessionKey,
+            deps: repinDeps,
+          });
+          await settleOffPathEntryWrites();
+
+          expect(result.repinned).toBe(true);
+          const persisted = loadSessionStore(storePath, "test")[sessionKey];
+          for (const row of [entry, persisted]) {
+            expect(row?.providerOverride).toBe("cliproxy");
+            expect(row?.modelOverride).toBe("claude-haiku-5-5");
+            expect(row?.modelInitiatedBy).toBe(by);
+            // Only the operator's own pin may then use the router (model-selection, the walk): Auto's and an agent's
+            // are refused there.
+            expect(isOperatorModelPin(row)).toBe(by === undefined);
+          }
+        } finally {
+          closePlayerOneDb();
+          setPlayerOneDbPathForTests(null);
+          fs.rmSync(tmp, { recursive: true, force: true });
+        }
+      });
+    }
   });
 });
