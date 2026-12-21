@@ -5209,23 +5209,26 @@ rm -f "${SIG_STATE}/ps-no-fold"
 if command -v python3 >/dev/null 2>&1; then
   set +e
   ttou_out="$(python3 -I - "${DEPLOY_DIR}/upgrade.sh" <<'PY' 2>&1
-import os, pty, select, subprocess, sys, termios, time
+import fcntl, os, pty, select, subprocess, sys, termios, time
 upg = sys.argv[1]
 master, slave = pty.openpty()
 attrs = termios.tcgetattr(slave)
 attrs[3] |= termios.TOSTOP
 termios.tcsetattr(slave, termios.TCSANOW, attrs)
+def child_setup():
+    os.setsid()
+    fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
 cmd = [
     "bash", "-c",
     'source <(sed -e "s/^main \\"\\$@\\"\\$//" "$1"); '
     'run_in_own_pgrp /tmp python3 -I -c \'import sys; print("TTOU_WRITE_OK", flush=True)\'',
     "_", upg,
 ]
-proc = subprocess.Popen(cmd, stdin=slave, stdout=slave, stderr=slave, close_fds=True, preexec_fn=os.setsid)
+proc = subprocess.Popen(cmd, stdin=slave, stdout=slave, stderr=slave, close_fds=True, preexec_fn=child_setup)
 os.close(slave)
 buf = b""
-deadline = time.time() + 5.0
-while time.time() < deadline:
+deadline = time.monotonic() + 20.0
+while time.monotonic() < deadline:
     r, _, _ = select.select([master], [], [], 0.2)
     if r:
         try:
@@ -5237,7 +5240,9 @@ while time.time() < deadline:
             break
     if proc.poll() is not None and not r:
         break
-if proc.poll() is None:
+try:
+    proc.wait(timeout=max(0.5, deadline - time.monotonic()))
+except subprocess.TimeoutExpired:
     proc.kill()
     proc.wait()
     os.close(master)
