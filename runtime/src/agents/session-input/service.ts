@@ -155,6 +155,12 @@ export type SessionInputDeliveryDeps = {
    * cannot be cancelled.
    */
   withdrawSteer?: (deliveryId: string) => MidTurnSteerWithdrawal;
+  /**
+   * Whether the turn this row dispatches takes the rows queued behind it as steers (`kickTurnFollowers`). Absent or
+   * false, every row takes a turn of its own, as before. The gateway says no for a coding harness's session, whose
+   * turn is reached over ACP rather than an embedded run's steering queue.
+   */
+  acceptsTurnFollowers?: (item: QueuedSessionInput) => boolean;
   /** Idle/busy fallback. This must wait for the queued agent run to finish. */
   runTurn: (item: QueuedSessionInput, signal: AbortSignal, onDispatchStart: () => void) => Promise<void>;
   /**
@@ -488,6 +494,52 @@ function isInterruptEligibleInput(input: SessionInput): boolean {
     input.inputProvenance?.kind === "remote_peer" ||
     isHostedOwnerInputProvenance(input.inputProvenance)
   );
+}
+
+/** At most this many rows share one turn: the row that starts it and the ones steered into it. */
+export const TURN_BATCH_MAX_ROWS = 10;
+/** At most this many characters of message text across one turn's rows, the first row's included. */
+export const TURN_BATCH_MAX_CHARS = 32_000;
+
+/**
+ * A row that may share a turn with the rows around it: another session's plain message, queued to interrupt, with
+ * nothing that needs a turn of its own. Anything else (the operator's composer rows, system entries, remote or hosted
+ * owners' messages, attachments, session overrides, channel origins or deliveries, owner, model or pool authority
+ * stamps) keeps its own turn, as before.
+ */
+function isTurnBatchRow(item: QueuedSessionInput): boolean {
+  const payload = item.payload;
+  const input = payload.input;
+  return (
+    item.composerItem !== true &&
+    item.consumedOnClaim !== true &&
+    payload.steerMode === "interrupt" &&
+    input.kind === "user" &&
+    input.inputProvenance?.kind === "inter_session" &&
+    !input.attachments?.length &&
+    !input.composerAttachments?.length &&
+    input.sessionOverrides === undefined &&
+    input.extraSystemPrompt === undefined &&
+    input.uiResponse === undefined &&
+    input.isSlashCommand !== true &&
+    payload.origin === undefined &&
+    payload.delivery === undefined &&
+    payload.consumeOnClaim === undefined &&
+    payload.runAuthority === undefined &&
+    payload.ownerTurnAuthorized === undefined &&
+    payload.modelOverrideAuthorized === undefined &&
+    !Object.hasOwn(payload, "poolOverrideAuthorized") &&
+    payload.steerProvenance === undefined
+  );
+}
+
+/**
+ * Which side of the trust line a batch row's stamp is on: positively inside (the operator's origin) or not, as the
+ * steer gate reads it (`steerInputIsOutside`, `agents/steering.ts`). Rows on different sides never share a turn.
+ */
+function isInsideStampedRow(item: QueuedSessionInput): boolean {
+  const input = item.payload.input;
+  return input.kind === "user" && input.inputProvenance?.origin === "operator";
 }
 
 function normalizeDelivery(params: DeliverSessionInputParams): DeliverSessionInputParams {
@@ -1705,10 +1757,15 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         composerTurnsAwaitingEntry.set(item.idempotencyKey, item);
       }
       trace("dispatch", item, "fifo");
+      let followersKicked = false;
       try {
         await deps.runTurn(item, controller.signal, () => {
           dispatchedDeliveries.add(item.deliveryId);
           releaseCapacity(item.deliveryId);
+          if (!followersKicked) {
+            followersKicked = true;
+            kickTurnFollowers(item);
+          }
         });
         if (item.composerItem) {
           await Promise.resolve();
@@ -2118,7 +2175,89 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
   const interruptChains = new Map<string, Promise<void>>();
   const interruptChainTails = new Map<string, string>();
 
-  const kickInterrupt = (deliveryId: string, sessionKey: string): void => {
+  /**
+   * A follower of a batch (`kickTurnFollowers`) whose row is neither settled nor on the run's steering queue once its
+   * worker ends (refused, armed then expired, lost with its run) is back on the queue for FIFO. The batch is broken
+   * then: the followers after it do not steer, so none overtakes it, and each waits for the turn FIFO gives it.
+   */
+  const processBatchFollower = async (
+    deliveryId: string,
+    batch: { broken: boolean },
+    onSteerPushed: () => void,
+  ): Promise<void> => {
+    if (batch.broken) {
+      return;
+    }
+    let pushed = false;
+    try {
+      await processInterrupt(deliveryId, () => {
+        pushed = true;
+        onSteerPushed();
+      });
+    } finally {
+      if (!pushed && deps.store.get(deliveryId)) {
+        batch.broken = true;
+      }
+    }
+  };
+
+  /**
+   * The row `head` has just dispatched a turn on an idle session: the rows queued behind it that may share that turn
+   * are steered into it, one stamped entry each, through the interrupt worker, rather than each waiting out a whole
+   * turn of its own (a desk of 21 queued teammate messages took 3-4 hours, one message a turn). Only plain
+   * inter-session messages join (`isTurnBatchRow`), only on the head's side of the trust line, and the scan stops at
+   * the first row that may not join, or that is leased, waiting out a retry, or past the caps, so no row ever overtakes
+   * one queued before it. Each follower is claimed, steered, drained or released exactly as an interrupt row is: a
+   * release spends no attempt, and the steer gate still judges every push against the run's own held turn.
+   */
+  const kickTurnFollowers = (head: QueuedSessionInput): void => {
+    if (!started || stopped || isGatewayDraining() || !isTurnBatchRow(head)) {
+      return;
+    }
+    try {
+      if (deps.acceptsTurnFollowers?.(head) !== true) {
+        return;
+      }
+      const at = now();
+      const inside = isInsideStampedRow(head);
+      let chars = head.payload.input.text.length;
+      const followers: QueuedSessionInput[] = [];
+      for (const row of deps.store.listQueuedAfter({
+        sessionKey: head.sessionKey,
+        afterDeliveryId: head.deliveryId,
+        limit: TURN_BATCH_MAX_ROWS - 1,
+      })) {
+        chars += row.payload.input.text.length;
+        if (
+          chars > TURN_BATCH_MAX_CHARS ||
+          !isTurnBatchRow(row) ||
+          isInsideStampedRow(row) !== inside ||
+          row.availableAt > at ||
+          (row.leaseExpiresAt !== undefined && row.leaseExpiresAt > at) ||
+          inFlightInterrupts.has(row.deliveryId)
+        ) {
+          break;
+        }
+        followers.push(row);
+      }
+      if (followers.length === 0) {
+        return;
+      }
+      deps.logger.info?.(
+        `evt=session-input-turn-batch sessionKey=${head.sessionKey} headDeliveryId=${head.deliveryId} followers=${followers.length}`,
+      );
+      const batch = { broken: false };
+      for (const row of followers) {
+        kickInterrupt(row.deliveryId, row.sessionKey, batch);
+      }
+    } catch (error) {
+      deps.logger.warn(
+        `session input turn batch skipped: deliveryId=${head.deliveryId} sessionKey=${head.sessionKey} ${errorText(error)}`,
+      );
+    }
+  };
+
+  const kickInterrupt = (deliveryId: string, sessionKey: string, batch?: { broken: boolean }): void => {
     if (!started || stopped || inFlightInterrupts.has(deliveryId)) {
       return;
     }
@@ -2138,7 +2277,9 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         .then(() => {
           workerStartedAt = now();
           queueStarted(SESSION_INPUT_INTERRUPT_SERIES, workerStartedAt - chainedAt);
-          return processInterrupt(deliveryId, () => releaseChain());
+          return batch
+            ? processBatchFollower(deliveryId, batch, () => releaseChain())
+            : processInterrupt(deliveryId, () => releaseChain());
         })
         .catch((error) => {
           deps.logger.warn(

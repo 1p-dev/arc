@@ -1597,6 +1597,31 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
       }
     },
 
+    /**
+     * The non-composer rows queued behind `afterDeliveryId` in its session, in the queue's own order, leased or not.
+     * Read-only: it claims nothing. The delivery service reads it when that row's turn dispatches, to steer the rows
+     * that may join the turn (`kickTurnFollowers`), and stops at the first one that may not, so it needs to see them all.
+     */
+    listQueuedAfter(params: { sessionKey: string; afterDeliveryId: string; limit: number }): QueuedSessionInput[] {
+      if (params.limit <= 0) {
+        return [];
+      }
+      const rows = db
+        .prepare(
+          `SELECT later.*
+             FROM session_input_queue later
+             JOIN session_input_queue head ON head.delivery_id = ?
+            WHERE later.session_key = ?
+              AND head.session_key = later.session_key
+              AND later.composer_item = 0
+              AND ${earlierOrderSql("head", "later")}
+            ORDER BY COALESCE(later.order_key, later.rowid) ASC, later.rowid ASC
+            LIMIT ?`,
+        )
+        .all(params.afterDeliveryId, params.sessionKey, params.limit) as QueueRow[];
+      return rows.map(fromRow);
+    },
+
     releaseClaim(params: { deliveryId: string; owner: string; now: number }): boolean {
       const result = db
         .prepare(
