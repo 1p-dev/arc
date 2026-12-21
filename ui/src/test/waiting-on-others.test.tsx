@@ -6,22 +6,15 @@ import type { OperatorRequest } from "@/gateway/jobsApi";
 
 const mocks = vi.hoisted(() => {
   const gatewayRequest = vi.fn();
-  const listOperatorRequests = vi.fn();
-  const cancelRequest = vi.fn(async () => true);
   const jobsApi = {
     getJob: vi.fn(),
     startRun: vi.fn(),
-    listOperatorRequests,
   };
   return {
     gatewayRequest,
     gateway: { request: gatewayRequest },
     jobsApi,
-    listOperatorRequests,
-    cancelRequest,
     tabRoute: { tab: "modes" as "modes" | "channels" | "history" | "others", setTab: vi.fn() },
-    ownerRequests: [] as OperatorRequest[],
-    ownerNotices: [] as OperatorRequest[],
   };
 });
 
@@ -48,17 +41,6 @@ vi.mock("@/gateway/jobsApi", () => ({
     messages: [],
     markRead: vi.fn(async () => true),
     markAllRead: vi.fn(async () => true),
-  }),
-  useOperatorRequests: () => ({
-    requests: mocks.ownerRequests,
-    notices: mocks.ownerNotices,
-    respond: vi.fn(async () => true),
-    explain: vi.fn(async () => ({ ok: true, explained: true })),
-    cancel: mocks.cancelRequest,
-    markNoticesRead: vi.fn(async () => true),
-    claimAction: vi.fn(),
-    finaliseAction: vi.fn(),
-    releaseAction: vi.fn(),
   }),
 }));
 
@@ -212,12 +194,8 @@ const SAMPLE_OTHER_ITEMS: OperatorRequest[] = [
 describe("Waiting on others UI view (N-13)", () => {
   beforeEach(() => {
     mocks.gatewayRequest.mockReset();
-    mocks.listOperatorRequests.mockReset();
-    mocks.cancelRequest.mockClear();
     mocks.tabRoute.tab = "modes";
     mocks.tabRoute.setTab.mockReset();
-    mocks.ownerRequests = [];
-    mocks.ownerNotices = [];
   });
 
   it("hides Waiting on others tab on Alerts page for single-person installs with no third-party items", async () => {

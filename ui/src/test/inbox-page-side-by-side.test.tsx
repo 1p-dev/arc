@@ -164,6 +164,25 @@ describe("the Inbox page side by side", () => {
     expect(where()).toBe("/inbox");
   });
 
+  it("uses the shared PageShell header band and padding in both side-by-side and single forms", () => {
+    const splitRender = render(<App path="/inbox" />);
+    expect(page()).toHaveAttribute("data-inbox-page", "split");
+    const splitSticky = splitRender.container.querySelector("[data-page-shell-sticky-header]");
+    const splitHeaderBox = screen.getByRole("heading", { name: "Inbox" }).closest(".py-10");
+    expect(splitSticky).not.toBeNull();
+    expect(splitHeaderBox).toHaveClass("px-[var(--page-gutter)]", "py-10", "pb-0");
+    expect(splitHeaderBox).not.toHaveClass("pt-2");
+    splitRender.unmount();
+
+    view.width = 1000;
+    const singleRender = render(<App path="/inbox" />);
+    expect(page()).toHaveAttribute("data-inbox-page", "single");
+    const singleSticky = singleRender.container.querySelector("[data-page-shell-sticky-header]");
+    const singleHeaderBox = screen.getByRole("heading", { name: "Inbox" }).closest(".py-10");
+    expect(singleSticky).not.toBeNull();
+    expect(singleHeaderBox).toHaveClass("px-[var(--page-gutter)]", "py-10", "pb-0");
+  });
+
   it("counts an entry the agent revised in place, as Needs you does (Roll 159: \"1 new reply\" beside Needs you 2)", async () => {
     setInboxEntries([
       ask("replied", "The partner's brief", 600, { replyTurnAt: created(40), agentRepliedAt: created(20), conversationState: "replied" }),

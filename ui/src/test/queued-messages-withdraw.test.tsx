@@ -63,7 +63,7 @@ describe("the queue panel's Remove on delivering messages", () => {
   });
 
   it("says a message held by the running reply joins at its next pause, in grey, and keeps Remove open", () => {
-    const pauseNote = "Queued safely. It joins this reply at its next pause. To have it sooner, press Stop, then Resume.";
+    const pauseNote = "Queued safely. It joins this reply at its next pause. To have it sooner, press Stop, then Run now.";
     const turnNote = "Queued safely. It goes in as soon as the agent can take it.";
     mocks.queuedMessages = [
       message("steered-row", "make the kiln a character", { status: "delivering", state: "steered" }),

@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   ),
   openWaits: vi.fn(async () => ({ tell: [], escalate: [] })),
   workerOverload: vi.fn(async () => ({ nudged: false, reasons: [] })),
+  harnessDoneReap: vi.fn(async () => ({ marked: false })),
 }));
 
 vi.mock("./session-utils.js", () => ({ loadSessionEntry: mocks.load }));
@@ -36,6 +37,7 @@ vi.mock("./session-end-notices.js", () => ({
 
 vi.mock("./open-wait-check.runtime.js", () => ({ checkOpenWaitsAtRunEnd: mocks.openWaits }));
 vi.mock("./worker-overload-check.runtime.js", () => ({ checkWorkerOverloadAtRunEnd: mocks.workerOverload }));
+vi.mock("./harness-done-reap.runtime.js", () => ({ maybeMarkHarnessDoneAtRunEnd: mocks.harnessDoneReap }));
 
 import { persistGatewaySessionLifecycleEvent } from "./session-lifecycle-state.js";
 
@@ -212,6 +214,7 @@ describe("a run's end and the session's open waits", () => {
       runId: "run-1",
     });
     expect(mocks.workerOverload).toHaveBeenCalledWith({ sessionKey: "agent:arc-coder:acp:h1", row });
+    expect(mocks.harnessDoneReap).toHaveBeenCalledWith({ sessionKey: "agent:arc-coder:acp:h1", row });
   });
 
   it("checks a teammate's open waits after its manager is told the run ended", async () => {
@@ -230,6 +233,7 @@ describe("a run's end and the session's open waits", () => {
       runId: "run-1",
     });
     expect(mocks.workerOverload).toHaveBeenCalledWith({ sessionKey: "agent:main:subagent:w1", row });
+    expect(mocks.harnessDoneReap).not.toHaveBeenCalled();
     expect(mocks.notice.mock.invocationCallOrder[0]).toBeLessThan(mocks.openWaits.mock.invocationCallOrder[0]);
   });
 
@@ -251,6 +255,7 @@ describe("a run's end and the session's open waits", () => {
 
     expect(mocks.openWaits).not.toHaveBeenCalled();
     expect(mocks.workerOverload).not.toHaveBeenCalled();
+    expect(mocks.harnessDoneReap).not.toHaveBeenCalled();
   });
 
   it("preserves cooldown reset detail when a cooling error is downgraded from waiting to died", async () => {

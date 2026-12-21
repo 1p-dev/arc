@@ -858,6 +858,8 @@ export function createGatewaySessionInputDeliveryService(params: {
       "revertComposerRowsToPaused",
       "reorderComposerQueue",
       "updateComposerItemFields",
+      "releaseCooldownWait",
+      "clearCooldownWaitOnStop",
     ]);
   const readSupersededByAt = (item: QueuedSessionInput): number | undefined => {
     const senderKey = queuedMessageSenderKey(item.payload.input);
@@ -1549,6 +1551,7 @@ export function createGatewaySessionInputDeliveryService(params: {
       modelOverrideAuthorized?: true;
       ownerTurnAuthorized?: true;
       steerProvenance?: InputProvenance;
+      composerAuthor?: ComposerRowAuthor;
     }) {
       const canonicalKey = loadSessionEntry(enqueueParams.delivery.sessionKey).canonicalKey;
       return service.enqueueComposerMessage({
@@ -1640,6 +1643,14 @@ export function createGatewaySessionInputDeliveryService(params: {
     notifySessionTurnEnded(sessionKey: string) {
       const canonicalKey = loadSessionEntry(sessionKey).canonicalKey;
       service.notifySessionTurnEnded(canonicalKey);
+    },
+    releaseCooldownWait(sessionKey: string) {
+      const canonicalKey = loadSessionEntry(sessionKey).canonicalKey;
+      return service.releaseCooldownWait(canonicalKey);
+    },
+    clearCooldownWaitOnStop(sessionKey: string) {
+      const canonicalKey = loadSessionEntry(sessionKey).canonicalKey;
+      return service.clearCooldownWaitOnStop(canonicalKey);
     },
   };
 

@@ -20,7 +20,6 @@ import {
   Eye,
   FileWarning,
   FlaskConical,
-  Inbox,
   Info,
   KeyRound,
   Loader2,
@@ -30,7 +29,6 @@ import {
   Plug2,
   RefreshCw,
   RotateCcw,
-  Send,
   ShieldAlert,
   SkipForward,
   Snowflake,
@@ -1686,52 +1684,6 @@ export function DeleteProjectMarkup() {
         </NoticeText>
       </Notice>
     </Card>
-  );
-}
-
-/** pages/Alerts.tsx:414 (main :412; "Waiting for you", with one PendingRow as Alerts.tsx:775 draws it) */
-export function AlertsWaitingMarkup() {
-  return (
-    <Notice tone="warning" accent>
-      <div className="flex items-center gap-2 mb-4">
-        <Inbox className="w-4 h-4 text-[hsl(var(--notice-icon))]" />
-        <h2 className="text-sm font-bold text-foreground">Waiting for you</h2>
-        <span className="text-xs text-muted-foreground">1 pending</span>
-      </div>
-      <div className="space-y-4">
-        <div className={cn(noticeClassName({}, false), "px-[14px] py-3")}>
-          <div className="flex items-start justify-between gap-3 mb-3">
-            <div className="min-w-0">
-              <p className="text-sm text-foreground whitespace-pre-wrap break-words leading-relaxed">
-                Should I send the September invoice reminders today, or wait until after the bank holiday?
-              </p>
-              <p className="text-[11px] text-muted-foreground mt-1.5">
-                from agent · {new Date(T).toLocaleString()}
-              </p>
-            </div>
-            <button onClick={noop} className="shrink-0 text-xs font-semibold text-muted-foreground hover:text-destructive cursor-pointer">
-              Dismiss
-            </button>
-          </div>
-          <div className="flex items-center gap-2">
-            <input
-              type="text"
-              defaultValue=""
-              placeholder="Type your reply…"
-              className="flex-1 rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-brand-icon focus:ring-2 focus:ring-brand-icon/20 transition-colors"
-            />
-            <button
-              onClick={noop}
-              disabled
-              className="shrink-0 inline-flex items-center gap-1.5 rounded-full bg-primary text-primary-foreground px-4 py-2 text-sm font-semibold disabled:opacity-50 hover:bg-primary/90 cursor-pointer transition-colors"
-            >
-              <Send className="w-3.5 h-3.5" />
-              Reply
-            </button>
-          </div>
-        </div>
-      </div>
-    </Notice>
   );
 }
 
