@@ -773,6 +773,16 @@ sed -i 's|^PLAYER_ONE_PUBLIC_URL=.*|PLAYER_ONE_PUBLIC_URL=https://arc.example.co
 out="$(PATH="${UPG_BIN}:$PATH" STUB_DOCKER_STATE="$UPG_STATE" \
   "${INSTALL_DIR}/restore.sh" "$BKP_PORT_CUSTOM_URL" --yes --skip-smoke 2>&1)"
 assert_contains "$out" "Restore complete. Arc v4.1.0 is running at: https://arc.example.com" "4h2: restore.sh preserves explicit public URL when behind a proxy on another HTTP_PORT"
+
+BKP_PORT_ODD="${WORK_ROOT}/bkp-port-odd"
+cp -a "$BACKUP_DIR" "$BKP_PORT_ODD"
+grep -v '^PLAYER_ONE_PUBLIC_URL=' "${BKP_PORT_ODD}/.env" | sed 's/^HTTP_PORT=.*/HTTP_PORT=not-a-port/' > "${BKP_PORT_ODD}/.env.tmp"
+mv "${BKP_PORT_ODD}/.env.tmp" "${BKP_PORT_ODD}/.env"
+chmod 600 "${BKP_PORT_ODD}/.env"
+(cd "$BKP_PORT_ODD" && sha256sum ./*.tar.gz .env docker-compose.yml versions.env manifest.env > SHA256SUMS)
+out="$(PATH="${UPG_BIN}:$PATH" STUB_DOCKER_STATE="$UPG_STATE" \
+  "${INSTALL_DIR}/restore.sh" "$BKP_PORT_ODD" --yes --skip-smoke 2>&1)"
+assert_contains "$out" "Restore complete. Arc v4.1.0 is running at: http://localhost:8080" "4h2: restore.sh falls back to 8080 when HTTP_PORT is not numeric"
 # Restore the original v4.1.0 .env for subsequent 4i tests
 cp "${BACKUP_DIR}/.env" "${INSTALL_DIR}/.env"
 chmod 600 "${INSTALL_DIR}/.env"
@@ -1948,6 +1958,22 @@ if [[ -n "$rest_pre_file" ]]; then
 else
   fail "8k: restore.sh did not keep .env.pre-restore.*"
 fi
+
+# restore.sh writes through a symlinked .env (preserving the symlink and chmod 600 on its target)
+RESTORE_SYMLINK_DIR="${WORK_ROOT}/restore-symlink-dir"
+RESTORE_SYMLINK_TARGET="${WORK_ROOT}/restore-symlink-target.env"
+mkdir -p "$RESTORE_SYMLINK_DIR"
+cp "${DEPLOY_DIR}/docker-compose.yml" "${DEPLOY_DIR}/restore.sh" "${RESTORE_SYMLINK_DIR}/"
+sed 's/^ARC_VERSION=.*/ARC_VERSION=4.2.0/' "${BACKUP_DIR}/.env" > "$RESTORE_SYMLINK_TARGET"
+chmod 644 "$RESTORE_SYMLINK_TARGET"
+ln -s "$RESTORE_SYMLINK_TARGET" "${RESTORE_SYMLINK_DIR}/.env"
+out="$(PATH="${UPG_BIN}:$PATH" STUB_DOCKER_STATE="$UPG_STATE" \
+  "${RESTORE_SYMLINK_DIR}/restore.sh" "$BACKUP_DIR" --yes --skip-smoke 2>&1)"
+assert_contains "$out" "Restore complete. Arc v4.1.0 is running at:" "8k: restore.sh succeeds with symlinked .env"
+assert_eq "$([[ -L "${RESTORE_SYMLINK_DIR}/.env" ]] && echo symlink || echo plain)" "symlink" "8k: restore.sh preserves symlinked .env instead of replacing it with a plain file"
+assert_eq "$(readlink "${RESTORE_SYMLINK_DIR}/.env")" "$RESTORE_SYMLINK_TARGET" "8k: restore.sh keeps original symlink target"
+assert_contains "$(cat "$RESTORE_SYMLINK_TARGET")" "ARC_VERSION=4.1.0" "8k: restore.sh writes restored .env through symlink to target"
+assert_eq "$(stat -c '%a' "$RESTORE_SYMLINK_TARGET")" "600" "8k: restore.sh sets mode 600 on symlink target"
 
 # ============================================================================
 # 9. Fold is part of Arc and needs one embedding provider: compose wiring, the fold

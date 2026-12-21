@@ -493,7 +493,9 @@ main() {
   fi
   volumes_csv="$(read_env_value "${backup_dir}/manifest.env" "VOLUMES_INCLUDED" || true)"
   http_port="$(read_env_value "${backup_dir}/.env" "HTTP_PORT" || true)"
-  http_port="${http_port:-8080}"
+  if [[ ! "$http_port" =~ ^[0-9]+$ ]]; then
+    http_port="8080"
+  fi
   public_url="$(read_env_value "${backup_dir}/.env" "PLAYER_ONE_PUBLIC_URL" || true)"
   public_url="${public_url%/}"
   if [[ -z "$public_url" || ( "$public_url" == "http://localhost:8080" && "$http_port" != "8080" ) ]]; then
@@ -584,7 +586,13 @@ main() {
   (
     umask 077
     mkdir -p "$install_dir"
-    install -m 600 "${backup_dir}/.env" "${install_dir}/.env"
+    if [[ -L "${install_dir}/.env" ]]; then
+      [[ -e "${install_dir}/.env" ]] && chmod 600 "${install_dir}/.env"
+      cp "${backup_dir}/.env" "${install_dir}/.env"
+      chmod 600 "${install_dir}/.env"
+    else
+      install -m 600 "${backup_dir}/.env" "${install_dir}/.env"
+    fi
   )
   cp "${backup_dir}/docker-compose.yml" "${install_dir}/docker-compose.yml"
 
