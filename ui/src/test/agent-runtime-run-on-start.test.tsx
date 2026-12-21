@@ -621,4 +621,138 @@ describe("AgentRuntimeProvider start-time Run on integration", () => {
     });
     expect(String(foreignErr)).toMatch(/belongs to another chat/i);
   });
+
+  it("caps a hanging session_index.setProject stamp at ~2.5s so agent still goes out", async () => {
+    mocks.setProject({ enabled: true, allProjects: false, scopeProjectId: "proj-slow" });
+    mocks.gateway.request.mockImplementation(async (method: string) => {
+      if (method === "session_index.setProject") {
+        // Never resolves: simulates a stalled stamp RPC.
+        return await new Promise(() => {});
+      }
+      return defaultGatewayResponse(method);
+    });
+
+    render(
+      <MemoryRouter>
+        <ChatModelProvider agentId="assistant">
+          <AgentRuntimeProvider agentName="assistant">
+            <Probe />
+          </AgentRuntimeProvider>
+        </ChatModelProvider>
+      </MemoryRouter>,
+    );
+
+    await act(async () => {
+      latest.chat.selectRunOn("claude");
+    });
+
+    vi.useFakeTimers();
+    try {
+      let sendDone = false;
+      const sendPromise = mocks
+        .getRuntime()!
+        .onNew({ content: [{ type: "text", text: "Do not stall" }] })
+        .then(() => {
+          sendDone = true;
+        });
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2_600);
+        await Promise.resolve();
+      });
+
+      expect(sendDone).toBe(true);
+      await sendPromise;
+
+      const agentCalls = mocks.gateway.request.mock.calls
+        .filter(([m]) => m === "agent")
+        .map(([, p]) => p as Record<string, unknown>);
+      expect(agentCalls).toHaveLength(1);
+      expect(agentCalls[0].sessionOverrides).toMatchObject({ runOn: "claude" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("holds a follow-up fired during the first start's project stamp so it cannot overtake send #1 or drop runOn", async () => {
+    mocks.setProject({ enabled: true, allProjects: false, scopeProjectId: "proj-race" });
+    let resolveStamp: ((res: { ok: boolean; payload: unknown }) => void) | null = null;
+    let resolveFirstAgent: ((res: { ok: boolean; payload: unknown }) => void) | null = null;
+    mocks.gateway.request.mockImplementation(async (method: string, params: Record<string, unknown>) => {
+      if (method === "session_index.setProject") {
+        return await new Promise((resolve) => {
+          resolveStamp = resolve;
+        });
+      }
+      if (method === "agent") {
+        return await new Promise((resolve) => {
+          resolveFirstAgent = resolve;
+        });
+      }
+      if (method === "chat.queue.enqueue") {
+        return {
+          ok: true,
+          payload: { queue: { sessionKey: params.sessionKey, revision: 2, paused: false, items: [] } },
+        };
+      }
+      return defaultGatewayResponse(method);
+    });
+
+    render(
+      <MemoryRouter>
+        <ChatModelProvider agentId="assistant">
+          <AgentRuntimeProvider agentName="assistant">
+            <Probe />
+          </AgentRuntimeProvider>
+        </ChatModelProvider>
+      </MemoryRouter>,
+    );
+
+    await act(async () => {
+      latest.chat.selectRunOn("claude");
+    });
+
+    let firstPromise!: Promise<void>;
+    let secondPromise!: Promise<void>;
+    await act(async () => {
+      firstPromise = mocks.getRuntime()!.onNew({ content: [{ type: "text", text: "First with claude" }] });
+      await Promise.resolve();
+      // Fire send #2 while send #1 is still awaiting session_index.setProject (before agent).
+      secondPromise = mocks.getRuntime()!.onNew({ content: [{ type: "text", text: "Second during stamp" }] });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    // Send #2 must NOT have overtaken send #1 to call `agent`.
+    expect(mocks.gateway.request.mock.calls.filter(([m]) => m === "agent")).toHaveLength(0);
+
+    // Release send #1's project stamp -> send #1 must reach `agent` with runOn, and send #2 queues without runOn.
+    await act(async () => {
+      resolveStamp!({ ok: true, payload: { ok: true } });
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const agentCalls = mocks.gateway.request.mock.calls
+      .filter(([m]) => m === "agent")
+      .map(([, p]) => p as Record<string, unknown>);
+    expect(agentCalls).toHaveLength(1);
+    expect(agentCalls[0].message).toBe("First with claude");
+    expect(agentCalls[0].sessionOverrides).toMatchObject({ runOn: "claude" });
+
+    await act(async () => {
+      await secondPromise;
+      resolveFirstAgent!({ ok: true, payload: { runId: "run-1" } });
+      await firstPromise;
+    });
+
+    const enqueueCalls = mocks.gateway.request.mock.calls
+      .filter(([m]) => m === "chat.queue.enqueue")
+      .map(([, p]) => p as Record<string, unknown>);
+    expect(enqueueCalls).toHaveLength(1);
+    expect(enqueueCalls[0].text).toBe("Second during stamp");
+    expect(enqueueCalls[0].sessionOverrides).toBeUndefined();
+  });
 });

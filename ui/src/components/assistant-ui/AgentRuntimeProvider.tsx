@@ -688,6 +688,8 @@ export function AgentRuntimeProvider({ inboxEntry, ...props }: AgentRuntimeProvi
   return <ChatSessionRuntime {...props} />;
 }
 
+const NEW_CHAT_PROJECT_STAMP_TIMEOUT_MS = 2_500;
+
 /** A chat session's runtime: the session's own transcript through useChatSync, and its sends through chat.send. */
 function ChatSessionRuntime({
   agentName,
@@ -716,9 +718,11 @@ function ChatSessionRuntime({
   const chatActiveFiredRef = useRef(false);
   // Guards against a second send arriving while the first start is still in
   // flight: only the first start attempt carries start-time sessionOverrides
-  // (e.g. `runOn`), follow-ups queue normally without them, and refusal clears
-  // this flag so a retry carries the pick again.
+  // (e.g. `runOn`), follow-ups wait until that start has handed off to
+  // `submitMessage` (or finished/failed) so they cannot overtake it during
+  // project stamping or upload, and refusal clears the flag for retry.
   const firstStartInFlightRef = useRef(false);
+  const firstStartHandoffRef = useRef<Promise<void> | null>(null);
   const onChatStartedRef = useRef(onChatStarted);
   onChatStartedRef.current = onChatStarted;
   const [uploadProgress, setUploadProgress] = useState<ChatUploadProgressState>(idleUploadProgress);
@@ -784,15 +788,40 @@ function ChatSessionRuntime({
   // is the one the gateway shares it from and the one a person opens to find what
   // that chat received. The gateway then offers it to the other instance.
   const uploadAgentId = remoteAgent ? (roster.find((agent) => agent.isDefault)?.id ?? agentName) : agentName;
-  const stampNewChatProject = useCallback(async () => {
+  const stampNewChatProject = useCallback(async (signal?: AbortSignal) => {
     if (
-      !sessionKey &&
-      projectsEnabled &&
-      !allProjects &&
-      scopeProjectId &&
-      scopeProjectId !== DEFAULT_PROJECT_ID
+      sessionKey ||
+      !projectsEnabled ||
+      allProjects ||
+      !scopeProjectId ||
+      scopeProjectId === DEFAULT_PROJECT_ID
     ) {
-      await stampSessionProject(gateway, effectiveKey, scopeProjectId).catch(() => {});
+      return;
+    }
+    if (signal?.aborted) {
+      const err = new Error("Aborted");
+      err.name = "AbortError";
+      throw err;
+    }
+    const stampPromise = stampSessionProject(gateway, effectiveKey, scopeProjectId).catch(() => {});
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let onAbort: (() => void) | undefined;
+    try {
+      await new Promise<void>((resolve, reject) => {
+        timer = setTimeout(resolve, NEW_CHAT_PROJECT_STAMP_TIMEOUT_MS);
+        if (signal) {
+          onAbort = () => {
+            const err = new Error("Aborted");
+            err.name = "AbortError";
+            reject(err);
+          };
+          signal.addEventListener("abort", onAbort, { once: true });
+        }
+        void stampPromise.then(resolve, resolve);
+      });
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+      if (signal && onAbort) signal.removeEventListener("abort", onAbort);
     }
   }, [allProjects, effectiveKey, gateway, projectsEnabled, scopeProjectId, sessionKey]);
 
@@ -1502,13 +1531,25 @@ function ChatSessionRuntime({
 
       // Session-mode overrides (model/effort/fast/runOn/...) the user picked
       // before typing. Only the first in-flight start attempt carries them;
-      // follow-up sends arriving while it is in flight queue normally without
-      // `runOn`. Peek here and drain only after `submitMessage` accepts so a
-      // refused start retries with the same pick.
+      // follow-up sends arriving while it is in flight wait for its handoff to
+      // `submitMessage` (so they cannot overtake it during stamp/upload) and
+      // then queue normally without `runOn`. Peek here and drain only after
+      // `submitMessage` accepts so a refused start retries with the same pick.
       const isFirstStartAttempt = !chatActiveFiredRef.current && !firstStartInFlightRef.current;
+      const pendingFirstStart = !isFirstStartAttempt ? firstStartHandoffRef.current : null;
       let firstTurnOverrides: Record<string, unknown> | undefined;
+      let releaseFirstStartHandoff: (() => void) | null = null;
       if (isFirstStartAttempt) {
         firstStartInFlightRef.current = true;
+        const handoff = new Promise<void>((resolve) => {
+          releaseFirstStartHandoff = () => {
+            if (firstStartHandoffRef.current === handoff) {
+              firstStartHandoffRef.current = null;
+            }
+            resolve();
+          };
+        });
+        firstStartHandoffRef.current = handoff;
         if (!sessionKey) {
           const peeked = peekPendingSessionSettings();
           if (Object.keys(peeked).length > 0) firstTurnOverrides = peeked;
@@ -1525,10 +1566,10 @@ function ChatSessionRuntime({
       const attachments: RpcAttachment[] = [];
       const attachmentRefs: ChatAttachmentRef[] = [];
       try {
-        // Stamp the non-default project BEFORE the first start call so
-        // open-chat resolves the project's pool when evaluating `runOn`.
+        // Stamp the non-default project BEFORE the first start call (capped at
+        // 2.5s and wired to uploadAbort so a slow stamp never stalls sending).
         if (isFirstStartAttempt) {
-          await stampNewChatProject();
+          await stampNewChatProject(uploadAbort.signal);
         }
         {
           const uploaded = await uploadComposerAttachments(
@@ -1537,6 +1578,10 @@ function ChatSessionRuntime({
           );
           attachments.push(...uploaded.attachments);
           attachmentRefs.push(...uploaded.attachmentRefs);
+        }
+
+        if (pendingFirstStart) {
+          await pendingFirstStart;
         }
 
         // Nothing attached through the paperclip needs runtime preprocessing.
@@ -1548,6 +1593,7 @@ function ChatSessionRuntime({
           ? { sessionOverrides: firstTurnOverrides }
           : undefined;
 
+        let submitPromise: Promise<void>;
         if (transformUserMessage) {
           const transformed = transformUserMessage({
             text: rawText,
@@ -1571,7 +1617,7 @@ function ChatSessionRuntime({
               messagePreview: messageText.slice(0, 80),
             };
           } catch { /* ignore */ }
-          await submitMessage(
+          submitPromise = submitMessage(
             messageText,
             extraSystemPrompt,
             attachments.length > 0 ? attachments : undefined,
@@ -1579,7 +1625,7 @@ function ChatSessionRuntime({
             sendOptions,
           );
         } else {
-          await submitMessage(
+          submitPromise = submitMessage(
             appendAttachmentManifest(rawText, attachmentRefs),
             undefined,
             attachments.length > 0 ? attachments : undefined,
@@ -1587,6 +1633,16 @@ function ChatSessionRuntime({
             sendOptions,
           );
         }
+        if (releaseFirstStartHandoff) {
+          // Let `submitMessage`'s initial microtask (`prepareVoiceMediaAttachments`
+          // with no voice jobs) enter `sendIdleAgentMessage` and set `isRunningRef`
+          // before releasing follow-ups to queue behind it.
+          const release = releaseFirstStartHandoff;
+          void Promise.resolve()
+            .then(() => Promise.resolve())
+            .then(release);
+        }
+        await submitPromise;
 
         // Signal that a conversation has started only after the gateway accepts
         // the turn, so a refused start keeps pending overrides (e.g. Run on)
@@ -1625,6 +1681,7 @@ function ChatSessionRuntime({
         throw error;
       } finally {
         if (isFirstStartAttempt) {
+          releaseFirstStartHandoff?.();
           firstStartInFlightRef.current = false;
         }
         uploadAbortRef.current = null;
@@ -1654,17 +1711,31 @@ function ChatSessionRuntime({
     }
     // Peek deferred overrides only for the first in-flight start attempt;
     // drain and mark started only once accepted so a refused voice send
-    // retries with the same pick, while follow-ups queue without `runOn`.
+    // retries with the same pick, while follow-ups wait for handoff and queue
+    // without `runOn`.
     const isFirstStartAttempt = !chatActiveFiredRef.current && !firstStartInFlightRef.current;
+    const pendingFirstStart = !isFirstStartAttempt ? firstStartHandoffRef.current : null;
     let firstTurnOverrides: Record<string, unknown> | undefined;
+    let releaseFirstStartHandoff: (() => void) | null = null;
     if (isFirstStartAttempt) {
       firstStartInFlightRef.current = true;
+      const handoff = new Promise<void>((resolve) => {
+        releaseFirstStartHandoff = () => {
+          if (firstStartHandoffRef.current === handoff) {
+            firstStartHandoffRef.current = null;
+          }
+          resolve();
+        };
+      });
+      firstStartHandoffRef.current = handoff;
       if (!sessionKey) {
         const peeked = peekPendingSessionSettings();
         if (Object.keys(peeked).length > 0) firstTurnOverrides = peeked;
       }
     }
 
+    const audioUploadAbort = new AbortController();
+    uploadAbortRef.current = audioUploadAbort;
     try {
       const store = getVoiceMediaStore();
       await store.open();
@@ -1769,18 +1840,19 @@ function ChatSessionRuntime({
       // voice path matches the text path and a future reader gets both, rather
       // than silently working for one.
       if (isFirstStartAttempt) {
-        await stampNewChatProject();
+        await stampNewChatProject(audioUploadAbort.signal);
       }
       let draftUploads: { attachments: RpcAttachment[] } = { attachments: [] };
       if (draftAttachments?.length) {
-        const uploadAbort = new AbortController();
-        uploadAbortRef.current = uploadAbort;
         try {
-          draftUploads = await uploadComposerAttachments(draftAttachments, uploadAbort);
+          draftUploads = await uploadComposerAttachments(draftAttachments, audioUploadAbort);
         } finally {
-          uploadAbortRef.current = null;
           setUploadProgress(idleUploadProgress);
         }
+      }
+
+      if (pendingFirstStart) {
+        await pendingFirstStart;
       }
 
       await submitMessage(
@@ -1807,7 +1879,11 @@ function ChatSessionRuntime({
       }
     } finally {
       if (isFirstStartAttempt) {
+        releaseFirstStartHandoff?.();
         firstStartInFlightRef.current = false;
+      }
+      if (uploadAbortRef.current === audioUploadAbort) {
+        uploadAbortRef.current = null;
       }
     }
   }, [
