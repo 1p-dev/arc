@@ -185,13 +185,60 @@ describe("runtime-self checks with a loopback reverse proxy in trustedProxies", 
       const started = await startPairedHostCliBehindLoopbackProxy(headers);
       try {
         const connected = await connectAsHostCli(started.ws);
-        if (connected.ok) {
-          const flags = await rpcReq<{ localHostOperator?: boolean }>(started.ws, PROBE_METHOD);
-          expect(flags.payload?.localHostOperator, JSON.stringify(Object.keys(headers))).not.toBe(true);
-        }
+        expect(connected.ok, JSON.stringify(Object.keys(headers))).toBe(true);
+        const flags = await rpcReq<{ localHostOperator?: boolean }>(started.ws, PROBE_METHOD);
+        expect(flags.ok, JSON.stringify(flags.error)).toBe(true);
+        expect(flags.payload?.localHostOperator, JSON.stringify(Object.keys(headers))).toBe(false);
       } finally {
         await stop(started);
       }
+    }
+  });
+
+  it("still needs the capability: a wrong one on a direct loopback socket is refused", async () => {
+    const started = await startBehindLoopbackProxy();
+    try {
+      const issued = issueLocalRuntimeGatewayCapability({
+        agentId: "agent-1",
+        projectId: "project-1",
+        sessionKey: "agent:agent-1:session-1",
+        allowedMethods: ["health"],
+        runtimeIdentity: "player-one-agent-22001",
+        runtimeUid: 22_001,
+      });
+      // Same shape as a real capability, never issued.
+      const unissued = `${issued.token.slice(0, -6)}${issued.token.endsWith("aaaaaa") ? "bbbbbb" : "aaaaaa"}`;
+      const connected = await connectReq(started.ws, {
+        skipDefaultAuth: true,
+        token: unissued,
+        device: null,
+        role: "node",
+        scopes: ["operator.admin"],
+      });
+      expect(connected.ok).toBe(false);
+      expect(JSON.stringify(connected)).not.toContain(issued.token);
+    } finally {
+      await stop(started);
+    }
+  });
+
+  it("still needs the CLI credential: a CLI with no token and no device is refused", async () => {
+    const started = await startBehindLoopbackProxy();
+    try {
+      const connected = await connectReq(started.ws, {
+        skipDefaultAuth: true,
+        device: null,
+        client: {
+          id: GATEWAY_CLIENT_NAMES.CLI,
+          version: "1.0.0",
+          platform: "linux",
+          mode: GATEWAY_CLIENT_MODES.CLI,
+        },
+        scopes: ["operator.admin"],
+      });
+      expect(connected.ok).toBe(false);
+    } finally {
+      await stop(started);
     }
   });
 
