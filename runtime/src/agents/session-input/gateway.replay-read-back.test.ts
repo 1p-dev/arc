@@ -2,7 +2,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { requireNodeSqlite } from "../../infra/node-sqlite.js";
+import { migratePlayerOneDb } from "../../player-one-db/schema.js";
 import { __testing as gatewayTesting, transcriptHasSessionInputDelivery } from "./gateway.js";
+import { createSessionInputDeliveryService } from "./service.js";
+import { createSessionInputQueueStore } from "./store.js";
 import type { QueuedSessionInput } from "./types.js";
 
 /**
@@ -362,6 +366,97 @@ describe("progressive tail chunks and stat-keyed repeat cache", () => {
       expect(chunkReads.slice(0, 3)).toEqual([64 * 1024, 256 * 1024, 1024 * 1024]);
     } finally {
       spy.mockRestore();
+    }
+  });
+
+  it("delivers a gated consumeOnClaim waking message once after a restart even when no transcript file exists yet", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "session-input-coc-restart-"));
+    tempDirs.push(dir);
+    const dbPath = path.join(dir, "1p.db");
+    const missingTranscript = path.join(dir, "fresh-session-missing.jsonl");
+    const DatabaseSync = requireNodeSqlite().DatabaseSync;
+
+    // Before restart: enqueue consumeOnClaim wake while streamGate reports the computer at cap.
+    const db1 = new DatabaseSync(dbPath);
+    migratePlayerOneDb(db1);
+    const store1 = createSessionInputQueueStore(db1);
+    let waitEnteredResolve!: () => void;
+    const waitEntered = new Promise<void>((resolve) => {
+      waitEnteredResolve = resolve;
+    });
+    const service1 = createSessionInputDeliveryService({
+      store: store1,
+      hasPersisted: () => false,
+      trySteer: () => false,
+      runTurn: vi.fn(async () => {}),
+      appendFailureNotice: vi.fn(async () => {}),
+      logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn() },
+      now: () => QUEUED_AT,
+      pollMs: 60_000,
+      streamGate: {
+        check: () => ({
+          kind: "wait",
+          wait: (signal) => {
+            waitEnteredResolve();
+            return new Promise((resolve) => {
+              signal.addEventListener("abort", () => resolve({ outcome: "aborted" }), { once: true });
+            });
+          },
+        }),
+      },
+    });
+    service1.start();
+    const request = {
+      sessionKey: "agent:coder:acp:fresh-restart-wake",
+      idempotencyKey: "wake-fresh-1",
+      consumeOnClaim: true as const,
+      input: { kind: "system" as const, type: "connection-status" as const, text: "First turn wake after restart" },
+    };
+    expect(service1.deliver(request).status).toBe("queued");
+    await service1.drainNow();
+    await waitEntered;
+    service1.stop();
+    await service1.waitForIdle();
+    db1.close();
+
+    // After restart: reopen the same file DB with a later processStartedAt and real replay-guard check on a missing transcript.
+    const db2 = new DatabaseSync(dbPath);
+    const store2 = createSessionInputQueueStore(db2);
+    const warn = vi.fn();
+    const delivered: string[] = [];
+    const restartedAt = QUEUED_AT + 5 * MINUTE;
+    const service2 = createSessionInputDeliveryService({
+      store: store2,
+      hasPersisted: (item) =>
+        gatewayTesting.hasOrRepairPersistedSessionInput({
+          item,
+          transcriptPath: missingTranscript,
+          processStartedAt: restartedAt,
+          log: { warn },
+        }),
+      trySteer: () => false,
+      runTurn: vi.fn(async (item, _signal, onDispatchStart) => {
+        onDispatchStart();
+        delivered.push(item.payload.input.text);
+      }),
+      appendFailureNotice: vi.fn(async () => {}),
+      logger: { debug: vi.fn(), info: vi.fn(), warn },
+      now: () => restartedAt + 1_000,
+      pollMs: 60_000,
+      streamGate: { check: () => ({ kind: "proceed" }) },
+    });
+    service2.start();
+    try {
+      await service2.drainNow();
+      await service2.waitForIdle();
+      expect(delivered).toEqual(["First turn wake after restart"]);
+      expect(warn).not.toHaveBeenCalled();
+      expect(store2.countQueued("agent:coder:acp:fresh-restart-wake")).toBe(0);
+      expect(service2.deliveryStatus(request).status).toBe("processed");
+    } finally {
+      service2.stop();
+      await service2.waitForIdle();
+      db2.close();
     }
   });
 });

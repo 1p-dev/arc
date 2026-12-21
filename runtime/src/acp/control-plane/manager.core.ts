@@ -1534,12 +1534,14 @@ export class AcpSessionManager {
       }
       this.seatWaitAbortBySession.set(actorKey, seatWaitAbortController);
       try {
-        streamTarget = await this.resolveComputerStreamWaitTarget({
+        streamTarget = this.resolveSyncComputerStreamTarget({
           cfg: input.cfg,
           sessionKey,
           meta: resolvedMeta,
           entry: resolvedEntry,
         });
+        const turnWaitBudgetMs = resolveAgentHarnessSeatWaitMs(sessionKey, this.deps.streamSlotWaitMs);
+        const turnWaitDeadlineAt = Date.now() + turnWaitBudgetMs;
         const acquired = await acquireHarnessSeatForProcess({
           sessionKey,
           signal: seatWaitAbortController.signal,
@@ -1573,60 +1575,75 @@ export class AcpSessionManager {
         });
         acquiredSeatGen = acquired.generation;
 
-        const streamWaitBudgetMs = resolveAgentHarnessSeatWaitMs(sessionKey, this.deps.streamSlotWaitMs);
-        const streamWaitDeadlineAt = Date.now() + streamWaitBudgetMs;
+        let streamReclaimed = false;
         const awaitStreamSlot = async (opts: { forceQueue: boolean; waitMs: number }) => {
           if (!streamTarget) {
             return;
           }
-          const result = await waitForNodeProcessStreamSlot({
-            nodeId: streamTarget.nodeId,
-            computerName: streamTarget.computerName,
-            owner: sessionKey,
-            waitMs: opts.waitMs,
-            ...(streamTarget.cap !== undefined ? { cap: streamTarget.cap } : {}),
-            ...(opts.forceQueue ? { forceQueue: true } : {}),
-            connected: streamTarget.isConnected,
-            signal: seatWaitAbortController!.signal,
-            ...(this.deps.streamSlotPollMs !== undefined ? { pollMs: this.deps.streamSlotPollMs } : {}),
-            onWaiting: async (info) => {
-              setHarnessSessionStreamWaiting(sessionKey, true);
-              seatWaitStatusLine = info.message;
-              await this.writeSeatWaitRowStatus({
-                cfg: input.cfg,
-                sessionKey,
-                status: "waiting",
-                statusLine: info.message,
-              });
-              if (input.onEvent) {
-                await input.onEvent({ type: "status", text: info.message });
+          let markedStreamWaiting = false;
+          const markStreamWaiting = (waiting: boolean) => {
+            if (waiting === markedStreamWaiting) {
+              return;
+            }
+            markedStreamWaiting = waiting;
+            setHarnessSessionStreamWaiting(sessionKey, waiting);
+          };
+          try {
+            const result = await waitForNodeProcessStreamSlot({
+              nodeId: streamTarget.nodeId,
+              computerName: streamTarget.computerName,
+              owner: sessionKey,
+              waitMs: opts.waitMs,
+              ...(streamTarget.cap !== undefined ? { cap: streamTarget.cap } : {}),
+              ...(opts.forceQueue ? { forceQueue: true } : {}),
+              alreadyReclaimed: streamReclaimed,
+              connected: streamTarget.isConnected,
+              signal: seatWaitAbortController!.signal,
+              ...(this.deps.streamSlotPollMs !== undefined ? { pollMs: this.deps.streamSlotPollMs } : {}),
+              onWaiting: async (info) => {
+                markStreamWaiting(true);
+                seatWaitStatusLine = info.message;
+                await this.writeSeatWaitRowStatus({
+                  cfg: input.cfg,
+                  sessionKey,
+                  status: "waiting",
+                  statusLine: info.message,
+                });
+                if (input.onEvent) {
+                  await input.onEvent({ type: "status", text: info.message });
+                }
+              },
+              onGranted: async () => {
+                markStreamWaiting(false);
+                const prev = seatWaitStatusLine;
+                seatWaitStatusLine = undefined;
+                await this.clearSeatWaitRowStatus({
+                  cfg: input.cfg,
+                  sessionKey,
+                  previousStatusLine: prev,
+                  nextStatus: "running",
+                });
+              },
+            });
+            if (result.granted) {
+              if (result.reclaimed) {
+                streamReclaimed = true;
               }
-            },
-            onGranted: async () => {
-              setHarnessSessionStreamWaiting(sessionKey, false);
-              const prev = seatWaitStatusLine;
-              seatWaitStatusLine = undefined;
-              await this.clearSeatWaitRowStatus({
-                cfg: input.cfg,
-                sessionKey,
-                previousStatusLine: prev,
-                nextStatus: "running",
-              });
-            },
-          });
-          setHarnessSessionStreamWaiting(sessionKey, false);
-          if (!result.granted) {
+              return;
+            }
             if (result.reason === "timeout") {
               throw new AcpRuntimeError("ACP_TURN_FAILED", result.message, {
                 cause: new NodeProcessStreamError(SIDEKICK_STREAM_LIMIT, result.message),
               });
             }
             throw new AcpRuntimeError("ACP_TURN_FAILED", result.message);
+          } finally {
+            markStreamWaiting(false);
           }
         };
 
         if (streamTarget) {
-          await awaitStreamSlot({ forceQueue: false, waitMs: streamWaitBudgetMs });
+          await awaitStreamSlot({ forceQueue: false, waitMs: Math.max(0, turnWaitDeadlineAt - Date.now()) });
         }
 
         // Hold any already-cached runtime session in use immediately after acquiring the seat/stream slot so a
@@ -1653,12 +1670,12 @@ export class AcpSessionManager {
               isSidekickStreamLimitError(ensureError) &&
               !seatWaitAbortController.signal.aborted &&
               streamTarget.isConnected() &&
-              Date.now() < streamWaitDeadlineAt
+              Date.now() < turnWaitDeadlineAt
             ) {
               releaseNodeProcessStreamSlotReservation(streamTarget.nodeId, sessionKey);
               await awaitStreamSlot({
                 forceQueue: true,
-                waitMs: Math.max(0, streamWaitDeadlineAt - Date.now()),
+                waitMs: Math.max(0, turnWaitDeadlineAt - Date.now()),
               });
               continue;
             }
@@ -1681,7 +1698,6 @@ export class AcpSessionManager {
           releaseTurnHold = runtime.holdForTurn?.({ handle });
         }
       } finally {
-        setHarnessSessionStreamWaiting(sessionKey, false);
         if (input.signal && onCallerAbortSeatWait) {
           input.signal.removeEventListener("abort", onCallerAbortSeatWait);
         }
@@ -3519,47 +3535,59 @@ export class AcpSessionManager {
   }
 
   /**
-   * Resolves paired-computer stream-slot wait metadata for a turn that needs a new own-process stream, or undefined
-   * for local harnesses, shared adapters, or sessions that already hold a live stream.
+   * Synchronous, side-effect-free lookup of the paired computer a session's own-process harness targets, shared by
+   * both `session-input`'s pre-claim gate and `runTurnInActor` so both always agree on the same computer without
+   * rebuilding hand-overs or MCP lists on every turn.
    */
-  private async resolveComputerStreamWaitTarget(params: {
+  private resolveSyncComputerStreamTarget(params: {
     cfg: PlayerOneConfig;
     sessionKey: string;
-    meta: SessionAcpMeta;
     entry?: SessionEntry;
-  }): Promise<
+    meta?: SessionAcpMeta;
+  }):
     | {
         nodeId: string;
         computerName: string;
         cap?: number;
         isConnected: () => boolean;
       }
-    | undefined
-  > {
-    const def = harnessDefinitionOf(params.meta.agent);
+    | undefined {
+    const agentId = parseAgentSessionKey(params.sessionKey)?.agentId;
+    const harnessName =
+      params.meta?.agent ?? params.entry?.acp?.agent ?? (agentId ? getAgentHarness(agentId)?.harness : undefined);
+    const def = harnessDefinitionOf(harnessName);
     if (!def || !harnessUsesOwnProcess(def)) {
       return undefined;
     }
     const actorKey = normalizeActorKey(params.sessionKey);
-    const cachedRuntime = this.runtimeCache.peek(actorKey)?.runtime;
     const backendRuntime =
-      cachedRuntime ?? getAcpRuntimeBackend(params.meta.backend || params.cfg.acp?.backend)?.runtime;
+      this.runtimeCache.peek(actorKey)?.runtime ??
+      getAcpRuntimeBackend(params.meta?.backend || params.entry?.acp?.backend || params.cfg.acp?.backend)?.runtime;
     if (backendRuntime?.hasLiveSessionStream?.({ sessionKey: params.sessionKey })) {
       return undefined;
     }
     let computer: { nodeId: string; name: string } | undefined;
-    try {
-      const start = await this.harnessSessionStart({
-        cfg: params.cfg,
-        sessionKey: params.sessionKey,
-        cwd: resolveAcpSessionCwd(params.meta),
-        entry: params.entry,
-      });
-      if (start.computer) {
-        computer = { nodeId: start.computer.nodeId, name: start.computer.name };
+    if (params.entry) {
+      const targetState = readSessionTarget({ sessionKey: params.sessionKey, entry: params.entry });
+      if (
+        targetState.status === "valid" &&
+        targetState.target.kind === "harness" &&
+        targetState.target.place.kind === "sidekick"
+      ) {
+        computer = {
+          nodeId: targetState.target.place.nodeId,
+          name: targetState.target.place.name,
+        };
       }
-    } catch {
-      return undefined;
+    }
+    if (!computer && agentId) {
+      const row = getAgentHarness(agentId);
+      if (row?.machine) {
+        const machine = readMachine(row.machine);
+        if (machine?.kind === "sidekick") {
+          computer = { nodeId: machine.nodeId, name: machine.name };
+        }
+      }
     }
     if (!computer) {
       return undefined;
@@ -3579,74 +3607,20 @@ export class AcpSessionManager {
    */
   createSessionInputStreamGate(opts?: { getConfig?: () => PlayerOneConfig }): SessionInputStreamGate {
     const readCfg = opts?.getConfig ?? loadConfig;
-    const resolveSyncTarget = (
-      sessionKey: string,
-    ):
-      | {
-          cfg: PlayerOneConfig;
-          nodeId: string;
-          computerName: string;
-          cap?: number;
-          isConnected: () => boolean;
-        }
-      | undefined => {
-      if (!isAcpSessionKey(sessionKey)) {
-        return undefined;
-      }
-      const cfg = readCfg();
-      const loaded = this.deps.readSessionEntry({ cfg, sessionKey });
-      const entry = loaded?.entry;
-      const agentId = parseAgentSessionKey(sessionKey)?.agentId;
-      const harnessName = entry?.acp?.agent ?? (agentId ? getAgentHarness(agentId)?.harness : undefined);
-      const def = harnessDefinitionOf(harnessName);
-      if (!def || !harnessUsesOwnProcess(def)) {
-        return undefined;
-      }
-      const actorKey = normalizeActorKey(sessionKey);
-      const backendRuntime =
-        this.runtimeCache.peek(actorKey)?.runtime ??
-        getAcpRuntimeBackend(entry?.acp?.backend || cfg.acp?.backend)?.runtime;
-      if (backendRuntime?.hasLiveSessionStream?.({ sessionKey })) {
-        return undefined;
-      }
-      let computer: { nodeId: string; name: string } | undefined;
-      if (entry) {
-        const targetState = readSessionTarget({ sessionKey, entry });
-        if (
-          targetState.status === "valid" &&
-          targetState.target.kind === "harness" &&
-          targetState.target.place.kind === "sidekick"
-        ) {
-          computer = {
-            nodeId: targetState.target.place.nodeId,
-            name: targetState.target.place.name,
-          };
-        }
-      }
-      if (!computer && agentId) {
-        const row = getAgentHarness(agentId);
-        if (row?.machine) {
-          const machine = readMachine(row.machine);
-          if (machine?.kind === "sidekick") {
-            computer = { nodeId: machine.nodeId, name: machine.name };
-          }
-        }
-      }
-      if (!computer) {
-        return undefined;
-      }
-      return {
-        cfg,
-        nodeId: computer.nodeId,
-        computerName: computer.name,
-        ...(backendRuntime?.streamLimitCap ? { cap: backendRuntime.streamLimitCap() } : {}),
-        isConnected: () => backendRuntime?.isComputerConnected?.(computer.nodeId) ?? true,
-      };
-    };
 
     return {
       check: (sessionKey) => {
-        const target = resolveSyncTarget(sessionKey);
+        if (!isAcpSessionKey(sessionKey)) {
+          return { kind: "proceed" };
+        }
+        const cfg = readCfg();
+        const loaded = this.deps.readSessionEntry({ cfg, sessionKey });
+        const target = this.resolveSyncComputerStreamTarget({
+          cfg,
+          sessionKey,
+          entry: loaded?.entry,
+          meta: loaded?.entry?.acp,
+        });
         if (!target || !target.isConnected()) {
           return { kind: "proceed" };
         }
@@ -3663,6 +3637,14 @@ export class AcpSessionManager {
           kind: "wait",
           wait: async (signal) => {
             let statusLine: string | undefined;
+            let markedStreamWaiting = false;
+            const markStreamWaiting = (waiting: boolean) => {
+              if (waiting === markedStreamWaiting) {
+                return;
+              }
+              markedStreamWaiting = waiting;
+              setHarnessSessionStreamWaiting(sessionKey, waiting);
+            };
             const waitMs = resolveAgentHarnessSeatWaitMs(sessionKey, this.deps.streamSlotWaitMs);
             try {
               const result = await waitForNodeProcessStreamSlot({
@@ -3675,21 +3657,21 @@ export class AcpSessionManager {
                 signal,
                 ...(this.deps.streamSlotPollMs !== undefined ? { pollMs: this.deps.streamSlotPollMs } : {}),
                 onWaiting: async (info) => {
-                  setHarnessSessionStreamWaiting(sessionKey, true);
+                  markStreamWaiting(true);
                   statusLine = info.message;
                   await this.writeSeatWaitRowStatus({
-                    cfg: target.cfg,
+                    cfg,
                     sessionKey,
                     status: "waiting",
                     statusLine: info.message,
                   });
                 },
                 onGranted: async () => {
-                  setHarnessSessionStreamWaiting(sessionKey, false);
+                  markStreamWaiting(false);
                   const prev = statusLine;
                   statusLine = undefined;
                   await this.clearSeatWaitRowStatus({
-                    cfg: target.cfg,
+                    cfg,
                     sessionKey,
                     previousStatusLine: prev,
                     nextStatus: "running",
@@ -3718,12 +3700,12 @@ export class AcpSessionManager {
                 }),
               };
             } finally {
-              setHarnessSessionStreamWaiting(sessionKey, false);
+              markStreamWaiting(false);
               if (statusLine) {
                 const prev = statusLine;
                 statusLine = undefined;
                 await this.clearSeatWaitRowStatus({
-                  cfg: target.cfg,
+                  cfg,
                   sessionKey,
                   previousStatusLine: prev,
                 });

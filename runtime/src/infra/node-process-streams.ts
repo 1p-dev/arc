@@ -117,8 +117,14 @@ export type StreamSlotWaitInfo = {
 };
 
 export type WaitForNodeProcessStreamSlotResult =
-  | { granted: true; waited: boolean }
+  | { granted: true; waited: boolean; reclaimed: boolean }
   | { granted: false; reason: "aborted" | "disconnected" | "timeout"; message: string };
+
+type StreamSlotReservation = {
+  expiresAt: number;
+  /** Whether the queue already reclaimed one idle stream for this open (#733: at most one reclaim per open). */
+  reclaimed: boolean;
+};
 
 const DEFAULT_STREAM_RESERVATION_MS = 15_000;
 const DEFAULT_STREAM_QUEUE_POLL_MS = 1_000;
@@ -130,7 +136,7 @@ const slotState = resolveGlobalSingleton<{
   queueWaiters: Map<string, Set<() => void>>;
   generation: Map<string, number>;
   fifoQueues: Map<string, StreamSlotQueueEntry[]>;
-  reservations: Map<string, Map<string, number>>;
+  reservations: Map<string, Map<string, StreamSlotReservation>>;
 }>(NODE_PROCESS_STREAM_WAITERS_KEY, () => ({
   waiters: new Map(),
   queueWaiters: new Map(),
@@ -168,13 +174,13 @@ function subscribeNodeQueueWaiter(nodeId: string, wake: () => void): () => void 
   };
 }
 
-function pruneExpiredReservations(nodeId: string, nowMs: number): Map<string, number> | undefined {
+function pruneExpiredReservations(nodeId: string, nowMs: number): Map<string, StreamSlotReservation> | undefined {
   const map = slotState.reservations.get(nodeId);
   if (!map) {
     return undefined;
   }
-  for (const [owner, expiresAt] of map) {
-    if (expiresAt <= nowMs) {
+  for (const [owner, reservation] of map) {
+    if (reservation.expiresAt <= nowMs) {
       map.delete(owner);
     }
   }
@@ -205,18 +211,44 @@ export function hasNodeProcessStreamSlotReservation(nodeId: string, owner: strin
   return Boolean(reserved?.has(owner));
 }
 
+/**
+ * Consumes `owner`'s handoff reservation on `nodeId` when opening its real stream, returning whether the queue
+ * already spent this open's single idle reclaim (#733).
+ */
+export function consumeNodeProcessStreamSlotReservation(
+  nodeId: string,
+  owner: string,
+  nowMs = Date.now(),
+): { reclaimed: boolean } | undefined {
+  const reserved = pruneExpiredReservations(nodeId, nowMs);
+  const existing = reserved?.get(owner);
+  if (!existing || !reserved) {
+    return undefined;
+  }
+  reserved.delete(owner);
+  if (reserved.size === 0) {
+    slotState.reservations.delete(nodeId);
+  }
+  return { reclaimed: existing.reclaimed };
+}
+
 function reserveNodeProcessStreamSlot(
   nodeId: string,
   owner: string,
   nowMs = Date.now(),
   ttlMs = DEFAULT_STREAM_RESERVATION_MS,
+  reclaimed = false,
 ): void {
   let reserved = pruneExpiredReservations(nodeId, nowMs);
   if (!reserved) {
     reserved = new Map();
     slotState.reservations.set(nodeId, reserved);
   }
-  reserved.set(owner, nowMs + ttlMs);
+  const previous = reserved.get(owner);
+  reserved.set(owner, {
+    expiresAt: nowMs + ttlMs,
+    reclaimed: reclaimed || previous?.reclaimed === true,
+  });
 }
 
 /** Releases a handoff stream-slot reservation held by `owner` on `nodeId` (if any) and wakes queued waiters. */
@@ -379,19 +411,20 @@ async function tryReclaimIdleStreamForQueue(nodeId: string, owner: string): Prom
   );
   try {
     await victim.holder.reclaim();
-    return true;
   } catch (error) {
     streamLog.warn(
       `evt=process-stream-slot-reclaim-failed node=${nodeId} owner=${victim.holder.owner} error=${JSON.stringify(String(error))}`,
     );
-    return false;
   }
+  // Return true once a reclaim has been attempted so this open spends its single reclaim budget (#733) even if the
+  // victim's reclaim threw or did not immediately free a slot.
+  return true;
 }
 
 /**
  * Waits in strict per-computer FIFO order until a Sidekick process stream slot is available for `owner` on `nodeId`
- * (either freed, or reclaimed from an idle non-shared holder under #733 rules), and reserves a short handoff slot so
- * the promoted session can claim its input and open its stream without being overtaken.
+ * (either freed, or reclaimed from at most one idle non-shared holder under #733 rules), and reserves a short handoff
+ * slot so the promoted session can claim its input and open its stream without being overtaken.
  */
 export async function waitForNodeProcessStreamSlot(params: {
   nodeId: string;
@@ -401,6 +434,8 @@ export async function waitForNodeProcessStreamSlot(params: {
   cap?: number;
   /** True when Sidekick itself refused `process.stream.open` with `SIDEKICK_STREAM_LIMIT` despite local count < cap. */
   forceQueue?: boolean;
+  /** True when this open already spent its single #733 idle reclaim in an earlier pass. */
+  alreadyReclaimed?: boolean;
   connected: () => boolean;
   signal?: AbortSignal;
   now?: () => number;
@@ -414,6 +449,7 @@ export async function waitForNodeProcessStreamSlot(params: {
   const computerName = params.computerName?.trim() || params.nodeId;
   const pollMs = Math.max(10, params.pollMs ?? DEFAULT_STREAM_QUEUE_POLL_MS);
   const reservationTtlMs = params.reservationTtlMs ?? DEFAULT_STREAM_RESERVATION_MS;
+  let reclaimed = params.alreadyReclaimed === true;
 
   if (params.signal?.aborted) {
     return { granted: false, reason: "aborted", message: "ACP operation aborted." };
@@ -425,31 +461,35 @@ export async function waitForNodeProcessStreamSlot(params: {
       message: `${computerName} disconnected while waiting for a stream slot.`,
     };
   }
-  if (!params.forceQueue && hasNodeProcessStreamSlotReservation(params.nodeId, params.owner, nowFn())) {
-    return { granted: true, waited: false };
+  if (!params.forceQueue) {
+    const existingReservation = pruneExpiredReservations(params.nodeId, nowFn())?.get(params.owner);
+    if (existingReservation) {
+      return { granted: true, waited: false, reclaimed: reclaimed || existingReservation.reclaimed };
+    }
   }
 
+  // Synchronous fast path only when the queue is empty and a slot is already free (never races an async reclaim).
   const queueBefore = slotState.fifoQueues.get(params.nodeId) ?? [];
-  if (!params.forceQueue && queueBefore.length === 0) {
-    if (effectiveOccupiedSlots(params.nodeId, params.owner, nowFn()) < cap) {
-      reserveNodeProcessStreamSlot(params.nodeId, params.owner, nowFn(), reservationTtlMs);
-      return { granted: true, waited: false };
-    }
-    if (await tryReclaimIdleStreamForQueue(params.nodeId, params.owner)) {
-      if (effectiveOccupiedSlots(params.nodeId, params.owner, nowFn()) < cap) {
-        reserveNodeProcessStreamSlot(params.nodeId, params.owner, nowFn(), reservationTtlMs);
-        return { granted: true, waited: false };
-      }
-    }
+  if (
+    !params.forceQueue &&
+    queueBefore.length === 0 &&
+    effectiveOccupiedSlots(params.nodeId, params.owner, nowFn()) < cap
+  ) {
+    reserveNodeProcessStreamSlot(params.nodeId, params.owner, nowFn(), reservationTtlMs, reclaimed);
+    return { granted: true, waited: false, reclaimed };
   }
 
   const deadlineAt = nowFn() + Math.max(0, params.waitMs);
   let wakeCurrent = () => {};
+  let pendingWake = false;
   const entry: StreamSlotQueueEntry = {
     id: randomUUID(),
     nodeId: params.nodeId,
     owner: params.owner,
-    wake: () => wakeCurrent(),
+    wake: () => {
+      pendingWake = true;
+      wakeCurrent();
+    },
   };
   let queue = slotState.fifoQueues.get(params.nodeId);
   if (!queue) {
@@ -499,10 +539,12 @@ export async function waitForNodeProcessStreamSlot(params: {
     });
   };
 
+  const unsubNodeWake = subscribeNodeQueueWaiter(params.nodeId, () => entry.wake());
   let forceQueueProbedOnce = false;
+  let announcedWaiting = false;
   try {
-    await emitWaiting();
     for (;;) {
+      pendingWake = false;
       if (params.signal?.aborted) {
         return { granted: false, reason: "aborted", message: "ACP operation aborted." };
       }
@@ -513,17 +555,19 @@ export async function waitForNodeProcessStreamSlot(params: {
           message: `${computerName} disconnected while waiting for a stream slot.`,
         };
       }
-      await emitWaiting();
       const current = slotState.fifoQueues.get(params.nodeId) ?? [];
       const isHead = current[0] === entry;
       if (isHead) {
         if (!params.forceQueue && effectiveOccupiedSlots(params.nodeId, params.owner, nowFn()) < cap) {
-          reserveNodeProcessStreamSlot(params.nodeId, params.owner, nowFn(), reservationTtlMs);
+          reserveNodeProcessStreamSlot(params.nodeId, params.owner, nowFn(), reservationTtlMs, reclaimed);
           leaveQueue();
-          await params.onGranted?.();
-          return { granted: true, waited: true };
+          if (announcedWaiting) {
+            await params.onGranted?.();
+          }
+          return { granted: true, waited: announcedWaiting, reclaimed };
         }
-        if (await tryReclaimIdleStreamForQueue(params.nodeId, params.owner)) {
+        if (!reclaimed && (await tryReclaimIdleStreamForQueue(params.nodeId, params.owner))) {
+          reclaimed = true;
           if (params.signal?.aborted) {
             return { granted: false, reason: "aborted", message: "ACP operation aborted." };
           }
@@ -535,18 +579,44 @@ export async function waitForNodeProcessStreamSlot(params: {
             };
           }
           if (params.forceQueue || effectiveOccupiedSlots(params.nodeId, params.owner, nowFn()) < cap) {
-            reserveNodeProcessStreamSlot(params.nodeId, params.owner, nowFn(), reservationTtlMs);
+            reserveNodeProcessStreamSlot(params.nodeId, params.owner, nowFn(), reservationTtlMs, true);
             leaveQueue();
-            await params.onGranted?.();
-            return { granted: true, waited: true };
+            if (announcedWaiting) {
+              await params.onGranted?.();
+            }
+            return { granted: true, waited: announcedWaiting, reclaimed: true };
           }
         }
         if (params.forceQueue && forceQueueProbedOnce) {
-          reserveNodeProcessStreamSlot(params.nodeId, params.owner, nowFn(), reservationTtlMs);
+          if (params.signal?.aborted) {
+            return { granted: false, reason: "aborted", message: "ACP operation aborted." };
+          }
+          if (!params.connected()) {
+            return {
+              granted: false,
+              reason: "disconnected",
+              message: `${computerName} disconnected while waiting for a stream slot.`,
+            };
+          }
+          reserveNodeProcessStreamSlot(params.nodeId, params.owner, nowFn(), reservationTtlMs, reclaimed);
           leaveQueue();
-          await params.onGranted?.();
-          return { granted: true, waited: true };
+          if (announcedWaiting) {
+            await params.onGranted?.();
+          }
+          return { granted: true, waited: announcedWaiting, reclaimed };
         }
+      }
+      announcedWaiting = true;
+      await emitWaiting();
+      if (params.signal?.aborted) {
+        return { granted: false, reason: "aborted", message: "ACP operation aborted." };
+      }
+      if (!params.connected()) {
+        return {
+          granted: false,
+          reason: "disconnected",
+          message: `${computerName} disconnected while waiting for a stream slot.`,
+        };
       }
       const remaining = deadlineAt - nowFn();
       if (remaining <= 0) {
@@ -556,6 +626,9 @@ export async function waitForNodeProcessStreamSlot(params: {
           reason: "timeout",
           message: `Timed out waiting for a process stream slot on ${computerName} (${cap}/${cap} streams in use). ${describeSlotHolders(slots.owners, slots.unnamed)}`,
         };
+      }
+      if (pendingWake) {
+        continue;
       }
       const sleepMs = Math.min(remaining, pollMs);
       await new Promise<void>((resolve) => {
@@ -567,12 +640,10 @@ export async function waitForNodeProcessStreamSlot(params: {
           settled = true;
           wakeCurrent = () => {};
           clearTimeout(timer);
-          unsub();
           params.signal?.removeEventListener("abort", done);
           resolve();
         };
         wakeCurrent = done;
-        const unsub = subscribeNodeQueueWaiter(params.nodeId, done);
         const timer = setTimeout(done, sleepMs);
         timer.unref?.();
         if (params.signal) {
@@ -582,12 +653,16 @@ export async function waitForNodeProcessStreamSlot(params: {
           }
           params.signal.addEventListener("abort", done, { once: true });
         }
+        if (pendingWake) {
+          done();
+        }
       });
       if (params.forceQueue && isHead) {
         forceQueueProbedOnce = true;
       }
     }
   } finally {
+    unsubNodeWake();
     leaveQueue();
   }
 }

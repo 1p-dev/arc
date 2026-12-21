@@ -77,7 +77,8 @@ export type HarnessSeatLockBackend = {
 type HarnessSeatRegistry = {
   held: Map<string, TrackedHeldSeat>;
   waiting: Map<string, { sessionKey: string; resource: string; generation: number }>;
-  streamWaiting: Set<string>;
+  /** Ref-counted stream-waiting markers so overlapping gate + turn waits keep the seat held until every wait ends. */
+  streamWaiting: Map<string, number>;
   sessionGen: Map<string, number>;
   nextGen: number;
   suppressorInstalled: boolean;
@@ -90,7 +91,7 @@ const seatRegistry = resolveGlobalSingleton<HarnessSeatRegistry>(
   () => ({
     held: new Map(),
     waiting: new Map(),
-    streamWaiting: new Set(),
+    streamWaiting: new Map(),
     sessionGen: new Map(),
     nextGen: 0,
     suppressorInstalled: false,
@@ -98,27 +99,30 @@ const seatRegistry = resolveGlobalSingleton<HarnessSeatRegistry>(
 );
 
 /**
- * Marks whether `sessionKey` is actively waiting in a paired computer's FIFO stream-slot queue so
- * `sweepTrackedHarnessSeats` keeps its held seat alive instead of reaping it at the 60 s unstarted-seat grace.
+ * Increments or decrements `sessionKey`'s active stream-wait marker so `sweepTrackedHarnessSeats` keeps its held
+ * seat alive across overlapping stream-cap waits instead of reaping it at the 60 s unstarted-seat grace.
  */
 export function setHarnessSessionStreamWaiting(sessionKey: string, waiting: boolean): void {
   const key = normalizeKey(sessionKey);
   if (!seatRegistry.streamWaiting) {
-    seatRegistry.streamWaiting = new Set();
+    seatRegistry.streamWaiting = new Map();
   }
+  const current = seatRegistry.streamWaiting.get(key) ?? 0;
   if (waiting) {
-    seatRegistry.streamWaiting.add(key);
-  } else {
+    seatRegistry.streamWaiting.set(key, current + 1);
+  } else if (current <= 1) {
     seatRegistry.streamWaiting.delete(key);
+  } else {
+    seatRegistry.streamWaiting.set(key, current - 1);
   }
 }
 
 /** Whether `sessionKey` is currently waiting for a paired-computer process stream slot. */
 export function isHarnessSessionStreamWaiting(sessionKey: string): boolean {
-  return seatRegistry.streamWaiting?.has(normalizeKey(sessionKey)) === true;
+  return (seatRegistry.streamWaiting?.get(normalizeKey(sessionKey)) ?? 0) > 0;
 }
 
-/** Configured wait cap in ms for a harness session's seat/stream queue (defaults to `LOCK_LIMITS.defaultWaitMinutes`, 30 min). */
+/** Configured wait cap in ms for a harness session's seat/stream queue (defaults to `LOCK_LIMITS.defaultWaitMinutes`, 120 min). */
 export function resolveAgentHarnessSeatWaitMs(sessionKey: string, fallbackMs?: number): number {
   const seat = resolveAgentHarnessSeat(sessionKey);
   if (seat?.waitMinutes !== undefined) {
@@ -648,7 +652,7 @@ export async function sweepTrackedHarnessSeats(params: {
   let released = 0;
   for (const [key, entry] of Array.from(seatRegistry.held.entries())) {
     const state = params.sessionState(entry.sessionKey);
-    const inUse = state?.inUse === true || seatRegistry.streamWaiting?.has(key) === true;
+    const inUse = state?.inUse === true || (seatRegistry.streamWaiting?.get(key) ?? 0) > 0;
     // A session held in use (mid-turn, reopening after a done/idle reap, or waiting for a paired-computer stream slot)
     // is never treated as dead (F1). A fresh session that never opened past the grace window is reaped too.
     const dead = state

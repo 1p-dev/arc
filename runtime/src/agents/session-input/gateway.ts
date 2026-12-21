@@ -393,6 +393,11 @@ function requiredTeamChatGuidanceKey(item: QueuedSessionInput): string | undefin
 
 /** A row whose turn may have started already: queued before this process (it crossed a restart), or tried and failed. */
 function mayHaveRun(item: QueuedSessionInput, processStartedAt: number): boolean {
+  // A consumeOnClaim row is deleted and settled in the same transaction that claims it, so one reaching
+  // processOne was claimed for the first time by this process and could not have run before a restart.
+  if (item.consumedOnClaim) {
+    return false;
+  }
   return item.createdAt < processStartedAt || item.attempts > 0;
 }
 

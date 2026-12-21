@@ -1357,9 +1357,12 @@ describe("done-session fast own-process reaper (T-1213 Part 2)", () => {
     });
     let nowMs = 1_700_000_000_000;
     await claimHarnessSeatForStart({ sessionKey: SESSION_1, now: () => nowMs });
+    // Overlapping stream-wait markers (gate + turn) ref-count so clearing one keeps the exemption active.
     setHarnessSessionStreamWaiting(SESSION_1, true);
+    setHarnessSessionStreamWaiting(SESSION_1, true);
+    setHarnessSessionStreamWaiting(SESSION_1, false);
 
-    // Past the 60 s unstarted grace: still held because it is waiting for a Sidekick stream slot.
+    // Past the 60 s unstarted grace: still held because one stream-wait marker remains active.
     nowMs += 65_000;
     expect(
       await sweepTrackedHarnessSeats({

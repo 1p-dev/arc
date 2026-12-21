@@ -11,6 +11,7 @@ import {
 import { NodeProcessStreamInput } from "./node-process-stream-input.js";
 import { NodeProcessStreamRelay } from "./node-process-stream-relay.js";
 import {
+  consumeNodeProcessStreamSlotReservation,
   describeSlotHolders,
   nodeProcessStreamCountForNode,
   nodeProcessStreamSlotGeneration,
@@ -311,6 +312,9 @@ export async function openNodeProcessStream(
     );
   };
 
+  const consumedReservation = launch.holder?.owner
+    ? consumeNodeProcessStreamSlotReservation(nodeId, launch.holder.owner)
+    : undefined;
   release = registerNodeProcessStream(streamId, {
     nodeId,
     ...(launch.holder ? { holder: launch.holder } : {}),
@@ -383,7 +387,7 @@ export async function openNodeProcessStream(
     const limitWaitMs = Math.max(0, deps.streamLimitWaitMs ?? DEFAULT_STREAM_LIMIT_WAIT_MS);
     const basePollMs = Math.max(1, deps.streamLimitPollMs ?? DEFAULT_STREAM_LIMIT_POLL_MS);
     const limitGiveUpAt = Date.now() + limitWaitMs;
-    let reclaimed = false;
+    let reclaimed = consumedReservation?.reclaimed === true;
     let pollMs = basePollMs;
     if (launch.signal?.aborted) {
       throw new NodeProcessStreamError("ABORTED", "process stream open aborted");
