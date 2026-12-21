@@ -206,6 +206,15 @@ export type FoldRuntimeProgress = {
   percent?: number;
 };
 
+export type FoldRuntimeJobSummary = {
+  id?: string | null;
+  status: string;
+  phase?: string;
+  waiting?: boolean;
+  failed?: boolean;
+  blockedReason?: string | null;
+};
+
 export type FoldRuntimeHealth = {
   runtime_id: string;
   project_id?: string | null;
@@ -227,6 +236,7 @@ export type FoldRuntimeHealth = {
     progress?: FoldRuntimeProgress | null;
     token_usage?: FoldRuntimeJobUsage | null;
   } | null;
+  last_job?: FoldRuntimeJobSummary | null;
   issues?: FoldRuntimeIssue[];
 };
 
@@ -291,6 +301,8 @@ export type FoldUnindexedFile = {
   reason: string;
   /** Which stage failed, for a failed file. Null for a deliberate skip. */
   failure_stage: string | null;
+  /** Stored error text for `index_failed` and `unreadable` rows; null for other skips. */
+  error?: string | null;
   /** Fold picks this file up again by itself on the next pass. Not something to act on. */
   transient: boolean;
   /** `client` means this instance never sent the file; `indexer` means Fold saw it and left it out. */
@@ -373,6 +385,11 @@ export type MemorySystemFoldStatus = {
   skipped_by_reason?: Record<string, number> | null;
   /** The sweep's cached reading for this Space's index. Null until a pass covers it. */
   unindexed?: FoldUnindexedBlock | null;
+  /**
+   * True when Fold paused indexing with `provider_unavailable` and the runtime
+   * confirms no chat-capable AI model is connected yet.
+   */
+  waiting_for_ai_account?: boolean;
   error?: string;
 };
 
@@ -566,6 +583,7 @@ export const FOLD_SKIP_REASON_LABELS: Record<string, string> = {
   summary_failed: "failed to summarise",
   embedding_failed: "failed to embed",
   excluded_by_pattern: "excluded by a pattern",
+  unreadable: "couldn't be read (check file permissions)",
 };
 
 export function foldSkipReasonLabel(reason: string): string {
@@ -657,6 +675,27 @@ function normaliseHealthResponse(payload: unknown): FoldRuntimeHealthResponse {
     const stats = isRecord(item.stats) ? item.stats : {};
     const indexing = isRecord(nested.indexing) ? nested.indexing : {};
     const errors = isRecord(nested.errors) ? nested.errors : {};
+    const rawLastJob = isRecord(item.last_job)
+      ? item.last_job
+      : isRecord(nested.last_job)
+        ? nested.last_job
+        : null;
+    const lastJob: FoldRuntimeJobSummary | null =
+      rawLastJob && typeof rawLastJob.status === "string"
+        ? {
+            id: typeof rawLastJob.id === "string" ? rawLastJob.id : null,
+            status: rawLastJob.status,
+            ...(typeof rawLastJob.phase === "string" ? { phase: rawLastJob.phase } : {}),
+            ...(typeof rawLastJob.waiting === "boolean" ? { waiting: rawLastJob.waiting } : {}),
+            ...(typeof rawLastJob.failed === "boolean" ? { failed: rawLastJob.failed } : {}),
+            blockedReason:
+              typeof rawLastJob.blockedReason === "string"
+                ? rawLastJob.blockedReason
+                : typeof rawLastJob.blocked_reason === "string"
+                  ? rawLastJob.blocked_reason
+                  : null,
+          }
+        : null;
     const progress =
       typeof indexing.progress_percent === "number" ||
       typeof indexing.processed_items === "number" ||
@@ -703,6 +742,7 @@ function normaliseHealthResponse(payload: unknown): FoldRuntimeHealthResponse {
         ...indexing,
         progress,
       },
+      last_job: lastJob,
       issues: arrayOfRecords(errors.issues) as FoldRuntimeIssue[],
     } as FoldRuntimeHealth];
   });
@@ -892,6 +932,7 @@ export function createFoldApi(gateway: GatewayClient) {
         status: MemorySystemFoldStatus;
         runtime_id?: string | null;
         runtime_health?: FoldRuntimeHealth | null;
+        waiting_for_ai_account?: boolean;
         unindexed?: FoldUnindexedBlock | null;
       }>(
         gateway,
@@ -911,10 +952,13 @@ export function createFoldApi(gateway: GatewayClient) {
               ],
             }).items[0] ?? null
           : null;
+      const waitingForAiAccount =
+        payload.waiting_for_ai_account === true || payload.status.waiting_for_ai_account === true;
       return {
         ...payload.status,
         runtime_id: runtimeId,
         runtime_health: runtimeHealth,
+        ...(waitingForAiAccount ? { waiting_for_ai_account: true } : {}),
         unindexed: payload.unindexed ?? payload.status.unindexed ?? null,
       };
     },

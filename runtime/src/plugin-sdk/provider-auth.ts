@@ -43,6 +43,11 @@ export { evaluateStoredCredentialEligibility } from "../agents/auth-profiles/cre
 // Use in Arc (T-1206): whether Arc may use an account at all, yes or no; never the store or its use maps.
 export { accountUsableInArc } from "../agents/auth-profiles/account-use-refusal.js";
 export {
+  accountUnusableNowReason,
+  resolveUsableAuthProfileOrder,
+  type AccountUnusableNowReason,
+} from "../agents/auth-profiles/order.js";
+export {
   writeOAuthDiagnosticEvent,
   type OAuthDiagnosticEventName,
   type OAuthDiagnosticFields,

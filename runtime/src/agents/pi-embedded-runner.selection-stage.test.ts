@@ -124,7 +124,7 @@ const terminalExclusionLines = (): string[] =>
 
 const writeTerminalFirstStore = async (
   agentDir: string,
-  opts?: { bothDead?: boolean; kind?: "terminal" | "in_flight" },
+  opts?: { bothDead?: boolean; kind?: "terminal" | "in_flight"; expires?: number },
 ) => {
   const fs = await import("node:fs/promises");
   const path = await import("node:path");
@@ -133,7 +133,7 @@ const writeTerminalFirstStore = async (
     provider: "openai",
     access: "dead-access",
     refresh: TERMINAL_REFRESH,
-    expires: 1,
+    expires: opts?.expires ?? 1,
   };
   const evidence = {
     credentialHash: hashOAuthRefreshCredential({ provider: "openai", refresh: TERMINAL_REFRESH }),
@@ -196,6 +196,25 @@ describe("ruling 27 at account selection (unit-collected)", () => {
       expect(usageStats["openai:p1"]).toMatchObject({ disabledReason: "auth_permanent" });
       // in_flight is not a standing disable: the account was selected and
       // failed at resolution, so no exclusion line -- the bench speaks.
+      expect(terminalExclusionLines()).toEqual([]);
+    });
+  });
+
+  it("announces no exclusion while a terminal-evidence account's access token is still valid (ruling 27, amended)", async ({
+    signal,
+  }) => {
+    const { runTurn } = turnsFor(signal);
+    await withAgentWorkspace(async ({ agentDir, workspaceDir }) => {
+      // Relative to now, never a fixed date: the clock moves on.
+      await writeTerminalFirstStore(agentDir, { expires: Date.now() + 3_600_000 });
+      mockSingleSuccessfulAttempt();
+      await runTurn({
+        agentDir,
+        workspaceDir,
+        sessionKey: "agent:test:terminal-evidence-unexpired",
+        runId: "run:terminal-evidence-unexpired",
+      });
+      expect(runEmbeddedAttemptMock).toHaveBeenCalledTimes(1);
       expect(terminalExclusionLines()).toEqual([]);
     });
   });

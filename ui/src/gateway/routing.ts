@@ -1,4 +1,10 @@
 import { useCallback, useContext, useMemo } from "react";
+import {
+  parsePoolContext,
+  type ActivePoolInfo,
+  type ActivePoolSource,
+  type ProjectPoolPolicy,
+} from "@/gateway/poolContext";
 import { GatewayContext } from "@/gateway/store";
 import { findAgentRule } from "./routingDisplay";
 export {
@@ -115,9 +121,18 @@ export type ResolvedRoute = {
   /** Which tier decided (runtime RoutedRoute.source). `need`: a background job's pick by need (cheap or fast). */
   source: "activation" | "session" | "rule" | "pool_strategy" | "need" | "capability" | "default" | "platform" | "none";
   matchedRuleId?: string;
-  /** Active account pool id and human name reported by the runtime (D-1203). */
+  /** Active account pool id, human name, and why it is in force (from runtime routing.test). */
   poolId?: string;
   poolName?: string;
+  poolSource?: ActivePoolSource;
+  /** False when the active pool id no longer exists (fail-closed, never quietly Default Pool). */
+  poolExists?: boolean;
+  /** True when the pool store was unreadable on a fenced install. */
+  poolStoreUnavailableFenced?: boolean;
+  /** Structured active-pool report from routing.test (`describeRoutingTestPools`). */
+  activePool?: ActivePoolInfo | null;
+  /** Project pool policy from routing.test (`describeRoutingTestPools`). */
+  projectPoolPolicy?: ProjectPoolPolicy | null;
   /** Configured entries the winning chain lost at compile time (absent when none). */
   dropped?: RouteDroppedModel[];
   /** Human-described entries skipped during route resolution (from routing.test). */
@@ -347,9 +362,23 @@ export function useRoutingApi() {
         chosenBy?: { kind: string; label?: string } | null;
         passedOver?: RoutePassedOverEntry[];
         reason?: string;
+        activePool?: { storeUnavailableFenced?: boolean };
       };
+      const poolContext = parsePoolContext(payload);
+      const storeUnavailableFenced =
+        payload.route?.poolStoreUnavailableFenced === true ||
+        payload.activePool?.storeUnavailableFenced === true;
       return {
         ...payload.route,
+        ...(poolContext.activePool ? { activePool: poolContext.activePool } : {}),
+        ...(poolContext.projectPoolPolicy ? { projectPoolPolicy: poolContext.projectPoolPolicy } : {}),
+        ...(poolContext.activePool && !payload.route?.poolSource
+          ? { poolSource: poolContext.activePool.source }
+          : {}),
+        ...(poolContext.activePool && payload.route?.poolExists === undefined
+          ? { poolExists: poolContext.activePool.exists }
+          : {}),
+        ...(storeUnavailableFenced ? { poolStoreUnavailableFenced: true } : {}),
         ...(payload.effort ? { effort: payload.effort } : {}),
         ...(payload.routeDecision ? { routeDecision: payload.routeDecision } : {}),
         ...(payload.chosenBy !== undefined ? { chosenBy: payload.chosenBy } : {}),
