@@ -17,10 +17,16 @@ export const APPS_TOOL_FAILED_EVT = "apps-tool-failed";
 export const APP_STAGING_LEFT_EVT = "app-staging-left";
 /** An app credential minted for the operator's page (`app-session-rpc.ts`). */
 export const APP_SESSION_MINTED_EVT = "app-session-minted";
+/** A site-wide app credential minted from a stored `scope: "site"` page item (`app-session-rpc.ts`). */
+export const APP_SITE_WIDE_MINT_EVT = "app-site-wide-mint";
+/** One-time operator confirmation recorded for an app to run site-wide (`site-wide-confirm.ts`). */
+export const APP_SITE_WIDE_CONFIRMED_EVT = "app-site-wide-confirmed";
 /** App credentials ended (expired, revoked, the app removed, the minting device revoked), with the sockets closed. */
 export const APP_SESSION_ENDED_EVT = "app-session-ended";
 /** A connect frame with an app credential that is not live, not alone or not from a page (`app-credential-connect.ts`). */
 export const APP_CONNECT_REFUSED_EVT = "app-connect-refused";
+/** A page item was stored with `scope: "site"` (all-projects reach), recording app key, page, item and actor. */
+export const APP_PAGE_SCOPE_SITE_EVT = "app-page-scope-site";
 
 /** The part of the tagged logger the apps code uses, so a test hands in a fake. */
 export type AppsLog = Pick<TaggedLogger, "info" | "warn" | "error">;

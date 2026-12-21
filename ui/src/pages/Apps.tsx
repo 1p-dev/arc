@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { LayoutGrid, Loader2 } from "lucide-react";
 
 import { AppListRow } from "@/components/apps/AppListRow";
@@ -8,9 +9,11 @@ import { useAppMenu, useAppRows, useAppsLiveRefresh } from "@/components/apps/us
 import EmptyState from "@/components/EmptyState";
 import PageHeader from "@/components/PageHeader";
 import PageShell from "@/components/PageShell";
+import { AppsPagesTab } from "@/components/pages/AppsPagesTab";
 import { SECTION_LIST_CLASS } from "@/components/SectionHeader";
 import { Button } from "@/components/ui/button";
 import { Notice, NoticeEnd, NoticeText } from "@/components/ui/notice";
+import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
 import { useProject } from "@/contexts/ProjectContext";
 import { DEFAULT_PROJECT_ID } from "@/monitors/projects";
 import { AssistExplainButton } from "@/site-assist/AssistPrompt";
@@ -22,9 +25,28 @@ const GET_AN_APP = "Ask your agent to make an app, or to copy one of Arc's and c
 export default function Apps() {
   useAssistDefinition(APPS_PAGE_ASSIST_DEF, "page");
   const { ready } = useProject();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const isPagesTab = location.pathname === "/apps/pages" || location.pathname.startsWith("/apps/pages/");
+
+  const tabHeader = (
+    <ResponsiveTabHeader role="navigation" aria-label="Apps sections">
+      <ResponsiveTab active={!isPagesTab} onClick={() => navigate("/apps")}>
+        Apps
+      </ResponsiveTab>
+      <ResponsiveTab active={isPagesTab} onClick={() => navigate("/apps/pages")}>
+        Pages
+      </ResponsiveTab>
+    </ResponsiveTabHeader>
+  );
+
+  if (isPagesTab) {
+    return <AppsPagesTab stickyHeader={tabHeader} />;
+  }
+
   if (!ready) {
     return (
-      <PageShell>
+      <PageShell fullBleedHeader stickyHeader={tabHeader}>
         <div role="status" className="flex items-center justify-center gap-2 py-8 text-sm text-muted-foreground">
           <Loader2 aria-hidden className="h-4 w-4 animate-spin" />
           Loading project scope...
@@ -32,7 +54,7 @@ export default function Apps() {
       </PageShell>
     );
   }
-  return <ResolvedApps />;
+  return <ResolvedApps stickyHeader={tabHeader} />;
 }
 
 /**
@@ -40,7 +62,7 @@ export default function Apps() {
  * where each comes from, Open for the ones that open, and a switch that puts an app on the main menu. Nothing here
  * edits an app: an agent makes, copies and removes them (the `apps` tool).
  */
-function ResolvedApps() {
+function ResolvedApps({ stickyHeader }: { stickyHeader: React.ReactNode }) {
   useAppsLiveRefresh();
   const { enabled, allProjects, scopeProjectId, projects } = useProject();
   const projectIds = useMemo(
@@ -68,6 +90,7 @@ function ResolvedApps() {
   return (
     <PageShell
       fullBleedHeader
+      stickyHeader={stickyHeader}
       pageHeader={(
         <PageHeader
           icon={LayoutGrid}

@@ -49,7 +49,10 @@ import {
 } from "./cooldown/provider-account-failure.js";
 import { describeFailoverError, FailoverError } from "./failover-error.js";
 import { getApiKeyForModel } from "./model-auth.js";
-import { isPoolListFenced } from "./routing/pools-store.js";
+import { describeProviderNotInPool } from "./providers/provider-access-message.js";
+import { ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL } from "./routing/pool-fence-seen.js";
+import { isPoolListFenced, UNREADABLE_ACCOUNT_POOL_ID } from "./routing/pools-store.js";
+import { effectiveTurnUseContext } from "./turn-use-scope.js";
 
 // Injected rather than imported directly at each call site, matching
 // auth-profiles/usage.ts: the store read and the credential resolution both
@@ -509,7 +512,8 @@ export async function runWithAuthProfileRotation<T>(params: AuthProfileRotationP
   if (lastError !== undefined) {
     throw lastError;
   }
-  if (isPoolListFenced(params.poolId) || params.allowedProfiles !== undefined) {
+  const poolFenced = isPoolListFenced(params.poolId);
+  if (poolFenced || params.allowedProfiles !== undefined) {
     // Allow falling back to the caller's own binding only when that profile belongs to the active
     // pool (and allowed list, if any) and did not already refuse this model. That preserves
     // single-pool and in-pool behaviour when all accounts are cooling with probes disabled, while
@@ -530,7 +534,16 @@ export async function runWithAuthProfileRotation<T>(params: AuthProfileRotationP
       }).includes(fallbackProfileId!);
     if (!fallbackAllowed) {
       throw new FailoverError(
-        `No eligible auth profile in pool "${params.poolId ?? "default"}" for provider "${provider}".`,
+        params.poolId === UNREADABLE_ACCOUNT_POOL_ID
+          ? ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL
+          : poolFenced
+            ? describeProviderNotInPool({
+                provider,
+                poolId: params.poolId,
+                routableFor: "chat",
+                outside: effectiveTurnUseContext(undefined).outside,
+              })
+            : `No eligible allowed auth profile found for provider "${provider}".`,
         {
           reason: "auth",
           provider,

@@ -59,6 +59,36 @@ export function isPoolListFenced(poolId: string | undefined): boolean {
   }
 }
 
+/**
+ * Accounts belonging to `poolId` for refusal wording, or `undefined` on an unpooled single-pool install.
+ * Mirrors `order.ts`'s pool-fence degrade behavior: hard-fenced pools, unreadable pools, and unavailable
+ * `routing.db` after a pool fence was seen fail closed with an empty set so refusal wording never names
+ * another pool's account.
+ */
+export function readPoolAccountSetForDisplay(poolId: string | undefined): ReadonlySet<string> | undefined {
+  const effectivePoolId = poolId?.trim().toLowerCase() || DEFAULT_ACCOUNT_POOL_ID;
+  if (effectivePoolId === UNREADABLE_ACCOUNT_POOL_ID) {
+    return new Set();
+  }
+  const hardFence = isHardPoolFenceId(effectivePoolId);
+  let pool: AccountPool | undefined;
+  try {
+    pool = readAccountPool(effectivePoolId);
+  } catch {
+    return hardFence || isPoolFenceSeen() ? new Set() : undefined;
+  }
+  if (!pool) {
+    if (hardFence) {
+      return new Set();
+    }
+    if (!isRoutingStoreAvailable()) {
+      return isPoolFenceSeen() ? new Set() : undefined;
+    }
+    return undefined;
+  }
+  return new Set(pool.accountOrder);
+}
+
 const POOL_ID_PATTERN = /^[a-z0-9][a-z0-9._-]{0,119}$/;
 
 export type AccountPoolStrategy =

@@ -73,6 +73,16 @@ describe("UI preferences gateway handlers", () => {
     expect(await call("ui.prefs.set", { prefs: { density: "compact" } })).toMatchObject({ ok: true });
   });
 
+  it("refuses the apps.pages key, which only the apps methods write, and keeps the rest of the patch unwritten", async () => {
+    const pages = { v: 1, pages: [{ id: "ops", title: "Ops", onMenu: true, items: [] }] };
+    for (const key of ["apps.pages", " apps.pages "]) {
+      const result = await call("ui.prefs.set", { prefs: { density: "compact", [key]: pages } });
+      expect(result.ok).toBe(false);
+      expect(result.error?.message).toContain("apps.pages");
+    }
+    expect(await call("ui.prefs.get")).toMatchObject({ ok: true, payload: { prefs: {} } });
+  });
+
   it("carries the UI source through the preference update event", async () => {
     const events: unknown[] = [];
     const unsubscribe = onUiPrefsUpdated((event) => events.push(event));

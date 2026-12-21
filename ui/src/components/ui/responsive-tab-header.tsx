@@ -243,7 +243,12 @@ function ResponsiveTabHeader({
         + (actionsRef.current?.offsetWidth ?? 0)
         + (persistentActionsRef.current?.offsetWidth ?? 0);
       const available = root.clientWidth - horizontalPadding(root) - reserved;
-      if (available <= 0) return;
+      if (available <= 0) {
+        if (root.clientWidth === 0) {
+          setVisibleTabCount((current) => (current === widths.length ? current : widths.length));
+        }
+        return;
+      }
 
       const total = widths.reduce((sum, width) => sum + width, 0);
       if (total <= available) {
