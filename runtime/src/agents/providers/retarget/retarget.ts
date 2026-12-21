@@ -597,7 +597,7 @@ export type AccountDependentsExtras = {
   emptiedPools?: (going: ReadonlySet<string>) => {
     refusing: string[];
     informing: string[];
-    /** The informing pools' ids: chats placed on them are listed as pinned chats are (they stop on their next turn). */
+    /** The informing pools' ids: chats placed on them are listed as pinned chats are. */
     informingPoolIds?: string[];
   };
   /**

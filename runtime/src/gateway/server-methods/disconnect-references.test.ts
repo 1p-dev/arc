@@ -59,7 +59,7 @@ describe("disconnectGate", () => {
     expect(asked.payload.error).toBe("references_left");
     expect(asked.payload.refuses).toBe(false);
     expect(asked.payload.message).toBe(
-      "3 chats still name 1p-provider. Each stops on its next turn and asks for another model or account. Confirm to disconnect it.",
+      "3 chats still name 1p-provider. Nothing stops them yet: on its next turn each may move to another model or account, and a different account may pay for it. Confirm to disconnect it.",
     );
     expect(asked.payload.check).toMatchObject({ total: 3, fingerprint: "fp-1", more: 0 });
 
@@ -310,7 +310,7 @@ describe("accountDependentsGate", () => {
       expect(asked.payload.check.spawnedBy).toEqual([{ agentId: "local-dev", chats: 3 }]);
       expect(asked.payload.check.references.map((ref) => ref.group)).toEqual(["chats", "chats"]);
       expect(asked.payload.message).toBe(
-        "2 chats pinned to it and 3 spawned chats pinned to it. Each stops on its next turn and asks for another account or model (a spawned chat asks the chat that started it). Confirm to remove anthropic:work.",
+        "2 chats pinned to it and 3 spawned chats pinned to it. Nothing stops them yet: on its next turn a chat pinned to the account moves to another account of the same provider, a chat whose model names the account moves to the same model elsewhere or to the default model, and a chat on a pool left empty has no account to run on until it is changed. A different account may pay for them. Confirm to remove anthropic:work.",
       );
     }
     expect((await accountDependentsGate(["anthropic:work"], "afp", deps)).go).toBe(true);

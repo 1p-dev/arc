@@ -171,8 +171,8 @@ export function DisconnectReferencesDialog<L extends ReferencesLeft | AccountDep
                 <p data-disconnect-message>{left?.message || fixLine}</p>
               ) : account ? (
                 <p>
-                  Each chat stops on its next turn and asks for another account or model. A spawned chat asks the
-                  chat that started it.
+                  Nothing stops these chats yet: on its next turn each may move to another account or model, and a
+                  different account may pay for it.
                 </p>
               ) : (
                 <p>

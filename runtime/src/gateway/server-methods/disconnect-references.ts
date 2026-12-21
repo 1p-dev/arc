@@ -7,7 +7,8 @@
  *   router's synced accounts with it. While harness agents, cron jobs, routing chains or settings still name it, the
  *   call answers `references_left` with `refuses: true` and the list, and no acknowledgement lets it through: the
  *   owner changes each one first (or retargets them). When only chats name it, the answer asks once; the same call with
- *   `acknowledgeReferences` set to the fingerprint goes ahead, and each chat stops and asks on its next turn.
+ *   `acknowledgeReferences` set to the fingerprint goes ahead; what each chat then does on its next turn is said in the
+ *   answer.
  * - `accountDependentsGate`: `onboard.auth.remove` for every account, in the same way: pinned chats ask once, and
  *   anything else (a rule, an agent's model, a harness list, a cron job, an account order or a pool left empty)
  *   refuses. Spawned chats are counted per spawning agent; ended ones are not counted.
@@ -52,7 +53,7 @@ export type ReferencesLeftPayload = {
   /**
    * True when something other than chats still names it: the disconnect is refused and no acknowledgement lets it
    * through (refuse, name it, say how to fix it). False when only chats do: the owner's one confirm goes ahead,
-   * and each chat stops and asks on its next turn.
+   * and the answer says what each chat does on its next turn.
    */
   refuses: boolean;
   check: Omit<DisconnectCheck, "references"> & {
@@ -62,7 +63,7 @@ export type ReferencesLeftPayload = {
   };
 };
 
-/** Groups that only inform: a chat pinned to what goes stops on its next turn and asks, so it never blocks. */
+/** Groups that only inform: a chat pinned to what goes is listed in the confirm, never a reason to refuse. */
 const INFORMING_GROUPS: ReadonlySet<DisconnectCheck["references"][number]["group"]> = new Set(["chats"]);
 
 function refusesDisconnect(check: Pick<DisconnectCheck, "counts">): boolean {
@@ -112,7 +113,7 @@ export function viaAccountsOf(from: string, store: ProfilesView = loadAuthProfil
 
 /** The confirm when nothing could take their place: no account is left on the install after this removal. */
 function noAccountLeftMessage(counts: string, name: string): string {
-  return `${counts} still name ${name}, and no account is left after this, so nothing can take their place. Nothing is moved: each one stops when it is next used, until you connect an account and change it. Confirm to remove ${name}.`;
+  return `${counts} still name ${name}, and no account is left after this, so nothing can take their place. Nothing can serve them until you connect an account and change them. Confirm to remove ${name}.`;
 }
 
 /** The answer's sentence: what still names it, and how to fix it. */
@@ -124,7 +125,7 @@ export function referencesLeftMessage(check: Pick<DisconnectCheck, "from" | "cou
   if (refusesDisconnect(check)) {
     return `${disconnectCountsLine(check)} still name ${check.from}${unread}, so it was not disconnected. Change each one listed to another connection, or clear it (or retarget them all onto one), first; then disconnect it.`;
   }
-  return `${disconnectCountsLine(check)} still name ${check.from}${unread}. Each stops on its next turn and asks for another model or account. Confirm to disconnect it.`;
+  return `${disconnectCountsLine(check)} still name ${check.from}${unread}. Nothing stops them yet: on its next turn each may move to another model or account, and a different account may pay for it. Confirm to disconnect it.`;
 }
 
 function checkFailedPayload(from: string): ReferencesLeftPayload {
@@ -257,7 +258,7 @@ export function lastAccountProvider(
 
 export const ACCOUNT_DEPENDENTS_LEFT = "account_dependents_left";
 
-/** Groups that only inform: a chat pinned to the account stops on its next turn and asks, so it never blocks. */
+/** Groups that only inform: chats pinned to the account, and a pool nothing uses, are listed in the confirm, never a reason to refuse. */
 const INFORMING_ACCOUNT_GROUPS: ReadonlySet<AccountDependentGroup> = new Set(["chats", "spawnedChats", "emptiedPools"]);
 
 export type AccountDependentsPayload = {
@@ -326,7 +327,7 @@ export function accountDependentsMessage(
   if (refusesAccountRemoval(check)) {
     return `${names} is still used by ${accountDependentsCountsLine(check)}${unread}, so it was not removed. Removing it would leave them on an account that no longer exists. Change each one listed to another account, or clear it, first; then remove it.`;
   }
-  return `${accountDependentsCountsLine(check)}${unread}. Each stops on its next turn and asks for another account or model (a spawned chat asks the chat that started it). Confirm to remove ${names}.`;
+  return `${accountDependentsCountsLine(check)}${unread}. Nothing stops them yet: on its next turn a chat pinned to the account moves to another account of the same provider, a chat whose model names the account moves to the same model elsewhere or to the default model, and a chat on a pool left empty has no account to run on until it is changed. A different account may pay for them. Confirm to remove ${names}.`;
 }
 
 function accountCheckFailedPayload(accounts: readonly string[]): AccountDependentsPayload {
@@ -352,7 +353,7 @@ function accountCheckFailedPayload(accounts: readonly string[]): AccountDependen
 /**
  * Before any account is removed: what depends on it is listed, and the removal is refused while anything but
  * chats does. Chats pinned to it only inform: the same call with `acknowledged` set to the answer's fingerprint goes
- * ahead, and each chat stops on its next turn and asks. A check that cannot run refuses.
+ * ahead (the answer says what each chat then does on its next turn). A check that cannot run refuses.
  */
 export async function accountDependentsGate(
   profileIds: readonly string[],
