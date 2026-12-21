@@ -81,7 +81,7 @@ Config is the one repair to treat as dangerous. A bad value can leave the runtim
 
 ## Logs
 
-The runtime writes one rolling file per day, `player-one-YYYY-MM-DD.log`, into a temporary directory that defaults to `/tmp/player-one`. Files older than 24 hours are pruned, and a single file stops accepting writes at 500 MB. The `logging` block in `1p.json` sets `level`, `file`, `maxFileBytes`, `consoleLevel`, `consoleStyle` and the redaction rules; `PLAYER_ONE_LOG_LEVEL` overrides the level from the environment.
+The runtime writes one rolling file per day, `player-one-YYYY-MM-DD.log`, into a temporary directory that defaults to `/tmp/player-one`. Files older than 24 hours are pruned. When a file reaches `maxFileBytes` (500 MB by default), it moves to a `.1` part beside it (`player-one-YYYY-MM-DD.1.log`, replacing any older part, whose lines are lost) and writing starts again in a fresh file, which opens with a warning line naming the part. So each file and its part take at most twice `maxFileBytes`, and the newest lines are always kept. A System Logs view that is open when the file moves carries on across the move without a gap, and `logs_query` reads the part as well. The `logging` block in `1p.json` sets `level`, `file`, `maxFileBytes`, `consoleLevel`, `consoleStyle` and the redaction rules; `PLAYER_ONE_LOG_LEVEL` overrides the level from the environment.
 
 Three surfaces read that stream, and they read the same records:
 

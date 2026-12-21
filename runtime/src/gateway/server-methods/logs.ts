@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import { getResolvedLoggerSettings } from "../../logging.js";
+import { previousLogPartPath } from "../../logging/log-file-parts.js";
 import { resolveConfiguredLogFileCandidates } from "../../logging/recent-log-lines.js";
 import { clamp } from "../../utils.js";
 import { ErrorCodes, errorShape, formatValidationErrors, validateLogsTailParams } from "../protocol/index.js";
@@ -13,6 +14,57 @@ const MAX_BYTES = 1_000_000;
 async function resolveLogFile(file: string): Promise<string> {
   const resolved = await resolveConfiguredLogFileCandidates(file);
   return resolved.configured?.file ?? resolved.candidates[0]?.file ?? file;
+}
+
+async function readRange(file: string, start: number, end: number): Promise<string> {
+  if (end <= start) {
+    return "";
+  }
+  const handle = await fs.open(file, "r");
+  try {
+    const buffer = Buffer.alloc(end - start);
+    const readResult = await handle.read(buffer, 0, end - start, start);
+    return buffer.toString("utf8", 0, readResult.bytesRead);
+  } finally {
+    await handle.close();
+  }
+}
+
+/**
+ * A tail whose cursor is past the end of the file, while the file's `.1` part
+ * is at least that long, was reading the file before the logger moved it aside
+ * at maxFileBytes. Hand back the rest of the part, then the new file from its
+ * start, so the open tail misses nothing and the order holds. Returns null
+ * when this is not that case or the two reads would exceed maxBytes; the
+ * caller then resets as before.
+ */
+async function readAcrossRotation(params: {
+  file: string;
+  cursor: number;
+  size: number;
+  limit: number;
+  maxBytes: number;
+}) {
+  const part = await fs.stat(previousLogPartPath(params.file)).catch(() => null);
+  if (!part?.isFile() || params.cursor > part.size) {
+    return null;
+  }
+  if (part.size - params.cursor + params.size > params.maxBytes) {
+    return null;
+  }
+  const partFile = previousLogPartPath(params.file);
+  const prefix = params.cursor > 0 ? await readRange(partFile, params.cursor - 1, params.cursor) : "\n";
+  let partLines = (await readRange(partFile, params.cursor, part.size)).split("\n");
+  if (prefix !== "\n") {
+    partLines = partLines.slice(1);
+  }
+  let lines = [...partLines, ...(await readRange(params.file, 0, params.size)).split("\n")].filter(
+    (line) => line !== "",
+  );
+  if (lines.length > params.limit) {
+    lines = lines.slice(lines.length - params.limit);
+  }
+  return { cursor: params.size, size: params.size, lines, truncated: false, reset: false };
 }
 
 async function readLogSlice(params: { file: string; cursor?: number; limit: number; maxBytes: number }) {
@@ -40,6 +92,10 @@ async function readLogSlice(params: { file: string; cursor?: number; limit: numb
 
   if (cursor != null) {
     if (cursor > size) {
+      const carried = await readAcrossRotation({ file: params.file, cursor, size, limit, maxBytes });
+      if (carried) {
+        return carried;
+      }
       reset = true;
       start = Math.max(0, size - maxBytes);
       truncated = start > 0;

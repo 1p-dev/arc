@@ -8,6 +8,7 @@ import { readLoggingConfig } from "./config.js";
 import type { ConsoleStyle } from "./console.js";
 import { resolveEnvLogLevelOverride } from "./env-log-level.js";
 import { type LogLevel, levelToMinLevel, levelToTslogMinLevel, normalizeLogLevel } from "./levels.js";
+import { previousLogPartPath } from "./log-file-parts.js";
 import { resolveNodeRequireFromMeta } from "./node-require.js";
 import { loggingState, type RollingLogState } from "./state.js";
 import { formatLocalIsoWithOffset } from "./timestamps.js";
@@ -42,6 +43,8 @@ export const DEFAULT_LOG_FILE = resolveDefaultLogFile(DEFAULT_LOG_DIR); // legac
 const LOG_PREFIX = "player-one";
 const LOG_SUFFIX = ".log";
 const MAX_LOG_AGE_MS = 24 * 60 * 60 * 1000; // 24h
+// At the cap the file is moved to its `.1` part and writing carries on, so a
+// file and its part hold at most twice this (see rotateFullLogFile).
 const DEFAULT_MAX_LOG_FILE_BYTES = 500 * 1024 * 1024; // 500 MB
 
 const requireConfig = resolveNodeRequireFromMeta(import.meta.url);
@@ -231,27 +234,66 @@ function ensureRollingTarget(dir: string, nowMs: number): RollingLogState {
   return state;
 }
 
+/**
+ * Move a full log file aside so writing can carry on under its own name.
+ * Returns false when the file could not be moved; the caller then drops the
+ * line as before. Another process writing the same file may have moved it
+ * already, so the real size is read first.
+ */
+function rotateFullLogFile(target: LogWriteTarget, payloadBytes: number, maxFileBytes: number, now: Date): boolean {
+  const actualBytes = getCurrentLogFileBytes(target.file);
+  if (actualBytes + payloadBytes <= maxFileBytes) {
+    target.currentFileBytes = actualBytes;
+    return true;
+  }
+  const previousPart = previousLogPartPath(target.file);
+  try {
+    fs.renameSync(target.file, previousPart);
+  } catch {
+    return false;
+  }
+  target.currentFileBytes = 0;
+  target.warnedAboutSizeCap = false;
+  const noticeLine = `${JSON.stringify({
+    time: formatLocalIsoWithOffset(now),
+    level: "warn",
+    subsystem: "logging",
+    message: `log file size cap reached; earlier lines moved to ${previousPart}, replacing the lines it held file=${target.file} maxFileBytes=${maxFileBytes}`,
+  })}\n`;
+  if (appendLogLine(target.file, noticeLine)) {
+    target.currentFileBytes = Buffer.byteLength(noticeLine, "utf8");
+  }
+  return true;
+}
+
 function writeToTarget(target: LogWriteTarget, payload: string, maxFileBytes: number, now: Date): void {
   const payloadBytes = Buffer.byteLength(payload, "utf8");
-  const nextBytes = target.currentFileBytes + payloadBytes;
-  if (nextBytes > maxFileBytes) {
-    if (!target.warnedAboutSizeCap) {
-      target.warnedAboutSizeCap = true;
-      const warningLine = JSON.stringify({
-        time: formatLocalIsoWithOffset(now),
-        level: "warn",
-        subsystem: "logging",
-        message: `log file size cap reached; suppressing writes file=${target.file} maxFileBytes=${maxFileBytes}`,
-      });
-      appendLogLine(target.file, `${warningLine}\n`);
-      process.stderr.write(
-        `[player-one] log file size cap reached; suppressing writes file=${target.file} maxFileBytes=${maxFileBytes}\n`,
-      );
+  if (target.currentFileBytes + payloadBytes > maxFileBytes) {
+    // After one failed move, drop lines without retrying the move on each one.
+    if (target.warnedAboutSizeCap) {
+      return;
     }
+    if (rotateFullLogFile(target, payloadBytes, maxFileBytes, now)) {
+      if (appendLogLine(target.file, payload)) {
+        target.currentFileBytes += payloadBytes;
+      }
+      return;
+    }
+    target.warnedAboutSizeCap = true;
+    const warningLine = JSON.stringify({
+      time: formatLocalIsoWithOffset(now),
+      level: "warn",
+      subsystem: "logging",
+      message: `log file size cap reached and the file could not be moved aside; suppressing writes file=${target.file} maxFileBytes=${maxFileBytes}`,
+    });
+    appendLogLine(target.file, `${warningLine}\n`);
+    process.stderr.write(
+      `[player-one] log file size cap reached and the file could not be moved aside; suppressing writes file=${target.file} maxFileBytes=${maxFileBytes}\n`,
+    );
     return;
   }
   if (appendLogLine(target.file, payload)) {
-    target.currentFileBytes = nextBytes;
+    target.currentFileBytes += payloadBytes;
   }
 }
 

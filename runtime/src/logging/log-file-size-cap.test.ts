@@ -9,9 +9,11 @@ const DEFAULT_MAX_FILE_BYTES = 500 * 1024 * 1024;
 
 describe("log file size cap", () => {
   let logPath = "";
+  let partPath = "";
 
   beforeEach(() => {
     logPath = path.join(os.tmpdir(), `player-one-log-cap-${crypto.randomUUID()}.log`);
+    partPath = logPath.replace(/\.log$/, ".1.log");
     resetLogger();
     setLoggerOverride(null);
   });
@@ -22,6 +24,7 @@ describe("log file size cap", () => {
     vi.restoreAllMocks();
     try {
       fs.rmSync(logPath, { force: true });
+      fs.rmSync(partPath, { force: true });
     } catch {
       // ignore cleanup errors
     }
@@ -37,7 +40,7 @@ describe("log file size cap", () => {
     expect(getResolvedLoggerSettings().maxFileBytes).toBe(2048);
   });
 
-  it("suppresses file writes after cap is reached and warns once", () => {
+  it("keeps the newest lines after the cap is reached, within twice the cap on disk", () => {
     const stderrSpy = vi.spyOn(process.stderr, "write").mockImplementation(
       () => true as unknown as ReturnType<typeof process.stderr.write>, // preserve stream contract in test spy
     );
@@ -47,17 +50,19 @@ describe("log file size cap", () => {
     for (let i = 0; i < 200; i++) {
       logger.error(`network-failure-${i}-${"x".repeat(80)}`);
     }
-    const sizeAfterCap = fs.statSync(logPath).size;
     for (let i = 0; i < 20; i++) {
       logger.error(`post-cap-${i}-${"y".repeat(80)}`);
     }
-    const sizeAfterExtraLogs = fs.statSync(logPath).size;
 
-    expect(sizeAfterExtraLogs).toBe(sizeAfterCap);
-    expect(sizeAfterCap).toBeLessThanOrEqual(1024 + 512);
-    const capWarnings = stderrSpy.mock.calls
+    const current = fs.readFileSync(logPath, "utf8");
+    expect(current).toContain("post-cap-19-");
+    expect(current).toContain("log file size cap reached");
+    // One oversized line may follow the warning line in a fresh file.
+    expect(fs.statSync(logPath).size).toBeLessThanOrEqual(1024 + 512);
+    expect(fs.statSync(partPath).size).toBeLessThanOrEqual(1024 + 512);
+    const suppressed = stderrSpy.mock.calls
       .map(([firstArg]) => String(firstArg))
-      .filter((line) => line.includes("log file size cap reached"));
-    expect(capWarnings).toHaveLength(1);
+      .filter((line) => line.includes("suppressing writes"));
+    expect(suppressed).toHaveLength(0);
   });
 });
