@@ -34,6 +34,8 @@ import type { AcpRuntimeEnsureInput, AcpRuntimeEvent, AcpRuntimeHandle } from ".
 import { decodeHarnessHandle } from "./handle.js";
 import type { HarnessOwnTurnEnd } from "./own-turn.js";
 import { ArcHarnessRuntime, type ArcHarnessRuntimeDeps } from "./runtime.js";
+import { LocalProcessTransport } from "./transport-local.js";
+import type { AcpLaunch } from "./transport.js";
 
 const refusedSpy = vi.hoisted(() => ({ tellLeadOfRefusedPermission: vi.fn(async (_params: unknown) => true) }));
 vi.mock("../harness-permission-refused-notice.js", () => ({
@@ -1638,5 +1640,88 @@ describe("a new session of a harness with default models of its own", () => {
     const afterPrompt = await runtime.readLiveModels({ handle, refresh: true });
     expect(afterPrompt.availableModels).toEqual(["gemini-4-neon", "claude-opus-5-5"]);
     expect(logged("session/new")).toHaveLength(2);
+  });
+});
+
+describe("Codex per-session CODEX_HOME for >32 KiB hand-overs (local gateway)", () => {
+  it("isolates two concurrent >32 KiB Codex sessions in mode 0600 per-session homes and removes each on close", async () => {
+    const launches: AcpLaunch[] = [];
+    const local = new LocalProcessTransport();
+    runtime = new ArcHarnessRuntime({
+      definitionOf: (agent) => (agent === "codex" ? withFakeCommand(CODEX_HARNESS) : undefined),
+      transport: {
+        open: async (launch) => {
+          launches.push(launch);
+          return await local.open(launch);
+        },
+      },
+      sharedProcessCwd: () => dir,
+      idleMs: 50,
+    });
+    const promptA = `LOCAL_A_${"a".repeat(32 * 1024 + 64)}_END_A`;
+    const promptB = `LOCAL_B_${"b".repeat(32 * 1024 + 64)}_END_B`;
+    const handleA = await ensureOpen({
+      sessionKey: "agent:codex:acp:local-large-a",
+      agent: "codex",
+      mode: "persistent",
+      cwd: dir,
+      systemPrompt: promptA,
+    });
+    const handleB = await ensureOpen({
+      sessionKey: "agent:codex:acp:local-large-b",
+      agent: "codex",
+      mode: "persistent",
+      cwd: dir,
+      systemPrompt: promptB,
+    });
+    expect(launches).toHaveLength(2);
+    for (const launch of launches) {
+      expect(launch.env.CODEX_CONFIG).toBeUndefined();
+      expect(launch.env.P1_SEAT_KEY).toBe(ENDPOINT_KEY);
+    }
+    const sharedRoot = path.join(dir, "state", "codex", "arc-endpoint");
+    const homeA = launches[0]?.env.CODEX_HOME ?? "";
+    const homeB = launches[1]?.env.CODEX_HOME ?? "";
+    expect(homeA).not.toBe(homeB);
+    expect(homeA.startsWith(`${sharedRoot}${path.sep}session-`)).toBe(true);
+    expect(homeB.startsWith(`${sharedRoot}${path.sep}session-`)).toBe(true);
+    const configA = fs.readFileSync(path.join(homeA, "config.toml"), "utf8");
+    const configB = fs.readFileSync(path.join(homeB, "config.toml"), "utf8");
+    expect(configA).toContain("LOCAL_A_");
+    expect(configA).toContain("_END_A");
+    expect(configA).not.toContain("LOCAL_B_");
+    expect(configA).not.toContain(ENDPOINT_KEY);
+    expect(configB).toContain("LOCAL_B_");
+    expect(configB).toContain("_END_B");
+    expect(fs.statSync(path.join(homeA, "config.toml")).mode & 0o777).toBe(0o600);
+    expect(fs.statSync(homeA).mode & 0o777).toBe(0o700);
+    expect(fs.existsSync(path.join(sharedRoot, "config.toml"))).toBe(false);
+
+    await runtime.close({ handle: handleA, reason: "test" });
+    expect(fs.existsSync(homeA)).toBe(false);
+    expect(fs.existsSync(homeB)).toBe(true);
+    await runtime.close({ handle: handleB, reason: "test" });
+    expect(fs.existsSync(homeB)).toBe(false);
+  });
+
+  it("removes the local per-session CODEX_HOME immediately when a fresh large-hand-over start dies", async () => {
+    runtime = makeRuntime({
+      codex: { ...CODEX_HARNESS, acp: { ...CODEX_HARNESS.acp, command: `${process.execPath} -e process.exit(2)` } },
+    });
+    const sessionKey = "agent:codex:acp:local-large-dies";
+    keyFor(sessionKey, "codex");
+    const handle = await runtime.ensureSession({
+      sessionKey,
+      agent: "codex",
+      mode: "persistent",
+      cwd: dir,
+      systemPrompt: `DIES_${"d".repeat(32 * 1024 + 64)}`,
+    });
+    await expect(turn(handle, "hello")).rejects.toThrow();
+    const sharedRoot = path.join(dir, "state", "codex", "arc-endpoint");
+    const leftover = fs.existsSync(sharedRoot)
+      ? fs.readdirSync(sharedRoot).filter((name) => name.startsWith("session-"))
+      : [];
+    expect(leftover).toEqual([]);
   });
 });

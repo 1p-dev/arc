@@ -40,7 +40,7 @@ import {
   clearPoolFenceFallback,
   recordPoolFenceFallback,
 } from "../../sessions/pin-drop-notice.js";
-import { reconcileSessionModelPin } from "../../sessions/reconcile-model-pin.js";
+import { reconcileSessionModelPinDetailed } from "../../sessions/reconcile-model-pin.js";
 import { resolveThreadParentSessionKey } from "../../sessions/session-key-utils.js";
 import { boundedLevenshteinDistance } from "../../utils/bounded-levenshtein.js";
 import type { ThinkLevel } from "./directives.js";
@@ -166,7 +166,7 @@ function resolveStoredModelOverrideInternal(params: {
   /** Internal-only already-resolved pool for this turn/run. */
   resolvedPool?: ResolvedPoolRef;
   agentId?: string;
-}): StoredModelOverride | null {
+}): StoredModelOverrideInternal | null {
   let effectivePoolId = params.poolId?.trim() || undefined;
   let resolvedPool = params.resolvedPool;
   if (!resolvedPool && !effectivePoolId && params.sessionEntry) {
@@ -180,7 +180,7 @@ function resolveStoredModelOverrideInternal(params: {
   }
   // A pin on a superseded model moves to its successor before it is read, and
   // a pin on a per-token key to a subscription the operator's order puts first.
-  reconcileSessionModelPin({
+  const { supersededFrom } = reconcileSessionModelPinDetailed({
     entry: params.sessionEntry,
     cfg: params.cfg,
     storePath: params.storePath,
@@ -190,7 +190,7 @@ function resolveStoredModelOverrideInternal(params: {
   });
   const direct = resolveModelOverrideFromEntry(params.sessionEntry);
   if (direct) {
-    return { ...direct, source: "session" };
+    return { ...direct, source: "session", ...(supersededFrom ? { supersededFrom } : {}) };
   }
   const parentKey = resolveParentSessionKeyCandidate({
     sessionKey: params.sessionKey,
@@ -201,7 +201,7 @@ function resolveStoredModelOverrideInternal(params: {
   }
   // Point-query the parent entry (O(1)) rather than materialising the whole store.
   const parentEntry = SessionStore.get(params.storePath, parentKey);
-  reconcileSessionModelPin({
+  const { supersededFrom: parentFrom } = reconcileSessionModelPinDetailed({
     entry: parentEntry,
     cfg: params.cfg,
     storePath: params.storePath,
@@ -213,7 +213,7 @@ function resolveStoredModelOverrideInternal(params: {
   if (!parentOverride) {
     return null;
   }
-  return { ...parentOverride, source: "parent" };
+  return { ...parentOverride, source: "parent", ...(parentFrom ? { supersededFrom: parentFrom } : {}) };
 }
 
 export function resolveStoredModelOverride(params: {
@@ -226,7 +226,7 @@ export function resolveStoredModelOverride(params: {
   /** Active account pool ID so pin reconciliation evaluates availability within the pool. */
   poolId?: string;
 }): StoredModelOverride | null {
-  return resolveStoredModelOverrideInternal({
+  const resolved = resolveStoredModelOverrideInternal({
     sessionEntry: params.sessionEntry,
     storePath: params.storePath,
     sessionKey: params.sessionKey,
@@ -234,7 +234,17 @@ export function resolveStoredModelOverride(params: {
     cfg: params.cfg,
     poolId: params.poolId,
   });
+  if (!resolved) {
+    return null;
+  }
+  const { supersededFrom: _supersededFrom, ...publicOverride } = resolved;
+  return publicOverride;
 }
+
+type StoredModelOverrideInternal = StoredModelOverride & {
+  /** The pin as stored, `provider/model`, when this read moved it off a superseded model. */
+  supersededFrom?: string;
+};
 
 function scoreFuzzyMatch(params: {
   provider: string;
@@ -675,6 +685,8 @@ export async function createModelSelectionState(params: {
           ? "channel-override"
           : "route",
     ...(pinRan ? { pinBy: readModelInitiatedBy(sessionEntry?.modelInitiatedBy) ?? "you" } : {}),
+    // The first read above is the one that moves a superseded pin; the second sees it already moved.
+    ...(pinRan && initialStoredOverride?.supersededFrom ? { pinFrom: initialStoredOverride.supersededFrom } : {}),
     ...(params.route ? { route: params.route } : {}),
     ...(sessionEntry?.authProfileOverride ? { account: sessionEntry.authProfileOverride } : {}),
   });

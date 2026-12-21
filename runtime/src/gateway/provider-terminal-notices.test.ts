@@ -49,11 +49,8 @@ describe("provider terminal notices (#453)", () => {
         atMs: 0,
       }),
     ).toBe("Claude (FRANK)");
-    // The 2026-09-15 report: an xAI account with no name of its own read as
-    // "default" on the dashboard. The provider is named first, always, and the
-    // profile id's tail is the account's last-resort label -- never the whole
-    // subject. xAI has no usage reader, which is why it was the provider that
-    // fell through every label table before the canon owned one.
+    // An unlabelled account reads as its provider and plain kind, never a raw
+    // profile id suffix like "default" or an email address.
     expect(
       describeTerminalAccount({
         provider: "xai",
@@ -62,7 +59,7 @@ describe("provider terminal notices (#453)", () => {
         attemptCount: 1,
         atMs: 0,
       }),
-    ).toBe("xAI (default)");
+    ).toBe("xAI (sign-in)");
     // An unknown id keeps the operator's own spelling rather than being
     // title-cased into a different-looking product.
     expect(
@@ -73,7 +70,7 @@ describe("provider terminal notices (#453)", () => {
         attemptCount: 1,
         atMs: 0,
       }),
-    ).toBe("some-new-provider (default)");
+    ).toBe("some-new-provider (sign-in)");
   });
 
   it("tells the operator once when a sign-in has failed transiently for a day (#14)", () => {
@@ -191,20 +188,21 @@ describe("provider terminal notices (#453)", () => {
       atMs: 0,
     });
     expect(withCode).toContain("cannot refresh itself");
-    expect(withCode).toContain("MiniMax (default)");
+    expect(withCode).toContain("MiniMax (sign-in)");
     // No code survived the exchange, but the state is terminal, so the notice
-    // says what terminal means rather than shrugging.
+    // says what terminal means rather than shrugging — and suppresses email labels.
     const rejected = formatProviderTerminalNotice({
       provider: "openai-codex",
       profileId: "openai-codex:work",
-      accountLabel: "d4@example.com",
+      accountLabel: "user@example.com",
       credentialHash: "h",
       attemptCount: 4,
       atMs: 0,
     });
     expect(rejected).toContain(
-      "ChatGPT subscription (d4@example.com) can no longer sign in: the provider refused its stored sign-in",
+      "ChatGPT subscription (sign-in) can no longer sign in: the provider refused its stored sign-in",
     );
+    expect(rejected).not.toContain("user@example.com");
   });
 
   it("never puts a raw code or a bare profile id in the operator's sentence", () => {
@@ -216,9 +214,10 @@ describe("provider terminal notices (#453)", () => {
       attemptCount: 3,
       atMs: 0,
     });
-    expect(text).toContain("xAI (default)");
+    expect(text).toContain("xAI (sign-in)");
     expect(text).not.toContain("refresh_not_supported");
     expect(text).not.toContain("xai:default");
+    expect(text).not.toContain("(default)");
   });
 
   it("stays quiet in the refresh path when the append fails", () => {

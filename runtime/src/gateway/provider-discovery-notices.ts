@@ -21,13 +21,13 @@ const log = createSubsystemLogger("providers-discovery");
 // Lives runtime-side so agents/providers stays free of runtime imports; wired
 // from server.impl.ts next to the provider-terminal notices.
 
-/** "Kimi API (default)" when the account is known, else the provider. The
+/** "Kimi API (API key)" when the account is known, else the provider. The
  *  provider label, the account precedence and the no-stutter rule are the
  *  canon's, shared with the terminal-credential card and the dashboard row. */
 export function describeRefusedProviderAccount(event: ProviderCredentialRefusedEvent): string {
   return describeProviderAccount({
     provider: event.providerId,
-    ...(event.profileId ? { profileId: event.profileId } : {}),
+    ...(event.profileId ? { profileId: event.profileId, accountKind: "api" as const } : {}),
   }).subject;
 }
 
