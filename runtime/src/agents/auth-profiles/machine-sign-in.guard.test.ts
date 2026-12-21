@@ -287,7 +287,7 @@ const MACHINE_CENSUS: Record<string, { mentions: number; does: string }> = {
   },
   "src/agents/auth-profiles/routability.ts": { mentions: 2, does: "serves no kind" },
   "src/agents/auth-profiles/store.ts": { mentions: 2, does: "parsed and saved as is" },
-  "src/agents/availability/evaluate.ts": { mentions: 1, does: "skipped from candidates" },
+  "src/agents/availability/evaluate.ts": { mentions: 2, does: "skipped from candidates" },
   "src/agents/harness-permissions/settings.ts": { mentions: 1, does: "a harness's computer setting, not a credential" },
   "src/agents/harnesses/machine-sign-in-account.ts": { mentions: 2, does: "writes what its computer's last read said" },
   "src/agents/harnesses/machine-sign-in-usage.ts": { mentions: 1, does: "quota from agy turns that already ran" },
