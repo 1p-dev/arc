@@ -366,6 +366,43 @@ it("still expires a set when the sender answers busy past the offer TTL", async 
   });
 });
 
+it("ends a pass at the sender's first busy answer instead of asking for every remaining file", async () => {
+  const { a, b } = await setup();
+  const fileCount = LIMITS.concurrency * 5;
+  const value = await offer(
+    a,
+    b,
+    Object.fromEntries(Array.from({ length: fileCount }, (_, i) => [`f-${i}.txt`, `f-${i}`])),
+  );
+  let busy = true;
+  a.onRequest = (req, res) => {
+    if (!busy || !req.url?.includes("/f/")) {
+      return false;
+    }
+    res.writeHead(429, { "content-type": "application/json", "retry-after": "1" });
+    res.end('{"error":"busy"}');
+    return true;
+  };
+  const fileRequests = () => a.requests.filter((r) => r.path.includes(`${value.setId}/f/`)).length;
+
+  await accept(b, a, value);
+  expect(b.component.status(value.setId)?.state).toBe("offered");
+  // Only the workers already asking when the first busy answer came back.
+  expect(fileRequests()).toBeLessThanOrEqual(LIMITS.concurrency);
+
+  for (let pass = 2; pass <= 3; pass++) {
+    b.advance();
+    await b.component.touch();
+    expect(b.component.status(value.setId)?.state).toBe("offered");
+    expect(fileRequests()).toBeLessThanOrEqual(pass * LIMITS.concurrency);
+  }
+
+  busy = false;
+  b.advance();
+  await b.component.touch();
+  expect(b.component.status(value.setId)).toMatchObject({ state: "arrived", filesDone: fileCount, filesFailed: 0 });
+});
+
 it("preserves completed transfers when cancellation is requested later", async () => {
   const { a, b } = await setup();
   const value = await offer(a, b, { file: randomBytes(LIMITS.chunkBytes * 8) });
