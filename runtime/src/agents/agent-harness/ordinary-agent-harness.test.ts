@@ -7,13 +7,16 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { writeHarnessPoolRecord } from "../../gateway/harness-pool/list-store.js";
 import { readHarnessSessionStanding } from "../../mcp-server/harness-session/standing.js";
-import { buildSessionAgentTools } from "../../mcp-server/tools/session-agent-tools.js";
+import type { McpSessionActor } from "../../mcp-server/session-actor.js";
+import { buildSessionAgentTools, type SessionAgentToolDeps } from "../../mcp-server/tools/session-agent-tools.js";
 import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { createProject, setSessionProjectId, updateProject } from "../../projects/store.js";
 import { createSessionTarget } from "../../sessions/session-target.js";
+import type { SpawnAcpParams, SpawnAcpResult } from "../acp-spawn.js";
 import { recordChosenAgentProfile } from "../agent-profiles/store.js";
 import { saveAuthProfileStore } from "../auth-profiles/store.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
+import type { HarnessChatModels } from "../harness-chat-model/chat-models.js";
 import {
   harnessSessionKeyAuthority,
   harnessToolDoorLimits,
@@ -23,10 +26,10 @@ import { invalidateAgentLocalResourcePrincipalCache } from "../policy/local-reso
 import { writeAccountPool } from "../routing/pools-store.js";
 import { flushRouterCaches } from "../routing/router.js";
 import { closeRoutingStore, setRoutingDbPathForTests, writeRoutingTable } from "../routing/store.js";
-import { startHarnessTeammate } from "../team-chat/start-harness.js";
+import { type StartHarnessDeps, startHarnessTeammate } from "../team-chat/start-harness.js";
 import { __clearAllowlistCache } from "../tools/policy/allowlist.js";
 import { __resetGatewayUnfencedWarningsForTest } from "./gateway-unfenced-warning.js";
-import { openHarnessAgentChat } from "./open-chat.js";
+import { type OpenHarnessChatDeps, openHarnessAgentChat } from "./open-chat.js";
 import { eligibleHarnessesForEntry, resolveSessionStartTarget } from "./session-target-decision.js";
 import { defaultAgentHarnessRow, setAgentHarness } from "./store.js";
 
@@ -55,12 +58,12 @@ function makeStore(profiles: AuthProfileStore["profiles"]): AuthProfileStore {
   };
 }
 
-function makeChatModels(harness: string, models: string[]) {
-  return async () => ({
+function makeChatModels(harness: string, models: string[]): NonNullable<OpenHarnessChatDeps["models"]> {
+  return async (): Promise<HarnessChatModels> => ({
     agentId: "planner",
     harness,
     models,
-    source: "arc" as const,
+    source: "arc",
   });
 }
 
@@ -444,30 +447,30 @@ describe("Commit 5: ordinary agents on Claude Code or Codex on the gateway", () 
     const runDoor = (
       entryForSession: SessionEntry | undefined,
       turnOrigin: { origin?: "operator" | "contact"; passedOn: boolean },
-    ) =>
-      buildSessionAgentTools(
-        {
-          sessionKey: ordinaryKey,
-          agentId: "planner",
-          logId: "log-1",
-          turn: () => ({ runId: "r-1", origin: turnOrigin }),
-          requireStanding: () => {},
-        } as never,
-        new Set(["journal"]),
-        {
-          loadConfig: () => cfg,
-          openDoor: (input) => {
-            capturedDoors.push({ deny: input.deny, senderIsOwner: input.turn?.senderIsOwner });
-            return { ok: true, agentId: "planner", tools: [] };
-          },
-          invoke: async () => ({ ok: true, result: {} }),
-          sandboxed: () => false,
-          chainOf: () => undefined,
-          halted: () => false,
-          vaultTool: () => null,
-          readSessionEntry: () => entryForSession,
+    ) => {
+      const actor: McpSessionActor = {
+        sessionKey: ordinaryKey,
+        agentId: "planner",
+        speakerKey: ordinaryKey,
+        logId: "log-1",
+        turn: () => ({ runId: "r-1", origin: turnOrigin }),
+        requireStanding: () => "planner",
+      };
+      const doorDeps: SessionAgentToolDeps = {
+        loadConfig: () => cfg,
+        openDoor: (input) => {
+          capturedDoors.push({ deny: input.deny, senderIsOwner: input.turn?.senderIsOwner });
+          return { ok: true, agentId: "planner", tools: [] };
         },
-      );
+        invoke: async () => ({ ok: true, result: {} }),
+        sandboxed: () => false,
+        chainOf: () => undefined,
+        halted: () => false,
+        vaultTool: () => null,
+        readSessionEntry: () => entryForSession,
+      };
+      return buildSessionAgentTools(actor, new Set(["journal"]), doorDeps);
+    };
 
     runDoor(ownerEntry, { origin: "operator", passedOn: false });
     expect(capturedDoors.at(-1)?.senderIsOwner).toBe(true);
@@ -607,7 +610,26 @@ describe("Commit 5: ordinary agents on Claude Code or Codex on the gateway", () 
     }
 
     // startHarnessTeammate allows ordinary trusted agent to start with role="manager" (no "cannot lead" refusal)!
-    const spawnedCalls: Array<Record<string, unknown>> = [];
+    const spawnedCalls: SpawnAcpParams[] = [];
+    const leadStartDeps: StartHarnessDeps = {
+      spawn: async (p): Promise<SpawnAcpResult> => {
+        spawnedCalls.push(p);
+        return { status: "accepted", childSessionKey: "agent:planner:acp:99999999-9999-4999-8999-999999999999" };
+      },
+      drives: async () => true,
+      mayStartHarness: async () => true,
+      startOutsideRouting: async (_a, _o, fn) => ({ result: await fn() }),
+      arcTeams: { read: () => ({ arcTeam: "div-1", role: "manager" }), write: async () => true },
+      startProject: {
+        resolveProject: () => project.id,
+        projectName: () => "Run On Proj",
+        memberAgents: () => new Set(["main", "planner"]),
+        sessionProject: () => "default",
+      },
+      models: makeChatModels("claude", ["anthropic/claude-opus-4-6"]),
+      agentUse: { readFacts: async () => ({ kind: "untouched" }) },
+      store,
+    };
     const startedLead = await startHarnessTeammate(
       {
         agentId: "planner",
@@ -621,25 +643,7 @@ describe("Commit 5: ordinary agents on Claude Code or Codex on the gateway", () 
         config: cfg,
         operatorDeviceTurn: { sessionKey: "agent:main:main", origin: { origin: "operator", passedOn: false } },
       },
-      {
-        spawn: async (p) => {
-          spawnedCalls.push(p as unknown as Record<string, unknown>);
-          return { status: "accepted", childSessionKey: "agent:planner:acp:99999999-9999-4999-8999-999999999999" };
-        },
-        drives: async () => true,
-        mayStartHarness: async () => true,
-        startOutsideRouting: async (_a, _o, fn) => ({ result: await fn() }),
-        arcTeams: { read: () => ({ team: "div-1", role: "manager" }), write: async () => true },
-        startProject: {
-          resolveProject: () => project.id,
-          projectName: () => "Run On Proj",
-          memberAgents: () => new Set(["main", "planner"]),
-          sessionProject: () => "default",
-        },
-        models: makeChatModels("claude", ["anthropic/claude-opus-4-6"]),
-        agentUse: { readFacts: async () => ({ kind: "untouched" }) },
-        store,
-      },
+      leadStartDeps,
     );
     expect(startedLead).toMatchObject({ status: "accepted", harness: "claude", role: "manager" });
     expect(spawnedCalls).toHaveLength(1);
