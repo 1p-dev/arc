@@ -1335,6 +1335,43 @@ describe("spawnAcpDirect", () => {
         }
       });
 
+      it("removes the row before closing the runtime, so a slow close never outlasts the look", async () => {
+        const { start } = await startTimingOut(() => {});
+        try {
+          const rowAtClose: unknown[] = [];
+          start.closeRuntime.mockImplementation(async () => {
+            rowAtClose.push(realSessionStoreGet(start.storePath, start.created.key));
+          });
+
+          await runLateOrphanRechecksForTests();
+
+          expect(start.closeRuntime).toHaveBeenCalledTimes(1);
+          expect(rowAtClose).toEqual([undefined]);
+        } finally {
+          await removeTmp(start);
+        }
+      });
+
+      it("closes nothing when the locked delete does not remove the row", async () => {
+        const { start } = await startTimingOut(() => {});
+        const deleteIfSessionIdSpy = vi
+          .spyOn(sessionConfig.SessionStore, "deleteIfSessionId")
+          .mockResolvedValue({ deleted: false } as Awaited<
+            ReturnType<typeof sessionConfig.SessionStore.deleteIfSessionId>
+          >);
+        try {
+          await runLateOrphanRechecksForTests();
+
+          expect(deleteIfSessionIdSpy).toHaveBeenCalledTimes(1);
+          expect(realSessionStoreGet(start.storePath, start.created.key)?.sessionId).toBe("sess-dispatch");
+          expect(start.closeRuntime).not.toHaveBeenCalled();
+          expect(hoisted.closeSessionMock).not.toHaveBeenCalled();
+        } finally {
+          deleteIfSessionIdSpy.mockRestore();
+          await removeTmp(start);
+        }
+      });
+
       it("keeps a session whose run the gateway took between the first look and the re-check", async () => {
         const { result, start } = await startTimingOut(() => {});
         try {

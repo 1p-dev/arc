@@ -337,6 +337,7 @@ export async function readFirstDispatchStart(params: {
   sessionKey: string;
   idempotencyKey: string;
 }): Promise<{ state: "started"; source: "receipt" | "queued" | "transcript" } | { state: "not-started" | "unknown" }> {
+  let receiptsRead = true;
   try {
     const outcome = findRecordedSessionInputOutcome(getPlayerOneDb(), params.sessionKey, params.idempotencyKey);
     if (outcome === "processed") {
@@ -347,7 +348,7 @@ export async function readFirstDispatchStart(params: {
     }
   } catch (err) {
     log.warn(`acp-spawn: dispatch receipt read failed for ${params.sessionKey}: ${String(err)}`);
-    return { state: "unknown" };
+    receiptsRead = false;
   }
   const entry = SessionStore.get(params.storePath, params.sessionKey);
   if (entry) {
@@ -357,7 +358,7 @@ export async function readFirstDispatchStart(params: {
       }
     }
   }
-  return { state: "not-started" };
+  return { state: receiptsRead ? "not-started" : "unknown" };
 }
 
 /**
@@ -410,6 +411,21 @@ export function scheduleUnconfirmedDispatchRecheck(params: {
         );
         return;
       }
+      // The row goes first, and the runtime closes only once it has: a close
+      // can take seconds, and a run taken meanwhile must find its session.
+      const removed = await deleteFailedSpawnRowInProcessFallback({
+        storePath,
+        agentId,
+        sessionKey: params.sessionKey,
+        sessionCreated: true,
+        expectedSpawnedBy: params.expectedSpawnedBy,
+        why: "first agent dispatch never confirmed and its run never started",
+        requireSessionId: true,
+      });
+      if (!removed) {
+        log.info(`acp-spawn: kept ${params.sessionKey} after an unconfirmed first dispatch (row not removed)`);
+        return;
+      }
       if (params.runtimeCloseHandle) {
         await params.runtimeCloseHandle.runtime
           .close({ handle: params.runtimeCloseHandle.handle, reason: "spawn-failed" })
@@ -417,6 +433,7 @@ export function scheduleUnconfirmedDispatchRecheck(params: {
             logVerbose(`acp-spawn: runtime cleanup close failed for ${params.sessionKey}: ${String(err)}`);
           });
       }
+      // With the row gone, closeSession still tears down a cached runtime and its key files.
       await getAcpSessionManager()
         .closeSession({
           cfg: params.cfg,
@@ -428,15 +445,6 @@ export function scheduleUnconfirmedDispatchRecheck(params: {
         .catch((err) => {
           logVerbose(`acp-spawn: manager cleanup close failed for ${params.sessionKey}: ${String(err)}`);
         });
-      await deleteFailedSpawnRowInProcessFallback({
-        storePath,
-        agentId,
-        sessionKey: params.sessionKey,
-        sessionCreated: true,
-        expectedSpawnedBy: params.expectedSpawnedBy,
-        why: "first agent dispatch never confirmed and its run never started",
-        requireSessionId: true,
-      });
     },
   };
   // unref: one pending look must never hold the gateway open at shutdown.

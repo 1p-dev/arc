@@ -677,7 +677,10 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
     });
     return {
       status: "error",
-      error: `${summarizeError(err)}. Its run shows no sign of starting; the session is removed in about 30 seconds unless it starts by then.`,
+      error:
+        start.state === "unknown"
+          ? `${summarizeError(err)}. Arc could not check whether its run started and will look again in about 30 seconds; the session is kept unless that look shows it never started.`
+          : `${summarizeError(err)}. Its run shows no sign of starting; the session is removed in about 30 seconds unless it starts by then.`,
       childSessionKey: sessionKey,
     };
   }
