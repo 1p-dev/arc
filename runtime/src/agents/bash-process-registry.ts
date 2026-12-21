@@ -19,6 +19,14 @@ const MAX_JOB_TTL_MS = 3 * 60 * 60 * 1000; // 3 hours
 export const UNREAD_FINISHED_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 /** Grace period after the starting session reads a finished command's output so `process log` paging still works. */
 export const POST_READ_FINISHED_GRACE_MS = 5 * 60 * 1000; // 5 minutes
+/**
+ * Ceilings on finished output held in memory, whatever each run's retention
+ * says: the 24 h unread window would otherwise let finished runs pile up
+ * without bound. Past a ceiling, read runs go first, then the oldest unread.
+ */
+export const MAX_FINISHED_SESSIONS = 200;
+export const MAX_FINISHED_OUTPUT_CHARS = 20_000_000;
+export const MAX_UNREAD_FINISHED_PER_SESSION = 50;
 const DEFAULT_PENDING_OUTPUT_CHARS = 30_000;
 
 function clampTtl(value: number | undefined) {
@@ -126,7 +134,11 @@ export interface ProcessSession {
   retainHead?: boolean;
   /** How long this session stays pageable once finished; the global TTL if unset. */
   retainMs?: number;
-  /** Maximum unread retention for a finished run started by a session (defaults to 24 h when sessionKey is set). */
+  /**
+   * Maximum unread retention for a finished run (defaults to 24 h when a
+   * completion callback was registered for its starting session, so the woken
+   * chat can still read the output; otherwise the plain TTL applies).
+   */
   unreadRetainMs?: number;
   remoteKill?: RemoteSessionKill;
   /** Where exec's `outputFile` saved this run's stdout, once the file is closed. */
@@ -143,7 +155,7 @@ export interface FinishedSession {
   id: string;
   command: string;
   scopeKey?: string;
-  /** Session that started this command; its unread output stays readable until it reads it or 24 h elapse. */
+  /** Session that started this command; only its reads mark the output read. */
   sessionKey?: string;
   startedAt: number;
   endedAt: number;
@@ -180,6 +192,8 @@ export type PrunedSession = {
   status: ProcessStatus;
   exitCode?: number | null;
   retainMs: number;
+  /** Set when the output was dropped early because a finished-output memory cap was hit. */
+  evictedByCap?: "count" | "chars" | "per-session";
 };
 
 /** Bounded: a tombstone is a few hundred bytes and the oldest is dropped first. */
@@ -568,7 +582,11 @@ function moveToFinished(session: ProcessSession, status: ProcessStatus) {
   if (!session.backgrounded) {
     return;
   }
-  const unreadRetainMs = session.unreadRetainMs ?? (session.sessionKey?.trim() ? UNREAD_FINISHED_TTL_MS : undefined);
+  // Only a run whose exit wakes its starter keeps output unread for 24 h: the
+  // woken chat is told to read it. Every other run keeps the plain TTL.
+  const unreadRetainMs =
+    session.unreadRetainMs ??
+    (session.completionCallbackRegistered && session.sessionKey?.trim() ? UNREAD_FINISHED_TTL_MS : undefined);
   finishedSessions.set(session.id, {
     id: session.id,
     command: session.command,
@@ -588,6 +606,96 @@ function moveToFinished(session: ProcessSession, status: ProcessStatus) {
     retainMs: session.retainMs,
     ...(unreadRetainMs !== undefined ? { unreadRetainMs } : {}),
   });
+  enforceFinishedCaps(session.sessionKey?.trim());
+}
+
+function finishedOutputChars(session: FinishedSession): number {
+  return session.aggregated.length + session.tail.length;
+}
+
+function isUnreadFinished(session: FinishedSession): boolean {
+  return session.outputReadAt === undefined;
+}
+
+/**
+ * Oldest-first eviction candidate: read runs before unread ones, then by
+ * when they were read or ended. `only` narrows to one starter's unread runs.
+ */
+function pickFinishedToEvict(only?: (session: FinishedSession) => boolean): FinishedSession | undefined {
+  let best: FinishedSession | undefined;
+  for (const session of finishedSessions.values()) {
+    if (only && !only(session)) {
+      continue;
+    }
+    if (!best) {
+      best = session;
+      continue;
+    }
+    const bestRead = !isUnreadFinished(best);
+    const read = !isUnreadFinished(session);
+    if (read !== bestRead) {
+      if (read) {
+        best = session;
+      }
+      continue;
+    }
+    const at = read ? (session.outputReadAt ?? session.endedAt) : session.endedAt;
+    const bestAt = bestRead ? (best.outputReadAt ?? best.endedAt) : best.endedAt;
+    if (at < bestAt) {
+      best = session;
+    }
+  }
+  return best;
+}
+
+function evictFinished(session: FinishedSession, reason: NonNullable<PrunedSession["evictedByCap"]>, now: number) {
+  finishedSessions.delete(session.id);
+  recordPrunedSession(session, Math.max(0, now - session.endedAt), reason);
+}
+
+/**
+ * Hold finished output under its ceilings. Expired runs go first (with the
+ * ordinary expiry tombstone), then read runs, then the oldest unread. The map
+ * never exceeds MAX_FINISHED_SESSIONS + 1 entries, so each pass is bounded.
+ */
+function enforceFinishedCaps(starterKey: string | undefined, now = Date.now()) {
+  pruneFinishedSessions(now);
+  if (starterKey) {
+    const ownUnread = (session: FinishedSession) => session.sessionKey === starterKey && isUnreadFinished(session);
+    let unread = 0;
+    for (const session of finishedSessions.values()) {
+      if (ownUnread(session)) {
+        unread += 1;
+      }
+    }
+    while (unread > MAX_UNREAD_FINISHED_PER_SESSION) {
+      const victim = pickFinishedToEvict(ownUnread);
+      if (!victim) {
+        break;
+      }
+      evictFinished(victim, "per-session", now);
+      unread -= 1;
+    }
+  }
+  while (finishedSessions.size > MAX_FINISHED_SESSIONS) {
+    const victim = pickFinishedToEvict();
+    if (!victim) {
+      break;
+    }
+    evictFinished(victim, "count", now);
+  }
+  let chars = 0;
+  for (const session of finishedSessions.values()) {
+    chars += finishedOutputChars(session);
+  }
+  while (chars > MAX_FINISHED_OUTPUT_CHARS) {
+    const victim = pickFinishedToEvict();
+    if (!victim) {
+      break;
+    }
+    chars -= finishedOutputChars(victim);
+    evictFinished(victim, "chars", now);
+  }
 }
 
 export function tail(text: string, max = 2000) {
@@ -709,7 +817,7 @@ function pruneFinishedSessions(now = Date.now()) {
   }
 }
 
-function recordPrunedSession(session: FinishedSession, retainMs: number) {
+function recordPrunedSession(session: FinishedSession, retainMs: number, evictedByCap?: PrunedSession["evictedByCap"]) {
   prunedSessions.set(session.id, {
     id: session.id,
     command: session.command,
@@ -718,6 +826,7 @@ function recordPrunedSession(session: FinishedSession, retainMs: number) {
     status: session.status,
     exitCode: session.exitCode,
     retainMs,
+    ...(evictedByCap ? { evictedByCap } : {}),
   });
   while (prunedSessions.size > MAX_PRUNED_TOMBSTONES) {
     const oldest = prunedSessions.keys().next();

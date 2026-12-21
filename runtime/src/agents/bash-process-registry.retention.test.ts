@@ -15,6 +15,10 @@ import {
   getFinishedSession,
   getPrunedSession,
   markExited,
+  markFinishedSessionRead,
+  MAX_FINISHED_OUTPUT_CHARS,
+  MAX_FINISHED_SESSIONS,
+  MAX_UNREAD_FINISHED_PER_SESSION,
   POST_READ_FINISHED_GRACE_MS,
   pruneFinishedSessionsForTests,
   resetProcessRegistryForTests,
@@ -112,13 +116,14 @@ describe("node run retention", () => {
     expect(getPrunedSession("node6")).toBeUndefined();
   });
 
-  describe("unread finished output retention for session-started commands", () => {
+  describe("unread finished output retention for commands that wake their starter", () => {
     const STARTER = "agent:main:subagent:a2a-83c06e1d";
     const OTHER = "agent:main:subagent:a2a-other";
 
     it("keeps unread finished output for up to 24 h, then prunes after 5 min once the starter reads it", async () => {
       const session = nodeSession("a2a-run-1", { maxOutputChars: 50, retainMs: 30 * MINUTE });
       session.sessionKey = STARTER;
+      session.completionCallbackRegistered = true;
       addSession(session);
       appendOutput(session, "stdout", "line-1\nline-2\nline-3");
       markExited(session, 0, null, "completed");
@@ -157,6 +162,7 @@ describe("node run retention", () => {
         backgrounded: true,
       });
       session.sessionKey = STARTER;
+      session.completionCallbackRegistered = true;
       addSession(session);
       appendOutput(session, "stdout", "0123456789abcdefghij");
       markExited(session, 0, null, "completed");
@@ -171,6 +177,142 @@ describe("node run retention", () => {
       pruneFinishedSessionsForTests(finished!.endedAt + UNREAD_FINISHED_TTL_MS + 1_000);
       expect(getFinishedSession("local-cap-1")).toBeUndefined();
       expect(getPrunedSession("local-cap-1")?.retainMs).toBe(UNREAD_FINISHED_TTL_MS);
+    });
+
+    it("keeps the plain TTL for a session-started run with no completion callback", () => {
+      const session = nodeSession("no-callback-1", { retainMs: 30 * MINUTE });
+      session.sessionKey = STARTER;
+      addSession(session);
+      appendOutput(session, "stdout", "not owed a wake");
+      markExited(session, 0, null, "completed");
+      const finished = getFinishedSession("no-callback-1");
+      expect(finished?.unreadRetainMs).toBeUndefined();
+
+      pruneFinishedSessionsForTests(finished!.endedAt + 31 * MINUTE);
+      expect(getFinishedSession("no-callback-1")).toBeUndefined();
+      expect(getPrunedSession("no-callback-1")?.retainMs).toBe(30 * MINUTE);
+      expect(getPrunedSession("no-callback-1")?.evictedByCap).toBeUndefined();
+    });
+  });
+
+  describe("finished output caps", () => {
+    function finish(
+      id: string,
+      opts: { starter?: string; callback?: boolean; output?: string; maxOutputChars?: number } = {},
+    ) {
+      const session = createProcessSessionFixture({
+        id,
+        backgrounded: true,
+        maxOutputChars: opts.maxOutputChars ?? 1_000,
+      });
+      if (opts.starter) {
+        session.sessionKey = opts.starter;
+      }
+      session.completionCallbackRegistered = opts.callback ?? true;
+      addSession(session);
+      appendOutput(session, "stdout", opts.output ?? `out-${id}`);
+      markExited(session, 0, null, "completed");
+      return getFinishedSession(id);
+    }
+
+    it("holds at most MAX_FINISHED_SESSIONS and evicts read runs before the oldest unread", () => {
+      // Spread starters so the per-session cap stays out of this test.
+      const starterOf = (i: number) => `agent:main:subagent:a2a-s${i % 10}`;
+      for (let i = 0; i < MAX_FINISHED_SESSIONS; i += 1) {
+        finish(`run-${i}`, { starter: starterOf(i) });
+      }
+      // A newer run that its starter has read, and the oldest one unread.
+      expect(markFinishedSessionRead("run-150", starterOf(150))).toBe(true);
+
+      finish("run-overflow-1", { starter: starterOf(1) });
+      expect(getFinishedSession("run-150")).toBeUndefined();
+      expect(getFinishedSession("run-0")).toBeDefined();
+      expect(getPrunedSession("run-150")?.evictedByCap).toBe("count");
+
+      // No read run left: the oldest unread goes next.
+      finish("run-overflow-2", { starter: starterOf(2) });
+      expect(getFinishedSession("run-0")).toBeUndefined();
+      expect(getFinishedSession("run-1")).toBeDefined();
+      expect(getPrunedSession("run-0")?.evictedByCap).toBe("count");
+
+      let count = 0;
+      for (let i = 0; i < MAX_FINISHED_SESSIONS; i += 1) {
+        if (getFinishedSession(`run-${i}`)) {
+          count += 1;
+        }
+      }
+      expect(count + 2).toBe(MAX_FINISHED_SESSIONS);
+    });
+
+    it("expires runs past their retention before evicting any unread run", () => {
+      const starterOf = (i: number) => `agent:main:subagent:a2a-e${i % 10}`;
+      // Plain-TTL runs, then age them past the 30 min TTL.
+      for (let i = 0; i < MAX_FINISHED_SESSIONS; i += 1) {
+        finish(`old-${i}`, { starter: starterOf(i), callback: i >= 5 });
+      }
+      for (let i = 0; i < 5; i += 1) {
+        getFinishedSession(`old-${i}`)!.endedAt -= 31 * MINUTE;
+      }
+      finish("fresh", { starter: starterOf(0) });
+      // One expired run made room; it carries the expiry tombstone, not a cap one.
+      expect(getFinishedSession("old-0")).toBeUndefined();
+      expect(getPrunedSession("old-0")?.evictedByCap).toBeUndefined();
+      expect(getFinishedSession("old-5")).toBeDefined();
+    });
+
+    it("holds aggregated output under MAX_FINISHED_OUTPUT_CHARS", () => {
+      const big = 2_000_000;
+      const runs = Math.ceil(MAX_FINISHED_OUTPUT_CHARS / big) + 2;
+      for (let i = 0; i < runs; i += 1) {
+        finish(`big-${i}`, {
+          starter: `agent:main:subagent:a2a-b${i}`,
+          output: "x".repeat(big),
+          maxOutputChars: big,
+        });
+      }
+      let total = 0;
+      let kept = 0;
+      for (let i = 0; i < runs; i += 1) {
+        const finished = getFinishedSession(`big-${i}`);
+        if (finished) {
+          kept += 1;
+          total += finished.aggregated.length + finished.tail.length;
+        }
+      }
+      expect(total).toBeLessThanOrEqual(MAX_FINISHED_OUTPUT_CHARS);
+      expect(kept).toBeGreaterThan(0);
+      // Oldest went first.
+      expect(getFinishedSession("big-0")).toBeUndefined();
+      expect(getPrunedSession("big-0")?.evictedByCap).toBe("chars");
+      expect(getFinishedSession(`big-${runs - 1}`)).toBeDefined();
+    });
+
+    it("holds at most MAX_UNREAD_FINISHED_PER_SESSION unread runs per starter, without touching others", () => {
+      const greedy = "agent:main:subagent:a2a-greedy";
+      const quiet = "agent:main:subagent:a2a-quiet";
+      finish("quiet-1", { starter: quiet });
+      for (let i = 0; i < MAX_UNREAD_FINISHED_PER_SESSION + 3; i += 1) {
+        finish(`greedy-${i}`, { starter: greedy });
+      }
+      for (let i = 0; i < 3; i += 1) {
+        expect(getFinishedSession(`greedy-${i}`)).toBeUndefined();
+        expect(getPrunedSession(`greedy-${i}`)?.evictedByCap).toBe("per-session");
+      }
+      expect(getFinishedSession("greedy-3")).toBeDefined();
+      expect(getFinishedSession("quiet-1")).toBeDefined();
+    });
+
+    it("says plainly in process log that the cap dropped the output", async () => {
+      const greedy = "agent:main:subagent:a2a-greedy";
+      for (let i = 0; i < MAX_UNREAD_FINISHED_PER_SESSION + 1; i += 1) {
+        finish(`said-${i}`, { starter: greedy });
+      }
+      const tool = createProcessTool({ sessionKey: greedy });
+      const result = await tool.execute("call-capped", { action: "log", sessionId: "said-0" });
+      const text = (result.content[0] as { text: string }).text;
+      expect(text).toContain("dropped early");
+      expect(text).toContain(`at most ${MAX_UNREAD_FINISHED_PER_SESSION} unread finished runs per session`);
+      expect(text).not.toContain("out-said-0");
     });
   });
 });
