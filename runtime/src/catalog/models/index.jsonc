@@ -22,7 +22,7 @@
 // provider file is published under a content-addressed name.
 {
   "schemaVersion": 1,
-  "revision": 237,
+  "revision": 238,
   "news": null,
   // The news items published before this one, newest first, at most 5, so an instance that jumps a few revisions
   // still shows what it skipped. A revision that clears news moves the published item here unchanged, and the
@@ -157,6 +157,13 @@
     // figure left, there is no overall or agent grade.
     // Independent from Epoch AI's capability fit read on 2026-11-11 (import-epoch.mjs): overall 10, reasoning 9, coding 10.
     // No agent grade: Epoch has none of its licensed agent results for it, and the card's OSWorld figure is v2.1.
+    // No global grades yet: Epoch has no results for it, and neither the launch post nor the system card (read
+    // 2026-12-21) publishes a figure on a benchmark and condition MAKER_BENCHMARKS takes (they report HLE Diamond,
+    // OSWorld 2.1, Terminal-Bench 4.1 and the AA Intelligence Index v5.1, each another benchmark or version).
+    "claude-opus-5.6": {
+      "name": "Claude Opus 5.6",
+      "reference": "anthropic/claude-opus-5-6",
+    },
     "claude-opus-5.5": {
       "name": "Claude Opus 5.5",
       "grades": { "overall": 10, "reasoning": 9, "coding": 10 },
@@ -196,6 +203,11 @@
       "grades": { "overall": 10, "reasoning": 10 },
       "evidence": "independent",
       "reference": "anthropic/claude-fable-5-2",
+    },
+    // No global grades yet, for the same reason as Claude Opus 5.6 (the same system card, read 2026-12-21).
+    "claude-sonnet-5.6": {
+      "name": "Claude Sonnet 5.6",
+      "reference": "anthropic/claude-sonnet-5-6",
     },
     // Maker-reported reasoning, from the maker's own published results (read 2026-09-28):
     //   HLE 56.9: HLE without tools, the full 2,500 questions, adaptive thinking at max effort, five trials (system
