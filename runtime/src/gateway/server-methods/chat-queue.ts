@@ -70,6 +70,7 @@ import {
 import { parseChatSessionOverrides } from "./chat-append/session-overrides.js";
 import { resolveTranscriptPath } from "./chat-transcript-append.js";
 import { abortSessionRunsForComposerStop } from "./chat.js";
+import { isOwnerConnectionForPoolPick } from "./pool-override-caller.js";
 import { rejectReservedEngramSessionMutation } from "./reserved-engram-session.js";
 import { rejectUnregisteredAgentSession, rejectWebchatSessionMutation } from "./sessions.js";
 import type { GatewayRequestHandlerOptions, GatewayRequestHandlers } from "./types.js";
@@ -548,15 +549,19 @@ export async function enqueueComposerQueueMessage(params: {
 
   // The account pool a chat starts on is the operator's own choice (`poolAssignedBy: "operator"`), so it is stamped
   // only for the connection that carries owner authority by itself: the same bar as the owner steer stamp
-  // (`composerSteerProvenance`), which no runtime-internal client meets (loopback tools, plugin routes, the queue's own
-  // dispatch, a harness's API key, an app, a phone on a platform token). Anyone else's pool is refused here, and an
-  // unstamped pool is refused again at dispatch.
+  // (`composerSteerProvenance`), which no client the runtime marked meets (the queue's own dispatch, a harness's API key,
+  // an app, a phone on a platform token), and no runtime backend client either (`isOwnerConnectionForPoolPick`: the
+  // loopback tool client, a plugin route's). Anyone else's pool is refused here, and an unstamped pool is refused again
+  // at dispatch.
   const requestsPool =
     parsedSessionOverrides.value !== undefined &&
     (parsedSessionOverrides.value.poolId !== undefined ||
       parsedSessionOverrides.value.poolCoversChildren !== undefined);
   const { editor, steerProvenance: editorSteerProvenance } = composerRowEditor(params.client, canonicalKey);
-  if (requestsPool && (editorSteerProvenance === undefined || hostedOwner)) {
+  if (
+    requestsPool &&
+    (editorSteerProvenance === undefined || hostedOwner || !isOwnerConnectionForPoolPick(params.client))
+  ) {
     return {
       ok: false,
       error: errorShape(ErrorCodes.INVALID_REQUEST, "account pool overrides are not authorized for this caller"),

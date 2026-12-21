@@ -165,6 +165,7 @@ import {
   recordAcceptedClientMessageIds,
   resolveIdempotencyTranscriptPath,
 } from "./client-message-idempotency.js";
+import { mayPickSessionPool } from "./pool-override-caller.js";
 import type { GatewayRequestHandlerOptions, GatewayRequestHandlers } from "./types.js";
 import { resolveDictationTurnUseContext } from "./voice-dictation.js";
 
@@ -827,13 +828,10 @@ export const agentHandlers: GatewayRequestHandlers = {
           );
           return;
         }
-        // The account pool a chat starts on is stored as the operator's own choice (`poolAssignedBy: "operator"`),
-        // which the agent-side cross-payer guard in sessions.patch never second-guesses. So it takes a real owner/admin
-        // connection, not `client.internal.allowModelOverride`, which a plugin's own run can hold.
-        // The durable queue's dispatch of a row the gateway stamped on an owner connection (`poolOverrideAuthorized`,
-        // `chat.queue.enqueue`) carries that row's pick here as the owner's, through the same rules below.
+        // The account pool a chat starts on is stored as the operator's own choice (`poolAssignedBy: "operator"`): only
+        // the owner's own connection, or the queue's dispatch of a row stamped on one (`pool-override-caller.ts`).
         const requestsPool = raw.poolId !== undefined || raw.poolCoversChildren !== undefined;
-        if (requestsPool && !resolveSenderIsOwnerFromClient(client) && client?.internal?.allowPoolOverride !== true) {
+        if (requestsPool && !mayPickSessionPool(client)) {
           respond(
             false,
             undefined,

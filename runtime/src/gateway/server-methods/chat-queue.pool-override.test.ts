@@ -108,6 +108,17 @@ function browserClient(scopes: string[] = [READ_SCOPE, WRITE_SCOPE, ADMIN_SCOPE]
   } as never;
 }
 
+/** A plugin route's runtime client (`plugins-http.ts`): admin scope, the runtime's backend id, no `internal`. */
+function backendClient() {
+  return {
+    connect: {
+      role: "operator",
+      scopes: [READ_SCOPE, WRITE_SCOPE, ADMIN_SCOPE],
+      client: { id: "gateway-client", mode: "backend", version: "internal", platform: "node" },
+    },
+  } as never;
+}
+
 /** The operator's other tab: another admin-scoped browser connection on another device. */
 function otherTabClient() {
   return {
@@ -236,6 +247,8 @@ describe("a pool picked for a new chat rides a queued first message", () => {
     ["an app that is not the owner", () => browserClient(undefined, { app: OUTSIDE_APP })],
     ["the operator's own app", () => browserClient(undefined, { app: OWNER_APP })],
     ["a phone on a platform token", () => browserClient(undefined, { platformToken: true })],
+    // A plugin route's client and `callGateway`'s: admin scope, no internal mark, but a runtime backend by connect.
+    ["an admin-scoped runtime backend client with no internal mark", () => backendClient()],
   ];
   for (const [name, client] of refusedCallers) {
     it(`${name} cannot queue a pool: refused, nothing queued`, async () => {
