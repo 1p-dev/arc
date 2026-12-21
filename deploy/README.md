@@ -4,14 +4,37 @@ Arc is a self-hosted workspace and agent runtime: a Node.js runtime (`gateway`) 
 
 ## Prerequisites
 
-- **Linux (x86_64 or arm64)**, **macOS (Apple Silicon or Intel)**, or **Windows via WSL2** (Ubuntu or another Linux distribution).
-- At least 8 GiB of RAM (16 GiB recommended if enabling voice, or building from source) and at least 15 GiB of free disk space.
+- **Linux (x86_64 or arm64)**, **macOS (Apple Silicon or Intel)**, or **Windows via WSL2** (Ubuntu or another Linux distribution). On Windows, run every command in this guide in the Ubuntu window, not in PowerShell or Git Bash: see [Windows (WSL2)](#windows-wsl2).
+- At least 8 GiB of RAM (16 GiB recommended if enabling voice, or building from source) and at least 15 GiB of free disk space. On Windows, this is the memory inside WSL2, which gets half of the PC's memory by default, so use a PC with 16 GiB or more (or see [Windows (WSL2)](#windows-wsl2)).
 - **An embedding provider for memory search**, which the install needs: a Google Gemini API key (free tier; see [Getting a free Gemini API key](#getting-a-free-gemini-api-key)), an OpenRouter API key, or your own Ollama. See [Memory search (Fold)](#memory-search-fold).
 - `curl`, `tar`, and `openssl`. Docker Engine 26.0 or later with Docker Compose 2.26.0 or later is required (the `fold` service mounts one subpath of a volume, which older versions reject for the whole Compose file). The one-line installer can set up Docker (or Homebrew and Colima on macOS) for you after asking, and `install.sh` and `upgrade.sh` stop before changing anything on an older Docker, naming the versions found and how to update.
 - `install.sh`, `upgrade.sh` and `restore.sh` check the Docker endpoint in effect (`DOCKER_HOST` or the active Docker context) before changing anything, and refuse remote endpoints (`ssh://` or `tcp://` to another host) by default. Switch to a local Docker context (or unset `DOCKER_HOST`), or pass `--allow-remote-docker` if you intend to target that remote host. The check reads your own Docker context, and if the installer has to use `sudo docker`, root's context applies instead.
 - An AI model provider account (API key or subscription) to connect in the app once it is up. Nothing answers until a provider is connected, and credentials are stored in the encrypted vault from the UI rather than in plaintext `.env` files.
 
+## Windows (WSL2)
+
+Arc runs on Windows 10 and 11 inside WSL2, with Ubuntu.
+
+The one-line install doesn't work in PowerShell, Command Prompt or Git Bash.
+
+1. Open PowerShell as Administrator (right-click it and select **Run as administrator**) and run `wsl --install`. This turns on WSL2 and installs Ubuntu. See Microsoft's [Install WSL](https://learn.microsoft.com/windows/wsl/install) page.
+2. Restart your PC. Then open **Ubuntu** from the Start menu. The first time, it asks you to create a Linux user name and password, which have nothing to do with your Windows ones; nothing appears on screen while you type the password. Remember that password, because the installer asks for it when it sets up Docker.
+3. In the Ubuntu window, run the [one-line install](#one-line-install-recommended).
+4. When it finishes, open `http://localhost:8080` in your Windows browser.
+
+- If `wsl --install` fails with error `0x80370102`, make sure virtualisation is enabled in your PC's BIOS (usually under the CPU options; your PC maker's instructions say how), then run it again. See Microsoft's [Enable virtualization on Windows](https://support.microsoft.com/windows/c5578302-6e43-4b4b-a449-8ced115f58e1) and [WSL troubleshooting](https://learn.microsoft.com/windows/wsl/troubleshooting) pages.
+- WSL2 gets half of your PC's memory by default, and Arc needs 8 GB inside it, so a PC with 16 GB should be enough. On a PC with 12 GB, give WSL2 more in the **WSL Settings** app from the Start menu, or put these two lines in `C:\Users\<you>\.wslconfig`. Then run `wsl --shutdown` in PowerShell and open Ubuntu again:
+
+  ```ini
+  [wsl2]
+  memory=8GB
+  ```
+
+- Docker: the installer offers to install Docker Engine inside Ubuntu. If you already use Docker Desktop, say no, turn on its WSL integration for Ubuntu (**Settings** > **Resources** > **WSL Integration**), and run the installer again.
+
 ## One-line install (recommended)
+
+On Windows, run this in the Ubuntu window, not in PowerShell ([how](#windows-wsl2)).
 
 ```bash
 curl -fsSL https://1p.dev/install | bash

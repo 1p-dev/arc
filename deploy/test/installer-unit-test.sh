@@ -351,6 +351,9 @@ rc=$?
 set -e
 assert_eq "$rc" "1" "install.sh refuses native Windows"
 assert_contains "$out" "wsl --install" "native Windows refusal points to WSL2"
+assert_contains "$out" "In the Ubuntu window, run the installer command again." "native Windows refusal says where to run the installer"
+assert_contains "$out" "error 0x80370102" "native Windows refusal covers virtualisation turned off"
+assert_contains "$out" "deploy/README.md#windows-wsl2" "native Windows refusal links the README's Windows steps"
 
 set +e
 out="$("${DEPLOY_DIR}/install.sh" --os macos --version v4.1.0 2>&1)"

@@ -44,11 +44,19 @@ Free up space or choose another folder with --dir, or re-run with --force-prefli
 MSG_MISSING_CMD_FMT='Missing required command: %s.
 Install %s and run the installer again.'
 
-MSG_NATIVE_WINDOWS_REFUSED='Native Windows shells are not supported directly.
-Install WSL2 and run this same command inside Ubuntu on WSL2:
+MSG_NATIVE_WINDOWS_REFUSED='This installer doesn'\''t run on Windows itself (Git Bash, MSYS2 or Cygwin).
+Use WSL2 with Ubuntu instead:
 
   1. Open PowerShell as Administrator and run: wsl --install
-  2. Restart if prompted, open Ubuntu, and run the installer command again.'
+  2. Restart your PC, then open "Ubuntu" from the Start menu.
+     The first time, it asks you to create a Linux user name and password.
+     Remember that password, because the installer asks for it when it sets up Docker.
+  3. In the Ubuntu window, run the installer command again.
+
+If wsl --install fails with error 0x80370102, make sure virtualisation is
+enabled in your PC'\''s BIOS (usually under the CPU options), then run it again.
+Arc needs 8 GB of memory inside WSL2, which gets half of the PC'\''s memory by default.
+More help: https://github.com/1p-dev/arc/blob/main/deploy/README.md#windows-wsl2'
 
 MSG_DOCKER_PROMPT_LINUX_FMT='Docker is not installed.
 Install Docker Engine using Docker'\''s official script (https://get.docker.com) and add %s to the docker group (docker group members can gain root access on this machine)? [Y/n] '

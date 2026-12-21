@@ -344,6 +344,12 @@ describe("one-line installer, upgrade, and restore scripts", () => {
     );
     expect(deployReadme).toContain("docker context show");
     expect(deployReadme).toContain("DOCKER_HOST");
+    // Windows newcomers: the steps live under one heading that the root README,
+    // the deploy README and the installer's native-Windows refusal all link to.
+    expect(deployReadme).toMatch(/^## Windows \(WSL2\)$/mu);
+    expect(deployReadme).toContain("](#windows-wsl2)");
+    expect(rootReadme).toContain("](deploy/README.md#windows-wsl2)");
+    expect(read("deploy/install.sh")).toContain("deploy/README.md#windows-wsl2");
   });
 
   it("blanks or unsets every non-allowlisted secret from deploy/.env.example for search-indexer and fold", () => {
