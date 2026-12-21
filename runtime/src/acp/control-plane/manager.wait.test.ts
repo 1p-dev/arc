@@ -52,6 +52,7 @@ vi.mock("./harness-endpoint.runtime.js", () => ({
   readHarnessEndpointModels: async () => ({ main: "claude-opus-5-5", served: [] }),
   ensureHarnessSessionKey: async () => ({ keyId: "ak_test" }),
   endTakenHarnessSessionKey: async () => {},
+  checkHarnessSessionPoolAllowed: async () => ({ ok: true }),
 }));
 
 vi.mock("../runtime/registry.js", async (importOriginal) => ({
