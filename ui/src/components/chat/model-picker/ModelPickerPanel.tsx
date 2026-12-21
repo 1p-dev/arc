@@ -1053,11 +1053,19 @@ export function ModelPickerPanel({
   const effortArea =
     !harnessEffortShown || (state.autoModel && !drafting) || !effort ? null : <div className="shrink-0">{effort}</div>;
 
+  // When Run on is expanded inside the modal, let the model list yield slightly below 200px so
+  // EffortControl's slider labels and note stay visible without clipping on a 1280×800 laptop.
+  const runOnExpanded = Boolean(runOnSection) && (runOnOpen || runOnSlot !== undefined);
   const lists = stacked ? (
     // The providers a row of 34px pills over the list (the mock under
     // 700px). The strip's 4px top padding stands in for the divider's bottom
     // margin, so a pill's touch reach stays inside the scroller.
-    <div className="grid min-h-[170px] flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] gap-1.5">
+    <div
+      className={cn(
+        "grid flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)] gap-1.5",
+        runOnExpanded ? "min-h-[120px]" : "min-h-[170px]",
+      )}
+    >
       <div
         ref={providersRef}
         role="group"
@@ -1079,7 +1087,12 @@ export function ModelPickerPanel({
       </div>
     </div>
   ) : (
-    <div className="grid min-h-[200px] flex-1 grid-cols-[220px_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] gap-1.5">
+    <div
+      className={cn(
+        "grid flex-1 grid-cols-[220px_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] gap-1.5",
+        runOnExpanded ? "min-h-[150px]" : "min-h-[200px]",
+      )}
+    >
       <div
         ref={providersRef}
         role="group"
@@ -1110,14 +1123,15 @@ export function ModelPickerPanel({
     >
       {header}
       <div aria-hidden className="mx-4 mb-1 h-px shrink-0 bg-input" />
-      {/* Everything above the bar scrolls as one if the room runs out (a phone
-          with its keyboard up); the lists take what is left. */}
+      {/* Notices and the model list scroll if room runs out; Effort stays pinned
+          below the list so slider labels and its description line never clip out
+          of sight when Run on is open on a 1280×800 laptop. */}
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3">
         <ChatModelNotices state={state} className="mx-0.5 mb-1.5 mt-0.5" />
         {warn}
         {lists}
-        {effortArea}
       </div>
+      {effortArea ? <div className="shrink-0 px-3">{effortArea}</div> : null}
       {runOnSection}
       {bar}
     </div>

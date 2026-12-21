@@ -33,8 +33,8 @@ export interface EligibleHarnessDisplayExtras {
 
 export type RunOnChoice = "auto" | string;
 
-/** Harnesses shown in the new-chat Run on picker, in display order. */
-export const PICKER_RUN_ON_HARNESSES = ["arc", "claude", "codex", "antigravity"] as const;
+/** Harnesses shown in the new-chat Run on picker, in approved mockup display order. */
+export const PICKER_RUN_ON_HARNESSES = ["arc", "antigravity", "claude", "codex"] as const;
 
 const PICKER_RUN_ON_LABELS: Readonly<Record<string, string>> = {
   arc: "Arc",

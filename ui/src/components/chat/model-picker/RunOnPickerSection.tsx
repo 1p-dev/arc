@@ -7,6 +7,7 @@ import {
   CHIP_BASE,
   CHIP_NEUTRAL,
   CHIP_TONE,
+  FAINT_SCROLL,
   GROUP_LABEL,
   OK_TEXT,
   ROW_BASE,
@@ -259,7 +260,11 @@ export function RunOnPickerSection({
           role="radiogroup"
           aria-label="Run this chat on"
           data-run-on-list
-          className={cn("mt-1.5 space-y-0.5", compact && "max-h-[34vh] overflow-y-auto")}
+          className={cn(
+            "mt-1.5 space-y-0.5 overflow-y-auto",
+            FAINT_SCROLL,
+            compact ? "max-h-[34vh]" : "max-h-[min(235px,30vh)]",
+          )}
         >
           {/* Auto */}
           <button

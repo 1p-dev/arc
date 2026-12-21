@@ -265,10 +265,11 @@ describe("New-chat Run on picker inside ModelEffortPicker", () => {
     await waitFor(() => {
       expect(dialog.querySelector('[data-run-on-option="claude"]')).not.toBeNull();
     });
-    expect(dialog.querySelector('[data-run-on-option="auto"]')).not.toBeNull();
-    expect(dialog.querySelector('[data-run-on-option="arc"]')).not.toBeNull();
-    expect(dialog.querySelector('[data-run-on-option="codex"]')).not.toBeNull();
-    expect(dialog.querySelector('[data-run-on-option="antigravity"]')).not.toBeNull();
+    const renderedOrder = Array.from(
+      dialog.querySelectorAll<HTMLElement>("[data-run-on-option]"),
+    ).map((el) => el.dataset.runOnOption);
+    // Approved mockup order: Auto, Arc, Antigravity (when eligible), Claude Code, Codex.
+    expect(renderedOrder).toEqual(["auto", "arc", "antigravity", "claude", "codex"]);
     expect(dialog.querySelector('[data-run-on-option="kimi"]')).toBeNull();
     expect(dialog.querySelector('[data-run-on-option="opencode"]')).toBeNull();
     expect(dialog.querySelector('[data-run-on-option="copilot"]')).toBeNull();
