@@ -122,13 +122,51 @@ type StoreHealEventHolder = {
   events: StoreHealEvent[];
   listeners: Set<StoreHealEventListener>;
   reportedReadOnlySidecarTimes: Set<number>;
+  /** `savedAt` of every sidecar a heal has read: the next save rewrites it even when its sections match. */
+  healedFromSidecarTimes?: Set<number>;
 };
 
 const eventHolder = resolveGlobalSingleton<StoreHealEventHolder>(STORE_HEAL_EVENTS_KEY, () => ({
   events: [],
   listeners: new Set(),
   reportedReadOnlySidecarTimes: new Set(),
+  healedFromSidecarTimes: new Set(),
 }));
+
+/**
+ * A heal read this sidecar. Its next save writes a fresh one, so a later strip
+ * carries a new `savedAt`: the store-strip alert deduplicates on that stamp.
+ */
+function noteSidecarHealedFrom(savedAt: number): void {
+  (eventHolder.healedFromSidecarTimes ??= new Set()).add(savedAt);
+}
+
+function sidecarWithoutStamp(sidecar: Record<string, unknown>): string {
+  const copy: Record<string, unknown> = { ...sidecar };
+  delete copy.savedAt;
+  return JSON.stringify(copy);
+}
+
+/**
+ * True when the sidecar on disk already holds exactly what `next` would write
+ * (its `savedAt` aside). Turn-end saves change only `lastGood` and `usageStats`,
+ * which the sidecar does not hold, so they skip the second atomic write.
+ */
+function sidecarTextMatches(text: string, next: AuthStoreSidecar): boolean {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return false;
+  }
+  if (!isPlainRecord(parsed) || typeof parsed.savedAt !== "number") {
+    return false;
+  }
+  if (eventHolder.healedFromSidecarTimes?.has(parsed.savedAt)) {
+    return false;
+  }
+  return sidecarWithoutStamp(parsed) === sidecarWithoutStamp(next);
+}
 
 /** Record a completed heal (or no-sidecar detection) after disk persistence succeeds. */
 export function recordStoreHealEvent(event: StoreHealEvent): void {
@@ -160,6 +198,7 @@ export function resetStoreHealEventsForTests(): void {
   eventHolder.events.length = 0;
   eventHolder.listeners.clear();
   eventHolder.reportedReadOnlySidecarTimes.clear();
+  eventHolder.healedFromSidecarTimes?.clear();
 }
 
 /** Record once per sidecar timestamp that a read-only load observed a stripped store. */
@@ -322,15 +361,28 @@ export function writeAuthStoreWithSidecarSync(
 ): AuthProfileStore {
   const stamped: AuthProfileStore = { ...payload, arcFormat: AUTH_STORE_ARC_FORMAT };
   saveJsonFileAtomic(authPath, stamped);
-  const sidecarPath = resolveAuthStoreSidecarPath(authPath);
+  // The store is saved: nothing in the sidecar step may fail the save or what follows it.
+  let sidecarPath: string | undefined;
   try {
-    writeSidecar(sidecarPath, buildAuthStoreSidecar(stamped, now));
+    sidecarPath = resolveAuthStoreSidecarPath(authPath);
+    const next = buildAuthStoreSidecar(stamped, now);
+    let current: string | undefined;
+    try {
+      current = fs.readFileSync(sidecarPath, "utf8");
+    } catch {
+      current = undefined;
+    }
+    if (current === undefined || !sidecarTextMatches(current, next)) {
+      writeSidecar(sidecarPath, next);
+    }
   } catch (err) {
     log.warn("failed to write auth store sidecar; removing stale sidecar", {
       error: err instanceof Error ? err.message : String(err),
     });
     try {
-      fs.rmSync(sidecarPath, { force: true });
+      if (sidecarPath) {
+        fs.rmSync(sidecarPath, { force: true });
+      }
     } catch {
       // Best-effort stale sidecar cleanup.
     }
@@ -352,15 +404,28 @@ export async function writeAuthStoreWithSidecarAsync(
 ): Promise<AuthProfileStore> {
   const stamped: AuthProfileStore = { ...payload, arcFormat: AUTH_STORE_ARC_FORMAT };
   await saveJsonFileAtomicAsync(authPath, stamped);
-  const sidecarPath = resolveAuthStoreSidecarPath(authPath);
+  // The store is saved: nothing in the sidecar step may fail the save or what follows it.
+  let sidecarPath: string | undefined;
   try {
-    await writeSidecar(sidecarPath, buildAuthStoreSidecar(stamped, now));
+    sidecarPath = resolveAuthStoreSidecarPath(authPath);
+    const next = buildAuthStoreSidecar(stamped, now);
+    let current: string | undefined;
+    try {
+      current = await fsPromises.readFile(sidecarPath, "utf8");
+    } catch {
+      current = undefined;
+    }
+    if (current === undefined || !sidecarTextMatches(current, next)) {
+      await writeSidecar(sidecarPath, next);
+    }
   } catch (err) {
     log.warn("failed to write auth store sidecar; removing stale sidecar", {
       error: err instanceof Error ? err.message : String(err),
     });
     try {
-      await fsPromises.rm(sidecarPath, { force: true });
+      if (sidecarPath) {
+        await fsPromises.rm(sidecarPath, { force: true });
+      }
     } catch {
       // Best-effort stale sidecar cleanup.
     }
@@ -415,6 +480,7 @@ export function healStrippedStoreFromSidecar(
   now: number = Date.now(),
   rewrittenAt?: number,
 ): StoreHealResult {
+  noteSidecarHealedFrom(sidecar.savedAt);
   if (store.arcFormat !== undefined) {
     return { healed: false };
   }

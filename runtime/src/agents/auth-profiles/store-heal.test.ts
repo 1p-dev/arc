@@ -759,8 +759,11 @@ describe("auth-profiles sidecar and store heal", () => {
     const sidecarPath = resolveAuthStoreSidecarPath(authPath);
     expect(fs.existsSync(sidecarPath)).toBe(true);
 
+    // A save whose sidecar sections changed (an unchanged sidecar is not rewritten at all).
+    const changed: AuthProfileStore = { ...store, accountUseSince: now + 500 };
+
     // Sync write failure removes stale sidecar.
-    writeAuthStoreWithSidecarSync(authPath, store, now + 1_000, () => {
+    writeAuthStoreWithSidecarSync(authPath, changed, now + 1_000, () => {
       throw new Error("simulated ENOSPC");
     });
     expect(fs.existsSync(sidecarPath)).toBe(false);
@@ -768,7 +771,7 @@ describe("auth-profiles sidecar and store heal", () => {
     // Recreate sidecar, then verify async write failure also removes stale sidecar.
     saveAuthProfileStore(store, agentDir);
     expect(fs.existsSync(sidecarPath)).toBe(true);
-    await writeAuthStoreWithSidecarAsync(authPath, store, now + 2_000, async () => {
+    await writeAuthStoreWithSidecarAsync(authPath, changed, now + 2_000, async () => {
       throw new Error("simulated EACCES");
     });
     expect(fs.existsSync(sidecarPath)).toBe(false);
