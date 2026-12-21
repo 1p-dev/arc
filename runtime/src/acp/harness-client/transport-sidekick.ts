@@ -63,6 +63,18 @@ export class SidekickTransportRefusal extends Error {
  * for an end this gateway asked for (`killed`) or one it cannot name, which keep the exit-code wording. Only the
  * computer's display name goes in, never a node, stream or lease id.
  */
+/** Longest computer name an end reason carries. */
+const MAX_COMPUTER_NAME_CHARS = 80;
+
+/** The computer's display name for an end reason: one line, at most 80 characters, "the computer" when empty. */
+export function computerNameForReason(displayName: string): string {
+  const name = displayName.replace(/\s+/g, " ").trim();
+  if (!name) {
+    return "the computer";
+  }
+  return name.length > MAX_COMPUTER_NAME_CHARS ? `${name.slice(0, MAX_COMPUTER_NAME_CHARS - 1)}…` : name;
+}
+
 export function describeSidekickStreamEnd(reason: string | undefined, computer: string): string | undefined {
   switch (reason) {
     case "lost":
@@ -154,7 +166,7 @@ export class SidekickTransport implements AcpTransport {
         stdout: stream.stdout,
         stop: stream.stop,
         exited: stream.exited,
-        describeEnd: () => describeSidekickStreamEnd(stream.endReason(), name),
+        describeEnd: () => describeSidekickStreamEnd(stream.endReason(), computerNameForReason(name)),
         stderrTail: stream.stderrTail,
         keyFiles: { putKey: stream.putKey, removeKey: stream.removeKey },
         ...(stream.relayPath ? { relayPath: stream.relayPath } : {}),

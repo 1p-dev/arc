@@ -7,7 +7,6 @@ import {
 import { OUTPUT_SPENT_ON_THINKING } from "../agents/output-spent-on-thinking.js";
 import type { SessionEntry } from "../config/sessions/types.js";
 import { turnCutOf, type TurnCutWhy } from "../infra/agent-events.js";
-import { harnessMidTurnEndReason } from "../infra/harness-turn-end.js";
 import { logWarn } from "../logger.js";
 import type { JournalStatus } from "./fields.js";
 import { JOURNAL_RUNTIME_NOTES as NOTES } from "./runtime-notes.js";
@@ -241,6 +240,22 @@ export type LifecycleEnd =
     }
   | { outcome: "waiting"; waitingUntil: number };
 
+/** Longest harness end reason a notice carries; a computer's display name is the only part a person chose. */
+const MAX_HARNESS_END_REASON_CHARS = 200;
+
+/**
+ * A coding harness's mid-turn end reason, from the run's structured `harnessEndReason`, which only the harness
+ * client sets (`acp/harness-client/turn.ts`, through `AcpRuntimeError.endReason`): never parsed out of error text, so
+ * an adapter's or model's words cannot reach the lead's notice this way. One line, at most 200 characters.
+ */
+function harnessEndReasonOf(value: unknown): string | undefined {
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  const reason = value.replace(/\s+/g, " ").trim();
+  return reason && reason.length <= MAX_HARNESS_END_REASON_CHARS ? reason : undefined;
+}
+
 /**
  * The same reading of a run's end, for its manager: a clean finish ended its
  * work, a stop stopped it, a failure or a timeout killed it. A start, a
@@ -280,7 +295,7 @@ export function lifecycleEndOf(event: LifecycleEventLike): LifecycleEnd | null {
       }
       const failure = extractLifecycleFailureDetail(event.data);
       // A coding harness cut mid-turn: whether its computer's link was lost or its adapter exited.
-      const detail = failure.detail ?? harnessMidTurnEndReason(event.data?.error);
+      const detail = failure.detail ?? harnessEndReasonOf(event.data?.harnessEndReason);
       return {
         outcome: "died",
         died: "run-failed",

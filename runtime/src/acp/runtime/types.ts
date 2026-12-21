@@ -231,6 +231,12 @@ export type AcpRuntimeEvent =
       message: string;
       code?: string;
       retryable?: boolean;
+      /**
+       * Why a coding harness's turn ended mid-turn, in the harness client's own words (a lost Sidekick link, the
+       * adapter's exit): set only by the harness client, never from an adapter's or model's text, so the lead's
+       * notice may carry it (`journal/lifecycle-events.ts`).
+       */
+      endReason?: string;
     };
 
 export interface AcpRuntime {

@@ -111,6 +111,7 @@ import {
   canonicalizeAcpSessionKey,
   createUnsupportedControlError,
   hasLegacyAcpIdentityProjection,
+  acpErrorFromTurnEvent,
   normalizeAcpErrorCode,
   normalizeActorKey,
   requireReadySessionMeta,
@@ -1719,10 +1720,7 @@ export class AcpSessionManager {
             continue;
           }
           if (event.type === "error") {
-            streamError = new AcpRuntimeError(
-              normalizeAcpErrorCode(event.code),
-              event.message?.trim() || "ACP turn failed before completion.",
-            );
+            streamError = acpErrorFromTurnEvent(event);
           } else if (event.type === "text_delta" || event.type === "tool_call") {
             sawTurnOutput = true;
           }

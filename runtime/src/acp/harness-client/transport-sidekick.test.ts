@@ -9,6 +9,7 @@ import {
   SIDEKICK_PROCESS_STREAM_VERBS,
 } from "../../infra/sidekick-process-stream.js";
 import {
+  computerNameForReason,
   describeSidekickStreamEnd,
   SidekickTransport,
   type SidekickTransportDeps,
@@ -293,5 +294,28 @@ describe("why a harness's process stream ended", () => {
     expect(opened.describeEnd?.()).toBe(
       "Sidekick on the computer ended it: its lease expired (the gateway stopped renewing it)",
     );
+  });
+
+  it("names a computer whose display name holds a line break on one line", async () => {
+    const { value } = deps({ ...fullAccess, displayName: "Sam's\nMac" });
+    const opened = await new SidekickTransport("n", value).open(launch);
+    await deliverNodeProcessStreamEvent("n", SIDEKICK_PROCESS_STREAM_EXIT_EVENT, {
+      streamId: opened.stream.streamId,
+      seq: 1,
+      exitCode: null,
+      reason: "access-withdrawn",
+    });
+    await opened.exited;
+    expect(opened.describeEnd?.()).toBe("Sidekick on Sam's Mac ended it: Full access was withdrawn");
+  });
+});
+
+describe("the computer's name in an end reason", () => {
+  it("is one line, at most 80 characters, and 'the computer' when empty", () => {
+    expect(computerNameForReason("Sam's\n  Mac\tmini")).toBe("Sam's Mac mini");
+    expect(computerNameForReason("   ")).toBe("the computer");
+    const long = computerNameForReason("x".repeat(200));
+    expect(long).toHaveLength(80);
+    expect(long.endsWith("…")).toBe(true);
   });
 });
