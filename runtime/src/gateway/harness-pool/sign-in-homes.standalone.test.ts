@@ -291,7 +291,7 @@ describe("forgetting a sign-in home", () => {
       profiles: { [HOME_ID]: account("node-wsl", HOME) },
       agentUse: { [HOME_ID]: { allowed: true, by: "operator", at: "2026-12-21T18:00:00.000Z" } },
       usageStats: { [HOME_ID]: { usageCooldownUntil: NOW + 1 } },
-      operatorDisabled: { [HOME_ID]: { at: NOW } } as AuthProfileStore["operatorDisabled"],
+      operatorDisabled: { [HOME_ID]: { setAt: NOW } },
     };
     delete store.profiles[HOME_ID];
     reconcileAuthProfileStoreReferences(store);
