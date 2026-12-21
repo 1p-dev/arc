@@ -23,8 +23,12 @@ type ClientOptions = {
 };
 
 const constructed = vi.hoisted(() => [] as ClientOptions[]);
-const behaviour = vi.hoisted(() => ({ mode: "hello" as "hello" | "error" | "silent" }));
+const behaviour = vi.hoisted(() => ({
+  mode: "hello" as "hello" | "error" | "silent" | "sequence",
+  sequence: [] as Array<"hello" | { close: [number, string] }>,
+}));
 const stopped = vi.hoisted(() => ({ count: 0 }));
+const requestCalls = vi.hoisted(() => ({ count: 0 }));
 
 vi.mock("../client.js", () => ({
   GatewayClient: class {
@@ -32,6 +36,15 @@ vi.mock("../client.js", () => ({
       constructed.push(options);
     }
     start() {
+      if (behaviour.mode === "sequence") {
+        const next = behaviour.sequence.shift();
+        if (next === "hello") {
+          queueMicrotask(() => this.options.onHelloOk?.());
+        } else if (next && "close" in next) {
+          queueMicrotask(() => this.options.onClose?.(next.close[0], next.close[1]));
+        }
+        return;
+      }
       if (behaviour.mode === "hello") {
         queueMicrotask(() => this.options.onHelloOk?.());
       }
@@ -43,6 +56,7 @@ vi.mock("../client.js", () => ({
       stopped.count += 1;
     }
     request<T>() {
+      requestCalls.count += 1;
       return Promise.resolve({} as T);
     }
   },
@@ -68,7 +82,9 @@ beforeEach(() => {
   }
   constructed.length = 0;
   stopped.count = 0;
+  requestCalls.count = 0;
   behaviour.mode = "hello";
+  behaviour.sequence = [];
 });
 
 afterEach(() => {
@@ -119,6 +135,39 @@ describe("withLoopbackGateway", () => {
     expect(constructed[0].mode).toBe("backend");
     expect(constructed[0].scopes).toEqual(["operator.admin", "operator.read", "operator.write", "operator.approvals"]);
     expect(constructed[0].caps).toEqual(["tool-events"]);
+  });
+
+  it("retries once on a pre-connect 1000 handshake timeout before sending any request frame", async () => {
+    process.env.PLAYER_ONE_GATEWAY_TOKEN = "t";
+    behaviour.mode = "sequence";
+    behaviour.sequence = [{ close: [1000, "handshake timeout"] }, "hello"];
+    let fnCalls = 0;
+    await withLoopbackGateway(
+      async (client) => {
+        fnCalls += 1;
+        await client.request("models.list");
+      },
+      { handshakeRetryBackoffMs: 1 },
+    );
+    expect(constructed).toHaveLength(2);
+    expect(fnCalls).toBe(1);
+    expect(requestCalls.count).toBe(1);
+  });
+
+  it("does not retry non-handshake-timeout closes or past one retry", async () => {
+    process.env.PLAYER_ONE_GATEWAY_TOKEN = "t";
+    behaviour.mode = "sequence";
+    behaviour.sequence = [{ close: [1006, "abnormal"] }];
+    await expect(withLoopbackGateway(async () => undefined, { handshakeRetryBackoffMs: 1 })).rejects.toThrow(/1006/);
+    expect(constructed).toHaveLength(1);
+
+    constructed.length = 0;
+    behaviour.sequence = [{ close: [1000, "handshake timeout"] }, { close: [1000, "handshake timeout"] }];
+    await expect(withLoopbackGateway(async () => undefined, { handshakeRetryBackoffMs: 1 })).rejects.toThrow(
+      /handshake timeout/,
+    );
+    expect(constructed).toHaveLength(2);
+    expect(requestCalls.count).toBe(0);
   });
 
   it("returns the callback's value and closes the client", async () => {
