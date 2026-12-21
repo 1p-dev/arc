@@ -5,6 +5,8 @@ import { cn } from "@/lib/utils";
 export interface OperatorAvatarFaceProps {
   imageClassName?: string;
   initialsClassName?: string;
+  /** Hide the inner img/initials from the accessibility tree when the outer circle owns `role="img"` + `aria-label`. */
+  decorative?: boolean;
 }
 
 /**
@@ -16,6 +18,7 @@ export interface OperatorAvatarFaceProps {
 export function OperatorAvatarFace({
   imageClassName,
   initialsClassName,
+  decorative = false,
 }: OperatorAvatarFaceProps) {
   const operator = useOperatorIdentity();
   const sourcesKey = `${operator.avatarUrl ?? ""}\0${operator.gravatarUrl ?? ""}`;
@@ -36,6 +39,7 @@ export function OperatorAvatarFace({
         key={source}
         src={source}
         alt=""
+        aria-hidden={decorative ? "true" : undefined}
         className={cn("h-full w-full object-cover", imageClassName)}
         draggable={false}
         onError={() => setFailed((before) => new Set(before).add(source))}
@@ -44,13 +48,23 @@ export function OperatorAvatarFace({
   }
 
   return (
-    <span translate="no" className={cn("font-semibold leading-none", initialsClassName)}>
+    <span
+      aria-hidden={decorative ? "true" : undefined}
+      translate="no"
+      className={cn("font-semibold leading-none", initialsClassName)}
+    >
       {operator.initials}
     </span>
   );
 }
 
 export interface OperatorAvatarProps extends HTMLAttributes<HTMLSpanElement> {
+  /**
+   * Accessible name for the avatar across every state (picture, Gravatar, initials).
+   * When provided, the circle exposes `role="img"` and `aria-label={alt}` while the inner
+   * image/initials stay `aria-hidden`. Omit for decorative avatars beside a visible name.
+   */
+  alt?: string;
   imageClassName?: string;
   initialsClassName?: string;
 }
@@ -60,14 +74,18 @@ export interface OperatorAvatarProps extends HTMLAttributes<HTMLSpanElement> {
  * tone, never a generated face.
  */
 export function OperatorAvatar({
+  alt,
   className,
   imageClassName,
   initialsClassName,
   ...props
 }: OperatorAvatarProps) {
+  const named = typeof alt === "string" && alt.length > 0;
   return (
     <span
-      aria-hidden="true"
+      role={named ? "img" : undefined}
+      aria-label={named ? alt : undefined}
+      aria-hidden={named ? undefined : "true"}
       data-operator-avatar
       {...props}
       className={cn(
@@ -75,7 +93,11 @@ export function OperatorAvatar({
         className,
       )}
     >
-      <OperatorAvatarFace imageClassName={imageClassName} initialsClassName={initialsClassName} />
+      <OperatorAvatarFace
+        imageClassName={imageClassName}
+        initialsClassName={initialsClassName}
+        decorative={named}
+      />
     </span>
   );
 }

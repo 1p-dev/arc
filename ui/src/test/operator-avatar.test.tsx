@@ -101,8 +101,43 @@ describe("UserMessage operator avatar fallback chain", () => {
   it("renders initials with no generated face when neither avatarUrl nor gravatarUrl is set", () => {
     const { container } = renderUserMessage({ avatarUrl: undefined, gravatarUrl: undefined });
     expect(container.querySelector("img")).toBeNull();
-    expect(container.querySelector("[data-operator-avatar]")).not.toBeNull();
-    expect(screen.getAllByText("AE").length).toBeGreaterThan(0);
+    const avatars = screen.getAllByRole("img", { name: "Ada Example" });
+    expect(avatars.length).toBeGreaterThan(0);
+    for (const avatar of avatars) {
+      expect(avatar).toHaveAttribute("aria-label", "Ada Example");
+      expect(avatar).not.toHaveAttribute("aria-hidden", "true");
+      const initials = avatar.querySelector("span");
+      expect(initials).toHaveTextContent("AE");
+      expect(initials).toHaveAttribute("aria-hidden", "true");
+    }
+  });
+
+  it("keeps the same accessible role and name across picture, Gravatar, and initials states", () => {
+    const { container } = renderUserMessage({
+      avatarUrl: "/__avatars__/picture.png",
+      gravatarUrl: "https://www.gravatar.com/avatar/ada?d=404",
+    });
+
+    // Picture state: announced by operator name; inner <img> stays hidden from a11y tree.
+    const pictureAvatars = screen.getAllByRole("img", { name: "Ada Example" });
+    expect(pictureAvatars.length).toBeGreaterThan(0);
+    for (const avatar of pictureAvatars) {
+      expect(avatar.querySelector("img")).toHaveAttribute("aria-hidden", "true");
+    }
+
+    // Gravatar state after picture fails: still announced by operator name.
+    for (const img of Array.from(container.querySelectorAll("img"))) fireEvent.error(img);
+    expect(screen.getAllByRole("img", { name: "Ada Example" }).length).toBeGreaterThan(0);
+
+    // Initials fallback after Gravatar fails: still announced by operator name, visible initials aria-hidden.
+    for (const img of Array.from(container.querySelectorAll("img"))) fireEvent.error(img);
+    expect(container.querySelector("img")).toBeNull();
+    const fallbackAvatars = screen.getAllByRole("img", { name: "Ada Example" });
+    expect(fallbackAvatars.length).toBeGreaterThan(0);
+    for (const avatar of fallbackAvatars) {
+      expect(avatar.querySelector("span")).toHaveAttribute("aria-hidden", "true");
+      expect(avatar.querySelector("span")).toHaveTextContent("AE");
+    }
   });
 
   it("falls back from a failing avatarUrl to gravatarUrl, then to initials, never a generated face", () => {

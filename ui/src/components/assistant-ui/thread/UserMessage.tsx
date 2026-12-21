@@ -512,6 +512,7 @@ export const UserMessage = memo(function UserMessage() {
   const hasText = textContent.trim().length > 0;
   const renderOperatorAvatar = (className: string) => (
     <OperatorAvatar
+      alt={operatorName}
       className={cn("h-8 w-8 ring-2 ring-card shadow-sm", operatorAvatarPopClass, className)}
       initialsClassName="text-xs"
     />

@@ -404,8 +404,8 @@ Mobile-width message.`,
       </MemoryRouter>,
     );
 
-    const [desktopAvatar, mobileAvatar] = screen.getAllByAltText("Operator");
-    expect(desktopAvatar).toHaveClass("hidden", "md:block");
+    const [desktopAvatar, mobileAvatar] = screen.getAllByRole("img", { name: "Operator" });
+    expect(desktopAvatar).toHaveClass("hidden", "md:inline-flex");
     expect(mobileAvatar.parentElement).toHaveClass("md:hidden");
     expect(screen.getByText("Mobile-width message.")).toBeInTheDocument();
     expect(screen.getByTitle("Copy message")).toHaveClass("absolute", "right-1.5", "top-1.5");
