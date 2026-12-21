@@ -312,6 +312,7 @@ type OverrideFieldClearedByDelete =
   | "fallbackNoticeReason"
   | "temporaryFallback"
   | "repinNotice"
+  | "poolFenceNoticeSentKey"
   | "claudeCliSessionId"
   | "modelInitiatedBy"
   | "autoModelPending"
@@ -331,6 +332,8 @@ const OVERRIDE_FIELDS_CLEARED_BY_DELETE: OverrideFieldClearedByDelete[] = [
   "fallbackNoticeReason",
   "temporaryFallback",
   "repinNotice",
+  // Cleared with the fence record it marks, so a later fence on the same models is told again.
+  "poolFenceNoticeSentKey",
   "claudeCliSessionId",
   // Cleared with the pin it describes, so an operator's /model never inherits an agent's or Auto's attribution.
   "modelInitiatedBy",

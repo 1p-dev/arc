@@ -3779,6 +3779,7 @@ describe("agentCommand", () => {
           fallbackNoticeSelectedModel: "anthropic/claude-retired",
           fallbackNoticeActiveModel: "openai/gpt-4.1-mini",
           fallbackNoticeReason: "fallback",
+          poolFenceNoticeSentKey: '["anthropic/claude-retired","openai/gpt-4.1-mini","No account."]',
         },
       });
 
@@ -3829,6 +3830,7 @@ describe("agentCommand", () => {
           fallbackNoticeSelectedModel?: string;
           fallbackNoticeActiveModel?: string;
           fallbackNoticeReason?: string;
+          poolFenceNoticeSentKey?: string;
         }
       >;
       const entry = saved["agent:main:subagent:clear-overrides"];
@@ -3840,6 +3842,7 @@ describe("agentCommand", () => {
       expect(entry?.fallbackNoticeSelectedModel).toBeUndefined();
       expect(entry?.fallbackNoticeActiveModel).toBeUndefined();
       expect(entry?.fallbackNoticeReason).toBeUndefined();
+      expect(entry?.poolFenceNoticeSentKey).toBeUndefined();
     });
   });
 
