@@ -1,4 +1,4 @@
-import { resolveRunModelFallbacksOverride } from "../../agents/agent-scope.js";
+import { resolveNextRecommendedModel, resolveRunModelFallbacksOverride } from "../../agents/agent-scope.js";
 import type { ThinkLevel } from "../../agents/model-selection.js";
 import { resolveAttemptThinking } from "../../agents/thinking-resolution.js";
 import type { TraceStep } from "../../canon/displacement.js";
@@ -114,6 +114,16 @@ export function resolveModelFallbackOptions(run: FollowupRun["run"]) {
     };
   }
   const priorTrace = resolveRunPriorTrace(run);
+  const nextRecommendedModel = run.pickedModel
+    ? undefined
+    : resolveNextRecommendedModel({
+        cfg: run.config,
+        agentId: run.agentId,
+        sessionKey: run.sessionKey,
+        provider: run.provider,
+        model: run.model,
+        ...(run.resolvedPool ? { resolvedPool: run.resolvedPool } : run.poolId ? { poolId: run.poolId } : {}),
+      });
   return {
     cfg: run.config,
     provider: run.provider,
@@ -131,6 +141,7 @@ export function resolveModelFallbackOptions(run: FollowupRun["run"]) {
       ...(run.primaryAllowedProfileIds ? { primaryAllowedProfileIds: run.primaryAllowedProfileIds } : {}),
       ...(run.resolvedPool ? { resolvedPool: run.resolvedPool } : run.poolId ? { poolId: run.poolId } : {}),
     }),
+    ...(nextRecommendedModel ? { nextRecommendedModel } : {}),
     ...(priorTrace ? { priorTrace } : {}),
     // An account the user named for this chat is a choice on purpose.
     ...(run.authProfileId && run.authProfileIdSource === "user" ? { namedProfileId: run.authProfileId } : {}),

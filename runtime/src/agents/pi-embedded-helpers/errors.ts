@@ -15,6 +15,7 @@ export {
   parseApiErrorInfo,
 } from "../../shared/assistant-error-format.js";
 import { describeAbortReason, readAbortReason } from "../abort-reason.js";
+import { currentModelNotOfferedText } from "../model-not-offered.js";
 import { parseVendorSuspension } from "../providers/virtual-account-adapter.js";
 import { formatSandboxToolPolicyBlockedMessage } from "../sandbox/runtime-status.js";
 import { stableStringify } from "../stable-stringify.js";
@@ -22,6 +23,7 @@ import {
   isAuthErrorMessage,
   isAuthPermanentErrorMessage,
   isBillingErrorMessage,
+  isClientVersionRefusalMessage,
   isModelUnavailableOnAccountErrorMessage,
   isOverloadedErrorMessage,
   isPeriodicUsageLimitErrorMessage,
@@ -141,6 +143,12 @@ export function formatModelUnavailableOnAccountMessage(provider?: string, model?
   const plan =
     provider?.trim().toLowerCase() === "openai-codex" ? "this ChatGPT subscription account" : "this account's plan";
   return `${subject} is not included in ${plan}. Trying the other connected accounts, then the next model in the chain.`;
+}
+
+function formatModelNotOffered(provider: string | undefined, model: string | undefined): string {
+  const modelRef = provider && model ? `${provider}/${model}` : model || "The selected model";
+  const refusal = currentModelNotOfferedText(provider, model) ?? `${modelRef} is not available.`;
+  return `${refusal} Choose another model under Admin → Routing & Models.`;
 }
 
 export function formatAuthenticationErrorMessage(provider?: string): string {
@@ -839,6 +847,11 @@ export function formatAssistantErrorText(
     );
   }
 
+  // Above the invalid-request copy, which would pass on "run 'claude update'", an update nobody here can make.
+  if (isClientVersionRefusalMessage(raw)) {
+    return formatModelNotOffered(opts?.provider ?? msg.provider, opts?.model ?? msg.model);
+  }
+
   const invalidRequest = raw.match(/"type":"invalid_request_error".*?"message":"([^"]+)"/);
   if (invalidRequest?.[1]) {
     return `LLM request rejected: ${invalidRequest[1]}`;
@@ -867,10 +880,7 @@ export function formatAssistantErrorText(
   }
 
   if (isModelNotFoundErrorMessage(raw)) {
-    const provider = opts?.provider ?? msg.provider;
-    const model = opts?.model ?? msg.model;
-    const modelRef = provider && model ? `${provider}/${model}` : model || "The selected model";
-    return `${modelRef} is not available. Choose another model under Admin → Routing & Models.`;
+    return formatModelNotOffered(opts?.provider ?? msg.provider, opts?.model ?? msg.model);
   }
 
   const suspension = parseVendorSuspension(raw);

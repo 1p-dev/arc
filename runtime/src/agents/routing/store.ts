@@ -1232,6 +1232,12 @@ export function flagModelUnavailable(row: RoutingUnavailableRow): boolean {
   }
   const existing = s.db.prepare(`SELECT model_key FROM routing_unavailable WHERE model_key = ?`).get(row.modelKey);
   if (existing) {
+    // A second refusal restarts the day the recommendation waits before it asks again (`modelRefusedSince`).
+    if (row.reason === "model_not_found") {
+      s.db
+        .prepare(`UPDATE routing_unavailable SET created_at = ? WHERE model_key = ? AND reason = 'model_not_found'`)
+        .run(Date.now(), row.modelKey);
+    }
     return false;
   }
   s.db
@@ -2118,6 +2124,20 @@ export function readOperatorIgnoredModelKeys(): Set<string> {
     model_key: string;
   }>;
   return new Set(rows.map((r) => r.model_key));
+}
+
+/** Whether a provider last answered "model not found" for `modelKey` after `since`. */
+export function modelRefusedSince(modelKey: string, since: number): boolean {
+  const s = open();
+  if (!s) {
+    return false;
+  }
+  return (
+    stmt(
+      s,
+      `SELECT 1 FROM routing_unavailable WHERE model_key = ? AND reason = 'model_not_found' AND created_at > ?`,
+    ).get(modelKey, since) !== undefined
+  );
 }
 
 export function readUnavailableModelKeys(): Set<string> {

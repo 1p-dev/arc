@@ -8,7 +8,7 @@ import { CONTEXT_OVERFLOW_NOTICE, formatImpossibleFitNotice } from "../../canon/
 import { profilesRefusingModel } from "../../canon/model-account-refusal.js";
 import { PLAYER_ONE_PLAN_REST_REASON } from "../../canon/player-one-plans.js";
 import { assessProviderResult, verdictFromAssessment } from "../../canon/provider-result.js";
-import { rotatesWithoutBenching } from "../../canon/reason-policy.js";
+import { isModelRefusalReason, rotatesWithoutBenching } from "../../canon/reason-policy.js";
 import { clampEffortLevel } from "../../catalog/curated-models.js";
 import { assertEngramExecutionAdmission } from "../../engram/admission.js";
 import { ensureRuntimePluginsLoadedForAgent, resolveGenericPluginHookRunner } from "../../engram/runtime-policy.js";
@@ -42,7 +42,7 @@ import { type TurnUseContext, turnUseContext } from "../../sessions/turn-use-con
 import { isMarkdownCapableMessageChannel } from "../../utils/message-channel.js";
 import { accountServesOnPlan, applyAccountPlanCost } from "../account-plan-cost.js";
 import { resolvePlayerOneCodingAgentDir } from "../agent-paths.js";
-import { hasConfiguredModelFallbacks } from "../agent-scope.js";
+import { hasConfiguredModelFallbacks, resolveNextRecommendedModel } from "../agent-scope.js";
 import {
   type AccountPreferenceSource,
   type AccountSelection,
@@ -777,6 +777,18 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 agentId: params.agentId,
                 sessionKey: params.sessionKey,
               });
+            // A run on the recommendation has its provider's next model behind it for a refusal of the model alone, with
+            // no fallback configured (`nextRecommendedModel` in the walk). Read before the run, whose refusal moves it.
+            const leavesRefusedModel =
+              !fallbackConfigured &&
+              resolveNextRecommendedModel({
+                cfg: params.config,
+                agentId: params.agentId,
+                sessionKey: params.sessionKey,
+                provider,
+                model: modelId,
+                ...(params.poolId ? { poolId: params.poolId } : {}),
+              }) !== undefined;
             await ensurePlayerOneModelsJson(params.config, agentDir);
 
             // Run before_model_resolve hooks early so plugins can override the
@@ -3409,7 +3421,10 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   // Throw FailoverError for prompt-side failover reasons when fallbacks
                   // are configured so outer model fallback can continue on overload,
                   // rate-limit, auth, or billing failures.
-                  if (fallbackConfigured && promptFailoverFailure) {
+                  if (
+                    promptFailoverFailure &&
+                    (fallbackConfigured || (leavesRefusedModel && isModelRefusalReason(promptFailoverReason)))
+                  ) {
                     const status = resolveFailoverStatus(promptFailoverReason ?? "unknown");
                     const promptCooldownUntil = promptFailureVerdict.cooldownUntil;
                     const promptRetryAfterMs =
@@ -3621,7 +3636,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                     continue;
                   }
 
-                  if (fallbackConfigured) {
+                  if (fallbackConfigured || (leavesRefusedModel && isModelRefusalReason(assistantFailoverReason))) {
                     await maybeBackoffBeforeOverloadFailover(assistantFailoverReason);
                     // Prefer formatted error message (user-friendly) over raw errorMessage
                     const message =

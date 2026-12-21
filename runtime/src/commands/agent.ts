@@ -148,7 +148,7 @@ import { formatRouteDropReason, routeDropCause } from "../agents/routing/drop-re
 import { resolveLiveSessionPoolId, sameActivePoolId } from "../agents/routing/live-session-pool.js";
 import { DEFAULT_ACCOUNT_POOL_ID, isPoolListFenced } from "../agents/routing/pools-store.js";
 import { deriveRoutingContextFromSessionKey } from "../agents/routing/providers.js";
-import { resolveRoute, resolveRouteFallbacksForTurn } from "../agents/routing/router.js";
+import { recommendedModelAfterRefusal, resolveRoute, resolveRouteFallbacksForTurn } from "../agents/routing/router.js";
 import { resolvedPoolOfRoute, sessionRowRoutingPoolInput } from "../agents/routing/session-pool-rule.js";
 import { isAuthorizedSessionAgent } from "../agents/session-agent-authority.js";
 import { buildWorkspaceSkillSnapshot } from "../agents/skills.js";
@@ -2890,6 +2890,11 @@ async function agentCommandInternalAdmitted(
         ...(isTelephonyRoutingScope(runContext.routing?.scope) ? { telephonyTurn: true } : {}),
       });
       opts.onTurnUseContext?.(runTurnContext);
+      // Only a turn on the recommendation moves to the provider's next model: a pin or a model named for this run stays.
+      const nextRecommendedModel =
+        pinRan || typeof opts.model === "string" || typeof opts.provider === "string"
+          ? undefined
+          : recommendedModelAfterRefusal({ cfg, context: routingContext, ref: { provider, model } });
       const fallbackResult = await runWithModelFallback({
         cfg,
         provider,
@@ -2921,6 +2926,7 @@ async function agentCommandInternalAdmitted(
             ? { namedProfileId: activePinnedProfileId }
             : {}),
         fallbacksOverride: effectiveFallbacksOverride,
+        ...(nextRecommendedModel ? { nextRecommendedModel } : {}),
         // The explainer's trace is the whole turn: what compile already
         // skipped (ignored by you, switched off by you, flagged) leads the
         // runtime walk's own skips and failures.

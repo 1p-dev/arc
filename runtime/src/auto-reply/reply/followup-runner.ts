@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { hasOutboundReplyContent, resolveSendableOutboundReplyParts } from "player-one/plugin-sdk/reply-payload";
-import { resolveRunModelFallbacksOverride } from "../../agents/agent-scope.js";
+import { resolveNextRecommendedModel, resolveRunModelFallbacksOverride } from "../../agents/agent-scope.js";
 import { resolveBootstrapWarningSignaturesSeen } from "../../agents/bootstrap-budget.js";
 import { resolveContextTokensForModel } from "../../agents/context.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../../agents/defaults.js";
@@ -303,6 +303,16 @@ export function createFollowupRunner(params: {
       let deferredRunStarted = false;
       try {
         const priorTrace = resolveRunPriorTrace(queued.run);
+        const nextRecommendedModel = queued.run.pickedModel
+          ? undefined
+          : resolveNextRecommendedModel({
+              cfg: queued.run.config,
+              agentId: queued.run.agentId,
+              sessionKey: queued.run.sessionKey,
+              provider: queued.run.provider,
+              model: queued.run.model,
+              ...(runResolvedPool ? { resolvedPool: runResolvedPool } : runPoolId ? { poolId: runPoolId } : {}),
+            });
         const fallbackResult = await runWithModelFallback({
           cfg: queued.run.config,
           provider: queued.run.provider,
@@ -338,6 +348,7 @@ export function createFollowupRunner(params: {
               : {}),
             ...(runResolvedPool ? { resolvedPool: runResolvedPool } : runPoolId ? { poolId: runPoolId } : {}),
           }),
+          ...(nextRecommendedModel ? { nextRecommendedModel } : {}),
           ...(priorTrace ? { priorTrace } : {}),
           sessionInputTokens: fallbackCompaction.getProjectedInputTokens(),
           getProjectedInputTokens: fallbackCompaction.getProjectedInputTokens,

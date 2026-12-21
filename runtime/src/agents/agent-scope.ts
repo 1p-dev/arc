@@ -14,7 +14,7 @@ import {
 import { resolveUserPath } from "../utils.js";
 import { agentHasLocalResourcePrincipal } from "./policy/local-resource-principal.js";
 import { deriveRoutingContextFromSessionKey } from "./routing/providers.js";
-import { resolveRoute, resolveRouteFallbacksForTurn } from "./routing/router.js";
+import { recommendedModelAfterRefusal, resolveRoute, resolveRouteFallbacksForTurn } from "./routing/router.js";
 import type { ResolvedPoolRef } from "./routing/session-pool-rule.js";
 import { normalizeSkillFilter } from "./skills/filter.js";
 import { resolveDefaultAgentWorkspaceDir } from "./workspace.js";
@@ -276,6 +276,36 @@ export function resolveRunModelFallbacksOverride(params: {
       primaryAllowedProfileIds: params.primaryAllowedProfileIds,
     }) ?? route.fallbacks
   );
+}
+
+/**
+ * For a run that follows the recommendation: reads its provider's next model once the recommended one is refused.
+ * Undefined when a rule, a saved default or a person chose the run's model. The route is the one
+ * `resolveRunModelFallbacksOverride` reads.
+ */
+export function resolveNextRecommendedModel(params: {
+  cfg: PlayerOneConfig | undefined;
+  agentId?: string | null;
+  sessionKey?: string | null;
+  provider: string;
+  model: string;
+  resolvedPool?: ResolvedPoolRef;
+  poolId?: string;
+}): ReturnType<typeof recommendedModelAfterRefusal> {
+  if (!params.cfg) {
+    return undefined;
+  }
+  const poolId = params.poolId?.trim();
+  return recommendedModelAfterRefusal({
+    cfg: params.cfg,
+    context: {
+      ...deriveRoutingContextFromSessionKey(params.sessionKey ?? undefined),
+      agentId: resolveFallbackAgentId({ agentId: params.agentId, sessionKey: params.sessionKey }),
+      sessionId: params.sessionKey ?? undefined,
+      ...(params.resolvedPool ? { resolvedPool: params.resolvedPool } : poolId ? { poolId } : {}),
+    },
+    ref: { provider: params.provider, model: params.model },
+  });
 }
 
 /**

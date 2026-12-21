@@ -747,6 +747,7 @@ async function runAgentTurnWithFallbackUnchecked(
             code: attempt.code ? attempt.code : undefined,
             ...(attempt.dispatched !== undefined ? { dispatched: attempt.dispatched } : {}),
             ...(attempt.until !== undefined ? { until: attempt.until } : {}),
+            ...(attempt.recommendationMoved ? { recommendationMoved: true as const } : {}),
           }))
         : [];
 

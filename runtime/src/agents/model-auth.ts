@@ -595,7 +595,12 @@ export async function resolveApiKeyForProvider(params: {
   // the same refusal names the model, rather than a missing key or another key of the provider.
   const providerProfiles = params.modelId && order.length === 0 ? listProfilesForProvider(store, provider) : [];
   const listedOut =
-    providerProfiles.length > 0 && providerProfiles.every((id) => accountListsModel(id, params.modelId) === false);
+    providerProfiles.length > 0 &&
+    providerProfiles.every(
+      (id) =>
+        accountListsModel(id, params.modelId) === false ||
+        !virtualAccountServesModel(store.profiles[id], params.modelId),
+    );
   if (params.modelId && (listedOut || (order.length > 0 && servingOrder.length === 0))) {
     throw new FailoverError(`No account on "${provider}" serves model "${params.modelId}".`, {
       reason: "model_unavailable_on_account",

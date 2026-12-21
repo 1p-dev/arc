@@ -30,6 +30,13 @@ const GENUINE_RATE_LIMIT_SPECIFICS_RE =
 const PLAN_NOUN = String.raw`(?:your|this|the)(?: current)?(?: chatgpt)?(?: [a-z]{2,12})? (?:plan|subscription|account|tier)`;
 
 /**
+ * Anthropic serves a new model over a Claude sign-in only to a recent enough client, and says so with a 400: "Claude
+ * Code 2.1.75 does not support this model; version 2.1.251 or newer is required." The sign-in and its other models are
+ * fine, so it must never read as a malformed request, which rests the account.
+ */
+const CLIENT_VERSION_REFUSAL_RE = /\bdoes not support this model; version \d[\d.]* or newer is required\b/i;
+
+/**
  * THIS ACCOUNT's plan does not carry this model (#732).
  *
  * The verbatim openai-codex refusal first, as a plain substring, because it is
@@ -51,6 +58,7 @@ const MODEL_UNAVAILABLE_ON_ACCOUNT_PATTERNS = [
     String.raw`\b${PLAN_NOUN}\b[^.]{0,40}?\bdoes not (?:include|support|cover|have access to)\b[^.]{0,80}?\bmodel\b`,
     "i",
   ),
+  CLIENT_VERSION_REFUSAL_RE,
 ] as const;
 
 const REVOKED_AUTH_TOKEN_PATTERNS = [
@@ -311,6 +319,11 @@ export function isAuthPermanentErrorMessage(raw: string): boolean {
  */
 export function isModelUnavailableOnAccountErrorMessage(raw: string): boolean {
   return matchesErrorPatterns(raw, MODEL_UNAVAILABLE_ON_ACCOUNT_PATTERNS);
+}
+
+/** The provider will not serve this model to the client version Arc claims. Nothing the reader can update. */
+export function isClientVersionRefusalMessage(raw: string): boolean {
+  return CLIENT_VERSION_REFUSAL_RE.test(raw);
 }
 
 export function isRevokedAuthTokenErrorMessage(raw: string): boolean {
