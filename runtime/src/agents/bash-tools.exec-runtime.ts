@@ -6,6 +6,7 @@ import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import { Type } from "@sinclair/typebox";
 import { LEGACY_EXEC_ENV_NAMES, withLegacyEnvNames } from "../canon/legacy-names.js";
 import { loadConfig } from "../config/config.js";
+import { formatErrorMessage } from "../infra/errors.js";
 import { renderExecApprovalCommandText } from "../infra/exec-approval-command-display.js";
 import { DEFAULT_EXEC_APPROVAL_TIMEOUT_MS, type ExecHost } from "../infra/exec-approvals.js";
 import type { ExecMemoryClass } from "../infra/exec-memory-class.js";
@@ -1178,8 +1179,10 @@ export async function runExecProcess(opts: {
       }
     }
     if (spawnSpec.mode === "pty" && ptyFailure !== null) {
-      const warning = `Warning: PTY spawn failed (${String(ptyFailure)}); retrying without PTY for \`${opts.command}\`.`;
-      logWarn(`exec: PTY spawn failed (${String(ptyFailure)}); retrying without PTY for "${opts.command}".`);
+      const warning = `Warning: PTY spawn failed (${formatErrorMessage(ptyFailure)}); retrying without PTY for \`${opts.command}\`.`;
+      logWarn(
+        `exec: PTY spawn failed (${formatErrorMessage(ptyFailure)}); retrying without PTY for "${opts.command}".`,
+      );
       opts.warnings.push(warning);
       usingPty = false;
       const fallbackScope = isSystemdRunSpawnErr ? null : buildLocalScopeLaunch(spawnSpec.childFallbackArgv);

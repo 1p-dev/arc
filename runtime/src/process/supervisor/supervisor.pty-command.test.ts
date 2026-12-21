@@ -99,13 +99,13 @@ describe("process supervisor PTY command contract", () => {
   });
 
   it("stops scoped runs strictly by unit name on stopScopedRuns without calling adapter.kill", async () => {
-    let resolveWait: ((v: { code: number | null; signal: NodeJS.Signals | null }) => void) | null = null;
+    const waiter: { resolve?: (v: { code: number | null; signal: NodeJS.Signals | null }) => void } = {};
     const killSpy = vi.fn();
     createPtyAdapterMock.mockResolvedValue({
       ...createStubPtyAdapter(),
       wait: () =>
         new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) => {
-          resolveWait = resolve;
+          waiter.resolve = resolve;
         }),
       kill: killSpy,
     });
@@ -128,7 +128,7 @@ describe("process supervisor PTY command contract", () => {
     // Ops audit invariant: shutdown stops by unit, never by PID/PGID killProcessTree.
     expect(killSpy).not.toHaveBeenCalled();
 
-    resolveWait?.({ code: null, signal: "SIGTERM" });
+    waiter.resolve?.({ code: null, signal: "SIGTERM" });
     const exit = await run.wait();
     expect(exit.reason).toBe("manual-cancel");
   });

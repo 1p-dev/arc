@@ -720,7 +720,7 @@ export function isSystemdRunSpawnError(err: unknown): boolean {
   const code = nodeErr.code;
   const errPath = typeof nodeErr.path === "string" ? nodeErr.path : "";
   const syscall = typeof nodeErr.syscall === "string" ? nodeErr.syscall : "";
-  const message = err instanceof Error ? err.message : String(err);
+  const message = typeof nodeErr.message === "string" ? nodeErr.message : typeof err === "string" ? err : "";
   if (errPath === "systemd-run" || syscall === "spawn systemd-run") {
     return code === "ENOENT" || code === "EACCES" || code === "EPERM";
   }
