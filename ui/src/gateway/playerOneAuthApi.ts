@@ -1,3 +1,4 @@
+import { recordSelfHosted } from "@/lib/self-hosted";
 import type {
   GatewayStatusResponse,
   OidcCompleteRequest,
@@ -210,9 +211,12 @@ export function createPlayerOneAuthApi(baseUrl: string, getToken: () => string):
 
     async gatewayStatus(): Promise<GatewayStatusResponse> {
       try {
-        return await request<GatewayStatusResponse>("/api/auth/gateway-status");
+        const res = await request<GatewayStatusResponse>("/api/auth/gateway-status");
+        recordSelfHosted(res.selfHosted === true);
+        return res;
       } catch {
-        // Fail open: an unavailable runtime surfaces its own error on login.
+        // Fail open: an unavailable runtime surfaces its own error on login,
+        // and any previously learned selfHosted flag is preserved across the outage.
         return { gatewayReachable: true };
       }
     },

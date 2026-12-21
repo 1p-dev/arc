@@ -19,6 +19,56 @@ export type ProjectPoolPolicyReadResult =
   | { status: "absent" }
   | { status: "unavailable"; error?: string };
 
+export type ProjectPoolBinding = {
+  id: string;
+  name: string;
+  defaultPoolId?: string;
+  allowedPools?: string[];
+};
+
+export type ProjectPoolBindingsReadResult =
+  | { status: "present"; projects: ProjectPoolBinding[] }
+  | { status: "unavailable"; error?: string };
+
+/**
+ * Strict read of every project's pool bindings (`default_pool_id` and `allowed_pools_json`),
+ * distinguishing an empty/present table from DB/JSON faults so callers can resolve project names
+ * without pulling in the heavy `projects/store.ts` module graph.
+ */
+export function listProjectPoolBindingsStrict(): ProjectPoolBindingsReadResult {
+  try {
+    const rows = getPlayerOneDb()
+      .prepare("SELECT id, name, default_pool_id, allowed_pools_json FROM projects ORDER BY id ASC")
+      .all() as Array<{
+      id: string;
+      name: string;
+      default_pool_id: string | null;
+      allowed_pools_json: string | null;
+    }>;
+    const projects: ProjectPoolBinding[] = rows.map((row) => {
+      const defaultPoolId = row.default_pool_id?.trim().toLowerCase() || undefined;
+      let allowedPools: string[] | undefined;
+      if (row.allowed_pools_json) {
+        const parsed: unknown = JSON.parse(row.allowed_pools_json);
+        if (Array.isArray(parsed)) {
+          allowedPools = parsed
+            .filter((v): v is string => typeof v === "string" && v.trim().length > 0)
+            .map((v) => v.trim().toLowerCase());
+        }
+      }
+      return {
+        id: row.id,
+        name: row.name.trim() || row.id,
+        ...(defaultPoolId ? { defaultPoolId } : {}),
+        ...(allowedPools && allowedPools.length > 0 ? { allowedPools } : {}),
+      };
+    });
+    return { status: "present", projects };
+  } catch (error) {
+    return { status: "unavailable", error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
 /**
  * Strict read of a project's `default_pool_id` and `allowed_pools_json`,
  * distinguishing absent from DB/JSON faults so callers fail closed on errors.

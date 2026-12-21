@@ -161,6 +161,45 @@ describe("exec.approval.resolve on an id the pending map no longer holds", () =>
     expect(answer.error?.code).toBe("INVALID_REQUEST");
     expect(answer.payload).toBeUndefined();
   });
+
+  it("answers approval_expired with restart wording for a take-on card dropped on restart", async () => {
+    const { manager, resolve, list } = harness();
+    const restartedAt = Date.now();
+    const id = "abcdef12-3456-7890-abcd-ef1234567890";
+    manager.rememberDroppedOnRestart(id, restartedAt);
+
+    // Dropped restart cards are never listed in exec.approval.list.
+    expect(list()).toEqual([]);
+
+    for (const query of [id, id.slice(0, 8)]) {
+      const answer = await resolve(query);
+      expect(answer.ok).toBe(false);
+      expect(answer.payload?.error).toBe("approval_expired");
+      expect(answer.payload?.message).toContain("Arc restarted");
+      expect(answer.payload?.message).toContain("Nothing was changed");
+      expect(answer.payload?.expiredAtMs).toBe(restartedAt);
+      expect(answer.error).toBeUndefined();
+    }
+
+    // Pruned once the one-hour retention window passes.
+    await vi.advanceTimersByTimeAsync(61 * 60 * 1000);
+    const afterPrune = await resolve(id);
+    expect(afterPrune.error?.code).toBe("INVALID_REQUEST");
+    expect(afterPrune.payload).toBeUndefined();
+  });
+
+  it("treats a prefix matching both an expired approval and a restarted card as unknown", async () => {
+    const manager = new ExecApprovalManager();
+    const expiredId = await expireOne(manager, "samepref-1111-2222");
+    manager.rememberDroppedOnRestart("samepref-3333-4444", Date.now());
+
+    expect(manager.lookupExpiredId("samepref")).toBeNull();
+    expect(manager.lookupExpiredId(expiredId)).toMatchObject({ id: expiredId });
+    expect(manager.lookupExpiredId("samepref-3333-4444")).toMatchObject({
+      id: "samepref-3333-4444",
+      restarted: true,
+    });
+  });
 });
 
 describe("the expired ledger", () => {

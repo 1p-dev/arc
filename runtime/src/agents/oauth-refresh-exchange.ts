@@ -1,7 +1,7 @@
 import { OAUTH_REFRESH_RECOGNIZED_CODES, OAUTH_REFRESH_TERMINAL_CODES } from "../canon/oauth-refresh-codes.js";
 import { readBoundedResponseText } from "../connections/oauth-utils.js";
 import { TimeoutError, withTimeout } from "../infra/timeout.js";
-import { readOAuthErrorCodeFromText } from "./auth-profiles/oauth-error-code.js";
+import { readOAuthErrorCodeFromText, readOAuthErrorDetailFromText } from "./auth-profiles/oauth-error-code.js";
 
 /**
  * Shared plumbing for the runtime-owned OAuth refresh exchanges (#14).
@@ -32,6 +32,8 @@ export class OAuthRefreshRejectedError extends Error {
   readonly oauthRefreshStage: OAuthRefreshStage;
   readonly status: number;
   readonly oauthErrorCode?: string;
+  /** Provider's own explanation, sanitised and bounded; only when a handler opts in. */
+  readonly oauthErrorDetail?: string;
   readonly oauthRefreshCredentialRejected: boolean;
 
   constructor(params: {
@@ -39,6 +41,8 @@ export class OAuthRefreshRejectedError extends Error {
     stage: OAuthRefreshStage;
     status: number;
     oauthErrorCode?: string;
+    /** The error body, only to read its explanation from: bounded and sanitised, never kept whole. */
+    detailFromBody?: string;
     credentialRejected: boolean;
   }) {
     // Never the response body: token endpoints echo account data in prose.
@@ -48,6 +52,10 @@ export class OAuthRefreshRejectedError extends Error {
     this.status = params.status;
     if (params.oauthErrorCode !== undefined) {
       this.oauthErrorCode = params.oauthErrorCode;
+    }
+    const detail = params.detailFromBody ? readOAuthErrorDetailFromText(params.detailFromBody) : undefined;
+    if (detail !== undefined) {
+      this.oauthErrorDetail = detail;
     }
     // Only a rejection of the refresh credential itself can be terminal: a
     // failed discovery request says nothing about the credential.

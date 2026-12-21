@@ -648,10 +648,21 @@ export const memorySystemsHandlers: GatewayRequestHandlers = {
       }
       let runtime_id: string | null = null;
       let runtime_health: unknown = null;
+      let waiting_for_ai_account = false;
       try {
         const runtime = await getFoldRuntimeService().runtimeForMemory(slug);
         runtime_id = runtime.runtime_id;
-        runtime_health = (await getFoldRuntimeService().health([runtime.runtime_id])).items[0] ?? null;
+        const healthItem = (await getFoldRuntimeService().health([runtime.runtime_id])).items[0] ?? null;
+        runtime_health = healthItem;
+        if (
+          healthItem?.ok === true &&
+          healthItem.last_job?.status === "paused" &&
+          healthItem.last_job.blockedReason === "provider_unavailable"
+        ) {
+          const { hasUsableChatModel } = await import("../../knowledge/fold-first-model-reindex.js");
+          const hasChatModel = await hasUsableChatModel().catch(() => true);
+          waiting_for_ai_account = !hasChatModel;
+        }
       } catch (runtimeError) {
         runtime_health = {
           ok: false,
@@ -669,6 +680,7 @@ export const memorySystemsHandlers: GatewayRequestHandlers = {
         status,
         runtime_id,
         runtime_health,
+        ...(waiting_for_ai_account ? { waiting_for_ai_account: true } : {}),
         unindexed: unindexedEntry ? { runtime_id: unindexedEntry.runtimeId, ...unindexedEntry.block } : null,
       });
     } catch (err: any) {

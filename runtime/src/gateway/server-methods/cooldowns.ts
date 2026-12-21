@@ -1,8 +1,7 @@
 import { authProfileDisplayName } from "../../agents/auth-profiles/accounts.js";
 import { isManagedInfrastructureCredential } from "../../agents/auth-profiles/credential-state.js";
-import { pruneModelCooldowns } from "../../agents/auth-profiles/model-cooldowns.js";
+import { resolveLatestAccountHold } from "../../agents/auth-profiles/latest-hold.js";
 import { loadAuthProfileStoreForRuntime } from "../../agents/auth-profiles/store.js";
-import type { ProfileUsageStats } from "../../agents/auth-profiles/types.js";
 import { clearAuthProfileCooldown } from "../../agents/auth-profiles/usage.js";
 import { isVirtualAccountCredential } from "../../agents/auth-profiles/virtual-account-fields.js";
 import { emitCooldownEvent } from "../../agents/cooldown/events.js";
@@ -63,62 +62,13 @@ function accountLabel(profileId: string): string {
   return idx >= 0 ? profileId.slice(idx + 1) : "default";
 }
 
-function resolveActiveCooldownForList(
-  stats: ProfileUsageStats | undefined,
-  now: number,
-): { until: number; reason: string; scope: "account" | "model"; models?: string[] } | undefined {
-  if (!stats) {
-    return undefined;
-  }
-  let latestAccount: { until: number; reason: string } | undefined;
-  const considerAccountHold = (until: number | undefined, reason: string) => {
-    if (typeof until === "number" && Number.isFinite(until) && until > now) {
-      if (!latestAccount || until > latestAccount.until) {
-        latestAccount = { until, reason };
-      }
-    }
-  };
-  considerAccountHold(stats.usageCooldownUntil, stats.usageCooldownReason ?? "rate-limit");
-  considerAccountHold(stats.cooldownUntil, "rate-limit");
-  considerAccountHold(stats.disabledUntil, stats.disabledReason ?? "disabled");
-
-  const activeModels = pruneModelCooldowns(stats.modelCooldowns, now);
-  let latestModel: { until: number; reason: string; models: string[] } | undefined;
-  if (activeModels) {
-    const models = Object.keys(activeModels).toSorted();
-    for (const modelId of models) {
-      const entry = activeModels[modelId];
-      if (!latestModel || entry.until > latestModel.until) {
-        latestModel = { until: entry.until, reason: entry.reason, models };
-      }
-    }
-  }
-
-  if (latestAccount) {
-    return {
-      until: latestModel && latestModel.until > latestAccount.until ? latestModel.until : latestAccount.until,
-      reason: latestAccount.reason,
-      scope: "account",
-    };
-  }
-  if (latestModel && latestModel.models.length > 0) {
-    return {
-      until: latestModel.until,
-      reason: latestModel.reason,
-      scope: "model",
-      models: latestModel.models,
-    };
-  }
-  return undefined;
-}
-
 export const cooldownsHandlers: GatewayRequestHandlers = {
   "cooldowns.list": async ({ respond }) => {
     const now = Date.now();
     const store = loadAuthProfileStoreForRuntime();
     const cooldowns: ActiveAccountCooldown[] = [];
     for (const [profileId, stats] of Object.entries(store.usageStats ?? {})) {
-      const active = resolveActiveCooldownForList(stats, now);
+      const active = resolveLatestAccountHold(stats, now);
       if (!active) {
         continue;
       }

@@ -23,19 +23,20 @@ import {
   usesPlatformSignIn,
   type PlatformSignInErrorCode,
 } from "@/lib/platform-sign-in";
+import { isSelfHostedInstall, recordSelfHosted } from "@/lib/self-hosted";
 import { ConnectionStatus } from "./ConnectionStatus";
 import {
   ErrorDetail,
   ErrorInfoBox,
   getErrorInfo,
   getPlatformSignInErrorInfo,
-  INSTANCE_RECONNECTING,
   INSTANCE_UNAVAILABLE,
   PLATFORM_SIGN_IN_ANOTHER_ACCOUNT,
   PLATFORM_SIGN_IN_BUTTON,
   PLATFORM_SIGN_IN_COMPLETING,
   PLATFORM_SIGN_IN_FROM_PANEL,
   PLATFORM_SIGN_IN_UNAVAILABLE,
+  resolveInstanceReconnecting,
 } from "./setupErrors";
 import { Notice, NoticeText } from "@/components/ui/notice";
 import { Button } from "@/components/ui/button";
@@ -192,6 +193,7 @@ export function SetupForm({ initialError }: SetupFormProps) {
   // Player One auth now runs in the runtime process. Keep the reachability probe for
   // status messaging, but default to true and never block the login form.
   const [gatewayReachable, setGatewayReachable] = useState(() => lastGatewayReachable);
+  const [selfHosted, setSelfHosted] = useState(() => isSelfHostedInstall());
   const [showSlowNotice, setShowSlowNotice] = useState(false);
   // Bumped after every finished attempt, so the retry effect below re-arms
   // even when the new error is equivalent to the last one.
@@ -242,6 +244,13 @@ export function SetupForm({ initialError }: SetupFormProps) {
         if (cancelled) return;
         lastGatewayReachable = s.gatewayReachable;
         setGatewayReachable(s.gatewayReachable);
+        if (s.selfHosted === true) {
+          recordSelfHosted(true);
+          setSelfHosted(true);
+        } else if (s.signIn) {
+          recordSelfHosted(false);
+          setSelfHosted(isSelfHostedInstall());
+        }
         // A runtime that says how it signs people in is believed. The probe's
         // own fail-open answer (the runtime could not be reached) says
         // nothing: the last answer stands, or the password form is drawn when
@@ -918,11 +927,11 @@ export function SetupForm({ initialError }: SetupFormProps) {
             {retryingConnection ? (
               showSlowNotice && (
                 <div className="animate-in fade-in duration-700 motion-reduce:animate-none">
-                  <ErrorInfoBox info={INSTANCE_RECONNECTING} tone="info" />
+                  <ErrorInfoBox info={resolveInstanceReconnecting(selfHosted)} tone="info" />
                 </div>
               )
             ) : hasError ? (
-              <ErrorDetail error={displayError} />
+              <ErrorDetail error={displayError} selfHosted={selfHosted} />
             ) : null}
 
             {!hasError && status !== "disconnected" && (

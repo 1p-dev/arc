@@ -386,4 +386,63 @@ describe("DashboardStatusRow", () => {
     expect(screen.queryByRole("region", { name: "All projects" })).not.toBeInTheDocument();
     expect(screen.getByText("Current project")).toBeInTheDocument();
   });
+
+  it("uses singular labels for a count of 1 and plural labels for 0 or loading on the Current project card", () => {
+    state.project = {
+      ...state.project,
+      selectedProject: {
+        ...project,
+        counts: {
+          ...project.counts,
+          agent: 1,
+          workspace: 1,
+          job: 1,
+          flow: 0,
+          scheduled_task: 0,
+        },
+      },
+    };
+    const { rerender } = renderStatusRow();
+
+    const currentProject = screen.getByRole("link", { name: "Open Client Launch project" });
+    expect(within(currentProject).getByText("1 agent")).toBeInTheDocument();
+    expect(within(currentProject).getByText("1 space")).toBeInTheDocument();
+    expect(within(currentProject).getByText("1 automation")).toBeInTheDocument();
+
+    state.project = {
+      ...state.project,
+      selectedProject: {
+        ...project,
+        counts: {
+          ...project.counts,
+          agent: 0,
+          workspace: 0,
+          job: 0,
+          flow: 0,
+          scheduled_task: 0,
+        },
+      },
+    };
+    rerender(
+      <MemoryRouter>
+        <DashboardStatusRow feed={state.feed} />
+      </MemoryRouter>,
+    );
+    expect(within(currentProject).getByText("0 agents")).toBeInTheDocument();
+    expect(within(currentProject).getByText("0 spaces")).toBeInTheDocument();
+    expect(within(currentProject).getByText("0 automations")).toBeInTheDocument();
+
+    state.project = {
+      ...state.project,
+      loading: true,
+    };
+    rerender(
+      <MemoryRouter>
+        <DashboardStatusRow feed={state.feed} />
+      </MemoryRouter>,
+    );
+    expect(within(currentProject).getByText("– agents")).toBeInTheDocument();
+    expect(within(currentProject).getByText("– spaces")).toBeInTheDocument();
+    expect(within(currentProject).getByText("– automations")).toBeInTheDocument();
+  });
 });
