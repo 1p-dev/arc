@@ -223,7 +223,11 @@ describe("agentCommand stored pin the pool fence passes over", () => {
     clearSessionStoreCacheForTest();
   });
 
-  async function runPinnedTurn(home: string, pin: { provider: string; model: string }) {
+  async function runPinnedTurn(
+    home: string,
+    pin: { provider: string; model: string },
+    entryPatch: Partial<SessionEntry> = {},
+  ) {
     const stateDir = process.env.PLAYER_ONE_STATE_DIR ?? path.join(home, ".1p");
     fs.mkdirSync(stateDir, { recursive: true });
     setPlayerOneDbPathForTests(path.join(stateDir, "1p.db"));
@@ -239,6 +243,7 @@ describe("agentCommand stored pin the pool fence passes over", () => {
         poolAssignedBy: "operator",
         providerOverride: pin.provider,
         modelOverride: pin.model,
+        ...entryPatch,
       },
     };
     fs.writeFileSync(storePath, JSON.stringify(seed, null, 2));
@@ -285,8 +290,8 @@ describe("agentCommand stored pin the pool fence passes over", () => {
     flushRouterCaches();
     // The pin is a catalogue model the agent may use: only the pool keeps it from running.
     vi.mocked(loadModelCatalog).mockResolvedValue([
-      { id: "claude-opus-5-5", name: "Claude Opus 5.5", provider: "anthropic" },
-      { id: pin.model, name: pin.model, provider: pin.provider },
+      { id: "claude-opus-5-5", name: "Claude Opus 5.5", provider: "anthropic", reasoning: true },
+      ...(pin.model === "claude-opus-5-5" ? [] : [{ id: pin.model, name: pin.model, provider: pin.provider }]),
     ]);
 
     // The row as stored while the turn runs: what chat.activity and a reply's delivery read.
@@ -332,6 +337,26 @@ describe("agentCommand stored pin the pool fence passes over", () => {
         poolFence: true,
       });
     });
+  });
+
+  it("runs the route model at its own effort, not the level the chat set against the pin", async () => {
+    const opus = { provider: "anthropic", model: "claude-opus-5-5" };
+    const turn = async (pin: { provider: string; model: string }, entryPatch: Partial<SessionEntry>) => {
+      vi.mocked(runEmbeddedPiAgent).mockClear();
+      clearSessionStoreCacheForTest();
+      return await withTempHome(async (home) => runPinnedTurn(home, pin, entryPatch));
+    };
+    // The route model's own effort, and a pin the pool serves running at the chat's level.
+    const ownDefault = (await turn(opus, {})).call?.thinkLevel;
+    expect(ownDefault).not.toBe("low");
+    const served = await turn(opus, { thinkingLevel: "low" });
+    expect(served.call?.preDispatchFallbackTransition).toBeUndefined();
+    expect(served.call?.thinkLevel).toBe("low");
+
+    // Fenced: the route model serving in the pin's place resolves its own effort, as any substitute does.
+    const fenced = await turn({ provider: "openai", model: "gpt-5" }, { thinkingLevel: "low" });
+    expect(fenced.call?.model).toBe("claude-opus-5-5");
+    expect(fenced.call?.thinkLevel).toBe(ownDefault);
   });
 
   it("tells a dev-fake pin's chat the same way: a fixture provider has no account for the pool to list", async () => {

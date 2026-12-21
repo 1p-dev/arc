@@ -25,7 +25,7 @@ import {
   type ResolvedPoolRef,
 } from "../../agents/routing/active-pool.js";
 import { logModelRouteDecision } from "../../agents/routing/decision-log.js";
-import { DEFAULT_ACCOUNT_POOL_NAME, isPoolListFenced } from "../../agents/routing/pools-store.js";
+import { DEFAULT_ACCOUNT_POOL_NAME, isPoolListFenced, readAccountPool } from "../../agents/routing/pools-store.js";
 import type { ResolvedRoute } from "../../agents/routing/router.js";
 import { resolveAttemptThinking } from "../../agents/thinking-resolution.js";
 import type { PlayerOneConfig } from "../../config/config.js";
@@ -581,7 +581,10 @@ export async function createModelSelectionState(params: {
         fallback: buildPoolFenceFallback({
           pinned: normalizedStoredOverride,
           route: { provider, model },
-          poolName: params.route?.poolName?.trim() || DEFAULT_ACCOUNT_POOL_NAME,
+          poolName:
+            params.route?.poolName?.trim() ||
+            (activePoolId ? readAccountPool(activePoolId)?.name?.trim() : undefined) ||
+            DEFAULT_ACCOUNT_POOL_NAME,
         }),
       });
     }

@@ -200,6 +200,43 @@ describe("channel turn pool payer fence", () => {
     expect(entry.temporaryFallback).toBeUndefined();
   });
 
+  it("names the chat's own pool when the turn has no route", async () => {
+    poolsStore.writeAccountPool({
+      id: "pool-2",
+      name: "Pool #2",
+      isDefault: false,
+      accountOrder: ["anthropic:acct-b"],
+      strategy: { kind: "inherit" },
+    });
+    vi.spyOn(authProfilesRuntime, "ensureAuthProfileStore").mockReturnValue({
+      version: 1,
+      profiles: { "anthropic:acct-b": { type: "api_key", provider: "anthropic", key: "k-b" } },
+    });
+    const sessionKey = "agent:main:telegram:fenced-pin-no-route";
+    const entry: SessionEntry = {
+      sessionId: "chan-fenced-pin-no-route",
+      updatedAt: Date.now(),
+      poolId: "pool-2",
+      providerOverride: "openai",
+      modelOverride: "gpt-5",
+    };
+    const state = await createModelSelectionState({
+      cfg: {},
+      agentId: "main",
+      agentCfg: undefined,
+      sessionEntry: entry,
+      sessionStore: { [sessionKey]: entry },
+      sessionKey,
+      defaultProvider: "anthropic",
+      defaultModel: "claude-sonnet-4-6",
+      provider: "anthropic",
+      model: "claude-sonnet-4-6",
+      hasModelDirective: false,
+    });
+    expect(state.provider).toBe("anthropic");
+    expect(entry.temporaryFallback?.reason).toBe("No account for openai/gpt-5 is in Pool #2.");
+  });
+
   it("threads poolId through resolveModelFallbackOptions and buildEmbeddedRunBaseParams", () => {
     const run = {
       agentId: "main",

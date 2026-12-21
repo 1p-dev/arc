@@ -3558,6 +3558,32 @@ describe("runReplyAgent repin notice", () => {
     expect(newer.payloads).toHaveLength(2);
   });
 
+  it("puts the pool fence line ahead of a channel reply and marks it shown once delivered", async () => {
+    const { payloads, storePath, sessionKey, sessionStore } = await runTurn({
+      surface: "telegram",
+      entryPatch: {
+        repinNotice: undefined,
+        temporaryFallback: {
+          active: true,
+          pinnedModel: "openai/gpt-5",
+          fallbackModel: "anthropic/claude-opus",
+          reason: "No account for openai/gpt-5 is in Pool #2.",
+          poolFence: true,
+        },
+      },
+    });
+    expect(payloads.map((p) => p.text)).toEqual([
+      "Switched from openai/gpt-5 to anthropic/claude-opus for this turn: No account for openai/gpt-5 is in Pool #2.",
+      "ok",
+    ]);
+    expect(loadSessionStore(storePath, "test")[sessionKey]?.poolFenceNoticeSentKey).toBeUndefined();
+    await payloads[0]?.onDelivered?.();
+    expect(sessionStore[sessionKey]?.poolFenceNoticeSentKey).toBeDefined();
+    expect(loadSessionStore(storePath, "test")[sessionKey]?.poolFenceNoticeSentKey).toBe(
+      sessionStore[sessionKey]?.poolFenceNoticeSentKey,
+    );
+  });
+
   it("leaves a web turn alone: the web UI shows the notice itself", async () => {
     const { payloads } = await runTurn({ surface: "webchat" });
     expect(payloads.map((p) => p.text)).toEqual(["ok"]);

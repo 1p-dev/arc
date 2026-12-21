@@ -118,13 +118,15 @@ export async function clearPoolFenceFallback(params: {
   if (!params.entry || !held) {
     return;
   }
+  // The episode ends here, so its sent mark goes too: a later fence on the same models is told again.
   delete params.entry.temporaryFallback;
+  delete params.entry.poolFenceNoticeSentKey;
   await writeTemporaryFallback({
     storePath: params.storePath,
     sessionKey: params.sessionKey,
     decide: (current) =>
       current.temporaryFallback?.poolFence === true && current.temporaryFallback.pinnedModel === held.pinnedModel
-        ? { temporaryFallback: undefined }
+        ? { temporaryFallback: undefined, poolFenceNoticeSentKey: undefined }
         : null,
   });
 }

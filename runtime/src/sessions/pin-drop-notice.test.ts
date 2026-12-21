@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SessionEntry } from "../config/sessions/types.js";
+import { applyModelOverrideToSessionEntry } from "./model-overrides.js";
 import { buildPoolFenceFallback, clearPoolFenceFallback, recordPoolFenceFallback } from "./pin-drop-notice.js";
 import { buildRepinNoticePayload, pendingPoolFenceNotice } from "./repin-notice-delivery.js";
 
@@ -101,5 +102,33 @@ describe("pool fence notice", () => {
     await clearPoolFenceFallback({ entry: fenced });
     expect(fenced.temporaryFallback).toBeUndefined();
     expect(fenced.modelOverride).toBe("gpt-5");
+  });
+
+  async function fenceAndDeliver(row: SessionEntry): Promise<void> {
+    await recordPoolFenceFallback({
+      entry: row,
+      fallback: buildPoolFenceFallback({ pinned: PINNED, route: ROUTE, poolName: "Pool #2" }),
+    });
+    const payload = buildRepinNoticePayload({ entry: row });
+    expect(payload?.text).toContain("No account for openai/gpt-5 is in Pool #2.");
+    await payload?.onDelivered();
+    expect(buildRepinNoticePayload({ entry: row })).toBeUndefined();
+  }
+
+  it("tells a second fence on the same models again after the pin has served in between", async () => {
+    const row = entry();
+    await fenceAndDeliver(row);
+    await clearPoolFenceFallback({ entry: row });
+    expect(row.poolFenceNoticeSentKey).toBeUndefined();
+    await fenceAndDeliver(row);
+  });
+
+  it("tells a fence again after the operator moved off the pin and back to it", async () => {
+    const row = entry();
+    await fenceAndDeliver(row);
+    applyModelOverrideToSessionEntry({ entry: row, selection: { provider: "anthropic", model: "claude-opus-5-5" } });
+    applyModelOverrideToSessionEntry({ entry: row, selection: { provider: "openai", model: "gpt-5" } });
+    expect(row.poolFenceNoticeSentKey).toBeUndefined();
+    await fenceAndDeliver(row);
   });
 });

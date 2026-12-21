@@ -148,6 +148,7 @@ export function applyModelOverrideToSessionEntry(params: {
     delete entry.fallbackNoticeActiveModel;
     delete entry.fallbackNoticeReason;
     delete entry.temporaryFallback;
+    delete entry.poolFenceNoticeSentKey;
     delete entry.repinNotice;
     entry.updatedAt = Date.now();
   }
