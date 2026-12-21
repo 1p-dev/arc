@@ -15,12 +15,16 @@ import {
   getFinishedSession,
   getPrunedSession,
   markExited,
+  POST_READ_FINISHED_GRACE_MS,
   pruneFinishedSessionsForTests,
   resetProcessRegistryForTests,
+  UNREAD_FINISHED_TTL_MS,
 } from "./bash-process-registry.js";
 import { createProcessSessionFixture } from "./bash-process-registry.test-helpers.js";
+import { createProcessTool } from "./bash-tools.process.js";
 
 const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
 
 function nodeSession(id: string, overrides: { maxOutputChars?: number; retainMs?: number } = {}) {
   return createProcessSessionFixture({
@@ -106,5 +110,67 @@ describe("node run retention", () => {
     markExited(cleared, 0, null, "completed");
     clearFinished();
     expect(getPrunedSession("node6")).toBeUndefined();
+  });
+
+  describe("unread finished output retention for session-started commands", () => {
+    const STARTER = "agent:main:subagent:a2a-83c06e1d";
+    const OTHER = "agent:main:subagent:a2a-other";
+
+    it("keeps unread finished output for up to 24 h, then prunes after 5 min once the starter reads it", async () => {
+      const session = nodeSession("a2a-run-1", { maxOutputChars: 50, retainMs: 30 * MINUTE });
+      session.sessionKey = STARTER;
+      addSession(session);
+      appendOutput(session, "stdout", "line-1\nline-2\nline-3");
+      markExited(session, 0, null, "completed");
+      const endedAt = getFinishedSession("a2a-run-1")!.endedAt;
+
+      // Still readable after 45 min and 23 h while unread by its starter (even though retainMs is 30 m).
+      pruneFinishedSessionsForTests(endedAt + 45 * MINUTE);
+      expect(getFinishedSession("a2a-run-1")?.aggregated).toBe("line-1\nline-2\nline-3");
+      pruneFinishedSessionsForTests(endedAt + 23 * HOUR);
+      expect(getFinishedSession("a2a-run-1")?.aggregated).toBe("line-1\nline-2\nline-3");
+
+      // A read from a different session does not mark the starter's output as read.
+      const otherTool = createProcessTool({ sessionKey: OTHER });
+      await otherTool.execute("call-other", { action: "log", sessionId: "a2a-run-1" });
+      expect(getFinishedSession("a2a-run-1")?.outputReadAt).toBeUndefined();
+
+      // Starter reads the output via process log; it stays pageable for 5 more minutes.
+      const starterTool = createProcessTool({ sessionKey: STARTER });
+      const logResult = await starterTool.execute("call-starter-1", { action: "log", sessionId: "a2a-run-1" });
+      expect(logResult.details).toMatchObject({ status: "completed" });
+      const readAt = getFinishedSession("a2a-run-1")?.outputReadAt;
+      expect(typeof readAt).toBe("number");
+
+      pruneFinishedSessionsForTests(readAt! + POST_READ_FINISHED_GRACE_MS - 1_000);
+      expect(getFinishedSession("a2a-run-1")?.aggregated).toBe("line-1\nline-2\nline-3");
+
+      pruneFinishedSessionsForTests(readAt! + POST_READ_FINISHED_GRACE_MS + 1_000);
+      expect(getFinishedSession("a2a-run-1")).toBeUndefined();
+      expect(getPrunedSession("a2a-run-1")).toBeDefined();
+    });
+
+    it("prunes unread output after 24 h and keeps the per-run output size cap intact", () => {
+      const session = createProcessSessionFixture({
+        id: "local-cap-1",
+        maxOutputChars: 12,
+        backgrounded: true,
+      });
+      session.sessionKey = STARTER;
+      addSession(session);
+      appendOutput(session, "stdout", "0123456789abcdefghij");
+      markExited(session, 0, null, "completed");
+
+      const finished = getFinishedSession("local-cap-1");
+      expect(finished?.aggregated).toBe("89abcdefghij");
+      expect(finished?.truncated).toBe(true);
+
+      pruneFinishedSessionsForTests(finished!.endedAt + UNREAD_FINISHED_TTL_MS - 1_000);
+      expect(getFinishedSession("local-cap-1")).toBeDefined();
+
+      pruneFinishedSessionsForTests(finished!.endedAt + UNREAD_FINISHED_TTL_MS + 1_000);
+      expect(getFinishedSession("local-cap-1")).toBeUndefined();
+      expect(getPrunedSession("local-cap-1")?.retainMs).toBe(UNREAD_FINISHED_TTL_MS);
+    });
   });
 });

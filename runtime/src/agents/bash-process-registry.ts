@@ -15,6 +15,10 @@ import { createSessionSlug as createSessionSlugId } from "./session-slug.js";
 const DEFAULT_JOB_TTL_MS = 30 * 60 * 1000; // 30 minutes
 const MIN_JOB_TTL_MS = 60 * 1000; // 1 minute
 const MAX_JOB_TTL_MS = 3 * 60 * 60 * 1000; // 3 hours
+/** Maximum time an unread finished command's output is retained for its starting session. */
+export const UNREAD_FINISHED_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+/** Grace period after the starting session reads a finished command's output so `process log` paging still works. */
+export const POST_READ_FINISHED_GRACE_MS = 5 * 60 * 1000; // 5 minutes
 const DEFAULT_PENDING_OUTPUT_CHARS = 30_000;
 
 function clampTtl(value: number | undefined) {
@@ -122,6 +126,8 @@ export interface ProcessSession {
   retainHead?: boolean;
   /** How long this session stays pageable once finished; the global TTL if unset. */
   retainMs?: number;
+  /** Maximum unread retention for a finished run started by a session (defaults to 24 h when sessionKey is set). */
+  unreadRetainMs?: number;
   remoteKill?: RemoteSessionKill;
   /** Where exec's `outputFile` saved this run's stdout, once the file is closed. */
   outputFile?: { path: string; bytes: number };
@@ -137,6 +143,8 @@ export interface FinishedSession {
   id: string;
   command: string;
   scopeKey?: string;
+  /** Session that started this command; its unread output stays readable until it reads it or 24 h elapse. */
+  sessionKey?: string;
   startedAt: number;
   endedAt: number;
   cwd?: string;
@@ -150,6 +158,10 @@ export interface FinishedSession {
   totalOutputChars: number;
   /** Per-session retention, for runs that do not use the global TTL. */
   retainMs?: number;
+  /** Unread retention ceiling (up to 24 h) while the starting session has not yet read the output. */
+  unreadRetainMs?: number;
+  /** Timestamp when the starting session first read this finished run's output via process poll/log. */
+  outputReadAt?: number;
 }
 
 /**
@@ -204,6 +216,29 @@ export function getSession(id: string) {
 
 export function getFinishedSession(id: string) {
   return finishedSessions.get(id);
+}
+
+/**
+ * Record that the starting session read a finished run's output (`process poll` or `process log`).
+ * Once read by its starter, the output stays available for `POST_READ_FINISHED_GRACE_MS` (5 min)
+ * so follow-up `process log` paging still works, never past the 24 h unread ceiling.
+ * Reads from another session do not mark the starter's output as read.
+ */
+export function markFinishedSessionRead(id: string, readerSessionKey?: string, now = Date.now()): boolean {
+  const session = finishedSessions.get(id);
+  if (!session) {
+    return false;
+  }
+  const ownerKey = session.sessionKey?.trim();
+  if (ownerKey) {
+    if (!readerSessionKey?.trim() || readerSessionKey.trim() !== ownerKey) {
+      return false;
+    }
+  }
+  if (session.outputReadAt === undefined) {
+    session.outputReadAt = now;
+  }
+  return true;
 }
 
 export function getPrunedSession(id: string) {
@@ -533,10 +568,12 @@ function moveToFinished(session: ProcessSession, status: ProcessStatus) {
   if (!session.backgrounded) {
     return;
   }
+  const unreadRetainMs = session.unreadRetainMs ?? (session.sessionKey?.trim() ? UNREAD_FINISHED_TTL_MS : undefined);
   finishedSessions.set(session.id, {
     id: session.id,
     command: session.command,
     scopeKey: session.scopeKey,
+    ...(session.sessionKey?.trim() ? { sessionKey: session.sessionKey.trim() } : {}),
     startedAt: session.startedAt,
     endedAt: Date.now(),
     cwd: session.cwd,
@@ -549,6 +586,7 @@ function moveToFinished(session: ProcessSession, status: ProcessStatus) {
     truncated: session.truncated,
     totalOutputChars: session.totalOutputChars,
     retainMs: session.retainMs,
+    ...(unreadRetainMs !== undefined ? { unreadRetainMs } : {}),
   });
 }
 
@@ -640,14 +678,34 @@ export function resolveSessionRetainMs(session: { retainMs?: number }): number {
   return session.retainMs ?? jobTtlMs;
 }
 
+function resolveFinishedExpiryAt(session: FinishedSession): { expiryAt: number; effectiveRetainMs: number } {
+  const baseRetainMs = resolveSessionRetainMs(session);
+  if (session.unreadRetainMs !== undefined) {
+    const hardRetainMs = Math.max(baseRetainMs, session.unreadRetainMs);
+    const hardExpiryAt = session.endedAt + hardRetainMs;
+    const expiryAt =
+      session.outputReadAt !== undefined
+        ? Math.min(hardExpiryAt, session.outputReadAt + POST_READ_FINISHED_GRACE_MS)
+        : hardExpiryAt;
+    return {
+      expiryAt,
+      effectiveRetainMs: Math.max(0, expiryAt - session.endedAt),
+    };
+  }
+  return {
+    expiryAt: session.endedAt + baseRetainMs,
+    effectiveRetainMs: baseRetainMs,
+  };
+}
+
 function pruneFinishedSessions(now = Date.now()) {
   for (const [id, session] of finishedSessions.entries()) {
-    const retainMs = resolveSessionRetainMs(session);
-    if (session.endedAt >= now - retainMs) {
+    const { expiryAt, effectiveRetainMs } = resolveFinishedExpiryAt(session);
+    if (expiryAt >= now) {
       continue;
     }
     finishedSessions.delete(id);
-    recordPrunedSession(session, retainMs);
+    recordPrunedSession(session, effectiveRetainMs);
   }
 }
 

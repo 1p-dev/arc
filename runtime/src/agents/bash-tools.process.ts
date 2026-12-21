@@ -14,6 +14,7 @@ import {
   listFinishedSessions,
   listRunningSessions,
   markExited,
+  markFinishedSessionRead,
   setJobTtlMs,
 } from "./bash-process-registry.js";
 import { deriveSessionName, pad, sliceLogLines, truncateMiddle } from "./bash-tools.shared.js";
@@ -30,6 +31,8 @@ import { stringEnum } from "./schema/typebox.js";
 export type ProcessToolDefaults = {
   cleanupMs?: number;
   scopeKey?: string;
+  /** Session key of the caller, used to mark finished output read by its starter. */
+  sessionKey?: string;
 };
 
 export type ProcessToolDeps = {
@@ -188,6 +191,7 @@ export function createProcessTool(
     setJobTtlMs(defaults.cleanupMs);
   }
   const scopeKey = defaults?.scopeKey;
+  const readerSessionKey = defaults?.sessionKey;
   const supervisor = deps.supervisor ?? getProcessSupervisor();
   const endDeps: ProcessEndDeps = { ...deps, supervisor };
   const isInScope = (session?: { scopeKey?: string } | null) => !scopeKey || session?.scopeKey === scopeKey;
@@ -394,6 +398,7 @@ export function createProcessTool(
         case "poll": {
           if (!scopedSession) {
             if (scopedFinished) {
+              markFinishedSessionRead(params.sessionId, readerSessionKey);
               resetPollRetrySuggestion(params.sessionId);
               return {
                 content: [
@@ -440,6 +445,7 @@ export function createProcessTool(
               scopedSession.exitSignal ?? null,
               exitedCleanly ? "completed" : "failed",
             );
+            markFinishedSessionRead(params.sessionId, readerSessionKey);
           }
           const status = exited ? (exitedCleanly ? "completed" : "failed") : "running";
           const output = [stdout.trimEnd(), stderr.trimEnd()].filter(Boolean).join("\n").trim();
@@ -517,6 +523,7 @@ export function createProcessTool(
             };
           }
           if (scopedFinished) {
+            markFinishedSessionRead(params.sessionId, readerSessionKey);
             const window = resolveLogSliceWindow(params.offset, params.limit);
             const { slice, totalLines, totalChars } = sliceLogLines(
               scopedFinished.aggregated,
