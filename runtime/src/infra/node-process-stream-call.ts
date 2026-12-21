@@ -113,13 +113,26 @@ export function nodeProcessStreamCaller(params: {
   const { invoke, connected, allowed, nodeId, reconnectWindowMs, ended } = params;
   return async (command, callParams, timeoutMs, options) => {
     const giveUpAt = Date.now() + reconnectWindowMs;
+    // A call made once the stream has ended (the kill `finish` sends) still
+    // goes; one whose stream ends while it is under way never reaches the
+    // computer after that, or a write held by a drop would land in a process
+    // the user stopped, and renew its lease.
+    const endedBefore = ended();
+    const endedSince = () => !endedBefore && ended();
+    const stoppedMeanwhile = (): NodeProcessStreamAnswer => ({
+      ok: false,
+      error: new NodeProcessStreamError("UNAVAILABLE", "the stream ended before the call was sent"),
+    });
     if (options?.waitForComputer !== false && !connected(nodeId)) {
       // A short drop: Sidekick keeps the stream for its lease, so wait for the
       // computer as a call that lost its answer does, within the same window,
       // rather than let the policy's "not connected" end the stream. A stream
       // that ends meanwhile (a stop, a session's abort) stops the wait.
-      while (!connected(nodeId) && Date.now() < giveUpAt && !ended()) {
+      while (!connected(nodeId) && Date.now() < giveUpAt && !endedSince()) {
         await new Promise((resolve) => setTimeout(resolve, RECONNECT_POLL_MS));
+      }
+      if (endedSince()) {
+        return stoppedMeanwhile();
       }
       if (!connected(nodeId)) {
         return {
@@ -138,6 +151,9 @@ export function nodeProcessStreamCaller(params: {
       };
     }
     for (;;) {
+      if (endedSince()) {
+        return stoppedMeanwhile();
+      }
       let error: NodeProcessStreamError;
       try {
         const res = await invoke({ nodeId, command, params: callParams, timeoutMs });

@@ -315,6 +315,72 @@ describe("openNodeProcessStream", () => {
     expect(invoke).not.toHaveBeenCalled();
   });
 
+  it("never sends a waiting call whose stream ended in the same tick the computer came back", async () => {
+    let ended = false;
+    let connected = false;
+    const invoke = vi.fn(async () => ({ ok: true }));
+    const call = nodeProcessStreamCaller({
+      invoke,
+      connected: () => connected,
+      allowed: () => (connected ? { ok: true } : { ok: false, reason: "node not connected" }),
+      nodeId: NODE,
+      reconnectWindowMs: 60_000,
+      ended: () => ended,
+    });
+    const answer = call("process.stream.write", { streamId: "s1", offset: 0, data: "" }, 1_000);
+    setTimeout(() => {
+      ended = true;
+      connected = true;
+    }, 100);
+    expect(await answer).toMatchObject({ ok: false, error: { code: "UNAVAILABLE" } });
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it("never retries a call whose stream ended while it waited for a lost answer", async () => {
+    let ended = false;
+    let connected = true;
+    const invoke = vi.fn(async () => {
+      connected = false;
+      setTimeout(() => {
+        ended = true;
+        connected = true;
+      }, 100);
+      return { ok: false, error: { code: "UNAVAILABLE", message: "node disconnected" } };
+    });
+    const call = nodeProcessStreamCaller({
+      invoke,
+      connected: () => connected,
+      nodeId: NODE,
+      reconnectWindowMs: 60_000,
+      ended: () => ended,
+    });
+    expect(await call("process.stream.write", { streamId: "s1", offset: 0, data: "eA==" }, 1_000)).toMatchObject({
+      ok: false,
+    });
+    expect(invoke).toHaveBeenCalledTimes(1);
+  });
+
+  it("never delivers a write held by a drop to a process stopped meanwhile, when the computer comes back", async () => {
+    const computer = withProductionPolicy(fakeComputer());
+    const stream = await openNodeProcessStream(computer.deps, NODE, launch);
+    computer.state.connected = false;
+    const writing = stream.stdin
+      .getWriter()
+      .write(Buffer.from("held by the drop"))
+      .catch(() => {});
+    await stream.stop();
+    expect(stream.endReason()).toBe("killed");
+    setTimeout(() => {
+      computer.state.connected = true;
+    }, 100);
+    await writing;
+    await new Promise((resolve) => setTimeout(resolve, 1_200));
+    expect(computer.input()).not.toContain("held by the drop");
+    expect(
+      computer.calls.filter((c) => c.command === "process.stream.write" && String(c.params.data ?? "") !== ""),
+    ).toEqual([]);
+  });
+
   it("still refuses an open at once when the computer is not connected", async () => {
     const computer = withProductionPolicy(fakeComputer());
     computer.state.connected = false;
