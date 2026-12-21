@@ -57,6 +57,31 @@ export class SidekickTransportRefusal extends Error {
   }
 }
 
+/**
+ * Why a harness's process stream ended, for the failure its turn reports, when the exit code alone would read
+ * "code none": the link to the computer was lost, or Sidekick there ended it. Undefined for an exit with a code, and
+ * for an end this gateway asked for (`killed`) or one it cannot name, which keep the exit-code wording. Only the
+ * computer's display name goes in, never a node, stream or lease id.
+ */
+export function describeSidekickStreamEnd(reason: string | undefined, computer: string): string | undefined {
+  switch (reason) {
+    case "lost":
+    case "stream-unknown":
+      return `the link to Sidekick on ${computer} was lost`;
+    case "broken":
+      return `the process stream from Sidekick on ${computer} broke`;
+    case "lease-expired":
+      return `Sidekick on ${computer} ended it: its lease expired (the gateway stopped renewing it)`;
+    case "access-withdrawn":
+      return `Sidekick on ${computer} ended it: Full access was withdrawn`;
+    case "disowned":
+    case "stopped":
+      return `Sidekick on ${computer} ended it (${reason})`;
+    default:
+      return undefined;
+  }
+}
+
 export class SidekickTransport implements AcpTransport {
   constructor(
     private readonly nodeId: string,
@@ -129,6 +154,7 @@ export class SidekickTransport implements AcpTransport {
         stdout: stream.stdout,
         stop: stream.stop,
         exited: stream.exited,
+        describeEnd: () => describeSidekickStreamEnd(stream.endReason(), name),
         stderrTail: stream.stderrTail,
         keyFiles: { putKey: stream.putKey, removeKey: stream.removeKey },
         ...(stream.relayPath ? { relayPath: stream.relayPath } : {}),

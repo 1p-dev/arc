@@ -98,6 +98,22 @@ describe("what a run's end is for its manager", () => {
     ],
     // Its manager's halt or the Trash cut it, and they tell it: no end of its work.
     ["a harness's turn cut with nobody named", END({ cutShort: true }), { outcome: "ended" }],
+    // A coding harness cut mid-turn names why, for its lead: a lost Sidekick link or the adapter's exit.
+    [
+      "a harness whose computer's link was lost",
+      { data: { phase: "error", error: "Claude Code ended mid-turn: the link to Sidekick on Sam's Mac was lost." } },
+      { outcome: "died", died: "run-failed", detail: "the link to Sidekick on Sam's Mac was lost" },
+    ],
+    [
+      "a harness whose adapter exited",
+      { data: { phase: "error", error: "Antigravity CLI ended mid-turn: the adapter exited (code 1)." } },
+      { outcome: "died", died: "run-failed", detail: "the adapter exited (code 1)" },
+    ],
+    [
+      "a failure whose error is not a harness's mid-turn end",
+      { data: { phase: "error", error: "model said: ended mid-turn: nope\nsecond line" } },
+      { outcome: "died", died: "run-failed" },
+    ],
   ])("%s", (_name, event, end) => {
     expect(lifecycleEndOf(event)).toEqual(end);
   });

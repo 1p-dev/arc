@@ -7,6 +7,7 @@ import {
 import { OUTPUT_SPENT_ON_THINKING } from "../agents/output-spent-on-thinking.js";
 import type { SessionEntry } from "../config/sessions/types.js";
 import { turnCutOf, type TurnCutWhy } from "../infra/agent-events.js";
+import { harnessMidTurnEndReason } from "../infra/harness-turn-end.js";
 import { logWarn } from "../logger.js";
 import type { JournalStatus } from "./fields.js";
 import { JOURNAL_RUNTIME_NOTES as NOTES } from "./runtime-notes.js";
@@ -278,10 +279,12 @@ export function lifecycleEndOf(event: LifecycleEventLike): LifecycleEnd | null {
         return { outcome: "died", died: "output-spent-on-thinking" };
       }
       const failure = extractLifecycleFailureDetail(event.data);
+      // A coding harness cut mid-turn: whether its computer's link was lost or its adapter exited.
+      const detail = failure.detail ?? harnessMidTurnEndReason(event.data?.error);
       return {
         outcome: "died",
         died: "run-failed",
-        ...(failure.detail ? { detail: failure.detail } : {}),
+        ...(detail ? { detail } : {}),
         ...(failure.cooldownUntil !== undefined ? { cooldownUntil: failure.cooldownUntil } : {}),
       };
     }

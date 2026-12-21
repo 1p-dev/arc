@@ -70,6 +70,12 @@ export type AcpChannel = {
   /** Resolves with its exit code once it ended, or null when a signal or a lost link ended it. */
   exited: Promise<number | null>;
   /**
+   * Why it ended, in words for a person, once `exited` has resolved, where the transport knows more than the exit
+   * code: a lost link to the computer, or the computer's own end of it. Undefined when the exit code says it all, and
+   * absent where the transport knows nothing more (a local process). Names the computer by its display name only.
+   */
+  describeEnd?: () => string | undefined;
+  /**
    * The end of what it wrote to stderr, for explaining a failure (an npm fetch that failed, a login it lacks). May be
    * absent where the transport carries no stderr. Never logged whole.
    */

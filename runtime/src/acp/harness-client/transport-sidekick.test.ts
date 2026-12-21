@@ -8,7 +8,12 @@ import {
   SIDEKICK_PROCESS_STREAM_RELAY_VERBS,
   SIDEKICK_PROCESS_STREAM_VERBS,
 } from "../../infra/sidekick-process-stream.js";
-import { SidekickTransport, type SidekickTransportDeps, type SidekickTransportNode } from "./transport-sidekick.js";
+import {
+  describeSidekickStreamEnd,
+  SidekickTransport,
+  type SidekickTransportDeps,
+  type SidekickTransportNode,
+} from "./transport-sidekick.js";
 
 const launch = { command: "npx", args: ["adapter"], env: { KEY: "harness-model-key-ENVVALUE" }, cwd: "/home/sam" };
 
@@ -219,5 +224,74 @@ describe("SidekickTransport", () => {
     });
     expect(buf.every((byte) => byte === 0)).toBe(true);
     await opened.stop();
+  });
+});
+
+describe("why a harness's process stream ended", () => {
+  it("names the computer by its display name for a lost link or Sidekick's own end, never an id", async () => {
+    for (const [reason, said] of [
+      ["lease-expired", "Sidekick on Sam's Mac ended it: its lease expired (the gateway stopped renewing it)"],
+      ["access-withdrawn", "Sidekick on Sam's Mac ended it: Full access was withdrawn"],
+      ["disowned", "Sidekick on Sam's Mac ended it (disowned)"],
+      ["stopped", "Sidekick on Sam's Mac ended it (stopped)"],
+    ] as const) {
+      const { value } = deps(fullAccess);
+      const opened = await new SidekickTransport("node-7f3a", value).open(launch);
+      const streamId = opened.stream.streamId;
+      await deliverNodeProcessStreamEvent("node-7f3a", SIDEKICK_PROCESS_STREAM_EXIT_EVENT, {
+        streamId,
+        seq: 1,
+        exitCode: null,
+        reason,
+      });
+      expect(await opened.exited).toBeNull();
+      const text = opened.describeEnd?.();
+      expect(text).toBe(said);
+      expect(text).not.toContain("node-7f3a");
+      expect(text).not.toContain(streamId);
+    }
+  });
+
+  it("adds nothing to an exit with a code, or to a stop this gateway asked for", async () => {
+    const { value } = deps(fullAccess);
+    const exited = await new SidekickTransport("n", value).open(launch);
+    await deliverNodeProcessStreamEvent("n", SIDEKICK_PROCESS_STREAM_EXIT_EVENT, {
+      streamId: exited.stream.streamId,
+      seq: 1,
+      exitCode: 1,
+      reason: "exited",
+    });
+    expect(await exited.exited).toBe(1);
+    expect(exited.describeEnd?.()).toBeUndefined();
+
+    const stopped = await new SidekickTransport("n", deps(fullAccess).value).open(launch);
+    await stopped.stop();
+    expect(stopped.describeEnd?.()).toBeUndefined();
+  });
+
+  it("calls a lost or broken stream a lost link, and leaves an unnamed end to the exit code", () => {
+    expect(describeSidekickStreamEnd("lost", "Sam's Mac")).toBe("the link to Sidekick on Sam's Mac was lost");
+    expect(describeSidekickStreamEnd("stream-unknown", "Sam's Mac")).toBe("the link to Sidekick on Sam's Mac was lost");
+    expect(describeSidekickStreamEnd("broken", "Sam's Mac")).toBe(
+      "the process stream from Sidekick on Sam's Mac broke",
+    );
+    for (const reason of [undefined, "exited", "killed", "refused", "unknown", "something-new"]) {
+      expect(describeSidekickStreamEnd(reason, "Sam's Mac")).toBeUndefined();
+    }
+  });
+
+  it("falls back to 'the computer' for a node with no display name", async () => {
+    const { value } = deps({ ...fullAccess, displayName: "  " });
+    const opened = await new SidekickTransport("n", value).open(launch);
+    await deliverNodeProcessStreamEvent("n", SIDEKICK_PROCESS_STREAM_EXIT_EVENT, {
+      streamId: opened.stream.streamId,
+      seq: 1,
+      exitCode: null,
+      reason: "lease-expired",
+    });
+    await opened.exited;
+    expect(opened.describeEnd?.()).toBe(
+      "Sidekick on the computer ended it: its lease expired (the gateway stopped renewing it)",
+    );
   });
 });
