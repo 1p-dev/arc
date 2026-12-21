@@ -1,12 +1,8 @@
-import {
-  POOL_NATIVE_HARNESS_ID,
-  type AccountPool,
-  type AccountPoolPlacement,
-  type AccountPoolStrategy,
-} from "@/gateway/accountPools";
+import type { AccountPool, AccountPoolPlacement, AccountPoolStrategy } from "@/gateway/accountPools";
 import { isCliProxyRouterProviderId } from "@/gateway/routerPanelApi";
 import type { RoutingProfile } from "@/gateway/routingProfiles";
 import { acpHarnessDisplayName } from "@/lib/acp-harness";
+import { POOL_NATIVE_HARNESS_ID } from "@/lib/pool-harness-ids";
 import { providerDisplayName } from "@/lib/provider-display";
 
 /**

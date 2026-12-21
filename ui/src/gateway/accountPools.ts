@@ -19,24 +19,12 @@ export const DEFAULT_POOL_NAME = "Default Pool";
 export const ACCOUNT_POOL_PLACEMENTS = ["spread", "fill", "reserve"] as const;
 export type AccountPoolPlacement = (typeof ACCOUNT_POOL_PLACEMENTS)[number];
 
-/** Native Arc execution id when narrowing a pool's allowed harnesses (`runtime/src/canon/harnesses/pool-harnesses.ts`). */
-export const POOL_NATIVE_HARNESS_ID = "arc";
-
-/** Built-in harness ids accepted by `pools.update` `allowedHarnesses` (`"arc"` plus built-in coding harnesses). */
-export const POOL_HARNESS_IDS = [
+export {
+  isPoolHarnessId,
+  POOL_HARNESS_IDS,
   POOL_NATIVE_HARNESS_ID,
-  "claude",
-  "codex",
-  "kimi",
-  "opencode",
-  "copilot",
-  "antigravity",
-] as const;
-export type PoolHarnessId = (typeof POOL_HARNESS_IDS)[number];
-
-export function isPoolHarnessId(value: unknown): value is PoolHarnessId {
-  return typeof value === "string" && (POOL_HARNESS_IDS as readonly string[]).includes(value);
-}
+  type PoolHarnessId,
+} from "@/lib/pool-harness-ids";
 
 /** Fail-closed worked-out allowed-harnesses policy returned by `pools.list`. */
 export type PoolAllowedHarnessesPolicy =
