@@ -89,7 +89,7 @@ export function ShowHelpersButton({
       onPointerEnter={warm}
       onFocus={warm}
       className={cn(
-        "group relative z-40 inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border-2 border-card bg-muted px-2.5 text-xs font-semibold tabular-nums shadow-[0_1px_4px_rgba(13,13,18,0.3)] transition-[box-shadow,background-color,color] duration-150 ease-out [corner-shape:round] hover:z-50 hover:shadow-[0_10px_20px_-6px_rgba(13,13,18,0.4)] focus-visible:z-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 data-[state=open]:z-50 data-[state=open]:shadow-[0_10px_20px_-6px_rgba(13,13,18,0.4)] motion-reduce:transition-none",
+        "group relative z-40 inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border-2 border-card bg-muted px-2.5 text-xs font-semibold tabular-nums shadow-[0_1px_4px_rgba(13,13,18,0.3)] transition-[box-shadow,background-color,color] duration-150 ease-out hover:z-50 hover:shadow-[0_10px_20px_-6px_rgba(13,13,18,0.4)] focus-visible:z-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 data-[state=open]:z-50 data-[state=open]:shadow-[0_10px_20px_-6px_rgba(13,13,18,0.4)] motion-reduce:transition-none",
         isStuck ? "text-[hsl(var(--tone-warning-fg))]" : "text-foreground",
         className,
       )}
@@ -119,7 +119,7 @@ export function ShowHelpersButton({
       onFocus={warm}
       className={cn(AVATAR_STACK_BUTTON_CLASS, "z-40 hover:z-50 focus-visible:z-50", className)}
     >
-      <span className={cn(AVATAR_STACK_FACE_CLASS, "[corner-shape:round] text-muted-foreground group-hover:text-foreground")}>
+      <span className={cn(AVATAR_STACK_FACE_CLASS, "text-muted-foreground group-hover:text-foreground")}>
         <Network className="h-4 w-4" aria-hidden="true" />
       </span>
     </button>

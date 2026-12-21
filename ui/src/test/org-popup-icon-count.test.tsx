@@ -238,4 +238,85 @@ describe("organisation icon working-now count, amber flag for paused or blocked 
     expect(dialog.className).not.toContain("overflow-hidden");
     expect(dialog.querySelector("[data-popup-arrow]")).not.toBeNull();
   });
+
+  it("uses the global squircle corners on the count and zero-count button while keeping only the status dot round", async () => {
+    const optedOut = (root: HTMLElement) =>
+      [root, ...root.querySelectorAll("*")].filter((el) => el.getAttribute("class")?.includes("[corner-shape:round]"));
+
+    // Neutral count state: no [corner-shape:round] opt-out anywhere on the button.
+    const neutralGw = makeGateway(SESSIONS, ENTRIES);
+    const first = render(
+      <MemoryRouter>
+        <GatewayContext.Provider value={neutralGw as unknown as React.ContextType<typeof GatewayContext>}>
+          <TooltipProvider>
+            <ShowHelpersButton
+              team={makeTeam(12, 3)}
+              popup={{ open: false, onOpenChange: () => {}, sessionKey: LUMI }}
+            />
+          </TooltipProvider>
+        </GatewayContext.Provider>
+      </MemoryRouter>,
+    );
+    const neutralBtn = await screen.findByTestId("show-helpers-button");
+    await waitFor(() => expect(neutralBtn.getAttribute("data-working-count")).toBe("2"));
+    expect(neutralBtn.className).toContain("rounded-full");
+    expect(optedOut(neutralBtn)).toEqual([]);
+    first.unmount();
+
+    // Stuck count state: button stays squircle; only the tiny amber dot opts out to stay a circle.
+    const blockedSessions = SESSIONS.map((s) =>
+      s.key === HAWK
+        ? {
+            ...s,
+            latestEntry: {
+              id: 43,
+              at: NOW - 3 * 60_000,
+              kind: "status" as const,
+              status: "blocked" as const,
+              taskId: "compaction-checks",
+              headline: "Blocked on the runner image",
+              note: "The runner image is missing.",
+            },
+          }
+        : s,
+    );
+    const stuckGw = makeGateway(blockedSessions, ENTRIES);
+    const second = render(
+      <MemoryRouter>
+        <GatewayContext.Provider value={stuckGw as unknown as React.ContextType<typeof GatewayContext>}>
+          <TooltipProvider>
+            <ShowHelpersButton
+              team={makeTeam(12, 3)}
+              popup={{ open: false, onOpenChange: () => {}, sessionKey: LUMI }}
+            />
+          </TooltipProvider>
+        </GatewayContext.Provider>
+      </MemoryRouter>,
+    );
+    const stuckBtn = await screen.findByTestId("show-helpers-button");
+    await waitFor(() => expect(stuckBtn.getAttribute("data-stuck-count")).toBe("1"));
+    expect(stuckBtn.className).not.toContain("[corner-shape:round]");
+    const stuckOptedOut = optedOut(stuckBtn);
+    expect(stuckOptedOut).toHaveLength(1);
+    expect(stuckOptedOut[0]?.className).toContain("--status-warn");
+    second.unmount();
+
+    // Zero-count icon state: button and its avatar-stack face inherit squircle corners.
+    const emptyGw = makeGateway([], []);
+    render(
+      <MemoryRouter>
+        <GatewayContext.Provider value={emptyGw as unknown as React.ContextType<typeof GatewayContext>}>
+          <TooltipProvider>
+            <ShowHelpersButton
+              team={makeTeam(12, 3)}
+              popup={{ open: false, onOpenChange: () => {}, sessionKey: LUMI }}
+            />
+          </TooltipProvider>
+        </GatewayContext.Provider>
+      </MemoryRouter>,
+    );
+    const emptyBtn = await screen.findByTestId("show-helpers-button");
+    expect(emptyBtn.getAttribute("data-working-count")).toBeNull();
+    expect(optedOut(emptyBtn)).toEqual([]);
+  });
 });
