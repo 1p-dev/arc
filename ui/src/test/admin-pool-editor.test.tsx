@@ -91,9 +91,13 @@ const KEY_G1: ApiKeyRecord = {
   id: "key-1",
   name: "G1 automation",
   keyPrefix: "p1_g1_abc",
+  scopes: [],
   allowedModels: null,
-  createdAt: "2026-12-01T00:00:00Z",
+  createdAt: Date.parse("2026-12-01T00:00:00Z"),
+  expiresAt: null,
   revokedAt: null,
+  lastUsedAt: null,
+  useCount: 0,
   poolId: "g1",
 };
 
@@ -289,7 +293,7 @@ describe("PoolAddAccountControl", () => {
             logoId: "anthropic",
             tag: "Claude · Direct · Claude Max 20x",
             unpooled: true,
-            billing: { label: "In your plan", tone: "plan" },
+            billing: "in_your_plan",
           },
         ]}
         onAddExisting={vi.fn()}

@@ -2023,7 +2023,7 @@ export function ProvidersSection({
           if (err instanceof PoolOrphansError) refusedAgain = err;
           else throw err;
         }
-      } else {
+      } else if (ask.kind === "remove") {
         setDetailProviderId((current) => (current === ask.account.id ? null : current));
         toast.success(`Disconnected ${ask.account.name}.`);
       }
