@@ -6,9 +6,11 @@ import {
   buildTaskStatusWakeSummary,
   buildWaitEndedDelivery,
   shouldWakeTaskWaiters,
+  type WatchedSessionLatestEntry,
 } from "../agents/wait-wakes.js";
 import { getJournalDb } from "../journal/database.js";
 import type { JournalStatus, JournalWaitKind } from "../journal/fields.js";
+import { latestOwnJournalEntry } from "../journal/last-entry.js";
 import type { NewJournalEntry } from "../journal/store.js";
 import {
   findOpenWaitSubscribers,
@@ -64,6 +66,8 @@ export type WakeWaitersParams = {
   eventKey?: string;
   /** Session whose death/close or journal write triggered this wake, used to stamp the more-outside notice origin. */
   sourceSessionKey?: string;
+  /** Wake only waits written before this time (ms): an end that came before a wait was written is not its end. */
+  writtenBefore?: number;
 };
 
 export type WakeWaitersResult = {
@@ -92,6 +96,8 @@ export type WakeWaitersDeps = {
   }) => OpenWaitSubscriber[];
   isSessionLive: (sessionKey: string) => boolean;
   deliver: (params: DeliverSessionInputParams) => Promise<void>;
+  /** The watched session's own newest journal entry, for a turn-end wake's text; absent, the text says none. */
+  latestJournalEntry?: (sessionKey: string) => WatchedSessionLatestEntry | undefined;
   /** Computes the provenance stamp for a notice caused by `sourceSessionKey` waking `receiverSessionKey`. */
   resolveNoticeOrigin?: (params: {
     sourceSessionKey: string;
@@ -158,6 +164,7 @@ export function gatewayWakeWaitersDeps(): WakeWaitersDeps {
     canonicalSessionKey: canonicalWaitSessionKey,
     findSubscribers: (params) => findOpenWaitSubscribers(getJournalDb(), params),
     isSessionLive: isWaitSessionLive,
+    latestJournalEntry: (sessionKey) => latestOwnJournalEntry(sessionKey),
     deliver: async (params) => {
       // Loaded on the first wake: keeps the session-input plugin runtime out of journal/session-end import graphs.
       const { deliverSystemSessionInput } = await import("../agents/session-input/system-delivery.runtime.js");
@@ -242,6 +249,9 @@ export async function wakeWaiters(
   let matched = 0;
   let woken = 0;
   for (const wait of subscribers) {
+    if (params.writtenBefore !== undefined && wait.at >= params.writtenBefore) {
+      continue;
+    }
     if (!deps.isSessionLive(wait.sessionKey)) {
       continue;
     }
@@ -293,23 +303,45 @@ export async function wakeWaiters(
   return { matched, woken };
 }
 
-/** Wake sessions waiting on `sessionKey` when it dies or is closed (moved to the Trash). */
+/**
+ * Wake sessions waiting on `sessionKey` when it dies, is closed (moved to the Trash), or, a coding harness, ends a
+ * turn (`ended`). A turn's end carries the session's own newest journal entry, so the waiter can tell a turn that
+ * ended on a wait of its own from work that is done. Each wait still wakes once (`wait-ended:<entryId>`).
+ */
 export async function wakeSessionEndWaiters(
-  params: { sessionKey: string; outcome: "died" | "closed"; label?: string; died?: SessionDeath },
+  params: {
+    sessionKey: string;
+    outcome: "died" | "closed" | "ended";
+    label?: string;
+    died?: SessionDeath;
+    /** Wake only waits written before this time (the boot re-check: the end it found came at this time). */
+    writtenBefore?: number;
+  },
   deps: WakeWaitersDeps = gatewayWakeWaitersDeps(),
 ): Promise<WakeWaitersResult> {
   const canonicalKey = deps.canonicalSessionKey(params.sessionKey);
+  let latest: WatchedSessionLatestEntry | undefined;
+  if (params.outcome === "ended" && deps.latestJournalEntry) {
+    try {
+      latest = deps.latestJournalEntry(canonicalKey);
+    } catch {
+      // The text then says it has no entry; the wake itself still goes.
+      latest = undefined;
+    }
+  }
   return await wakeWaiters(
     {
       kind: "session",
       ref: canonicalKey,
       excludeSessionKey: canonicalKey,
       sourceSessionKey: canonicalKey,
+      ...(params.writtenBefore !== undefined ? { writtenBefore: params.writtenBefore } : {}),
       text: buildSessionEndedWakeSummary({
         sessionKey: canonicalKey,
         ...(params.label ? { label: params.label } : {}),
         outcome: params.outcome,
         ...(params.died ? { died: params.died } : {}),
+        ...(latest ? { latest } : {}),
       }),
       data: {
         endedSessionKey: canonicalKey,

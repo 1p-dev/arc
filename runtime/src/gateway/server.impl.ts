@@ -2939,6 +2939,12 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       registerExecWakeHandler();
       registerJournalWaitWakeHandler();
       registerSessionCooldownWakeHandler();
+      // Open journal waits on a session that ended while nothing could wake them: one bounded pass, a minute after
+      // the gateway is ready and quiet, never on the boot path (`gateway/session-wait-boot-check.ts`).
+      bootJobs.start("journal:session-wait-boot-check", async (signal) => {
+        const { runSessionWaitBootCheck } = await import("./session-wait-boot-check.js");
+        await runSessionWaitBootCheck(signal);
+      });
       // Scheduled, not run: the ledger waits for the readiness marker and a
       // quiet event loop before it opens a turn, and then paces what it sends.
       // Nothing here blocks boot.
