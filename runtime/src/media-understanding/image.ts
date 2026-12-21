@@ -6,7 +6,7 @@ import { complete } from "../agents/pi-api-registry.js";
 import { withStreamRoutingKind } from "../agents/providers/outbound-transport.js";
 import { withStreamAuthProfileId } from "../agents/providers/served-model-capture.js";
 import { prepareModelForSimpleCompletion } from "../agents/simple-completion-transport.js";
-import { coerceImageAssistantText } from "../agents/tools/image-tool.helpers.js";
+import { coerceImageAssistantText } from "../agents/tools/image-assistant-text.js";
 import type {
   ImageDescriptionRequest,
   ImageDescriptionResult,
