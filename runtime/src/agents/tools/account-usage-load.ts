@@ -28,6 +28,7 @@ import {
 import type { ProviderUsageSnapshot, UsageProviderId } from "../../infra/provider-usage.types.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolvePlayerOneCodingAgentDir } from "../agent-paths.js";
+import { resolveLatestAccountHold } from "../auth-profiles/latest-hold.js";
 import { listAgentDirs } from "../auth-profiles/onboard-status.js";
 import { loadAuthProfileStoreForRuntime } from "../auth-profiles/store.js";
 import { isAuthSingleStore } from "../auth-profiles/symlinks.js";
@@ -90,7 +91,7 @@ type StoreUsageMeta = {
   machineProfileIds: Set<string>;
 };
 
-function readStoreUsageMeta(): StoreUsageMeta {
+function readStoreUsageMeta(now: number): StoreUsageMeta {
   const cooldowns = new Map<string, AccountCooldown>();
   const virtualProfiles = new Map<string, VirtualAccountMeterMeta>();
   const machineProfileIds = new Set<string>();
@@ -98,11 +99,11 @@ function readStoreUsageMeta(): StoreUsageMeta {
     try {
       const store = loadAuthProfileStoreForRuntime(agentDir, COOLDOWN_STORE_READ_OPTIONS);
       for (const [profileId, stats] of Object.entries(store.usageStats ?? {})) {
-        const until = stats?.usageCooldownUntil;
-        if (typeof until === "number" && Number.isFinite(until)) {
+        const hold = resolveLatestAccountHold(stats, now);
+        if (hold) {
           const existing = cooldowns.get(profileId);
-          if (!existing || until > existing.until) {
-            cooldowns.set(profileId, { until, reason: stats?.usageCooldownReason });
+          if (!existing || hold.until > existing.until) {
+            cooldowns.set(profileId, { until: hold.until, reason: hold.reason });
           }
         }
       }
@@ -165,7 +166,7 @@ export function readAccountUsage(opts: { refresh: string[] | "all"; now?: number
     // Nothing held is shown as not read yet.
   }
   const warm = new Set(held.warmProviders);
-  const { cooldowns, virtualProfiles, machineProfileIds } = readStoreUsageMeta();
+  const { cooldowns, virtualProfiles, machineProfileIds } = readStoreUsageMeta(now);
   const warmVirtualUpstreams = new Set<string>();
   for (const meta of virtualProfiles.values()) {
     if (warm.has(meta.upstreamProvider) || warm.has(meta.adapterId) || warm.has(meta.connectionProviderId)) {
