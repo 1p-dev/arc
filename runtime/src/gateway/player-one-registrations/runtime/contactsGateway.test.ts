@@ -40,6 +40,7 @@ import {
 } from "../../../player-one-db/orchestration-store.js";
 import { projectScopeOf } from "../../method-project-scope.js";
 import {
+  ADMIN_SCOPE,
   authorizeOperatorScopesForMethod,
   READ_SCOPE,
   resolveLeastPrivilegeOperatorScopesForMethod,
@@ -541,11 +542,16 @@ describe("contacts.channels.reorder and self-registered rows (N-05)", () => {
       data: { error: "self_registered_channel_managed_by_device" },
     });
 
-    // Reorder puts self:in-app first, then email, then telegram.
-    const reordered = await call(handlers, "contacts.channels.reorder", {
-      contactId: opId,
-      orderedRowIds: ["self:in-app", row2.id, row1.id],
-    });
+    // Reorder puts self:in-app first, then email, then telegram. The operator card's order answers to the owner flag.
+    const ownerClient = {
+      connect: { client: { id: GATEWAY_CLIENT_IDS.CONTROL_UI, mode: "ui" }, scopes: [ADMIN_SCOPE] },
+    } as unknown as GatewayClient;
+    const reordered = await call(
+      handlers,
+      "contacts.channels.reorder",
+      { contactId: opId, orderedRowIds: ["self:in-app", row2.id, row1.id] },
+      ownerClient,
+    );
     expect(reordered.ok, JSON.stringify(reordered.data)).toBe(true);
     const channels = reordered.data.channels as Array<{
       id: string;
@@ -569,10 +575,7 @@ describe("contacts.channels.reorder and self-registered rows (N-05)", () => {
     const other = createContact({ displayName: "Other", kind: "customer" });
     const otherRow = addChannel({ contactId: other.id, channel: "email", address: "other@example.com" });
     expect(
-      await call(handlers, "contacts.channels.reorder", {
-        contactId: opId,
-        orderedRowIds: [otherRow.id],
-      }),
+      await call(handlers, "contacts.channels.reorder", { contactId: opId, orderedRowIds: [otherRow.id] }, ownerClient),
     ).toMatchObject({ ok: false, data: { error: "not_found" } });
   });
 
@@ -1186,5 +1189,95 @@ describe("contacts.channels.test (Step 2 / N-11)", () => {
       ok: false,
       data: { error: "invalid_params" },
     });
+  });
+});
+
+describe("contacts.channels.reorder on the operator card asks the owner flag", () => {
+  const client = (id: string, scopes: string[], internal?: Record<string, unknown>) =>
+    ({
+      connect: { client: { id, mode: "ui" }, role: "operator", scopes },
+      ...(internal ? { internal } : {}),
+    }) as unknown as GatewayClient;
+  const app = (mintedByOwner: boolean) =>
+    client(GATEWAY_CLIENT_IDS.CONTROL_UI, [WRITE_SCOPE], {
+      app: {
+        source: "arc",
+        name: "channel-sorter",
+        title: "Channel Sorter",
+        scopeProjectId: "proj-1",
+        credential: `appcred_${"e".repeat(32)}`, // secret-scan-ok -- test mark
+        mintedByOwner,
+      },
+    });
+
+  it("refuses a write-only device and an app no owner minted; the owner's UI, phone, CLI and owner-minted app reorder", async () => {
+    const handlers = registerAndCapture();
+    const opRes = await call(handlers, "contacts.operator.get", {});
+    const opId = (opRes.data.contact as { id: string }).id;
+    const first = addChannel({ contactId: opId, channel: "telegram", address: "100000001" });
+    const second = addChannel({ contactId: opId, channel: "email", address: "op@example.com" });
+    const order = (contactId: string) => (getContact(contactId)?.channels ?? []).map((row) => row.id);
+    const before = order(opId);
+    expect(before).toEqual([first.id, second.id]);
+
+    const refused: Array<[string, GatewayClient | null]> = [
+      ["write-only device", client(GATEWAY_CLIENT_IDS.CONTROL_UI, [WRITE_SCOPE])],
+      ["app no owner minted", app(false)],
+      [
+        "API key without the owner switch",
+        client(GATEWAY_CLIENT_IDS.GATEWAY_CLIENT, [WRITE_SCOPE], {
+          apiKeyCaller: {
+            keyId: "ak_test",
+            contactId: "c",
+            displayName: "Harness",
+            scopes: [],
+            allowedMethods: new Set(),
+          },
+        }),
+      ],
+      ["no connection", null],
+    ];
+    for (const [who, caller] of refused) {
+      const result = await call(
+        handlers,
+        "contacts.channels.reorder",
+        { contactId: opId, orderedRowIds: [second.id, first.id] },
+        caller,
+      );
+      expect(result, who).toMatchObject({ ok: false, data: { error: "owner_only" } });
+    }
+    expect(order(opId)).toEqual(before);
+
+    const allowed: Array<[string, GatewayClient]> = [
+      ["Control UI", client(GATEWAY_CLIENT_IDS.CONTROL_UI, [ADMIN_SCOPE, WRITE_SCOPE])],
+      ["phone", client(GATEWAY_CLIENT_IDS.IOS_APP, [ADMIN_SCOPE, WRITE_SCOPE])],
+      ["admin CLI", client(GATEWAY_CLIENT_IDS.CLI, [ADMIN_SCOPE])],
+      ["owner-minted app", app(true)],
+    ];
+    let expected = [second.id, first.id];
+    for (const [who, caller] of allowed) {
+      const result = await call(
+        handlers,
+        "contacts.channels.reorder",
+        { contactId: opId, orderedRowIds: expected },
+        caller,
+      );
+      expect(result.ok, `${who} ${JSON.stringify(result.data)}`).toBe(true);
+      expect(order(opId), who).toEqual(expected);
+      expected = expected.toReversed();
+    }
+
+    // Another contact's rows.
+    const other = createContact({ displayName: "Supplier", kind: "customer" });
+    const a = addChannel({ contactId: other.id, channel: "email", address: "a@example.com" });
+    const b = addChannel({ contactId: other.id, channel: "email", address: "b@example.com" });
+    const otherResult = await call(
+      handlers,
+      "contacts.channels.reorder",
+      { contactId: other.id, orderedRowIds: [b.id, a.id] },
+      client(GATEWAY_CLIENT_IDS.CONTROL_UI, [WRITE_SCOPE]),
+    );
+    expect(otherResult.ok, JSON.stringify(otherResult.data)).toBe(true);
+    expect(order(other.id)).toEqual([b.id, a.id]);
   });
 });

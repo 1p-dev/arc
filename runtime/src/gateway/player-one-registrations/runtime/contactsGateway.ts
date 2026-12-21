@@ -79,7 +79,7 @@ import { checkSpeechLanguage } from "../../../infra/speech-language.js";
 import { checkTeamChatDisplayMode } from "../../../infra/team-chat-display.js";
 import type { PlayerOnePluginApi } from "../../../plugins/types.js";
 import { resolveCreationProjectIds } from "../../../projects/store.js";
-import { isOperatorCaller } from "../../server-methods/agent-config-writer.js";
+import { isOperatorCaller, isOwnerOperatorCaller } from "../../server-methods/agent-config-writer.js";
 import type { GatewayClient } from "../../server-methods/types.js";
 import { runContactChannelTest } from "./contactsChannelTest.js";
 
@@ -634,13 +634,19 @@ export function registerContactsGateway(api: PlayerOnePluginApi): void {
     ok(respond, { deletedId: id });
   });
 
-  register("contacts.channels.reorder", async ({ params, respond }) => {
+  register("contacts.channels.reorder", async ({ params, respond, client }) => {
     const contactId = stringField(params, "contactId");
     if (!contactId) {
       return fail(respond, "missing_field", "contactId is required");
     }
     if (!Array.isArray(params?.orderedRowIds)) {
       return fail(respond, "missing_field", "orderedRowIds array is required");
+    }
+    // The operator card's order is which alert channel is tried first: only the owner's own connection changes it.
+    // Judged on the live contact, as `reorderChannels` resolves it.
+    const target = getContact(contactId);
+    if (target && isPrimaryOperatorContactId(target.id) && !isOwnerOperatorCaller(client)) {
+      return fail(respond, "owner_only", "Only the owner's own connection can reorder the operator's channels");
     }
     try {
       const channels = reorderChannels(contactId, params.orderedRowIds);

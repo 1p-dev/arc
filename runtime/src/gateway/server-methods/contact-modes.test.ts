@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createContact } from "../../flowdown/runtime/contacts.js";
 import { ensureOperatorCard } from "../../flowdown/runtime/operator-card.js";
 import {
   CONTACTS_MODES_CHANGED_EVENT,
@@ -12,7 +13,7 @@ import { clearNotificationChannelsForTests } from "../../notifications/registry.
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
 import { eventProjectScopeOf } from "../event-project-scope.js";
 import { projectScopeOf } from "../method-project-scope.js";
-import { authorizeOperatorScopesForMethod, READ_SCOPE, WRITE_SCOPE } from "../method-scopes.js";
+import { ADMIN_SCOPE, authorizeOperatorScopesForMethod, READ_SCOPE, WRITE_SCOPE } from "../method-scopes.js";
 import { createGatewayBroadcaster } from "../server-broadcast.js";
 import { GATEWAY_EVENTS, listGatewayMethods } from "../server-methods-list.js";
 import { coreGatewayHandlers } from "../server-methods.js";
@@ -50,7 +51,7 @@ async function invoke(
   return result!;
 }
 
-function makeWsClient(scopes: string[]) {
+function makeWsClient(scopes: string[], clientId = "webchat-ui") {
   const frames: Array<{ event?: string; payload?: unknown }> = [];
   const client: GatewayWsClient = {
     socket: {
@@ -63,7 +64,7 @@ function makeWsClient(scopes: string[]) {
     connect: {
       minProtocol: 1,
       maxProtocol: 1,
-      client: { id: "webchat-ui", version: "1.0.0", platform: "web", mode: "ui" },
+      client: { id: clientId, version: "1.0.0", platform: "web", mode: "ui" },
       role: "operator",
       scopes,
     },
@@ -133,8 +134,10 @@ describe("contacts.modes.* gateway RPCs and contacts.modes.changed event (N-06)"
 
   it("supports full CRUD, switch, override, end, warnings, and refusals through the RPC handlers", async () => {
     const operator = ensureOperatorCard();
+    // The owner's own page: the writes on the operator card ask the owner flag.
+    const owner = makeWsClient([ADMIN_SCOPE, WRITE_SCOPE]).client;
 
-    const listed = await invoke("contacts.modes.list");
+    const listed = await invoke("contacts.modes.list", {}, owner);
     expect(listed.ok).toBe(true);
     expect(listed.payload.contactId).toBe(operator.id);
     expect((listed.payload.modes as Array<{ id: string }>).map((m) => m.id)).toEqual([
@@ -145,59 +148,68 @@ describe("contacts.modes.* gateway RPCs and contacts.modes.changed event (N-06)"
       "sleep",
     ]);
 
-    const gotDefault = await invoke("contacts.modes.get");
+    const gotDefault = await invoke("contacts.modes.get", {}, owner);
     expect(gotDefault.ok).toBe(true);
     expect((gotDefault.payload.mode as { id: string }).id).toBe("current");
 
-    const gotMissing = await invoke("contacts.modes.get", { modeId: "does-not-exist" });
+    const gotMissing = await invoke("contacts.modes.get", { modeId: "does-not-exist" }, owner);
     expect(gotMissing.ok).toBe(false);
     expect(gotMissing.payload.error).toBe("mode_not_found");
 
-    const created = await invoke("contacts.modes.create", {
-      name: "Weekend",
-      routing: {
-        urgent: { channels: [], strategy: "all-at-once" },
-        normal: { channels: [], strategy: "all-at-once" },
-        low: { channels: [], strategy: "all-at-once" },
+    const created = await invoke(
+      "contacts.modes.create",
+      {
+        name: "Weekend",
+        routing: {
+          urgent: { channels: [], strategy: "all-at-once" },
+          normal: { channels: [], strategy: "all-at-once" },
+          low: { channels: [], strategy: "all-at-once" },
+        },
+        instructions: "Only truly urgent items.",
       },
-      instructions: "Only truly urgent items.",
-    });
+      owner,
+    );
     expect(created.ok).toBe(true);
     const createdMode = created.payload.mode as { id: string; name: string };
     expect(createdMode.name).toBe("Weekend");
     expect((created.payload.warnings as Array<{ code: string }>)[0]?.code).toBe("urgent_goes_nowhere");
 
-    const badRef = await invoke("contacts.modes.create", {
-      name: "Invalid",
-      routing: {
-        urgent: { channels: ["ROW:bad"], strategy: "all-at-once" },
-        normal: { channels: [], strategy: "all-at-once" },
-        low: { channels: [], strategy: "all-at-once" },
+    const badRef = await invoke(
+      "contacts.modes.create",
+      {
+        name: "Invalid",
+        routing: {
+          urgent: { channels: ["ROW:bad"], strategy: "all-at-once" },
+          normal: { channels: [], strategy: "all-at-once" },
+          low: { channels: [], strategy: "all-at-once" },
+        },
       },
-    });
+      owner,
+    );
     expect(badRef.ok).toBe(false);
     expect(badRef.payload.error).toBe("invalid_mode_channel_ref");
 
-    const updated = await invoke("contacts.modes.update", {
-      modeId: createdMode.id,
-      name: "Weekend Quiet",
-    });
+    const updated = await invoke("contacts.modes.update", { modeId: createdMode.id, name: "Weekend Quiet" }, owner);
     expect(updated.ok).toBe(true);
     expect((updated.payload.mode as { name: string }).name).toBe("Weekend Quiet");
 
-    const switched = await invoke("contacts.modes.switch", {
-      modeId: createdMode.id,
-      endsAt: new Date(Date.now() + 60 * 60_000).toISOString(),
-      // Wire setBy is ignored; handler derives actor from the authenticated caller (P3-3).
-      setBy: { kind: "system", id: "migration", label: "Spoofed" },
-    });
+    const switched = await invoke(
+      "contacts.modes.switch",
+      {
+        modeId: createdMode.id,
+        endsAt: new Date(Date.now() + 60 * 60_000).toISOString(),
+        // Wire setBy is ignored; handler derives actor from the authenticated caller (P3-3).
+        setBy: { kind: "system", id: "migration", label: "Spoofed" },
+      },
+      owner,
+    );
     expect(switched.ok).toBe(true);
     const activeAfterSwitch = switched.payload.active as { modeId: string; setBy: { kind: string; label?: string } };
     expect(activeAfterSwitch.modeId).toBe(createdMode.id);
     expect(activeAfterSwitch.setBy).toEqual({ kind: "operator", label: "You" });
     expect((switched.payload.previous as { modeId: string }).modeId).toBe("current");
 
-    const deleteActive = await invoke("contacts.modes.delete", { modeId: createdMode.id });
+    const deleteActive = await invoke("contacts.modes.delete", { modeId: createdMode.id }, owner);
     expect(deleteActive.ok).toBe(false);
     expect(deleteActive.payload.error).toBe("mode_is_active");
 
@@ -213,25 +225,51 @@ describe("contacts.modes.* gateway RPCs and contacts.modes.changed event (N-06)"
         },
       },
     } as GatewayWsClient;
+    // An API key has no owner flag, so its stamp is checked on another contact's modes (the operator card refuses it).
+    const supplier = createContact({ displayName: "Supplier", kind: "customer" });
+    const supplierRouting = {
+      urgent: { channels: ["*"], strategy: "best-one" },
+      normal: { channels: [], strategy: "all-at-once" },
+      low: { channels: [], strategy: "all-at-once" },
+    };
+    const supplierModeIds: string[] = [];
+    for (const name of ["Away", "Out"]) {
+      const made = await invoke(
+        "contacts.modes.create",
+        { contactId: supplier.id, name, routing: supplierRouting },
+        owner,
+      );
+      expect(made.ok, JSON.stringify(made.payload)).toBe(true);
+      supplierModeIds.push((made.payload.mode as { id: string }).id);
+    }
+    const [awayId, outId] = supplierModeIds;
+    expect((await invoke("contacts.modes.switch", { contactId: supplier.id, modeId: awayId }, owner)).ok).toBe(true);
+    const supplierSwitched = await invoke(
+      "contacts.modes.switch",
+      { contactId: supplier.id, modeId: outId, endsAt: new Date(Date.now() + 60 * 60_000).toISOString() },
+      owner,
+    );
+    expect(supplierSwitched.ok, JSON.stringify(supplierSwitched.payload)).toBe(true);
     const ended = await invoke(
       "contacts.modes.end",
-      { setBy: { kind: "system", id: "spoof", label: "Spoofed" } },
+      { contactId: supplier.id, setBy: { kind: "system", id: "spoof", label: "Spoofed" } },
       apiKeyClient,
     );
-    expect(ended.ok).toBe(true);
+    expect(ended.ok, JSON.stringify(ended.payload)).toBe(true);
     expect(ended.payload.ended).toBe(true);
     const activeAfterEnd = ended.payload.active as {
       modeId: string;
       setBy: { kind: string; id?: string; label?: string };
     };
-    expect(activeAfterEnd.modeId).toBe("current");
+    expect(activeAfterEnd.modeId).toBe(awayId);
     expect(activeAfterEnd.setBy).toEqual({
       kind: "agent",
       id: "contact_harness_1",
       label: "Codex Harness",
     });
 
-    // This installation's own apps are stamped as an agent with their app caller key and title (N4).
+    // This installation's own apps are stamped as an agent with their app caller key and title (N4). This one an owner
+    // minted, so it holds the owner flag on the operator card.
     const appClient = {
       ...makeWsClient([WRITE_SCOPE]).client,
       internal: {
@@ -241,6 +279,7 @@ describe("contacts.modes.* gateway RPCs and contacts.modes.changed event (N-06)"
           title: "Mode Switcher",
           scopeProjectId: "proj-1",
           credential: "cred-1",
+          mintedByOwner: true,
         },
       },
     } as GatewayWsClient;
@@ -267,9 +306,129 @@ describe("contacts.modes.* gateway RPCs and contacts.modes.changed event (N-06)"
       label: "Mode Switcher (Arc app)",
     });
 
-    const deleted = await invoke("contacts.modes.delete", { modeId: createdMode.id });
+    const deleted = await invoke("contacts.modes.delete", { modeId: createdMode.id }, owner);
     expect(deleted.ok).toBe(true);
     expect(deleted.payload.deleted).toBe(true);
+  });
+
+  it("refuses the five writes on the operator card to a caller without the owner flag; the owner's paths are allowed", async () => {
+    const operator = ensureOperatorCard();
+    const owner = makeWsClient([ADMIN_SCOPE, WRITE_SCOPE]).client;
+    const routing = {
+      urgent: { channels: ["*"], strategy: "best-one" },
+      normal: { channels: [], strategy: "all-at-once" },
+      low: { channels: [], strategy: "all-at-once" },
+    };
+    const seeded = await invoke("contacts.modes.create", { name: "Seeded", routing }, owner);
+    expect(seeded.ok, JSON.stringify(seeded.payload)).toBe(true);
+    const seededId = (seeded.payload.mode as { id: string }).id;
+
+    const app = (mintedByOwner: boolean): GatewayWsClient =>
+      ({
+        ...makeWsClient([WRITE_SCOPE]).client,
+        internal: {
+          app: {
+            source: "arc",
+            name: "mode-switcher",
+            title: "Mode Switcher",
+            scopeProjectId: "proj-1",
+            credential: `appcred_${"c".repeat(32)}`, // secret-scan-ok -- test mark
+            mintedByOwner,
+          },
+        },
+      }) as GatewayWsClient;
+    const refused: Array<[string, GatewayWsClient | null]> = [
+      ["write-only device", makeWsClient([WRITE_SCOPE]).client],
+      ["app no owner minted", app(false)],
+      [
+        "API key without the owner switch",
+        {
+          ...makeWsClient([WRITE_SCOPE]).client,
+          internal: {
+            apiKeyCaller: {
+              keyId: "ak_test",
+              contactId: "contact_harness_1",
+              displayName: "Codex Harness",
+              scopes: [],
+              allowedMethods: new Set(["contacts.modes.switch"]),
+            },
+          },
+        } as GatewayWsClient,
+      ],
+      ["no connection", null],
+    ];
+    const writes: Array<[keyof typeof contactModesHandlers, Record<string, unknown>]> = [
+      ["contacts.modes.create", { name: "Hijack", routing }],
+      ["contacts.modes.update", { modeId: seededId, name: "Renamed" }],
+      ["contacts.modes.delete", { modeId: seededId }],
+      ["contacts.modes.switch", { modeId: "sleep" }],
+      ["contacts.modes.end", {}],
+    ];
+    for (const [who, client] of refused) {
+      for (const [method, params] of writes) {
+        // Both shapes: contactId left out (it defaults to the operator card) and named.
+        for (const target of [{}, { contactId: operator.id }]) {
+          const result = await invoke(method, { ...params, ...target }, client);
+          expect(result.ok, `${who} ${method} ${JSON.stringify(target)}`).toBe(false);
+          expect(result.payload.error, `${who} ${method}`).toBe("owner_only");
+        }
+      }
+    }
+    // Nothing moved: the seeded mode is still there under its name and the operator is still in Current.
+    const after = await invoke("contacts.modes.list", {}, owner);
+    expect((after.payload.active as { modeId: string }).modeId).toBe("current");
+    const modes = after.payload.modes as Array<{ id: string; name: string }>;
+    expect(modes.find((m) => m.id === seededId)?.name).toBe("Seeded");
+    expect(modes.some((m) => m.name === "Hijack")).toBe(false);
+
+    // The owner's paths: the Control UI, the phone and the admin CLI (admin operator connections) and an app an owner
+    // minted.
+    const allowed: Array<[string, GatewayWsClient]> = [
+      ["Control UI", makeWsClient([ADMIN_SCOPE, WRITE_SCOPE], "player-one-control-ui").client],
+      ["phone", makeWsClient([ADMIN_SCOPE, WRITE_SCOPE], "player-one-ios").client],
+      ["admin CLI", makeWsClient([ADMIN_SCOPE], "cli").client],
+      ["owner-minted app", app(true)],
+    ];
+    for (const [who, client] of allowed) {
+      const switched = await invoke("contacts.modes.switch", { modeId: "sleep" }, client);
+      expect(switched.ok, `${who} switch ${JSON.stringify(switched.payload)}`).toBe(true);
+      const ended = await invoke("contacts.modes.end", {}, client);
+      expect(ended.ok, `${who} end ${JSON.stringify(ended.payload)}`).toBe(true);
+      const created = await invoke("contacts.modes.create", { name: `By ${who}`, routing }, client);
+      expect(created.ok, `${who} create ${JSON.stringify(created.payload)}`).toBe(true);
+      const createdId = (created.payload.mode as { id: string }).id;
+      const updated = await invoke("contacts.modes.update", { modeId: createdId, name: `By ${who} 2` }, client);
+      expect(updated.ok, `${who} update`).toBe(true);
+      const deleted = await invoke("contacts.modes.delete", { modeId: createdId }, client);
+      expect(deleted.ok, `${who} delete`).toBe(true);
+    }
+
+    // Another contact's modes.
+    const writer = makeWsClient([WRITE_SCOPE]).client;
+    const other = createContact({ displayName: "Supplier", kind: "customer" });
+    const otherIds: string[] = [];
+    for (const name of ["Away", "Out"]) {
+      const made = await invoke("contacts.modes.create", { contactId: other.id, name, routing }, writer);
+      expect(made.ok, JSON.stringify(made.payload)).toBe(true);
+      otherIds.push((made.payload.mode as { id: string }).id);
+    }
+    const [otherAway, otherOut] = otherIds;
+    const otherUpdated = await invoke(
+      "contacts.modes.update",
+      { contactId: other.id, modeId: otherOut, name: "Off" },
+      writer,
+    );
+    expect(otherUpdated.ok).toBe(true);
+    expect((await invoke("contacts.modes.switch", { contactId: other.id, modeId: otherAway }, writer)).ok).toBe(true);
+    const timed = { contactId: other.id, modeId: otherOut, endsAt: new Date(Date.now() + 60 * 60_000).toISOString() };
+    expect((await invoke("contacts.modes.switch", timed, writer)).ok).toBe(true);
+    const otherEnded = await invoke("contacts.modes.end", { contactId: other.id }, writer);
+    expect(otherEnded.payload.ended).toBe(true);
+    expect((await invoke("contacts.modes.delete", { contactId: other.id, modeId: otherOut }, writer)).ok).toBe(true);
+
+    // An unknown contact still answers as the store does, not as a refusal.
+    const unknown = await invoke("contacts.modes.switch", { contactId: "no-such-contact", modeId: "sleep" }, writer);
+    expect(unknown.payload.error).toBe("contact_not_found");
   });
 
   it("bridges contacts.modes.changed to WRITE_SCOPE clients only and drops on unsubscribe", () => {
