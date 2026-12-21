@@ -6,7 +6,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeProvidersStore, setProvidersDbPathForTests, upsertProvider } from "../providers/store.js";
 import { DEFAULT_ACCOUNT_POOL_ID, readAccountPool, writeAccountPool } from "../routing/pools-store.js";
 import { closeRoutingStore, setRoutingDbPathForTests } from "../routing/store.js";
@@ -40,6 +40,8 @@ function seedPools(g1: string[]) {
 }
 
 beforeEach(() => {
+  // A released removal guard schedules a reconcile: keep it inside each test, never after its state dir is gone.
+  vi.useFakeTimers();
   for (const k of ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_AUTH_SINGLE_STORE", "PLAYER_ONE_AGENT_DIR"]) {
     saved[k] = process.env[k];
   }
@@ -56,6 +58,9 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  // Run a reconcile a released guard scheduled while this test's state is still here (it also frees the schedule).
+  vi.runOnlyPendingTimers();
+  vi.useRealTimers();
   clearRuntimeAuthProfileStoreSnapshots();
   closeProvidersStore();
   closeRoutingStore();
@@ -202,5 +207,28 @@ describe("reconcileAccountPoolMembership: temporarily absent accounts keep their
 
     releaseOuter();
     expect(isProviderBeingRemovedFromPools("cliproxy")).toBe(false);
+  });
+  it("places a same-provider re-add made during the removal once the removal ends", () => {
+    const apiKey = { type: "api_key", provider: "anthropic", key: "test-a" }; // secret-scan-ok -- inert test fixture
+    const openaiKey = { type: "api_key", provider: "openai", key: "test-o" }; // secret-scan-ok -- inert test fixture
+    writeAuthProfiles({ "anthropic:a": apiKey });
+    writeAccountPool({
+      id: DEFAULT_ACCOUNT_POOL_ID,
+      name: "Default Pool",
+      isDefault: true,
+      accountOrder: ["anthropic:a"],
+      strategy: { kind: "inherit" },
+    });
+
+    const release = beginProviderPoolRemoval(["openai"]);
+    // The operator connects openai again while its removal is still in flight: every reconcile skips it.
+    writeAuthProfiles({ "anthropic:a": apiKey, "openai:default": openaiKey });
+    expect(reconcileAccountPoolMembership({ stateDir }).placed).toEqual([]);
+    vi.advanceTimersByTime(1000);
+    expect(readAccountPool(DEFAULT_ACCOUNT_POOL_ID)?.accountOrder).toEqual(["anthropic:a"]);
+
+    release();
+    vi.advanceTimersByTime(250);
+    expect(readAccountPool(DEFAULT_ACCOUNT_POOL_ID)?.accountOrder).toEqual(["anthropic:a", "openai:default"]);
   });
 });

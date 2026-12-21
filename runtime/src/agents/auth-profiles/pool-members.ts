@@ -93,13 +93,20 @@ export function beginProviderPoolRemoval(providerIds: readonly string[]): () => 
       return;
     }
     released = true;
+    let cleared = false;
     for (const key of keys) {
       const next = (removingProviders.get(key) ?? 0) - 1;
       if (next <= 0) {
         removingProviders.delete(key);
+        cleared = true;
       } else {
         removingProviders.set(key, next);
       }
+    }
+    // A connect of the same provider inside the window was skipped by every reconcile it caused: place it now, as an
+    // account write would. Reconcile only adds, so a provider that is really gone places nothing.
+    if (cleared) {
+      scheduleAccountPoolMembershipReconcile();
     }
   };
 }
@@ -208,21 +215,24 @@ export function reconcileAccountPoolMembership(params?: { stateDir?: string }): 
 let scheduled: ReturnType<typeof setTimeout> | undefined;
 let stopWatcher: (() => void) | undefined;
 
+/** One reconcile shortly from now, coalescing a burst (a sync writes many) into one run. */
+function scheduleAccountPoolMembershipReconcile(): void {
+  if (scheduled) {
+    return;
+  }
+  scheduled = setTimeout(() => {
+    scheduled = undefined;
+    reconcileAccountPoolMembership();
+  }, 250);
+  scheduled.unref?.();
+}
+
 /** Reconcile shortly after account writes, coalescing a burst (a sync writes many) into one run. Starts once. */
 export function startAccountPoolMembershipWatcher(): () => void {
   if (stopWatcher) {
     return stopWatcher;
   }
-  const off = onAuthProfileStoreSnapshotsCleared(() => {
-    if (scheduled) {
-      return;
-    }
-    scheduled = setTimeout(() => {
-      scheduled = undefined;
-      reconcileAccountPoolMembership();
-    }, 250);
-    scheduled.unref?.();
-  });
+  const off = onAuthProfileStoreSnapshotsCleared(scheduleAccountPoolMembershipReconcile);
   stopWatcher = () => {
     off();
     stopWatcher = undefined;
