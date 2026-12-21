@@ -17,10 +17,18 @@
  */
 
 import { GatewayClient } from "../client.js";
+import {
+  isLoopbackGatewayUrl,
+  isPreConnectHandshakeTimeoutClose,
+  LOOPBACK_HANDSHAKE_RETRY_BACKOFF_MS,
+  LOOPBACK_HANDSHAKE_RETRY_MAX,
+} from "../handshake-retry.js";
+
+class PreConnectHandshakeTimeoutError extends Error {}
 
 export async function withLoopbackGateway<T>(
   fn: (client: LoopbackGatewayClient) => Promise<T>,
-  opts: { requestTimeoutMs?: number } = {},
+  opts: { requestTimeoutMs?: number; handshakeRetryBackoffMs?: number } = {},
 ): Promise<T> {
   const port = process.env.PLAYER_ONE_GATEWAY_PORT?.trim() || "18789";
   const url = `ws://127.0.0.1:${port}`;
@@ -32,6 +40,7 @@ export async function withLoopbackGateway<T>(
     url,
     token,
     requestTimeoutMs: opts.requestTimeoutMs ?? 30_000,
+    ...(opts.handshakeRetryBackoffMs !== undefined ? { handshakeRetryBackoffMs: opts.handshakeRetryBackoffMs } : {}),
   });
   try {
     return await fn(client);
@@ -51,6 +60,7 @@ export async function connectGatewayClient(params: {
   url: string;
   token?: string;
   requestTimeoutMs: number;
+  handshakeRetryBackoffMs?: number;
 }): Promise<LoopbackGatewayClient> {
   const client = new LoopbackGatewayClient(params);
   await client.connect();
@@ -66,10 +76,30 @@ export class LoopbackGatewayClient {
       url: string;
       token?: string;
       requestTimeoutMs: number;
+      handshakeRetryBackoffMs?: number;
     },
   ) {}
 
-  connect(): Promise<void> {
+  async connect(): Promise<void> {
+    const maxAttempts = isLoopbackGatewayUrl(this.options.url) ? 1 + LOOPBACK_HANDSHAKE_RETRY_MAX : 1;
+    const backoffMs = this.options.handshakeRetryBackoffMs ?? LOOPBACK_HANDSHAKE_RETRY_BACKOFF_MS;
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        await this.connectOnce();
+        return;
+      } catch (err) {
+        if (err instanceof PreConnectHandshakeTimeoutError && attempt + 1 < maxAttempts) {
+          if (backoffMs > 0) {
+            await new Promise<void>((resolve) => setTimeout(resolve, backoffMs));
+          }
+          continue;
+        }
+        throw err;
+      }
+    }
+  }
+
+  private connectOnce(): Promise<void> {
     return new Promise((resolve, reject) => {
       let settled = false;
       let timer: ReturnType<typeof setTimeout> | null = null;
@@ -83,6 +113,7 @@ export class LoopbackGatewayClient {
         }
         if (err) {
           this.client?.stop();
+          this.client = null;
           reject(err);
           return;
         }
@@ -112,7 +143,12 @@ export class LoopbackGatewayClient {
         onClose: (code, reason) => {
           this.connected = false;
           if (!settled) {
-            finish(new Error(`loopback gateway closed: ${code} ${reason}`.trim()));
+            const message = `loopback gateway closed: ${code} ${reason}`.trim();
+            finish(
+              isPreConnectHandshakeTimeoutClose(code, reason)
+                ? new PreConnectHandshakeTimeoutError(message)
+                : new Error(message),
+            );
           }
         },
       });

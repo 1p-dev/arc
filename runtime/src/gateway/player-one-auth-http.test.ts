@@ -3301,3 +3301,33 @@ describe("sign in with Player One", () => {
     expect(oidc.revoked).toEqual([]);
   });
 });
+
+describe("gateway-status selfHosted signal", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("includes selfHosted: true when PLAYER_ONE_DEPLOY is compose", async () => {
+    vi.stubEnv("PLAYER_ONE_DEPLOY", "compose");
+    const service = await createService();
+    const handler = createPlayerOneAuthHttpHandler({ service, gatewayProbe: async () => true });
+    const res = await dispatch(handler, { path: "/api/auth/gateway-status" });
+    expect(res.status).toBe(200);
+    expect(parseJson(res)).toMatchObject({ gatewayReachable: true, selfHosted: true });
+  });
+
+  it.each([
+    ["unset", undefined],
+    ["empty", ""],
+    ["helm", "helm"],
+    ["mixed case", "Compose"],
+  ])("omits selfHosted when PLAYER_ONE_DEPLOY is %s (hosted tenants and mai)", async (_label, value) => {
+    vi.stubEnv("PLAYER_ONE_DEPLOY", value);
+    const service = await createService();
+    const handler = createPlayerOneAuthHttpHandler({ service, gatewayProbe: async () => true });
+    const res = await dispatch(handler, { path: "/api/auth/gateway-status" });
+    expect(res.status).toBe(200);
+    const body = parseJson(res) as Record<string, unknown>;
+    expect("selfHosted" in body).toBe(false);
+  });
+});

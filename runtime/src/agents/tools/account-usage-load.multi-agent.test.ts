@@ -176,6 +176,45 @@ describe("readAccountUsage cooldowns across per-agent auth stores", () => {
     });
   });
 
+  it("shows a hold other than usageCooldownUntil: the latest of cooldownUntil, disabledUntil and a model cooldown", async () => {
+    // Relative to the real clock: the store load drops model cooldowns already past it.
+    const now = Date.now();
+    await writeStore(path.join(root, "agents", "main", "agent"), {
+      profiles: {
+        "anthropic:held": { type: "token", provider: "anthropic", token: "tkn-held" },
+        "anthropic:model-only": { type: "token", provider: "anthropic", token: "tkn-model" },
+        "anthropic:free": { type: "token", provider: "anthropic", token: "tkn-free" },
+      },
+      usageStats: {
+        "anthropic:held": {
+          usageCooldownUntil: now + HOUR,
+          usageCooldownReason: "5h-limit",
+          disabledUntil: now + 3 * HOUR,
+          disabledReason: "auth",
+          modelCooldowns: { "claude-opus": { until: now + 5 * HOUR, reason: "rate_limit" } },
+        },
+        "anthropic:model-only": {
+          modelCooldowns: { "claude-opus": { until: now + 2 * HOUR, reason: "rate_limit" } },
+        },
+        // Past holds are not holds.
+        "anthropic:free": { cooldownUntil: now - HOUR },
+      },
+    });
+    mocks.peekProviderUsageSummary.mockReturnValue({
+      warmProviders: ["anthropic"],
+      providers: [makeSnapshot("anthropic:held"), makeSnapshot("anthropic:model-only"), makeSnapshot("anthropic:free")],
+    });
+
+    const lookup = readAccountUsage({ refresh: [], now });
+    expect(lookup({ id: "anthropic:held", provider: "anthropic" })).toMatchObject({
+      cooldown: { until: new Date(now + 5 * HOUR).toISOString(), reason: "auth" },
+    });
+    expect(lookup({ id: "anthropic:model-only", provider: "anthropic" })).toMatchObject({
+      cooldown: { until: new Date(now + 2 * HOUR).toISOString(), reason: "rate_limit" },
+    });
+    expect(lookup({ id: "anthropic:free", provider: "anthropic" })).toMatchObject({ cooldown: null });
+  });
+
   it("ignores a corrupt secondary store without hiding cooldowns from other dirs", async () => {
     const helperUntil = NOW + 3 * HOUR;
     const corruptDir = path.join(root, "agents", "corrupt", "agent");

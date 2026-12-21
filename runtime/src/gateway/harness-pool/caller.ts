@@ -13,6 +13,8 @@
  */
 
 import { harnessWaitOf } from "../../acp/harness-wait.js";
+import { getAgentHarness } from "../../agents/agent-harness/store.js";
+import { isHarnessId } from "../../canon/harnesses/index.js";
 import type { SessionEntry, SessionPoolAssignedBy } from "../../config/sessions/types.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { readSessionProjectId } from "../../projects/pool-read.js";
@@ -21,6 +23,7 @@ import { harnessOfSeat } from "../../seat-keys/harness-session-seat.js";
 import { readSeatKeyRow } from "../../seat-keys/store.js";
 import type { SeatKeyRow } from "../../seat-keys/types.js";
 import { harnessAccountsOf } from "../../sessions/session-account.js";
+import { readSessionTarget } from "../../sessions/session-target.js";
 import { loadSessionEntry } from "../session-utils.lookup.js";
 
 const log = createSubsystemLogger("gateway/harness-pool");
@@ -43,6 +46,11 @@ export type HarnessCaller = {
   sessionPoolId?: string;
   sessionPoolAssignedBy?: SessionPoolAssignedBy;
   sessionPoolInheritedFromOperator?: true;
+  /**
+   * True when the session carries a runtime-recorded harness `sessionTarget` for an ordinary Arc agent
+   * (no `agent_harness` row), so Rule 5 pool settlement stays on Default Pool rather than `harnessPool:<harness>`.
+   */
+  ordinaryAgentHarnessSession?: true;
   /** The session's row says it is waiting for an account to come back (`acp.waiting`, `acp/harness-wait.ts`). */
   waitingUntil?: number;
   /**
@@ -92,8 +100,25 @@ export function resolveHarnessCaller(
       // held to its harness's list.
       log.warn(`evt=harness-caller-session-unread key=${keyId} error=${String(error)}`);
     }
-    const harness = entry?.acp?.agent?.trim().toLowerCase() || seatHarness;
+    const targetState = entry ? readSessionTarget({ sessionKey: seat.sessionKey, entry }) : undefined;
+    const boundHarnessTarget =
+      targetState?.status === "valid" && targetState.target.kind === "harness" ? targetState.target : undefined;
+    const harness = boundHarnessTarget?.harness || entry?.acp?.agent?.trim().toLowerCase() || seatHarness;
     const agentId = seat.agentId?.trim() || resolveAgentIdFromSessionKey(seat.sessionKey);
+    const ordinaryAgentHarnessSession = (() => {
+      if (!boundHarnessTarget) {
+        return undefined;
+      }
+      const targetAgentId = boundHarnessTarget.agentId.trim();
+      if (!targetAgentId || isHarnessId(targetAgentId)) {
+        return undefined;
+      }
+      try {
+        return getAgentHarness(targetAgentId) === undefined ? (true as const) : undefined;
+      } catch {
+        return undefined;
+      }
+    })();
     const liveProjectId = (() => {
       try {
         return deps.projectOf?.(seat.sessionKey)?.trim() || undefined;
@@ -127,6 +152,7 @@ export function resolveHarnessCaller(
       ...(sessionPoolId ? { sessionPoolId } : {}),
       ...(sessionPoolAssignedBy ? { sessionPoolAssignedBy } : {}),
       ...(sessionPoolInheritedFromOperator ? { sessionPoolInheritedFromOperator: true as const } : {}),
+      ...(ordinaryAgentHarnessSession ? { ordinaryAgentHarnessSession } : {}),
       ...(waiting ? { waitingUntil: waiting.until } : {}),
       ...(Object.keys(accounts).length > 0 ? { accounts } : {}),
       ...(Object.keys(accountConversations).length > 0 ? { accountConversations } : {}),

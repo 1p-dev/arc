@@ -285,4 +285,169 @@ describe("the operator's Allow on a harness-pool card", () => {
     expect(() => applyHarnessPoolRequest(card, w.deps)).toThrow(/holds another key/);
     expect(w.records.has("claude")).toBe(false);
   });
+
+  it("adds another project's plan account with via=card when its card is approved, and refuses drift or unconfirmed cross-project billing cards", () => {
+    const w = world({
+      "anthropic:beta": signIn("beta"),
+      "openai:beta-key": key("openai"),
+    });
+    let currentOwner = "Beta";
+    w.deps.resolveOtherProject = (_poolId, profileId) =>
+      profileId === "anthropic:beta" || profileId === "openai:beta-key"
+        ? { accountProject: currentOwner, harnessProject: "Alpha" }
+        : undefined;
+
+    const otherProjectCard = {
+      kind: "harness-pool" as const,
+      harness: "claude",
+      harnessLabel: "Claude Code",
+      profileId: "anthropic:beta",
+      provider: "anthropic",
+      label: "Beta Sign-In",
+      phrase: "in_your_plan" as const,
+      code: "harness_pool_account_in_other_project" as const,
+      otherProject: "Beta",
+      harnessProject: "Alpha",
+    };
+
+    // Moving to a different project before Allow refuses as stale and writes nothing.
+    currentOwner = "Gamma";
+    expect(() => applyHarnessPoolRequest(otherProjectCard, w.deps)).toThrow(/Ask again/);
+    expect(w.records.has("claude")).toBe(false);
+
+    // Billing-only card (without cross-project confirmation) refuses when account belongs to another project.
+    currentOwner = "Beta";
+    expect(() =>
+      applyHarnessPoolRequest(
+        {
+          ...card,
+          profileId: "openai:beta-key",
+          fingerprint: credentialIdentity(w.store, "openai:beta-key"),
+        },
+        w.deps,
+      ),
+    ).toThrow(/Beta/);
+    expect(w.records.has("claude")).toBe(false);
+
+    // Approved cross-project card writes the entry with via=card and the confirmed project.
+    applyHarnessPoolRequest(otherProjectCard, w.deps);
+    expect(w.records.get("claude")?.accounts.at(-1)).toEqual({
+      profileId: "anthropic:beta",
+      yes: { at: NOW, via: "card", phrase: "in_your_plan", otherProject: "Beta" },
+    });
+  });
+});
+
+describe("adding another project's account to a harness's list", () => {
+  it("refuses an operator add without confirmOtherProject, names both projects, and accepts with confirmOtherProject recording via=page", () => {
+    const w = world({ "anthropic:beta": signIn("beta") });
+    w.deps.resolveOtherProject = (_poolId, profileId) =>
+      profileId === "anthropic:beta" ? { accountProject: "Beta", harnessProject: "Alpha" } : undefined;
+
+    // Operator add without confirmOtherProject is refused and writes nothing.
+    const refused = w.edit({ action: "add", profileId: "anthropic:beta" }, { via: "page" });
+    expect(refused).toMatchObject({
+      ok: false,
+      code: "harness_pool_account_in_other_project",
+      otherProject: "Beta",
+      harnessProject: "Alpha",
+      phrase: "in_your_plan",
+    });
+    expect(refused.ok === false && refused.message).toContain("Beta");
+    expect(refused.ok === false && refused.message).toContain("Alpha");
+    expect(w.records.has("claude")).toBe(false);
+
+    // Non-operator (agent) add without yes is refused with the same code and writes nothing.
+    const agentRefused = w.edit({ action: "add", profileId: "anthropic:beta" });
+    expect(agentRefused).toMatchObject({
+      ok: false,
+      code: "harness_pool_account_in_other_project",
+      otherProject: "Beta",
+      harnessProject: "Alpha",
+    });
+    expect(w.records.has("claude")).toBe(false);
+
+    // Operator add with confirmOtherProject succeeds and records yes with via=page.
+    const confirmed = w.edit(
+      { action: "add", profileId: "anthropic:beta" },
+      { via: "page", confirmOtherProject: true },
+    );
+    expect(confirmed.ok).toBe(true);
+    if (confirmed.ok) {
+      expect(confirmed.confirmedOtherProject).toBe("Beta");
+    }
+    expect(w.records.get("claude")?.accounts.at(-1)).toEqual({
+      profileId: "anthropic:beta",
+      yes: { at: NOW, via: "page", phrase: "in_your_plan", otherProject: "Beta" },
+    });
+
+    // Moving the already-confirmed account keeps its yes without asking again.
+    expect(w.ids(w.edit({ action: "add", profileId: "anthropic:beta", position: 0 }))[0]).toBe("anthropic:beta");
+  });
+
+  it("requires confirmOtherProject for another project's billing account too, and leaves same-project adds unchanged", () => {
+    const w = world({ "openai:beta-key": key("openai") });
+    w.deps.resolveOtherProject = (_poolId, profileId) =>
+      profileId === "openai:beta-key" ? { accountProject: "Beta", harnessProject: "Alpha" } : undefined;
+
+    // Same-project plan account add is unchanged (no yes stored).
+    const sameProject = w.edit({ action: "add", profileId: "anthropic:home", position: 0 }, { via: "page" });
+    expect(sameProject.ok).toBe(true);
+    expect(w.records.get("claude")?.accounts).toEqual([{ profileId: "anthropic:home" }]);
+
+    // Another project's billing account is refused without confirmOtherProject.
+    expect(w.edit({ action: "add", profileId: "openai:beta-key" }, { via: "page" })).toMatchObject({
+      ok: false,
+      code: "harness_pool_account_in_other_project",
+      otherProject: "Beta",
+      harnessProject: "Alpha",
+      phrase: "pay_per_use",
+    });
+
+    // With confirmOtherProject, both fingerprint and otherProject are recorded in yes.
+    const confirmed = w.edit(
+      { action: "add", profileId: "openai:beta-key" },
+      { via: "page", confirmOtherProject: true },
+    );
+    expect(confirmed.ok).toBe(true);
+    expect(w.records.get("claude")?.accounts.at(-1)).toEqual({
+      profileId: "openai:beta-key",
+      yes: {
+        at: NOW,
+        via: "page",
+        phrase: "pay_per_use",
+        fingerprint: expect.stringMatching(/^key:/),
+        otherProject: "Beta",
+      },
+    });
+  });
+
+  it("fails closed when the account's project cannot be resolved or the resolver throws", () => {
+    const w = world({ "anthropic:orphan": signIn("orphan") });
+    w.deps.resolveOtherProject = () => ({
+      accountProject: "an unresolved project",
+      harnessProject: "Alpha",
+      unresolved: true,
+    });
+
+    const unresolved = w.edit({ action: "add", profileId: "anthropic:orphan" }, { via: "page" });
+    expect(unresolved).toMatchObject({
+      ok: false,
+      code: "harness_pool_account_in_other_project",
+      unresolvedProject: true,
+    });
+    expect(w.records.has("claude")).toBe(false);
+
+    // Throwing resolver also fails closed and writes nothing.
+    w.deps.resolveOtherProject = () => {
+      throw new Error("db unavailable");
+    };
+    const thrown = w.edit({ action: "add", profileId: "anthropic:orphan" }, { via: "page" });
+    expect(thrown).toMatchObject({
+      ok: false,
+      code: "harness_pool_account_in_other_project",
+      unresolvedProject: true,
+    });
+    expect(w.records.has("claude")).toBe(false);
+  });
 });

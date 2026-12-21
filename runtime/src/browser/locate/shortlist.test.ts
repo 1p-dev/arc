@@ -8,8 +8,8 @@ import { describe, expect, it } from "vitest";
 import type { LocateCandidate } from "./candidates.js";
 import { closest, exactMatch, LOCATE_MAX_OPTIONS, PAGE_TOP_KEPT, shortlist } from "./shortlist.js";
 
-function candidate(order: number, label: string, near = ""): LocateCandidate {
-  return { ref: `e${order}`, role: "link", label, near, section: "", after: "", order };
+function candidate(order: number, label: string, near = "", role = "link"): LocateCandidate {
+  return { ref: `e${order}`, role, label, near, section: "", after: "", order };
 }
 
 /** A long article: hundreds of links whose context is full of common words. */
@@ -61,6 +61,58 @@ describe("exactMatch", () => {
 
   it("finds nothing for a phrase that is not a whole label", () => {
     expect(exactMatch(page, "sign")).toBeNull();
+  });
+
+  it("accepts a single exact role-and-name match without needing a model", () => {
+    const controls = [
+      candidate(10, "Approve", "", "button"),
+      candidate(11, "Query with supplier", "", "button"),
+      candidate(12, "API key", "", "textbox"),
+      candidate(13, "Show key", "", "button"),
+    ];
+    expect(exactMatch(controls, "the Approve button")?.ref).toBe("e10");
+    expect(exactMatch(controls, 'the "Approve" button')?.ref).toBe("e10");
+    expect(exactMatch(controls, "button Approve")?.ref).toBe("e10");
+    expect(exactMatch(controls, "the API key input field")?.ref).toBe("e12");
+    expect(exactMatch(controls, "the Show key button")?.ref).toBe("e13");
+    // Missing target still returns null so the model/caller refuses it.
+    expect(exactMatch(controls, "the Save provider button")).toBeNull();
+  });
+
+  it("accepts a lone searchbox for 'the search box' and stays null when ambiguous or absent", () => {
+    const one = [
+      candidate(4, "Search by name, reference or town", "", "searchbox"),
+      candidate(5, "Email", "", "textbox"),
+    ];
+    expect(exactMatch(one, "the search box")?.ref).toBe("e4");
+    expect(exactMatch(one, "searchbox")?.ref).toBe("e4");
+    // Two searchboxes are ambiguous: leave to the model.
+    const two = [...one, candidate(6, "Filter products", "", "searchbox")];
+    expect(exactMatch(two, "the search box")).toBeNull();
+    // No searchbox and no element named "Search": never falls back to an unrelated textbox.
+    expect(exactMatch([candidate(5, "Email", "", "textbox")], "the search box")).toBeNull();
+    // Generic role alone ("the button") never blindly picks a lone button.
+    expect(exactMatch([candidate(7, "Delete", "", "button")], "the button")).toBeNull();
+  });
+
+  it("uses the role to disambiguate when a link and a button share a label, and stays null for two buttons", () => {
+    const mixed = [candidate(1, "Approve", "", "link"), candidate(2, "Approve", "", "button")];
+    expect(exactMatch(mixed, "the Approve button")?.ref).toBe("e2");
+    expect(exactMatch(mixed, "the Approve link")?.ref).toBe("e1");
+    expect(exactMatch(mixed, "Approve")).toBeNull();
+    const dupButtons = [candidate(2, "Approve", "", "button"), candidate(3, "Approve", "", "button")];
+    expect(exactMatch(dupButtons, "the Approve button")).toBeNull();
+  });
+
+  it("matches desktop UIA and macOS AX control roles intentionally via locateAmong", () => {
+    const winControls = [candidate(1, "Save", "", "Button"), candidate(2, "Email", "", "Edit")];
+    expect(exactMatch(winControls, "the Save button")?.ref).toBe("e1");
+    expect(exactMatch(winControls, "the Email field")?.ref).toBe("e2");
+    expect(exactMatch(winControls, "the button")).toBeNull();
+
+    const macControls = [candidate(3, "Save", "", "AXButton"), candidate(4, "Email", "", "AXTextField")];
+    expect(exactMatch(macControls, "the Save button")?.ref).toBe("e3");
+    expect(exactMatch(macControls, "the Email text field")?.ref).toBe("e4");
   });
 });
 

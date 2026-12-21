@@ -21,7 +21,7 @@ import { connectApp, judgeReady } from "./app-bridge-handshake";
 
 export const APP_FRAME_SANDBOX = "allow-scripts allow-downloads";
 
-/** Feature permissions delegated to the app frame (copy buttons in `__ui/chat-thread`). */
+/** Feature permissions delegated to the app frame (copy buttons in app pages). */
 export const APP_FRAME_ALLOW = "clipboard-write";
 
 export type AppFrameFault = "left" | "lost-sandbox" | "second-ready";

@@ -5,10 +5,13 @@ import {
   registeredExecutionKind,
   rosterHarnessOf,
 } from "../agents/agent-harness/execution-kind.js";
+import { getAgentHarness } from "../agents/agent-harness/store.js";
 import { agentNameFrom } from "../agents/agent-name.js";
 import { isBootstrapAgentRegistration, listAgentIds, resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { resolveContextTokensForModel } from "../agents/context.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../agents/defaults.js";
+import { ownModelRefOf } from "../agents/harness-chat-model/own-chat-models.js";
+import { lastOwnOfferedModels } from "../agents/harness-chat-model/own-offered-models.js";
 import {
   isOwnSignInHarnessMeta,
   recordedHarnessModelRef,
@@ -37,6 +40,7 @@ import {
 } from "../agents/subagent-registry.js";
 import { resolveAttemptThinking } from "../agents/thinking-resolution.js";
 import { type AgentExecutionKind, DEFAULT_AGENT_EXECUTION_KIND } from "../canon/agent-execution-kind.js";
+import { harnessDefinitionOf, harnessOwnDefaultModel } from "../canon/harnesses/index.js";
 import type { ThinkingSource } from "../canon/thinking-precedence.js";
 import { sessionKeysMatchingFirstText } from "../chat-catalog/first-text-search.js";
 import { type PlayerOneConfig, loadConfig } from "../config/config.js";
@@ -66,7 +70,7 @@ import { createSubsystemLogger } from "../logging/subsystem.js";
 import { getTurnHoldForSession, type TurnPauseReason } from "../process/turn-budget.js";
 import { normalizeAgentId, normalizeMainKey, parseAgentSessionKey } from "../routing/session-key.js";
 import { resolveSessionAccount } from "../sessions/session-account.js";
-import { isCronRunSessionKey } from "../sessions/session-key-utils.js";
+import { isAcpSessionKey, isCronRunSessionKey } from "../sessions/session-key-utils.js";
 import { leadKeyOf, leadLinkOf } from "../sessions/session-lineage.js";
 import { readSessionTarget } from "../sessions/session-target.js";
 import { yieldTurnIfDue } from "../shared/event-loop-turns.js";
@@ -899,6 +903,52 @@ function differingRequestedModel(
   return requestedProvider ? `${requestedProvider}/${requestedModel}` : requestedModel;
 }
 
+function resolveHarnessDefaultModelRef(
+  cfg: PlayerOneConfig,
+  agentId: string | undefined,
+  acpAgent: string | undefined,
+): { provider?: string; model?: string } {
+  const normalizedAgentId = agentId?.trim() || undefined;
+  let row: ReturnType<typeof getAgentHarness>;
+  if (normalizedAgentId) {
+    try {
+      row = getAgentHarness(normalizedAgentId);
+    } catch {
+      row = undefined;
+    }
+  }
+  const harnessId =
+    acpAgent?.trim() ||
+    row?.harness?.trim() ||
+    (normalizedAgentId && harnessDefinitionOf(normalizedAgentId) ? normalizedAgentId : undefined);
+  const definition = harnessDefinitionOf(harnessId);
+  const configuredModel = row?.model?.trim();
+  if (configuredModel) {
+    if (definition?.models.own) {
+      const ownRef = ownModelRefOf(definition, configuredModel);
+      if (ownRef) {
+        return splitModelRef(ownRef);
+      }
+    } else {
+      const parsed = resolveModelIdentityFromRaw(cfg, configuredModel);
+      if (parsed) {
+        return parsed;
+      }
+    }
+  }
+  if (definition?.models.own) {
+    const offered =
+      (normalizedAgentId ? lastOwnOfferedModels(normalizedAgentId)?.available : undefined) ??
+      definition.models.own.known.map((model) => model.value);
+    const defaultValue = harnessOwnDefaultModel(definition, offered);
+    const defaultRef = ownModelRefOf(definition, defaultValue);
+    if (defaultRef) {
+      return splitModelRef(defaultRef);
+    }
+  }
+  return {};
+}
+
 export function resolveSessionModelIdentityRef(
   cfg: PlayerOneConfig,
   entry?:
@@ -908,18 +958,22 @@ export function resolveSessionModelIdentityRef(
   fallbackModelRef?: string,
   defaultModelCache?: AgentDefaultModelCache,
   transcriptModel?: { provider?: string; model?: string },
+  sessionKey?: string,
 ): { provider?: string; model?: string } {
   const fromTranscript = resolveModelIdentityFromRaw(cfg, transcriptModel?.model, transcriptModel?.provider);
   const fromEntry = resolveModelIdentityFromRaw(cfg, entry?.model, entry?.modelProvider);
 
   // A coding-harness chat's turns write the actual ran model to its transcript on every step, never to `entry.model`,
   // and `acp.currentModel` may not yet be persisted (or may lag a mid-turn switch). Prefer the latest turn's transcript
-  // model first, then `entry.model`, then the ACP record (`currentModel`, else `runtimeOptions.model`), and never fall
-  // through to the instance's embedded route default — a model an ACP harness session never ran (T-6c1d8e2f9a47).
-  if (entry?.acp) {
-    const ownSignIn = isOwnSignInHarnessMeta(entry.acp);
+  // model first, then `entry.model`, then the ACP record (`currentModel`, else `runtimeOptions.model`), then the
+  // harness's own default model (from its agent_harness row or definition), and never fall through to the instance's
+  // embedded route default — a model an ACP harness session never ran. Guard on `isAcpSessionKey(sessionKey)` too so
+  // even an `:acp:` row lacking `entry.acp` never inherits the gateway's chat default.
+  const isAcpSession = Boolean(entry?.acp || isAcpSessionKey(sessionKey));
+  if (isAcpSession) {
+    const ownSignIn = isOwnSignInHarnessMeta(entry?.acp);
     if (fromTranscript) {
-      if (!fromTranscript.provider && ownSignIn) {
+      if (!fromTranscript.provider && ownSignIn && entry?.acp) {
         const ownRef = recordedHarnessOwnModelRef(entry.acp, fromTranscript.model);
         if (ownRef) {
           return splitModelRef(ownRef);
@@ -930,19 +984,23 @@ export function resolveSessionModelIdentityRef(
     if (fromEntry) {
       return fromEntry;
     }
-    const harnessRef = recordedHarnessModelRef(entry.acp);
-    if (harnessRef) {
-      return splitModelRef(harnessRef);
+    if (entry?.acp) {
+      const harnessRef = recordedHarnessModelRef(entry.acp);
+      if (harnessRef) {
+        return splitModelRef(harnessRef);
+      }
     }
-    const overrideModel = entry.modelOverride?.trim();
+    const overrideModel = entry?.modelOverride?.trim();
     if (overrideModel) {
-      const overrideProvider = entry.providerOverride?.trim();
-      const ownRef = recordedHarnessOwnModelRef(
-        entry.acp,
-        overrideProvider ? `${overrideProvider}/${overrideModel}` : overrideModel,
-      );
-      if (ownRef) {
-        return splitModelRef(ownRef);
+      const overrideProvider = entry?.providerOverride?.trim();
+      if (entry?.acp) {
+        const ownRef = recordedHarnessOwnModelRef(
+          entry.acp,
+          overrideProvider ? `${overrideProvider}/${overrideModel}` : overrideModel,
+        );
+        if (ownRef) {
+          return splitModelRef(ownRef);
+        }
       }
       if (!ownSignIn) {
         const parsedOverride = resolveModelIdentityFromRaw(cfg, overrideModel, overrideProvider);
@@ -953,9 +1011,11 @@ export function resolveSessionModelIdentityRef(
     }
     const fallbackRef = fallbackModelRef?.trim();
     if (fallbackRef) {
-      const ownRef = recordedHarnessOwnModelRef(entry.acp, fallbackRef);
-      if (ownRef) {
-        return splitModelRef(ownRef);
+      if (entry?.acp) {
+        const ownRef = recordedHarnessOwnModelRef(entry.acp, fallbackRef);
+        if (ownRef) {
+          return splitModelRef(ownRef);
+        }
       }
       if (!ownSignIn) {
         const parsedFallback = resolveModelIdentityFromRaw(cfg, fallbackRef);
@@ -964,7 +1024,7 @@ export function resolveSessionModelIdentityRef(
         }
       }
     }
-    return {};
+    return resolveHarnessDefaultModelRef(cfg, agentId, entry?.acp?.agent);
   }
 
   if (fromEntry) {
@@ -1099,8 +1159,10 @@ export function buildGatewaySessionRow(params: {
     sessionAgentId,
     subagentRun?.model,
     params.agentDefaultModelCache,
+    undefined,
+    key,
   );
-  const needsTranscriptModel = Boolean(entry?.acp && !entry?.model?.trim());
+  const needsTranscriptModel = Boolean((entry?.acp || isAcpSessionKey(key)) && !entry?.model?.trim());
   const transcriptUsage =
     params.includeTranscriptUsageFallback !== false &&
     (needsTranscriptModel ||
@@ -1123,10 +1185,18 @@ export function buildGatewaySessionRow(params: {
         })
       : null;
   const resolvedModel = transcriptUsage?.model
-    ? resolveSessionModelIdentityRef(cfg, entry, sessionAgentId, subagentRun?.model, params.agentDefaultModelCache, {
-        provider: transcriptUsage.modelProvider,
-        model: transcriptUsage.model,
-      })
+    ? resolveSessionModelIdentityRef(
+        cfg,
+        entry,
+        sessionAgentId,
+        subagentRun?.model,
+        params.agentDefaultModelCache,
+        {
+          provider: transcriptUsage.modelProvider,
+          model: transcriptUsage.model,
+        },
+        key,
+      )
     : initialModel;
   const modelProvider = resolvedModel.provider;
   const model = resolvedModel.model;

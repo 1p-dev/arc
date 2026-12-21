@@ -19,6 +19,22 @@ export const DECIDING_LEVEL_WORDS: Readonly<Record<DecidingLevel, string>> = {
   nothing: "used automatically: it follows its account",
 };
 
+/**
+ * A row the catalogue marks `manualOnly` (picked by name, never by Auto, a need or a router's automatic lists). It
+ * says so whichever level decided it: a row that "follows its account" is still not used automatically. The
+ * `models.list` row carries `manualOnly` from the catalogue row it matches (a router row included).
+ */
+export const BY_HAND_ONLY_WORDS =
+  "only when picked: the catalogue marks this model by hand only, so Auto, a need and the router's automatic lists never choose it";
+
+/** The compact flag for a row the catalogue marks by hand only. */
+export const BY_HAND_ONLY_FLAG = "by-hand-only";
+
+/** The words for a row's deciding level, or the by-hand-only words when the catalogue marks the row so (and it is not off). */
+export function decidingLevelWords(level: DecidingLevel, manualOnly: boolean | undefined): string {
+  return manualOnly === true && level !== "off" ? BY_HAND_ONLY_WORDS : DECIDING_LEVEL_WORDS[level];
+}
+
 /** A row's billing phrase in a compact row's flags. */
 export const BILLING_FLAGS: Readonly<Record<BillingPhrase, string>> = {
   in_your_plan: "bill:plan",
@@ -38,7 +54,9 @@ export const ROW_DECISION_LEGEND =
   "off for it, as long as that account cannot bill; needs-ok = the operator switched it on, but its account bills " +
   "and was never allowed for this kind: nothing uses it, and a call or a pin of yours that names it is refused too, " +
   "until the operator allows the account for the kind (providers use_for, never ask_pin; the operator's own pick " +
-  "still runs). A row with none of these and no off: flag follows its account and is used automatically.";
+  "still runs). by-hand-only = the catalogue marks the model so: Auto, a need and the router's automatic lists never " +
+  "choose it, whatever its account says; it still serves when picked. A row with none of these and no off: flag " +
+  "follows its account and is used automatically.";
 
 /** The flag for a row the operator allowed whose account bills and was never allowed for the kind (canon `needsOk`). */
 export const NEEDS_OK_FLAG = "needs-ok";
