@@ -32,6 +32,7 @@ import { isRetiredCatalogueModel } from "../../agents/providers/discovered-model
 import { foldEffortVariantEntries, stripEffortFromModelName } from "../../agents/providers/effort-variant-folding.js";
 import { getCatalogChangeGeneration } from "../../agents/providers/events.js";
 import { providersStoreRevision, readProviders } from "../../agents/providers/store.js";
+import { readPoolAccountSetForDisplay } from "../../agents/routing/pools-store.js";
 import { collectRoutedModelKeys } from "../../agents/routing/router.js";
 import { routingStoreRevision } from "../../agents/routing/store.js";
 import { authProfileDisplayName } from "../../canon/account-name.js";
@@ -188,15 +189,20 @@ function servingAccountLabel(store: AuthProfileStore, profileId: string): string
 }
 
 function formatServingRefusal(store: AuthProfileStore, refusal: OnlyWhenPickedRefusal): WireModelServingRefusal {
-  const placedId = refusal.placed[0];
-  const keptOutId = refusal.keptOut[0];
+  const placedId = (refusal.namedPlaced ?? refusal.placed)[0];
+  const keptOutId = (refusal.namedKeptOut ?? refusal.keptOut)[0];
   const placedLabel = placedId ? servingAccountLabel(store, placedId) : undefined;
   const keptOutLabel = keptOutId ? servingAccountLabel(store, keptOutId) : undefined;
-  const why =
-    placedId && accountUseRefusal(store, placedId)
+  const why = placedId
+    ? accountUseRefusal(store, placedId)
       ? `${placedLabel ?? "Your default account"} is switched off in Arc.`
-      : `${placedLabel ?? "Your default account"} can't serve this right now.`;
-  const message = `${why} ${keptOutLabel ?? "The remaining account"} is used for chat only when you pick it.`;
+      : `${placedLabel ?? "Your default account"} can't serve this right now.`
+    : undefined;
+  const message = !keptOutId
+    ? why
+      ? `${why} Other accounts are used for chat only when you pick them, so Arc won't fall back to them.`
+      : "No account in this chat's account pool is set to serve chat automatically, so Arc won't fall back to accounts that are used only when you pick them."
+    : `${why ? `${why} ` : ""}${keptOutLabel ?? "The remaining account"} is used for chat only when you pick it.`;
   return {
     code: "only_when_picked",
     message,
@@ -253,6 +259,7 @@ function resolveChatServingAccount(params: {
           kind: "chat",
           modelId: params.modelId,
           keptOut: usableKeptOut,
+          visibleAccounts: () => readPoolAccountSetForDisplay(params.poolId),
         });
         if (refusal) {
           return { servingRefusal: formatServingRefusal(store, refusal) };

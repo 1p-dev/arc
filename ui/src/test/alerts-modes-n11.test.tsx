@@ -26,12 +26,6 @@ const mocks = vi.hoisted(() => {
         };
       },
     },
-    operatorRequests: {
-      requests: [] as unknown[],
-      notices: [] as unknown[],
-      respond: vi.fn(async () => true),
-      cancel: vi.fn(async () => true),
-    },
     tab: "modes" as "modes" | "channels" | "history",
     setTab: vi.fn(),
   };
@@ -39,10 +33,6 @@ const mocks = vi.hoisted(() => {
 
 vi.mock("@/gateway/hooks", () => ({
   useGateway: () => mocks.gateway,
-}));
-
-vi.mock("@/gateway/jobsApi", () => ({
-  useOperatorRequests: () => mocks.operatorRequests,
 }));
 
 vi.mock("@/site-assist/SiteAssistContext", () => ({

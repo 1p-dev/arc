@@ -325,7 +325,7 @@ describe("the provider access seam follows the turn's account pool", () => {
       });
       await expect(resolveApiKeyForProvider({ provider: "typesafe", store: held })).rejects.toMatchObject({
         reason: "auth",
-        message: expect.stringContaining('pool "g1"'),
+        message: "TypeSafe isn't in this chat's account pool, G1.",
       });
     });
     await runInTurnUseScope({ ...INSIDE, poolId: "default" }, async () => {
@@ -343,8 +343,8 @@ describe("the provider access seam follows the turn's account pool", () => {
     const held = {
       version: 1,
       profiles: {
-        "brave:placed": { type: "api_key", provider: "brave", key: DEFAULT_KEY },
-        "brave:picked": { type: "api_key", provider: "brave", key: G1_KEY },
+        "brave:placed": { type: "api_key", provider: "brave", key: DEFAULT_KEY, metadata: { displayName: "placed" } },
+        "brave:picked": { type: "api_key", provider: "brave", key: G1_KEY, metadata: { displayName: "picked" } },
       },
       accountKindPlaces: { "brave:picked": { places: { "web-search": "not_routable" } } },
     } as unknown as AuthProfileStore;
@@ -357,10 +357,108 @@ describe("the provider access seam follows the turn's account pool", () => {
       const answer = ask(use, "g1");
       expect(answer).toMatchObject({ ok: false, reason: "only-when-picked" });
       expect((answer as { profileId?: string }).profileId).not.toBe("brave:placed");
+      const message = (answer as { message?: string }).message ?? "";
+      // Wording names only accounts in G1, never Default's placed account.
+      expect(message).toContain("picked");
+      expect(message).not.toContain("placed");
     }
     expect(ask({ automatic: true }, "g1")).toMatchObject({ ok: false, reason: "kept-out" });
     // Default's own chat still takes its placed account.
     expect(ask({ automatic: true }, "default")).toMatchObject({ ok: true, profileId: "brave:placed" });
+  });
+
+  it("only-when-picked wording in a G1 chat names G1's own placed account when one exists, never Default's", () => {
+    writePool("default", "Default Pool", ["brave:default-placed"]);
+    writePool("g1", "G1", ["brave:g1-placed", "brave:g1-picked"]);
+    const held = {
+      version: 1,
+      profiles: {
+        "brave:default-placed": {
+          type: "api_key",
+          provider: "brave",
+          key: DEFAULT_KEY,
+          metadata: { displayName: "default-placed" },
+        },
+        "brave:g1-placed": {
+          type: "api_key",
+          provider: "brave",
+          key: G1_KEY,
+          metadata: { displayName: "g1-placed" },
+        },
+        "brave:g1-picked": {
+          type: "api_key",
+          provider: "brave",
+          key: G1_KEY,
+          metadata: { displayName: "g1-picked" },
+        },
+      },
+      arcUse: { "brave:g1-placed": { allowed: false, by: "operator", at: "2026-12-16T10:00:00.000Z" } },
+      accountKindPlaces: { "brave:g1-picked": { places: { "web-search": "not_routable" } } },
+    } as unknown as AuthProfileStore;
+    const answer = providerAccessStatus(
+      { provider: "brave", kind: "web-search", onPurpose: true, turnContext: { ...INSIDE, poolId: "g1" } },
+      deps(held),
+    );
+    expect(answer).toMatchObject({ ok: false, reason: "only-when-picked" });
+    const message = (answer as { message?: string }).message ?? "";
+    expect(message).toContain("g1-placed");
+    expect(message).toContain("g1-picked");
+    expect(message).not.toContain("default-placed");
+  });
+
+  it("chat order only-when-picked refusal in a G1 chat never names Default's placed account", async () => {
+    const { resolveAuthProfileOrderForUse } = await import("../auth-profiles/order.js");
+    const { onlyWhenPickedMessage } = await import("../auth-profiles/routability.js");
+    writePool("default", "Default Pool", ["xai:default-placed"]);
+    writePool("g1", "G1", ["xai:g1-picked"]);
+    const held = {
+      version: 1,
+      profiles: {
+        "xai:default-placed": {
+          type: "oauth",
+          provider: "xai",
+          access: DEFAULT_KEY,
+          metadata: { displayName: "default-placed" },
+        },
+        "xai:g1-picked": {
+          type: "api_key",
+          provider: "xai",
+          key: G1_KEY,
+          metadata: { displayName: "g1-picked" },
+        },
+      },
+      accountPlace: { "xai:default-placed": "routable", "xai:g1-picked": "not_routable" },
+    } as unknown as AuthProfileStore;
+    const order = resolveAuthProfileOrderForUse({
+      store: held,
+      provider: "xai",
+      modelId: "grok-4",
+      poolId: "g1",
+      routableFor: "chat",
+      turnContext: INSIDE,
+    });
+    expect(order.order).toEqual([]);
+    expect(order.onlyWhenPicked).toBeDefined();
+    const message = onlyWhenPickedMessage(held, order.onlyWhenPicked!, { ...INSIDE, poolId: "g1" });
+    expect(message).toContain("g1-picked");
+    expect(message).not.toContain("default-placed");
+  });
+
+  it("readPoolAccountSetForDisplay fails closed when routing.db becomes unreadable after pools were seen", () => {
+    seedPools();
+    expect(poolFenceSeen.isPoolFenceSeen()).toBe(true);
+    expect(poolsStore.readPoolAccountSetForDisplay("g1")).toEqual(new Set(["brave:g1"]));
+    expect(poolsStore.readPoolAccountSetForDisplay("default")).toEqual(new Set(["brave:default", "typesafe:default"]));
+
+    // Point routing.db at an existing directory so SQLite cannot open it.
+    const unreadableDir = mkdtempSync(path.join(dir, "unreadable-routing-db-"));
+    setRoutingDbPathForTests(unreadableDir);
+
+    // After pools were seen, unreadable routing.db fails closed to an empty set even on Default,
+    // so refusal wording never names another pool's accounts.
+    expect(poolsStore.readPoolAccountSetForDisplay("default")).toEqual(new Set());
+    expect(poolsStore.readPoolAccountSetForDisplay(undefined)).toEqual(new Set());
+    expect(poolsStore.readPoolAccountSetForDisplay("g1")).toEqual(new Set());
   });
 
   it("resolves the key of the pool's own account through the real key door, with the turn's pool and no other", async () => {

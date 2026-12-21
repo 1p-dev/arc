@@ -98,6 +98,7 @@ import type { FailoverReason } from "./pi-embedded-helpers.js";
 import { isLikelyContextOverflowError } from "./pi-embedded-helpers.js";
 import { isModelSwitchRequest } from "./pi-embedded-runner/run/model-switch-seam.js";
 import { playerOnePlanUsedUpWhileResting } from "./player-one-plan-resting.js";
+import { describeProviderNotInPool } from "./providers/provider-access-message.js";
 import { providerDisplayName } from "./providers/provider-issue.js";
 import { type ChatRowJudge, readChatRowJudge } from "./routing/chat-row-routability.js";
 import { turnedOffRefusal } from "./routing/kind-resolver.js";
@@ -1895,7 +1896,12 @@ export async function runWithModelFallback<T>(params: {
           : activePoolId === UNREADABLE_ACCOUNT_POOL_ID
             ? ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL
             : hasHardPoolFence || poolFenced
-              ? `No eligible account in pool "${activePoolId ?? "default"}" for ${candidate.provider}/${candidate.model}`
+              ? describeProviderNotInPool({
+                  provider: candidate.provider,
+                  poolId: activePoolId,
+                  routableFor: "chat",
+                  outside: effectiveTurnUseContext(params.turnContext).outside,
+                })
               : `No eligible account in the allowed payer set for ${candidate.provider}/${candidate.model}`;
         const skipReason = turnRefusal ? ("no_usable_account" as const) : ("auth" as const);
         attempts.push({

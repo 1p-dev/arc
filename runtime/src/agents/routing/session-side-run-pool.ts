@@ -4,7 +4,7 @@ import { resolveStorePath } from "../../config/sessions/paths.js";
 import type { SessionPoolAssignedBy } from "../../config/sessions/types.js";
 import { getSessionProjectId } from "../../projects/store.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
-import { resolveActivePoolForContext, type ActivePoolResolutionDeps } from "./active-pool.js";
+import { resolveActivePoolForContext, sessionRowPoolInput, type ActivePoolResolutionDeps } from "./active-pool.js";
 
 /**
  * The account pool a one-shot model run made for a chat pays from: the chat's own, as its turns resolve it (session,
@@ -22,7 +22,9 @@ import { resolveActivePoolForContext, type ActivePoolResolutionDeps } from "./ac
 export function resolveSessionPoolIdForSideRun(
   params: { sessionKey?: string; agentId?: string },
   deps?: {
-    readSessionPool?: (sessionKey: string) => { poolId?: string; poolAssignedBy?: SessionPoolAssignedBy } | undefined;
+    readSessionPool?: (
+      sessionKey: string,
+    ) => { poolId?: string; poolAssignedBy?: SessionPoolAssignedBy; poolInheritedFromOperator?: true } | undefined;
     readSessionProjectId?: (sessionKey: string) => string;
     poolDeps?: ActivePoolResolutionDeps;
   },
@@ -36,8 +38,7 @@ export function resolveSessionPoolIdForSideRun(
   const projectId = (deps?.readSessionProjectId ?? getSessionProjectId)(sessionKey);
   const resolved = resolveActivePoolForContext(
     {
-      ...(entry?.poolId ? { sessionPoolId: entry.poolId } : {}),
-      ...(entry?.poolAssignedBy ? { sessionPoolAssignedBy: entry.poolAssignedBy } : {}),
+      ...sessionRowPoolInput(entry),
       agentId,
       projectId,
     },
@@ -49,8 +50,14 @@ export function resolveSessionPoolIdForSideRun(
 function readSessionPoolEntry(
   sessionKey: string,
   agentId: string,
-): { poolId?: string; poolAssignedBy?: SessionPoolAssignedBy } | undefined {
+): { poolId?: string; poolAssignedBy?: SessionPoolAssignedBy; poolInheritedFromOperator?: true } | undefined {
   const storePath = resolveStorePath(loadConfig().session?.store, { agentId });
   const entry = SessionStore.get(storePath, sessionKey);
-  return entry ? { poolId: entry.poolId, poolAssignedBy: entry.poolAssignedBy } : undefined;
+  return entry
+    ? {
+        poolId: entry.poolId,
+        poolAssignedBy: entry.poolAssignedBy,
+        ...(entry.poolInheritedFromOperator ? { poolInheritedFromOperator: true as const } : {}),
+      }
+    : undefined;
 }

@@ -1,6 +1,6 @@
 // Plain JSON Schema objects -- no external dependencies needed for workspace plugins.
 
-import { APP_PLACES } from "../../../apps/types.js";
+import { APP_PAGE_ITEMS_MAX, APP_PLACES, ARC_PAGE_IDS, PAGE_ITEM_SCOPES } from "../../../apps/types.js";
 import { FlowdownCredentialIdentitySchema } from "../../../flowdown/credential-identity.js";
 import { OAUTH_PROVIDERS } from "../../../orchestration/types.js";
 import { PUBLIC_CHATS_PARAM, PUBLIC_CHATS_PARAM_DESCRIPTION } from "../../../sessions/public-chat-param.js";
@@ -1177,9 +1177,9 @@ export const PanelsInput = {
     },
     kind: {
       type: "string",
-      enum: ["file", "folder", "url", "browser", "flow", "forge", "provider-approval", "card", "app"],
+      enum: ["file", "folder", "url", "browser", "flow", "forge", "provider-approval", "card", "app", "page"],
       description:
-        "open only. file: one workspace file (documents, Markdown, PDF, Word, Excel, images, video, code, HTML pages with their own CSS and JS). folder: the workspace file browser. url: a hosted site or any web page (hosting mounts, dev servers, external sites). browser: the managed browser's live view from oc_browser start_login. flow: a flow's FLOW.md file (flows/<name>/FLOW.md) in the flow visualiser. forge: the agent template catalogue. provider-approval: a provider waiting for the person's approval. card: a card you showed in this chat with ui_show, moved into a tab (to show a new card in a tab, give ui_show placement tab instead). app: one of Arc's own apps made for a side panel, live (the live arc app, arc-live, shows the arc).",
+        "open only. file: one workspace file (documents, Markdown, PDF, Word, Excel, images, video, code, HTML pages with their own CSS and JS). folder: the workspace file browser. url: a hosted site or any web page (hosting mounts, dev servers, external sites). browser: the managed browser's live view from oc_browser start_login. flow: a flow's FLOW.md file (flows/<name>/FLOW.md) in the flow visualiser. forge: the agent template catalogue. provider-approval: a provider waiting for the person's approval. card: a card you showed in this chat with ui_show, moved into a tab (to show a new card in a tab, give ui_show placement tab instead). app: one of Arc's own apps made for a side panel, live (the live arc app, arc-live, shows the arc). page: a configurable page (such as dashboard or a sidebar page from apps pages list), rendered live in the side panel.",
     },
     title: {
       type: "string",
@@ -1219,6 +1219,7 @@ export const PanelsInput = {
     providerId: { type: "string", description: "provider-approval: the provider waiting for approval." },
     uiId: { type: "string", description: "card: the uiId ui_show returned for a card in this chat." },
     appName: { type: "string", description: "app: the app's name, such as arc-live." },
+    pageId: { type: "string", description: 'page: the configurable page\'s id, such as "dashboard".' },
     focus: {
       type: "boolean",
       description: "open only. false opens the tab without switching the person's view to it. Default true.",
@@ -1243,9 +1244,24 @@ export const AppsInput = {
   properties: {
     action: {
       type: "string",
-      enum: ["list", "get", "add", "copy", "remove", "place", "unplace", "placements", "prefer"],
+      enum: [
+        "list",
+        "get",
+        "add",
+        "copy",
+        "remove",
+        "place",
+        "unplace",
+        "placements",
+        "prefer",
+        "pages",
+        "page_create",
+        "page_update",
+        "page_delete",
+        "page_reset",
+      ],
       description:
-        "list: Arc's apps and this project's, each with its manifest or why it does not read. get: one app. add: write a new app into this project from files. copy: copy an app into this project under newName. remove: delete one of this project's apps (confirm: true; without it, see what would go). place: put an app on the operator's menu (page), in the side panel's add menu (panel), on the Dashboard (tile) or in a window of its own (window), on the operator's own turns. unplace: take it out of one place, or every place. placements: where apps are placed now. prefer: how an app opens in the side panel, the whole app (panel whole) or one of its tabs alone (panel tab, with tab); or, with fullMap, where Open full map opens Live arc; on the operator's word and own turns.",
+        "list: Arc's apps and this project's, each with its manifest or why it does not read. get: one app. add: write a new app into this project from files. copy: copy an app into this project under newName. remove: delete one of this project's apps (confirm: true; without it, see what would go). place: put an app on the operator's menu (page), in the side panel's add menu (panel), on the Dashboard (tile) or in a window of its own (window), on the operator's turns. unplace: take it out of one place, or every place. placements: where apps are placed now. prefer: how an app opens in the side panel, the whole app (panel whole) or one of its tabs alone (panel tab, with tab); or, with fullMap, where Open full map opens Live arc; on the operator's word and own turns. pages: list pages. page_create/update/delete: manage sidebar pages. page_reset: reset Dashboard.",
     },
     source: {
       type: "string",
@@ -1317,6 +1333,53 @@ export const AppsInput = {
     confirm: {
       type: "boolean",
       description: "remove only: true deletes the app. Without it, the answer says what would go.",
+    },
+    id: {
+      type: "string",
+      description: "page_* slug (reset defaults dashboard).",
+    },
+    title: {
+      type: "string",
+      description: "page_create/update title (1-24 chars).",
+    },
+    icon: {
+      anyOf: [{ type: "null" }, { type: "string" }],
+      description: "page_create/update icon (null clears).",
+    },
+    onMenu: {
+      type: "boolean",
+      description: "page_create/update sidebar toggle.",
+    },
+    items: {
+      type: "array",
+      maxItems: APP_PAGE_ITEMS_MAX,
+      description: "page_create/update tabs.",
+      items: {
+        type: "object",
+        required: ["id", "title", "what"],
+        properties: {
+          id: { type: "string" },
+          title: { type: "string" },
+          scope: { type: "string", enum: PAGE_ITEM_SCOPES },
+          what: {
+            type: "object",
+            required: ["kind"],
+            description: "arc: page; app: ref, view?.",
+            properties: {
+              kind: { type: "string", enum: ["arc", "app"] },
+              page: { type: "string", enum: ARC_PAGE_IDS },
+              ref: {
+                type: "object",
+                properties: {
+                  source: { type: "string", enum: ["arc", "project"] },
+                  name: { type: "string" },
+                },
+              },
+              view: { type: "string" },
+            },
+          },
+        },
+      },
     },
   },
 } as const;
