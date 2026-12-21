@@ -125,9 +125,9 @@ function mintProjectAppMark(projectId = "proj-1p"): AppConnectionMark {
     mintedByOwner: false,
   });
   return {
-    source: record.ref.source,
+    source: "project",
     name: record.ref.name,
-    projectId: record.ref.projectId,
+    projectId,
     scopeProjectId: record.scopeProjectId,
     title: record.title,
     credential: record.credential,
@@ -185,7 +185,7 @@ describe("chat.queue.held, resume/edit clearing deliveryIssue, and read-scope gu
       owner: "test-held",
       logger: { warn: () => {}, info: () => {} },
       hasPersisted: async () => false,
-      trySteer: () => "no_active_run",
+      trySteer: () => false,
       dispatchTurn: async () => {},
       appendFailureNotice: async () => {},
       preprocessComposerAudio: async () => {
@@ -207,9 +207,9 @@ describe("chat.queue.held, resume/edit clearing deliveryIssue, and read-scope gu
     setGatewayComposerQueueService(adapter);
   });
 
-  afterEach(async () => {
+  afterEach(() => {
     clearGatewayComposerQueueService();
-    await service.stop();
+    service.stop();
     mocks.db = null;
     db.close();
   });
