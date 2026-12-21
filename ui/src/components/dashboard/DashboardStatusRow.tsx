@@ -64,7 +64,7 @@ function StatusCard({
   const metricColumns =
     metrics.length === 1 ? "grid-cols-1" : metrics.length === 2 ? "grid-cols-2" : "grid-cols-3";
   const metricsGrid = (
-    <div className={`mt-auto grid gap-2 ${metricColumns}`}>
+    <div className={`mt-auto grid gap-2 pt-3 ${metricColumns}`}>
       {metrics.map((metric) => {
         const content = (
           <>
@@ -167,7 +167,7 @@ function CurrentProjectCard({
           {description}
         </p>
       ) : null}
-      <div className="mt-auto flex items-center gap-3 text-xs tabular-nums text-muted-foreground">
+      <div className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1 pt-2 text-xs tabular-nums text-muted-foreground">
         <span className="whitespace-nowrap">{loading ? "–" : counts?.agent ?? "–"} agents</span>
         <span className="whitespace-nowrap">{loading ? "–" : counts?.workspace ?? "–"} spaces</span>
         <span className="whitespace-nowrap">{loading ? "–" : automationCount ?? "–"} automations</span>
@@ -317,8 +317,13 @@ export function DashboardStatusRow({ feed: automations, children }: { feed: Auto
       : "text-success";
 
   return (
-    <section aria-label="Dashboard overview" className="w-full">
-      <div className="grid w-full grid-cols-1 justify-stretch gap-3 pb-3 pt-1 sm:grid-cols-2 xl:grid-cols-[minmax(0,1.35fr)_minmax(15rem,1fr)_minmax(9rem,1fr)_minmax(12rem,1.2fr)]">
+    <section
+      aria-label="Dashboard overview"
+      className="w-full [container-type:inline-size] [container-name:dashboard-overview]"
+    >
+      {/* Switch column count from this overview's own width rather than the viewport so the cards fit in a
+          side panel beside a chat as well as full-page and on a phone (1 col < 34rem, 2 cols < 55rem, 4 cols >= 55rem). */}
+      <div className="grid w-full grid-cols-1 justify-stretch gap-3 pb-3 pt-1 [@container_dashboard-overview_(min-width:34rem)]:grid-cols-2 [@container_dashboard-overview_(min-width:55rem)]:grid-cols-[minmax(15.25rem,1.35fr)_minmax(14.5rem,1fr)_minmax(10.75rem,1fr)_minmax(12rem,1.15fr)]">
         {projectsEnabled && allProjects ? (
           <AllProjectsCard />
         ) : (

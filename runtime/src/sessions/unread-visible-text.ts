@@ -358,7 +358,7 @@ export type VisibleIndexMessageInput = {
   textOverride?: string;
   /**
    * Lazily resolves the chat's effective `team_chat_display` mode when the row
-   * is a team-chat message. Defaults to `DEFAULT_TEAM_CHAT_DISPLAY` (`"show"`).
+   * is a team-chat message. Defaults to `DEFAULT_TEAM_CHAT_DISPLAY` (`"compact"`).
    */
   resolveTeamChatDisplay?: () => TeamChatDisplayMode;
   /** Optional presence reader for tests; defaults to `surface-presence.ts` `hasReadingSurface`. */

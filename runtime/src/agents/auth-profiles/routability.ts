@@ -328,6 +328,12 @@ export function partitionRoutableProfiles(params: {
   /** The provider's usable accounts the order leaves out, in the order to try them. Absent: none is considered. */
   outside?: readonly string[];
   only?: (profileId: string) => boolean;
+  /**
+   * Optional set of accounts belonging to the turn's active pool (or lazy reader resolved only when a refusal is
+   * built); narrows which accounts are named in `onlyWhenPicked` refusal wording without changing which account is
+   * chosen or refused.
+   */
+  visibleAccounts?: ReadonlySet<string> | (() => ReadonlySet<string> | undefined);
   now?: number;
 }): {
   routable: string[];
@@ -381,6 +387,7 @@ export function partitionRoutableProfiles(params: {
     kind: params.kind,
     ...(params.modelId ? { modelId: params.modelId } : {}),
     keptOut: order,
+    ...(params.visibleAccounts ? { visibleAccounts: params.visibleAccounts } : {}),
   });
   if (onlyWhenPicked) {
     return { routable: [], keptOut, refused: true, onlyWhenPicked };
@@ -426,6 +433,10 @@ export type OnlyWhenPickedRefusal = {
   placed: string[];
   /** The "only when you pick it" accounts that are never their fallback. */
   keptOut: string[];
+  /** Pool-scoped subset of `placed` eligible to be named in refusal wording; absent when unscoped. */
+  namedPlaced?: string[];
+  /** Pool-scoped subset of `keptOut` eligible to be named in refusal wording; absent when unscoped. */
+  namedKeptOut?: string[];
 };
 
 /**
@@ -435,6 +446,10 @@ export type OnlyWhenPickedRefusal = {
  * Arc, cooling or unusable, the kept-out accounts are its fallback, which they never are: refused. Only a pick of the
  * account itself (`model@profile`, the picker's account row) uses it. `keptOut` is the candidates that would serve;
  * answers undefined when none is kept out or nothing is placed.
+ *
+ * When `visibleAccounts` names the turn's active pool, the refusal decision stays install-wide (so no account choice or
+ * refusal changes), while `namedPlaced` and `namedKeptOut` keep the refusal wording inside the turn's pool so it never
+ * names another pool's account.
  */
 export function onlyWhenPickedRefusal(params: {
   store: AuthProfileStore;
@@ -442,6 +457,7 @@ export function onlyWhenPickedRefusal(params: {
   kind: RoutableKind;
   modelId?: string;
   keptOut: readonly string[];
+  visibleAccounts?: ReadonlySet<string> | (() => ReadonlySet<string> | undefined);
 }): OnlyWhenPickedRefusal | undefined {
   const keptOut = params.keptOut.filter(
     (profileId) =>
@@ -461,12 +477,24 @@ export function onlyWhenPickedRefusal(params: {
     kind: params.kind,
     ...(params.modelId ? { modelId: params.modelId } : {}),
   }).filter((profileId) => !keptOut.includes(profileId));
-  return placed.length > 0 ? { code: "only_when_picked", kind: params.kind, placed, keptOut } : undefined;
+  if (placed.length === 0) {
+    return undefined;
+  }
+  const visible = typeof params.visibleAccounts === "function" ? params.visibleAccounts() : params.visibleAccounts;
+  return {
+    code: "only_when_picked",
+    kind: params.kind,
+    placed,
+    keptOut,
+    ...(visible ? { namedPlaced: placed.filter((id) => visible.has(id)) } : {}),
+    ...(visible ? { namedKeptOut: keptOut.filter((id) => visible.has(id)) } : {}),
+  };
 }
 
 /**
  * The refusal in plain words, by the accounts' labels: why the placed account can't serve, and that the other is used
  * only when picked. "xAI (me@) is switched off in Arc. xAI (API key) is used for chat only when you pick it, …"
+ * When the refusal is pool-scoped (`namedPlaced` / `namedKeptOut`), only accounts in the turn's pool are named.
  */
 /** What an outsider is told when "only when you pick it" leaves nothing to fall back on: the reason alone. */
 const ONLY_WHEN_PICKED_FOR_OUTSIDER = "This isn't used automatically in this chat.";
@@ -483,16 +511,29 @@ export function onlyWhenPickedMessage(
   if (effectiveTurnUseContext(turn).outside) {
     return refusal.kind === "chat" ? ONLY_WHEN_PICKED_FOR_OUTSIDER_CHAT : ONLY_WHEN_PICKED_FOR_OUTSIDER;
   }
-  const placedName = accountUseSubject(store, refusal.placed[0] ?? "");
-  const otherName = accountUseSubject(store, refusal.keptOut[0] ?? "");
-  const why = accountUseRefusal(store, refusal.placed[0] ?? "")
-    ? `${placedName} is switched off in Arc.`
-    : `${placedName} can't serve this right now.`;
+  const placedId = (refusal.namedPlaced ?? refusal.placed)[0];
+  const keptOutId = (refusal.namedKeptOut ?? refusal.keptOut)[0];
   const kind = refusal.kind === "chat" ? "chat" : "this";
+  const why = placedId
+    ? (() => {
+        const placedName = accountUseSubject(store, placedId);
+        return accountUseRefusal(store, placedId)
+          ? `${placedName} is switched off in Arc.`
+          : `${placedName} can't serve this right now.`;
+      })()
+    : undefined;
+  if (!keptOutId) {
+    if (why) {
+      return `${why} Other accounts are used for ${kind} only when you pick them, so Arc won't fall back to them.`;
+    }
+    return `No account in this chat's account pool is set to serve ${kind} automatically, so Arc won't fall back to accounts that are used only when you pick them.`;
+  }
+  const otherName = accountUseSubject(store, keptOutId);
+  const prefix = why ? `${why} ` : "";
   // Labels only, never a profile id (an id can hold an email), and no ready-made pick: a pay-per-use account is the
   // operator's own choice (D-1206, 7 Dec 00:14).
   return (
-    `${why} ${otherName} is used for ${kind} only when you pick it, so Arc won't fall back to it.` +
+    `${prefix}${otherName} is used for ${kind} only when you pick it, so Arc won't fall back to it.` +
     ` To use it, pick ${otherName} in the model picker, or switch ${kind === "chat" ? "Chat" : "it"} on in its Used for panel under Admin → Accounts.`
   );
 }
