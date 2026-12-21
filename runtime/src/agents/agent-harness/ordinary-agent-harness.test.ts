@@ -1,16 +1,22 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import anthropicSubscriptionPlugin from "../../../extensions/anthropic-subscription/index.js";
+import anthropicPlugin from "../../../extensions/anthropic/index.js";
+import { useBundledProviderPlugins } from "../../../test/helpers/bundled-provider-plugins.js";
 import { readHarnessSessionStart } from "../../acp/control-plane/manager.hand-over.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
+import { resolveHarnessCaller } from "../../gateway/harness-pool/caller.js";
 import { writeHarnessPoolRecord } from "../../gateway/harness-pool/list-store.js";
+import { openHarnessPool } from "../../gateway/harness-pool/pool.js";
 import { readHarnessSessionStanding } from "../../mcp-server/harness-session/standing.js";
 import type { McpSessionActor } from "../../mcp-server/session-actor.js";
 import { buildSessionAgentTools, type SessionAgentToolDeps } from "../../mcp-server/tools/session-agent-tools.js";
 import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { createProject, setSessionProjectId, updateProject } from "../../projects/store.js";
+import type { SeatKeyRow } from "../../seat-keys/types.js";
 import { createSessionTarget } from "../../sessions/session-target.js";
 import type { SpawnAcpParams, SpawnAcpResult } from "../acp-spawn.js";
 import { recordChosenAgentProfile } from "../agent-profiles/store.js";
@@ -32,6 +38,13 @@ import { __resetGatewayUnfencedWarningsForTest } from "./gateway-unfenced-warnin
 import { type OpenHarnessChatDeps, openHarnessAgentChat } from "./open-chat.js";
 import { eligibleHarnessesForEntry, resolveSessionStartTarget } from "./session-target-decision.js";
 import { defaultAgentHarnessRow, setAgentHarness } from "./store.js";
+
+vi.mock("../../plugins/providers.runtime.js", async (importOriginal) =>
+  (await import("../../../test/helpers/bundled-provider-plugins.js")).providersRuntimeStandIn(
+    await importOriginal<typeof import("../../plugins/providers.runtime.js")>(),
+  ),
+);
+useBundledProviderPlugins([anthropicPlugin, anthropicSubscriptionPlugin]);
 
 const PREV_STATE_DIR = process.env.PLAYER_ONE_STATE_DIR;
 const PREV_CONFIG_PATH = process.env.PLAYER_ONE_CONFIG_PATH;
@@ -687,5 +700,148 @@ describe("Commit 5: ordinary agents on Claude Code or Codex on the gateway", () 
     expect(start.handOver?.text).toContain("You coordinate implementation.");
     expect(start.handOver?.text).toContain(MANDATORY_WARNING_LINE);
     expect(start.handOver?.text).toContain("skills_load");
+  });
+
+  it("routes live openHarnessPool for an ordinary agent via its recorded sessionTarget to Default Pool without hijacking legacy no-row harness sessions", () => {
+    const store = makeStore({
+      "anthropic:default-sub": {
+        type: "oauth",
+        provider: "anthropic",
+        access: "tok-d",
+        expires: Date.now() + 3600_000,
+      },
+      "anthropic:claude-sub": { type: "oauth", provider: "anthropic", access: "tok-c", expires: Date.now() + 3600_000 },
+    });
+    saveAuthProfileStore(store);
+
+    // Default Pool has no allowedHarnesses set (must remain "all compatible"); harnessPool:claude points to studio.
+    writeAccountPool({
+      id: "default",
+      name: "Default Pool",
+      isDefault: true,
+      strategy: { kind: "inherit" },
+      accountOrder: ["anthropic:default-sub"],
+    });
+    writeAccountPool({
+      id: "studio",
+      name: "Studio Pool",
+      isDefault: false,
+      strategy: { kind: "inherit" },
+      accountOrder: ["anthropic:claude-sub"],
+    });
+    writeHarnessPoolRecord("claude", { accounts: [], poolId: "studio" });
+
+    // 1) Ordinary agent with runtime-recorded harness sessionTarget -> resolves to Default Pool (NOT studio).
+    const ordKey = "agent:planner:chat:dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+    const ordTarget = createSessionTarget({
+      sessionKey: ordKey,
+      kind: "harness",
+      harness: "claude",
+      place: { kind: "gateway" },
+      recordedAt: 1,
+    });
+    expect(ordTarget.ok).toBe(true);
+    if (!ordTarget.ok) {
+      return;
+    }
+    const ordSeat: SeatKeyRow = {
+      keyId: "ak_ord_live",
+      claimId: "claim-ord",
+      resource: "harness:claude",
+      sessionKey: ordKey,
+      agentId: "planner",
+      projectId: "",
+      vaultItemId: "",
+      createdAt: 1,
+      expiresAt: Date.now() + 3_600_000,
+    };
+    const ordCaller = resolveHarnessCaller(ordSeat.keyId, {
+      seatOf: () => ordSeat,
+      entryOf: () => ({
+        sessionId: "s-ord-live",
+        updatedAt: 1,
+        acp: {
+          backend: "arc",
+          agent: "claude",
+          runtimeSessionName: "run-ord",
+          mode: "persistent",
+          state: "idle",
+          lastActivityAt: 1,
+        },
+        sessionTarget: ordTarget.target,
+      }),
+      projectOf: () => undefined,
+    });
+    expect(ordCaller?.ordinaryAgentHarnessSession).toBe(true);
+    const ordPool = openHarnessPool({
+      apiKeyId: ordSeat.keyId,
+      provider: "anthropic",
+      cfg,
+      store: () => store,
+      caller: ordCaller,
+      personsOwnChat: true,
+    });
+    expect(ordPool.walkOptions.poolId).toBe("default");
+    expect(ordPool.walkOptions.listed).toEqual(["anthropic:default-sub"]);
+
+    // When Default Pool restricts allowedHarnesses to exclude claude, the ordinary agent's live pool returns [].
+    writeAccountPool({
+      id: "default",
+      name: "Default Pool",
+      isDefault: true,
+      strategy: { kind: "inherit" },
+      accountOrder: ["anthropic:default-sub"],
+      allowedHarnesses: ["arc"],
+    });
+    const restrictedOrdPool = openHarnessPool({
+      apiKeyId: ordSeat.keyId,
+      provider: "anthropic",
+      cfg,
+      store: () => store,
+      caller: ordCaller,
+      personsOwnChat: true,
+    });
+    expect(restrictedOrdPool.walkOptions.listed).toEqual([]);
+
+    // 2) Legacy / no-row ACP session without sessionTarget -> stays on harnessPool:claude ("studio"), never falls back to "arc".
+    const legacyKey = "agent:legacy-coder:acp:eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+    const legacySeat: SeatKeyRow = {
+      keyId: "ak_legacy_live",
+      claimId: "claim-legacy",
+      resource: "harness:claude",
+      sessionKey: legacyKey,
+      agentId: "legacy-coder",
+      projectId: "",
+      vaultItemId: "",
+      createdAt: 1,
+      expiresAt: Date.now() + 3_600_000,
+    };
+    const legacyCaller = resolveHarnessCaller(legacySeat.keyId, {
+      seatOf: () => legacySeat,
+      entryOf: () => ({
+        sessionId: "s-legacy-live",
+        updatedAt: 1,
+        acp: {
+          backend: "arc",
+          agent: "claude",
+          runtimeSessionName: "run-legacy",
+          mode: "persistent",
+          state: "idle",
+          lastActivityAt: 1,
+        },
+      }),
+      projectOf: () => undefined,
+    });
+    expect(legacyCaller?.ordinaryAgentHarnessSession).toBeUndefined();
+    const legacyPool = openHarnessPool({
+      apiKeyId: legacySeat.keyId,
+      provider: "anthropic",
+      cfg,
+      store: () => store,
+      caller: legacyCaller,
+      personsOwnChat: true,
+    });
+    expect(legacyPool.walkOptions.poolId).toBe("studio");
+    expect(legacyPool.walkOptions.listed).toEqual(["anthropic:claude-sub"]);
   });
 });
