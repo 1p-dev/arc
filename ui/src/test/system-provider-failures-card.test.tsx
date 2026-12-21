@@ -149,4 +149,57 @@ describe("SystemNoticeCard provider failures", () => {
     // The sentence is on the face and again behind Details, which is the raw text.
     expect(screen.getAllByText(/Select a model for this chat/).length).toBeGreaterThan(0);
   });
+
+  it("localizes UTC cooldown times inside the collapsed Details block to match the summary", () => {
+    const now = Date.now();
+    const resetAt = now + 25 * 60 * 1000;
+    const { prefix, timeText } = formatResetPhrase(resetAt, now);
+    const modelFailure = {
+      reason: "rate_limit",
+      provider: "openai",
+      title: "OpenAI usage limit reached",
+      message: "Wait for OpenAI to reset at 07:08 UTC, or switch to another connected provider.",
+      resetAt,
+      action: { label: "Review providers", path: "/admin/accounts" },
+      attempts: [
+        {
+          provider: "openai",
+          model: "gpt-6-luna",
+          error:
+            "Your OpenAI account (Fake Cooled OpenAI) is cooling down after failed requests until 07:08 UTC.",
+          reason: "rate_limit",
+          until: resetAt,
+        },
+        {
+          provider: "openai",
+          model: "gpt-6-sol",
+          error:
+            "Your OpenAI account (Backup) hit its usage limit; it is usable again in about 25 minutes (07:08 UTC).",
+          reason: "rate_limit",
+          until: resetAt,
+        },
+      ],
+      availableProviders: [],
+    };
+    render(
+      <MemoryRouter>
+        <SystemNoticeCard
+          system={{
+            type: "rate-limit",
+            severity: "warn",
+            data: { rawError: "All models failed (2)", modelFailure },
+          }}
+          text="⚠️ OpenAI usage limit reached. Wait for OpenAI to reset at 07:08 UTC."
+        />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText(new RegExp(`to reset ${prefix}${timeText}`.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Details" }));
+    const attempts = within(screen.getByRole("list")).getAllByRole("listitem");
+    expect(attempts[0]).toHaveTextContent(`until ${timeText}.`);
+    expect(attempts[0]).not.toHaveTextContent("07:08 UTC");
+    expect(attempts[1]).toHaveTextContent(`(${timeText}).`);
+    expect(attempts[1]).not.toHaveTextContent("07:08 UTC");
+  });
 });
