@@ -302,7 +302,11 @@ describe("agentCommand stored pin the pool fence passes over", () => {
         payloads: [{ text: "ok" }],
         meta: {
           durationMs: 5,
-          agentMeta: { sessionId: "s-pinned-outside-pool", provider: callParams.provider, model: callParams.model },
+          agentMeta: {
+            sessionId: "s-pinned-outside-pool",
+            provider: callParams.provider ?? "",
+            model: callParams.model ?? "",
+          },
         },
       };
     });
