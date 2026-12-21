@@ -74,7 +74,11 @@ import {
 } from "../auth-profiles/store.js";
 import { describeUnavailableAccounts } from "../auth-profiles/unavailable-accounts.js";
 import { getSoonestCooldownExpiry } from "../auth-profiles/usage.js";
-import { isVirtualAccountCredential, virtualProfilesNotServingModel } from "../auth-profiles/virtual-account-fields.js";
+import {
+  isProfileDisabledUpstream,
+  isVirtualAccountCredential,
+  virtualProfilesNotServingModel,
+} from "../auth-profiles/virtual-account-fields.js";
 import { MINIMUM_COMPACTION_SAVINGS_TOKENS } from "../compaction-boundaries.js";
 import { noteIdleTurnEnded, noteIdleTurnQueued } from "../compaction-idle-turns.js";
 import { isCompactionImpossibleFitReason, type CompactionImpossibleFitReason } from "../compaction-policy.js";
@@ -1031,8 +1035,9 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
             const effectivePreferredProfileId =
               preferredProfileId &&
               (allowedProfileIds === undefined || allowedProfileIds.includes(preferredProfileId)) &&
-              // A chat's own account its switches keep from this turn is not used, pinned or not (T-1206).
+              // A chat's own account its switches or router pause keep from this turn is not used, pinned or not.
               accountUseRefusal(authStore, preferredProfileId, turnContext) === undefined &&
+              !isProfileDisabledUpstream(authStore, preferredProfileId) &&
               // Once a pool's list applies, Default's included (D-1207 review P2-5), a pick outside it is never used.
               ((!isPoolListFenced(activePoolId) && !poolFenced) || allProfileCandidates.includes(preferredProfileId))
                 ? preferredProfileId

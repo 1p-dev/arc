@@ -28,7 +28,11 @@ import {
 import { selectAuthProfile } from "../auth-profiles/select.js";
 import { ensureAuthProfileStore } from "../auth-profiles/store.js";
 import type { AuthProfileCredential, AuthProfileStore } from "../auth-profiles/types.js";
-import { isVirtualAccountCredential, virtualAccountServesModel } from "../auth-profiles/virtual-account-fields.js";
+import {
+  isProfileDisabledUpstream,
+  isVirtualAccountCredential,
+  virtualAccountServesModel,
+} from "../auth-profiles/virtual-account-fields.js";
 import { resolveApiKeyForProvider } from "../model-auth.js";
 import {
   isHardPoolFenceId,
@@ -418,6 +422,12 @@ function accountFromStore(
     const refused = offInArc.filter((profileId) => !params.exclude?.has(profileId));
     if (refused.length > 0) {
       return refusedAnswer(refused);
+    }
+    const pausedInRouter = listProfilesForProvider(store, provider).filter(
+      (profileId) => !params.exclude?.has(profileId) && isProfileDisabledUpstream(store, profileId),
+    );
+    if (pausedInRouter.length > 0) {
+      return { usable: false, reason: "accounts-unavailable" };
     }
     return { usable: true };
   }
