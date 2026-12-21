@@ -74,7 +74,7 @@ import {
   usesSessionPromptSteering,
 } from "./steering.js";
 import type { AcpTransport } from "./transport.js";
-import { describeHarnessFailure, isHarnessControlRejection } from "./turn-failure.js";
+import { describeHarnessFailure, harnessFailureEndpoint, isHarnessControlRejection } from "./turn-failure.js";
 import { runHarnessTurn } from "./turn.js";
 
 const log = createSubsystemLogger("harness-client");
@@ -1212,7 +1212,14 @@ export class ArcHarnessRuntime implements AcpRuntime {
       }
       throw new AcpRuntimeError(
         "ACP_TURN_FAILED",
-        scrub(describeHarnessFailure({ harness: definition.id, command: definition.acp.command, error })),
+        scrub(
+          describeHarnessFailure({
+            harness: definition.id,
+            command: definition.acp.command,
+            error,
+            endpoint: harnessFailureEndpoint(sessionKey),
+          }),
+        ),
         { cause: error },
       );
     }

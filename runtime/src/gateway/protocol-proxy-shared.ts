@@ -26,6 +26,8 @@ import {
   classifyProxyFailureForLog,
   extractRetryAfterHeader,
   extractUpstreamStatus,
+  type ProxyFailureLogDetails,
+  proxyFailureUsageReason,
 } from "./protocol-proxy-failure.js";
 import {
   type ProtocolProxyCaller,
@@ -487,8 +489,10 @@ export function recordProxyCall(params: {
   if (!key || !params.resolved) {
     return;
   }
-  if (params.outcome !== "ok") {
-    logFailedProxyCall(key.id, params.resolved, params.outcome, params.failure);
+  // Classified once: the log line and the usage row say the same status and reason.
+  const failure = params.outcome !== "ok" ? classifyProxyCallFailure(params.resolved, params.failure) : undefined;
+  if (failure) {
+    logFailedProxyCall(key.id, params.resolved, params.outcome, params.failure, failure);
   }
   const { usage } = params;
   // The ring mirrors what the caller was told it spent, so it uses the same
@@ -518,6 +522,10 @@ export function recordProxyCall(params: {
         cacheWrite: usage?.cacheWrite ?? 0,
         costUsd: usage?.cost?.total ?? 0,
       },
+      ...(failure?.upstreamStatus !== undefined ? { upstreamStatus: failure.upstreamStatus } : {}),
+      ...(failure
+        ? { errorReason: proxyFailureUsageReason(failure, [params.resolved.apiKey]) } // secret-scan-ok: runtime credential passed for redaction
+        : {}),
     });
     if (params.outcome === "ok") {
       log.info(`raw proxy call model=${params.resolved.id} key=${key.id} in=${promptTokens} out=${usage?.output ?? 0}`);
@@ -552,14 +560,11 @@ function refusedLocally(error: unknown): boolean {
  * and a capped, redacted error body excerpt so upstream 429/401/5xx and network faults stay visible without
  * leaking credentials or full bodies.
  */
-function logFailedProxyCall(
-  keyId: string,
+function classifyProxyCallFailure(
   resolved: ProtocolProxyModel,
-  outcome: UsageOutcome,
   failure: ProxyCallFailure | undefined,
-): void {
-  const profile = failure?.profileId ?? resolved.profileId ?? "-";
-  const details = classifyProxyFailureForLog({
+): ProxyFailureLogDetails {
+  return classifyProxyFailureForLog({
     status: failure?.status,
     destination: failure?.destination,
     error: failure?.error,
@@ -567,6 +572,16 @@ function logFailedProxyCall(
     refusedLocally: failure?.error !== undefined && refusedLocally(failure.error),
     secrets: [resolved.apiKey], // secret-scan-ok: runtime credential passed for redaction
   });
+}
+
+function logFailedProxyCall(
+  keyId: string,
+  resolved: ProtocolProxyModel,
+  outcome: UsageOutcome,
+  failure: ProxyCallFailure | undefined,
+  details: ProxyFailureLogDetails,
+): void {
+  const profile = failure?.profileId ?? resolved.profileId ?? "-";
   const parts = [
     `raw proxy call failed model=${resolved.id}`,
     `key=${keyId}`,
