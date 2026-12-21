@@ -5,6 +5,11 @@ import { resolveUserPath } from "../utils.js";
 
 const WINDOWS_ABSOLUTE_ARCHIVE_PATH_RE = /^[A-Za-z]:[\\/]/;
 
+// tar stops reading past 1000x expansion by default, a guard for archives from elsewhere. A
+// backup is our own, and a state tree that is mostly zeros (a fresh database, a sparse file)
+// gzips past that, so verify reads it whole. extractArchive keeps the limit for skill archives.
+const BACKUP_READ_OPTIONS = { maxDecompressionRatio: Number.POSITIVE_INFINITY } as const;
+
 type BackupManifestAsset = {
   kind: string;
   sourcePath: string;
@@ -168,6 +173,7 @@ function parseManifest(raw: string): BackupManifest {
 async function listArchiveEntries(archivePath: string): Promise<string[]> {
   const entries: string[] = [];
   await tar.t({
+    ...BACKUP_READ_OPTIONS,
     file: archivePath,
     onEntry: (entry) => {
       entries.push(entry.path);
@@ -179,6 +185,7 @@ async function listArchiveEntries(archivePath: string): Promise<string[]> {
 async function extractManifest(params: { archivePath: string; manifestEntryPath: string }): Promise<string> {
   let manifestContent: string | undefined;
   await tar.t({
+    ...BACKUP_READ_OPTIONS,
     file: params.archivePath,
     onEntry: async (entry) => {
       if (entry.path !== params.manifestEntryPath) {
