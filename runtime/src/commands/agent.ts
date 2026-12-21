@@ -1646,6 +1646,7 @@ async function agentCommandInternalAdmitted(
         // Who this prompt is from, for a turn of the harness it cuts short:
         // the operator typing in the chat, or the session whose message it is.
         const sentBy = harnessPromptSender(opts);
+        const turnRequestedAt = Date.now();
         await acpManager.runTurn(
           withHarnessTurnOrigin(
             {
@@ -1718,20 +1719,42 @@ async function agentCommandInternalAdmitted(
         // harness reports) is exempt: Arc's team-chat guidance tells the harness
         // to stay silent when no reply is needed, so an empty turn is a normal
         // quiet end rather than a failed run (T-1203).
-        if (
+        const turnHasOutput = turnTranscript.hasOutput();
+        const quietEnd =
           stopReason !== "cancelled" &&
           !turnCancelled &&
           !turnSkipped &&
           opts.abortSignal?.aborted !== true &&
           !isToolsLoadContinuationInputProvenance(opts.inputProvenance) &&
-          !isReceivedSessionMessage(opts.inputProvenance) &&
-          opts.teamChat?.record.direction !== "incoming" &&
-          !turnTranscript.hasOutput()
-        ) {
+          !turnHasOutput;
+        const fromAnotherSession =
+          isReceivedSessionMessage(opts.inputProvenance) || opts.teamChat?.record.direction === "incoming";
+        if (quietEnd && !fromAnotherSession) {
           throw new AcpRuntimeError(
             "ACP_TURN_FAILED",
             `${acpAgent} finished the turn without replying or running any step. Send your message again.`,
           );
+        }
+        if (turnHasOutput) {
+          void import("../acp/harness-held-notice.js")
+            .then(({ noteHarnessTurnOutput }) => noteHarnessTurnOutput(sessionKey))
+            .catch(() => undefined);
+        } else if (quietEnd && !systemEntries) {
+          // Its own chat ends it quietly, as above, but a wedged harness ends every turn this way while each sender
+          // holds an "accepted" receipt: the sender is told, and after a few in a row the harness's lead
+          // (`acp/harness-held-notice.ts`).
+          const empty = {
+            sessionKey,
+            runId,
+            entry: turnTranscript.sessionEntry ?? sessionEntry,
+            ...(opts.inputProvenance ? { inputProvenance: opts.inputProvenance } : {}),
+            ...(opts.teamChat ? { teamChat: opts.teamChat } : {}),
+            ...(stopReason ? { stopReason } : {}),
+            durationMs: Date.now() - turnRequestedAt,
+          };
+          void import("../acp/harness-held-notice.js")
+            .then(({ tellOfEmptyHarnessTurn }) => tellOfEmptyHarnessTurn(empty))
+            .catch(() => undefined);
         }
       } catch (error) {
         // A turn that failed before it settled holds no chain past its end.

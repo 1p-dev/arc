@@ -1,5 +1,12 @@
-import { describe, expect, it, vi } from "vitest";
-import { heldHarnessTurnAudience, tellOfHeldHarnessTurn } from "./harness-held-notice.js";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  EMPTY_TURN_NOTICE_WINDOW_MS,
+  heldHarnessTurnAudience,
+  noteHarnessTurnOutput,
+  resetEmptyHarnessTurnState,
+  tellOfEmptyHarnessTurn,
+  tellOfHeldHarnessTurn,
+} from "./harness-held-notice.js";
 import { arcMcpMissingMessage } from "./runtime/arc-mcp-missing.js";
 import { resumeHeldMessage } from "./runtime/resume-held.js";
 
@@ -67,5 +74,117 @@ describe("who hears that a harness turn failed held", () => {
         }),
       }),
     );
+  });
+});
+
+/**
+ * 17 Dec 2026: a wedged Kimi harness ended every turn on a teammate's message with nothing written, and each sender
+ * held an "accepted" receipt for hours. Its own chat ends such a turn quietly; the sender and, after a streak,
+ * the harness's lead are told.
+ */
+describe("who hears that a harness ended its turn on a message without a word", () => {
+  const OTHER = "agent:main:aa:other";
+  const entry = { label: "kimi", spawnedBy: "agent:main:aa:starter", reportsTo: LEAD } as never;
+  const deliver = vi.fn(async (_params: { sessionKey: string; idempotencyKey: string; input: { text: string } }) => ({
+    deliveryId: "d",
+    status: "queued" as const,
+  }));
+  let clock = 1_000_000;
+  const now = () => clock;
+  const empty = (runId: string, from: string = PEER) =>
+    tellOfEmptyHarnessTurn(
+      {
+        sessionKey: HARNESS,
+        runId,
+        entry,
+        inputProvenance: { ...fromPeer, sourceSessionKey: from },
+        stopReason: "end_turn",
+        durationMs: 180_000,
+      },
+      { deliver, now },
+    );
+  const sentTo = () => deliver.mock.calls.map(([params]) => params.sessionKey);
+  const texts = () => deliver.mock.calls.map(([params]) => params.input.text);
+
+  beforeEach(() => {
+    resetEmptyHarnessTurnState();
+    deliver.mockClear();
+    clock = 1_000_000;
+  });
+
+  it("tells the sender once, keyed to the run, naming the harness", async () => {
+    expect(await empty("r1")).toEqual([PEER]);
+    expect(deliver).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionKey: PEER,
+        idempotencyKey: `harness-empty:r1:${PEER}`,
+        input: expect.objectContaining({
+          kind: "system",
+          type: "acp-progress",
+          text: "kimi ended its turn on your message without replying, thinking or running any step; it may not have acted on it. Check on it or send again.",
+        }),
+      }),
+    );
+  });
+
+  it("collapses a burst to one notice per sender in ten minutes, naming the rest in the next", async () => {
+    // Counted from senders the streak also counts: keep the lead out of this case by resetting between.
+    await empty("r1");
+    noteHarnessTurnOutput(HARNESS);
+    clock += 60_000;
+    await empty("r2");
+    noteHarnessTurnOutput(HARNESS);
+    clock += 60_000;
+    await empty("r3");
+    noteHarnessTurnOutput(HARNESS);
+    // Another sender has its own window.
+    await empty("r4", OTHER);
+    noteHarnessTurnOutput(HARNESS);
+    expect(sentTo()).toEqual([PEER, OTHER]);
+
+    clock = 1_000_000 + EMPTY_TURN_NOTICE_WINDOW_MS;
+    await empty("r5");
+    expect(sentTo()).toEqual([PEER, OTHER, PEER]);
+    expect(texts()[2]).toBe(
+      "kimi ended its turn on your message and 2 more messages since without replying, thinking or running any step; it may not have acted on it. Check on it or send again.",
+    );
+  });
+
+  it("tells the harness's lead where it reports now, once, after three empty turns in a row from any senders", async () => {
+    await empty("r1");
+    await empty("r2", OTHER);
+    expect(sentTo()).toEqual([PEER, OTHER]);
+    await empty("r3", OTHER);
+    expect(sentTo()).toEqual([PEER, OTHER, LEAD]);
+    expect(deliver).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        sessionKey: LEAD,
+        idempotencyKey: `harness-stuck:r3:${LEAD}`,
+        input: expect.objectContaining({
+          text: "kimi has ended its last 3 turns without a word; it may be stuck. Check it or restart it.",
+        }),
+      }),
+    );
+    await empty("r4", OTHER);
+    expect(sentTo()).toEqual([PEER, OTHER, LEAD]);
+  });
+
+  it("starts the streak again after a turn with output", async () => {
+    await empty("r1");
+    await empty("r2");
+    noteHarnessTurnOutput(HARNESS);
+    await empty("r3");
+    await empty("r4");
+    expect(sentTo()).not.toContain(LEAD);
+    await empty("r5");
+    expect(sentTo()).toContain(LEAD);
+  });
+
+  it("never tells the harness itself, and tells nobody of a message with no sender session", async () => {
+    expect(await empty("r1", HARNESS)).toEqual([]);
+    expect(
+      await tellOfEmptyHarnessTurn({ sessionKey: HARNESS, runId: "r2", entry: undefined }, { deliver, now }),
+    ).toEqual([]);
+    expect(deliver).not.toHaveBeenCalled();
   });
 });

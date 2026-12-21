@@ -12,6 +12,7 @@ import type { SessionEntry } from "../config/sessions.js";
 import { resolveTurnSenderSession } from "../gateway/session-lifecycle-state.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import type { InputProvenance } from "../sessions/input-provenance.js";
+import { leadKeyOf } from "../sessions/session-lineage.js";
 import type { TeamChatRunContext } from "../sessions/team-chat.js";
 import { isArcMcpMissingMessage } from "./runtime/arc-mcp-missing.js";
 import { RESUME_HELD_LEAD } from "./runtime/resume-held.js";
@@ -79,6 +80,138 @@ export async function tellOfHeldHarnessTurn(
     } catch (error) {
       log.warn(
         `evt=harness-held-notice-failed session=${turn.sessionKey} to=${target} error=${error instanceof Error ? error.name : "unknown"}`,
+      );
+    }
+  }
+  return told;
+}
+
+/**
+ * A harness turn on another session's message that ended with nothing to read: no thinking, text or step. The
+ * harness's own chat ends it quietly, since team-chat etiquette asks for silence when no reply is needed, but
+ * a wedged harness ends every turn that way, and each sender held an "accepted" receipt while nothing ran (Kimi on mai,
+ * 17 Dec 2026: about ten sends over seven hours). So the sender is told, at most once per window per harness and
+ * sender, and after `EMPTY_TURN_STREAK` empty turns in a row the harness's lead is told once that it may be stuck.
+ */
+export type EmptyHarnessTurn = {
+  sessionKey: string;
+  runId: string;
+  entry: SessionEntry | undefined;
+  inputProvenance?: InputProvenance;
+  teamChat?: TeamChatRunContext;
+  stopReason?: string;
+  durationMs?: number;
+};
+
+/** One notice per harness and sender in this window; empty turns inside it are counted into the next notice. */
+export const EMPTY_TURN_NOTICE_WINDOW_MS = 10 * 60_000;
+/** Empty turns in a row, from any senders, after which the harness's lead hears it may be stuck. */
+export const EMPTY_TURN_STREAK = 3;
+/** How long a count of empty turns no notice has named yet is kept for the next one. */
+const EMPTY_TURN_COUNT_KEPT_MS = 24 * 60 * 60_000;
+
+type SenderWindow = { noticeAt: number; since: number };
+type Streak = { count: number; leadTold: boolean };
+
+/** In memory: a restart starts every window and streak again, which at worst tells one sender or lead once more. */
+const senderWindows = new Map<string, SenderWindow>();
+const streaks = new Map<string, Streak>();
+
+function slot(key: string): string {
+  return key.trim().toLowerCase();
+}
+
+/** A turn of the harness left something to read: it is not stuck, so its streak starts again. */
+export function noteHarnessTurnOutput(sessionKey: string): void {
+  streaks.delete(slot(sessionKey));
+}
+
+/** Test seam: forget every window and streak. */
+export function resetEmptyHarnessTurnState(): void {
+  senderWindows.clear();
+  streaks.clear();
+}
+
+function senderNoticeText(name: string, since: number): string {
+  const more = since === 1 ? " and 1 more message since" : since > 1 ? ` and ${since} more messages since` : "";
+  return (
+    `${name} ended its turn on your message${more} without replying, thinking or running any step; ` +
+    "it may not have acted on it. Check on it or send again."
+  );
+}
+
+export async function tellOfEmptyHarnessTurn(
+  turn: EmptyHarnessTurn,
+  deps: { deliver?: typeof deliverSystemSessionInput; now?: () => number } = {},
+): Promise<string[]> {
+  const deliver = deps.deliver ?? deliverSystemSessionInput;
+  const now = (deps.now ?? Date.now)();
+  const name = turn.entry?.label?.trim() || turn.sessionKey;
+  const self = slot(turn.sessionKey);
+  const sender = resolveTurnSenderSession({
+    ...(turn.teamChat ? { teamChat: turn.teamChat } : {}),
+    ...(turn.inputProvenance ? { inputProvenance: turn.inputProvenance } : {}),
+  });
+  const streak = streaks.get(self) ?? { count: 0, leadTold: false };
+  streak.count += 1;
+  streaks.set(self, streak);
+  log.info(
+    `evt=harness-turn-empty session=${turn.sessionKey} runId=${turn.runId} ` +
+      `stopReason=${turn.stopReason ?? "none"} ms=${turn.durationMs ?? "unknown"} streak=${streak.count}`,
+  );
+
+  // A closed window with nothing counted holds nothing for a later notice; one with a count is kept for the next
+  // notice to name, up to a day.
+  for (const [key, window] of senderWindows) {
+    const age = now - window.noticeAt;
+    if ((age >= EMPTY_TURN_NOTICE_WINDOW_MS && window.since === 0) || age >= EMPTY_TURN_COUNT_KEPT_MS) {
+      senderWindows.delete(key);
+    }
+  }
+
+  const notices: Array<{ target: string; key: string; text: string }> = [];
+  if (sender && slot(sender) !== self) {
+    const windowKey = `${self}\n${slot(sender)}`;
+    const window = senderWindows.get(windowKey);
+    if (window && now - window.noticeAt < EMPTY_TURN_NOTICE_WINDOW_MS) {
+      window.since += 1;
+    } else {
+      const since = window?.since ?? 0;
+      senderWindows.set(windowKey, { noticeAt: now, since: 0 });
+      notices.push({
+        target: sender,
+        key: `harness-empty:${turn.runId}:${sender}`,
+        text: senderNoticeText(name, since),
+      });
+    }
+  }
+  const lead = leadKeyOf(turn.entry);
+  if (streak.count >= EMPTY_TURN_STREAK && !streak.leadTold && lead && slot(lead) !== self) {
+    streak.leadTold = true;
+    notices.push({
+      target: lead,
+      key: `harness-stuck:${turn.runId}:${lead}`,
+      text: `${name} has ended its last ${streak.count} turns without a word; it may be stuck. Check it or restart it.`,
+    });
+  }
+
+  const told: string[] = [];
+  for (const notice of notices) {
+    try {
+      await deliver({
+        sessionKey: notice.target,
+        idempotencyKey: notice.key,
+        input: {
+          kind: "system",
+          type: "acp-progress",
+          text: notice.text,
+          data: { event: "error", childSessionKey: turn.sessionKey },
+        },
+      });
+      told.push(notice.target);
+    } catch (error) {
+      log.warn(
+        `evt=harness-empty-notice-failed session=${turn.sessionKey} to=${notice.target} error=${error instanceof Error ? error.name : "unknown"}`,
       );
     }
   }

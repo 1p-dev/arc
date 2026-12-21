@@ -3,6 +3,7 @@ import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { withTempHome as withTempHomeBase } from "../../test/helpers/temp-home.js";
 import * as acpManagerModule from "../acp/control-plane/manager.js";
+import { resetEmptyHarnessTurnState } from "../acp/harness-held-notice.js";
 import { AcpRuntimeError } from "../acp/runtime/errors.js";
 import { makeAbortReason } from "../agents/abort-reason.js";
 import { startAcpSpawnParentStreamRelay } from "../agents/acp-spawn-parent-stream.js";
@@ -363,6 +364,7 @@ async function runAcpSessionWithPolicyOverrides(params: {
 describe("agentCommand ACP runtime routing", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    resetEmptyHarnessTurnState();
     runEmbeddedPiAgentSpy.mockResolvedValue({
       payloads: [{ text: "embedded" }],
       meta: {
@@ -1935,7 +1937,20 @@ describe("agentCommand ACP runtime routing", () => {
 
         expect(result?.payloads).toEqual([]);
         expect(phases).toEqual(["start", "end"]);
-        expect(deliverSystemSessionInputMock).not.toHaveBeenCalled();
+        // Its sender held an "accepted" receipt while nothing ran: it is told, its chat is not (17 Dec 2026, Kimi).
+        await vi.waitFor(() => expect(deliverSystemSessionInputMock).toHaveBeenCalledTimes(1));
+        expect(deliverSystemSessionInputMock).toHaveBeenCalledWith(
+          expect.objectContaining({
+            sessionKey: "agent:arc-manager:subagent:lead",
+            idempotencyKey: `harness-empty:${runId}:agent:arc-manager:subagent:lead`,
+            input: expect.objectContaining({
+              type: "acp-progress",
+              text: expect.stringContaining(
+                "ended its turn on your message without replying, thinking or running any step",
+              ),
+            }),
+          }),
+        );
 
         const persistedStore = loadSessionStore(storePath, "test") as Record<string, { sessionFile?: string }>;
         const sessionFile = persistedStore["agent:codex:acp:test"]?.sessionFile;
@@ -1996,6 +2011,57 @@ describe("agentCommand ACP runtime routing", () => {
           }
           expect(phases).toEqual(["start", "end"]);
         }
+      });
+    });
+
+    it("tells nobody when a turn on a teammate's message only thinks, and that turn ends the empty streak", async () => {
+      await withAcpSessionEnv(async () => {
+        const fromTeammate = {
+          kind: "inter_session" as const,
+          sourceSessionKey: "agent:main:main",
+          sourceTool: "teammate",
+          origin: "operator" as const,
+        };
+        const run = async (runId: string, thinks: boolean) => {
+          mockAcpManager({
+            runTurn: vi.fn(async (paramsUnknown: unknown) => {
+              const params = paramsUnknown as {
+                onEvent?: (event: { type: string; text?: string; stream?: string; stopReason?: string }) => unknown;
+              };
+              if (thinks) {
+                await params.onEvent?.({ type: "text_delta", text: "Nothing to answer.", stream: "thought" });
+              }
+              await params.onEvent?.({ type: "done", stopReason: "end_turn" });
+            }),
+          });
+          await agentCommand(
+            {
+              message: "FYI.",
+              sessionKey: "agent:codex:acp:test",
+              runId,
+              deliver: false,
+              inputProvenance: fromTeammate,
+            },
+            runtime,
+          );
+          // Let the notice's lazy import settle before the next turn.
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        };
+
+        await run("acp-thinks-1", true);
+        expect(deliverSystemSessionInputMock).not.toHaveBeenCalled();
+
+        // Two empty turns, a thinking one, then two more: the sender hears once, the rest inside its ten-minute
+        // window (the streak and the lead's notice are held in harness-held-notice.test.ts).
+        await run("acp-empty-1", false);
+        await run("acp-empty-2", false);
+        await run("acp-thinks-2", true);
+        await run("acp-empty-3", false);
+        await run("acp-empty-4", false);
+        const targets = deliverSystemSessionInputMock.mock.calls.map(
+          (call) => (call[0] as { sessionKey: string }).sessionKey,
+        );
+        expect(targets).toEqual(["agent:main:main"]);
       });
     });
 
