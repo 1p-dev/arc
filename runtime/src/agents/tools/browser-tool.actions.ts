@@ -362,6 +362,46 @@ export async function executeConsoleAction(params: {
   return formatConsoleToolResult(result);
 }
 
+function textGoneOnlyWait(request: Parameters<typeof browserAct>[1]): string | null {
+  const typed = request as Partial<
+    Record<"kind" | "text" | "textGone" | "selector" | "url" | "loadState" | "fn", unknown>
+  >;
+  if (typed.kind !== "wait" || typeof typed.textGone !== "string") {
+    return null;
+  }
+  const textGone = typed.textGone.trim();
+  if (!textGone) {
+    return null;
+  }
+  if (typed.text || typed.selector || typed.url || typed.loadState || typed.fn) {
+    return null;
+  }
+  return textGone;
+}
+
+/**
+ * Older Sidekick extension builds (before the `to be hidden` branch in
+ * `toAIFriendlyError`) misclassified a timed-out `waitFor({ state: "hidden" })`
+ * whose call log said `locator resolved to ...` as a hidden, covered or
+ * unreachable element. Translate that misleading sentence back to a clear
+ * `textGone` timeout without touching real refusals (paused, consent, etc.).
+ */
+function rewriteMisleadingTextGoneError(request: Parameters<typeof browserAct>[1], err: unknown): Error | null {
+  const textGone = textGoneOnlyWait(request);
+  if (!textGone) {
+    return null;
+  }
+  const message = err instanceof Error ? err.message : String(err);
+  if (!/is on the page(?:,?\s*but\s+(?:hidden|cannot be acted on))/i.test(message)) {
+    return null;
+  }
+  return new Error(
+    `Timed out waiting for "${textGone}" to disappear: it is still visible on the page. ` +
+      `Take a snapshot to see where it still appears.`,
+    err instanceof Error ? { cause: err } : undefined,
+  );
+}
+
 export async function executeActAction(params: {
   request: Parameters<typeof browserAct>[1];
   baseUrl?: string;
@@ -386,6 +426,10 @@ export async function executeActAction(params: {
         });
     return jsonResult(result);
   } catch (err) {
+    const rewrittenTextGone = rewriteMisleadingTextGoneError(request, err);
+    if (rewrittenTextGone) {
+      throw rewrittenTextGone;
+    }
     if (isChromeStaleTargetError(profile, err)) {
       const retryRequest = stripTargetIdFromActRequest(request);
       const tabs = proxyRequest

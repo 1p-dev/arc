@@ -187,6 +187,15 @@ export function toAIFriendlyError(error: unknown, selector: string, hints?: Frie
   }
 
   const timedOut = message.includes("Timeout") || message.includes("waiting for");
+  // Waiting for text or an element to disappear (`waitFor({ state: "hidden" })`) times out when it
+  // is still visible on the page. Handle it before the click-blocked checks so Playwright's
+  // "locator resolved to <el>" call log is never misreported as a hidden/covered/unreachable control.
+  if (timedOut && message.includes("to be hidden")) {
+    return new Error(
+      `Timed out waiting for "${selector}" to disappear: it is still visible on the page. ` +
+        `Take a snapshot to see where it still appears.`,
+    );
+  }
   const covered = Math.max(
     lastAt(message, "intercepts pointer events"),
     lastAt(message, "not receive pointer events"),

@@ -1112,3 +1112,34 @@ describe("element refs from a partial-page snapshot that escalated to the relay"
     expect(otherTab?.details).toMatchObject({ ok: true, via: "proxy" });
   });
 });
+
+describe("wait with textGone error translation", () => {
+  it("translates an older extension's misleading hidden/covered message on textGone into a clear timeout", async () => {
+    const node = installFakeNode();
+    node.refuseProxy(
+      "SIDEKICK_ACTION_FAILED",
+      'Element "cached 40 min ago" is on the page, but hidden, off screen or covered. That is normal for links only a screen reader can see.',
+    );
+
+    await expect(
+      relayTool().execute?.("call-1", {
+        node: BROWSER,
+        action: "act",
+        request: { kind: "wait", textGone: "cached 40 min ago" },
+      }),
+    ).rejects.toThrow(/Timed out waiting for "cached 40 min ago" to disappear: it is still visible on the page/);
+  });
+
+  it("preserves real Sidekick refusals on textGone waits untouched", async () => {
+    const node = installFakeNode();
+    node.refuseProxy("SIDEKICK_PAUSED_BY_USER", "the person took control");
+
+    await expect(
+      relayTool().execute?.("call-1", {
+        node: BROWSER,
+        action: "act",
+        request: { kind: "wait", textGone: "cached 40 min ago" },
+      }),
+    ).rejects.toThrow(/SIDEKICK_PAUSED_BY_USER/);
+  });
+});
