@@ -431,7 +431,7 @@ describe("placed plan switched off in Arc beside an only-when-picked API key", (
       accountKind: "subscription",
       place: "routable",
       routable: true,
-      uses: { arc: { allowed: true } },
+      uses: { arc: { allowed: true, default: "on" } },
     },
     {
       id: "xai:default",
@@ -441,7 +441,7 @@ describe("placed plan switched off in Arc beside an only-when-picked API key", (
       accountKind: "subscription",
       place: "routable",
       routable: true,
-      uses: { arc: { allowed: false } },
+      uses: { arc: { allowed: false, default: "on" } },
     },
     {
       id: "xai:api-key",
@@ -451,7 +451,7 @@ describe("placed plan switched off in Arc beside an only-when-picked API key", (
       accountKind: "api",
       place: "not_routable",
       routable: false,
-      uses: { arc: { allowed: true } },
+      uses: { arc: { allowed: true, default: "on" } },
     },
   ];
 
