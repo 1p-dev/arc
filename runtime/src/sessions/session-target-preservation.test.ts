@@ -12,7 +12,7 @@ import { upsertAcpSessionMeta } from "../acp/runtime/session-meta.js";
 import type { AcpRuntime, AcpRuntimeCapabilities, AcpRuntimeHandle } from "../acp/runtime/types.js";
 import { openHarnessAgentChat } from "../agents/agent-harness/open-chat.js";
 import { defaultAgentHarnessRow, setAgentHarness } from "../agents/agent-harness/store.js";
-import { harnessSessionKeyAuthority, isAuthorizedAcpSession } from "../agents/harness-permissions/session.js";
+import { harnessSessionKeyAuthority, isAuthorizedAcpSession } from "../agents/harness-permissions/index.js";
 import { isAuthorizedSessionAgent } from "../agents/session-agent-authority.js";
 import { incrementCompactionCount } from "../auto-reply/reply/session-updates.js";
 import type { PlayerOneConfig } from "../config/config.js";
