@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DEV_FAKE_PROVIDER_ID, TEST_HARNESS_PROVIDER_ID } from "../canon/fixture-providers.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions.js";
-import { buildProviderEntry, devFakeBaseUrl } from "../dev-fake/catalog.js";
+import { buildProviderEntry, devFakeBaseUrl, resolveDevFakePort } from "../dev-fake/catalog.js";
+import { recordDevFakeListeningPort } from "../dev-fake/gate.js";
 import { closePlayerOneDb } from "../player-one-db/database.js";
 import { __testing as rotationTesting, runWithAuthProfileRotation } from "./auth-profile-rotation.js";
 import { recheckAuthSingleStoreEnabled } from "./auth-profiles/paths.js";
@@ -30,6 +31,27 @@ const POOL_REFUSAL = /account pool/;
 function devFakeConfig(): PlayerOneConfig {
   return {
     models: { providers: { [DEV_FAKE_PROVIDER_ID]: buildProviderEntry() } },
+  } as unknown as PlayerOneConfig;
+}
+
+/** The dev-fake id pointed at another loopback server (a local router, a tunnel to a paid API). */
+function redirectedDevFakeConfig(): PlayerOneConfig {
+  return {
+    models: { providers: { [DEV_FAKE_PROVIDER_ID]: { ...buildProviderEntry(), baseUrl: "http://127.0.0.1:8317/v1" } } },
+  } as unknown as PlayerOneConfig;
+}
+
+/** The dev-fake id carrying a credential in its headers. */
+function headerCredentialDevFakeConfig(): PlayerOneConfig {
+  return {
+    models: {
+      providers: {
+        [DEV_FAKE_PROVIDER_ID]: {
+          ...buildProviderEntry(),
+          headers: { Authorization: "Bearer sk-config-secret" }, // secret-scan-ok -- inert test fixture
+        },
+      },
+    },
   } as unknown as PlayerOneConfig;
 }
 
@@ -70,28 +92,95 @@ const ANTHROPIC_MODEL: Model<Api> = {
 };
 
 describe("fixtureProviderPassesPoolFence", () => {
-  it("passes only a fixture provider that is switched on", () => {
-    expect(fixtureProviderPassesPoolFence(DEV_FAKE_PROVIDER_ID, { PLAYER_ONE_DEV_FAKE_PROVIDER: "1" })).toBe(true);
-    expect(fixtureProviderPassesPoolFence(" Player-One-Dev-Fake ", { PLAYER_ONE_DEV_FAKE_PROVIDER: "1" })).toBe(true);
-    expect(fixtureProviderPassesPoolFence(TEST_HARNESS_PROVIDER_ID, { PLAYER_ONE_TEST_HARNESS_PROVIDER: "1" })).toBe(
+  const port = resolveDevFakePort();
+  const on = { PLAYER_ONE_DEV_FAKE_PROVIDER: "1", PLAYER_ONE_TEST_HARNESS_PROVIDER: "1" };
+  beforeEach(() => recordDevFakeListeningPort(port));
+  afterEach(() => recordDevFakeListeningPort(undefined));
+
+  it("passes only a fixture provider that is switched on and still its own built-in", () => {
+    const cfg = devFakeConfig();
+    expect(fixtureProviderPassesPoolFence(DEV_FAKE_PROVIDER_ID, cfg, { PLAYER_ONE_DEV_FAKE_PROVIDER: "1" })).toBe(true);
+    expect(fixtureProviderPassesPoolFence(" Player-One-Dev-Fake ", cfg, { PLAYER_ONE_DEV_FAKE_PROVIDER: "1" })).toBe(
       true,
     );
+    expect(
+      fixtureProviderPassesPoolFence(TEST_HARNESS_PROVIDER_ID, undefined, { PLAYER_ONE_TEST_HARNESS_PROVIDER: "1" }),
+    ).toBe(true);
   });
 
   it("fences a fixture id while its own switch is off (an operator's provider config may claim the id)", () => {
-    expect(fixtureProviderPassesPoolFence(DEV_FAKE_PROVIDER_ID, {})).toBe(false);
-    expect(fixtureProviderPassesPoolFence(TEST_HARNESS_PROVIDER_ID, {})).toBe(false);
+    const cfg = devFakeConfig();
+    expect(fixtureProviderPassesPoolFence(DEV_FAKE_PROVIDER_ID, cfg, {})).toBe(false);
+    expect(fixtureProviderPassesPoolFence(TEST_HARNESS_PROVIDER_ID, undefined, {})).toBe(false);
     // One fixture's switch never opens the other.
-    expect(fixtureProviderPassesPoolFence(DEV_FAKE_PROVIDER_ID, { PLAYER_ONE_TEST_HARNESS_PROVIDER: "1" })).toBe(false);
-    expect(fixtureProviderPassesPoolFence(TEST_HARNESS_PROVIDER_ID, { PLAYER_ONE_DEV_FAKE_PROVIDER: "1" })).toBe(false);
+    expect(fixtureProviderPassesPoolFence(DEV_FAKE_PROVIDER_ID, cfg, { PLAYER_ONE_TEST_HARNESS_PROVIDER: "1" })).toBe(
+      false,
+    );
+    expect(
+      fixtureProviderPassesPoolFence(TEST_HARNESS_PROVIDER_ID, undefined, { PLAYER_ONE_DEV_FAKE_PROVIDER: "1" }),
+    ).toBe(false);
+  });
+
+  it("fences the dev-fake id when its entry is not the built-in, switch on", () => {
+    const fence = (entry: Record<string, unknown> | undefined) =>
+      fixtureProviderPassesPoolFence(
+        DEV_FAKE_PROVIDER_ID,
+        { models: { providers: entry ? { [DEV_FAKE_PROVIDER_ID]: entry } : {} } } as unknown as PlayerOneConfig,
+        on,
+      );
+    const builtIn = buildProviderEntry() as unknown as Record<string, unknown>;
+    expect(fence(builtIn)).toBe(true);
+    // Another loopback server: a local router, or a tunnel to a paid API.
+    expect(fence({ ...builtIn, baseUrl: "http://127.0.0.1:8317/v1" })).toBe(false);
+    expect(fence({ ...builtIn, baseUrl: `http://localhost:${port}/v1` })).toBe(false);
+    // A credential carried in its headers, or sent as an auth header.
+    expect(fence({ ...builtIn, headers: { Authorization: "Bearer sk-config-secret" } })).toBe(false); // secret-scan-ok -- inert test fixture
+    expect(fence({ ...builtIn, authHeader: true })).toBe(false);
+    expect(fence({ ...builtIn, apiKey: "sk-config-secret" })).toBe(false); // secret-scan-ok -- inert test fixture
+    expect(fence({ ...builtIn, api: "anthropic-messages" })).toBe(false);
+    const models = (builtIn.models as Array<Record<string, unknown>>).map(
+      (m, i) => (i === 0 ? { ...m, headers: { "x-api-key": "sk-config-secret" } } : m), // secret-scan-ok -- inert test fixture
+    );
+    expect(fence({ ...builtIn, models })).toBe(false);
+    // No entry at all: nothing of ours to run.
+    expect(fence(undefined)).toBe(false);
+    // A second spelling of the key that is not the built-in fences it too.
+    expect(
+      fixtureProviderPassesPoolFence(
+        DEV_FAKE_PROVIDER_ID,
+        {
+          models: {
+            providers: {
+              [DEV_FAKE_PROVIDER_ID]: builtIn,
+              "Player-One-Dev-Fake": { ...builtIn, baseUrl: "http://127.0.0.1:8317/v1" },
+            },
+          },
+        } as unknown as PlayerOneConfig,
+        on,
+      ),
+    ).toBe(false);
+  });
+
+  it("fences the dev-fake id while this process's own fake server is not listening", () => {
+    recordDevFakeListeningPort(undefined);
+    expect(fixtureProviderPassesPoolFence(DEV_FAKE_PROVIDER_ID, devFakeConfig(), on)).toBe(false);
+    // A port redirected after the server bound (the entry follows the env, the server does not).
+    recordDevFakeListeningPort(port + 1);
+    expect(fixtureProviderPassesPoolFence(DEV_FAKE_PROVIDER_ID, devFakeConfig(), on)).toBe(false);
+  });
+
+  it("fences the test-harness id when the config names it at all", () => {
+    const cfg = {
+      models: { providers: { [TEST_HARNESS_PROVIDER_ID]: { baseUrl: "http://127.0.0.1:19791/v1", models: [] } } },
+    } as unknown as PlayerOneConfig;
+    expect(fixtureProviderPassesPoolFence(TEST_HARNESS_PROVIDER_ID, cfg, on)).toBe(false);
   });
 
   it("never passes a real provider or a look-alike id", () => {
-    const on = { PLAYER_ONE_DEV_FAKE_PROVIDER: "1", PLAYER_ONE_TEST_HARNESS_PROVIDER: "1" };
     for (const provider of ["anthropic", "openai", "cliproxy", "player-one-dev-fake-x", "player-one-fixture-a", ""]) {
-      expect(fixtureProviderPassesPoolFence(provider, on)).toBe(false);
+      expect(fixtureProviderPassesPoolFence(provider, devFakeConfig(), on)).toBe(false);
     }
-    expect(fixtureProviderPassesPoolFence(undefined, on)).toBe(false);
+    expect(fixtureProviderPassesPoolFence(undefined, devFakeConfig(), on)).toBe(false);
   });
 });
 
@@ -146,6 +235,7 @@ describe.each([
     delete process.env.ANTHROPIC_API_KEY;
     delete process.env.PLAYER_ONE_TEST_HARNESS_PROVIDER;
     process.env.PLAYER_ONE_DEV_FAKE_PROVIDER = "1";
+    recordDevFakeListeningPort(resolveDevFakePort());
     stateDir = mkdtempSync(path.join(os.tmpdir(), "p1-fixture-fence-"));
     process.env.PLAYER_ONE_STATE_DIR = stateDir;
     process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
@@ -160,6 +250,7 @@ describe.each([
   });
 
   afterEach(() => {
+    recordDevFakeListeningPort(undefined);
     rotationTesting.setDepsForTest(null);
     clearRuntimeAuthProfileStoreSnapshots();
     setRoutingDbPathForTests(null);
@@ -177,10 +268,10 @@ describe.each([
   });
 
   describe("walk (runWithModelFallback)", () => {
-    async function walk(provider: string, model: string) {
+    async function walk(provider: string, model: string, cfg: PlayerOneConfig = devFakeConfig()) {
       const ran: string[] = [];
       const outcome = await runWithModelFallback({
-        cfg: devFakeConfig(),
+        cfg,
         provider,
         model,
         agentDir,
@@ -211,6 +302,13 @@ describe.each([
       expect(outcome.error).toMatch(POOL_REFUSAL);
     });
 
+    it.runIf(hard)("passes over a dev-fake entry pointed at another loopback server, switch on", async () => {
+      const { ran, outcome } = await walk(DEV_FAKE_PROVIDER_ID, "echo-error", redirectedDevFakeConfig());
+      expect(ran).toEqual([]);
+      expect(outcome.ok).toBe(false);
+      expect(outcome.error).toMatch(POOL_REFUSAL);
+    });
+
     it.runIf(hard)("still passes over a real provider whose only account is in another pool", async () => {
       const { ran, outcome } = await walk("anthropic", "claude-sonnet-4-6");
       expect(ran).toEqual([]);
@@ -220,10 +318,10 @@ describe.each([
   });
 
   describe("key resolution (resolveApiKeyForProvider)", () => {
-    function resolveDevFake(extra?: { profileId?: string }) {
+    function resolveDevFake(extra?: { profileId?: string }, cfg: PlayerOneConfig = devFakeConfig()) {
       return resolveApiKeyForProvider({
         provider: DEV_FAKE_PROVIDER_ID,
-        cfg: devFakeConfig(),
+        cfg,
         agentDir,
         modelId: "echo-error",
         poolId: pool,
@@ -253,6 +351,11 @@ describe.each([
       const named = await resolveDevFake({ profileId: DEV_FAKE_STORED });
       expect(named.profileId).toBeUndefined();
       expect(named.apiKey).not.toBe(STORED_DEV_FAKE_SECRET);
+    });
+
+    it.runIf(hard)("refuses a dev-fake entry carrying a header credential or another server, switch on", async () => {
+      await expect(resolveDevFake(undefined, redirectedDevFakeConfig())).rejects.toThrow(POOL_REFUSAL);
+      await expect(resolveDevFake(undefined, headerCredentialDevFakeConfig())).rejects.toThrow(POOL_REFUSAL);
     });
 
     it.runIf(hard)("refuses the dev-fake with the pool's reason when its switch is off", async () => {

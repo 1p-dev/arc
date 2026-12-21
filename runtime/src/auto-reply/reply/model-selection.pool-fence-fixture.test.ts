@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { recordDevFakeListeningPort } from "../../dev-fake/gate.js";
 
 vi.mock("../../agents/model-catalog.runtime.js", () => ({
   loadModelCatalog: vi.fn(async () => [
@@ -25,7 +26,7 @@ import { flushRouterCaches } from "../../agents/routing/router.js";
 import { closeRoutingStore, setRoutingDbPathForTests } from "../../agents/routing/store.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
-import { buildProviderEntry } from "../../dev-fake/catalog.js";
+import { buildProviderEntry, resolveDevFakePort } from "../../dev-fake/catalog.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { createModelSelectionState } from "./model-selection.js";
 
@@ -130,6 +131,7 @@ describe("reply-path pin admission: fixture provider and the pool payer fence", 
   }
 
   beforeEach(() => {
+    recordDevFakeListeningPort(resolveDevFakePort());
     for (const key of ENV_KEYS) {
       prevEnv[key] = process.env[key];
     }
@@ -157,6 +159,7 @@ describe("reply-path pin admission: fixture provider and the pool payer fence", 
   });
 
   afterEach(() => {
+    recordDevFakeListeningPort(undefined);
     vi.restoreAllMocks();
     closeRoutingStore();
     closeProvidersStore();
@@ -196,6 +199,15 @@ describe("reply-path pin admission: fixture provider and the pool payer fence", 
 
       it("still fences a dev-fake pin when the fixture is off (id claimed by a provider config)", async () => {
         seedPools(otherPool);
+        const state = await selectFor(poolId, { provider: DEV_FAKE, model: "echo-error" });
+        expect(state.provider).toBe("openai");
+        expect(state.model).toBe("gpt-5");
+      });
+
+      it("still fences a dev-fake pin, switch on, while the fake server is not listening", async () => {
+        seedPools(otherPool);
+        process.env.PLAYER_ONE_DEV_FAKE_PROVIDER = "1";
+        recordDevFakeListeningPort(undefined);
         const state = await selectFor(poolId, { provider: DEV_FAKE, model: "echo-error" });
         expect(state.provider).toBe("openai");
         expect(state.model).toBe("gpt-5");

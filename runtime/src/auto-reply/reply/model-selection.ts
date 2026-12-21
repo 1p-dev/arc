@@ -538,7 +538,7 @@ export async function createModelSelectionState(params: {
     if (
       normalizedStoredOverride &&
       isPoolListFenced(activePoolId) &&
-      !fixtureProviderPassesPoolFence(normalizedStoredOverride.provider)
+      !fixtureProviderPassesPoolFence(normalizedStoredOverride.provider, cfg)
     ) {
       const { ensureAuthProfileStore } = await import("../../agents/auth-profiles.runtime.js");
       const poolStore = ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });

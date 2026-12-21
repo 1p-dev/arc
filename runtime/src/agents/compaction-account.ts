@@ -59,7 +59,7 @@ export function resolveCompactionAccount(params: {
   const personsOwnChat = params.personsOwnChat === true;
   const activePoolId = params.poolId?.trim() || undefined;
   // A fixture provider is passed over by the pool's fence (`fixture-pool-fence.ts`), as it is unfenced.
-  const hasHardPoolFence = isHardPoolFenceId(activePoolId) && !fixtureProviderPassesPoolFence(provider);
+  const hasHardPoolFence = isHardPoolFenceId(activePoolId) && !fixtureProviderPassesPoolFence(provider, params.cfg);
   const account = resolveSessionAccount(params.entry, provider);
 
   if (!account) {

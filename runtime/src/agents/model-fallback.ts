@@ -1902,7 +1902,7 @@ export async function runWithModelFallback<T>(params: {
         }).length > 0;
       // A fixture provider is passed over by the pool's fence alone (`fixture-pool-fence.ts`); a payer set or a turn
       // refusal still applies to it.
-      const fixturePassesFence = fixtureProviderPassesPoolFence(candidate.provider);
+      const fixturePassesFence = fixtureProviderPassesPoolFence(candidate.provider, params.cfg);
       if (
         (candidateAllowedProfiles !== undefined ||
           ((hasHardPoolFence || poolFenced) && !fixturePassesFence) ||

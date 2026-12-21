@@ -2295,7 +2295,7 @@ async function agentCommandInternalAdmitted(
       });
       const storedPinOutsideHardPool =
         isPoolListFenced(effectiveTurnPoolId) &&
-        !fixtureProviderPassesPoolFence(normalizedStored.provider) &&
+        !fixtureProviderPassesPoolFence(normalizedStored.provider, cfg) &&
         resolveAuthProfileOrder({
           cfg,
           store: ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false }),

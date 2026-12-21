@@ -1655,7 +1655,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               if (!hasAuthProfiles) {
                 if (
                   allowedProfileIds !== undefined ||
-                  ((hasHardPoolFence || poolFenced) && !fixtureProviderPassesPoolFence(provider))
+                  ((hasHardPoolFence || poolFenced) && !fixtureProviderPassesPoolFence(provider, params.config))
                 ) {
                   throwAuthProfileFailover({
                     allInCooldown: false,

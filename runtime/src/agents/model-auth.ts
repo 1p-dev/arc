@@ -658,7 +658,7 @@ export async function resolveApiKeyForProvider(params: {
   // out unless the pool's order holds it.
   if (
     params.allowedProfiles !== undefined ||
-    ((hasHardPoolFence || poolFenced) && !fixtureProviderPassesPoolFence(provider))
+    ((hasHardPoolFence || poolFenced) && !fixtureProviderPassesPoolFence(provider, cfg))
   ) {
     throw new FailoverError(
       poolId === UNREADABLE_ACCOUNT_POOL_ID

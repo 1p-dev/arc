@@ -4,7 +4,8 @@ import path from "node:path";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../../config/config.js";
-import { buildProviderEntry } from "../../dev-fake/catalog.js";
+import { buildProviderEntry, resolveDevFakePort } from "../../dev-fake/catalog.js";
+import { recordDevFakeListeningPort } from "../../dev-fake/gate.js";
 import { closePlayerOneDb } from "../../player-one-db/database.js";
 import { recheckAuthSingleStoreEnabled } from "../auth-profiles/paths.js";
 import { clearRuntimeAuthProfileStoreSnapshots } from "../auth-profiles/store.js";
@@ -191,6 +192,7 @@ describe.each([
     }
 
     beforeEach(() => {
+      recordDevFakeListeningPort(resolveDevFakePort());
       for (const key of ENV_KEYS) {
         prevEnv[key] = process.env[key];
       }
@@ -235,6 +237,7 @@ describe.each([
     });
 
     afterEach(() => {
+      recordDevFakeListeningPort(undefined);
       vi.restoreAllMocks();
       clearRuntimeAuthProfileStoreSnapshots();
       setRoutingDbPathForTests(null);

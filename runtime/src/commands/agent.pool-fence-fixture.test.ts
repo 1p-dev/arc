@@ -5,8 +5,8 @@ import anthropicSubscriptionPlugin from "../../extensions/anthropic-subscription
 import anthropicPlugin from "../../extensions/anthropic/index.js";
 import { useBundledProviderPlugins } from "../../test/helpers/bundled-provider-plugins.js";
 import { withTempHome } from "../../test/helpers/temp-home.js";
-import "../cron/isolated-agent.mocks.js";
 import { resolveAgentDir } from "../agents/agent-scope.js";
+import "../cron/isolated-agent.mocks.js";
 import * as authProfilesModule from "../agents/auth-profiles.js";
 import { loadModelCatalog } from "../agents/model-catalog.js";
 import * as modelFallbackModule from "../agents/model-fallback.js";
@@ -20,7 +20,8 @@ import { closeRoutingStore, setRoutingDbPathForTests, writeRoutingTable } from "
 import type { PlayerOneConfig } from "../config/config.js";
 import * as configModule from "../config/config.js";
 import { clearSessionStoreCacheForTest, type SessionEntry } from "../config/sessions.js";
-import { buildProviderEntry } from "../dev-fake/catalog.js";
+import { buildProviderEntry, resolveDevFakePort } from "../dev-fake/catalog.js";
+import { recordDevFakeListeningPort } from "../dev-fake/gate.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import type { RuntimeEnv } from "../runtime.js";
 import { agentCommand } from "./agent.js";
@@ -229,6 +230,7 @@ describe("agentCommand pin admission: fixture provider and the pool payer fence"
   const prevEnv: Partial<Record<(typeof ENV_KEYS)[number], string | undefined>> = {};
 
   beforeEach(() => {
+    recordDevFakeListeningPort(resolveDevFakePort());
     vi.clearAllMocks();
     for (const key of ENV_KEYS) {
       prevEnv[key] = process.env[key];
@@ -241,6 +243,7 @@ describe("agentCommand pin admission: fixture provider and the pool payer fence"
   });
 
   afterEach(() => {
+    recordDevFakeListeningPort(undefined);
     vi.restoreAllMocks();
     closeRoutingStore();
     closePlayerOneDb();
@@ -287,6 +290,19 @@ describe("agentCommand pin admission: fixture provider and the pool payer fence"
         expect(observed.turnPoolId).toBe(poolId);
         expect(observed.fallbackProvider).toBe("openai");
         expect(observed.fallbackModel).toBe("gpt-5");
+        expect(observed.runProvider).toBe("openai");
+      });
+
+      it("still fences a dev-fake pin, switch on, while the fake server is not listening", async () => {
+        process.env.PLAYER_ONE_DEV_FAKE_PROVIDER = "1";
+        recordDevFakeListeningPort(undefined);
+        const observed = await runPinnedTurn({
+          poolId,
+          anthropicPool: otherPool,
+          pin: { provider: DEV_FAKE, model: "echo-error" },
+        });
+        expect(observed.turnPoolId).toBe(poolId);
+        expect(observed.fallbackProvider).toBe("openai");
         expect(observed.runProvider).toBe("openai");
       });
 
