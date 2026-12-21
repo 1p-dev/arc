@@ -102,7 +102,9 @@ export type ModelRouteDecision = {
  * route's tier and rule, the named account, and how many configured rows the
  * route passed over, with each reason counted. `model=` is what the run starts
  * on. `routed=` is the router's own pick, logged only when something above the
- * router decided (a pin, a caller): it is NOT the model that served. `pinFrom=`
+ * router decided (a pin, a caller): it is NOT the model that served, and its value
+ * then ends in ` (overridden)` so the line says so (`routed="<model> (overridden)"`).
+ * The key stays `routed` so a grep for `routed=` still finds it. `pinFrom=`
  * is the stored pin when this run's pin decided and the run moved it off a
  * superseded model.
  */
@@ -129,7 +131,7 @@ export function modelRouteDecisionFields(input: ModelRouteDecision): LogFields {
     ...(pool ? { pool } : {}),
     ...(route?.poolSource ? { poolSource: route.poolSource } : {}),
     ...(route?.voiceSpecific ? { voice: "on" } : {}),
-    ...(routed && routed !== model ? { routed } : {}),
+    ...(routed && routed !== model ? { routed: input.by === "route" ? routed : `${routed} (overridden)` } : {}),
     ...(input.account ? { account: redactIdentifier(input.account) } : {}),
     passed: dropped.length,
     ...(dropped.length > 0 ? { passedWhy: reasonCounts(dropped.map((row) => row.reason)) } : {}),

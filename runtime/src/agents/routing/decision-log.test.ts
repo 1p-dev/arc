@@ -75,7 +75,7 @@ describe("the model decision line", () => {
       pinBy: "auto",
       route: ruleRoute,
     });
-    expect(fields).toMatchObject({ by: "pin", pinBy: "auto", routed: "anthropic/claude-opus-5" });
+    expect(fields).toMatchObject({ by: "pin", pinBy: "auto", routed: "anthropic/claude-opus-5 (overridden)" });
   });
 
   it("names the stored pin a turn moved off a superseded model, beside the model that ran and the router's own pick", () => {
@@ -91,8 +91,31 @@ describe("the model decision line", () => {
       model: "anthropic/claude-sonnet-5-5",
       by: "pin",
       pinFrom: "anthropic/claude-sonnet-4-20250514",
-      routed: "anthropic/claude-opus-5",
+      routed: "anthropic/claude-opus-5 (overridden)",
     });
+  });
+
+  it("says on the rendered line that a pin overrode the router's pick, keeping the routed= key", () => {
+    logModelRouteDecision({
+      path: "turn",
+      model: { provider: "xai", model: "grok-5" },
+      by: "pin",
+      pinBy: "you",
+      route: ruleRoute,
+    });
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain("model=xai/grok-5");
+    expect(lines[0]).toContain('routed="anthropic/claude-opus-5 (overridden)"');
+  });
+
+  it("prints the router's pick plain when the route itself decided", () => {
+    const fields = modelRouteDecisionFields({
+      path: "turn",
+      model: { provider: "openai", model: "gpt-6" },
+      by: "route",
+      route: ruleRoute,
+    });
+    expect(fields.routed).toBe("anthropic/claude-opus-5");
   });
 
   it("has no pinFrom when the pin did not move", () => {
