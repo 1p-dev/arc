@@ -305,15 +305,12 @@ export function PoolHarnessSignInsSection({
                       onEditingChange={(open) => setEditingId(open ? ref.profileId : null)}
                       onRename={canRename ? (nextName) => onRenameSignIn(ref.profileId, nextName) : undefined}
                     />
-                    <div className="mt-0.5 flex flex-col gap-0.5 text-xs text-muted-foreground sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-1.5 sm:gap-y-1">
+                    <div className="mt-0.5 flex flex-col gap-0.5 text-xs text-muted-foreground">
                       <span className="truncate">
                         {harnessName} · {computerName} · {homeLabel}
                       </span>
                       {email || plan ? (
                         <span className="flex flex-wrap items-center gap-1.5">
-                          <span className="hidden sm:inline" aria-hidden="true">
-                            ·
-                          </span>
                           {email ? <span className="truncate">{email}</span> : null}
                           <PlanTag plan={plan} />
                         </span>

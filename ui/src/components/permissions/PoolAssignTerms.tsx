@@ -94,7 +94,7 @@ function HarnessSignInsTerms({ change }: { change: PoolAssignChange }) {
             key={entry.profileId}
             tone="warning"
             accent
-            compact
+            className="bg-[color-mix(in_srgb,hsl(var(--status-warn))_10%,hsl(var(--background)))] [--notice-shadow:0_0_0_0_transparent] dark:bg-[color-mix(in_srgb,hsl(var(--status-warn))_14%,hsl(var(--background)))]"
             data-pool-assign-other-projects-warning={entry.profileId}
           >
             <AlertTriangle aria-hidden="true" />
@@ -107,7 +107,7 @@ function HarnessSignInsTerms({ change }: { change: PoolAssignChange }) {
         );
       })}
 
-      <dl data-pool-payer-facts className="rounded-sm bg-muted px-3 py-2">
+      <dl data-pool-payer-facts className="rounded-xl bg-muted px-3.5 py-2 dark:bg-background">
         <TermsRow term="Account pool" testId="pool">
           {change.poolName}
         </TermsRow>
@@ -168,7 +168,7 @@ function AllowedHarnessesTerms({ change }: { change: PoolAssignChange }) {
 
   return (
     <div className="mt-1.5" data-pool-assign-terms="allowed-harnesses">
-      <dl data-pool-payer-facts className="rounded-sm bg-muted px-3 py-2">
+      <dl data-pool-payer-facts className="rounded-xl bg-muted px-3.5 py-2 dark:bg-background">
         <TermsRow term="Account pool" testId="pool">
           {change.poolName}
         </TermsRow>
