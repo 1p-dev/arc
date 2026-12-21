@@ -855,6 +855,9 @@ export const chatQueueHandlers: GatewayRequestHandlers = {
       text: p.text,
       ...(p.displayText !== undefined ? { displayText: p.displayText } : {}),
       ...(steerProvenance ? { steerProvenance } : {}),
+      // The keep rule is the mint rule (`enqueueComposerQueueMessage`): the owner's steer stamp and the owner's own
+      // connection, never a runtime backend client that happens to meet the steer bar.
+      ...(steerProvenance && isOwnerConnectionForPoolPick(client) ? { keepsPoolStamp: true as const } : {}),
       editor,
     });
     if (!res.ok && res.reason === COMPOSER_QUEUE_NOT_AUTHOR_REASON) {

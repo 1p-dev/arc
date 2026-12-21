@@ -316,6 +316,17 @@ describe("a pool picked for a new chat rides a queued first message", () => {
       expect(payload.input.kind === "user" && payload.input.sessionOverrides).toEqual(POOL_PICK);
     });
 
+    it("an admin runtime backend client edits the row: the stamp is cleared, the pool ask stays unstamped", async () => {
+      // It meets the owner steer bar (admin scope, no internal mark) but not the pool mint's (`pool-override-caller.ts`).
+      expect((await enqueueVoiceNote("ed-backend")).ok).toBe(true);
+      expect(
+        (await call("chat.queue.edit", { idempotencyKey: "ed-backend", text: "plugin text" }, backendClient())).ok,
+      ).toBe(true);
+      const payload = storedPayload("ed-backend");
+      expect(payload.poolOverrideAuthorized).toBeUndefined();
+      expect(payload.input.kind === "user" && payload.input.sessionOverrides).toEqual(POOL_PICK);
+    });
+
     for (const [name, client] of [
       ["a write-only connection", () => browserClient([READ_SCOPE, WRITE_SCOPE])],
       ["an app that is not the owner", () => browserClient(undefined, { app: OUTSIDE_APP })],
