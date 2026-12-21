@@ -1,5 +1,5 @@
 /**
- * Verifies that `arc-router` (shipped as a hidden child under `skill-data/`) resolves by name for an install's main
+ * Verifies that `arc-router` (shipped skill under `skills/`) resolves by name for an install's main
  * agent when pinned through `sessionOverrides.skills` (`useStartChat` -> `chat.appendMessage` -> `start-skills.ts` ->
  * `resolveSkillVisibilityFromInputs`), including when the install's main agent has a custom id/name.
  */
@@ -49,7 +49,7 @@ beforeEach(async () => {
   resetForceLoadMissReportsForTest();
 
   const bundle = join(home, "bundle");
-  cpSync(join(shipped, "skill-data", "arc-router"), join(bundle, "skill-data", "arc-router"), {
+  cpSync(join(shipped, "skills", "arc-router"), join(bundle, "skills", "arc-router"), {
     recursive: true,
   });
   // Sentinel skill so ensureOrchestrationSkills treats the bundle as valid.
@@ -76,7 +76,7 @@ afterEach(() => {
 });
 
 describe("sessionOverrides.skills resolves arc-router for main", () => {
-  it.each(["main", "nova"])("pins and force-loads arc-router for agent %s from hidden skill-data", async (agentId) => {
+  it.each(["main", "nova"])("pins and force-loads arc-router for agent %s from shipped skill", async (agentId) => {
     const parsed = parseChatSessionOverrides({ skills: ["arc-router"] });
     expect(parsed).toEqual({ ok: true, value: { skills: ["arc-router"] } });
     if (!parsed.ok || !parsed.value) {
@@ -94,7 +94,7 @@ describe("sessionOverrides.skills resolves arc-router for main", () => {
       loadedSkills: pinned,
     });
 
-    expect(existsSync(playerOneConfigHomePath("skill-data", "arc-router", "SKILL.md"))).toBe(true);
+    expect(existsSync(playerOneConfigHomePath("skills", "arc-router", "SKILL.md"))).toBe(true);
 
     const visibility = await resolveSkillVisibilityFromInputs(
       {
@@ -112,7 +112,7 @@ describe("sessionOverrides.skills resolves arc-router for main", () => {
 
     const arcRouter = visibility.forceLoaded.find((skill) => skill.name === "arc-router");
     expect(arcRouter).toBeDefined();
-    expect(arcRouter?.path).toBe(playerOneConfigHomePath("skill-data", "arc-router", "SKILL.md"));
+    expect(arcRouter?.path).toBe(playerOneConfigHomePath("skills", "arc-router", "SKILL.md"));
     expect(arcRouter?.content).toContain("name: arc-router");
   });
 });
