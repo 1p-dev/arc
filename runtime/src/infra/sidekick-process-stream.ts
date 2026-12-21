@@ -120,6 +120,18 @@ export const SIDEKICK_PROCESS_STREAM_RELAY_CAP = "sidekick.process:relay";
  */
 export const SIDEKICK_PROCESS_OPEN_KEYS_CAP = "sidekick.process:open-keys";
 
+/**
+ * `sidekick.process:stream-limit:<N>`: per-connection process stream limit advertised by Sidekick at connect
+ * (plain base-10 positive integer in `[1, 256]`, e.g. `sidekick.process:stream-limit:48`). Older Sidekicks omit it
+ * and fall back to `SIDEKICK_STREAM_LIMIT_COUNT` (16).
+ */
+export const SIDEKICK_PROCESS_STREAM_LIMIT_CAP_PREFIX = "sidekick.process:stream-limit:";
+
+export const SIDEKICK_STREAM_LIMIT_MIN = 1;
+export const SIDEKICK_STREAM_LIMIT_MAX = 256;
+
+const SIDEKICK_STREAM_LIMIT_INT_PATTERN = /^[1-9][0-9]*$/;
+
 export const SIDEKICK_PROCESS_STREAM_OUTPUT_EVENT = "process.stream.output";
 export const SIDEKICK_PROCESS_STREAM_EXIT_EVENT = "process.stream.exit";
 export const SIDEKICK_PROCESS_STREAM_RELAY_EVENT = "process.stream.relay";
@@ -218,4 +230,55 @@ export function sidekickNodeServesProcessStreamOpenKeys(node: {
   commands?: readonly string[];
 }): boolean {
   return sidekickNodeServesProcessStreams(node) && (node.caps ?? []).includes(SIDEKICK_PROCESS_OPEN_KEYS_CAP);
+}
+
+/**
+ * Validates a Sidekick process-stream limit (from a node cap or a `SIDEKICK_STREAM_LIMIT` refusal's `details.limit`).
+ * Accepts only integers in `[1, 256]` (and plain base-10 integer strings with no whitespace, sign, or leading zeros);
+ * rejects anything else so nonsense values fall back cleanly.
+ */
+export function parseSidekickProcessStreamLimit(value: unknown): number | undefined {
+  let n: number;
+  if (typeof value === "number") {
+    if (!Number.isSafeInteger(value)) {
+      return undefined;
+    }
+    n = value;
+  } else if (typeof value === "string") {
+    if (!SIDEKICK_STREAM_LIMIT_INT_PATTERN.test(value)) {
+      return undefined;
+    }
+    n = Number(value);
+  } else {
+    return undefined;
+  }
+  if (!Number.isSafeInteger(n) || n < SIDEKICK_STREAM_LIMIT_MIN || n > SIDEKICK_STREAM_LIMIT_MAX) {
+    return undefined;
+  }
+  return n;
+}
+
+/** Reads the per-connection stream limit advertised in a node's caps (`sidekick.process:stream-limit:<N>`), or undefined. */
+export function readSidekickProcessStreamLimitFromCaps(caps: readonly string[] | undefined): number | undefined {
+  if (!Array.isArray(caps)) {
+    return undefined;
+  }
+  for (const cap of caps) {
+    if (typeof cap !== "string" || !cap.startsWith(SIDEKICK_PROCESS_STREAM_LIMIT_CAP_PREFIX)) {
+      continue;
+    }
+    const parsed = parseSidekickProcessStreamLimit(cap.slice(SIDEKICK_PROCESS_STREAM_LIMIT_CAP_PREFIX.length));
+    if (parsed !== undefined) {
+      return parsed;
+    }
+  }
+  return undefined;
+}
+
+/** Reads `details.limit` from a `SIDEKICK_STREAM_LIMIT` refusal's details object, bounded to `[1, 256]`. */
+export function readSidekickStreamLimitFromDetails(details: unknown): number | undefined {
+  if (!details || typeof details !== "object" || Array.isArray(details)) {
+    return undefined;
+  }
+  return parseSidekickProcessStreamLimit((details as { limit?: unknown }).limit);
 }

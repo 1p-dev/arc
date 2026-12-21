@@ -21,8 +21,12 @@ import { HARNESS_EFFORT_CATEGORY, type HarnessDefinition, harnessDefinitionOf } 
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import { readHarnessSessionReporting } from "../../gateway/harness-pool/reporting-store.js";
 import { recordHarnessSessionsAtStop, type StoppedHarnessSession } from "../../gateway/harness-work-lost.js";
-import { describeNodeProcessStreamSlots, nodeProcessStreamSlots } from "../../infra/node-process-streams.js";
-import { SIDEKICK_STREAM_LIMIT_COUNT } from "../../infra/sidekick-process-stream.js";
+import {
+  describeNodeProcessStreamSlots,
+  nodeProcessStreamSlots,
+  resolveNodeProcessStreamLimit,
+} from "../../infra/node-process-streams.js";
+import { parseSidekickProcessStreamLimit, SIDEKICK_STREAM_LIMIT_COUNT } from "../../infra/sidekick-process-stream.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { readHarnessSessionEndpointAccess } from "../../seat-keys/harness-session-registry.js";
@@ -847,7 +851,7 @@ export class ArcHarnessRuntime implements AcpRuntime {
       ok: true,
       message:
         `Arc's ACP client is running (${this.sessions.size} open sessions, ${this.pool.size} adapter processes).` +
-        describeNodeProcessStreamSlots(nodeProcessStreamSlots()),
+        describeNodeProcessStreamSlots(nodeProcessStreamSlots(), (nodeId) => this.streamLimitCap(nodeId)),
     };
   }
 
@@ -1007,9 +1011,14 @@ export class ArcHarnessRuntime implements AcpRuntime {
     return this.sessionDeps.computer ? this.sessionDeps.computer.facts(nodeId).connected : true;
   }
 
-  /** Per-computer Sidekick process stream cap used for FIFO queue admission (16 in production). */
-  streamLimitCap(): number {
-    return this.deps.streamLimitCap ?? SIDEKICK_STREAM_LIMIT_COUNT;
+  /** Per-computer Sidekick process stream cap used for FIFO queue admission (observed refusal > advertised cap > 16). */
+  streamLimitCap(nodeId?: string): number {
+    const advertised =
+      this.deps.streamLimitCap ?? (nodeId ? this.sessionDeps.computer?.facts(nodeId).streamLimit : undefined);
+    if (nodeId) {
+      return resolveNodeProcessStreamLimit(nodeId, advertised);
+    }
+    return parseSidekickProcessStreamLimit(advertised) ?? SIDEKICK_STREAM_LIMIT_COUNT;
   }
 
   /** The manager's turn holds the session in use from its start, before `runTurn` (`AcpRuntime.holdForTurn`). */

@@ -8,6 +8,7 @@ import { defaultAgentHarnessRow, getAgentHarness, setAgentHarness } from "../age
 import { planHarnessUpdate } from "../agents/agent-harness/update.js";
 import { ANTIGRAVITY_HARNESS, CODEX_HARNESS, type HarnessDefinition } from "../canon/harnesses/index.js";
 import type { PlayerOneConfig } from "../config/config.js";
+import { harnessComputerDeps } from "../gateway/harness-computer-deps.js";
 import { maybeMarkHarnessDoneAtRunEnd } from "../gateway/harness-done-reap.js";
 import {
   nodeProcessStreamCountForNode,
@@ -15,6 +16,7 @@ import {
   notifyNodeProcessStreamNodeDisconnected,
   notifyNodeProcessStreamSlotFreed,
   notifyNodeProcessStreamSlotIdle,
+  recordNodeProcessStreamObservedLimit,
   registerNodeProcessStream,
   resetNodeProcessStreamsForTests,
 } from "../infra/node-process-streams.js";
@@ -1753,5 +1755,57 @@ describe("done-session fast own-process reaper (T-1213 Part 2)", () => {
 
     releaseBlocker();
     expect(nodeProcessStreamCountForNode(NODE_PC)).toBe(0);
+  });
+
+  it("reads per-node Sidekick stream limits from node caps via harnessComputerDeps and lets refusals override until disconnect", () => {
+    const computerDeps = harnessComputerDeps({
+      get: (nodeId) =>
+        nodeId === "node-48"
+          ? ({
+              nodeId,
+              connId: "conn-48",
+              displayName: "PC-48",
+              platform: "linux",
+              caps: ["sidekick.process:stream", "sidekick.process:stream-limit:48"],
+              commands: [
+                "process.stream.open",
+                "process.stream.write",
+                "process.stream.close",
+                "process.stream.kill",
+                "process.stream.key.put",
+                "process.stream.key.remove",
+              ],
+            } as never)
+          : nodeId === "node-legacy"
+            ? ({
+                nodeId,
+                connId: "conn-16",
+                displayName: "PC-16",
+                platform: "linux",
+                caps: ["sidekick.process:stream"],
+                commands: ["process.stream.open"],
+              } as never)
+            : undefined,
+      invoke: async () => ({ ok: true }),
+    });
+    const rt = new ArcHarnessRuntime({
+      sharedProcessCwd: () => dir,
+      ownProcessIdleMs: 0,
+      doneProcessIdleMs: 0,
+      ownProcessIdleSweepMs: 60 * 60_000,
+      computer: computerDeps,
+    });
+    runtime = rt;
+
+    expect(computerDeps.facts("node-48").streamLimit).toBe(48);
+    expect(computerDeps.facts("node-legacy").streamLimit).toBeUndefined();
+    expect(rt.streamLimitCap("node-48")).toBe(48);
+    expect(rt.streamLimitCap("node-legacy")).toBe(16);
+
+    // Sidekick refusal carrying a lower limit overrides the advertised 48 until disconnect.
+    recordNodeProcessStreamObservedLimit("node-48", 16);
+    expect(rt.streamLimitCap("node-48")).toBe(16);
+    notifyNodeProcessStreamNodeDisconnected("node-48");
+    expect(rt.streamLimitCap("node-48")).toBe(48);
   });
 });

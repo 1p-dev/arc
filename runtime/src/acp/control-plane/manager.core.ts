@@ -1104,7 +1104,7 @@ export class AcpSessionManager {
           nodeId: start.computer.nodeId,
           computerName: start.computer.name,
           owner: sessionKey,
-          cap: runtime.streamLimitCap?.(),
+          cap: runtime.streamLimitCap?.(start.computer.nodeId),
         });
         if (streamPreview.waiting) {
           seatWait = {
@@ -3625,7 +3625,7 @@ export class AcpSessionManager {
     return {
       nodeId: computer.nodeId,
       computerName: computer.name,
-      ...(backendRuntime?.streamLimitCap ? { cap: backendRuntime.streamLimitCap() } : {}),
+      ...(backendRuntime?.streamLimitCap ? { cap: backendRuntime.streamLimitCap(computer.nodeId) } : {}),
       isConnected: () => backendRuntime?.isComputerConnected?.(computer.nodeId) ?? true,
     };
   }

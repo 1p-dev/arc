@@ -3,6 +3,7 @@ import { createSubsystemLogger } from "../logging/subsystem.js";
 import { withoutPluginRuntimeGatewayRequestScope } from "../plugins/runtime/gateway-request-scope.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import {
+  parseSidekickProcessStreamLimit,
   SIDEKICK_PROCESS_STREAM_END_REASONS,
   SIDEKICK_PROCESS_STREAM_EXIT_EVENT,
   SIDEKICK_PROCESS_STREAM_ID_PATTERN,
@@ -137,13 +138,64 @@ const slotState = resolveGlobalSingleton<{
   generation: Map<string, number>;
   fifoQueues: Map<string, StreamSlotQueueEntry[]>;
   reservations: Map<string, Map<string, StreamSlotReservation>>;
+  /** Per-node limit learned from a live `SIDEKICK_STREAM_LIMIT` refusal (`details.limit`), cleared on disconnect. */
+  observedLimits: Map<string, number>;
 }>(NODE_PROCESS_STREAM_WAITERS_KEY, () => ({
   waiters: new Map(),
   queueWaiters: new Map(),
   generation: new Map(),
   fifoQueues: new Map(),
   reservations: new Map(),
+  observedLimits: new Map(),
 }));
+
+function observedLimitsMap(): Map<string, number> {
+  if (!slotState.observedLimits) {
+    slotState.observedLimits = new Map();
+  }
+  return slotState.observedLimits;
+}
+
+/**
+ * Records a per-connection stream limit reported by Sidekick in a `SIDEKICK_STREAM_LIMIT` refusal's `details.limit`.
+ * Sidekick's own refusal is authoritative (it may raise or lower the effective limit for the current connection).
+ */
+export function recordNodeProcessStreamObservedLimit(nodeId: string, limit: unknown): number | undefined {
+  const parsed = parseSidekickProcessStreamLimit(limit);
+  if (parsed === undefined) {
+    return undefined;
+  }
+  const map = observedLimitsMap();
+  const prev = map.get(nodeId);
+  map.set(nodeId, parsed);
+  if (prev === undefined || parsed !== prev) {
+    wakeNodeQueueWaiters(nodeId);
+  }
+  return parsed;
+}
+
+/** Clears any refusal-observed stream limit for `nodeId` (called on node disconnect so reconnects re-read caps). */
+export function clearNodeProcessStreamObservedLimit(nodeId: string): void {
+  slotState.observedLimits?.delete(nodeId);
+}
+
+/**
+ * Resolves the effective per-connection process stream limit for `nodeId`:
+ * 1. Authoritative limit observed in a `SIDEKICK_STREAM_LIMIT` refusal (`details.limit`) on the current connection,
+ * 2. Valid limit advertised by the node (`sidekick.process:stream-limit:<N>`),
+ * 3. Default `SIDEKICK_STREAM_LIMIT_COUNT` (16).
+ */
+export function resolveNodeProcessStreamLimit(nodeId: string, advertisedLimit?: unknown): number {
+  const observed = slotState.observedLimits?.get(nodeId);
+  if (observed !== undefined) {
+    return observed;
+  }
+  const advertised = parseSidekickProcessStreamLimit(advertisedLimit);
+  if (advertised !== undefined) {
+    return advertised;
+  }
+  return SIDEKICK_STREAM_LIMIT_COUNT;
+}
 
 function wakeNodeQueueWaiters(nodeId: string): void {
   const waiters = slotState.queueWaiters.get(nodeId);
@@ -333,6 +385,7 @@ export function notifyNodeProcessStreamSlotIdle(nodeId: string): void {
 
 /** Notify all stream-slot waiters on `nodeId` that the computer disconnected so waits fail cleanly without polling. */
 export function notifyNodeProcessStreamNodeDisconnected(nodeId: string): void {
+  clearNodeProcessStreamObservedLimit(nodeId);
   const waiters = slotState.waiters.get(nodeId);
   if (waiters && waiters.size > 0) {
     for (const wake of Array.from(waiters)) {
@@ -359,7 +412,7 @@ export function previewNodeProcessStreamWait(params: {
   now?: () => number;
 }): { waiting: boolean; info: StreamSlotWaitInfo } {
   const nowMs = (params.now ?? Date.now)();
-  const cap = params.cap ?? SIDEKICK_STREAM_LIMIT_COUNT;
+  const cap = resolveNodeProcessStreamLimit(params.nodeId, params.cap);
   const computerName = params.computerName?.trim() || params.nodeId;
   const held = Math.min(cap, effectiveOccupiedSlots(params.nodeId, params.owner, nowMs));
   const queue = slotState.fifoQueues.get(params.nodeId) ?? [];
@@ -445,7 +498,7 @@ export async function waitForNodeProcessStreamSlot(params: {
   onGranted?: () => void | Promise<void>;
 }): Promise<WaitForNodeProcessStreamSlotResult> {
   const nowFn = params.now ?? Date.now;
-  const cap = params.cap ?? SIDEKICK_STREAM_LIMIT_COUNT;
+  const currentCap = () => resolveNodeProcessStreamLimit(params.nodeId, params.cap);
   const computerName = params.computerName?.trim() || params.nodeId;
   const pollMs = Math.max(10, params.pollMs ?? DEFAULT_STREAM_QUEUE_POLL_MS);
   const reservationTtlMs = params.reservationTtlMs ?? DEFAULT_STREAM_RESERVATION_MS;
@@ -473,7 +526,7 @@ export async function waitForNodeProcessStreamSlot(params: {
   if (
     !params.forceQueue &&
     queueBefore.length === 0 &&
-    effectiveOccupiedSlots(params.nodeId, params.owner, nowFn()) < cap
+    effectiveOccupiedSlots(params.nodeId, params.owner, nowFn()) < currentCap()
   ) {
     reserveNodeProcessStreamSlot(params.nodeId, params.owner, nowFn(), reservationTtlMs, reclaimed);
     return { granted: true, waited: false, reclaimed };
@@ -518,6 +571,7 @@ export async function waitForNodeProcessStreamSlot(params: {
 
   let lastMessage: string | undefined;
   const emitWaiting = async () => {
+    const cap = currentCap();
     const current = slotState.fifoQueues.get(params.nodeId) ?? [];
     const idx = current.indexOf(entry);
     const ahead = idx >= 0 ? idx : 0;
@@ -558,7 +612,7 @@ export async function waitForNodeProcessStreamSlot(params: {
       const current = slotState.fifoQueues.get(params.nodeId) ?? [];
       const isHead = current[0] === entry;
       if (isHead) {
-        if (!params.forceQueue && effectiveOccupiedSlots(params.nodeId, params.owner, nowFn()) < cap) {
+        if (!params.forceQueue && effectiveOccupiedSlots(params.nodeId, params.owner, nowFn()) < currentCap()) {
           reserveNodeProcessStreamSlot(params.nodeId, params.owner, nowFn(), reservationTtlMs, reclaimed);
           leaveQueue();
           if (announcedWaiting) {
@@ -578,7 +632,7 @@ export async function waitForNodeProcessStreamSlot(params: {
               message: `${computerName} disconnected while waiting for a stream slot.`,
             };
           }
-          if (params.forceQueue || effectiveOccupiedSlots(params.nodeId, params.owner, nowFn()) < cap) {
+          if (params.forceQueue || effectiveOccupiedSlots(params.nodeId, params.owner, nowFn()) < currentCap()) {
             reserveNodeProcessStreamSlot(params.nodeId, params.owner, nowFn(), reservationTtlMs, true);
             leaveQueue();
             if (announcedWaiting) {
@@ -620,6 +674,7 @@ export async function waitForNodeProcessStreamSlot(params: {
       }
       const remaining = deadlineAt - nowFn();
       if (remaining <= 0) {
+        const cap = currentCap();
         const slots = nodeProcessStreamSlotsFor(params.nodeId);
         return {
           granted: false,
@@ -852,15 +907,20 @@ export function nodeProcessStreamSlots(): NodeProcessStreamSlots[] {
 
 /**
  * The status line's account of paired computers' process streams: per computer, how many this gateway holds and for
- * whom. Empty when it holds none. Sidekick allows `SIDEKICK_STREAM_LIMIT_COUNT` per connection.
+ * whom. Empty when it holds none. Uses each computer's resolved per-node stream limit (observed refusal, advertised
+ * cap, or default 16).
  */
-export function describeNodeProcessStreamSlots(slots: readonly NodeProcessStreamSlots[]): string {
+export function describeNodeProcessStreamSlots(
+  slots: readonly NodeProcessStreamSlots[],
+  limitForNode?: (nodeId: string) => number | undefined,
+): string {
   if (slots.length === 0) {
     return "";
   }
   const parts = slots.map((one) => {
     const holders = [...one.owners, ...(one.unnamed > 0 ? [`${one.unnamed} with no session named`] : [])];
-    return `${one.name ?? one.nodeId}: ${one.count} of ${SIDEKICK_STREAM_LIMIT_COUNT} (${holders.join(", ")})`;
+    const limit = resolveNodeProcessStreamLimit(one.nodeId, limitForNode?.(one.nodeId));
+    return `${one.name ?? one.nodeId}: ${one.count} of ${limit} (${holders.join(", ")})`;
   });
   return ` Process streams on paired computers: ${parts.join("; ")}.`;
 }
@@ -929,4 +989,5 @@ export function resetNodeProcessStreamsForTests(): void {
   slotState.generation.clear();
   slotState.fifoQueues.clear();
   slotState.reservations.clear();
+  slotState.observedLimits?.clear();
 }

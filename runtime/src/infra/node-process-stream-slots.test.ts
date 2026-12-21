@@ -35,11 +35,19 @@ import {
   registerNodeProcessStream,
   releaseNodeProcessStreamSlotReservation,
   resetNodeProcessStreamsForTests,
+  resolveNodeProcessStreamLimit,
   waitForNodeProcessStreamSlot,
   type NodeProcessStreamHolder,
   type NodeProcessStreamListener,
 } from "./node-process-streams.js";
-import { SIDEKICK_PROCESS_STREAM_EXIT_EVENT, SIDEKICK_STREAM_LIMIT } from "./sidekick-process-stream.js";
+import {
+  parseSidekickProcessStreamLimit,
+  readSidekickProcessStreamLimitFromCaps,
+  readSidekickStreamLimitFromDetails,
+  SIDEKICK_PROCESS_STREAM_EXIT_EVENT,
+  SIDEKICK_PROCESS_STREAM_LIMIT_CAP_PREFIX,
+  SIDEKICK_STREAM_LIMIT,
+} from "./sidekick-process-stream.js";
 
 const NODE = "node-pc";
 
@@ -641,5 +649,167 @@ describe("per-computer process stream FIFO queue", () => {
     });
     expect(nodeProcessStreamQueueLength(NODE)).toBe(0);
     releaseS1();
+  });
+
+  it("reads per-node stream limit from caps (1..256), falls back to 16, and honors higher or lower refusal details.limit until disconnect", async () => {
+    expect(SIDEKICK_PROCESS_STREAM_LIMIT_CAP_PREFIX).toBe("sidekick.process:stream-limit:");
+
+    // Bounds validation: accept integers in [1, 256] and reject nonsense values.
+    for (const valid of [1, 16, 48, 256, "1", "48", "256"]) {
+      expect(parseSidekickProcessStreamLimit(valid), String(valid)).toBe(Number(valid));
+    }
+    for (const bad of [
+      0,
+      -1,
+      257,
+      16.5,
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      "",
+      "0",
+      "048",
+      "48x",
+      " 48",
+      "+48",
+      null,
+      undefined,
+      {},
+    ]) {
+      expect(parseSidekickProcessStreamLimit(bad), String(bad)).toBeUndefined();
+    }
+    expect(
+      readSidekickProcessStreamLimitFromCaps(["sidekick.process:stream", "sidekick.process:stream-limit:48"]),
+    ).toBe(48);
+    expect(
+      readSidekickProcessStreamLimitFromCaps(["sidekick.process:stream", "sidekick.process:stream-limit:999"]),
+    ).toBeUndefined();
+    expect(readSidekickProcessStreamLimitFromCaps(["sidekick.process:stream"])).toBeUndefined();
+    expect(readSidekickStreamLimitFromDetails({ limit: 48 })).toBe(48);
+    expect(readSidekickStreamLimitFromDetails({ limit: 999 })).toBeUndefined();
+
+    // 1. Node advertising 48 lets 48 open before queuing the 49th, and status/messages say 48.
+    const node48 = "node-cap-48";
+    const cap48 = readSidekickProcessStreamLimitFromCaps(["sidekick.process:stream-limit:48"]);
+    const releases48: Array<() => void> = [];
+    for (let i = 1; i <= 48; i += 1) {
+      const res = await waitForNodeProcessStreamSlot({
+        nodeId: node48,
+        computerName: "PC-48",
+        owner: `agent:c:acp:s${i}`,
+        cap: cap48,
+        waitMs: 500,
+        pollMs: 10,
+        connected: () => true,
+      });
+      expect(res).toMatchObject({ granted: true, waited: false });
+      releases48.push(
+        registerNodeProcessStream(`s48-${i}`, makeListener(node48, { owner: `agent:c:acp:s${i}`, computer: "PC-48" })),
+      );
+    }
+    const preview49 = previewNodeProcessStreamWait({
+      nodeId: node48,
+      computerName: "PC-48",
+      owner: "agent:c:acp:s49",
+      cap: cap48,
+    });
+    expect(preview49).toMatchObject({
+      waiting: true,
+      info: { cap: 48, held: 48, position: 1, ahead: 0, message: expect.stringContaining("(48/48 streams in use)") },
+    });
+    expect(
+      describeNodeProcessStreamSlots(nodeProcessStreamSlots(), (id) => (id === node48 ? cap48 : undefined)),
+    ).toContain("PC-48: 48 of 48 (");
+    for (const rel of releases48) {
+      rel();
+    }
+
+    // 2. Node advertising nothing (or nonsense) stays at default 16.
+    const nodeDefault = "node-cap-default";
+    const nonsenseCap = readSidekickProcessStreamLimitFromCaps(["sidekick.process:stream-limit:999"]);
+    expect(resolveNodeProcessStreamLimit(nodeDefault, nonsenseCap)).toBe(16);
+    const releases16: Array<() => void> = [];
+    for (let i = 1; i <= 16; i += 1) {
+      releases16.push(registerNodeProcessStream(`s16-${i}`, makeListener(nodeDefault, { owner: `agent:d:acp:s${i}` })));
+    }
+    expect(
+      previewNodeProcessStreamWait({ nodeId: nodeDefault, owner: "agent:d:acp:s17", cap: nonsenseCap }),
+    ).toMatchObject({
+      waiting: true,
+      info: { cap: 16, held: 16, position: 1, ahead: 0 },
+    });
+    for (const rel of releases16) {
+      rel();
+    }
+
+    // 3. A SIDEKICK_STREAM_LIMIT refusal carrying a higher details.limit (48) raises the node's effective limit.
+    const nodeRefuseHigher = "node-refuse-48";
+    const higherDeps: NodeProcessStreamDeps = {
+      connected: () => true,
+      reconnectWindowMs: 80,
+      renewMs: 60_000,
+      streamLimitWaitMs: 0,
+      streamLimitPollMs: 10,
+      invoke: async () => ({
+        ok: false,
+        error: {
+          code: SIDEKICK_STREAM_LIMIT,
+          message: "this connection already has 48 process streams, the most it may",
+        },
+        payload: { error: { code: SIDEKICK_STREAM_LIMIT, details: { limit: 48 } } },
+      }),
+    };
+    await expect(
+      openNodeProcessStream(higherDeps, nodeRefuseHigher, { command: "agy", args: [], env: {} }),
+    ).rejects.toMatchObject({
+      code: SIDEKICK_STREAM_LIMIT,
+    });
+    expect(resolveNodeProcessStreamLimit(nodeRefuseHigher)).toBe(48);
+    // Disconnect clears the refusal-observed limit back to default 16.
+    notifyNodeProcessStreamNodeDisconnected(nodeRefuseHigher);
+    expect(resolveNodeProcessStreamLimit(nodeRefuseHigher)).toBe(16);
+
+    // 4. Sidekick is authoritative: a refusal carrying a LOWER limit (16) than caps (48) lowers the effective limit.
+    const nodeRefuseLower = "node-refuse-lower";
+    const advertised48 = readSidekickProcessStreamLimitFromCaps(["sidekick.process:stream-limit:48"]);
+    expect(resolveNodeProcessStreamLimit(nodeRefuseLower, advertised48)).toBe(48);
+    const lowerDeps: NodeProcessStreamDeps = {
+      connected: () => true,
+      reconnectWindowMs: 80,
+      renewMs: 60_000,
+      streamLimitWaitMs: 0,
+      streamLimitPollMs: 10,
+      invoke: async () => ({
+        ok: false,
+        error: {
+          code: SIDEKICK_STREAM_LIMIT,
+          message: "this connection already has 16 process streams, the most it may",
+        },
+        payload: { error: { code: SIDEKICK_STREAM_LIMIT, details: { limit: 16 } } },
+      }),
+    };
+    await expect(
+      openNodeProcessStream(lowerDeps, nodeRefuseLower, { command: "agy", args: [], env: {} }),
+    ).rejects.toMatchObject({
+      code: SIDEKICK_STREAM_LIMIT,
+    });
+    expect(resolveNodeProcessStreamLimit(nodeRefuseLower, advertised48)).toBe(16);
+    const relsLower: Array<() => void> = [];
+    for (let i = 1; i <= 16; i += 1) {
+      relsLower.push(
+        registerNodeProcessStream(`slow-${i}`, makeListener(nodeRefuseLower, { owner: `agent:l:acp:s${i}` })),
+      );
+    }
+    expect(
+      previewNodeProcessStreamWait({ nodeId: nodeRefuseLower, owner: "agent:l:acp:s17", cap: advertised48 }),
+    ).toMatchObject({
+      waiting: true,
+      info: { cap: 16, held: 16, position: 1, ahead: 0 },
+    });
+    for (const rel of relsLower) {
+      rel();
+    }
+    // Disconnect clears the lowered observed limit so a reconnected Sidekick re-reads fresh caps.
+    notifyNodeProcessStreamNodeDisconnected(nodeRefuseLower);
+    expect(resolveNodeProcessStreamLimit(nodeRefuseLower, advertised48)).toBe(48);
   });
 });

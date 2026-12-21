@@ -19,12 +19,14 @@ import {
   notifyNodeProcessStreamSlotFreed,
   onNodeProcessStreamSlotFreed,
   reclaimableNodeProcessStream,
+  recordNodeProcessStreamObservedLimit,
   registerNodeProcessStream,
   type NodeProcessStreamExit,
   type NodeProcessStreamHolder,
 } from "./node-process-streams.js";
 import type { RelayServer } from "./relay-connection.js";
 import {
+  readSidekickStreamLimitFromDetails,
   SIDEKICK_PROCESS_STREAM_KEY_ENV_PATTERN,
   SIDEKICK_PROCESS_STREAM_KEY_NAME_PATTERN,
   SIDEKICK_PROCESS_STREAM_KEY_PUT_VERB,
@@ -392,8 +394,17 @@ export async function openNodeProcessStream(
     if (launch.signal?.aborted) {
       throw new NodeProcessStreamError("ABORTED", "process stream open aborted");
     }
+    const noteStreamLimitRefusal = (answer: Awaited<ReturnType<typeof call>>) => {
+      if (!answer.ok && answer.error.code === SIDEKICK_STREAM_LIMIT) {
+        const observed = readSidekickStreamLimitFromDetails(answer.error.details);
+        if (observed !== undefined) {
+          recordNodeProcessStreamObservedLimit(nodeId, observed);
+        }
+      }
+    };
     let genBeforeOpen = nodeProcessStreamSlotGeneration(nodeId);
     opened = await call(SIDEKICK_PROCESS_STREAM_OPEN_VERB, openParams, OPEN_TIMEOUT_MS);
+    noteStreamLimitRefusal(opened);
     // Only `process.stream.open` waits out Sidekick's per-connection stream cap (`SIDEKICK_STREAM_LIMIT`): after a roll
     // old streams drain and short-lived setup streams exit within seconds, so waiting for a slot lets resuming sessions
     // proceed instead of failing immediately. Every other `SIDEKICK_*` refusal stays final, and a lost computer or
@@ -423,6 +434,7 @@ export async function openNodeProcessStream(
         }
         genBeforeOpen = nodeProcessStreamSlotGeneration(nodeId);
         opened = await call(SIDEKICK_PROCESS_STREAM_OPEN_VERB, openParams, OPEN_TIMEOUT_MS);
+        noteStreamLimitRefusal(opened);
         continue;
       }
       if (nodeProcessStreamSlotGeneration(nodeId) === genBeforeOpen) {
@@ -439,6 +451,7 @@ export async function openNodeProcessStream(
       }
       genBeforeOpen = nodeProcessStreamSlotGeneration(nodeId);
       opened = await call(SIDEKICK_PROCESS_STREAM_OPEN_VERB, openParams, OPEN_TIMEOUT_MS);
+      noteStreamLimitRefusal(opened);
     }
   } catch (error) {
     finish("refused", null);

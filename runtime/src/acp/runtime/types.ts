@@ -358,8 +358,8 @@ export interface AcpRuntime {
   /** Whether paired computer `nodeId` is currently connected. */
   isComputerConnected?(nodeId: string): boolean;
 
-  /** Per-computer Sidekick process stream cap used for FIFO queue admission (16 in production). */
-  streamLimitCap?(): number;
+  /** Per-computer Sidekick process stream cap used for FIFO queue admission (observed refusal > advertised cap > 16). */
+  streamLimitCap?(nodeId?: string): number;
 
   close(input: { handle: AcpRuntimeHandle; reason: string }): Promise<void>;
 }

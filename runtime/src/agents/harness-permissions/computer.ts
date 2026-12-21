@@ -26,6 +26,8 @@ export type HarnessComputerFacts = {
   relay?: boolean;
   /** Its Sidekick accepts pre-spawn key files on `process.stream.open` (`sidekick.process:open-keys`). */
   openKeys?: boolean;
+  /** Per-connection process stream limit advertised by Sidekick (`sidekick.process:stream-limit:<N>`), bounded to `[1, 256]`. */
+  streamLimit?: number;
   /** Which connection of its Sidekick this is: what a place keeps what it learnt there for (`acp/harness-client/place/`). */
   connection?: string;
 };
