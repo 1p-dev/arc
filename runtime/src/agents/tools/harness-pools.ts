@@ -364,9 +364,8 @@ async function add(ctx: HarnessPoolsToolContext, agentId: string, harness: strin
           otherProject,
           harnessProject,
           otherProjectReason,
-          ...(resolvedInfo.accountPoolIds && !resolvedInfo.unresolved
-            ? { otherPoolIds: resolvedInfo.accountPoolIds }
-            : {}),
+          // Unresolved, no pool owns it: [] then, so a card raised then is asked again once a pool does.
+          ...(resolvedInfo.accountPoolIds ? { otherPoolIds: resolvedInfo.accountPoolIds } : {}),
           ...(resolvedInfo.harnessPoolId ? { harnessPoolId: resolvedInfo.harnessPoolId } : {}),
           ...(position !== undefined ? { position } : {}),
           ...(fingerprint ? { fingerprint } : {}),

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AccountPool } from "../../agents/routing/pools-store.js";
 import type { ProjectPoolBinding } from "../../projects/pool-read.js";
+import { DEFAULT_PROJECT_ID } from "../../projects/types.js";
 
 // Which accounts a harness's list may not reach (D-1214): those of a named pool that is neither Default nor the
 // harness's bound one. Before pools fence nothing is; when they fence and cannot be read, every account is.
@@ -101,7 +102,8 @@ describe("accounts of other pools", () => {
 
   it("resolves both project names for another project's account and leaves same-project accounts clear", () => {
     expect(resolveHarnessPoolAccountOtherProject("claude-code-pool", "a1")).toBeUndefined();
-    expect(resolveHarnessPoolAccountOtherProject("claude-code-pool", "a6")).toBeUndefined();
+    // Unbound, Default Pool is home: a6 (Default and Beta) is clear.
+    expect(resolveHarnessPoolAccountOtherProject(undefined, "a6")).toBeUndefined();
     expect(resolveHarnessPoolAccountOtherProject("claude-code-pool", "a2")).toEqual({
       accountProject: "Beta",
       harnessProject: "Alpha",
@@ -116,6 +118,28 @@ describe("accounts of other pools", () => {
       accountPoolIds: ["beta-pool"],
       harnessPoolId: "claude-code-pool",
     });
+  });
+
+  it("counts Default Pool as another project's for a harness bound to a named pool, and as home for an unbound one", () => {
+    world.projects.push({ id: DEFAULT_PROJECT_ID, name: "Main" });
+    // a8 is only in Default Pool: to Alpha's bound harness it is the default project's.
+    expect(resolveHarnessPoolAccountOtherProject("claude-code-pool", "a8")).toEqual({
+      accountProject: "Main",
+      harnessProject: "Alpha",
+      accountPoolIds: ["default"],
+      harnessPoolId: "claude-code-pool",
+    });
+    // a6 is in Default and Beta: both are named.
+    expect(resolveHarnessPoolAccountOtherProject("claude-code-pool", "a6")).toMatchObject({
+      accountProject: "Beta",
+      accountPoolIds: ["beta-pool", "default"],
+    });
+    // Unbound, or bound to Default, Default is home.
+    expect(resolveHarnessPoolAccountOtherProject(undefined, "a8")).toBeUndefined();
+    expect(resolveHarnessPoolAccountOtherProject("default", "a8")).toBeUndefined();
+    // With no project naming Default, its pool name is used.
+    world.projects = world.projects.filter((project) => project.id !== DEFAULT_PROJECT_ID);
+    expect(resolveHarnessPoolAccountOtherProject("claude-code-pool", "a8")?.accountProject).toBe("Default Pool");
   });
 
   it("names the pools by id, so two projects of one name stay apart, and an unbound harness as Default Pool's", () => {

@@ -482,6 +482,8 @@ describe("the harness_pools tool", () => {
         accountProject: "an unresolved project",
         harnessProject: "Alpha",
         unresolved: true,
+        accountPoolIds: [],
+        harnessPoolId: "alpha",
       }),
     });
     const result = (await tool.execute("call-1", {
@@ -498,6 +500,9 @@ describe("the harness_pools tool", () => {
           code: "harness_pool_account_in_other_project",
           otherProject: "an unresolved project",
           harnessProject: "Alpha",
+          // No pool owns it yet: once one does, the card is asked again.
+          otherPoolIds: [],
+          harnessPoolId: "alpha",
         }),
       }),
     );

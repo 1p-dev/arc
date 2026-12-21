@@ -301,14 +301,16 @@ export function editHarnessPool(params: {
     if (
       (params.yes?.phrase && params.yes.phrase !== phrase) ||
       (params.yes && "fingerprint" in params.yes && params.yes.fingerprint !== fingerprint) ||
-      (params.yes?.otherProject && otherProject && params.yes.otherProject !== otherProject.accountProject) ||
+      // A card asked for another project's account holds only while it is still another project's, of the same
+      // name: one that moved into the harness's own pool (or pools stopped fencing) since is asked again too, so a
+      // card that said it may never be used never becomes the yes that lets it bill.
+      (params.yes?.otherProject && (!otherProject || params.yes.otherProject !== otherProject.accountProject)) ||
       // Asked for one harness binding and one owning pool: a harness bound elsewhere since, or an account moved to
       // another pool (two projects can share a name), is asked again.
       (params.yes?.harnessPoolId !== undefined &&
         params.yes.harnessPoolId !== (record?.poolId?.trim().toLowerCase() || DEFAULT_ACCOUNT_POOL_ID)) ||
       (params.yes?.otherPoolIds !== undefined &&
-        otherProject &&
-        !samePoolIds(params.yes.otherPoolIds, otherProject.accountPoolIds ?? []))
+        (!otherProject || !samePoolIds(params.yes.otherPoolIds, otherProject.accountPoolIds ?? [])))
     ) {
       return refuse(
         "changed",

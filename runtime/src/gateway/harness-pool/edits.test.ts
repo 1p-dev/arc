@@ -475,6 +475,47 @@ describe("adding another project's account to a harness's list", () => {
     });
   });
 
+  it("asks again when another project's account became the harness's own before Allow, so a card that said it may never be used never lets it bill", () => {
+    const w = world({ "openai:beta-key": key("openai"), "anthropic:beta": signIn("beta") });
+    let elsewhere = true;
+    w.deps.resolveOtherProject = (_poolId, profileId) =>
+      elsewhere && (profileId === "openai:beta-key" || profileId === "anthropic:beta")
+        ? { accountProject: "Beta", harnessProject: "Alpha", accountPoolIds: ["pool-beta"], harnessPoolId: "default" }
+        : undefined;
+    const raised = {
+      kind: "harness-pool" as const,
+      harness: "claude",
+      harnessLabel: "Claude Code",
+      profileId: "openai:beta-key",
+      provider: "openai",
+      label: "Beta key",
+      phrase: "pay_per_use" as const,
+      fingerprint: credentialIdentity(w.store, "openai:beta-key"),
+      code: "harness_pool_account_in_other_project" as const,
+      otherProject: "Beta",
+      harnessProject: "Alpha",
+      otherPoolIds: ["pool-beta"],
+      harnessPoolId: "default",
+    };
+    // The account moved into the harness's own pool (the resolver now finds it home) before Allow.
+    elsewhere = false;
+    expect(() => applyHarnessPoolRequest(raised, w.deps)).toThrow(/Ask again/);
+    // A plan account card, and an older card with the name only, alike.
+    const plan = { ...raised, profileId: "anthropic:beta", provider: "anthropic", phrase: "in_your_plan" as const };
+    delete (plan as { fingerprint?: string }).fingerprint;
+    expect(() => applyHarnessPoolRequest(plan, w.deps)).toThrow(/Ask again/);
+    const { otherPoolIds: _ids, harnessPoolId: _pool, ...older } = raised;
+    expect(() => applyHarnessPoolRequest(older, w.deps)).toThrow(/Ask again/);
+    expect(w.records.has("claude")).toBe(false);
+    // Still another project's: it applies.
+    elsewhere = true;
+    applyHarnessPoolRequest(raised, w.deps);
+    expect(w.records.get("claude")?.accounts.at(-1)).toMatchObject({
+      profileId: "openai:beta-key",
+      yes: { via: "card", otherProject: "Beta" },
+    });
+  });
+
   it("says an add of another project's account is in the list only, and says nothing of the kind for its own", () => {
     const w = world({ "anthropic:beta": signIn("beta") });
     w.deps.resolveOtherProject = (_poolId, profileId) =>
