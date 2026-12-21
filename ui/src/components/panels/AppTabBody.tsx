@@ -5,6 +5,7 @@ import { openInThisWindow } from "@/components/apps/app-open-actions";
 import { readAppViewQuery } from "@/components/apps/app-view";
 import { appOwnProject, useAppProject, type AppProject } from "@/components/apps/useAppProject";
 import { useOpenAppInPanel } from "@/components/apps/useOpenAppInPanel";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { appPanelQuery, type AppPanelView } from "@/lib/app-panel-view";
 import { APP_WINDOW_FEATURES, appAddress, appWindowHref, isAppProjectId } from "@/lib/app-routes";
 import type { WorkspaceOpenTarget } from "@/lib/workspace-link";
@@ -77,6 +78,7 @@ function AppTabBodyIn({
 }) {
   const name = tab.source.appName ?? "";
   const navigate = useNavigate();
+  const phone = useIsMobile();
   const [initialQuery] = useState(() => {
     const saved = typeof tab.view?.query === "string" ? readAppViewQuery(tab.view.query) : null;
     if (saved !== null) {
@@ -137,7 +139,7 @@ function AppTabBodyIn({
             appProjectId={appProjectId ?? null}
             chat={appChat ?? null}
             initialQuery={initialQuery}
-            onOpen={(ask) => openInThisWindow(ask, navigate, window, onWorkspaceOpen)}
+            onOpen={(ask) => openInThisWindow(ask, navigate, window, onWorkspaceOpen, { phone })}
             onView={onView}
             onPopout={popOut}
             // The app menu moved it to a page or beside another chat: this tab closes, so it is in one place.
