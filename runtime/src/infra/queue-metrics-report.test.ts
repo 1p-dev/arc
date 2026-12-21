@@ -87,4 +87,23 @@ describe("queue report", () => {
     expect(blocks).toHaveLength(RECENT_BLOCKS_KEPT);
     expect(blocks[0]?.endedAtMs).toBe(5);
   });
+
+  it("always reports providers.connect in ws-method-window when it ran, even past the top-12 busy method cap", () => {
+    for (let i = 0; i < 15; i += 1) {
+      recordWsHandler(`busy.method.${i}`, 80, true);
+      recordWsHandler(`busy.method.${i}`, 80, true);
+    }
+    recordWsHandler("providers.connect", 8, true);
+    const log = { info: vi.fn() };
+    maybeRollQueueReport(1_000_000 + QUEUE_REPORT_WINDOW_MS, log);
+    const lines = log.info.mock.calls.map((c) => String(c[0]));
+    expect(lines.some((line) => line.includes("evt=ws-method-window method=providers.connect count=1 errors=0"))).toBe(
+      true,
+    );
+
+    // A following quiet minute emits no providers.connect line.
+    log.info.mockClear();
+    maybeRollQueueReport(1_000_000 + 2 * QUEUE_REPORT_WINDOW_MS, log);
+    expect(log.info).not.toHaveBeenCalled();
+  });
 });
