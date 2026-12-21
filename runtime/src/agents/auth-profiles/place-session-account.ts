@@ -29,6 +29,7 @@ import {
   type PlacementCandidate,
   type PlacementProfile,
   type PlacementStrategy,
+  type PlacementWhy,
 } from "./placer.js";
 import type { AuthProfileStore } from "./types.js";
 import { isProfileInUsageCooldown } from "./usage.js";
@@ -124,6 +125,8 @@ export function placeSessionAccount(params: {
   listed?: readonly string[];
   now?: number;
   deps?: SessionPlacementDeps;
+  /** Told why the placer chose, for a placement log; not called when no placer ran (no account, or all cooled). */
+  explain?: (why: PlacementWhy) => void;
 }): string | undefined {
   const { cfg, store, provider } = params;
   const now = params.now ?? Date.now();
@@ -155,6 +158,7 @@ export function placeSessionAccount(params: {
     ...(params.mayUseReserved !== undefined ? { mayUseReserved: params.mayUseReserved } : {}),
     now,
     deps,
+    ...(params.explain ? { explain: params.explain } : {}),
   }).profileId;
 }
 
@@ -189,6 +193,7 @@ export function placeAmong(params: {
   deps: SessionPlacementDeps;
   /** Count the pick as a placement (default). False: the caller records it only if the session really goes there. */
   record?: boolean;
+  explain?: (why: PlacementWhy) => void;
 }): Placement {
   const { cfg, store, provider, now, deps } = params;
   const candidates = params.among.map((profileId) => candidateOf({ store, provider, profileId, now, deps }));
@@ -206,6 +211,7 @@ export function placeAmong(params: {
     ...(reserved ? { reserve: { profileId: reserved, mayUse: params.mayUseReserved === true } } : {}),
     stopPercentLeft: placementStopPercentLeft(cfg),
     now,
+    ...(params.explain ? { explain: params.explain } : {}),
   });
   if (placement.profileId && params.record !== false) {
     deps.recent.record(placement.profileId, now);
