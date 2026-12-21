@@ -67,11 +67,11 @@ type Job = {
   if?: string;
   needs?: string | string[];
   environment?: string | { name?: string };
-  permissions?: Record<string, string>;
+  permissions?: string | Record<string, string>;
   with?: Record<string, unknown>;
   steps?: Step[];
 };
-type Workflow = { on?: unknown; permissions?: Record<string, string>; jobs?: Record<string, Job> };
+type Workflow = { on?: unknown; permissions?: string | Record<string, string>; jobs?: Record<string, Job> };
 
 function triggers(workflow: Workflow): string[] {
   const on = workflow.on;
@@ -138,25 +138,33 @@ function actionPinProblems(name: string, workflow: Workflow): string[] {
   return problems;
 }
 
-const PUBLISH_PERMISSIONS = ["packages", "contents", "id-token"] as const;
-
-/** Every job holding publish-capable write permissions must run in `environment: release`. */
+/** Every job holding `write-all` or any `: write` permission scope must run in `environment: release`. */
 function releaseEnvironmentProblems(name: string, workflow: Workflow): string[] {
   const problems: string[] = [];
   for (const [id, job] of Object.entries(workflow.jobs ?? {})) {
-    const perms = job.permissions;
-    if (!perms || typeof perms !== "object") {
+    const perms = job.permissions ?? workflow.permissions;
+    if (!perms) {
       continue;
     }
-    const writePerms = PUBLISH_PERMISSIONS.filter((perm) => perms[perm] === "write");
-    if (writePerms.length === 0) {
+    let writePerms: string[];
+    if (typeof perms === "string") {
+      if (perms.trim() !== "write-all") {
+        continue;
+      }
+      writePerms = ["write-all"];
+    } else if (typeof perms === "object") {
+      writePerms = Object.entries(perms)
+        .filter(([, level]) => level === "write")
+        .map(([perm]) => `${perm}: write`);
+      if (writePerms.length === 0) {
+        continue;
+      }
+    } else {
       continue;
     }
     const envName = typeof job.environment === "string" ? job.environment : job.environment?.name;
     if (envName !== "release") {
-      problems.push(
-        `${name}:${id}: holds ${writePerms.map((p) => `${p}: write`).join(", ")} without environment: release`,
-      );
+      problems.push(`${name}:${id}: holds ${writePerms.join(", ")} without environment: release`);
     }
   }
   return problems;
@@ -562,11 +570,11 @@ jobs:
 });
 
 describe("every publishing job targets environment: release", () => {
-  it("puts every job with packages: write, contents: write, or id-token: write in environment: release", () => {
+  it("puts every job with write-all or any : write permission in environment: release", () => {
     expect(workflowFiles().flatMap(([name, workflow]) => releaseEnvironmentProblems(name, workflow))).toEqual([]);
   });
 
-  it("refuses publishing permissions without environment: release and allows read-only jobs without an environment", () => {
+  it("refuses write-all and any : write permissions without environment: release and allows read-only jobs without an environment", () => {
     const workflow = fixture(`
 on: workflow_dispatch
 jobs:
@@ -574,12 +582,19 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+  readonly_string:
+    runs-on: ubuntu-24.04
+    permissions: read-all
   ok_string:
     runs-on: ubuntu-24.04
     environment: release
     permissions:
       contents: read
       packages: write
+  ok_write_all:
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions: write-all
   ok_object:
     runs-on: ubuntu-24.04
     environment:
@@ -600,11 +615,31 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       id-token: write
+  missing_write_all:
+    runs-on: ubuntu-24.04
+    permissions: write-all
+  missing_other_write:
+    runs-on: ubuntu-24.04
+    permissions:
+      attestations: write
 `);
     expect(releaseEnvironmentProblems("x.yml", workflow)).toEqual([
       "x.yml:missing_packages: holds packages: write without environment: release",
       "x.yml:wrong_env_contents: holds contents: write without environment: release",
       "x.yml:missing_oidc: holds id-token: write without environment: release",
+      "x.yml:missing_write_all: holds write-all without environment: release",
+      "x.yml:missing_other_write: holds attestations: write without environment: release",
+    ]);
+
+    const workflowTopLevelWriteAll = fixture(`
+on: workflow_dispatch
+permissions: write-all
+jobs:
+  inherited_write_all:
+    runs-on: ubuntu-24.04
+`);
+    expect(releaseEnvironmentProblems("top.yml", workflowTopLevelWriteAll)).toEqual([
+      "top.yml:inherited_write_all: holds write-all without environment: release",
     ]);
   });
 });
