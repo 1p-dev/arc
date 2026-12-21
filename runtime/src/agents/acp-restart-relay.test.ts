@@ -134,4 +134,40 @@ describe("a harness turn resumed after a gateway restart", () => {
     expect(text).toBe("lc-harness-55b run failed: the account failed");
     relay?.dispose();
   });
+
+  it("cleans control/bidi chars in the harness label and falls back to agentId when empty", () => {
+    const dirtyEntry = { sessionId: "s-1", updatedAt: 1, spawnedBy: MANAGER, label: "coder\u202e\u200b\n1" };
+    const relay1 = startHarnessRestartRelay({
+      runId: "r-dirty-label",
+      sessionKey: HARNESS,
+      entry: dirtyEntry,
+      agentId: "claude",
+      systemEntries: [{ type: "gateway-restart", data: { resumedBy: "reset" } }],
+    });
+    emitAgentEvent({
+      runId: "r-dirty-label",
+      stream: "lifecycle",
+      data: { phase: "error", error: "the account failed" },
+    });
+    const text1 = (delivered.deliver.mock.calls.at(-1)?.[0] as { input: { text: string } } | undefined)?.input.text;
+    expect(text1).toBe("coder 1 run failed: the account failed");
+    relay1?.dispose();
+
+    const ctrlOnlyEntry = { sessionId: "s-1", updatedAt: 1, spawnedBy: MANAGER, label: "\u202e\u200b\n\t" };
+    const relay2 = startHarnessRestartRelay({
+      runId: "r-ctrl-only",
+      sessionKey: HARNESS,
+      entry: ctrlOnlyEntry,
+      agentId: "claude",
+      systemEntries: [{ type: "gateway-restart", data: { resumedBy: "reset" } }],
+    });
+    emitAgentEvent({
+      runId: "r-ctrl-only",
+      stream: "lifecycle",
+      data: { phase: "error", error: "the account failed" },
+    });
+    const text2 = (delivered.deliver.mock.calls.at(-1)?.[0] as { input: { text: string } } | undefined)?.input.text;
+    expect(text2).toBe("claude run failed: the account failed");
+    relay2?.dispose();
+  });
 });

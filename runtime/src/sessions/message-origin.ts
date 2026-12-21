@@ -473,10 +473,11 @@ export function originToRecord(startingTurn: TurnOrigin): MessageOrigin | undefi
 
 /**
  * Pure. Whether a typed system entry carries its own origin rather than continuing the receiving session's previous
- * turn: a timer's callback, a session-end notice, or a post-roll runtime notice carrying `data.originRecorded`
- * (`run-result`, `wait-ended`, `open-wait`, `scheduled-task-alert`, `operator-request`, `permission-request`). Shared
- * by idle turn resolution (`agents/turn-origin.ts`) and mid-turn steering (`agents/steering.ts`) so a stampless
- * self-originating notice never falls back to or joins an operator turn.
+ * turn: a timer's callback, a session-end notice, a harness notice or relay (`acp-progress`), a job callback, or a
+ * post-roll runtime notice carrying `data.originRecorded` (`run-result`, `wait-ended`, `open-wait`,
+ * `scheduled-task-alert`, `operator-request`, `permission-request`). Shared by idle turn resolution
+ * (`agents/turn-origin.ts`) and mid-turn steering (`agents/steering.ts`) so a stampless self-originating notice never
+ * falls back to or joins an operator turn.
  */
 export function isSelfOriginatingSystemEntry(entry: unknown): boolean {
   if (typeof entry !== "object" || entry === null) {
@@ -486,6 +487,7 @@ export function isSelfOriginatingSystemEntry(entry: unknown): boolean {
   if (
     type === "timer-callback" ||
     type === "session-end" ||
+    type === "acp-progress" ||
     type === "job-completion" ||
     type === "job-cancelled" ||
     type === "job-cancelled-stop"

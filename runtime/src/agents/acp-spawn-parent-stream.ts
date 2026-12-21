@@ -5,6 +5,7 @@ import { RESUME_HELD_LEAD } from "../acp/runtime/resume-held.js";
 import { readAcpSessionEntry, upsertAcpSessionMeta } from "../acp/runtime/session-meta.js";
 import { resolveSessionFilePath, resolveSessionFilePathOptions } from "../config/sessions/paths.js";
 import { isCutShortLifecycleEnd, onAgentEvent } from "../infra/agent-events.js";
+import { cleanTagLabel } from "../sessions/session-label.js";
 import { queueTeamChatChainForNextTurn } from "../sessions/team-chat-turn-chain.js";
 import { nextTeamChatWakeChain, type TeamChatCausalChain } from "../sessions/team-chat.js";
 import { scheduledJobsStamp } from "../sessions/turn-scheduled-jobs.js";
@@ -17,10 +18,6 @@ import { reportTurnFor } from "./turn-origin.js";
 const DEFAULT_MAX_RELAY_LIFETIME_MS = 6 * 60 * 60 * 1000;
 // The harness's final answer is relayed verbatim into the parent turn on
 // completion; cap it so a runaway transcript cannot flood the parent context.
-
-function compactWhitespace(value: string): string {
-  return value.replace(/\s+/g, " ").trim();
-}
 
 function truncate(value: string, maxChars: number): string {
   if (value.length <= maxChars) {
@@ -138,7 +135,7 @@ export function startAcpSpawnParentStreamRelay(params: {
       ? Math.max(1_000, Math.floor(params.maxRelayLifetimeMs))
       : DEFAULT_MAX_RELAY_LIFETIME_MS;
 
-  const relayLabel = truncate(compactWhitespace(params.agentId), 40) || "ACP child";
+  const relayLabel = truncate(cleanTagLabel(params.agentId), 40) || "ACP child";
   const contextPrefix = `acp-spawn:${runId}`;
   const deliverSessionInput = params.deps?.deliverSystemSessionInput ?? deliverSystemSessionInput;
   const checkHasRunningTurn =
@@ -235,7 +232,8 @@ export function startAcpSpawnParentStreamRelay(params: {
     eventSequence += 1;
     // The scheduled jobs the harness's work descends from (its run's and its session's, `reportTurnFor`), which the
     // parent's turn this wakes carries, so what it sends on is judged by their makers (the review of lane G,
-    // eddd3a0a5b, G3). Its origin is left to the parent's own last turn, as before.
+    // eddd3a0a5b, G3). Left unstamped: `acp-progress` is self-originating (`sessions/message-origin.ts`), so the woken
+    // turn never inherits the parent's last turn origin.
     const { scheduledJobs, scheduledJobMakers } = reportTurnFor({ runId, sessionKey: params.childSessionKey });
     if (params.teamChatChain) {
       queueTeamChatChainForNextTurn(parentSessionKey, nextTeamChatWakeChain(params.teamChatChain));

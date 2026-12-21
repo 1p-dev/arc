@@ -10,6 +10,7 @@
 import { deliverSystemSessionInput } from "../agents/session-input/system-delivery.js";
 import type { SessionEntry } from "../config/sessions.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { cleanTagLabel } from "../sessions/session-label.js";
 import type { RefusedPermission } from "./harness-client/connection.js";
 
 const log = createSubsystemLogger("acp");
@@ -44,7 +45,7 @@ export async function tellLeadOfRefusedPermission(
   if (!lead) {
     return false;
   }
-  const name = params.entry?.label?.trim() || params.sessionKey;
+  const name = cleanTagLabel(params.entry?.label) || params.sessionKey;
   const call = params.refusal.toolCallId ?? `${params.refusal.kind ?? "call"}:${Date.now()}`;
   try {
     await (deps.deliver ?? deliverSystemSessionInput)({
