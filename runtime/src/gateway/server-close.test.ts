@@ -2,6 +2,7 @@ import { createServer, type Server as NodeHttpServer } from "node:http";
 import net from "node:net";
 import { describe, expect, it, vi } from "vitest";
 import { WebSocketServer } from "ws";
+import { registerNodeProcessStream, resetNodeProcessStreamsForTests } from "../infra/node-process-streams.js";
 import { createTaggedLogger } from "../logging/tagged-log.js";
 import { createBootJobs } from "./boot-jobs.js";
 import { describeOpenCloseStep } from "./close-steps.js";
@@ -72,6 +73,73 @@ function createCloseParams(overrides: Partial<Parameters<typeof createGatewayClo
 }
 
 describe("createGatewayCloseHandler", () => {
+  // The kill of a harness's process on a paired computer goes over its node's
+  // connection: sent after the sockets close, it never reaches the computer.
+  it.each([
+    ["a stop", { reason: "gateway stopping", restartExpectedMs: null }],
+    ["a restart", { reason: "gateway restarting", restartExpectedMs: 1500 }],
+  ])("ends the paired computers' process streams before any socket closes, on %s", async (_label, opts) => {
+    channelPlugins = [];
+    const order: string[] = [];
+    const release = registerNodeProcessStream("close-order", {
+      nodeId: "node-a",
+      onOutput: () => {},
+      onExit: () => {},
+      onBroken: () => {},
+      stop: async () => {
+        order.push("stream stop");
+      },
+    });
+    const socketClose = vi.fn(() => order.push("socket close"));
+    const wssClose = vi.fn((cb: () => void) => {
+      order.push("wss close");
+      cb();
+    });
+    try {
+      const close = createGatewayCloseHandler(
+        createCloseParams({
+          clients: new Set([{ socket: { close: socketClose } }]),
+          wss: { close: wssClose } as never,
+          hostAppsStop: null,
+          cgroupChildrenStop: null,
+        }),
+      );
+      await close(opts);
+    } finally {
+      release();
+      resetNodeProcessStreamsForTests();
+    }
+    expect(order).toEqual(["stream stop", "socket close", "wss close"]);
+  });
+
+  it("closes the sockets within the step's budget when a stream's stop hangs", async () => {
+    channelPlugins = [];
+    const socketClose = vi.fn();
+    registerNodeProcessStream("close-hang", {
+      nodeId: "node-a",
+      onOutput: () => {},
+      onExit: () => {},
+      onBroken: () => {},
+      stop: () => new Promise<void>(() => {}),
+    });
+    try {
+      const close = createGatewayCloseHandler(
+        createCloseParams({
+          clients: new Set([{ socket: { close: socketClose } }]),
+          hostAppsStop: null,
+          cgroupChildrenStop: null,
+          timing: { stepBudgetMs: 200, processStreamStopBudgetMs: 50, wsGraceMs: 20, httpGraceMs: 20 },
+        }),
+      );
+      const startedAt = Date.now();
+      await close({ reason: "test shutdown" });
+      expect(Date.now() - startedAt).toBeLessThan(2_000);
+    } finally {
+      resetNodeProcessStreamsForTests();
+    }
+    expect(socketClose).toHaveBeenCalledTimes(1);
+  });
+
   it("stops callback producers before consumers and unsubscribes lifecycle listeners", async () => {
     channelPlugins = [];
     const cronStop = vi.fn();

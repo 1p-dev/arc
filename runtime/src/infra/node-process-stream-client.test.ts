@@ -19,6 +19,7 @@ import {
 } from "./node-process-stream-client.js";
 import {
   deliverNodeProcessStreamEvent,
+  endAllNodeProcessStreams,
   nodeProcessStreamCount,
   nodeProcessStreamCountForNode,
   resetNodeProcessStreamsForTests,
@@ -263,6 +264,27 @@ describe("openNodeProcessStream", () => {
     expect(await stream.exited).toBeNull();
     expect(stream.endReason()).toBe("killed");
     await expect(stream.stdin.getWriter().write(Buffer.from("after"))).rejects.toThrow();
+  });
+
+  it("is killed by the gateway's close while the computer is connected, and leaves no stop behind once ended", async () => {
+    const computer = fakeComputer();
+    const stream = await openNodeProcessStream(computer.deps, NODE, launch);
+    expect(await endAllNodeProcessStreams({ budgetMs: 1_000 })).toBe(1);
+    expect(computer.calls.at(-1)).toMatchObject({
+      command: "process.stream.kill",
+      params: { streamId: computer.id(), graceMs: 2_000 },
+    });
+    expect(stream.endReason()).toBe("killed");
+    expect(nodeProcessStreamCount()).toBe(0);
+
+    // One that ends by itself goes from the registry with its stop: close finds nothing to ask.
+    const other = fakeComputer();
+    const ended = await openNodeProcessStream(other.deps, NODE, launch);
+    await other.exit(0);
+    await vi.waitFor(() => expect(ended.endReason()).toBe("exited"));
+    const callsBefore = other.calls.length;
+    expect(await endAllNodeProcessStreams({ budgetMs: 1_000 })).toBe(0);
+    expect(other.calls.length).toBe(callsBefore);
   });
 
   it("hands the process a key as a file, answers its path, and takes it away again", async () => {

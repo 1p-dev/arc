@@ -5,6 +5,7 @@ import { stopAllBrowserLoginSessions } from "../browser/human-login.js";
 import type { CanvasHostHandler, CanvasHostServer } from "../canvas-host/server.js";
 import { type ChannelId, listChannelPlugins } from "../channels/plugins/index.js";
 import { stopGmailWatcher } from "../hooks/gmail-watcher.js";
+import { endAllNodeProcessStreams } from "../infra/node-process-streams.js";
 import type { ResourceGovernor } from "../infra/resource-governor.js";
 import type { ResourceMonitor } from "../infra/resource-monitor.js";
 import type { SentryRunner } from "../infra/sentry-runner.js";
@@ -16,6 +17,7 @@ import {
   boundedCloseStep,
   CLOSE_BROWSER_STEP_BUDGET_MS,
   CLOSE_HTTP_GRACE_MS,
+  CLOSE_PROCESS_STREAM_STOP_BUDGET_MS,
   CLOSE_STEP_BUDGET_MS,
   CLOSE_WS_GRACE_MS,
   type CloseTiming,
@@ -27,6 +29,7 @@ const logClose = createSubsystemLogger("gateway");
 
 const DEFAULT_CLOSE_TIMING: CloseTiming = {
   stepBudgetMs: CLOSE_STEP_BUDGET_MS,
+  processStreamStopBudgetMs: CLOSE_PROCESS_STREAM_STOP_BUDGET_MS,
   browserStepBudgetMs: CLOSE_BROWSER_STEP_BUDGET_MS,
   wsGraceMs: CLOSE_WS_GRACE_MS,
   httpGraceMs: CLOSE_HTTP_GRACE_MS,
@@ -88,6 +91,11 @@ export function createGatewayCloseHandler(params: {
    * Defaults to `terminateSystemdCgroupChildren`; pass `null` to skip in tests.
    */
   cgroupChildrenStop?: (() => Promise<void>) | null;
+  /**
+   * Ends the paired computers' process streams while their nodes are still connected; defaults to
+   * `endAllNodeProcessStreams`. Tests pass their own.
+   */
+  processStreamsStop?: (budgetMs: number) => Promise<unknown>;
   wss: WebSocketServer;
   httpServer: HttpServer;
   httpServers?: HttpServer[];
@@ -360,6 +368,16 @@ export function createGatewayCloseHandler(params: {
       } catch (err) {
         warnStep("chat run state clear", err);
       }
+      // A harness's process on a paired computer is killed over its node's
+      // connection, so it has to happen here, before the sockets below close:
+      // a kill sent after them never reaches the computer, and the process
+      // runs on until Sidekick's lease ends it, holding one of the
+      // connection's stream slots. Stop and restart alike; each stream has
+      // its own budget inside the step's.
+      const stopStreams = params.processStreamsStop ?? ((budgetMs) => endAllNodeProcessStreams({ budgetMs }));
+      await boundedCloseStep("process streams stop", timing.stepBudgetMs, () =>
+        stopStreams(timing.processStreamStopBudgetMs),
+      );
       for (const c of params.clients) {
         try {
           c.socket.close(1012, "service restart");

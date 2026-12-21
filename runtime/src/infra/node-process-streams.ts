@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { createSubsystemLogger } from "../logging/subsystem.js";
 import { withoutPluginRuntimeGatewayRequestScope } from "../plugins/runtime/gateway-request-scope.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import {
@@ -37,6 +39,7 @@ import {
  * evaluate a module twice.
  */
 const NODE_PROCESS_STREAMS_KEY = Symbol.for("player-one.nodeProcessStreams");
+const log = createSubsystemLogger("node-process-stream");
 const NODE_PROCESS_STREAM_WAITERS_KEY = Symbol.for("player-one.nodeProcessStreamSlotWaiters");
 
 export type NodeProcessStreamExit = {
@@ -86,6 +89,12 @@ export type NodeProcessStreamListener = {
   onExit: (exit: NodeProcessStreamExit) => void;
   /** The stream cannot go on: a gap in the series. The listener is released. */
   onBroken: (why: string) => void;
+  /**
+   * Asks the computer to end the process and waits for it to go: what the gateway's close calls for every stream
+   * still registered, while the computer is still connected (`endAllNodeProcessStreams`). It goes with the entry, so a
+   * stream that has ended leaves nothing behind.
+   */
+  stop?: () => Promise<void>;
 };
 
 type Entry = {
@@ -372,6 +381,51 @@ export function reclaimableNodeProcessStream(params: {
     }
   }
   return best;
+}
+
+/** A stream as a log line names it: never its id, which is the handle that drives it. */
+export function processStreamLogTag(streamId: string): string {
+  return createHash("sha256").update(streamId).digest("hex").slice(0, 10);
+}
+
+/**
+ * Ends every stream still registered, all at once, each given at most `budgetMs`: the gateway's close calls it before
+ * it closes the node connections, since a kill sent after them cannot reach the computer and its process would run on
+ * until Sidekick's lease ends it. A stop that fails or overruns is logged once, by stream, and the rest carry on.
+ * Never rejects. Answers how many it asked.
+ */
+export async function endAllNodeProcessStreams(params: { budgetMs: number }): Promise<number> {
+  const stops = [...entries.entries()].flatMap(([streamId, entry]) =>
+    entry.listener.stop ? [{ streamId, nodeId: entry.listener.nodeId, stop: entry.listener.stop }] : [],
+  );
+  await Promise.all(
+    stops.map(async ({ streamId, nodeId, stop }) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const outcome = await Promise.race([
+        Promise.resolve()
+          .then(stop)
+          .then(
+            () => "done" as const,
+            (error: unknown) => {
+              log.warn(
+                `process stream stop failed at close node=${nodeId} stream=${processStreamLogTag(streamId)} error=${JSON.stringify(String(error))}`,
+              );
+              return "failed" as const;
+            },
+          ),
+        new Promise<"timeout">((resolve) => {
+          timer = setTimeout(() => resolve("timeout"), params.budgetMs);
+        }),
+      ]);
+      clearTimeout(timer);
+      if (outcome === "timeout") {
+        log.warn(
+          `process stream stop still running at close after ${params.budgetMs} ms node=${nodeId} stream=${processStreamLogTag(streamId)}`,
+        );
+      }
+    }),
+  );
+  return stops.length;
 }
 
 /** How many streams are registered now, for a status line and tests. */

@@ -6,6 +6,7 @@ import {
 } from "../plugins/runtime/gateway-request-scope.js";
 import {
   deliverNodeProcessStreamEvent,
+  endAllNodeProcessStreams,
   nodeProcessStreamCount,
   registerNodeProcessStream,
   resetNodeProcessStreamsForTests,
@@ -255,5 +256,43 @@ describe("node process streams", () => {
       exit: [undefined],
       broken: [undefined],
     });
+  });
+});
+
+describe("endAllNodeProcessStreams", () => {
+  afterEach(() => {
+    resetNodeProcessStreamsForTests();
+  });
+
+  it("asks every registered stream to stop at once, and a hung or failing stop does not hold the rest", async () => {
+    const stopped: string[] = [];
+    const hang = new Promise<void>(() => {});
+    registerNodeProcessStream("s-hang", { ...listener().entry, stop: () => hang });
+    registerNodeProcessStream("s-throw", {
+      ...listener().entry,
+      stop: async () => {
+        throw new Error("kill refused");
+      },
+    });
+    registerNodeProcessStream("s-ok", {
+      ...listener("node-b").entry,
+      stop: async () => {
+        stopped.push("s-ok");
+      },
+    });
+    registerNodeProcessStream("s-none", listener().entry);
+
+    const startedAt = Date.now();
+    expect(await endAllNodeProcessStreams({ budgetMs: 50 })).toBe(3);
+    expect(Date.now() - startedAt).toBeLessThan(1_000);
+    expect(stopped).toEqual(["s-ok"]);
+  });
+
+  it("finds no stop for a stream that was released", async () => {
+    const stop = vi.fn(async () => {});
+    const release = registerNodeProcessStream("s1", { ...listener().entry, stop });
+    release();
+    expect(await endAllNodeProcessStreams({ budgetMs: 50 })).toBe(0);
+    expect(stop).not.toHaveBeenCalled();
   });
 });

@@ -13,6 +13,11 @@ const logClose = createSubsystemLogger("gateway");
 export const CLOSE_STEP_BUDGET_MS = 3_000;
 /** The browser stops kill a child process, so they get a little longer. */
 export const CLOSE_BROWSER_STEP_BUDGET_MS = 4_000;
+/**
+ * How long each paired computer's process stream has to be killed before the node connections close, all of them at
+ * once: Sidekick's kill grace is 2 s. Inside `stepBudgetMs`, which bounds the step as a whole.
+ */
+export const CLOSE_PROCESS_STREAM_STOP_BUDGET_MS = 2_500;
 /** After the close frames, how long a WebSocket peer has to answer before its socket is ended. */
 export const CLOSE_WS_GRACE_MS = 1_500;
 /** After the idle ones are closed, how long a request in flight has before its socket is ended. */
@@ -20,6 +25,7 @@ export const CLOSE_HTTP_GRACE_MS = 2_000;
 
 export type CloseTiming = {
   stepBudgetMs: number;
+  processStreamStopBudgetMs: number;
   browserStepBudgetMs: number;
   wsGraceMs: number;
   httpGraceMs: number;
