@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { HarnessPoolRequestChange } from "./permission-requests-harness-pool.js";
 import {
   PERMISSION_REQUEST_KINDS,
   describePermissionRequest,
@@ -137,7 +138,7 @@ describe("the harness-pool card", () => {
     expect(asked).not.toContain("uses it by itself");
     const billingAsked = describePermissionRequest(
       { requester: "Nova", target: "Nova", self: true },
-      { ...parsed.change, phrase: "pay_per_use" },
+      { ...(parsed.change as HarnessPoolRequestChange), phrase: "pay_per_use" },
     );
     expect(billingAsked).toContain("bills per use");
     expect(billingAsked).toContain("may never be used");

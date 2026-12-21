@@ -136,14 +136,15 @@ export function defaultHarnessPoolEditDeps(cfg?: PlayerOneConfig): HarnessPoolEd
 export function describeHarnessPoolAccount(
   store: AuthProfileStore,
   profileId: string,
-): { provider: string; label: string; phrase: BillingPhrase; canBill: boolean; fingerprint?: string } {
+): { provider: string; label?: string; phrase: BillingPhrase; canBill: boolean; fingerprint?: string } {
   const cred = store.profiles[profileId];
   const phrase = billingPhraseOfStoredProfile(store, profileId);
   const canBill = phraseCanBill(phrase);
   const fingerprint = canBill ? credentialIdentity(store, profileId) : undefined;
+  const label = authProfileDisplayName(cred);
   return {
     provider: normalizeProviderId(cred?.provider ?? ""),
-    label: authProfileDisplayName(cred),
+    ...(label ? { label } : {}),
     phrase,
     canBill,
     ...(fingerprint ? { fingerprint } : {}),

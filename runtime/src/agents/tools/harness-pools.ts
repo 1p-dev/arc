@@ -110,7 +110,7 @@ export type HarnessPoolsToolContext = {
   describeAccount?: (profileId: string) => AccountFacts | undefined;
 };
 
-type AccountFacts = { provider: string; label: string; phrase: BillingPhrase; fingerprint?: string };
+type AccountFacts = { provider: string; label?: string; phrase: BillingPhrase; fingerprint?: string };
 
 function defaultResolveOtherProjectForCard(harness: string, profileId: string): OtherProjectAccountInfo | undefined {
   const poolId = readHarnessPoolRecord(harness)?.poolId;
@@ -123,7 +123,7 @@ function defaultDescribeAccountForCard(profileId: string): AccountFacts | undefi
     return undefined;
   }
   const { provider, label, phrase, fingerprint } = describeHarnessPoolAccount(store, profileId);
-  return { provider, label, phrase, ...(fingerprint ? { fingerprint } : {}) };
+  return { provider, phrase, ...(label ? { label } : {}), ...(fingerprint ? { fingerprint } : {}) };
 }
 
 function ok(data: Record<string, unknown>) {
