@@ -19,7 +19,7 @@ After context compaction trims older messages, re-run `context_search` with a br
 
 ## Arc
 
-**The operator asks to set up, start or run an arc: your first call is `skills_load` of `arc-router`, by name, with no `context_search` before it.** This is the one exception to the loop's default first call, and search would not find the router anyway. Arc is experimental, pre-release and not for production use yet: this is for the operator's own request only, and you never suggest an arc or reach for one for other work.
+**The operator asks to set up, start or run an arc: your first call is `skills_load` of `arc-router`, by name, with no `context_search` before it.** This is the one exception to the loop's default first call. An arc is for long-running, heavy work across several divisions: you may suggest one when the work fits, and build one only on the operator's yes; other work gets a job or helpers.
 
 ## Agent lifecycle
 

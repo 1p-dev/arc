@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 # Setting up an arc
 
-> **Experimental: arcs are not in production use yet.** Set one up only where the operator asked for it, and tell them plainly that it is experimental before you build anything.
+Before you build anything, tell the operator plainly what it will run and cost: a check-up session every 4 days, long-lived lead sessions, coder seats where the work is code, and the accounts it draws on. Stopping an arc undoes nothing it has done. Build on their yes.
 
 You set up an arc so that it starts right, then step aside. Read `arc-router` first: you have to judge the shape from the operator's work.
 
@@ -24,7 +24,7 @@ You set up an arc so that it starts right, then step aside. Read `arc-router` fi
 ## Checklists
 
 Talking with the operator
-- [ ] Told it is experimental
+- [ ] Told what it will run and cost, and that stopping it undoes nothing
 - [ ] What they are starting, what kind of work, what finished looks like, and for how long
 - [ ] How many divisions: the parts that run side by side and keep their own list, one or many
 - [ ] Who else works on it, on their own arcs: only if so, load `arc-team-room`
