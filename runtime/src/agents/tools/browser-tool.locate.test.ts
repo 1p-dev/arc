@@ -1352,6 +1352,29 @@ describe("a step the browser cut off (a password manager's frame took the tab)",
     expect(textOf(result)).toContain("SIDEKICK_REOBSERVE_REQUIRED");
   });
 
+  it("keeps commit guards identical when a lone Delete button matches by role and name", async () => {
+    const deletePage = ["- main [ref=e1]:", '  - button "Delete" [ref=e9]'].join("\n");
+    const s = set({ before: deletePage, after: deletePage, commit: 0.92 });
+    const result = await runWith({ kind: "click", find: "the Delete button" });
+    expect(s.acts).toEqual(["click e9"]);
+    expect(s.asked).toEqual(["commit"]);
+    expect(textOf(result)).toContain("would commit");
+    expect(textOf(result)).toContain("not run again");
+    expect(result.details).toMatchObject({ ok: false, steps: [{ outcome: "failed", ref: "e9" }] });
+  });
+
+  it("keeps consent and site refusals identical when a lone Delete button matches by role and name", async () => {
+    const deletePage = ["- main [ref=e1]:", '  - button "Delete" [ref=e9]'].join("\n");
+    const refused = Object.assign(new Error("SIDEKICK_CONSENT_DENIED: the person said no"), {
+      details: { nodeError: { code: "SIDEKICK_CONSENT_DENIED" } },
+    });
+    const s = set({ before: deletePage, after: deletePage, error: refused });
+    const result = await runWith({ kind: "click", find: "the Delete button" });
+    expect(s.acts).toEqual(["click e9"]);
+    expect(textOf(result)).toContain("SIDEKICK_CONSENT_DENIED");
+    expect(result.details).toMatchObject({ ok: false, steps: [{ outcome: "failed", ref: "e9" }] });
+  });
+
   it("does not run again for a refusal that is not a cut-off", async () => {
     const handedBack = Object.assign(new Error("SIDEKICK_REOBSERVE_REQUIRED: the person took control"), {
       details: { nodeError: { code: "SIDEKICK_REOBSERVE_REQUIRED" } },
