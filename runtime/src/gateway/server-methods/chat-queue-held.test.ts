@@ -182,11 +182,10 @@ describe("chat.queue.held, resume/edit clearing deliveryIssue, and read-scope gu
     const store = createSessionInputQueueStore(db);
     service = createSessionInputDeliveryService({
       store,
-      owner: "test-held",
       logger: { warn: () => {}, info: () => {} },
       hasPersisted: async () => false,
       trySteer: () => false,
-      dispatchTurn: async () => {},
+      runTurn: async () => {},
       appendFailureNotice: async () => {},
       preprocessComposerAudio: async () => {
         throw new Error("Workspace attachment is not valid audio");

@@ -156,9 +156,11 @@ export const QueuedMessagesPanel = ({
   const [pendingEditId, setPendingEditId] = useState<string | null>(null);
   const hasClearableMessages = queuedMessages.some((queued) => {
     if (queued.kind !== "message") return false;
-    const isDelivering = queued.status === "delivering";
-    const isPending = queued.pending === true;
-    return !isDelivering && queued.agentRead !== true && queued.cancellable !== false && !isPending;
+    const agentRead = queued.agentRead === true;
+    const cancellable = queued.cancellable !== false;
+    const pending = queued.pending === true;
+    const delivering = queued.status === "delivering";
+    return !delivering && !agentRead && cancellable && !pending;
   });
   const isErrorHeld =
     isQueuePaused &&
