@@ -34,6 +34,7 @@ function deps(params: {
   const notify = vi.fn(async () => undefined);
   const cleanRouting = vi.fn(async () => params.cleaned);
   const cleanAgentChains = vi.fn(async () => 0);
+  const cleanHarnessModels = vi.fn(async () => [] as string[]);
   const d: AccountUseNoticeDeps = {
     record: vi.fn(async () =>
       params.turnedOff === undefined
@@ -51,13 +52,14 @@ function deps(params: {
     profileIdsInStore: () => new Set(params.storeIds ?? ["anthropic:default"]),
     cleanRouting,
     cleanAgentChains,
+    cleanHarnessModels,
     readRecord: async () => record,
     writeRecord: async (next) => {
       record = next;
     },
     notify,
   };
-  return { d, notify, cleanRouting, cleanAgentChains, current: () => record };
+  return { d, notify, cleanRouting, cleanAgentChains, cleanHarnessModels, current: () => record };
 }
 
 const CLEANED: RemovedAccountsCleanup = {
@@ -134,10 +136,14 @@ describe("the account-use upgrade notice", () => {
   });
 
   it("runs the routing cleanup on every boot, also when the upgrade ran before, and the agents' settings with it", async () => {
-    const { d, notify, cleanRouting, cleanAgentChains } = deps({ cleaned: CLEANED, storeIds: ["a", "b"] });
+    const { d, notify, cleanRouting, cleanAgentChains, cleanHarnessModels } = deps({
+      cleaned: CLEANED,
+      storeIds: ["a", "b"],
+    });
     await runAccountUseUpgrade(d);
     expect(cleanRouting).toHaveBeenCalledWith(new Set(["a", "b"]));
     expect(cleanAgentChains).toHaveBeenCalledWith(new Set(["a", "b"]));
+    expect(cleanHarnessModels).toHaveBeenCalledWith(new Set(["a", "b"]));
     await announceAccountUse(d);
     expect(String((notify.mock.calls[0] as unknown[] | undefined)?.[0])).toBe(
       "11 routing rules and the default order no longer name a vendor-off account, which was removed.",
