@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../config/config.js";
 import {
+  resolveExecScopeAdmissionEnvelope,
   applyExecNodeHeap,
   bindExecMemoryReservation,
   EXEC_MEMORY_RESERVATION_PENDING_TTL_MS,
@@ -644,5 +645,32 @@ describe("exec admission against the effective ceiling", () => {
     });
     const onTheLimit = decide({ containerWorkingSetBytes: workingSetBytes });
     expect(onTheCeiling).toEqual(onTheLimit);
+  });
+});
+
+describe("resolveExecScopeAdmissionEnvelope (exec scope caps)", () => {
+  it("is admission's own pool and per-command limit at the gateway's limit", () => {
+    const cfg = { resources: { exec: { maxMemoryMiB: 1024 } } } as PlayerOneConfig;
+    const envelope = resolveExecScopeAdmissionEnvelope({ cfg, limitBytes: 8 * GIB, totalMemoryBytes: 32 * GIB });
+    expect(envelope).toEqual({ aggregatePoolBytes: 4 * GIB, perCommandLimitBytes: 1024 * MIB });
+    // Admission at the same ceiling never admits above it.
+    const admission = resolveExecMemoryAdmission({
+      cfg,
+      containerLimitBytes: 8 * GIB,
+      containerWorkingSetBytes: 0,
+      activeReservedBytes: 0,
+    });
+    expect(admission.allowed && admission.budget?.memoryLimitBytes).toBe(1024 * MIB);
+  });
+
+  it("uses host RAM when the gateway has no cgroup limit, and the smaller of the two", () => {
+    expect(resolveExecScopeAdmissionEnvelope({ limitBytes: null, totalMemoryBytes: 16 * GIB })).toEqual({
+      aggregatePoolBytes: 8 * GIB,
+      perCommandLimitBytes: Math.floor(16 * GIB * 0.4),
+    });
+    expect(
+      resolveExecScopeAdmissionEnvelope({ limitBytes: 64 * GIB, totalMemoryBytes: 16 * GIB })?.aggregatePoolBytes,
+    ).toBe(8 * GIB);
+    expect(resolveExecScopeAdmissionEnvelope({ limitBytes: null, totalMemoryBytes: 0 })).toBeNull();
   });
 });

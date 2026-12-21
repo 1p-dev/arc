@@ -10,7 +10,7 @@
 // that names an account the target cannot match drops the account and keeps
 // the provider, so the target's own account order decides.
 
-import { formatChainEntry, splitTrailingThinkingLevel } from "../../../canon/chain-entry.js";
+import { chainEntryDedupeKey, formatChainEntry, splitTrailingThinkingLevel } from "../../../canon/chain-entry.js";
 import { splitTrailingAuthProfile } from "../../model-ref-profile.js";
 import { normalizeProviderId } from "../../provider-id.js";
 
@@ -83,21 +83,21 @@ export function retargetModelRef(ids: RetargetIds, ref: string): string | undefi
   return ids.targetProfiles.some((id) => labelOf(id) === profile) ? `${bare}@${profile}` : bare;
 }
 
-/** A chain entry moved to the target, its level kept; undefined when it is not `from`'s or its level is malformed. */
+/** A chain entry moved to the target, its level and harness kept; undefined when it is not `from`'s or malformed. */
 export function retargetChainEntry(ids: RetargetIds, entry: string): string | undefined {
-  const { ref, thinking, invalidThinking } = splitTrailingThinkingLevel(entry);
-  if (invalidThinking !== undefined) {
-    // The compiler reports a malformed level; never rewrite around it.
+  const { ref, thinking, harness, invalidThinking, invalidHarness } = splitTrailingThinkingLevel(entry);
+  if (invalidThinking !== undefined || invalidHarness !== undefined) {
+    // The compiler reports a malformed level or harness; never rewrite around it.
     return undefined;
   }
   const moved = retargetModelRef(ids, ref);
-  return moved === undefined ? undefined : formatChainEntry(moved, thinking);
+  return moved === undefined ? undefined : formatChainEntry(moved, thinking, harness ?? null);
 }
 
 /**
  * The chain with `from`'s entries moved, or undefined when none was. An entry
- * whose target is already in the chain is dropped (the earlier one wins), so a
- * chain never names one model twice.
+ * whose target is already in the chain (with the same harness preference) is
+ * dropped (the earlier one wins).
  */
 export function retargetChain(ids: RetargetIds, models: readonly string[]): string[] | undefined {
   let changed = false;
@@ -106,7 +106,7 @@ export function retargetChain(ids: RetargetIds, models: readonly string[]): stri
   for (const entry of models) {
     const moved = retargetChainEntry(ids, entry);
     const next = moved ?? entry;
-    const key = splitTrailingThinkingLevel(next).ref.toLowerCase();
+    const key = chainEntryDedupeKey(next);
     if (moved !== undefined) {
       changed = true;
       if (seen.has(key)) {

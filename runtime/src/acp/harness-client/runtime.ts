@@ -21,7 +21,12 @@ import { HARNESS_EFFORT_CATEGORY, type HarnessDefinition, harnessDefinitionOf } 
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import { readHarnessSessionReporting } from "../../gateway/harness-pool/reporting-store.js";
 import { recordHarnessSessionsAtStop, type StoppedHarnessSession } from "../../gateway/harness-work-lost.js";
-import { describeNodeProcessStreamSlots, nodeProcessStreamSlots } from "../../infra/node-process-streams.js";
+import {
+  describeNodeProcessStreamSlots,
+  nodeProcessStreamSlots,
+  resolveNodeProcessStreamLimit,
+} from "../../infra/node-process-streams.js";
+import { parseSidekickProcessStreamLimit, SIDEKICK_STREAM_LIMIT_COUNT } from "../../infra/sidekick-process-stream.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { readHarnessSessionEndpointAccess } from "../../seat-keys/harness-session-registry.js";
@@ -173,6 +178,8 @@ export type ArcHarnessRuntimeDeps = {
     now?: () => number;
     write?: HarnessSignInWrite;
   };
+  /** Test seam overriding the per-computer stream cap for FIFO queue checks; defaults to `SIDEKICK_STREAM_LIMIT_COUNT` (16). */
+  streamLimitCap?: number;
 };
 
 function initError(message: string): AcpRuntimeError {
@@ -430,6 +437,7 @@ export class ArcHarnessRuntime implements AcpRuntime {
         plan,
         deps: this.sessionDeps,
         ...(resumeSessionId ? { resumeSessionId } : {}),
+        ...(input.waitForComputer?.signal ? { signal: input.waitForComputer.signal } : {}),
       });
     } catch (error) {
       // An open refused on the sign-in itself is its account's to show.
@@ -843,7 +851,7 @@ export class ArcHarnessRuntime implements AcpRuntime {
       ok: true,
       message:
         `Arc's ACP client is running (${this.sessions.size} open sessions, ${this.pool.size} adapter processes).` +
-        describeNodeProcessStreamSlots(nodeProcessStreamSlots()),
+        describeNodeProcessStreamSlots(nodeProcessStreamSlots(), (nodeId) => this.streamLimitCap(nodeId)),
     };
   }
 
@@ -991,6 +999,26 @@ export class ArcHarnessRuntime implements AcpRuntime {
       this.startIdleSweepIfNeeded();
     }
     return marked;
+  }
+
+  /** Whether `sessionKey` currently holds a live open process stream on this runtime. */
+  hasLiveSessionStream(input: { sessionKey: string }): boolean {
+    return this.sessions.get(input.sessionKey)?.alive === true;
+  }
+
+  /** Whether paired computer `nodeId` is currently connected according to this runtime's computer deps. */
+  isComputerConnected(nodeId: string): boolean {
+    return this.sessionDeps.computer ? this.sessionDeps.computer.facts(nodeId).connected : true;
+  }
+
+  /** Per-computer Sidekick process stream cap used for FIFO queue admission (observed refusal > advertised cap > 16). */
+  streamLimitCap(nodeId?: string): number {
+    const advertised =
+      this.deps.streamLimitCap ?? (nodeId ? this.sessionDeps.computer?.facts(nodeId).streamLimit : undefined);
+    if (nodeId) {
+      return resolveNodeProcessStreamLimit(nodeId, advertised);
+    }
+    return parseSidekickProcessStreamLimit(advertised) ?? SIDEKICK_STREAM_LIMIT_COUNT;
   }
 
   /** The manager's turn holds the session in use from its start, before `runTurn` (`AcpRuntime.holdForTurn`). */

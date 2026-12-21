@@ -122,6 +122,38 @@ export function readHarnessHomeHeldSync(home: string, name: string, maxBytes: nu
   }
 }
 
+/**
+ * Symlink- and hardlink-safe file read inside an ordinary agent's workspace
+ * directory (which may live outside the harness homes directory).
+ */
+export function readWorkspaceFileHeldSync(workspaceDir: string, name: string, maxBytes: number): HeldInstructionRead {
+  let rootReal: string;
+  try {
+    const resolved = path.resolve(workspaceDir);
+    const stat = fsSync.lstatSync(resolved);
+    if (!stat.isDirectory() || stat.isSymbolicLink()) {
+      return { kind: "none" };
+    }
+    rootReal = fsSync.realpathSync(resolved);
+  } catch {
+    return { kind: "none" };
+  }
+  let held: ReturnType<typeof openContainedFileSync>;
+  try {
+    held = openContainedFileSync(rootReal, path.join(rootReal, name), { noFollow: true, rejectHardlinks: true });
+  } catch {
+    return { kind: "none" };
+  }
+  try {
+    if (held.stat.size > maxBytes) {
+      return { kind: "too_large", bytes: held.stat.size };
+    }
+    return { kind: "text", text: readDescriptorRangeSync(held.fd, 0, held.stat.size).toString("utf8") };
+  } finally {
+    fsSync.closeSync(held.fd);
+  }
+}
+
 /** A name in the home no file has: random, so a file planted at a known name cannot stop a step. */
 function asideName(name: string, purpose: string): string {
   return `.${name}.${randomUUID()}.${purpose}`;

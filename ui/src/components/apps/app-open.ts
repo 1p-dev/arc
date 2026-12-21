@@ -37,12 +37,20 @@ import type { UiRequest } from "./app-session";
 
 export const APP_OPEN_KEY_MAX_CHARS = 512;
 export const APP_OPEN_DRAFT_MAX_CHARS = 500;
-export const APP_OPEN_KINDS = ["chat", "session", "agent", "job", "link", "workspace", "inbox"] as const;
+export const APP_OPEN_PROMPT_MAX_CHARS = 500;
+export const APP_OPEN_MAX_SKILLS = 8;
+export const APP_OPEN_KINDS = ["chat", "session", "agent", "job", "link", "workspace", "inbox", "new-chat"] as const;
 export type AppOpenKind = (typeof APP_OPEN_KINDS)[number];
 /** The kinds that open a place in Arc. `link` and `workspace` open their own targets (`openLink`, `openWorkspace`). */
 export type AppPlaceKind = Exclude<AppOpenKind, "link" | "workspace">;
 
-export type AppOpenAsk = { kind: AppOpenKind; ref: string; draft?: string };
+export type AppOpenAsk = {
+  kind: AppOpenKind;
+  ref: string;
+  draft?: string;
+  prompt?: string;
+  skills?: string[];
+};
 
 /** One segment of a session key after `agent`: starts with a letter, digit or one of `_@+-`, so never `.` or `..`. */
 const KEY_SEGMENT = /^[A-Za-z0-9_@+-][A-Za-z0-9_.@+-]*$/;
@@ -97,9 +105,69 @@ function readWorkspace(ref: string): string | null {
   return parsed.workspaceId ? trimmed : null;
 }
 
+const SKILL_NAME_MAX_CHARS = 128;
+const ALLOWED_OPEN_KEYS: ReadonlySet<string> = new Set(["t", "kind", "ref", "draft", "prompt", "skills"]);
+
+function isValidOpenSkillName(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  if (value.length === 0 || value.length > SKILL_NAME_MAX_CHARS || value === "." || value === "..") return false;
+  return !/[\\/\0\s]/.test(value) && !DRAFT_REFUSED.test(value);
+}
+
+function readOpenSkills(raw: unknown): string[] | null {
+  if (!Array.isArray(raw) || raw.length === 0) return null;
+  const names: string[] = [];
+  for (const item of raw) {
+    if (!isValidOpenSkillName(item)) return null;
+    if (!names.includes(item)) names.push(item);
+  }
+  return names.length > 0 && names.length <= APP_OPEN_MAX_SKILLS ? names : null;
+}
+
+function isPlainAgentId(ref: string): boolean {
+  return AGENT_ID.test(ref) && !RESERVED_AGENT_IDS.has(ref.toLowerCase());
+}
+
+/** Resolves the install's validated default agent id from an `agents.list` payload, failing closed if absent or unlisted. */
+export function resolveDefaultAgentIdFromList(payload: unknown): string | null {
+  if (!payload || typeof payload !== "object") return null;
+  const { defaultId, agents } = payload as { defaultId?: unknown; agents?: unknown };
+  if (!Array.isArray(agents)) return null;
+  const validIds = new Set<string>();
+  let flaggedDefault: string | null = null;
+  for (const row of agents) {
+    if (!row || typeof row !== "object") continue;
+    const { id, isDefault } = row as { id?: unknown; isDefault?: unknown };
+    if (typeof id === "string" && isPlainAgentId(id)) {
+      validIds.add(id);
+      if (isDefault === true && flaggedDefault === null) flaggedDefault = id;
+    }
+  }
+  if (typeof defaultId === "string" && defaultId.length > 0) {
+    return validIds.has(defaultId) ? defaultId : null;
+  }
+  return flaggedDefault;
+}
+
+/**
+ * Resolves a `new-chat` target agent id against an `agents.list` payload:
+ * - `""` resolves to the install's validated default agent id;
+ * - a named ref resolves only when listed in `agents` (and a valid plain agent id).
+ * Fails closed (`null`) for any unlisted, hidden, or invalid agent, or an unreadable payload.
+ */
+export function resolveNewChatAgentIdFromList(payload: unknown, ref: string): string | null {
+  if (ref === "") return resolveDefaultAgentIdFromList(payload);
+  if (!isPlainAgentId(ref)) return null;
+  if (!payload || typeof payload !== "object") return null;
+  const { agents } = payload as { agents?: unknown };
+  if (!Array.isArray(agents)) return null;
+  return agents.some((row) => (row as { id?: unknown } | null)?.id === ref) ? ref : null;
+}
+
 function readRef(kind: AppOpenKind, ref: string): string | null {
   if (kind === "chat" || kind === "session") return readSessionKey(ref);
-  if (kind === "agent") return AGENT_ID.test(ref) && !RESERVED_AGENT_IDS.has(ref.toLowerCase()) ? ref : null;
+  if (kind === "agent") return isPlainAgentId(ref) ? ref : null;
+  if (kind === "new-chat") return ref === "" || isPlainAgentId(ref) ? ref : null;
   if (kind === "link") return readLink(ref);
   if (kind === "workspace") return readWorkspace(ref);
   if (kind === "inbox") return ref === "" || (isValidEntryId(ref) && !RESERVED_ENTRY_IDS.has(ref.toLowerCase())) ? ref : null;
@@ -112,23 +180,57 @@ export function readAppOpen(data: unknown): AppOpenAsk | null {
   const message = data as Record<string, unknown>;
   if (message.t !== APP_PORT_KINDS.open) return null;
   const keys = Object.keys(message);
-  const { kind, ref, draft } = message;
+  if (!keys.every((key) => ALLOWED_OPEN_KEYS.has(key))) return null;
+  const { kind, ref, draft, prompt, skills } = message;
   if (typeof kind !== "string" || !(APP_OPEN_KINDS as readonly string[]).includes(kind)) return null;
-  if (keys.length !== (draft === undefined ? 3 : 4) || !keys.every((key) => key === "t" || key === "kind" || key === "ref" || key === "draft")) return null;
   if (typeof ref !== "string") return null;
+  const hasDraft = "draft" in message;
+  const hasPrompt = "prompt" in message;
+  const hasSkills = "skills" in message;
+  const expectedKeys = 3 + (hasDraft ? 1 : 0) + (hasPrompt ? 1 : 0) + (hasSkills ? 1 : 0);
+  if (keys.length !== expectedKeys) return null;
   const openKind = kind as AppOpenKind;
   const read = readRef(openKind, ref);
   if (read === null) return null;
-  if (draft === undefined) return { kind: openKind, ref: read };
-  if (openKind !== "chat" || typeof draft !== "string" || draft.length === 0 || draft.length > APP_OPEN_DRAFT_MAX_CHARS || DRAFT_REFUSED.test(draft)) {
-    return null;
+
+  if (hasDraft) {
+    if (
+      openKind !== "chat" ||
+      hasPrompt ||
+      hasSkills ||
+      typeof draft !== "string" ||
+      draft.length === 0 ||
+      draft.length > APP_OPEN_DRAFT_MAX_CHARS ||
+      DRAFT_REFUSED.test(draft)
+    ) {
+      return null;
+    }
+    return { kind: openKind, ref: read, draft };
   }
-  return { kind: openKind, ref: read, draft };
+
+  if (hasPrompt || hasSkills) {
+    if (openKind !== "new-chat" || !hasPrompt) return null;
+    if (
+      typeof prompt !== "string" ||
+      prompt.trim().length === 0 ||
+      prompt.length > APP_OPEN_PROMPT_MAX_CHARS ||
+      DRAFT_REFUSED.test(prompt)
+    ) {
+      return null;
+    }
+    if (!hasSkills) return { kind: openKind, ref: read, prompt };
+    const parsedSkills = readOpenSkills(skills);
+    if (!parsedSkills) return null;
+    return { kind: openKind, ref: read, prompt, skills: parsedSkills };
+  }
+
+  return { kind: openKind, ref: read };
 }
 
 /** Where an ask goes in the UI, once it has been allowed. */
 export function appOpenPath(ask: { kind: AppPlaceKind; ref: string }): string {
   if (ask.kind === "chat" || ask.kind === "session") return chatPathForSessionKey(ask.ref);
+  if (ask.kind === "new-chat") return ask.ref ? `/chat/${encodeURIComponent(ask.ref)}` : "/chat";
   if (ask.kind === "agent") return `/agents/${encodeURIComponent(ask.ref)}`;
   if (ask.kind === "inbox") return inboxPathFor({ entryId: ask.ref || null });
   return `/jobs/${encodeURIComponent(ask.ref)}`;
@@ -144,6 +246,8 @@ export type PageOpenCheckOptions = {
    * project or a project's own app. Never read from the frame.
    */
   allowAllProjects?: () => boolean;
+  /** Receives the validated agent id from `agents.list` for a `new-chat` ask (default for `""`, or listed named ref). */
+  onResolvedAgent?: (agentId: string) => void;
 };
 
 /**
@@ -210,6 +314,14 @@ export function pageOpenCheck(
       const res = await uiRequest("agents.list", {});
       const agents = res.ok ? (res.payload as { agents?: unknown } | undefined)?.agents : null;
       return Array.isArray(agents) && agents.some((agent) => (agent as { id?: unknown } | null)?.id === ask.ref);
+    }
+    if (ask.kind === "new-chat") {
+      const res = await uiRequest("agents.list", {});
+      if (!res.ok) return false;
+      const agentId = resolveNewChatAgentIdFromList(res.payload, ask.ref);
+      if (!agentId) return false;
+      options?.onResolvedAgent?.(agentId);
+      return true;
     }
     const res = await uiRequest("job.get", { jobId: ask.ref });
     const job = res.ok ? (res.payload as { job?: unknown } | undefined)?.job : null;

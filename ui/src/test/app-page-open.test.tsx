@@ -64,11 +64,16 @@ vi.mock("@/components/apps/AppFrame", () => ({
 }));
 
 import AppPage from "@/pages/AppPage";
+import { AppWindowOpenListener } from "@/components/apps/AppWindowOpenListener";
 
 const res = (payload: unknown): ResponseFrame => ({ type: "res", id: "1", ok: true, payload });
 
+const lastLocation = vi.hoisted(() => ({ state: undefined as unknown }));
+
 function Elsewhere() {
-  return <p>At {useLocation().pathname}</p>;
+  const loc = useLocation();
+  lastLocation.state = loc.state;
+  return <p>At {loc.pathname}</p>;
 }
 
 async function openApp(at = "/apps/arc/arc-live") {
@@ -110,6 +115,7 @@ beforeEach(() => {
   Object.defineProperty(navigator, "userActivation", { value: { isActive: true }, configurable: true });
   vi.useFakeTimers({ toFake: ["Date"] });
   frame.port = newPort();
+  lastLocation.state = undefined;
   gw.catalogue = {
     "agent:main:main": { trashed: false, projectId: "proj-a" },
     "agent:main:binned": { trashed: true, projectId: "proj-a" },
@@ -119,7 +125,7 @@ beforeEach(() => {
     "apps.get": res({ ok: true, app: { ok: true, manifest: { title: "Live arc", description: "An arc as it runs.", places: ["page"] } } }),
     "apps.session.mint": res(SESSION),
     "arc.target": res({ ok: true, pretend: false, chat: null, notSetUp: false }),
-    "agents.list": res({ agents: [{ id: "main" }, { id: "arc-coder" }] }),
+    "agents.list": res({ defaultId: "main", agents: [{ id: "main", name: "Main" }, { id: "arc-coder", name: "Coder" }] }),
   };
   gw.request.mockReset();
   gw.request.mockImplementation(async (method: string, params: { sessionKey?: string; jobId?: string }) => {
@@ -256,6 +262,52 @@ describe("an app asking its page to open something", () => {
     await settle();
     expect(checks()).toEqual([]);
     stillOnApp();
+  });
+
+  it("starts a new chat through useStartChat with the install's differently named main agent, current projectId, prompt and skills", async () => {
+    gw.answers["agents.list"] = res({
+      defaultId: "nova",
+      agents: [
+        { id: "nova", name: "Nova" },
+        { id: "arc-coder", name: "Coder" },
+      ],
+    });
+    await openApp();
+    fromApp({ t: "open", kind: "new-chat", ref: "", prompt: "Help me start an arc.", skills: ["arc-router"] });
+    const landed = await screen.findByText(/^At \/chat\/agent\/nova\/aa\//);
+    expect(landed).toBeInTheDocument();
+    expect(callsOf("agents.list")).toHaveLength(1);
+    const assignCalls = callsOf("session_index.assignInitial");
+    expect(assignCalls).toHaveLength(1);
+    expect(assignCalls[0][1]).toMatchObject({
+      sessionKey: expect.stringMatching(/^agent:nova:aa:/),
+      projectId: "proj-a",
+    });
+    expect(lastLocation.state).toEqual({
+      kickoff: {
+        text: "Help me start an arc.",
+        skills: ["arc-router"],
+      },
+    });
+    const sessionKey = (assignCalls[0][1] as { sessionKey: string }).sessionKey;
+    expect(readComposerDraft(sessionKey)).toBeNull();
+  });
+
+  it("refuses a new-chat ask when agents.list has no valid default agent or names an unlisted agent", async () => {
+    gw.answers["agents.list"] = res({ defaultId: "missing", agents: [{ id: "nova", name: "Nova" }] });
+    await openApp();
+    fromApp({ t: "open", kind: "new-chat", ref: "", prompt: "Help me start an arc.", skills: ["arc-router"] });
+    await waitFor(() => expect(callsOf("agents.list")).toHaveLength(1));
+    await settle();
+    stillOnApp();
+    expect(callsOf("session_index.assignInitial")).toEqual([]);
+
+    aSecondLater();
+    fromApp({ t: "open", kind: "new-chat", ref: "hidden-agent", prompt: "Help me start an arc.", skills: ["arc-router"] });
+    await waitFor(() => expect(callsOf("agents.list")).toHaveLength(2));
+    await settle();
+    stillOnApp();
+    expect(callsOf("session_index.assignInitial")).toEqual([]);
   });
 
   it("checks a flood of opens once, and opens only the first", async () => {
@@ -411,5 +463,46 @@ describe("an app asking its page to open an outside page (link, A-1126-29)", () 
       addSpy.mockRestore();
       removeSpy.mockRestore();
     }
+  });
+});
+
+describe("an app's own window handing a new-chat ask to the main window (AppWindowOpenListener)", () => {
+  it("checks a named ref against agents.list, refusing an unlisted agent and opening a listed one", async () => {
+    gw.answers["agents.list"] = res({
+      defaultId: "nova",
+      agents: [{ id: "nova", name: "Nova" }],
+    });
+    render(
+      <MemoryRouter initialEntries={["/"]}>
+        <AppWindowOpenListener />
+        <Routes>
+          <Route path="/" element={<p>Main window</p>} />
+          <Route path="*" element={<Elsewhere />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    const postFromAppWindow = (ask: unknown) => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          origin: window.location.origin,
+          source: window,
+          data: { type: APP_WINDOW_OPEN_MESSAGE, ask },
+        }),
+      );
+    };
+
+    // Unlisted/hidden named agent must be checked against agents.list and refused.
+    postFromAppWindow({ kind: "new-chat", ref: "hidden-agent", prompt: "Help me start an arc.", skills: ["arc-router"] });
+    await waitFor(() => expect(callsOf("agents.list")).toHaveLength(1));
+    await settle();
+    expect(screen.getByText("Main window")).toBeInTheDocument();
+    expect(screen.queryByText(/^At /)).toBeNull();
+    expect(callsOf("session_index.assignInitial")).toEqual([]);
+
+    // Listed named agent passes agents.list and starts the chat through useStartChat.
+    postFromAppWindow({ kind: "new-chat", ref: "nova", prompt: "Help me start an arc.", skills: ["arc-router"] });
+    expect(await screen.findByText(/^At \/chat\/agent\/nova\/aa\//)).toBeInTheDocument();
+    expect(callsOf("agents.list")).toHaveLength(2);
   });
 });

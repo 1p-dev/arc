@@ -428,9 +428,9 @@ const App = () => {
         {/* The side panel framed by the browser extension asks its host for a
             sign in from here, above the gate that would show the login form. */}
         <SidekickFrameBridge />
+        <ProjectProvider>
         {/* What an app's own window asks this window to open (components/apps/app-open-actions.ts). */}
         <AppWindowOpenListener />
-        <ProjectProvider>
         {/* The browser tab's icon: the open agent's face, else the project's
             icon, else Branding's, for every route and gate. */}
         <Favicon />

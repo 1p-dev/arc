@@ -77,6 +77,8 @@ export type HarnessSeatLockBackend = {
 type HarnessSeatRegistry = {
   held: Map<string, TrackedHeldSeat>;
   waiting: Map<string, { sessionKey: string; resource: string; generation: number }>;
+  /** Ref-counted stream-waiting markers so overlapping gate + turn waits keep the seat held until every wait ends. */
+  streamWaiting: Map<string, number>;
   sessionGen: Map<string, number>;
   nextGen: number;
   suppressorInstalled: boolean;
@@ -89,11 +91,48 @@ const seatRegistry = resolveGlobalSingleton<HarnessSeatRegistry>(
   () => ({
     held: new Map(),
     waiting: new Map(),
+    streamWaiting: new Map(),
     sessionGen: new Map(),
     nextGen: 0,
     suppressorInstalled: false,
   }),
 );
+
+/**
+ * Increments or decrements `sessionKey`'s active stream-wait marker so `sweepTrackedHarnessSeats` keeps its held
+ * seat alive across overlapping stream-cap waits instead of reaping it at the 60 s unstarted-seat grace.
+ */
+export function setHarnessSessionStreamWaiting(sessionKey: string, waiting: boolean): void {
+  const key = normalizeKey(sessionKey);
+  if (!seatRegistry.streamWaiting) {
+    seatRegistry.streamWaiting = new Map();
+  }
+  const current = seatRegistry.streamWaiting.get(key) ?? 0;
+  if (waiting) {
+    seatRegistry.streamWaiting.set(key, current + 1);
+  } else if (current <= 1) {
+    seatRegistry.streamWaiting.delete(key);
+  } else {
+    seatRegistry.streamWaiting.set(key, current - 1);
+  }
+}
+
+/** Whether `sessionKey` is currently waiting for a paired-computer process stream slot. */
+export function isHarnessSessionStreamWaiting(sessionKey: string): boolean {
+  return (seatRegistry.streamWaiting?.get(normalizeKey(sessionKey)) ?? 0) > 0;
+}
+
+/** Configured wait cap in ms for a harness session's seat/stream queue (defaults to `LOCK_LIMITS.defaultWaitMinutes`, 120 min). */
+export function resolveAgentHarnessSeatWaitMs(sessionKey: string, fallbackMs?: number): number {
+  const seat = resolveAgentHarnessSeat(sessionKey);
+  if (seat?.waitMinutes !== undefined) {
+    return Math.max(1_000, Math.round(seat.waitMinutes * 60_000));
+  }
+  if (fallbackMs !== undefined) {
+    return Math.max(1, Math.round(fallbackMs));
+  }
+  return LOCK_LIMITS.defaultWaitMinutes * 60_000;
+}
 
 /**
  * Registers the lock-pool backend for runtime-managed machine seats (`locks/service.ts` registers itself on load).
@@ -613,12 +652,13 @@ export async function sweepTrackedHarnessSeats(params: {
   let released = 0;
   for (const [key, entry] of Array.from(seatRegistry.held.entries())) {
     const state = params.sessionState(entry.sessionKey);
-    // A session held in use (mid-turn or reopening after a done/idle reap) is never treated as dead (F1).
-    // A fresh session that never opened past the grace window (for example after an init/pre-open failure) is reaped too.
+    const inUse = state?.inUse === true || (seatRegistry.streamWaiting?.get(key) ?? 0) > 0;
+    // A session held in use (mid-turn, reopening after a done/idle reap, or waiting for a paired-computer stream slot)
+    // is never treated as dead (F1). A fresh session that never opened past the grace window is reaped too.
     const dead = state
-      ? !state.inUse &&
+      ? !inUse &&
         ((state.started && !state.alive) || (!state.started && now - entry.claimedAt >= UNSTARTED_SEAT_GRACE_MS))
-      : now - entry.claimedAt >= UNSTARTED_SEAT_GRACE_MS;
+      : !inUse && now - entry.claimedAt >= UNSTARTED_SEAT_GRACE_MS;
     if (dead) {
       if (
         await releaseHarnessSeat({
@@ -632,7 +672,7 @@ export async function sweepTrackedHarnessSeats(params: {
       }
       continue;
     }
-    if ((state?.alive || state?.inUse) && now - entry.renewedAt >= HARNESS_SEAT_RENEW_INTERVAL_MS) {
+    if ((state?.alive || inUse) && now - entry.renewedAt >= HARNESS_SEAT_RENEW_INTERVAL_MS) {
       const seat = resolveAgentHarnessSeat(entry.sessionKey) ?? {
         resource: entry.resource,
         seats: entry.seats,
@@ -720,6 +760,7 @@ export async function reconcileStaleHarnessSeatsOnBoot(): Promise<number> {
 export function resetHarnessSeatRegistryForTests(): void {
   seatRegistry.held.clear();
   seatRegistry.waiting.clear();
+  seatRegistry.streamWaiting?.clear();
   seatRegistry.sessionGen.clear();
   seatRegistry.nextGen = 0;
   seatRegistry.doneIdleMarker = undefined;

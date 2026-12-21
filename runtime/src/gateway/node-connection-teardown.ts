@@ -1,4 +1,5 @@
 import { failCdpRelayEndpointForNode } from "../browser/cdp-relay/registry.js";
+import { notifyNodeProcessStreamNodeDisconnected } from "../infra/node-process-streams.js";
 import { readSidekickModeFromCaps } from "../infra/sidekick-mode.js";
 import { sidekickComputerName } from "../infra/sidekick-node-prompt.js";
 import { removeRemoteNodeInfo } from "../infra/skills-remote.js";
@@ -51,6 +52,7 @@ export function teardownNodeConnection(params: {
   // detach to, and whoever is holding the Playwright connection must be told
   // why it ended instead of waiting out its own timeout.
   void failCdpRelayEndpointForNode(nodeId, "the browser disconnected");
+  notifyNodeProcessStreamNodeDisconnected(nodeId);
   params.nodeUnsubscribeAll(nodeId);
   // The overview watch is per CONNECTION, like the subscriptions above:
   // a reconnecting companion asks again before it is pushed to.

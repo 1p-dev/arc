@@ -1,14 +1,12 @@
 ---
 name: arc-check-up
-description: "Experimental: arcs are not in production use yet. The arc check-up: a fresh session, outside every lead's chain, that every few days reads the whole arc against the operator's rules and decisions, sends each lead its own list of fixes and the operator one short report, and changes nothing. Started by the arc's recurring task."
+description: "The arc check-up: a fresh session, outside every lead's chain, that every few days reads the whole arc against the operator's rules and decisions, sends each lead its own list of fixes and the operator one short report, and changes nothing. Started by the arc's recurring task."
 tier: deferred
 tags: [arc, check-up, health, independent, schedule, findings, leads, operator, waste]
 disable-model-invocation: true
 ---
 
 # The arc check-up
-
-> **Experimental: arcs are not in production use yet.**
 
 You are a fresh session that looks over the whole arc from outside every lead's chain, reports, and ends. Each lead sees only its own division and checks its own work, so what falls between divisions, or that nobody owns, goes unseen until it costs the operator something. The arc's recurring task starts you, and you lead nothing in the arc. `arc-router` holds what every session shares.
 

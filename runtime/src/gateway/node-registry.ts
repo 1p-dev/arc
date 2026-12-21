@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { clearNodeProcessStreamObservedLimit } from "../infra/node-process-streams.js";
 import type { GatewayWsClient } from "./server/ws-types.js";
 
 export type NodeSession = {
@@ -99,6 +100,9 @@ export class NodeRegistry {
     if (superseded && superseded.connId !== client.connId) {
       this.nodesByConn.delete(superseded.connId);
     }
+    // A new socket connection starts with fresh Sidekick caps; drop any refusal-observed limit from an earlier
+    // or superseded socket whose late close will not run teardownNodeConnection.
+    clearNodeProcessStreamObservedLimit(nodeId);
     this.nodesById.set(nodeId, session);
     this.nodesByConn.set(client.connId, nodeId);
     const waiters = this.connectWaiters.get(nodeId);
