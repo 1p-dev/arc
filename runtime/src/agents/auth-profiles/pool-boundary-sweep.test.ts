@@ -348,7 +348,7 @@ describe("account-picking pool boundary sweep (all 7 paths + sibling-expansion g
           return "should-not-run";
         },
       }),
-    ).rejects.toThrow(/No eligible auth profile/i);
+    ).rejects.toThrow(/isn't in this chat's account pool/i);
     expect(outsideFallbackCalled).toEqual([]);
 
     await expect(
@@ -361,7 +361,7 @@ describe("account-picking pool boundary sweep (all 7 paths + sibling-expansion g
         fallback: { apiKey: "turn-own-key", profileId: A9 }, // secret-scan-ok -- inert test fixture
         attempt: async () => "should-not-run",
       }),
-    ).rejects.toThrow(/No eligible auth profile/i);
+    ).rejects.toThrow(/isn't in this chat's account pool/i);
   });
 
   it("Path 3 (btw and model-selection): sibling expansion and single-pin getApiKeyForModel never leak outside Default Pool", async () => {

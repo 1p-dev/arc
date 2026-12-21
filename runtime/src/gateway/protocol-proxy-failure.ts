@@ -109,7 +109,7 @@ function ensureFetchObserver(): void {
     }
     const destination = originOfFetchInput(input);
     return observerState.als
-      .run(undefined, () => base(input, init))
+      .exit(() => base(input, init))
       .then(
         (res) => {
           if (!res.ok) {
