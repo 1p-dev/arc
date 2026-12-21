@@ -171,6 +171,22 @@ describe("a click that was found and could not be acted on", () => {
     expect(text).toMatch(/not found or not visible/);
   });
 
+  it("says a wait for text to disappear timed out while still visible, never hidden or covered", () => {
+    const waitGoneLog = new Error(
+      [
+        "locator.waitFor: Timeout 45000ms exceeded.",
+        "Call log:",
+        "  - waiting for getByText('cached 40 min ago').first() to be hidden",
+        "    - locator resolved to visible <li>1500 ms status Status: Ready (cached 40 min ago): queue depth 12</li>",
+      ].join("\n"),
+    );
+    const text = toAIFriendlyError(waitGoneLog, "cached 40 min ago").message;
+    expect(isCoveredRefusal(text)).toBe(false);
+    expect(text).toContain('Timed out waiting for "cached 40 min ago" to disappear');
+    expect(text).toContain("still visible on the page");
+    expect(text).not.toMatch(/cannot be acted on|hidden, off screen|covered|ref is good/i);
+  });
+
   it("says a link clipped to a pixel is hidden, though its neighbour is logged as intercepting (skip link)", () => {
     const skipLink = log(
       "  - waiting for locator('aria-ref=e2')",

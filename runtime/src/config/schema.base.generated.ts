@@ -487,6 +487,23 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
             },
             additionalProperties: false,
           },
+          scope: {
+            type: "object",
+            properties: {
+              enabled: {
+                type: "boolean",
+              },
+              memoryHigh: {
+                type: "string",
+                pattern: "^[1-9]\\d*[KMGT]$",
+              },
+              memoryMax: {
+                type: "string",
+                pattern: "^[1-9]\\d*[KMGT]$",
+              },
+            },
+            additionalProperties: false,
+          },
           profiles: {
             type: "object",
             propertyNames: {
@@ -11629,6 +11646,26 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       label: "Browser Memory Cap (MiB)",
       help: "Managed-browser private memory in MiB above which a page action is refused and the browser is recovered (default 2048). Set 0 to disable the cap. The reading comes from the browser processes themselves.",
       tags: ["advanced"],
+    },
+    "browser.scope": {
+      label: "Browser Systemd Scope",
+      help: "Isolates managed Chromium in its own Linux systemd user scope with absolute memory caps so browser growth cannot push the gateway unit to its memory limit or OOM-kill it. Ignored on Windows, macOS, Docker, and non-systemd hosts.",
+      tags: ["advanced"],
+    },
+    "browser.scope.enabled": {
+      label: "Browser Systemd Scope Enabled",
+      help: "Enables Linux systemd user scope isolation for managed Chromium (default true). Fails open to plain spawn if systemd-run cannot create a scope at runtime.",
+      tags: ["advanced"],
+    },
+    "browser.scope.memoryHigh": {
+      label: "Browser Scope MemoryHigh",
+      help: 'Soft memory throttle limit (systemd MemoryHigh) for the managed browser scope as an absolute size such as "3G" or "2560M" (default "3G"). Percentages of host RAM are not allowed.',
+      tags: ["advanced"],
+    },
+    "browser.scope.memoryMax": {
+      label: "Browser Scope MemoryMax",
+      help: 'Hard memory cap (systemd MemoryMax) for the managed browser scope as an absolute size such as "4G" or "3072M" (default "4G"). Percentages of host RAM are not allowed.',
+      tags: ["performance"],
     },
     "browser.cdpUrl": {
       label: "Browser CDP URL",

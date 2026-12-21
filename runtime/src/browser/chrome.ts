@@ -30,6 +30,15 @@ import {
   withCdpSocket,
 } from "./cdp.helpers.js";
 import { normalizeCdpWsUrl } from "./cdp.js";
+import {
+  buildBrowserSystemdScopeLaunch,
+  isBrowserScopeLaunchFailure,
+  probeBrowserSystemdScopeAvailability,
+  readProcessBrowserScopeUnit,
+  resolveDefaultBrowserScopePolicy,
+  stopBrowserSystemdScope,
+  verifyProcessInBrowserScope,
+} from "./chrome-scope.js";
 import { type BrowserExecutable, resolveBrowserExecutableForPlatform } from "./chrome.executables.js";
 import {
   hasLiveChromiumProcessGroupMember,
@@ -74,6 +83,8 @@ export type RunningChrome = {
   cdpPort: number;
   startedAt: number;
   proc: ChildProcess;
+  /** Transient systemd user scope isolating this browser on Linux, when active. */
+  scopeUnit?: string;
 };
 
 export type ManagedBrowserProcessDiagnostics = {
@@ -470,8 +481,27 @@ export async function launchPlayerOneChrome(
     (profile.color ?? DEFAULT_PLAYER_ONE_BROWSER_COLOR).toUpperCase(),
   );
 
+  const spawnEnv: NodeJS.ProcessEnv = {
+    ...process.env,
+    // Reduce accidental sharing with the user's env.
+    HOME: os.homedir(),
+    ...opts?.env,
+  };
+  const scopePolicy = resolved.scope ?? resolveDefaultBrowserScopePolicy();
+  let scopeAvailability = probeBrowserSystemdScopeAvailability({
+    env: spawnEnv,
+    policy: scopePolicy,
+  });
+  if (!scopeAvailability.available) {
+    if (scopeAvailability.warnOnSkip) {
+      log.warn(`evt=browser.scope.fallback profile="${profile.name}" reason=${scopeAvailability.reason}`);
+    } else {
+      log.debug(`evt=browser.scope.skip profile="${profile.name}" reason=${scopeAvailability.reason}`);
+    }
+  }
+
   // First launch to create preference files if missing, then decorate and relaunch.
-  const spawnOnce = (initialUrl?: string) => {
+  const spawnOnce = (initialUrl?: string, forcePlain = false) => {
     const args = buildPlayerOneChromeLaunchArgs({
       resolved,
       profile,
@@ -480,27 +510,47 @@ export async function launchPlayerOneChrome(
     if (initialUrl) {
       args.push("--", initialUrl);
     }
-    // stdio tuple: discard stdout to prevent buffer saturation in constrained
-    // environments (e.g. Docker), while keeping stderr piped for diagnostics.
-    // Cast to ChildProcessWithoutNullStreams so callers can use .stderr safely;
-    // the tuple overload resolution varies across @types/node versions.
-    const proc = spawn(exe.path, args, {
-      stdio: ["ignore", "ignore", "pipe"],
+    const spawnOptions = {
+      stdio: ["ignore", "ignore", "pipe"] as ["ignore", "ignore", "pipe"],
       detached: process.platform !== "win32",
-      env: {
-        ...process.env,
-        // Reduce accidental sharing with the user's env.
-        HOME: os.homedir(),
-        ...opts?.env,
-      },
-    }) as unknown as ChildProcessWithoutNullStreams;
+      env: spawnEnv,
+    };
+    let scopeUnit: string | undefined;
+    let proc: ChildProcessWithoutNullStreams;
+    if (!forcePlain && scopeAvailability.available) {
+      const scoped = buildBrowserSystemdScopeLaunch({
+        profileName: profile.name,
+        executablePath: exe.path,
+        chromeArgs: args,
+        policy: scopePolicy,
+      });
+      try {
+        proc = spawn(scoped.command, scoped.args, spawnOptions) as unknown as ChildProcessWithoutNullStreams;
+        scopeUnit = scoped.scopeUnit;
+      } catch (err) {
+        const reason = err instanceof Error ? err.message : String(err);
+        log.warn(`evt=browser.scope.fallback profile="${profile.name}" scope="${scoped.scopeUnit}" reason=${reason}`);
+        scopeAvailability = { available: false, reason, warnOnSkip: false };
+        proc = spawn(exe.path, args, spawnOptions) as unknown as ChildProcessWithoutNullStreams;
+      }
+    } else {
+      // stdio tuple: discard stdout to prevent buffer saturation in constrained
+      // environments (e.g. Docker), while keeping stderr piped for diagnostics.
+      // Cast to ChildProcessWithoutNullStreams so callers can use .stderr safely;
+      // the tuple overload resolution varies across @types/node versions.
+      proc = spawn(exe.path, args, spawnOptions) as unknown as ChildProcessWithoutNullStreams;
+    }
+    let spawnError: Error | null = null;
+    proc.on("error", (err) => {
+      spawnError = err;
+    });
     const diagnostics = attachManagedBrowserProcessDiagnostics({
       proc,
       profileName: profile.name,
       userDataDir,
       startedAt: Date.now(),
     });
-    return { proc, diagnostics };
+    return { proc, diagnostics, scopeUnit, readSpawnError: () => spawnError };
   };
 
   const startedAt = Date.now();
@@ -512,22 +562,45 @@ export async function launchPlayerOneChrome(
   // If the profile doesn't exist yet, bootstrap it once so Chrome creates defaults.
   // Then decorate (if needed) before the "real" run.
   if (needsBootstrap) {
-    const bootstrap = spawnOnce().proc;
+    let bootstrap = spawnOnce();
     const deadline = Date.now() + CHROME_BOOTSTRAP_PREFS_TIMEOUT_MS;
     while (Date.now() < deadline) {
       if (exists(localStatePath) && exists(preferencesPath)) {
         break;
       }
+      const bootstrapScopeError = bootstrap.scopeUnit ? bootstrap.readSpawnError() : null;
+      const bootstrapStderr = bootstrap.scopeUnit ? bootstrap.diagnostics.readStderrTail() : "";
+      if (
+        bootstrap.scopeUnit &&
+        isBrowserScopeLaunchFailure({
+          spawnError: bootstrapScopeError,
+          exitCode: bootstrap.proc.exitCode,
+          stderrTail: bootstrapStderr,
+        })
+      ) {
+        markManagedBrowserStopRequested(bootstrap.proc);
+        const stderrDetail = bootstrapStderr.replace(/\s+/g, " ").trim();
+        const reason = bootstrapScopeError
+          ? bootstrapScopeError.message || String(bootstrapScopeError)
+          : stderrDetail || `exit code ${bootstrap.proc.exitCode}`;
+        log.warn(
+          `evt=browser.scope.fallback profile="${profile.name}" scope="${bootstrap.scopeUnit}" reason=${reason}`,
+        );
+        scopeAvailability = { available: false, reason, warnOnSkip: false };
+        bootstrap = spawnOnce(undefined, true);
+        continue;
+      }
       await new Promise((r) => setTimeout(r, 100));
     }
     await stopPlayerOneChrome(
       {
-        pid: bootstrap.pid ?? -1,
+        pid: bootstrap.proc.pid ?? -1,
         exe,
         userDataDir,
         cdpPort: profile.cdpPort,
         startedAt,
-        proc: bootstrap,
+        proc: bootstrap.proc,
+        ...(bootstrap.scopeUnit ? { scopeUnit: bootstrap.scopeUnit } : {}),
       },
       CHROME_BOOTSTRAP_EXIT_TIMEOUT_MS,
     );
@@ -551,17 +624,43 @@ export async function launchPlayerOneChrome(
     log.warn(`Player One browser clean-exit prefs failed: ${String(err)}`);
   }
 
-  const { proc, diagnostics } = spawnOnce(opts?.initialUrl);
-  const readyStartedAt = Date.now();
+  let launched = spawnOnce(opts?.initialUrl);
+  let readyStartedAt = Date.now();
 
   // Wait for CDP to come up.
-  const readyDeadline = Date.now() + CHROME_LAUNCH_READY_WINDOW_MS;
+  let readyDeadline = Date.now() + CHROME_LAUNCH_READY_WINDOW_MS;
   while (Date.now() < readyDeadline) {
     if (await isChromeReachable(profile.cdpUrl)) {
       break;
     }
+    const scopeSpawnError = launched.scopeUnit ? launched.readSpawnError() : null;
+    const scopeStderr = launched.scopeUnit ? launched.diagnostics.readStderrTail() : "";
+    if (
+      launched.scopeUnit &&
+      isBrowserScopeLaunchFailure({
+        spawnError: scopeSpawnError,
+        exitCode: launched.proc.exitCode,
+        stderrTail: scopeStderr,
+      })
+    ) {
+      // Fail open to plain spawn if systemd-run could not create or enter the
+      // transient scope, so managed browsing still works.
+      markManagedBrowserStopRequested(launched.proc);
+      const stderrDetail = scopeStderr.replace(/\s+/g, " ").trim();
+      const reason = scopeSpawnError
+        ? scopeSpawnError.message || String(scopeSpawnError)
+        : stderrDetail || `exit code ${launched.proc.exitCode}`;
+      log.warn(`evt=browser.scope.fallback profile="${profile.name}" scope="${launched.scopeUnit}" reason=${reason}`);
+      scopeAvailability = { available: false, reason, warnOnSkip: false };
+      launched = spawnOnce(opts?.initialUrl, true);
+      readyStartedAt = Date.now();
+      readyDeadline = Date.now() + CHROME_LAUNCH_READY_WINDOW_MS;
+      continue;
+    }
     await new Promise((r) => setTimeout(r, CHROME_LAUNCH_READY_POLL_MS));
   }
+
+  const { proc, diagnostics, scopeUnit } = launched;
 
   if (!(await isChromeReachable(profile.cdpUrl))) {
     // Read before the stop below changes the answer.
@@ -581,6 +680,7 @@ export async function launchPlayerOneChrome(
         cdpPort: profile.cdpPort,
         startedAt,
         proc,
+        ...(scopeUnit ? { scopeUnit } : {}),
       },
       CHROME_STOP_TIMEOUT_MS,
     ).catch(() => {});
@@ -590,9 +690,21 @@ export async function launchPlayerOneChrome(
   }
 
   const pid = proc.pid ?? -1;
+  let effectiveScopeUnit = scopeUnit;
+  if (effectiveScopeUnit && pid > 0) {
+    const scopeCheck = verifyProcessInBrowserScope(pid, effectiveScopeUnit);
+    if (!scopeCheck.verified && scopeCheck.reason === "escaped") {
+      log.warn(
+        `evt=browser.scope.escaped profile="${profile.name}" pid=${pid} ` +
+          `expectedScope="${effectiveScopeUnit}" observedCgroup="${scopeCheck.observedCgroup}"`,
+      );
+      effectiveScopeUnit = undefined;
+    }
+  }
+  const scopeNote = effectiveScopeUnit ? ` scope=${effectiveScopeUnit}` : "";
   log.info(
     `Player One browser started (${exe.kind}) profile "${profile.name}" on 127.0.0.1:${profile.cdpPort} ` +
-      `(pid ${pid}) readyMs=${Date.now() - readyStartedAt}`,
+      `(pid ${pid}${scopeNote}) readyMs=${Date.now() - readyStartedAt}`,
   );
 
   return {
@@ -602,6 +714,7 @@ export async function launchPlayerOneChrome(
     cdpPort: profile.cdpPort,
     startedAt,
     proc,
+    ...(effectiveScopeUnit ? { scopeUnit: effectiveScopeUnit } : {}),
   };
 }
 
@@ -640,6 +753,10 @@ export async function stopPlayerOneChrome(running: RunningChrome, timeoutMs = CH
     return;
   }
   signalRunningChrome(running, "SIGKILL");
+  const scopeUnit = running.scopeUnit ?? (running.pid > 0 ? readProcessBrowserScopeUnit(running.pid) : undefined);
+  if (scopeUnit) {
+    await stopBrowserSystemdScope(scopeUnit);
+  }
   const forceDeadline = Date.now() + Math.min(500, Math.max(50, timeoutMs));
   while (Date.now() < forceDeadline) {
     if (hasRunningChromeExited(running)) {
@@ -779,7 +896,7 @@ type OwnedChromeByCdpParams = {
 async function useOwnedChromeByCdp(
   params: OwnedChromeByCdpParams,
   onOwned: (send: CdpSendFn, processIds: number[], commandTimeoutMs: number) => Promise<void>,
-): Promise<{ browserPid: number; processIds: number[] } | null> {
+): Promise<{ browserPid: number; processIds: number[]; scopeUnit?: string } | null> {
   const timeoutMs = params.timeoutMs ?? CHROME_STOP_TIMEOUT_MS;
   const owner = readLiveChromiumProcessSingletonOwner(params.userDataDir);
   if (!owner || (params.expectedPid !== undefined && owner.pid !== params.expectedPid)) {
@@ -794,6 +911,7 @@ async function useOwnedChromeByCdp(
 
   let browserPid = -1;
   let processIds: number[] = [];
+  let scopeUnit: string | undefined;
   const commandTimeoutMs = Math.max(1, Math.min(CHROME_WS_READY_TIMEOUT_MS, deadline - Date.now()));
   try {
     await withCdpSocket(
@@ -830,6 +948,9 @@ async function useOwnedChromeByCdp(
           return;
         }
         browserPid = browserPids[0];
+        // Capture the transient scope while the browser root is still alive,
+        // before onOwned (e.g. Browser.close) can cause the root to exit.
+        scopeUnit = readProcessBrowserScopeUnit(browserPid);
         processIds = Array.from(
           new Set(
             rows.map((row) => row.id).filter((pid): pid is number => Number.isSafeInteger(pid) && Number(pid) > 0),
@@ -843,7 +964,9 @@ async function useOwnedChromeByCdp(
     // Browser.close commonly tears down the socket before returning its response.
     // Once ownership was proved, callers can use the captured process identity.
   }
-  return browserPid > 0 && processIds.length > 0 ? { browserPid, processIds } : null;
+  return browserPid > 0 && processIds.length > 0
+    ? { browserPid, processIds, ...(scopeUnit ? { scopeUnit } : {}) }
+    : null;
 }
 
 export async function isOwnedChromeByCdp(params: OwnedChromeByCdpParams): Promise<boolean> {
@@ -860,7 +983,7 @@ export async function closeOwnedChromeByCdp(params: OwnedChromeByCdpParams): Pro
   if (!closeSent || !owned) {
     return false;
   }
-  const { browserPid, processIds } = owned;
+  const { browserPid, processIds, scopeUnit } = owned;
 
   const deadline = Date.now() + Math.max(1, timeoutMs);
   const gracefulDeadline = Math.min(deadline, Date.now() + Math.max(1, timeoutMs / 2));
@@ -872,6 +995,9 @@ export async function closeOwnedChromeByCdp(params: OwnedChromeByCdpParams): Pro
     const terminateDeadline = Math.min(deadline, Date.now() + Math.max(1, timeoutMs / 4));
     if (!(await waitForProcessIdsToExit(processIds, terminateDeadline))) {
       signalProcessIds(processIds, "SIGKILL");
+      if (scopeUnit) {
+        await stopBrowserSystemdScope(scopeUnit);
+      }
       await waitForProcessIdsToExit(processIds, deadline);
     }
   }
@@ -911,6 +1037,8 @@ export type DurablePlayerOneChromeOwner = {
   hostname: string;
   /** The owner's command line was readable and named this profile and port. */
   commandLineVerified: boolean;
+  /** Transient systemd user scope holding this owner on Linux, when detected. */
+  scopeUnit?: string;
 };
 
 function readProcessCommandLine(pid: number): string | null {
@@ -939,6 +1067,7 @@ export function readDurablePlayerOneChromeOwner(params: {
   hostname?: string;
   isProcessAlive?: (pid: number) => boolean;
   readCommandLine?: (pid: number) => string | null;
+  readScopeUnit?: (pid: number) => string | undefined;
 }): DurablePlayerOneChromeOwner | null {
   const owner = readLiveChromiumProcessSingletonOwner(params.userDataDir, {
     hostname: params.hostname,
@@ -947,16 +1076,27 @@ export function readDurablePlayerOneChromeOwner(params: {
   if (!owner) {
     return null;
   }
+  const scopeUnit = (params.readScopeUnit ?? readProcessBrowserScopeUnit)(owner.pid);
   const commandLine = (params.readCommandLine ?? readProcessCommandLine)(owner.pid);
   if (commandLine == null) {
     // No readable process table (not Linux, or no permission on this pid). The
     // live lock inside Player One's own managed directory is the whole proof there is.
-    return { pid: owner.pid, hostname: owner.hostname, commandLineVerified: false };
+    return {
+      pid: owner.pid,
+      hostname: owner.hostname,
+      commandLineVerified: false,
+      ...(scopeUnit ? { scopeUnit } : {}),
+    };
   }
   if (!commandLineMatchesManagedProfile({ commandLine, cdpPort: params.cdpPort, userDataDir: params.userDataDir })) {
     return null;
   }
-  return { pid: owner.pid, hostname: owner.hostname, commandLineVerified: true };
+  return {
+    pid: owner.pid,
+    hostname: owner.hostname,
+    commandLineVerified: true,
+    ...(scopeUnit ? { scopeUnit } : {}),
+  };
 }
 
 function hasLiveOwnedProcessGroup(pid: number): boolean {
@@ -1009,17 +1149,22 @@ export async function stopDurablePlayerOneChromeOwner(params: {
   userDataDir: string;
   timeoutMs?: number;
   ssrfPolicy?: SsrFPolicy;
+  stopScope?: (scopeUnit: string) => Promise<boolean>;
 }): Promise<boolean> {
   const timeoutMs = params.timeoutMs ?? CHROME_STOP_TIMEOUT_MS;
   const pid = params.owner.pid;
   const deadline = Date.now() + Math.max(1, timeoutMs);
   // Send SIGTERM only to the browser root PID so Chromium shuts down its own
-  // helpers cleanly; escalate to the whole process group on SIGKILL if the
-  // root or any live helper in its group survives the grace window.
+  // helpers cleanly; escalate to the whole process group and transient scope on
+  // SIGKILL if the root or any live helper survives the grace window.
   signalProcessIds([pid], "SIGTERM");
   const gracefulDeadline = Math.min(deadline, Date.now() + Math.max(1, timeoutMs / 2));
   if (!(await waitForOwnedProcessTreeToExit(pid, gracefulDeadline))) {
     signalOwnedProcessTree(pid, "SIGKILL");
+    const scopeUnit = params.owner.scopeUnit ?? readProcessBrowserScopeUnit(pid);
+    if (scopeUnit) {
+      await (params.stopScope ?? stopBrowserSystemdScope)(scopeUnit);
+    }
     await waitForOwnedProcessTreeToExit(pid, deadline);
   }
   if (liveProcessIds([pid]).length > 0 || hasLiveOwnedProcessGroup(pid)) {

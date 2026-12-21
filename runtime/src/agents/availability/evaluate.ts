@@ -211,13 +211,25 @@ function resolveModelSwitch(
   return undefined;
 }
 
+type BatchAvailabilitySnapshot = {
+  disabledProviders: ReadonlySet<string>;
+  providerProfileIdsByProvider: ReadonlyMap<string, readonly string[]>;
+  readPoolResultById: Map<string, ReturnType<typeof safeReadPool>>;
+  legacyProviderOrder?: readonly string[];
+};
+
 function resolveActivePool(params: {
   requestedPoolId: string;
   store: AuthProfileStore | null;
   providerProfileIds: readonly string[];
   deps?: EvaluateAvailabilityDeps;
+  batchSnapshot?: BatchAvailabilitySnapshot;
 }): ResolvedPoolView {
-  const readResult = safeReadPool(params.requestedPoolId, params.deps);
+  let readResult = params.batchSnapshot?.readPoolResultById.get(params.requestedPoolId);
+  if (!readResult) {
+    readResult = safeReadPool(params.requestedPoolId, params.deps);
+    params.batchSnapshot?.readPoolResultById.set(params.requestedPoolId, readResult);
+  }
   if (readResult.status === "found") {
     return readResult.pool;
   }
@@ -240,8 +252,15 @@ function resolveActivePool(params: {
       }
       warnRoutingDbDegraded();
     }
+    let legacyProviderOrder = params.batchSnapshot?.legacyProviderOrder;
+    if (legacyProviderOrder === undefined) {
+      legacyProviderOrder = safeReadLegacyProviderOrder(params.deps);
+      if (params.batchSnapshot) {
+        params.batchSnapshot.legacyProviderOrder = legacyProviderOrder;
+      }
+    }
     const accountOrder = buildDefaultPoolAccountOrder({
-      providerOrder: safeReadLegacyProviderOrder(params.deps),
+      providerOrder: legacyProviderOrder,
       accountOrderByProvider: params.store?.order,
       allProfileIds: params.providerProfileIds,
       resolveProvider: (id) => params.store?.profiles?.[id]?.provider,
@@ -460,12 +479,11 @@ function buildAccountInput(params: {
   };
 }
 
-/**
- * Evaluate availability and eligibility for `(kind, modelRef, profileId?, poolId?, caller)`.
- * Reads only in-memory / point-queried state (zero full scans) and delegates all verdict
- * rules to `canon/availability-verdict.ts`.
- */
-export function evaluateAvailability(query: AvailabilityQuery, deps?: EvaluateAvailabilityDeps): AvailabilityVerdict {
+function evaluateAvailabilityInternal(
+  query: AvailabilityQuery,
+  deps?: EvaluateAvailabilityDeps,
+  batchSnapshot?: BatchAvailabilitySnapshot,
+): AvailabilityVerdict {
   const rawNow = query.now ?? deps?.now?.() ?? Date.now();
   const now = Number.isFinite(rawNow) ? rawNow : Date.now();
   const normalizedProvider = normalizeProviderIdForAuth(query.modelRef.provider);
@@ -473,8 +491,9 @@ export function evaluateAvailability(query: AvailabilityQuery, deps?: EvaluateAv
   const rawKey = `${query.modelRef.provider.trim()}/${query.modelRef.model.trim()}`;
 
   const store = safeReadStore(deps);
-  const providers = safeReadProviders(deps);
-  const disabledProviders = resolveOperatorDisabledProviderIds(providers, normalizeProviderId);
+  const disabledProviders =
+    batchSnapshot?.disabledProviders ??
+    resolveOperatorDisabledProviderIds(safeReadProviders(deps), normalizeProviderId);
   const providerDisabled = isProviderSwitchedOff(normalizedProvider, disabledProviders, normalizeProviderId);
 
   const ignoredKeys = safeReadIgnored(deps);
@@ -482,16 +501,22 @@ export function evaluateAvailability(query: AvailabilityQuery, deps?: EvaluateAv
   const switches = safeReadSwitches(query.kind, deps);
   const modelSwitch = resolveModelSwitch(switches, canonicalKey, rawKey);
 
-  const providerProfileIds: string[] = [];
-  if (store?.profiles) {
-    for (const [id, cred] of Object.entries(store.profiles)) {
-      if (isManagedInfrastructureCredential(cred) || cred.type === "machine") {
-        continue;
-      }
-      if (normalizeProviderIdForAuth(cred.provider) === normalizedProvider) {
-        providerProfileIds.push(id);
+  let providerProfileIds: readonly string[];
+  if (batchSnapshot) {
+    providerProfileIds = batchSnapshot.providerProfileIdsByProvider.get(normalizedProvider) ?? [];
+  } else {
+    const collected: string[] = [];
+    if (store?.profiles) {
+      for (const [id, cred] of Object.entries(store.profiles)) {
+        if (isManagedInfrastructureCredential(cred) || cred.type === "machine") {
+          continue;
+        }
+        if (normalizeProviderIdForAuth(cred.provider) === normalizedProvider) {
+          collected.push(id);
+        }
       }
     }
+    providerProfileIds = collected;
   }
 
   const requestedPoolId = query.poolId?.trim().toLowerCase() || DEFAULT_ACCOUNT_POOL_ID;
@@ -500,6 +525,7 @@ export function evaluateAvailability(query: AvailabilityQuery, deps?: EvaluateAv
     store,
     providerProfileIds,
     deps,
+    batchSnapshot,
   });
   const poolCapabilityDisabled = pool.disabledKinds?.[query.kind] === true;
 
@@ -572,9 +598,39 @@ export function evaluateAvailability(query: AvailabilityQuery, deps?: EvaluateAv
 }
 
 /**
+ * Evaluate availability and eligibility for `(kind, modelRef, profileId?, poolId?, caller)`.
+ * Reads only in-memory / point-queried state (zero full scans) and delegates all verdict
+ * rules to `canon/availability-verdict.ts`.
+ */
+export function evaluateAvailability(query: AvailabilityQuery, deps?: EvaluateAvailabilityDeps): AvailabilityVerdict {
+  return evaluateAvailabilityInternal(query, deps);
+}
+
+function indexProviderProfileIds(store: AuthProfileStore | null): Map<string, string[]> {
+  const byProvider = new Map<string, string[]>();
+  if (!store?.profiles) {
+    return byProvider;
+  }
+  for (const [id, cred] of Object.entries(store.profiles)) {
+    if (isManagedInfrastructureCredential(cred) || cred.type === "machine") {
+      continue;
+    }
+    const normalized = normalizeProviderIdForAuth(cred.provider);
+    const list = byProvider.get(normalized);
+    if (list) {
+      list.push(id);
+    } else {
+      byProvider.set(normalized, [id]);
+    }
+  }
+  return byProvider;
+}
+
+/**
  * Create a single-pass batch evaluator for a fixed `(kind, poolId?, caller, now)` that
- * snapshots `store`, `providers`, `ignoredModelKeys`, and `modelSwitches` once and reuses
- * them across every model row (used by `models.list` inside a single read scope).
+ * snapshots `store`, `providers`, `ignoredModelKeys`, `modelSwitches`, per-provider profile
+ * indices, and the resolved pool once (call-local only, zero cross-call state) and reuses
+ * them across every model row (used by `models.list` and `kindAccountFacts`).
  */
 export function createBatchAvailabilityEvaluator(params: {
   kind: RoutingKind;
@@ -587,19 +643,26 @@ export function createBatchAvailabilityEvaluator(params: {
   opts?: string | { modelLabel?: string; profileId?: string; allowedProfileIds?: readonly string[] },
 ) => AvailabilityVerdict {
   const now = params.now ?? params.deps?.now?.() ?? Date.now();
+  const store = safeReadStore(params.deps);
+  const providers = safeReadProviders(params.deps);
   const sharedDeps: EvaluateAvailabilityDeps = {
     ...params.deps,
-    store: safeReadStore(params.deps),
-    providers: safeReadProviders(params.deps),
+    store,
+    providers,
     ignoredModelKeys: safeReadIgnored(params.deps),
     modelSwitches: safeReadSwitches(params.kind, params.deps),
     now: () => now,
+  };
+  const batchSnapshot: BatchAvailabilitySnapshot = {
+    disabledProviders: resolveOperatorDisabledProviderIds(providers, normalizeProviderId),
+    providerProfileIdsByProvider: indexProviderProfileIds(store),
+    readPoolResultById: new Map(),
   };
   return (modelRef, opts) => {
     const modelLabel = typeof opts === "string" ? opts : opts?.modelLabel;
     const profileId = typeof opts === "string" ? undefined : opts?.profileId;
     const allowedProfileIds = typeof opts === "string" ? undefined : opts?.allowedProfileIds;
-    return evaluateAvailability(
+    return evaluateAvailabilityInternal(
       {
         kind: params.kind,
         modelRef,
@@ -613,6 +676,7 @@ export function createBatchAvailabilityEvaluator(params: {
         ...sharedDeps,
         ...(modelLabel ? { modelLabel } : {}),
       },
+      batchSnapshot,
     );
   };
 }

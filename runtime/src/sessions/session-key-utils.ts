@@ -163,6 +163,20 @@ export function isSubagentSessionKey(sessionKey: string | undefined | null): boo
   return Boolean((parsed?.rest ?? "").toLowerCase().startsWith("subagent:"));
 }
 
+/**
+ * Whether a session key is an internal team-chat helper (`agent:<id>:subagent:a2a-<id>`).
+ * Distinct from external hosted A2A chats (`isA2aSessionKeyShape`, `agent:<id>:a2a:<digest>`),
+ * job coordinators/workers (`:subagent:job-...`), and generic spawned subagents (`:subagent:<uuid>`).
+ */
+export function isTeamChatSubagentSessionKey(sessionKey: string | undefined | null): boolean {
+  const parsed = parseAgentSessionKey(sessionKey);
+  if (!parsed) {
+    return false;
+  }
+  const rest = parsed.rest.toLowerCase();
+  return rest.startsWith("subagent:a2a-") && rest.length > "subagent:a2a-".length;
+}
+
 export function getSubagentDepth(sessionKey: string | undefined | null): number {
   const raw = (sessionKey ?? "").trim().toLowerCase();
   if (!raw) {

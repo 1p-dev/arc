@@ -259,6 +259,7 @@ describe("WaitingForResetNotice", () => {
     );
 
     expect(screen.getByRole("status")).toHaveTextContent(`Waiting for D1 to reset at ${expectedClock}`);
+    expect(screen.getByText(expectedClock)).toHaveClass("whitespace-nowrap");
     fireEvent.click(screen.getByRole("button", { name: "Switch model" }));
     expect(onSwitchModel).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole("button", { name: "Run now" }));

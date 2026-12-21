@@ -13,9 +13,8 @@ export type AppPanelView = { panel: "whole" } | { panel: "tab"; tab: string };
 
 const TAB = /^[a-z][a-z0-9-]{0,23}$/;
 
-/** The tabs Live arc has, in its own names and the words its tab row shows (Ada 09c5c458's tabs.js). */
+/** The tabs Live arc has, in its own names and the words its tab row shows (`tabs.js`). */
 export const ARC_LIVE_TABS: ReadonlyArray<{ id: string; label: string }> = [
-  { id: "now", label: "Now" },
   { id: "organization", label: "Organization" },
   { id: "activity", label: "Activity" },
   { id: "tasks", label: "Tasks" },

@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useInRouterContext } from "react-router-dom";
 import { toast } from "sonner";
-import { Layers, Plus, Settings2, TriangleAlert, Zap } from "lucide-react";
+import { Plus, TriangleAlert, Zap } from "lucide-react";
 import { Notice, NoticeText } from "@/components/ui/notice";
-import { cn } from "@/lib/utils";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { useRoutingApi } from "@/gateway/routing";
 import {
   createAccountPool,
+  DEFAULT_POOL_ID,
   deleteAccountPool,
   listAccountPools,
+  PoolConflictError,
   poolDisconnectConfirmOf,
   PoolOrphansError,
   removeAccountFromPool,
@@ -90,15 +91,24 @@ import {
   orderAccountsForPool,
   parseVirtualVia,
   reorderFlatIds,
+  spliceReorderedAccountIds,
   type VirtualAccountVia,
 } from "@/lib/accountPoolDisplay";
-import { AccountFilterBar, PoolHeaderStrip } from "@/components/settings/pools/PoolHeaderStrip";
-import { PoolBoundKeysSection } from "@/components/settings/pools/PoolBoundKeysSection";
+import { PoolHeaderStrip } from "@/components/settings/pools/PoolHeaderStrip";
+import { CreatePoolDialog } from "@/components/settings/pools/CreatePoolDialog";
+import { PoolEditor } from "@/components/settings/pools/PoolEditor";
 import {
-  PoolSettingsModal,
-  type PoolSelectableAccount,
-  type PoolSettingsPayload,
-} from "@/components/settings/pools/PoolSettingsModal";
+  buildAllowedHarnessesAttempt,
+  detectSingleKindToggle,
+  planNullRevisionRepair,
+  planRedoOnFreshPool,
+  type PoolAttemptedEdit,
+  type PoolConflictFormatContext,
+  type PoolConflictState,
+} from "@/components/settings/pools/poolConflict";
+import type { PoolAddableAccount } from "@/components/settings/pools/PoolAddAccountControl";
+import type { PoolAdvancedPatch } from "@/components/settings/pools/PoolAdvancedSection";
+import { useProjectOptional } from "@/contexts/ProjectContext";
 import {
   isPlainCompletionsKey,
   keyStatus,
@@ -108,10 +118,7 @@ import {
   RoutersConnectionBlock,
   type RouterConnectionCardItem,
 } from "@/components/settings/pools/RoutersConnectionBlock";
-import {
-  UnpooledAccountsSection,
-  type UnpooledAccountItem,
-} from "@/components/settings/pools/UnpooledAccountsSection";
+import type { UnpooledAccountItem } from "@/components/settings/pools/UnpooledAccountsSection";
 import { Button } from "@/components/ui/button";
 import {
   AlertDialog,
@@ -183,12 +190,17 @@ import {
   MachineWeekLeftBar,
 } from "@/components/settings/machine-sign-in/MachineSignInRowParts";
 import { HarnessSignInsSection } from "@/components/settings/machine-sign-in/HarnessSignInsSection";
-import type {
-  HarnessesQuotaResponse,
-  HarnessesSignInsListResponse,
-  MachineQuotaSnapshot,
-  MachineSignInRecord,
+import { signInDefaultName, signInPlaceLabel } from "@/components/settings/machine-sign-in/sign-in-helpers";
+import {
+  useHarnessManagerSource,
+  type HarnessesQuotaResponse,
+  type HarnessesSignInsListResponse,
+  type MachineQuotaSnapshot,
+  type MachineSignInRecord,
 } from "@/gateway/harnessManager";
+import { HARNESS_POOL_METHOD, type HarnessPoolView } from "@/gateway/harnessPool";
+import { ALWAYS_HARNESSES, harnessLabel } from "@/pages/admin/harnesses/model";
+import type { PoolUsedByHarnessRef } from "@/components/settings/pools/PoolUsedBySection";
 import { MachineSignInFooter } from "@/components/settings/machine-sign-in/MachineSignInFooter";
 import { parseAgentUse, type AgentUseView } from "@/lib/agentUse";
 import type { OwnerBillingModelItem } from "@/components/settings/owner-billing/ModelBillingOverrides";
@@ -505,11 +517,16 @@ const PROVIDERS_ASSIST_DEF = defineAssist({
   },
   summary:
     "The Accounts & Pools page shows one flat, draggable list of connected accounts (direct and via CLIProxyAPI freely " +
-    "interleaved) inside Default Pool, plus optional user-created pools (+ New pool) with Pool Settings (rename, " +
-    "included accounts, per-pool capability switches, and routing strategy). On multi-pool installs, any newly synced " +
-    "router account or held-out account not yet in a pool appears above the pool list with a notice, pool picker, and " +
-    "Add button (and is marked Not in any pool in Pool Settings) so nothing routes to it until placed. Each row shows " +
-    "essentials only: service logo, name, concise tag, abnormal status pill (Off, Signed out, Cooling, Router " +
+    "interleaved) inside Default Pool, with a quiet Provider status link beside Update routing and one filter icon " +
+    "when a pool has 6+ accounts across services. On a single-pool install, pool tabs, pool wording, Used by, and " +
+    "uncustomised Advanced stay hidden behind a plain Add account button. With multiple pools, tabs switch pools, " +
+    "+ New pool on the tab strip creates a pool by name and opens its tab, and each pool tab is its own editor: " +
+    "Add account lists connected accounts not yet in the pool first (unpooled first, routers included) then Connect a " +
+    "new account…, each row has Remove from this pool, Used by lists projects and API keys using the pool, and one " +
+    "collapsed Advanced section holds rename, routing strategy, placement, capability switches, and delete. Any newly " +
+    "synced router account or held-out account not yet in a pool also appears in an unpooled notice with a pool picker " +
+    "and Add button (and is marked Not in any pool in Add account) so nothing routes to it until placed. Each row " +
+    "shows essentials only: service logo, name, concise tag, abnormal status pill (Off, Signed out, Cooling, Router " +
     "unreachable, Finish setup, Not serving, or Disabled in CLIProxyAPI), billing chip, and weekly usage bar. Clicking " +
     "any row opens the floating two-column Account Detail modal with every action, inline rename, Usage, Used for " +
     "switches, Agent access, Billing, and facts. Connected routers appear in a compact Routers block at the top with " +
@@ -610,8 +627,15 @@ export function ProvidersSection({
   // compatibility source for providers whose usage reader already surfaced it.
   // Transient refresh failures retain last-good data and stay retryable.
   const { data: providerUsage } = useProviderUsage();
+  const harnessManagerSource = useHarnessManagerSource();
   const [harnessSignIns, setHarnessSignIns] = useState<MachineSignInRecord[]>([]);
   const [harnessQuotaByKey, setHarnessQuotaByKey] = useState<Record<string, MachineQuotaSnapshot>>({});
+  const [reauthingSignInId, setReauthingSignInId] = useState<string | null>(null);
+  const [harnessPoolUsages, setHarnessPoolUsages] = useState<PoolUsedByHarnessRef[]>([]);
+  const [harnessPoolUsagesState, setHarnessPoolUsagesState] = useState<
+    "idle" | "loading" | "loaded" | "error"
+  >("idle");
+  const harnessPoolUsagesLoadedRef = useRef(false);
   const signedOutAccounts = useMemo(() => {
     const map: Record<string, boolean> = {};
     for (const snap of providerUsage?.providers ?? []) {
@@ -635,6 +659,7 @@ export function ProvidersSection({
     supported: poolsSupported,
     reload: reloadPools,
     setPools,
+    setUnpooledProfileIds,
   } = useAccountPools();
   const { profiles: routingProfiles } = useRoutingProfiles();
   const [activePoolId, setActivePoolId] = useState<string>(() => {
@@ -645,14 +670,16 @@ export function ProvidersSection({
     }
   });
   const [accountFilter, setAccountFilter] = useState<string>("all");
-  const [poolModal, setPoolModal] = useState<{ mode: "create" | "edit"; pool?: AccountPool } | null>(null);
+  const [createPoolOpen, setCreatePoolOpen] = useState(false);
   const [savingPool, setSavingPool] = useState(false);
-  // D-1207: the one ask when an account leaves a pool (Remove, or a pool edit or delete that would leave accounts in
-  // no pool), what happened when it stopped part way, and the pool save waiting on its disconnects.
+  const [conflictsByPool, setConflictsByPool] = useState<Record<string, PoolConflictState>>({});
+  const [repairErrorsByPool, setRepairErrorsByPool] = useState<Record<string, string>>({});
+  // D-1207: the one ask when an account leaves a pool (Remove, or a pool delete that would leave accounts in
+  // no pool), and what happened when it stopped part way.
   const [membershipAsk, setMembershipAsk] = useState<PoolMembershipAsk | null>(null);
   const [membershipBusy, setMembershipBusy] = useState(false);
   const [membershipNote, setMembershipNote] = useState<string | null>(null);
-  const pendingPoolSaveRef = useRef<PoolSettingsPayload | null>(null);
+  const projectCtx = useProjectOptional();
 
   const inRouter = useInRouterContext();
   const machineSignInIds = useMemo(
@@ -694,6 +721,57 @@ export function ProvidersSection({
       displayPools[0],
     [displayPools, activePoolId, defaultPoolId],
   );
+  const activeConflict = activePool ? (conflictsByPool[activePool.id] ?? null) : null;
+  const activeRepairError = activePool ? (repairErrorsByPool[activePool.id] ?? null) : null;
+
+  const adoptPoolRow = useCallback(
+    (row: AccountPool) => {
+      setPools((prev) => {
+        const exists = prev.some((pool) => pool.id === row.id);
+        const next = exists ? prev.map((pool) => (pool.id === row.id ? row : pool)) : [...prev, row];
+        return [...next].sort((a, b) => (a.isDefault === b.isDefault ? 0 : a.isDefault ? -1 : 1));
+      });
+    },
+    [setPools],
+  );
+
+  const clearPoolConflict = useCallback((poolId: string) => {
+    setConflictsByPool((prev) => {
+      if (!(poolId in prev)) return prev;
+      const next = { ...prev };
+      delete next[poolId];
+      return next;
+    });
+  }, []);
+
+  const handlePoolConflictError = useCallback(
+    (err: PoolConflictError, beforePool: AccountPool, attempt: PoolAttemptedEdit) => {
+      if (err.pool && err.pool.id === beforePool.id) {
+        adoptPoolRow(err.pool);
+        setConflictsByPool((prev) => ({
+          ...prev,
+          [err.pool!.id]: {
+            poolId: err.pool!.id,
+            beforePool,
+            freshPool: err.pool!,
+            attempt,
+            serverMessage: err.message,
+          },
+        }));
+      } else {
+        // Restore the pre-optimistic pool row so an optimistic reorder never sticks if reload fails.
+        adoptPoolRow(beforePool);
+        toast.error(err.message);
+        void reloadPools();
+      }
+    },
+    [adoptPoolRow, reloadPools],
+  );
+
+  const expectedRevisionFor = (pool: AccountPool | undefined): string | undefined =>
+    typeof pool?.revision === "string" && pool.revision.trim().length > 0
+      ? pool.revision.trim()
+      : undefined;
 
   // Live plain model API keys bound to pools, so the open pool shows its bound keys
   // and the Delete pool confirmation names which keys will become blocked.
@@ -725,10 +803,6 @@ export function ProvidersSection({
   const activePoolBoundKeys = useMemo(
     () => (activePool ? liveBoundKeys.filter((k) => k.poolId === activePool.id) : []),
     [activePool, liveBoundKeys],
-  );
-  const modalPoolBoundKeys = useMemo(
-    () => (poolModal?.pool ? liveBoundKeys.filter((k) => k.poolId === poolModal.pool?.id) : []),
-    [poolModal, liveBoundKeys],
   );
 
   // Reset filter when switching pools so the user never lands on an empty filtered slice.
@@ -1251,6 +1325,10 @@ export function ProvidersSection({
   const [movingAccount, setMovingAccount] = useState(false);
   const handleListMove = useCallback(
     async (move: RoutingMove) => {
+      if (poolsSupported && activePool?.revision === null) {
+        toast.error(`${activePool.name} needs repair before saving.`);
+        return;
+      }
       const visibleIds = visibleProviders.map((row) => row.id);
       const fromRow = visibleProviders[move.from.index];
       const toRow = visibleProviders[move.to.index];
@@ -1266,10 +1344,25 @@ export function ProvidersSection({
       if (!nextIds) return;
 
       const targetPoolId = activePool?.id ?? defaultPoolId;
+      const beforePool = activePool;
+      const expectedRevision = expectedRevisionFor(beforePool);
+      const nextPoolOrder =
+        poolsSupported && beforePool
+          ? spliceReorderedAccountIds(beforePool.accountOrder, nextIds)
+          : nextIds;
+      const attempt: PoolAttemptedEdit = {
+        kind: "reorder",
+        movedId: fromRow.id,
+        movedLabel: disambiguatedAccountNames[fromRow.id] ?? accountName(fromRow),
+        targetId: toRow.id,
+        fromIndex: fullFrom >= 0 ? fullFrom : move.from.index,
+        toIndex: fullTo >= 0 ? fullTo : move.to.index,
+      };
+
       setPools((prev) =>
         prev.map((pool) =>
           pool.id === targetPoolId
-            ? { ...pool, accountOrder: nextIds, accountCount: nextIds.length }
+            ? { ...pool, accountOrder: nextPoolOrder, accountCount: nextPoolOrder.length }
             : pool,
         ),
       );
@@ -1277,8 +1370,14 @@ export function ProvidersSection({
       setMovingAccount(true);
       try {
         if (poolsSupported) {
-          await updateAccountPool(gw, { id: targetPoolId, accountOrder: nextIds });
-          toast.success(activePool?.isDefault ? "Account order saved." : `${activePool?.name ?? "Pool"} order saved.`);
+          const updated = await updateAccountPool(gw, {
+            id: targetPoolId,
+            accountOrder: nextPoolOrder,
+            ...(expectedRevision !== undefined ? { expectedRevision } : {}),
+          });
+          adoptPoolRow(updated);
+          clearPoolConflict(updated.id);
+          toast.success(updated.isDefault ? "Account order saved." : `${updated.name} order saved.`);
         } else {
           const prevDerived = deriveLegacyOrderFromFlat(orderedProviders);
           const nextRows = nextIds
@@ -1311,6 +1410,10 @@ export function ProvidersSection({
           toast.success("Account order saved.");
         }
       } catch (err) {
+        if (err instanceof PoolConflictError && beforePool) {
+          handlePoolConflictError(err, beforePool, attempt);
+          return;
+        }
         toast.error(`Couldn't save that move: ${err instanceof Error ? err.message : String(err)}`);
         void reloadPools();
         void loadProviders();
@@ -1324,8 +1427,12 @@ export function ProvidersSection({
       activePool,
       defaultPoolId,
       poolsSupported,
+      disambiguatedAccountNames,
       setPools,
       gw,
+      adoptPoolRow,
+      clearPoolConflict,
+      handlePoolConflictError,
       providerById,
       routingApi,
       reloadPools,
@@ -1333,46 +1440,148 @@ export function ProvidersSection({
     ],
   );
 
-  const handleSavePool = useCallback(
-    async (payload: PoolSettingsPayload) => {
-      if (!poolModal) return;
+  const handleCreatePool = useCallback(
+    async (name: string) => {
       setSavingPool(true);
       try {
-        if (poolModal.mode === "create") {
-          const created = await createAccountPool(gw, {
-            name: payload.name,
-            accountOrder: payload.accountOrder,
-            disabledKinds: payload.disabledKinds,
-            strategy: payload.strategy,
-            ...(payload.placement !== null ? { placement: payload.placement } : {}),
-          });
-          setPools((prev) => [...prev.filter((p) => p.id !== created.id), created]);
-          setActivePoolId(created.id);
-          setAccountFilter("all");
-          setPoolModal(null);
-          toast.success(`Created ${created.name}.`);
-        } else if (poolModal.pool) {
-          const updated = await updateAccountPool(gw, {
-            id: poolModal.pool.id,
-            name: payload.name,
-            accountOrder: payload.accountOrder,
-            disabledKinds: payload.disabledKinds,
-            strategy: payload.strategy,
-            placement: payload.placement,
-          });
-          setPools((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
-          setPoolModal(null);
-          toast.success(`Saved ${updated.name}.`);
-        }
+        const created = await createAccountPool(gw, { name });
+        adoptPoolRow(created);
+        setActivePoolId(created.id);
+        setAccountFilter("all");
+        setCreatePoolOpen(false);
+        toast.success(`Created ${created.name}.`);
       } catch (err) {
-        if (err instanceof PoolOrphansError && poolModal.pool) {
-          pendingPoolSaveRef.current = payload;
-          askAboutOrphans(
-            "edit",
-            { id: poolModal.pool.id, name: payload.name || poolModal.pool.name },
-            err.accounts,
-            err.poolsByAccount,
-          );
+        toast.error(err instanceof Error ? err.message : "Could not create pool.");
+      } finally {
+        setSavingPool(false);
+      }
+    },
+    [gw, adoptPoolRow],
+  );
+
+  // Lazy one-shot load of endpoint-routed harnesses' pool bindings for Used by when multi-pool is visible.
+  const usedByHarnessesVisible =
+    !embedded && hasManagedProviders && poolsSupported && displayPools.length > 1;
+  const gatewayConnected = status === "connected";
+  const harnessesPoolLoading =
+    usedByHarnessesVisible &&
+    gatewayConnected &&
+    (harnessPoolUsagesState === "idle" || harnessPoolUsagesState === "loading");
+  const harnessesPoolError = harnessPoolUsagesState === "error";
+  useEffect(() => {
+    if (!gatewayConnected) {
+      harnessPoolUsagesLoadedRef.current = false;
+      setHarnessPoolUsagesState("idle");
+      return;
+    }
+    if (!usedByHarnessesVisible || harnessPoolUsagesLoadedRef.current) return;
+    harnessPoolUsagesLoadedRef.current = true;
+    setHarnessPoolUsagesState("loading");
+    let cancelled = false;
+    let settled = false;
+    void Promise.all(
+      ALWAYS_HARNESSES.map(
+        async (harness): Promise<{ ref: PoolUsedByHarnessRef | null; failed: boolean }> => {
+          try {
+            const res = await gw.request(HARNESS_POOL_METHOD, { harness });
+            if (!res?.ok) return { ref: null, failed: true };
+            if (!res.payload) return { ref: null, failed: false };
+            const view = res.payload as Partial<HarnessPoolView>;
+            if (view.transportMode === "machine-signed-in") return { ref: null, failed: false };
+            const poolId =
+              typeof view.poolId === "string" && view.poolId.trim()
+                ? view.poolId.trim()
+                : DEFAULT_POOL_ID;
+            return {
+              ref: {
+                id: harness,
+                label: harnessLabel(harness),
+                poolId,
+                detail: "Coding harness",
+              },
+              failed: false,
+            };
+          } catch {
+            return { ref: null, failed: true };
+          }
+        },
+      ),
+    ).then((results) => {
+      settled = true;
+      if (cancelled) return;
+      const refs = results
+        .map((result) => result.ref)
+        .filter((row): row is PoolUsedByHarnessRef => row !== null);
+      const anyFailed = results.some((result) => result.failed);
+      setHarnessPoolUsages(refs);
+      setHarnessPoolUsagesState(anyFailed ? "error" : "loaded");
+    });
+    return () => {
+      cancelled = true;
+      if (!settled) {
+        harnessPoolUsagesLoadedRef.current = false;
+      }
+    };
+  }, [gatewayConnected, gw, usedByHarnessesVisible]);
+
+  const nameOfSignIn = useCallback(
+    (profileId: string): string | undefined => {
+      const record = harnessSignIns.find((entry) => entry.profileId === profileId);
+      if (record) return record.customName?.trim() || signInDefaultName(record);
+      const ref =
+        activePool?.harnessSignIns?.find((entry) => entry.profileId === profileId) ??
+        activeConflict?.freshPool.harnessSignIns?.find((entry) => entry.profileId === profileId) ??
+        activeConflict?.beforePool.harnessSignIns?.find((entry) => entry.profileId === profileId);
+      if (ref) return ref.home ? `~/${ref.home}` : ref.nodeId || ref.profileId;
+      return undefined;
+    },
+    [
+      harnessSignIns,
+      activePool?.harnessSignIns,
+      activeConflict?.freshPool.harnessSignIns,
+      activeConflict?.beforePool.harnessSignIns,
+    ],
+  );
+
+  const conflictFormatContext = useMemo<PoolConflictFormatContext>(
+    () => ({
+      profiles: routingProfiles ?? [],
+      nameOfAccount,
+      nameOfSignIn,
+    }),
+    [routingProfiles, nameOfAccount, nameOfSignIn],
+  );
+
+  const handleSaveAdvancedPatch = useCallback(
+    async (patch: PoolAdvancedPatch) => {
+      if (!activePool) return;
+      if (activePool.revision === null) {
+        toast.error(`${activePool.name} needs repair before saving.`);
+        return;
+      }
+      const beforePool = activePool;
+      const expectedRevision = expectedRevisionFor(beforePool);
+      const toggledKind = patch.disabledKinds
+        ? detectSingleKindToggle(beforePool.disabledKinds, patch.disabledKinds)
+        : undefined;
+      const attempt: PoolAttemptedEdit = {
+        kind: "advanced",
+        patch,
+        ...(toggledKind ? { toggledKind } : {}),
+      };
+      setSavingPool(true);
+      try {
+        const updated = await updateAccountPool(gw, {
+          id: beforePool.id,
+          ...patch,
+          ...(expectedRevision !== undefined ? { expectedRevision } : {}),
+        });
+        adoptPoolRow(updated);
+        clearPoolConflict(updated.id);
+        toast.success(`Saved ${updated.name}.`);
+      } catch (err) {
+        if (err instanceof PoolConflictError) {
+          handlePoolConflictError(err, beforePool, attempt);
           return;
         }
         toast.error(err instanceof Error ? err.message : "Could not save pool.");
@@ -1380,7 +1589,242 @@ export function ProvidersSection({
         setSavingPool(false);
       }
     },
-    [poolModal, gw, setPools, askAboutOrphans],
+    [activePool, gw, adoptPoolRow, clearPoolConflict, handlePoolConflictError],
+  );
+
+  const handleAddSignInToPool = useCallback(
+    async (profileId: string) => {
+      if (!activePool) return;
+      if (activePool.revision === null) {
+        toast.error(`${activePool.name} needs repair before saving.`);
+        return;
+      }
+      const existing = (activePool.harnessSignIns ?? []).map((entry) => entry.profileId);
+      if (existing.includes(profileId)) return;
+      const beforePool = activePool;
+      const expectedRevision = expectedRevisionFor(beforePool);
+      const attempt: PoolAttemptedEdit = {
+        kind: "add-sign-in",
+        profileId,
+        label: nameOfSignIn(profileId) ?? profileId,
+      };
+      setSavingPool(true);
+      try {
+        const updated = await updateAccountPool(gw, {
+          id: beforePool.id,
+          harnessSignInRefs: [...existing, profileId],
+          ...(expectedRevision !== undefined ? { expectedRevision } : {}),
+        });
+        adoptPoolRow(updated);
+        clearPoolConflict(updated.id);
+        toast.success(`Added sign-in to ${updated.name}.`);
+      } catch (err) {
+        if (err instanceof PoolConflictError) {
+          handlePoolConflictError(err, beforePool, attempt);
+          return;
+        }
+        toast.error(err instanceof Error ? err.message : "Could not add sign-in to pool.");
+      } finally {
+        setSavingPool(false);
+      }
+    },
+    [activePool, gw, nameOfSignIn, adoptPoolRow, clearPoolConflict, handlePoolConflictError],
+  );
+
+  const handleRemoveSignInFromPool = useCallback(
+    async (profileId: string) => {
+      if (!activePool) return;
+      if (activePool.revision === null) {
+        toast.error(`${activePool.name} needs repair before saving.`);
+        return;
+      }
+      const remaining = (activePool.harnessSignIns ?? [])
+        .map((entry) => entry.profileId)
+        .filter((id) => id !== profileId);
+      const beforePool = activePool;
+      const expectedRevision = expectedRevisionFor(beforePool);
+      const attempt: PoolAttemptedEdit = {
+        kind: "remove-sign-in",
+        profileId,
+        label: nameOfSignIn(profileId) ?? profileId,
+      };
+      setSavingPool(true);
+      try {
+        const updated = await updateAccountPool(gw, {
+          id: beforePool.id,
+          harnessSignInRefs: remaining.length > 0 ? remaining : null,
+          ...(expectedRevision !== undefined ? { expectedRevision } : {}),
+        });
+        adoptPoolRow(updated);
+        clearPoolConflict(updated.id);
+        toast.success(`Removed sign-in from ${updated.name}. The computer stays signed in.`);
+      } catch (err) {
+        if (err instanceof PoolConflictError) {
+          handlePoolConflictError(err, beforePool, attempt);
+          return;
+        }
+        toast.error(err instanceof Error ? err.message : "Could not remove sign-in from pool.");
+      } finally {
+        setSavingPool(false);
+      }
+    },
+    [activePool, gw, nameOfSignIn, adoptPoolRow, clearPoolConflict, handlePoolConflictError],
+  );
+
+  const handleChangeAllowedHarnesses = useCallback(
+    async (next: string[] | null) => {
+      if (!activePool) return;
+      if (activePool.revision === null) {
+        toast.error(`${activePool.name} needs repair before saving.`);
+        return;
+      }
+      const beforePool = activePool;
+      const expectedRevision = expectedRevisionFor(beforePool);
+      const attempt = buildAllowedHarnessesAttempt(beforePool, next);
+      setSavingPool(true);
+      try {
+        const updated = await updateAccountPool(gw, {
+          id: beforePool.id,
+          allowedHarnesses: next,
+          ...(expectedRevision !== undefined ? { expectedRevision } : {}),
+        });
+        adoptPoolRow(updated);
+        clearPoolConflict(updated.id);
+        toast.success(
+          next === null
+            ? `Allowed all compatible harnesses in ${updated.name}.`
+            : `Updated allowed harnesses for ${updated.name}.`,
+        );
+      } catch (err) {
+        if (err instanceof PoolConflictError) {
+          handlePoolConflictError(err, beforePool, attempt);
+          return;
+        }
+        toast.error(err instanceof Error ? err.message : "Could not update allowed harnesses.");
+      } finally {
+        setSavingPool(false);
+      }
+    },
+    [activePool, gw, adoptPoolRow, clearPoolConflict, handlePoolConflictError],
+  );
+
+  const handleRedoConflict = useCallback(async () => {
+    if (!activeConflict) return;
+    const plan = planRedoOnFreshPool(activeConflict.freshPool, activeConflict.attempt);
+    if (!plan.canRedo) return;
+    setSavingPool(true);
+    try {
+      const updated = await updateAccountPool(gw, plan.input);
+      adoptPoolRow(updated);
+      if (plan.addedAccountId) {
+        setUnpooledProfileIds((prev) => prev.filter((id) => id !== plan.addedAccountId));
+      }
+      clearPoolConflict(updated.id);
+      toast.success(plan.successMessage);
+    } catch (err) {
+      if (err instanceof PoolConflictError) {
+        // Another concurrent change landed: show the banner again with the newer row, never auto-retry.
+        handlePoolConflictError(err, activeConflict.freshPool, activeConflict.attempt);
+        return;
+      }
+      toast.error(err instanceof Error ? err.message : "Could not save pool.");
+    } finally {
+      setSavingPool(false);
+    }
+  }, [
+    activeConflict,
+    gw,
+    adoptPoolRow,
+    setUnpooledProfileIds,
+    clearPoolConflict,
+    handlePoolConflictError,
+  ]);
+
+  const clearPoolRepairError = useCallback((poolId: string) => {
+    setRepairErrorsByPool((prev) => {
+      if (!(poolId in prev)) return prev;
+      const next = { ...prev };
+      delete next[poolId];
+      return next;
+    });
+  }, []);
+
+  const handleReloadPool = useCallback(async () => {
+    if (activePool) {
+      clearPoolConflict(activePool.id);
+      clearPoolRepairError(activePool.id);
+    }
+    await reloadPools();
+  }, [activePool, clearPoolConflict, clearPoolRepairError, reloadPools]);
+
+  const handleRepairPool = useCallback(async () => {
+    if (!activePool || activePool.revision !== null) return;
+    const plan = planNullRevisionRepair(activePool, conflictFormatContext);
+    clearPoolRepairError(activePool.id);
+    setSavingPool(true);
+    try {
+      // Repair writes omit `expectedRevision` and never combine with other edits.
+      const repaired = await updateAccountPool(gw, plan.input);
+      adoptPoolRow(repaired);
+      clearPoolConflict(repaired.id);
+      clearPoolRepairError(repaired.id);
+      if (typeof repaired.revision === "string") {
+        toast.success(`Repaired ${repaired.name}.`);
+      } else {
+        toast.info(`${repaired.name} still needs another repair step.`);
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Could not repair pool.";
+      setRepairErrorsByPool((prev) => ({ ...prev, [activePool.id]: message }));
+      toast.error(message);
+    } finally {
+      setSavingPool(false);
+    }
+  }, [activePool, conflictFormatContext, gw, adoptPoolRow, clearPoolConflict, clearPoolRepairError]);
+
+  const handleReauthSignIn = useCallback(
+    async (signIn: MachineSignInRecord) => {
+      setReauthingSignInId(signIn.id);
+      try {
+        const res = await harnessManagerSource.reauthSignIn({
+          harness: signIn.harness,
+          machine: signIn.machine,
+          storeId: signIn.storeId,
+        });
+        const place = signInPlaceLabel(signIn);
+        const own =
+          res.status === "already_running"
+            ? `Sign-in is already open on ${place}.`
+            : `Sign-in started on ${place}. Complete it in the browser there.`;
+        toast.success(place === signIn.machine ? (res.message ?? own) : own);
+        void loadProviders();
+      } catch (err) {
+        toast.error(
+          err instanceof Error
+            ? err.message
+            : `Could not start sign-in on ${signInPlaceLabel(signIn)}.`,
+        );
+      } finally {
+        setReauthingSignInId(null);
+      }
+    },
+    [harnessManagerSource, loadProviders],
+  );
+
+  const handlePrepareDeletePool = useCallback(
+    async (poolId: string): Promise<boolean> => {
+      const [listed] = await Promise.all([reloadPools(), loadBoundKeys()]);
+      if (!listed || !listed.supported) {
+        toast.error("Could not refresh this pool before deleting. Try again.");
+        return false;
+      }
+      if (!listed.pools.some((pool) => pool.id === poolId)) {
+        toast.info("This pool was already deleted.");
+        return false;
+      }
+      return true;
+    },
+    [reloadPools, loadBoundKeys],
   );
 
   const handleDeletePool = useCallback(
@@ -1389,13 +1833,15 @@ export function ProvidersSection({
       setSavingPool(true);
       try {
         await deleteAccountPool(gw, poolId);
+        clearPoolConflict(poolId);
         setPools((prev) => prev.filter((p) => p.id !== poolId));
         if (activePoolId === poolId) {
           setActivePoolId(defaultPoolId);
           setAccountFilter("all");
         }
-        setPoolModal(null);
         toast.success(`Deleted ${target?.name ?? "pool"}.`);
+        // `pools.delete` is not covered by `expectedRevision`; reload pools before clearing busy so the next edit sees fresh revisions.
+        await reloadPools();
       } catch (err) {
         if (err instanceof PoolOrphansError && target) {
           askAboutOrphans("delete", { id: target.id, name: target.name }, err.accounts, err.poolsByAccount);
@@ -1406,7 +1852,7 @@ export function ProvidersSection({
         setSavingPool(false);
       }
     },
-    [pools, gw, setPools, activePoolId, defaultPoolId, askAboutOrphans],
+    [pools, gw, clearPoolConflict, setPools, activePoolId, defaultPoolId, reloadPools, askAboutOrphans],
   );
 
   // One switch of an account's Used for panel. The panel shows the switch where
@@ -1689,7 +2135,7 @@ export function ProvidersSection({
             setProviders(prev => prev.filter(p => p.id !== profileId));
             setDetailProviderId(current => (current === profileId ? null : current));
             setTestResults(prev => { const next = { ...prev }; delete next[profileId]; return next; });
-            void reloadPools();
+            await reloadPools();
           } else {
             const configRes = await gw.request("config.get", {});
             if (configRes.ok) {
@@ -1708,7 +2154,7 @@ export function ProvidersSection({
                 setProviders(prev => prev.filter(p => p.id !== profileId));
                 setDetailProviderId(current => (current === profileId ? null : current));
                 setTestResults(prev => { const next = { ...prev }; delete next[profileId]; return next; });
-                void reloadPools();
+                await reloadPools();
               } else {
                 showRemoveError(provider.provider, patchRes.error?.message);
               }
@@ -1758,7 +2204,7 @@ export function ProvidersSection({
             setProviders(prev => prev.filter(p => p.id !== profileId));
             setDetailProviderId(current => (current === profileId ? null : current));
             setTestResults(prev => { const next = { ...prev }; delete next[profileId]; return next; });
-            void reloadPools();
+            await reloadPools();
           } else {
             showRemoveError(provider?.provider ?? profileId, res.error?.message);
           }
@@ -1774,20 +2220,19 @@ export function ProvidersSection({
   const closeMembership = useCallback(() => {
     setMembershipAsk(null);
     setMembershipNote(null);
-    pendingPoolSaveRef.current = null;
   }, []);
 
   const afterPoolDeleted = useCallback(
     (poolId: string, name: string) => {
+      clearPoolConflict(poolId);
       setPools((prev) => prev.filter((p) => p.id !== poolId));
       if (activePoolId === poolId) {
         setActivePoolId(defaultPoolId);
         setAccountFilter("all");
       }
-      setPoolModal(null);
       toast.success(`Deleted ${name}.`);
     },
-    [setPools, activePoolId, defaultPoolId],
+    [clearPoolConflict, setPools, activePoolId, defaultPoolId],
   );
 
   const handleMembershipRemove = useCallback(
@@ -1803,8 +2248,8 @@ export function ProvidersSection({
       } catch (err) {
         setMembershipNote(err instanceof Error ? err.message : "Could not remove it from the pool.");
       } finally {
+        await reloadPools();
         setMembershipBusy(false);
-        void reloadPools();
       }
     },
     [membershipAsk, gw, closeMembership, reloadPools],
@@ -1834,14 +2279,14 @@ export function ProvidersSection({
         closeMembership();
         setDetailProviderId((current) => (current === ask.account.id ? null : current));
         toast.success(`Removed ${ask.account.name} from ${ask.pool.name}; it stays in another pool.`);
+        await reloadPools();
         setMembershipBusy(false);
-        void reloadPools();
         return;
       } catch (err) {
         if (!(err instanceof PoolOrphansError && err.accounts.some((a) => a.id === ask.account.id))) {
           setMembershipNote(err instanceof Error ? err.message : "Could not remove it from the pool.");
+          await reloadPools();
           setMembershipBusy(false);
-          void reloadPools();
           return;
         }
         confirmedPoolsByAccount = err.poolsByAccount;
@@ -1856,19 +2301,7 @@ export function ProvidersSection({
     // The change that waits on the disconnects; it may refuse again if more accounts became pool-less meanwhile.
     let refusedAgain: PoolOrphansError | undefined;
     const apply = async () => {
-      if (ask.kind === "edit") {
-        const payload = pendingPoolSaveRef.current;
-        if (!payload) return;
-        try {
-          const updated = await updateAccountPool(gw, { id: ask.pool.id, ...payload });
-          setPools((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
-          setPoolModal(null);
-          toast.success(`Saved ${updated.name}.`);
-        } catch (err) {
-          if (err instanceof PoolOrphansError) refusedAgain = err;
-          else throw err;
-        }
-      } else if (ask.kind === "delete") {
+      if (ask.kind === "delete") {
         try {
           await deleteAccountPool(gw, ask.pool.id);
           afterPoolDeleted(ask.pool.id, ask.pool.name);
@@ -1876,7 +2309,7 @@ export function ProvidersSection({
           if (err instanceof PoolOrphansError) refusedAgain = err;
           else throw err;
         }
-      } else {
+      } else if (ask.kind === "remove") {
         setDetailProviderId((current) => (current === ask.account.id ? null : current));
         toast.success(`Disconnected ${ask.account.name}.`);
       }
@@ -1926,14 +2359,13 @@ export function ProvidersSection({
     } catch (err) {
       setMembershipNote(err instanceof Error ? err.message : "Could not finish that.");
     } finally {
+      await reloadPools();
       setMembershipBusy(false);
-      void reloadPools();
       void loadProviders();
     }
   }, [
     membershipAsk,
     gw,
-    setPools,
     afterPoolDeleted,
     membershipAccount,
     removeAccount,
@@ -1954,8 +2386,8 @@ export function ProvidersSection({
     } catch (err) {
       setMembershipNote(err instanceof Error ? err.message : "Could not delete pool.");
     } finally {
+      await reloadPools();
       setMembershipBusy(false);
-      void reloadPools();
     }
   }, [membershipAsk, gw, closeMembership, afterPoolDeleted, reloadPools]);
 
@@ -2064,25 +2496,22 @@ export function ProvidersSection({
     setAddOpen(true);
   }, []);
 
-  // The page title's own "Add an account" button (Settings.tsx's PageHeader
-  // actions) opens this same dialog; hidden while the list is empty, since
-  // the empty state carries its own quick-add CTA. Memoized: the registered
-  // function's identity must stay stable across renders, or re-registering
-  // it on every render loops with the provider's own state update.
+  // The page title's own actions (Settings.tsx's PageHeader actions):
+  // - Default Pool only: plain "Add account" button, zero pool words (no "New pool").
+  // - Several pools: the pool tab strip owns "+ New pool" and the open pool tab owns
+  //   "Add account", so the page header stays quiet without duplicating either button.
+  // Memoized so function identity stays stable across renders.
   const providersPresent = hasManagedProviders;
+  const multiPool = !embedded && poolsSupported && displayPools.length > 1;
   const addProviderTrigger = useMemo(
-    () => (providersPresent ? () => openModal() : null),
-    [providersPresent, openModal],
+    () => (providersPresent && !multiPool ? () => openModal() : null),
+    [providersPresent, multiPool, openModal],
   );
   const openCreatePoolModal = useCallback(() => {
-    setPoolModal({ mode: "create" });
+    setCreatePoolOpen(true);
   }, []);
-  const newPoolTrigger = useMemo(
-    () => (!embedded && providersPresent && pools.length <= 1 ? openCreatePoolModal : null),
-    [embedded, providersPresent, pools.length, openCreatePoolModal],
-  );
   useRegisterProviderAddTrigger(addProviderTrigger);
-  useRegisterNewPoolTrigger(newPoolTrigger);
+  useRegisterNewPoolTrigger(null);
   useRegisterAccountCount(embedded || loading || activeAccountCount === 0 ? null : activeAccountCount);
 
   // The row of an account whose last step was closed early offers it again, in the same dialog.
@@ -2250,7 +2679,8 @@ export function ProvidersSection({
     setTestResults({});
     setRefreshMsg({});
     void loadProviders();
-  }, [loadProviders]);
+    if (poolsSupported) void reloadPools();
+  }, [loadProviders, poolsSupported, reloadPools]);
 
   const handleRenameAccount = useCallback(
     async (profileId: string, name: string) => {
@@ -2775,6 +3205,22 @@ export function ProvidersSection({
         ) : hasAnyWeekBar ? (
           <span className="hidden w-[6.25rem] shrink-0 sm:block" aria-hidden="true" />
         ) : null}
+
+        {multiPool && activePool ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={(event) => {
+              event.stopPropagation();
+              openRemoveAsk(p.id);
+            }}
+            data-row-remove-from-pool={p.id}
+            className="h-7 shrink-0 rounded-full px-2.5 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground [@media(pointer:coarse)]:min-h-11"
+          >
+            Remove from this pool
+          </Button>
+        ) : null}
       </div>
     );
 
@@ -2840,59 +3286,189 @@ export function ProvidersSection({
       if (!targetPool) {
         throw new Error("That pool is no longer available.");
       }
+      if (targetPool.revision === null) {
+        throw new Error(`${targetPool.name} needs repair before saving.`);
+      }
       const nextOrder = targetPool.accountOrder.includes(accountId)
         ? targetPool.accountOrder
         : [...targetPool.accountOrder, accountId];
-      await updateAccountPool(gw, { id: targetPool.id, accountOrder: nextOrder });
-      await Promise.all([reloadPools(), loadProviders()]);
       const row = providerById.get(accountId);
       const label = row ? (disambiguatedAccountNames[row.id] ?? accountName(row)) : accountId;
-      toast.success(`Added ${label} to ${targetPool.name}`);
+      const expectedRevision = expectedRevisionFor(targetPool);
+      const attempt: PoolAttemptedEdit = {
+        kind: "add-account",
+        accountId,
+        accountLabel: label,
+        fromUnpooled: true,
+      };
+      try {
+        const updated = await updateAccountPool(gw, {
+          id: targetPool.id,
+          accountOrder: nextOrder,
+          ...(expectedRevision !== undefined ? { expectedRevision } : {}),
+        });
+        adoptPoolRow(updated);
+        setUnpooledProfileIds((prev) => prev.filter((id) => id !== accountId));
+        clearPoolConflict(updated.id);
+        toast.success(`Added ${label} to ${updated.name}`);
+      } catch (err) {
+        if (err instanceof PoolConflictError) {
+          handlePoolConflictError(err, targetPool, attempt);
+          if (err.pool && err.pool.id !== activePool?.id) {
+            setActivePoolId(err.pool.id);
+            setAccountFilter("all");
+          }
+          return;
+        }
+        throw err;
+      }
     },
-    [pools, gw, reloadPools, loadProviders, providerById, disambiguatedAccountNames],
+    [
+      pools,
+      gw,
+      providerById,
+      disambiguatedAccountNames,
+      adoptPoolRow,
+      setUnpooledProfileIds,
+      clearPoolConflict,
+      handlePoolConflictError,
+      activePool?.id,
+    ],
   );
 
-  const selectablePoolAccounts: PoolSelectableAccount[] = useMemo(
-    () =>
-      accountEntries.map((row) => {
-        const usageObs = usagePlanObservationForRow(row, providerUsage?.providers);
-        const st = accountStatusOf(row);
-        return {
-          id: row.id,
-          name: disambiguatedAccountNames[row.id] ?? accountName(row),
-          logoId: accountServiceLogoId(row),
-          tag: accountRowTag(row, {
-            routerLabel: routerNameFor(row),
-            usagePlan: usageObs.plan,
-            usagePlanObservedAt: usageObs.observedAt,
-          }),
-          unpooled: unpooledProfileIdSet.has(row.id),
-          billing: billingPhraseForAccount(row),
-          status: {
-            notUsedInArc: st.notUsedInArc,
-            operatorDisabled: st.operatorDisabled,
-            extensionNotInstalled: st.extensionNotInstalled,
-            extensionRetired: st.extensionRetired,
-            missingExtensionHint: row.missingExtensionHint,
-            suspendedByProvider: st.suspendedByProvider,
-            providerName: providerDisplayName(row.provider),
-            routerPaused: st.routerPaused,
-            routerSwitchedOff: st.routerSwitchedOff,
-            routerNotServing: st.routerNotServing,
-            routerUnreachable: row.routerDown === true,
-            providerSwitchedOff: st.providerSwitchedOff,
-            needsAddress: !isViaAccount(row) && row.needsAddress,
-            signedOut: !st.extensionNotInstalled && Boolean(signedOutAccounts[row.id]),
-            stepOffered: st.stepOffered,
-            onlyWhenPicked: st.onlyWhenPicked,
-            cooldown: st.effectiveCooldown,
-            accountIssue: st.accountIssue,
-          },
-        };
-      }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- accountStatusOf reads current render state
-    [accountEntries, providerUsage?.providers, routerNameFor, billingPhraseForAccount, cooldowns, accountIssues, signedOutAccounts, usedFor, nowMs, unpooledProfileIdSet],
+  const handleAddExistingToPool = useCallback(
+    async (accountId: string) => {
+      if (!activePool) return;
+      if (activePool.revision === null) {
+        toast.error(`${activePool.name} needs repair before saving.`);
+        return;
+      }
+      const beforePool = activePool;
+      const expectedRevision = expectedRevisionFor(beforePool);
+      const row = providerById.get(accountId);
+      const label = row ? (disambiguatedAccountNames[row.id] ?? accountName(row)) : accountId;
+      const attempt: PoolAttemptedEdit = {
+        kind: "add-account",
+        accountId,
+        accountLabel: label,
+      };
+      setSavingPool(true);
+      try {
+        const nextOrder = beforePool.accountOrder.includes(accountId)
+          ? beforePool.accountOrder
+          : [...beforePool.accountOrder, accountId];
+        const updated = await updateAccountPool(gw, {
+          id: beforePool.id,
+          accountOrder: nextOrder,
+          ...(expectedRevision !== undefined ? { expectedRevision } : {}),
+        });
+        adoptPoolRow(updated);
+        setUnpooledProfileIds((prev) => prev.filter((id) => id !== accountId));
+        clearPoolConflict(updated.id);
+        toast.success(`Added ${label} to ${updated.name}.`);
+      } catch (err) {
+        if (err instanceof PoolConflictError) {
+          handlePoolConflictError(err, beforePool, attempt);
+          return;
+        }
+        toast.error(err instanceof Error ? err.message : "Could not add account to pool.");
+      } finally {
+        setSavingPool(false);
+      }
+    },
+    [
+      activePool,
+      gw,
+      providerById,
+      disambiguatedAccountNames,
+      adoptPoolRow,
+      setUnpooledProfileIds,
+      clearPoolConflict,
+      handlePoolConflictError,
+    ],
   );
+
+  // Connected accounts not yet in the active pool (regular accounts AND router connections, per #1271).
+  const availableToAdd: PoolAddableAccount[] = useMemo(() => {
+    if (!activePool) return [];
+    const inPool = new Set(activePool.accountOrder);
+    const items: PoolAddableAccount[] = [];
+    for (const row of accountEntries) {
+      if (inPool.has(row.id)) continue;
+      const usageObs = usagePlanObservationForRow(row, providerUsage?.providers);
+      const st = accountStatusOf(row);
+      items.push({
+        id: row.id,
+        name: disambiguatedAccountNames[row.id] ?? accountName(row),
+        logoId: accountServiceLogoId(row),
+        tag: accountRowTag(row, {
+          routerLabel: routerNameFor(row),
+          usagePlan: usageObs.plan,
+          usagePlanObservedAt: usageObs.observedAt,
+        }),
+        unpooled: unpooledProfileIdSet.has(row.id),
+        billing: billingPhraseForAccount(row),
+        status: {
+          notUsedInArc: st.notUsedInArc,
+          operatorDisabled: st.operatorDisabled,
+          extensionNotInstalled: st.extensionNotInstalled,
+          extensionRetired: st.extensionRetired,
+          missingExtensionHint: row.missingExtensionHint,
+          suspendedByProvider: st.suspendedByProvider,
+          providerName: providerDisplayName(row.provider),
+          routerPaused: st.routerPaused,
+          routerSwitchedOff: st.routerSwitchedOff,
+          routerNotServing: st.routerNotServing,
+          routerUnreachable: row.routerDown === true,
+          providerSwitchedOff: st.providerSwitchedOff,
+          needsAddress: !isViaAccount(row) && row.needsAddress,
+          signedOut: !st.extensionNotInstalled && Boolean(signedOutAccounts[row.id]),
+          stepOffered: st.stepOffered,
+          onlyWhenPicked: st.onlyWhenPicked,
+          cooldown: st.effectiveCooldown,
+          accountIssue: st.accountIssue,
+        },
+      });
+    }
+    for (const router of routerConnections) {
+      if (inPool.has(router.id)) continue;
+      const st = accountStatusOf(router);
+      const host = router.baseUrl?.replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+      items.push({
+        id: router.id,
+        name: accountName(router),
+        logoId: accountServiceLogoId(router),
+        tag: host ? `Router · ${host}` : "Router",
+        unpooled: unpooledProfileIdSet.has(router.id),
+        billing: billingPhraseForAccount(router),
+        status: {
+          notUsedInArc: st.notUsedInArc,
+          operatorDisabled: st.operatorDisabled,
+          extensionNotInstalled: st.extensionNotInstalled,
+          extensionRetired: st.extensionRetired,
+          missingExtensionHint: router.missingExtensionHint,
+          suspendedByProvider: st.suspendedByProvider,
+          providerName: providerDisplayName(router.provider),
+          routerPaused: st.routerPaused,
+          routerSwitchedOff: st.routerSwitchedOff,
+          routerNotServing: st.routerNotServing,
+          routerUnreachable: router.routerDown === true,
+          providerSwitchedOff: st.providerSwitchedOff,
+          needsAddress: router.needsAddress,
+          signedOut: !st.extensionNotInstalled && Boolean(signedOutAccounts[router.id]),
+          stepOffered: st.stepOffered,
+          onlyWhenPicked: st.onlyWhenPicked,
+          cooldown: st.effectiveCooldown,
+          accountIssue: st.accountIssue,
+        },
+      });
+    }
+    return [
+      ...items.filter((item) => item.unpooled),
+      ...items.filter((item) => !item.unpooled),
+    ];
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- accountStatusOf reads current render state
+  }, [activePool, accountEntries, routerConnections, providerUsage?.providers, routerNameFor, billingPhraseForAccount, cooldowns, accountIssues, signedOutAccounts, usedFor, nowMs, unpooledProfileIdSet, disambiguatedAccountNames]);
   const routerConnectionCards: RouterConnectionCardItem[] = useMemo(
     () =>
       routerConnections.map((router) => {
@@ -3241,192 +3817,199 @@ export function ProvidersSection({
         <PoolHeaderStrip
           pools={displayPools}
           activePoolId={activePool?.id ?? defaultPoolId}
-          profiles={routingProfiles ?? []}
           onSelectPool={selectPool}
           onNewPool={openCreatePoolModal}
-          onOpenSettings={(pool) => setPoolModal({ mode: "edit", pool })}
         />
       ) : null}
 
-      {/* Newly synced router accounts (or held-out accounts) not in any pool yet on multi-pool installs */}
-      {!loading && !embedded && poolsSupported && pools.length > 1 && unpooledAccounts.length > 0 ? (
-        <UnpooledAccountsSection
-          accounts={unpooledAccounts}
-          pools={pools}
-          onAddToPool={handleAddUnpooledAccount}
-          onOpenAccount={(accountId) => openDetail(accountId)}
-          onCreatePool={openCreatePoolModal}
-        />
-      ) : null}
-
-      {/* Lightweight filter chips when the active pool has many accounts */}
-      {!loading && orderedProviders.length > 0 ? (
-        <AccountFilterBar
-          accounts={orderedProviders}
-          activeFilter={accountFilter}
-          onChange={setAccountFilter}
-        />
-      ) : null}
-
-      {/* Current providers list */}
+      {/* Current providers list + open pool tab editor */}
       {loading ? (
         // The lists' own loader: the space is held and the skeleton joins after
         // 300 ms, so a fast load never flashes one.
         <RoutingList rows={[]} line={false} loading onChange={() => {}} />
       ) : !hasManagedProviders ? (
-        <div className="rounded-xl border border-dashed border-border bg-gradient-to-b from-muted/40 to-transparent px-6 py-10 text-center">
-          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10 ring-1 ring-primary/15">
-            <Zap className="h-7 w-7 text-primary" />
+        <div className="space-y-4">
+          <div className="rounded-xl border border-dashed border-border bg-gradient-to-b from-muted/40 to-transparent px-6 py-10 text-center">
+            <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10 ring-1 ring-primary/15">
+              <Zap className="h-7 w-7 text-primary" />
+            </div>
+            <h3 className="text-sm font-semibold text-foreground">Connect your first provider</h3>
+            {quickAddProviders.length > 0 ? (
+              <>
+                <p className="mx-auto mt-1 max-w-sm text-xs leading-relaxed text-muted-foreground">
+                  Agents need a model provider to think. Subscriptions cost 5-10x less than
+                  API keys, so start with one of these:
+                </p>
+                <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5" data-quick-add-providers>
+                  {quickAddProviders.map((q) => (
+                    <button
+                      key={q.setupId}
+                      onClick={() => openModal(q.setupId)}
+                      className="flex items-center gap-2 rounded-full border border-border bg-card px-4 py-2 text-sm font-medium text-foreground shadow-sm transition-all hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md"
+                    >
+                      <ProviderLogo providerId={q.logo} name={q.name} className="h-5 w-5 rounded" />
+                      {q.name}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  onClick={() => openModal()}
+                  className="mt-5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+                >
+                  Or browse all providers →
+                </button>
+              </>
+            ) : (
+              <>
+                <p className="mx-auto mt-1 max-w-sm text-xs leading-relaxed text-muted-foreground">
+                  Agents need a model provider to think. Connect any installed provider to get started.
+                </p>
+                <button
+                  onClick={() => openModal()}
+                  className="mt-5 inline-flex items-center gap-2 rounded-full border border-border bg-card px-4 py-2 text-sm font-medium text-foreground shadow-sm transition-all hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md"
+                >
+                  Browse installed providers →
+                </button>
+              </>
+            )}
           </div>
-          <h3 className="text-sm font-semibold text-foreground">Connect your first provider</h3>
-          {quickAddProviders.length > 0 ? (
-            <>
-              <p className="mx-auto mt-1 max-w-sm text-xs leading-relaxed text-muted-foreground">
-                Agents need a model provider to think. Subscriptions cost 5-10x less than
-                API keys, so start with one of these:
-              </p>
-              <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5" data-quick-add-providers>
-                {quickAddProviders.map((q) => (
-                  <button
-                    key={q.setupId}
-                    onClick={() => openModal(q.setupId)}
-                    className="flex items-center gap-2 rounded-full border border-border bg-card px-4 py-2 text-sm font-medium text-foreground shadow-sm transition-all hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md"
+          {!embedded ? (
+            harnessSignIns.length > 0 || activePool?.harnessSignInRefsError ? (
+              <HarnessSignInsSection
+                signIns={harnessSignIns}
+                quotaByKey={harnessQuotaByKey}
+                usageSnapshots={providerUsage?.providers ?? []}
+                inRouter={inRouter}
+                onRename={handleRenameAccount}
+                onSignInAgain={handleReauthSignIn}
+                reauthingId={reauthingSignInId}
+                refsError={activePool?.harnessSignInRefsError}
+              />
+            ) : (
+              <p className="text-xs text-muted-foreground" data-machine-sign-ins-link>
+                Computers&apos; own sign-ins are managed in{" "}
+                {inRouter ? (
+                  <Link
+                    to="/admin/harnesses?tab=machines"
+                    className="underline underline-offset-2 hover:text-foreground"
                   >
-                    <ProviderLogo providerId={q.logo} name={q.name} className="h-5 w-5 rounded" />
-                    {q.name}
-                  </button>
-                ))}
-              </div>
-              <button
-                onClick={() => openModal()}
-                className="mt-5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
-              >
-                Or browse all providers →
-              </button>
-            </>
-          ) : (
-            <>
-              <p className="mx-auto mt-1 max-w-sm text-xs leading-relaxed text-muted-foreground">
-                Agents need a model provider to think. Connect any installed provider to get started.
+                    Admin › Harnesses › Machines
+                  </Link>
+                ) : (
+                  <a
+                    href="/admin/harnesses?tab=machines"
+                    className="underline underline-offset-2 hover:text-foreground"
+                  >
+                    Admin › Harnesses › Machines
+                  </a>
+                )}
+                .
               </p>
-              <button
-                onClick={() => openModal()}
-                className="mt-5 inline-flex items-center gap-2 rounded-full border border-border bg-card px-4 py-2 text-sm font-medium text-foreground shadow-sm transition-all hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md"
-              >
-                Browse installed providers →
-              </button>
-            </>
-          )}
-        </div>
-      ) : poolsSupported && activePool && orderedProviders.length === 0 && !activePoolHasRouter ? (
-        <div
-          className="rounded-2xl border border-dashed border-border bg-card/50 px-6 py-8 text-center"
-          data-empty-custom-pool={activePool.id}
-        >
-          <Layers className="mx-auto mb-2.5 h-6 w-6 text-muted-foreground" aria-hidden="true" />
-          <h3 className="text-sm font-semibold text-foreground">{activePool.name} has no accounts yet</h3>
-          <p className="mx-auto mt-1 max-w-md text-xs text-muted-foreground">
-            Pick any of your connected accounts to include in this pool. Accounts are shared by reference, never copied.
-          </p>
-          <div className="mt-4">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setPoolModal({ mode: "edit", pool: activePool })}
-              className="h-8 gap-1.5 rounded-full px-3 text-xs"
-            >
-              <Settings2 className="h-3.5 w-3.5" aria-hidden="true" />
-              Edit pool
-            </Button>
-          </div>
-        </div>
-      ) : accountRows.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-border bg-card/50 px-6 py-6 text-center text-xs text-muted-foreground">
-          {accountFilter !== "all"
-            ? "No accounts match this filter."
-            : "No individual accounts synced yet. Sync your router above or add an account."}
+            )
+          ) : null}
         </div>
       ) : (
-        <div className="space-y-3">
-          <RoutingList
-            rows={accountRows}
-            line={false}
-            plainWhenAlone
-            label={activePool ? `${activePool.name} accounts` : "Accounts"}
-            automaticHeading={embedded ? "Accounts" : undefined}
-            automaticHint="Tried in this order when more than one can serve."
-            onChange={(_next, move) => void handleListMove(move)}
-            disabled={movingAccount}
-            renderControls={(row) => rowParts.get(row.id)?.controls}
-            renderFooter={(row) => rowParts.get(row.id)?.footer}
-            onOpen={(row) => openDetail(row.id)}
-          />
-        </div>
+        <PoolEditor
+          embedded={embedded}
+          poolsSupported={poolsSupported}
+          pools={displayPools}
+          activePool={activePool}
+          activePoolHasRouter={activePoolHasRouter}
+          orderedProviders={orderedProviders}
+          accountRows={accountRows}
+          accountFilter={accountFilter}
+          onChangeFilter={setAccountFilter}
+          movingAccount={movingAccount}
+          savingPool={savingPool}
+          onListMove={handleListMove}
+          renderRowControls={(row) => rowParts.get(row.id)?.controls}
+          renderRowFooter={(row) => rowParts.get(row.id)?.footer}
+          onOpenRow={(row) => openDetail(row.id)}
+          availableToAdd={availableToAdd}
+          onAddExistingToPool={handleAddExistingToPool}
+          onConnectNewAccount={() => openModal()}
+          boundKeys={activePoolBoundKeys}
+          unpooledAccounts={unpooledAccounts}
+          onAddUnpooledAccount={handleAddUnpooledAccount}
+          onOpenAccount={(accountId) => openDetail(accountId)}
+          onCreatePool={openCreatePoolModal}
+          harnessSignInsSlot={
+            !embedded ? (
+              harnessSignIns.length > 0 || activePool?.harnessSignInRefsError ? (
+                <HarnessSignInsSection
+                  signIns={harnessSignIns}
+                  quotaByKey={harnessQuotaByKey}
+                  usageSnapshots={providerUsage?.providers ?? []}
+                  inRouter={inRouter}
+                  onRename={handleRenameAccount}
+                  onSignInAgain={handleReauthSignIn}
+                  reauthingId={reauthingSignInId}
+                  refsError={activePool?.harnessSignInRefsError}
+                />
+              ) : (
+                <p className="text-xs text-muted-foreground" data-machine-sign-ins-link>
+                  Computers&apos; own sign-ins are managed in{" "}
+                  {inRouter ? (
+                    <Link
+                      to="/admin/harnesses?tab=machines"
+                      className="underline underline-offset-2 hover:text-foreground"
+                    >
+                      Admin › Harnesses › Machines
+                    </Link>
+                  ) : (
+                    <a
+                      href="/admin/harnesses?tab=machines"
+                      className="underline underline-offset-2 hover:text-foreground"
+                    >
+                      Admin › Harnesses › Machines
+                    </a>
+                  )}
+                  .
+                </p>
+              )
+            ) : null
+          }
+          allHarnessSignIns={harnessSignIns}
+          harnessQuotaByKey={harnessQuotaByKey}
+          usageSnapshots={providerUsage?.providers ?? []}
+          reauthingSignInId={reauthingSignInId}
+          onAddSignInToPool={handleAddSignInToPool}
+          onRemoveSignInFromPool={handleRemoveSignInFromPool}
+          onRenameSignIn={handleRenameAccount}
+          onSignInAgain={handleReauthSignIn}
+          onChangeAllowedHarnesses={handleChangeAllowedHarnesses}
+          projects={projectCtx?.projects ?? []}
+          harnesses={harnessPoolUsages}
+          harnessesLoading={harnessesPoolLoading}
+          harnessesError={harnessesPoolError}
+          onSelectProject={projectCtx?.setSelectedProjectId}
+          profiles={routingProfiles ?? []}
+          onSaveAdvancedPatch={handleSaveAdvancedPatch}
+          onPrepareDeletePool={handlePrepareDeletePool}
+          onDeletePool={handleDeletePool}
+          conflict={activeConflict}
+          conflictFormatContext={conflictFormatContext}
+          onRedoConflict={handleRedoConflict}
+          onDismissConflict={() => {
+            if (activePool) clearPoolConflict(activePool.id);
+          }}
+          onRepairPool={handleRepairPool}
+          onReloadPool={handleReloadPool}
+          repairError={activeRepairError}
+        />
       )}
 
-      {/* Live API keys bound to the open pool (hidden on single-pool installs with none) */}
-      {!loading && !embedded && poolsSupported && activePool ? (
-        <PoolBoundKeysSection
-          pool={activePool}
-          poolsCount={displayPools.length}
-          keys={activePoolBoundKeys}
-        />
-      ) : null}
-
-      {/* Installation-wide harness sign-ins (below the pool's accounts and API keys, outside every pool) */}
-      {!loading && !embedded ? (
-        harnessSignIns.length > 0 ? (
-          <HarnessSignInsSection
-            signIns={harnessSignIns}
-            quotaByKey={harnessQuotaByKey}
-            usageSnapshots={providerUsage?.providers ?? []}
-            inRouter={inRouter}
-            onRename={handleRenameAccount}
-          />
-        ) : (
-          <p className="text-xs text-muted-foreground" data-machine-sign-ins-link>
-            Computers&apos; own sign-ins are managed in{" "}
-            {inRouter ? (
-              <Link
-                to="/admin/harnesses?tab=machines"
-                className="underline underline-offset-2 hover:text-foreground"
-              >
-                Admin › Harnesses › Machines
-              </Link>
-            ) : (
-              <a
-                href="/admin/harnesses?tab=machines"
-                className="underline underline-offset-2 hover:text-foreground"
-              >
-                Admin › Harnesses › Machines
-              </a>
-            )}
-            .
-          </p>
-        )
-      ) : null}
-
-      {/* Pool create / settings modal */}
-      <PoolSettingsModal
-        open={poolModal !== null}
-        mode={poolModal?.mode ?? "create"}
-        pool={poolModal?.pool ?? null}
+      {/* Lightweight New pool dialog (name only — accounts & settings live on the new tab) */}
+      <CreatePoolDialog
+        open={createPoolOpen}
         defaultName={nextDefaultPoolName(displayPools)}
-        accounts={selectablePoolAccounts}
-        profiles={routingProfiles ?? []}
-        boundKeyCount={poolModal?.pool?.apiKeyCount ?? modalPoolBoundKeys.length}
-        boundKeyNames={modalPoolBoundKeys.map((k) => k.name)}
         busy={savingPool}
-        onOpenChange={(nextOpen) => {
-          if (!nextOpen) setPoolModal(null);
-        }}
-        onSave={handleSavePool}
-        onDelete={handleDeletePool}
+        onOpenChange={setCreatePoolOpen}
+        onCreate={handleCreatePool}
       />
 
       {/* Embedded (the first-run and update gates) has no page header to carry
-          the top-right "Add an account" action, so it keeps its own button here;
+          the top-right "Add account" action, so it keeps its own button here;
           the real Settings page gets it from the title row instead. */}
       {embedded && hasManagedProviders && (
         <button
@@ -3434,7 +4017,7 @@ export function ProvidersSection({
           className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors whitespace-nowrap"
         >
           <Plus className="w-3.5 h-3.5 shrink-0" />
-          Add an account
+          Add account
         </button>
       )}
 
@@ -3447,6 +4030,7 @@ export function ProvidersSection({
         onClose={() => {
           setAddOpen(false);
           void loadProviders();
+          if (poolsSupported) void reloadPools();
         }}
         onConnected={handleConnected}
         onAdded={announceAdded}

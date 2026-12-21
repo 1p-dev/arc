@@ -193,7 +193,12 @@ export type HarnessesOverviewResponse = {
 
 // ── Item 4: harnesses.signIns.list / harnesses.signIns.reauth ───────────────
 
-export type MachineSignInStoreKind = "default" | "file" | "isolated-file" | "default-posix";
+export type MachineSignInStoreKind =
+  | "default"
+  | "file"
+  | "isolated-file"
+  | "default-posix"
+  | "desktop-shared";
 
 export type MachineSignInRecord = {
   id: string;
@@ -204,6 +209,7 @@ export type MachineSignInRecord = {
   home?: string;
   storeKind: MachineSignInStoreKind;
   isolated: boolean;
+  reauthAllowed?: boolean;
   label?: string;
   profileId?: string;
   customName?: string;
@@ -775,6 +781,7 @@ export type MachinesViewData = {
   quotaByKey: Record<string, MachineQuotaSnapshot>;
   coderNames: Record<string, string>;
   endpointCodersByMachine: Record<string, Array<{ agentId: string; name: string }>>;
+  coders?: HarnessCoderOverviewRow[];
   antigravityPoolView: HarnessPoolView | null;
 };
 
@@ -879,6 +886,7 @@ export function useMachinesOverview(): {
           quotaByKey,
           coderNames,
           endpointCodersByMachine,
+          coders: overviewRes.supported ? overviewRes.data.coders : [],
           antigravityPoolView: agyView,
         });
         setError(null);
