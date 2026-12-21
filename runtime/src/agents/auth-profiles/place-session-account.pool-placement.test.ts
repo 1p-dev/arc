@@ -10,6 +10,7 @@ import { setRoutingDbPathForTests } from "../routing/store.js";
 import { moveColdSessionAccount, placeMovingSession, settleSessionAccountForTurn } from "./place-moving-session.js";
 import { placeSessionAccount, resolvePlacementStrategy, type SessionPlacementDeps } from "./place-session-account.js";
 import { RecentPlacements } from "./placement-recent.js";
+import type { PlacementWhy } from "./placer.js";
 import type { AuthProfileStore } from "./types.js";
 
 const NOW = 1_796_900_000_000;
@@ -384,5 +385,28 @@ describe("per-pool placement override (T-1210)", () => {
     ).toBeUndefined();
     expect(spreadRow.authProfileOverride).toBe("anthropic:d1");
     expect(spreadRow.authProfileMove).toBeUndefined();
+  });
+});
+
+describe("the harness placement log's reason", () => {
+  it("hands the placer's reason and every listed account's readings from the pool's placer to the log", () => {
+    seedPools(undefined);
+    let why: PlacementWhy | undefined;
+    const placed = placeHarnessAccount({
+      store: buildStore(),
+      provider: "anthropic",
+      listed: [A2, D1],
+      now: NOW,
+      sessionKey: "agent:coder:acp:why",
+      deps: makeDeps({ [A2]: { fiveHour: 5, week: 80 }, [D1]: { fiveHour: 30, week: 20 } }),
+      explain: (next) => (why = next),
+    });
+    // D1 has the more room in its scarcer window (30% against A2's 80% week), though A2's 5-hour window is emptier.
+    expect(placed).toBe(D1);
+    expect(why?.reason).toBe("most-room");
+    expect(why?.considered.map((c) => [c.profileId, c.score])).toEqual([
+      [A2, 80],
+      [D1, 30],
+    ]);
   });
 });

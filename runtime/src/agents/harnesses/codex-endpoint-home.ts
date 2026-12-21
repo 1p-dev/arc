@@ -24,14 +24,29 @@ import { harnessEndpointHome, installEndpointHome } from "./endpoint-home.js";
  */
 
 const PROVIDER_ID = CODEX_HARNESS.endpoint.settingsProvider;
+const SESSION_TAG = /^[a-z0-9][a-z0-9_-]{0,47}$/u;
 
 export function codexEndpointHome(stateDir?: string): string {
   return harnessEndpointHome("codex", stateDir);
 }
 
-/** JSON's string form is a valid TOML basic string. */
+/**
+ * Per-session folder name under Codex's endpoint root (`session-<tag>`), isolated from Codex's own `sessions/`
+ * directory and from sibling Codex sessions.
+ */
+export function codexSessionHomeFolder(sessionTag: string): string {
+  if (!SESSION_TAG.test(sessionTag)) {
+    throw new Error(`Invalid Codex session home tag: ${JSON.stringify(sessionTag)}`);
+  }
+  return `session-${sessionTag}`;
+}
+
+/**
+ * Encodes `value` as a TOML 1.0 basic string. `JSON.stringify` handles quotes, backslashes and U+0000–U+001F, while
+ * TOML 1.0 also forbids raw U+007F (DEL) and requires valid Unicode scalar values.
+ */
 function tomlString(value: string): string {
-  return JSON.stringify(value);
+  return JSON.stringify(Buffer.from(value, "utf8").toString("utf8")).replaceAll("\u007f", "\\u007f");
 }
 
 export function renderCodexEndpointConfig(
@@ -43,6 +58,11 @@ export function renderCodexEndpointConfig(
    * defaults. Off, both are turned off here (`CODEX_HARNESS.reporting.off.config`).
    */
   reporting = false,
+  /**
+   * Session hand-over instructions written into a per-session `CODEX_HOME/config.toml` when `CODEX_CONFIG` would
+   * exceed the environment-variable size budget. Never written into the shared `arc-endpoint` home.
+   */
+  developerInstructions?: string,
 ): string {
   return [
     "# Written by Arc for Codex sessions it routes through its own model endpoint, before each start.",
@@ -51,6 +71,7 @@ export function renderCodexEndpointConfig(
     ...(model ? [`model = ${tomlString(model)}`] : []),
     // Codex's own catalogue with the served models it does not know added, each with its window and efforts.
     ...(catalogPath ? [`model_catalog_json = ${tomlString(catalogPath)}`] : []),
+    ...(developerInstructions !== undefined ? [`developer_instructions = ${tomlString(developerInstructions)}`] : []),
     `model_provider = ${tomlString(PROVIDER_ID)}`,
     "",
     `[model_providers.${PROVIDER_ID}]`,
@@ -74,13 +95,16 @@ export async function codexEndpointFiles(params: {
   home: string;
   /** The session reports to OpenAI; off when absent (`renderCodexEndpointConfig`). */
   reporting?: boolean;
+  /** Per-session `developer_instructions` to embed in `config.toml` instead of `CODEX_CONFIG`. */
+  developerInstructions?: string;
   /** Codex's bundled catalogue; the process's reading from the pinned codex-acp's Codex by default. */
   readBundled?: () => ReturnType<typeof readCodexBundledCatalogue>;
 }): Promise<Record<string, string>> {
   const read = params.readBundled ?? readCodexBundledCatalogue;
   const bundled = params.models?.served.length ? await read() : undefined;
   const catalog = renderCodexModelCatalog(params.models, bundled);
-  const catalogPath = catalog ? path.posix.join(params.home, CODEX_MODEL_CATALOG_FILE) : undefined;
+  const join = params.home.includes("\\") ? path.win32.join : path.posix.join;
+  const catalogPath = catalog ? join(params.home, CODEX_MODEL_CATALOG_FILE) : undefined;
   return {
     ...(catalog ? { [CODEX_MODEL_CATALOG_FILE]: catalog } : {}),
     "config.toml": renderCodexEndpointConfig(
@@ -88,6 +112,7 @@ export async function codexEndpointFiles(params: {
       params.models?.main,
       catalogPath,
       params.reporting === true,
+      params.developerInstructions,
     ),
   };
 }

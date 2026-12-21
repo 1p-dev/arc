@@ -656,7 +656,8 @@ describe("the operator's stop, from the config", () => {
       deps: maxDeps({
         "anthropic:d2": { fiveHour: 10, week: 60, weekResetsIn: 4 * 24 * HOUR },
         "anthropic:d4": { fiveHour: 5, week: 20, weekResetsIn: 6 * 24 * HOUR },
-        "anthropic:d1": { fiveHour: 40, week: 91, weekResetsIn: 17 * HOUR },
+        // 6% left before the 97% stop, 2 h out: more than the 4% it is expected to use, so it would expire unused.
+        "anthropic:d1": { fiveHour: 40, week: 91, weekResetsIn: 2 * HOUR },
       }),
     });
     expect(chosen).toBe("anthropic:d1");

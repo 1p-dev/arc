@@ -9,15 +9,16 @@ describe("formatUseForAccountName (:via: virtual account display)", () => {
         viaLabel: "CLIProxyAPI",
       }),
     ).toBe("Claude 1 · via CLIProxyAPI");
-    expect(formatUseForAccountName("anthropic:via:cliproxy:a1", "anthropic")).toBe("Claude (a1) · via CLIProxyAPI");
+    expect(formatUseForAccountName("anthropic:via:cliproxy:a1", "anthropic")).toBe("Claude · via CLIProxyAPI");
     expect(formatUseForAccountName("google-antigravity:via:cliproxy:a8", "google-antigravity")).toBe(
-      "Google Antigravity (a8) · via CLIProxyAPI",
+      "Google Antigravity · via CLIProxyAPI",
     );
     expect(formatUseForAccountName("anthropic:via:cliproxy:a1", "anthropic")).not.toContain("via:cliproxy:a1");
   });
 
-  it("preserves direct account labels", () => {
+  it("never falls back to raw profile ids for direct accounts", () => {
     expect(formatUseForAccountName("openai:default", "openai")).toBe("ChatGPT");
-    expect(formatUseForAccountName("openai:work", "openai")).toBe("ChatGPT (work)");
+    expect(formatUseForAccountName("openai:work", "openai")).toBe("ChatGPT");
+    expect(formatUseForAccountName("openai:work", "openai", { accountName: "Work" })).toBe("ChatGPT (Work)");
   });
 });
