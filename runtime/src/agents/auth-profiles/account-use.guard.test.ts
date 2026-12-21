@@ -40,6 +40,7 @@ const NOT_A_USE_DECISION: Record<string, string> = {
   "src/agents/routing/kept-out-providers.ts": "judges through providerRoutability, which asks the decider",
   "src/agents/routing/router.ts": "reads the place only for an account the verdict already found temporarily out",
   "src/gateway/routable-keys-notice.ts": "a notice's wording",
+  "src/gateway/store-strip-notice.ts": "an alert's wording: reads the heal's restored-agentUse flag",
   "src/gateway/server-methods/onboard-account-use.ts": "Accounts rows: shows the switches",
   "src/gateway/server-methods/onboard-agent-use.ts": "Accounts rows: shows the agents switch",
   "src/gateway/server-methods/providers-places.ts": "the places RPCs: reads and writes places for the page",

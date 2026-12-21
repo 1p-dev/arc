@@ -65,7 +65,7 @@ function productionDeps(): StoreStripNoticeDeps {
       notifyOperator({
         message,
         source: { kind: "agent", agentId: "system" },
-        urgency: "high",
+        urgency: "normal",
         dedupeKey,
       }),
     disarmedPrograms: () => getDisarmedOldCliNamesThisBoot(),
