@@ -760,7 +760,7 @@ assert_contains "$out" "Restore complete. Arc v4.1.0 is running at: http://local
 
 BKP_PORT_DEFAULT_URL="${WORK_ROOT}/bkp-port-default-url"
 cp -a "$BACKUP_DIR" "$BKP_PORT_DEFAULT_URL"
-sed -i 's/^HTTP_PORT=.*/HTTP_PORT=9091/' "${BKP_PORT_DEFAULT_URL}/.env"
+sed -i 's|^PLAYER_ONE_PUBLIC_URL=.*|PLAYER_ONE_PUBLIC_URL=http://localhost:8080|; s|^HTTP_PORT=.*|HTTP_PORT=9091|' "${BKP_PORT_DEFAULT_URL}/.env"
 (cd "$BKP_PORT_DEFAULT_URL" && sha256sum ./*.tar.gz .env docker-compose.yml versions.env manifest.env > SHA256SUMS)
 out="$(PATH="${UPG_BIN}:$PATH" STUB_DOCKER_STATE="$UPG_STATE" \
   "${INSTALL_DIR}/restore.sh" "$BKP_PORT_DEFAULT_URL" --yes --skip-smoke 2>&1)"
@@ -2871,25 +2871,25 @@ set -e
 assert_eq "$rc" "0" "10e: only workspaces/ mounted: Fold starts"
 assert_contains "$out" "FOLD-STARTED" "10e: only workspaces/ mounted: Fold starts"
 # Empty first start: must still require /player-one/workspaces as its own mount point in mountinfo, distinct from /player-one.
-mkdir -p "${GR}/empty/workspaces"
+mkdir -p "${GR}/empty-ws/workspaces"
 MINFO_EMPTY_OK="${WORK_ROOT}/guard-empty-ok.mountinfo"
-printf '398 1 259:1 / / rw,relatime - overlay overlay rw\n421 398 259:2 /var/lib/docker/volumes/arc_player-one-home/_data/workspaces %s/empty/workspaces ro,relatime - ext4 /dev/sda1 rw\n' "$GR" > "$MINFO_EMPTY_OK"
+printf '398 1 259:1 / / rw,relatime - overlay overlay rw\n421 398 259:2 /var/lib/docker/volumes/arc_player-one-home/_data/workspaces %s/empty-ws/workspaces ro,relatime - ext4 /dev/sda1 rw\n' "$GR" > "$MINFO_EMPTY_OK"
 set +e
-out="$(run_guard "${GR}/empty" "$MINFO_EMPTY_OK")"
+out="$(run_guard "${GR}/empty-ws" "$MINFO_EMPTY_OK")"
 rc=$?
 set -e
 assert_eq "$rc" "0" "10e: empty workspaces/ with its own mountinfo line: Fold starts"
 assert_contains "$out" "FOLD-STARTED" "10e: empty workspaces/ with its own mountinfo line: Fold starts"
 MINFO_NO_WS="${WORK_ROOT}/guard-no-ws.mountinfo"
 printf '398 1 259:1 / / rw,relatime - overlay overlay rw\n' > "$MINFO_NO_WS"
-guard_refuses "empty workspaces without mountinfo line" "${GR}/empty" "$MINFO_NO_WS"
+guard_refuses "empty workspaces without mountinfo line" "${GR}/empty-ws" "$MINFO_NO_WS"
 MINFO_PARENT_ONLY="${WORK_ROOT}/guard-parent-only.mountinfo"
-printf '398 1 259:1 / / rw,relatime - overlay overlay rw\n421 398 259:2 /var/lib/docker/volumes/arc_player-one-home/_data %s/empty ro,relatime - ext4 /dev/sda1 rw\n' "$GR" > "$MINFO_PARENT_ONLY"
-guard_refuses "mountinfo has /player-one instead of /player-one/workspaces" "${GR}/empty" "$MINFO_PARENT_ONLY"
+printf '398 1 259:1 / / rw,relatime - overlay overlay rw\n421 398 259:2 /var/lib/docker/volumes/arc_player-one-home/_data %s/empty-ws ro,relatime - ext4 /dev/sda1 rw\n' "$GR" > "$MINFO_PARENT_ONLY"
+guard_refuses "mountinfo has /player-one instead of /player-one/workspaces" "${GR}/empty-ws" "$MINFO_PARENT_ONLY"
 MINFO_BOTH="${WORK_ROOT}/guard-both.mountinfo"
-printf '398 1 259:1 / / rw,relatime - overlay overlay rw\n421 398 259:2 /var/lib/docker/volumes/arc_player-one-home/_data %s/empty ro,relatime - ext4 /dev/sda1 rw\n422 421 259:2 /var/lib/docker/volumes/arc_player-one-home/_data/workspaces %s/empty/workspaces ro,relatime - ext4 /dev/sda1 rw\n' "$GR" "$GR" > "$MINFO_BOTH"
-guard_refuses "mountinfo has both /player-one and /player-one/workspaces" "${GR}/empty" "$MINFO_BOTH"
-guard_refuses "missing mountinfo file" "${GR}/empty" "${WORK_ROOT}/nonexistent.mountinfo"
+printf '398 1 259:1 / / rw,relatime - overlay overlay rw\n421 398 259:2 /var/lib/docker/volumes/arc_player-one-home/_data %s/empty-ws ro,relatime - ext4 /dev/sda1 rw\n422 421 259:2 /var/lib/docker/volumes/arc_player-one-home/_data/workspaces %s/empty-ws/workspaces ro,relatime - ext4 /dev/sda1 rw\n' "$GR" "$GR" > "$MINFO_BOTH"
+guard_refuses "mountinfo has both /player-one and /player-one/workspaces" "${GR}/empty-ws" "$MINFO_BOTH"
+guard_refuses "missing mountinfo file" "${GR}/empty-ws" "${WORK_ROOT}/nonexistent.mountinfo"
 # The Compose 2.25 case: the whole home volume shows up at /player-one/workspaces.
 mkdir -p "${GR}/whole/workspaces/vault-keys" "${GR}/whole/workspaces/workspaces/main" "${GR}/whole/workspaces/agents"
 ln -s /data/state/1p.json "${GR}/whole/workspaces/1p.json"
