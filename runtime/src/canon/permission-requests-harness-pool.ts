@@ -27,7 +27,7 @@ export type HarnessPoolRequestChange = {
   profileId: string;
   provider: string;
   label: string;
-  /** How the account bills: a billing phrase that can add to a bill. */
+  /** How the account bills (canon billing phrase); non-billing phrases are valid when `otherProject` is set. */
   phrase: BillingPhrase;
   /** Where it goes in the list, from 0; absent: the end. */
   position?: number;
@@ -37,6 +37,14 @@ export type HarnessPoolRequestChange = {
   routerType?: string;
   /** Router display name ("CLIProxyAPI"), when the account is router-derived. */
   routerLabel?: string;
+  /** Cross-project refusal/confirm code when adding another project's account. */
+  code?: "harness_pool_account_in_other_project";
+  /** Display name of the account's project/pool (or "an unresolved project") when adding from another project. */
+  otherProject?: string;
+  /** Display name of this harness's project/pool when adding from another project. */
+  harnessProject?: string;
+  /** Reason naming both projects when adding from another project. */
+  otherProjectReason?: string;
 };
 
 const FINGERPRINT = /^[a-z]+:[0-9a-f]{16}$/u;
@@ -65,7 +73,39 @@ export function normalizeHarnessPoolRequestChange(
   if (!harnessLabel || !label) {
     return { ok: false, reason: "harnessLabel and label are names, one short line each" };
   }
-  if (!isBillingPhrase(raw.phrase) || !phraseCanBill(raw.phrase)) {
+  if (!isBillingPhrase(raw.phrase)) {
+    return {
+      ok: false,
+      reason: "phrase is how the account bills, one that can add to a bill: an account that cannot needs no card",
+    };
+  }
+  let code: "harness_pool_account_in_other_project" | undefined;
+  if (raw.code !== undefined) {
+    if (raw.code !== "harness_pool_account_in_other_project") {
+      return { ok: false, reason: "code must be harness_pool_account_in_other_project when provided" };
+    }
+    code = raw.code;
+  }
+  const otherProject = raw.otherProject !== undefined ? line(raw.otherProject, 160) : undefined;
+  if (raw.otherProject !== undefined && !otherProject) {
+    return { ok: false, reason: "otherProject is a short project name, one line" };
+  }
+  const harnessProject = raw.harnessProject !== undefined ? line(raw.harnessProject, 160) : undefined;
+  if (raw.harnessProject !== undefined && !harnessProject) {
+    return { ok: false, reason: "harnessProject is a short project name, one line" };
+  }
+  const otherProjectReason = raw.otherProjectReason !== undefined ? line(raw.otherProjectReason, 400) : undefined;
+  if (raw.otherProjectReason !== undefined && !otherProjectReason) {
+    return { ok: false, reason: "otherProjectReason is a short single-line reason" };
+  }
+  const isOtherProject = Boolean(code || otherProject || harnessProject || otherProjectReason);
+  if (isOtherProject && (!otherProject || !harnessProject)) {
+    return {
+      ok: false,
+      reason: "otherProject and harnessProject must both name the projects when adding another project's account",
+    };
+  }
+  if (!phraseCanBill(raw.phrase) && !isOtherProject) {
     return {
       ok: false,
       reason: "phrase is how the account bills, one that can add to a bill: an account that cannot needs no card",
@@ -104,6 +144,10 @@ export function normalizeHarnessPoolRequestChange(
       ...(fingerprint !== undefined ? { fingerprint } : {}),
       ...(routerType ? { routerType } : {}),
       ...(routerLabel ? { routerLabel } : {}),
+      ...(code ? { code } : {}),
+      ...(otherProject ? { otherProject } : {}),
+      ...(harnessProject ? { harnessProject } : {}),
+      ...(otherProjectReason ? { otherProjectReason } : {}),
     },
   };
 }
@@ -115,7 +159,16 @@ function billingWords(phrase: BillingPhrase): string {
 
 /** What the change does, as the end of "Nova asks to <this>". */
 export function describeHarnessPoolChangeAsked(change: HarnessPoolRequestChange): string {
-  return `add the account ${change.label}, which ${billingWords(change.phrase)}, to ${change.harnessLabel}'s accounts, so that ${change.harnessLabel} uses it by itself in the list's order`;
+  const projectNote =
+    change.otherProject && change.harnessProject
+      ? ` (from ${change.otherProject}, not ${change.harnessProject})`
+      : change.otherProject
+        ? ` (from ${change.otherProject})`
+        : "";
+  if (change.otherProject && !phraseCanBill(change.phrase)) {
+    return `add the account ${change.label}${projectNote} to ${change.harnessLabel}'s accounts, so that ${change.harnessLabel} uses it by itself in the list's order`;
+  }
+  return `add the account ${change.label}${projectNote}, which ${billingWords(change.phrase)}, to ${change.harnessLabel}'s accounts, so that ${change.harnessLabel} uses it by itself in the list's order`;
 }
 
 /** What the asking agent is told once the card is settled. */
@@ -123,14 +176,19 @@ export function describeHarnessPoolRequestOutcome(
   change: HarnessPoolRequestChange,
   status: "approved" | "denied" | "expired",
 ): string {
+  // Never leak another project's name back to the asking agent; only the operator's card names it.
+  const fromProject = change.otherProject ? " (from another project)" : "";
   switch (status) {
     case "approved":
-      return `The operator approved your request: ${change.label} is in ${change.harnessLabel}'s accounts, and ${change.harnessLabel} uses it in the list's order; it ${billingWords(change.phrase)}. Continue the task.`;
+      if (change.otherProject && !phraseCanBill(change.phrase)) {
+        return `The operator approved your request: ${change.label}${fromProject} is in ${change.harnessLabel}'s accounts, and ${change.harnessLabel} uses it in the list's order. Continue the task.`;
+      }
+      return `The operator approved your request: ${change.label}${fromProject} is in ${change.harnessLabel}'s accounts, and ${change.harnessLabel} uses it in the list's order; it ${billingWords(change.phrase)}. Continue the task.`;
     case "denied":
-      return `The operator said no to adding ${change.label} to ${change.harnessLabel}'s accounts. Nothing changed. Continue the task without it.`;
+      return `The operator said no to adding ${change.label}${fromProject} to ${change.harnessLabel}'s accounts. Nothing changed. Continue the task without it.`;
     case "expired":
       return (
-        `Nobody answered the request to add ${change.label} to ${change.harnessLabel}'s accounts in time, so nothing changed. ` +
+        `Nobody answered the request to add ${change.label}${fromProject} to ${change.harnessLabel}'s accounts in time, so nothing changed. ` +
         "Continue the task without it, and ask again only if you still need it."
       );
   }

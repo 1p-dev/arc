@@ -14,7 +14,10 @@ import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import { ensureAuthProfileStore } from "../../agents/auth-profiles.js";
 import { billingPhraseOfStoredProfile } from "../../agents/auth-profiles/routability.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
+import { normalizeProviderId } from "../../agents/provider-id.js";
+import { authProfileDisplayName } from "../../canon/account-name.js";
 import { type BillingPhrase, phraseCanBill } from "../../canon/billing-phrase.js";
+import { harnessDisplayName } from "../../canon/harnesses/index.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { credentialIdentity } from "./credential-identity.js";
 import {
@@ -32,7 +35,15 @@ import {
   type HarnessPoolRecord,
   type HarnessPoolYes,
 } from "./list.js";
-import { type BelongsElsewhere, readAccountsOfOtherPools } from "./other-pools.js";
+import {
+  type BelongsElsewhere,
+  formatOtherProjectRefusalReason,
+  HARNESS_POOL_OTHER_PROJECT_CODE,
+  type HarnessPoolOtherProjectResolver,
+  type OtherProjectAccountInfo,
+  readAccountsOfOtherPools,
+  resolveHarnessPoolAccountOtherProject,
+} from "./other-pools.js";
 
 export type HarnessPoolEdit =
   | { action: "add"; profileId: string; position?: number }
@@ -41,21 +52,41 @@ export type HarnessPoolEdit =
 
 export type HarnessPoolEditRefusal = {
   ok: false;
-  /** `unknown_account`: no such account. `needs_yes`: it can bill, and no yes came with the add. `changed`: it bills another way than the card said. `invalid`: an order naming an account not in the list. */
-  code: "unknown_account" | "needs_yes" | "changed" | "invalid";
+  /**
+   * `unknown_account`: no such account.
+   * `needs_yes`: it can bill, and no yes came with the add.
+   * `harness_pool_account_in_other_project`: the account belongs to another project (or its project could not be
+   * resolved) and no explicit confirmation came with the add.
+   * `changed`: it bills another way, holds another key, or belongs to another project than when asked.
+   * `invalid`: an order naming an account not in the list.
+   */
+  code: "unknown_account" | "needs_yes" | typeof HARNESS_POOL_OTHER_PROJECT_CODE | "changed" | "invalid";
   message: string;
   phrase?: BillingPhrase;
+  otherProject?: string;
+  harnessProject?: string;
+  unresolvedProject?: true;
+  provider?: string;
+  label?: string;
+  fingerprint?: string;
 };
 
 export type HarnessPoolEditOutcome =
-  | { ok: true; changed: boolean; list: HarnessListedAccount[] }
+  | { ok: true; changed: boolean; list: HarnessListedAccount[]; confirmedOtherProject?: string }
   | HarnessPoolEditRefusal;
 
 /**
  * The operator's yes that comes with an add: from the page, or the card, with how the account billed and which
- * credential it held when they were shown it; one that bills another way now, or holds another key, is refused.
+ * credential it held when they were shown it, and whether adding another project's account was explicitly confirmed;
+ * one that bills another way now, holds another key, or moved to another project is refused.
  */
-export type HarnessPoolYesSource = { via: HarnessPoolYes["via"]; phrase?: BillingPhrase; fingerprint?: string };
+export type HarnessPoolYesSource = {
+  via: HarnessPoolYes["via"];
+  phrase?: BillingPhrase;
+  fingerprint?: string;
+  confirmOtherProject?: boolean;
+  otherProject?: string;
+};
 
 export type HarnessPoolEditDeps = {
   store: () => AuthProfileStore;
@@ -68,6 +99,8 @@ export type HarnessPoolEditDeps = {
   familyHarnessesOf: HarnessFamilyReader;
   /** The accounts of another pool than Default and the one `poolId` names (`other-pools.ts`); absent, none. */
   belongsElsewhere?: (poolId: string | undefined) => BelongsElsewhere;
+  /** Resolves whether an account being added belongs to another project (or fails closed when unresolved). */
+  resolveOtherProject?: HarnessPoolOtherProjectResolver;
 };
 
 export function defaultHarnessPoolEditDeps(cfg?: PlayerOneConfig): HarnessPoolEditDeps {
@@ -80,6 +113,7 @@ export function defaultHarnessPoolEditDeps(cfg?: PlayerOneConfig): HarnessPoolEd
     write: writeHarnessPoolRecord,
     familyHarnessesOf: pluginFamilyReader(cfg),
     belongsElsewhere: readAccountsOfOtherPools,
+    resolveOtherProject: resolveHarnessPoolAccountOtherProject,
   };
 }
 
@@ -198,35 +232,87 @@ export function editHarnessPool(params: {
     });
   const list = read(record);
   let yes: HarnessPoolYes | undefined;
+  let confirmedOtherProject: string | undefined;
   if (edit.action === "add") {
     if (!Object.hasOwn(store.profiles, edit.profileId)) {
       return refuse("unknown_account", `There is no account ${edit.profileId}.`);
     }
+    const cred = store.profiles[edit.profileId];
+    const provider = normalizeProviderId(cred?.provider ?? "");
+    const label = authProfileDisplayName(cred);
     const phrase = billingPhraseOfStoredProfile(store, edit.profileId);
-    const fingerprint = phraseCanBill(phrase) ? credentialIdentity(store, edit.profileId) : undefined;
+    const canBill = phraseCanBill(phrase);
+    const fingerprint = canBill ? credentialIdentity(store, edit.profileId) : undefined;
+    // Check whether the account belongs to another project (failing closed if ownership cannot be resolved).
+    let otherProject: OtherProjectAccountInfo | undefined;
+    if (deps.resolveOtherProject) {
+      try {
+        otherProject = deps.resolveOtherProject(record?.poolId, edit.profileId);
+      } catch {
+        otherProject = {
+          accountProject: "an unresolved project",
+          harnessProject: record?.poolId?.trim() || "Default Pool",
+          unresolved: true,
+        };
+      }
+    }
     // Listed with a yes that still holds: moving it needs no new one.
     const listedYes = list.find((account) => account.profileId === edit.profileId && account.yes && !account.needsOk);
+    const hasValidOtherProjectYes = Boolean(
+      otherProject && listedYes?.yes?.otherProject && listedYes.yes.otherProject === otherProject.accountProject,
+    );
     if (
       (params.yes?.phrase && params.yes.phrase !== phrase) ||
-      (params.yes && "fingerprint" in params.yes && params.yes.fingerprint !== fingerprint)
+      (params.yes && "fingerprint" in params.yes && params.yes.fingerprint !== fingerprint) ||
+      (params.yes?.otherProject && otherProject && params.yes.otherProject !== otherProject.accountProject)
     ) {
       return refuse(
         "changed",
-        `${edit.profileId} bills another way, or holds another key, than when this was asked. Ask again.`,
+        `${edit.profileId} bills another way, holds another key, or belongs to another project than when this was asked. Ask again.`,
         phrase,
       );
     }
-    if (phraseCanBill(phrase) && !params.yes && !listedYes) {
-      return refuse(
-        "needs_yes",
-        `${edit.profileId} can bill, so it goes in only with the operator's yes: their add on Admin, Harnesses, or their Allow on the card the harness_pools tool raises.`,
+    if (otherProject && !params.yes?.confirmOtherProject && !hasValidOtherProjectYes) {
+      return {
+        ok: false,
+        code: HARNESS_POOL_OTHER_PROJECT_CODE,
+        message: formatOtherProjectRefusalReason({
+          profileId: edit.profileId,
+          harnessLabel: harnessDisplayName(harness),
+          info: otherProject,
+        }),
         phrase,
-      );
+        otherProject: otherProject.accountProject,
+        harnessProject: otherProject.harnessProject,
+        ...(otherProject.unresolved ? { unresolvedProject: true as const } : {}),
+        ...(provider ? { provider } : {}),
+        ...(label ? { label } : {}),
+        ...(fingerprint ? { fingerprint } : {}),
+      };
     }
-    yes =
-      phraseCanBill(phrase) && params.yes
-        ? { at: deps.now(), via: params.yes.via, phrase, ...(fingerprint ? { fingerprint } : {}) }
-        : undefined;
+    if (canBill && !params.yes && !listedYes) {
+      return {
+        ok: false,
+        code: "needs_yes",
+        message: `${edit.profileId} can bill, so it goes in only with the operator's yes: their add on Admin, Harnesses, or their Allow on the card the harness_pools tool raises.`,
+        phrase,
+        ...(provider ? { provider } : {}),
+        ...(label ? { label } : {}),
+        ...(fingerprint ? { fingerprint } : {}),
+      };
+    }
+    if (params.yes && (canBill || (otherProject && params.yes.confirmOtherProject))) {
+      yes = {
+        at: deps.now(),
+        via: params.yes.via,
+        phrase,
+        ...(fingerprint ? { fingerprint } : {}),
+        ...(otherProject ? { otherProject: otherProject.accountProject } : {}),
+      };
+      if (otherProject && params.yes.confirmOtherProject) {
+        confirmedOtherProject = otherProject.accountProject;
+      }
+    }
   }
   const next = apply(list, record, edit, yes);
   if ("ok" in next) {
@@ -249,5 +335,10 @@ export function editHarnessPool(params: {
       ...(record?.quotaHoldPercent !== undefined ? { quotaHoldPercent: record.quotaHoldPercent } : {}),
     });
   }
-  return { ok: true, changed, list: read(changed ? kept : record) };
+  return {
+    ok: true,
+    changed,
+    list: read(changed ? kept : record),
+    ...(confirmedOtherProject ? { confirmedOtherProject } : {}),
+  };
 }
