@@ -766,14 +766,16 @@ export function formatProfileLabel(
   providerAccounts?: ProviderAccountsMap | null,
 ): string | null {
   const fromMap = providerAccounts?.byProfile[profileId];
-  const fromProfiles = providerAccounts?.profiles[profileId];
+  const fromProfiles = providerAccounts?.profiles?.[profileId];
   const colon = profileId.indexOf(":");
-  const rawProvider = fromProfiles?.provider ?? (colon > 0 ? profileId.slice(0, colon) : "");
+  const rawProvider = fromProfiles?.provider ?? fromMap?.provider ?? (colon > 0 ? profileId.slice(0, colon) : "");
   const providerId = rawProvider && rawProvider.toLowerCase() !== "via" ? rawProvider : "";
   const rawSuffix = colon > 0 ? profileId.slice(colon + 1) : "";
   const providerName = providerId ? providerDisplayName(providerId) : undefined;
-  const email = sanitizeTileAccountLabel(fromMap?.email ?? fromProfiles?.email);
-  const accountName = sanitizeTileAccountLabel(fromProfiles?.customName ?? fromMap?.accountName);
+  const email = sanitizeTileAccountLabel(fromMap?.email);
+  const accountName = sanitizeTileAccountLabel(
+    fromProfiles?.customName ?? fromMap?.customName ?? fromMap?.name,
+  );
   if (accountName || email) {
     const display = stripInternalViaIds(
       accountDisplayName({ accountName, email, providerName }),

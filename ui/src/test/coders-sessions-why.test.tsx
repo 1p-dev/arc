@@ -1101,9 +1101,20 @@ describe("Admin > Harnesses > Coders: sessions under each agent, why disclosure,
     expect(
       formatProfileLabel("anthropic:via:cliproxy:a5", {
         byProvider: {},
-        byProfile: { "anthropic:via:cliproxy:a5": { accountName: "Studio · via CLIProxyAPI" } },
+        byProfile: {
+          "anthropic:via:cliproxy:a5": {
+            provider: "anthropic",
+            profileSource: "oauth",
+            fetchedAt: NOW,
+            customName: "Studio · via CLIProxyAPI",
+          },
+        },
         profiles: {
-          "anthropic:via:cliproxy:a5": { provider: "anthropic", customName: "Studio via:cliproxy:a5" },
+          "anthropic:via:cliproxy:a5": {
+            id: "anthropic:via:cliproxy:a5",
+            provider: "anthropic",
+            customName: "Studio via:cliproxy:a5",
+          },
         },
         usageKinds: {},
         providerIds: [],
