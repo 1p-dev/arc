@@ -124,6 +124,11 @@ describe("arc skill routes", () => {
       ].flatMap((dir) => readdirSync(path.join(assets, dir)).map((name) => `${dir}/${name}`));
       // `arc-apps` is about apps connected to Arc the product, not arcs, and is meant to be found (Frank, 26 Nov 2026).
       expect(searchable.filter((rel) => /\/arc-/.test(rel) && !rel.endsWith("/arc-apps"))).toEqual([ROUTER]);
+      // Off both retired-universal lists, or the boot prune deletes the installed router.
+      for (const list of ["scripts/build-skills-index.mjs", "src/agents/skills/sync.ts"]) {
+        const source = readFileSync(path.resolve(assets, "..", list), "utf8");
+        expect(source, list).not.toMatch(/^\s*"arc-router",/m);
+      }
     });
   });
 
