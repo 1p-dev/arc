@@ -4,6 +4,8 @@ import type { ResponseFrame } from "@/gateway/types";
 import {
   APP_OPEN_DRAFT_MAX_CHARS,
   APP_OPEN_KEY_MAX_CHARS,
+  APP_OPEN_MAX_SKILLS,
+  APP_OPEN_PROMPT_MAX_CHARS,
   appOpenPath,
   createAppOpener,
   pageOpenCheck,
@@ -253,6 +255,84 @@ describe("a draft an app offers with a chat", () => {
 
   it("refuses a draft beside another extra field", () => {
     expect(readAppOpen(open("chat", "agent:main:main", { draft: "yes", send: true }))).toBeNull();
+  });
+});
+
+describe("starting a new chat from an app (new-chat)", () => {
+  it("takes an empty ref (install default agent) or a plain agent id, with optional prompt and skills", () => {
+    expect(readAppOpen(open("new-chat", ""))).toEqual({ kind: "new-chat", ref: "" });
+    expect(readAppOpen(open("new-chat", "nova"))).toEqual({ kind: "new-chat", ref: "nova" });
+    expect(readAppOpen(open("new-chat", "", { prompt: "Help me start an arc." }))).toEqual({
+      kind: "new-chat",
+      ref: "",
+      prompt: "Help me start an arc.",
+    });
+    expect(readAppOpen(open("new-chat", "", { prompt: "Help me start an arc.", skills: ["arc-router"] }))).toEqual({
+      kind: "new-chat",
+      ref: "",
+      prompt: "Help me start an arc.",
+      skills: ["arc-router"],
+    });
+    expect(readAppOpen(open("new-chat", "nova", { prompt: "Help me start an arc.", skills: ["arc-router", "arc-router"] }))).toEqual({
+      kind: "new-chat",
+      ref: "nova",
+      prompt: "Help me start an arc.",
+      skills: ["arc-router"],
+    });
+  });
+
+  it.each([
+    ["a reserved agent id", open("new-chat", "all", { prompt: "Help me start an arc." })],
+    ["a traversal ref", open("new-chat", "../admin", { prompt: "Help me start an arc." })],
+    ["a draft on new-chat", open("new-chat", "", { draft: "not allowed" })],
+    ["an empty prompt", open("new-chat", "", { prompt: "" })],
+    ["a whitespace-only prompt", open("new-chat", "", { prompt: "   \n\t " })],
+    ["a prompt past the cap", open("new-chat", "", { prompt: "p".repeat(APP_OPEN_PROMPT_MAX_CHARS + 1) })],
+    ["a prompt with a NUL", open("new-chat", "", { prompt: "Help\u0000" })],
+    ["a prompt with a bidi override", open("new-chat", "", { prompt: "Help ‮arc" })],
+    ["a prompt that is not a string", open("new-chat", "", { prompt: 42 })],
+    ["skills without a prompt", open("new-chat", "", { skills: ["arc-router"] })],
+    ["an empty skills list", open("new-chat", "", { prompt: "Help", skills: [] })],
+    ["too many skills", open("new-chat", "", { prompt: "Help", skills: Array.from({ length: APP_OPEN_MAX_SKILLS + 1 }, (_, i) => `skill-${i}`) })],
+    ["skills that are not an array", open("new-chat", "", { prompt: "Help", skills: "arc-router" })],
+    ["a path traversal skill", open("new-chat", "", { prompt: "Help", skills: ["../secrets"] })],
+    ["a nested skill path", open("new-chat", "", { prompt: "Help", skills: ["a/b"] })],
+    ["a backslash skill path", open("new-chat", "", { prompt: "Help", skills: ["a\\b"] })],
+    ["a skill with a space", open("new-chat", "", { prompt: "Help", skills: ["arc router"] })],
+    ["a skill with a NUL", open("new-chat", "", { prompt: "Help", skills: ["arc\u0000router"] })],
+    ["a skill that is not a string", open("new-chat", "", { prompt: "Help", skills: [42] })],
+    ["a prompt on an existing chat", open("chat", "agent:main:main", { prompt: "Help" })],
+    ["skills on an agent ask", open("agent", "main", { prompt: "Help", skills: ["arc-router"] })],
+    ["an extra field alongside prompt", open("new-chat", "", { prompt: "Help", hidden: true })],
+  ])("refuses %s", (_why, message) => {
+    expect(readAppOpen(message)).toBeNull();
+  });
+
+  it("validates new-chat against agents.list, resolving a differently named default agent for an empty ref", async () => {
+    const resolved: string[] = [];
+    const uiRequest = vi.fn(async () =>
+      ({ type: "res", id: "1", ok: true, payload: { defaultId: "nova", agents: [{ id: "nova", name: "Nova" }, { id: "arc-coder", name: "Coder" }] } }) as ResponseFrame,
+    );
+    const check = pageOpenCheck(uiRequest, "proj-a", { onDefaultAgent: (id) => resolved.push(id) });
+
+    await expect(check({ kind: "new-chat", ref: "", prompt: "Help me start an arc.", skills: ["arc-router"] })).resolves.toBe(true);
+    expect(resolved).toEqual(["nova"]);
+    await expect(check({ kind: "new-chat", ref: "arc-coder", prompt: "Hi" })).resolves.toBe(true);
+    await expect(check({ kind: "new-chat", ref: "missing-agent", prompt: "Hi" })).resolves.toBe(false);
+    expect(uiRequest).toHaveBeenCalledWith("agents.list", {});
+  });
+
+  it("refuses new-chat with an empty ref when agents.list has no valid default agent or refuses", async () => {
+    const frame = (ok: boolean, payload: unknown): ResponseFrame => ({ type: "res", id: "1", ok, payload });
+    await expect(
+      pageOpenCheck(async () => frame(false, { defaultId: "nova", agents: [{ id: "nova" }] }), "proj-a")({ kind: "new-chat", ref: "" }),
+    ).resolves.toBe(false);
+    await expect(
+      pageOpenCheck(async () => frame(true, { defaultId: "ghost", agents: [{ id: "nova" }] }), "proj-a")({ kind: "new-chat", ref: "" }),
+    ).resolves.toBe(false);
+    await expect(
+      pageOpenCheck(async () => frame(true, { agents: [] }), "proj-a")({ kind: "new-chat", ref: "" }),
+    ).resolves.toBe(false);
   });
 });
 

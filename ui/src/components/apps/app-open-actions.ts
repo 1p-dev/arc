@@ -1,3 +1,4 @@
+import type { StartChatOptions } from "@/hooks/useStartChat";
 import { offerChatDraft } from "@/lib/chat-draft-handoff";
 import { openInbox } from "@/lib/inbox/inbox-open";
 import { parseWorkspaceHref, type WorkspaceOpenTarget } from "@/lib/workspace-link";
@@ -54,17 +55,53 @@ export function openWorkspace(
   openLink(workspaceLinkRoute(target), win);
 }
 
+export type AppOpenPlace = {
+  phone?: boolean;
+  /** Current project scope passed through to `startChat` when starting a `new-chat`. */
+  projectId?: string;
+  /** Install's validated default agent id (never hardcoded to `"main"`), used when a `new-chat` ask has `ref: ""`. */
+  defaultAgentId?: string;
+  /** Fallback resolver when `defaultAgentId` is not cached yet (e.g. a popped-out window message). */
+  resolveDefaultAgentId?: () => Promise<string | null>;
+  /** Opens a fresh chat with a starting prompt and optional pinned skills (`useStartChat`). */
+  startChat?: (options: StartChatOptions) => Promise<void>;
+};
+
 export function openInThisWindow(
   ask: AppOpenAsk,
   navigate: (path: string) => void,
   win: Window = window,
   onWorkspaceOpen?: (target: WorkspaceOpenTarget) => void,
-  place: { phone?: boolean } = {},
+  place: AppOpenPlace = {},
 ): void {
   if (ask.kind === "link") return openLink(ask.ref, win);
   if (ask.kind === "workspace") return openWorkspace(ask.ref, win, onWorkspaceOpen);
   if (ask.kind === "inbox" && place.phone) return navigate(appOpenPath({ kind: "inbox", ref: ask.ref }));
   if (ask.kind === "inbox") return openInbox(ask.ref || null);
+  if (ask.kind === "new-chat") {
+    if (ask.prompt !== undefined) {
+      const startChat = place.startChat;
+      if (!startChat) return;
+      const runWithAgent = (agentId: string | null | undefined) => {
+        if (!agentId) return;
+        void startChat({
+          prompt: ask.prompt as string,
+          agentId,
+          projectId: place.projectId,
+          skills: ask.skills,
+        }).catch(() => undefined);
+      };
+      const knownAgent = ask.ref || place.defaultAgentId;
+      if (knownAgent) {
+        runWithAgent(knownAgent);
+      } else if (place.resolveDefaultAgentId) {
+        void place.resolveDefaultAgentId().then(runWithAgent, () => undefined);
+      }
+      return;
+    }
+    navigate(appOpenPath({ kind: "new-chat", ref: ask.ref || place.defaultAgentId || "" }));
+    return;
+  }
   if (ask.draft !== undefined) offerChatDraft(ask.ref, ask.draft);
   navigate(appOpenPath({ kind: ask.kind, ref: ask.ref }));
 }

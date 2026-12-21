@@ -51,7 +51,7 @@ export type AppSessionOptions = {
   /** Stored item has `scope: "site"`: context is always `allProjects: true` and ignores pins. */
   siteWide?: boolean;
   /** Opens what the app asked for, once the page's own connection has allowed it. */
-  onOpen: (ask: AppOpenAsk) => void;
+  onOpen: (ask: AppOpenAsk, info?: { context: AppContext; defaultAgentId?: string }) => void;
   /** The app says what it shows now (`app-view.ts`). */
   onView?: (query: string) => void;
   /** The app reports a non-negative integer count for one of its declared views (`app-view.ts`). */
@@ -135,18 +135,27 @@ export function useAppSession(options: AppSessionOptions): { state: AppSessionSt
         const mintRef: AppRefWire = pageId && itemId ? { ...baseRef, pageId, itemId } : baseRef;
         const session = await mintAppSession(uiRequest, mintRef);
         if (cancelled) return;
+        let resolvedDefaultAgentId: string | undefined;
         const openCheck = pageOpenCheck(uiRequest, () => latest.current.context.projectId, {
           // Cross-project opens for a runtime-attested whole-site session, or for Arc's own unpinned app while the
           // host says `allProjects`, never pretend.
           allowAllProjects: () =>
             session.siteWide === true ||
             (appProjectId === null && !pretend && latest.current.context.allProjects === true),
+          onDefaultAgent: (agentId) => {
+            resolvedDefaultAgentId = agentId;
+          },
         });
         const open = createAppOpener({
           check: openCheck,
           inFrame: () => latest.current.options.frameHasFocus?.() === true,
           open: (ask) => {
-            if (!cancelled) latest.current.options.onOpen(ask);
+            if (!cancelled) {
+              latest.current.options.onOpen(ask, {
+                context: latest.current.context,
+                defaultAgentId: resolvedDefaultAgentId,
+              });
+            }
           },
         });
         const voiceCapture = createAppVoiceCaptureGate({

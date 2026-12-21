@@ -1,10 +1,10 @@
 import { useCallback, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { useNavigate } from "react-router-dom";
 import { LayoutDashboard, MoreHorizontal, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { AppInProject, AppView } from "@/components/apps/AppView";
-import { openFromAppWindow, openInThisWindow } from "@/components/apps/app-open-actions";
+import { openFromAppWindow } from "@/components/apps/app-open-actions";
+import { useAppOpenInThisWindow } from "@/components/apps/useAppOpenInThisWindow";
 import { appOwnProject, useAppProject } from "@/components/apps/useAppProject";
 import { ARC_LIVE_APP_NAME, useArcTarget, type ArcTargetState } from "@/components/apps/useArcTarget";
 import { DashboardHome } from "@/components/dashboard/DashboardHome";
@@ -14,7 +14,6 @@ import { Button } from "@/components/ui/button";
 import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
 import { useProject } from "@/contexts/ProjectContext";
 import { useGateway } from "@/gateway/hooks";
-import { useIsMobile } from "@/hooks/use-mobile";
 import type { AppAddress } from "@/lib/app-routes";
 import type { WorkspaceOpenTarget } from "@/lib/workspace-link";
 import { cn } from "@/lib/utils";
@@ -147,8 +146,7 @@ function PageAppBody({
   onRemoveMissing?: () => void;
   onKeepToProject?: () => void;
 }) {
-  const navigate = useNavigate();
-  const phone = useIsMobile();
+  const openApp = useAppOpenInThisWindow();
   const gateway = useGateway();
   const { projects, scopeProjectId, lastProjectId } = useProject();
   const chatProject = useAppProject(appProjectId === undefined ? (chat ?? null) : null);
@@ -211,10 +209,15 @@ function PageAppBody({
               setFallbackConfirm({ reason: readSiteWideConfirmReason(reason), reopen });
             }}
             onCount={onCount}
-            onOpen={(ask) =>
+            onOpen={(ask, info) =>
               surface === "window"
                 ? openFromAppWindow(ask)
-                : openInThisWindow(ask, navigate, window, onWorkspaceOpen, { phone })
+                : openApp(ask, {
+                    onWorkspaceOpen,
+                    context: info?.context,
+                    defaultAgentId: info?.defaultAgentId,
+                    projectId,
+                  })
             }
           />
         )}

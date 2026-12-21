@@ -244,3 +244,14 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 .lg.bad { background: hsl(var(--destructive)); }
 .lg.start { border-radius: 3px; corner-shape: squircle; background: hsl(var(--primary)); }
 .lg.bar2 { width: 18px; height: 4px; border-radius: 2px; background: hsl(var(--status-running) / 0.55); }
+
+/* Empty state when the project has no arc (standalone Live arc page; hidden in single-tab host views). */
+.no-arc-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; min-height: min(60vh, 480px); padding: 56px 24px 64px; }
+.no-arc-icon { display: grid; place-items: center; width: 56px; height: 56px; margin-bottom: 18px; border-radius: 16px; background: hsl(var(--muted)); color: hsl(var(--muted-foreground)); }
+.no-arc-empty h2 { margin: 0; font-size: 18px; line-height: 24px; font-weight: 600; color: hsl(var(--foreground)); }
+.no-arc-desc { margin: 8px 0 0; max-width: 340px; font-size: 14px; line-height: 21px; color: hsl(var(--muted-foreground)); }
+.no-arc-cta { margin-top: 22px; height: 40px; padding: 0 20px; border-radius: 10px; font-size: 14px; font-weight: 500; }
+@media (max-width: 639px) {
+  .no-arc-empty { min-height: min(52vh, 380px); padding: 40px 20px 48px; }
+  .no-arc-cta { min-height: 44px; }
+}

@@ -46,6 +46,61 @@ describe("opening an allowed ask in this window", () => {
     expect(order).toEqual(["navigate, draft The second logo."]);
     expect(heard.seen).toEqual([{ sessionKey: KEY, text: "The second logo." }]);
   });
+
+  it("starts a new chat through startChat with the install's main agent, current projectId, prompt and skills", async () => {
+    const navigate = vi.fn();
+    const startChat = vi.fn(async () => undefined);
+    const heard = offered();
+    openInThisWindow(
+      { kind: "new-chat", ref: "", prompt: "Help me start an arc.", skills: ["arc-router"] },
+      navigate,
+      window,
+      undefined,
+      { projectId: "proj-a", defaultAgentId: "nova", startChat },
+    );
+    await Promise.resolve();
+    heard.stop();
+    expect(startChat).toHaveBeenCalledWith({
+      prompt: "Help me start an arc.",
+      agentId: "nova",
+      projectId: "proj-a",
+      skills: ["arc-router"],
+    });
+    expect(navigate).not.toHaveBeenCalled();
+    expect(heard.seen).toEqual([]);
+  });
+
+  it("falls back to resolveDefaultAgentId when defaultAgentId is not cached, and never hardcodes main", async () => {
+    const navigate = vi.fn();
+    const startChat = vi.fn(async () => undefined);
+    openInThisWindow(
+      { kind: "new-chat", ref: "", prompt: "Help me start an arc.", skills: ["arc-router"] },
+      navigate,
+      window,
+      undefined,
+      { projectId: "proj-b", resolveDefaultAgentId: async () => "aria", startChat },
+    );
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(startChat).toHaveBeenCalledWith({
+      prompt: "Help me start an arc.",
+      agentId: "aria",
+      projectId: "proj-b",
+      skills: ["arc-router"],
+    });
+
+    startChat.mockClear();
+    openInThisWindow(
+      { kind: "new-chat", ref: "", prompt: "Help me start an arc.", skills: ["arc-router"] },
+      navigate,
+      window,
+      undefined,
+      { projectId: "proj-b", resolveDefaultAgentId: async () => null, startChat },
+    );
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(startChat).not.toHaveBeenCalled();
+  });
 });
 
 type FakeOpener = { closed: boolean; location: { origin: string }; postMessage: ReturnType<typeof vi.fn>; focus: ReturnType<typeof vi.fn> };
@@ -212,6 +267,9 @@ describe("an ask handed to the main window, as it reads it", () => {
     expect(readAppWindowOpen(event(handed({ kind: "chat", ref: KEY })), ORIGIN)).toEqual({ kind: "chat", ref: KEY });
     expect(readAppWindowOpen(event(handed({ kind: "chat", ref: KEY, draft: "Yes." })), ORIGIN)).toEqual({ kind: "chat", ref: KEY, draft: "Yes." });
     expect(readAppWindowOpen(event(handed({ kind: "job", ref: "job_1" })), ORIGIN)).toEqual({ kind: "job", ref: "job_1" });
+    expect(
+      readAppWindowOpen(event(handed({ kind: "new-chat", ref: "", prompt: "Help me start an arc.", skills: ["arc-router"] })), ORIGIN),
+    ).toEqual({ kind: "new-chat", ref: "", prompt: "Help me start an arc.", skills: ["arc-router"] });
   });
 
   it.each([
