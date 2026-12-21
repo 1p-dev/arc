@@ -41,6 +41,8 @@ import { ChatModelNotices } from "./ChatModelNotices";
 import { EffortControl } from "./EffortControl";
 import { ModelRow } from "./ModelRow";
 import { ModelUseBar } from "./ModelUseBar";
+import { RunOnPickerSection } from "./RunOnPickerSection";
+import { runOnHarnessDisplayName, useEligibleHarnesses, type RunOnChoice } from "./useEligibleHarnesses";
 import {
   choiceKey,
   currentChoice,
@@ -154,6 +156,7 @@ export function ModelPickerPanel({
   onCompactRequest,
   onClose,
   onMoreDetails,
+  runOnSlot,
   searchRef,
   providersRef,
   modelsRef,
@@ -166,6 +169,8 @@ export function ModelPickerPanel({
   onCompactRequest?: () => void;
   onClose: () => void;
   onMoreDetails: (model: ModelChoice, accountKind: AccountKind | undefined) => void;
+  /** Optional custom Run on slot override; defaults to the live new-chat Run on section when `state.isNewChat`. */
+  runOnSlot?: ReactNode;
   searchRef: RefObject<HTMLInputElement>;
   providersRef: RefObject<HTMLDivElement>;
   modelsRef: RefObject<HTMLDivElement>;
@@ -322,6 +327,12 @@ export function ModelPickerPanel({
   // Effort and Fast set here for the highlighted choice wait until Use applies
   // them: nothing reaches the chat before Use.
   const [effortEdit, setEffortEdit] = useState<{ ref: string; level?: string; fast?: boolean } | null>(null);
+  const currentRunOn: RunOnChoice = state.runOn ?? "auto";
+  const [runOnHighlight, setRunOnHighlight] = useState<{ seed: RunOnChoice; value: RunOnChoice }>({
+    seed: currentRunOn,
+    value: currentRunOn,
+  });
+  const [runOnOpen, setRunOnOpen] = useState(false);
   let draft = highlight.choice;
   let activeEffortEdit = effortEdit;
   if (highlight.seed !== currentKey) {
@@ -330,6 +341,32 @@ export function ModelPickerPanel({
     setHighlight({ seed: currentKey, choice: current, lastModel: highlight.lastModel });
     if (effortEdit !== null) setEffortEdit(null);
   }
+  let stagedRunOn: RunOnChoice = runOnHighlight.value;
+  if (runOnHighlight.seed !== currentRunOn) {
+    stagedRunOn = currentRunOn;
+    setRunOnHighlight({ seed: currentRunOn, value: currentRunOn });
+  }
+  const showLiveRunOn = Boolean(state.isNewChat) && runOnSlot === undefined;
+  const eligibleEntry =
+    draft.kind === "model" ? draft.ref : draft.kind === "routing" ? (routingModel ?? undefined) : undefined;
+  const eligibleHarnesses = useEligibleHarnesses({
+    enabled: showLiveRunOn,
+    entry: eligibleEntry,
+    agentId: state.agentId ?? undefined,
+    projectId: state.projectId ?? undefined,
+    poolId: state.poolId ?? undefined,
+  });
+  const hasRunOnChange = showLiveRunOn && stagedRunOn !== currentRunOn;
+  const stagedRunOnRow =
+    showLiveRunOn && stagedRunOn !== "auto"
+      ? eligibleHarnesses.data?.harnesses.find((row) => row.harness === stagedRunOn) ?? null
+      : null;
+  const stagedRunOnRefused =
+    showLiveRunOn &&
+    stagedRunOn !== "auto" &&
+    Boolean(eligibleHarnesses.error || (eligibleHarnesses.data && (!stagedRunOnRow || !stagedRunOnRow.eligible)));
+  const stagedRunOnRefusalReason =
+    stagedRunOnRefused ? (eligibleHarnesses.error ?? stagedRunOnRow?.reason?.trim() ?? null) : null;
   const choose = (choice: PickerChoice) =>
     setHighlight({
       seed: currentKey,
@@ -369,6 +406,7 @@ export function ModelPickerPanel({
   };
   /** Enter on a row, and the Use button: apply what is highlighted, then close. */
   const use = (choice: PickerChoice) => {
+    if (stagedRunOnRefused) return;
     const same = sameModelOrFoldedChoice(choice, current);
     const ref = effortRefOf(choice);
     const pendingEdit = ref && activeEffortEdit?.ref === ref ? activeEffortEdit : null;
@@ -380,6 +418,9 @@ export function ModelPickerPanel({
       if (!same) choose(choice);
       apply(choice);
       setEffortEdit(null);
+    }
+    if (hasRunOnChange) {
+      state.pickRunOn?.(stagedRunOn === "auto" ? null : stagedRunOn);
     }
     onClose();
   };
@@ -414,8 +455,24 @@ export function ModelPickerPanel({
       </>
     )
   ) : null;
+  const runOnChangeDescription: ReactNode =
+    hasRunOnChange && draftIsCurrent && !hasCurrentEffortChange ? (
+      stagedRunOn === "auto" ? (
+        <>
+          Use to run this chat on <b className="font-semibold">Auto</b> (this agent&apos;s usual place).
+        </>
+      ) : (
+        <>
+          Use to run this chat on <b className="font-semibold">{runOnHarnessDisplayName(stagedRunOn)}</b>.
+        </>
+      )
+    ) : null;
   const barDescription: ReactNode =
-    harnessName && draft.kind !== "model" ? (
+    stagedRunOnRefusalReason ? (
+      stagedRunOnRefusalReason
+    ) : runOnChangeDescription ? (
+      runOnChangeDescription
+    ) : harnessName && draft.kind !== "model" ? (
       `${harnessName} uses its own default model.`
     ) : currentEditDescription ? (
       currentEditDescription
@@ -957,7 +1014,7 @@ export function ModelPickerPanel({
     </div>
   );
 
-  const canUse = !draftIsCurrent || hasCurrentEffortChange;
+  const canUse = !stagedRunOnRefused && (!draftIsCurrent || hasCurrentEffortChange || hasRunOnChange);
   const bar = (
     <ModelUseBar
       draft={draft}
@@ -966,11 +1023,30 @@ export function ModelPickerPanel({
       autoUnavailable={autoChose ? undefined : autoUnavailable}
       description={barDescription}
       canUse={canUse}
-      inUse={!canUse && Boolean(effectiveModel || state.autoModel || harnessName)}
+      inUse={!canUse && !stagedRunOnRefused && Boolean(effectiveModel || state.autoModel || harnessName)}
       onChoose={onBarChoose}
       onUse={() => use(draft)}
     />
   );
+
+  const runOnSection =
+    runOnSlot !== undefined ? (
+      runOnSlot
+    ) : showLiveRunOn ? (
+      <RunOnPickerSection
+        data={eligibleHarnesses.data}
+        loading={eligibleHarnesses.loading}
+        error={eligibleHarnesses.error}
+        usualPlace={harnessName ?? "Arc"}
+        antigravityDetail={eligibleHarnesses.antigravityDetail}
+        showHostWarning={!harness}
+        value={stagedRunOn}
+        open={runOnOpen}
+        onToggleOpen={() => setRunOnOpen((cur) => !cur)}
+        onChange={(next) => setRunOnHighlight({ seed: currentRunOn, value: next })}
+        compact={stacked}
+      />
+    ) : null;
 
   // A harness chat shows effort only where its harness and the model take a level (lib/harness-chat-models.ts).
   const harnessEffortShown = harness ? (drafting ? draftSpec !== undefined : state.spec !== undefined) : true;
@@ -1042,6 +1118,7 @@ export function ModelPickerPanel({
         {lists}
         {effortArea}
       </div>
+      {runOnSection}
       {bar}
     </div>
   );

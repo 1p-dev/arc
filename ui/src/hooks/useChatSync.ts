@@ -6012,10 +6012,11 @@ export function useChatSync(
     text: string;
     displayText?: string;
     attachments?: RpcAttachment[];
+    runOn?: string;
     uiResponse?: UiResponseEnvelope;
     localVoiceJobIds: readonly string[];
   }): Promise<void> => {
-    const { id, sessionKey: key, text, displayText, uiResponse, localVoiceJobIds } = params;
+    const { id, sessionKey: key, text, displayText, runOn, uiResponse, localVoiceJobIds } = params;
     const attachments = params.attachments
       ?.filter((att) => att.content && (att.mimeType.startsWith("image/") || att.mimeType.startsWith("audio/")))
       .map((att) => ({ mimeType: att.mimeType, content: att.content!, fileName: att.fileName }));
@@ -6039,6 +6040,7 @@ export function useChatSync(
         message: text,
         idempotencyKey: id,
         ...(attachments?.length ? { attachments } : {}),
+        ...(runOn ? { runOn } : {}),
         ...(uiResponse ? { uiResponse } : {}),
       });
       if (isCompactCommand) compactSendInFlightRef.current = false;
@@ -6642,6 +6644,13 @@ export function useChatSync(
 
       const queueState = composerQueueRef.current;
       const durableReferenceSend = isDurableAttachmentReferenceSend(preparedAttachments);
+      const rawRunOn = sendOptions?.sessionOverrides?.runOn;
+      const startRunOn =
+        typeof rawRunOn === "string" && rawRunOn.trim().length > 0 && rawRunOn.trim() !== "auto"
+          ? rawRunOn.trim()
+          : undefined;
+      // `chat.queue.enqueue` does not carry start-time `runOn`; route an idle first message
+      // with an explicit `runOn` pick directly to `agent` (which also handles voice-recorder refs).
       const useServerQueue =
         isRunningRef.current ||
         liveCompactionOnRef.current ||
@@ -6651,7 +6660,7 @@ export function useChatSync(
         // An earlier send is still on its way to the queue: this one goes behind it, not around it.
         serverEnqueueTailsRef.current.has(key) ||
         hostedChatRef.current ||
-        durableReferenceSend;
+        (durableReferenceSend && !startRunOn);
 
       if (useServerQueue) {
         // Shown as a queue row at once, in the same task as the composer empties, until the server's own row takes
@@ -6712,6 +6721,7 @@ export function useChatSync(
           text: preparedText,
           displayText,
           attachments: preparedAttachments,
+          runOn: startRunOn,
           uiResponse: sendOptions?.uiResponse,
           localVoiceJobIds,
         });

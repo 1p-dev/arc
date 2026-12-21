@@ -15,6 +15,7 @@ import { acpHarnessDisplayName } from "@/lib/acp-harness";
 import type { HarnessChatModels } from "@/lib/harness-chat-models";
 import { cn } from "@/lib/utils";
 import { ModelPickerPanel } from "./ModelPickerPanel";
+import { runOnHarnessDisplayName } from "./useEligibleHarnesses";
 import { NARROW_ROOM_HIDDEN, NARROW_ROOM_SR_ONLY, TOUCH_REACH, WARN_TEXT } from "./pickerStyles";
 
 /**
@@ -46,14 +47,23 @@ function ModelEffortPickerImpl({
   onCompactRequest,
   harness,
   onOpen,
+  runOnLabel: runOnLabelOverride,
 }: {
   currentSessionTokens?: number;
   onCompactRequest?: () => void;
   harness?: HarnessChatModels | null;
   onOpen?: () => void;
+  /** Optional explicit Run on label override; by default derived from the new chat's picked harness. */
+  runOnLabel?: string | null;
 }) {
   const state = useModelEffortState(harness);
   const harnessName = harness ? acpHarnessDisplayName(harness.harness) : null;
+  const runOnLabel =
+    runOnLabelOverride !== undefined
+      ? runOnLabelOverride
+      : state?.isNewChat && state.runOn
+        ? runOnHarnessDisplayName(state.runOn)
+        : null;
   const { mobile, sidekickPanel } = useSurface();
   const stacked = mobile || sidekickPanel;
   const [open, setOpen] = useState(false);
@@ -79,6 +89,7 @@ function ModelEffortPickerImpl({
       state={state}
       handoffModelLabel={handoff.modelLabel}
       handoffEffortLabel={handoff.effortLabel}
+      runOnLabel={runOnLabel}
     />
   );
   const tooltip = (children: ReactElement) => (
@@ -217,14 +228,35 @@ const MIN_TRAILING_PART_PX = 40;
  * When the composer leaves too little room for a trailing segment (effort, routing reason, billing) to show at least a
  * few letters before the ellipsis, hide that segment and its bullet visually (`sr-only` keeps the accessible name) so
  * the trigger never ends in a stray "• …".
+ *
+ * When a start-time Run on harness is picked, the harness name sits outside the truncating run (`shrink-0
+ * whitespace-nowrap`) so it stays whole on a phone: trailing segments (effort, decision, billing) drop first, and if
+ * the model name itself still overflows beside the harness name, the model name drops visually too so the harness name
+ * is never cut to e.g. "Claude C…".
  */
 function clipTrailingModelParts(el: HTMLElement): void {
+  const lead = el.querySelector<HTMLElement>("[data-composer-model-lead]");
+  const runOnPart = el.querySelector<HTMLElement>("[data-composer-run-on-part]");
   const parts = Array.from(el.querySelectorAll<HTMLElement>("[data-composer-model-part]"));
   for (const part of parts) part.removeAttribute("data-part-clipped");
-  if (el.clientWidth <= 0 || el.scrollWidth <= el.clientWidth + 1) return;
+  lead?.removeAttribute("data-part-clipped");
+  runOnPart?.removeAttribute("data-lead-clipped");
+  if (el.clientWidth <= 0) return;
+
+  const overflows = () =>
+    el.scrollWidth > el.clientWidth + 1 ||
+    (lead !== null && lead.clientWidth > 0 && lead.scrollWidth > lead.clientWidth + 1);
+
+  if (!overflows()) return;
+
   for (let i = parts.length - 1; i >= 0; i -= 1) {
-    if (el.scrollWidth <= el.clientWidth + 1) break;
+    if (!overflows()) break;
     const part = parts[i];
+    if (runOnPart) {
+      // With a picked harness present, always drop effort / decision / billing before touching the harness name.
+      part.dataset.partClipped = "true";
+      continue;
+    }
     const text = part.querySelector<HTMLElement>("[data-composer-part-text]");
     if (!text) continue;
     const rect = text.getBoundingClientRect();
@@ -237,6 +269,13 @@ function clipTrailingModelParts(el: HTMLElement): void {
       break;
     }
   }
+
+  // If a picked harness is shown and the model name still overflows or cannot fit whole beside it,
+  // hide the leading model run visually (sr-only) and drop the separator bullet so the harness stays whole.
+  if (runOnPart && lead && overflows()) {
+    lead.dataset.partClipped = "true";
+    runOnPart.dataset.leadClipped = "true";
+  }
 }
 
 const PickerTrigger = forwardRef<
@@ -245,8 +284,9 @@ const PickerTrigger = forwardRef<
     state: ModelEffortState;
     handoffModelLabel: string | null;
     handoffEffortLabel: string | null;
+    runOnLabel?: string | null;
   } & ButtonHTMLAttributes<HTMLButtonElement>
->(function PickerTrigger({ state, handoffModelLabel, handoffEffortLabel, className, ...rest }, ref) {
+>(function PickerTrigger({ state, handoffModelLabel, handoffEffortLabel, runOnLabel, className, ...rest }, ref) {
   const textRef = useRef<HTMLSpanElement | null>(null);
   const ready = state.ready;
   const visible = ready || handoffModelLabel != null;
@@ -293,6 +333,7 @@ const PickerTrigger = forwardRef<
   }, [
     modelText,
     effortText,
+    runOnLabel,
     decisionLabel,
     temporaryFallback?.fallbackLabel,
     state.servedBilling,
@@ -330,85 +371,124 @@ const PickerTrigger = forwardRef<
         </>
       )}
       {/* One truncating inline run so model, effort and routing reason clip with an ellipsis inside the trigger
-          instead of overflowing onto sibling composer controls at narrow widths. */}
-      <span ref={textRef} data-composer-model-text className="min-w-0 truncate">
-        <span data-composer-model-label>
-          {modelText}
-        </span>
-        {state.fallback && <span className="sr-only"> (running on a fallback)</span>}
-        {/* In a narrow room (B63) the dot goes and the word is hidden visually
-            only: the name still reads "<model>, <effort>" and the handoff
-            still finds the word. */}
-        {effortText && (
-          <span data-composer-model-part className="data-[part-clipped=true]:sr-only">
-            <span
-              aria-hidden
-              className={cn("mx-1.5 inline-block h-[3px] w-[3px] rounded-full bg-muted-foreground align-middle [corner-shape:round]", NARROW_ROOM_HIDDEN)}
-            />
-            <span className="sr-only">, </span>
-            <span
-              data-composer-effort-label
-              data-composer-part-text
-              className={cn("font-normal text-muted-foreground", NARROW_ROOM_SR_ONLY)}
-            >
-              {effortText}
-            </span>
-          </span>
-        )}
-        {/* What chose the model (routeDecision.label or lib/modelChosenByWords.ts),
-            hidden while Auto or a legacy fallback serves. */}
-        {decisionLabel && (
-          <span data-composer-model-part className="data-[part-clipped=true]:sr-only">
-            <span
-              aria-hidden
-              className={cn("mx-1.5 inline-block h-[3px] w-[3px] rounded-full bg-muted-foreground align-middle [corner-shape:round]", NARROW_ROOM_HIDDEN)}
-            />
-            <span className="sr-only">, </span>
-            <span
-              data-composer-model-actor
-              data-composer-part-text
-              className={cn("font-normal text-muted-foreground", NARROW_ROOM_SR_ONLY)}
-            >
-              {decisionLabel}
-            </span>
-          </span>
-        )}
-        {/* Per-turn temporary fallback: indicates the temporary fallback model
-            without erasing the session's pinned model label above. */}
-        {temporaryFallback && !state.fallback && (
-          <span data-composer-model-part className="data-[part-clipped=true]:sr-only">
-            <span
-              aria-hidden
-              className={cn("mx-1.5 inline-block h-[3px] w-[3px] rounded-full bg-muted-foreground align-middle [corner-shape:round]", NARROW_ROOM_HIDDEN)}
-            />
-            <span className="sr-only">, </span>
-            <span
-              data-composer-temporary-fallback
-              data-composer-part-text
-              className={cn("inline-flex items-center gap-1 align-middle font-normal", WARN_TEXT)}
-            >
-              <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden />
-              <span className={NARROW_ROOM_SR_ONLY}>Fallback: {temporaryFallback.fallbackLabel}</span>
-            </span>
-          </span>
-        )}
-        {/* A model that bills for each use says so, fallback or not (T-01ba3cb8b672): no per-use turn is silent. */}
-        {state.servedBilling && !state.needsSelection && (
-          <span data-composer-model-part className="data-[part-clipped=true]:sr-only">
-            <span
-              aria-hidden
-              className={cn("mx-1.5 inline-block h-[3px] w-[3px] rounded-full bg-muted-foreground align-middle [corner-shape:round]", NARROW_ROOM_HIDDEN)}
-            />
-            <span className="sr-only">, </span>
-            <span
-              data-composer-model-billing
-              data-composer-part-text
-              className={cn("font-normal", WARN_TEXT, NARROW_ROOM_SR_ONLY)}
-            >
-              {state.servedBilling}
-            </span>
-          </span>
-        )}
+          instead of overflowing onto sibling composer controls at narrow widths. When a start-time Run on harness
+          is picked, it sits outside the truncating run (`shrink-0 whitespace-nowrap`) so the harness name stays
+          whole on a phone while effort and model yield first. */}
+      <span
+        ref={textRef}
+        data-composer-model-text
+        className={cn("min-w-0", runOnLabel ? "inline-flex items-center" : "truncate")}
+      >
+        {(() => {
+          const leadingContent = (
+            <>
+              <span data-composer-model-label>
+                {modelText}
+              </span>
+              {state.fallback && <span className="sr-only"> (running on a fallback)</span>}
+              {/* In a narrow room (B63) the dot goes and the word is hidden visually
+                  only: the name still reads "<model>, <effort>" and the handoff
+                  still finds the word. */}
+              {effortText && (
+                <span data-composer-model-part="effort" className="data-[part-clipped=true]:sr-only">
+                  <span
+                    aria-hidden
+                    className={cn("mx-1.5 inline-block h-[3px] w-[3px] rounded-full bg-muted-foreground align-middle [corner-shape:round]", NARROW_ROOM_HIDDEN)}
+                  />
+                  <span className="sr-only">, </span>
+                  <span
+                    data-composer-effort-label
+                    data-composer-part-text
+                    className={cn("font-normal text-muted-foreground", NARROW_ROOM_SR_ONLY)}
+                  >
+                    {effortText}
+                  </span>
+                </span>
+              )}
+              {/* What chose the model (routeDecision.label or lib/modelChosenByWords.ts),
+                  hidden while Auto or a legacy fallback serves. */}
+              {decisionLabel && (
+                <span data-composer-model-part="decision" className="data-[part-clipped=true]:sr-only">
+                  <span
+                    aria-hidden
+                    className={cn("mx-1.5 inline-block h-[3px] w-[3px] rounded-full bg-muted-foreground align-middle [corner-shape:round]", NARROW_ROOM_HIDDEN)}
+                  />
+                  <span className="sr-only">, </span>
+                  <span
+                    data-composer-model-actor
+                    data-composer-part-text
+                    className={cn("font-normal text-muted-foreground", NARROW_ROOM_SR_ONLY)}
+                  >
+                    {decisionLabel}
+                  </span>
+                </span>
+              )}
+              {/* Per-turn temporary fallback: indicates the temporary fallback model
+                  without erasing the session's pinned model label above. */}
+              {temporaryFallback && !state.fallback && (
+                <span data-composer-model-part="fallback" className="data-[part-clipped=true]:sr-only">
+                  <span
+                    aria-hidden
+                    className={cn("mx-1.5 inline-block h-[3px] w-[3px] rounded-full bg-muted-foreground align-middle [corner-shape:round]", NARROW_ROOM_HIDDEN)}
+                  />
+                  <span className="sr-only">, </span>
+                  <span
+                    data-composer-temporary-fallback
+                    data-composer-part-text
+                    className={cn("inline-flex items-center gap-1 align-middle font-normal", WARN_TEXT)}
+                  >
+                    <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                    <span className={NARROW_ROOM_SR_ONLY}>Fallback: {temporaryFallback.fallbackLabel}</span>
+                  </span>
+                </span>
+              )}
+              {/* A model that bills for each use says so, fallback or not (T-01ba3cb8b672): no per-use turn is silent. */}
+              {state.servedBilling && !state.needsSelection && (
+                <span data-composer-model-part="billing" className="data-[part-clipped=true]:sr-only">
+                  <span
+                    aria-hidden
+                    className={cn("mx-1.5 inline-block h-[3px] w-[3px] rounded-full bg-muted-foreground align-middle [corner-shape:round]", NARROW_ROOM_HIDDEN)}
+                  />
+                  <span className="sr-only">, </span>
+                  <span
+                    data-composer-model-billing
+                    data-composer-part-text
+                    className={cn("font-normal", WARN_TEXT, NARROW_ROOM_SR_ONLY)}
+                  >
+                    {state.servedBilling}
+                  </span>
+                </span>
+              )}
+            </>
+          );
+          return runOnLabel ? (
+            <>
+              <span data-composer-model-lead className="min-w-0 truncate data-[part-clipped=true]:sr-only">
+                {leadingContent}
+              </span>
+              {/* Picked Run on harness, shown only once a harness is explicitly chosen (never on Auto).
+                  Stays shrink-0 whitespace-nowrap so the harness name is never truncated on a phone. */}
+              <span
+                data-composer-run-on-part
+                className="group/run-on inline-flex shrink-0 items-center whitespace-nowrap"
+              >
+                <span
+                  aria-hidden
+                  className="mx-1.5 inline-block h-[3px] w-[3px] rounded-full bg-muted-foreground align-middle [corner-shape:round] group-data-[lead-clipped=true]/run-on:hidden"
+                />
+                <span className="sr-only">, running on </span>
+                <span
+                  data-composer-run-on-label
+                  className="font-normal text-muted-foreground"
+                >
+                  {runOnLabel}
+                </span>
+              </span>
+            </>
+          ) : (
+            leadingContent
+          );
+        })()}
       </span>
       {state.fast && (
         <>

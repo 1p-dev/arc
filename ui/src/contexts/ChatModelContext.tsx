@@ -75,6 +75,9 @@ export interface SessionOverridesDraft {
   poolId?: string;
   /** Whether helpers started from the chat run on `poolId` too. */
   poolCoversChildren?: boolean;
+  /** Start-time-only harness selection for a new chat (`arc`, `claude`, `codex`, `antigravity`);
+   *  omitted for Auto, never patched via `sessions.patch`. */
+  runOn?: string;
   [key: string]: unknown;
 }
 
@@ -163,6 +166,10 @@ interface ChatModelContextValue {
    *  tie-breaker when a bare model id matches more than one catalogue row
    *  (#573): it is the session's own routing verdict, not a guess. */
   routedModel: string | null;
+  /** The agent this chat is with, when known. */
+  agentId?: string;
+  /** Concrete project scope for a blank new chat (undefined for Default Project / All projects). */
+  blankChatProjectId?: string;
   /** This chat's resolved active account pool id from `routing.test` (`route.poolId`), or null for default/unknown.
    *  A pool picked on a chat that has not started counts at once, so the model picker re-scopes to it. */
   poolId?: string | null;
@@ -258,6 +265,10 @@ interface ChatModelContextValue {
   /** Set a new chat to Auto. Does nothing on a started chat, which keeps its
    *  model; picking a model or following routing takes Auto off. */
   selectAuto: () => void;
+  /** Explicitly picked harness for a new chat (`arc`, `claude`, `codex`, `antigravity`), or null for Auto. */
+  runOn: string | null;
+  /** Choose which harness runs a new chat (null or "auto" clears back to Auto). No-op once started. */
+  selectRunOn: (harness: string | null) => void;
   /** Whether the chat has a live session yet, read when the picker opens. */
   isChatStarted: () => boolean;
   /** Set the effort level. Patches live; defers on a new chat. */
@@ -479,6 +490,8 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
   const unansweredPickRef = useRef({ effort: false, fast: false });
   const [activeFast, setActiveFast] = useState<boolean | null>(null);
   const [autoModel, setAutoModel] = useState(false);
+  const [runOn, setRunOn] = useState<string | null>(null);
+  const [runOnAgentSeed, setRunOnAgentSeed] = useState(agentId ?? "");
   const [pinActor, setPinActor] = useState<{ pin: string; actor: ModelInitiatedBy } | null>(null);
   const [chatChoice, setChatChoice] = useState<{
     sessionKey: string;
@@ -546,6 +559,14 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
   // Picker settings chosen before the first message of a new chat. Drained by
   // the runtime when it sends that turn so the session is born in this mode.
   const pendingRef = useRef<SessionOverridesDraft>({});
+  // Reset any drafted start-time Run on pick when switching agents before the chat starts.
+  if (runOnAgentSeed !== (agentId ?? "")) {
+    setRunOnAgentSeed(agentId ?? "");
+    if (!chatStartedRef.current) {
+      delete pendingRef.current.runOn;
+      setRunOn(null);
+    }
+  }
   // Last server-confirmed settings. Live changes are optimistic, so failed
   // queued patches must revert to this truth rather than another optimistic pick.
   const confirmedSettingsRef = useRef<{
@@ -1079,6 +1100,18 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
     setAutoModel(true);
   }, []);
 
+  const selectRunOn = useCallback((harness: string | null) => {
+    if (chatStartedRef.current && sessionKeyRef.current) return;
+    const normalized = typeof harness === "string" ? harness.trim() : "";
+    if (!normalized || normalized === "auto") {
+      delete pendingRef.current.runOn;
+      setRunOn(null);
+      return;
+    }
+    pendingRef.current.runOn = normalized;
+    setRunOn(normalized);
+  }, []);
+
   const selectEffort = useCallback(
     (level: string) => {
       effortRevisionRef.current += 1;
@@ -1183,9 +1216,10 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
         const pending = { ...pendingRef.current };
         if (previous && sameSessionOverrides(previous, pending)) return pending;
         const patch: Record<string, unknown> = { ...pending };
-        // Auto is start-time only and not a sessions.patch key: a voice call
-        // runs on its own route, so the draft's Auto is simply not sent.
+        // Auto and Run on are start-time only and never sessions.patch keys: a voice
+        // call runs on its own route, so neither is patched here.
         delete patch.autoModel;
+        delete patch.runOn;
         // The only removable pre-session setting today is the model. If the
         // user returns to the routed default while an earlier patch is in
         // flight, explicitly clear the model already written to the prepared
@@ -1371,6 +1405,8 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
                 routingModel,
                 defaultModel,
                 routedModel,
+                agentId,
+                blankChatProjectId,
                 poolId: chatPoolId,
                 poolContext: routedPoolContext.ctx,
                 poolDraft,
@@ -1400,6 +1436,8 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
                 selectModel,
                 autoModel,
                 selectAuto,
+                runOn,
+                selectRunOn,
                 isChatStarted,
                 selectEffort,
                 selectFast,
