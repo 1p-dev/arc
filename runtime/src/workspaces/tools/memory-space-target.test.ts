@@ -601,4 +601,72 @@ describe("memorySpace target on workspace file tools (T-1214-memory-save-without
       expect(existsSync(join(outsideDir, "memory", "inbox", "2026-12-15-escape.md"))).toBe(false);
     }
   });
+
+  it("on a missing file, read and edit by memorySpace say the path is Space-relative and that sleep may have filed the note", async () => {
+    const project = createProject({ name: "Ops" });
+    // An agent's own Space at <workspace>/memory: its inbox links as memory/memory/inbox/.
+    const agentWs = join(directory, "agent-ws");
+    await workspaceCreate({ name: "Agent", localPath: agentWs, agentId: "worker" });
+    insertSpace({
+      slug: "worker-memory",
+      workspacePath: agentWs,
+      systemRoot: join(agentWs, "memory"),
+      spaceKind: "agent",
+      ownerAgentId: "worker",
+    });
+    const ctx = { agentId: "worker", projectId: project.id, sandboxed: false };
+    const written = parseResult(
+      await createWorkspaceWriteFileTool(ctx).execute("w", {
+        memorySpace: "worker-memory",
+        path: "memory/inbox/2026-12-21-note.md",
+        content: "Original.\n",
+      }),
+    );
+    expect(String(written.workspaceLink)).toContain("/memory/memory/inbox/2026-12-21-note.md");
+
+    // Dropping the leading memory/ (or copying the link's container-relative path) misses the file.
+    const edit = parseResult(
+      await createWorkspaceEditFileTool(ctx).execute("e", {
+        memorySpace: "worker-memory",
+        path: "inbox/2026-12-21-note.md",
+        old_string: "Original.",
+        new_string: "Corrected.",
+      }),
+    );
+    const read = parseResult(
+      await createWorkspaceReadFileTool(ctx).execute("r", {
+        memorySpace: "worker-memory",
+        path: "memory/memory/inbox/2026-12-21-note.md",
+      }),
+    );
+    expect(edit.error).toBe("read_failed");
+    expect(read.error).toBe("workspace_read_file_failed");
+    for (const [res, asked] of [
+      [edit, "inbox/2026-12-21-note.md"],
+      [read, "memory/memory/inbox/2026-12-21-note.md"],
+    ] as const) {
+      const message = String(res.message);
+      expect(message).toContain("(ENOENT)");
+      expect(message).toContain(
+        `relative to the root of Memory Space 'worker-memory': this looked for '${asked}' there`,
+      );
+      expect(message).toContain("an inbox note is 'memory/inbox/<file>.md'");
+      expect(message).toContain("sleep may already have filed it");
+      expect(message).toContain("context_search");
+      expect(message).not.toContain("basePath");
+      expect(message).not.toContain(directory);
+    }
+
+    // The right path still edits, and the hint is only for a missing file.
+    const ok = parseResult(
+      await createWorkspaceEditFileTool(ctx).execute("e2", {
+        memorySpace: "worker-memory",
+        path: "memory/inbox/2026-12-21-note.md",
+        old_string: "Nope.",
+        new_string: "Corrected.",
+      }),
+    );
+    expect(ok.error).toBe("not_found");
+    expect(String(ok.message)).not.toContain("sleep may already have filed it");
+  });
 });

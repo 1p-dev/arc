@@ -61,7 +61,12 @@ import { ensureDefaultWorkspace, workspaceMountList } from "../manager.js";
 import { workspaceMarkdownLink } from "../media-reference-grammar.js";
 import { mountShadowConflict } from "../mount-shadow.js";
 import { confirmAnswerOf, withCallConfirm } from "./call-confirm.js";
-import { sourcePathNotFoundMessage, workspaceFailureMessage, workspaceScopeSuffix } from "./failure-message.js";
+import {
+  memorySpaceMissingFileHint,
+  sourcePathNotFoundMessage,
+  workspaceFailureMessage,
+  workspaceScopeSuffix,
+} from "./failure-message.js";
 import { resolveMemorySpaceToolTarget } from "./memory-space-target.js";
 import { refuseReadFileRange } from "./read-file-arguments.js";
 import {
@@ -189,6 +194,7 @@ export function createWorkspaceReadFileTool(baseContext: WorkspaceCallerContext 
       } = params as { workspaceId?: string; memorySpace?: string; basePath?: string; path: string };
       let effectiveWsId: string;
       let effectiveBasePath = basePath;
+      let memorySlug: string | undefined;
       if (memorySpace !== undefined) {
         const memoryTarget = await resolveMemorySpaceToolTarget({
           memorySpace,
@@ -202,6 +208,7 @@ export function createWorkspaceReadFileTool(baseContext: WorkspaceCallerContext 
         }
         effectiveWsId = memoryTarget.workspaceId;
         effectiveBasePath = memoryTarget.basePath;
+        memorySlug = memoryTarget.slug;
       } else {
         const chosen = resolveToolWorkspaceId(workspaceId, context);
         if (!chosen.ok) {
@@ -291,7 +298,11 @@ export function createWorkspaceReadFileTool(baseContext: WorkspaceCallerContext 
         if (accessRefusal) {
           return refuse(accessRefusal.code, accessRefusal.message);
         }
-        return err("workspace_read_file_failed", workspaceFailureMessage(error, relPath));
+        return err(
+          "workspace_read_file_failed",
+          workspaceFailureMessage(error, relPath) +
+            (memorySlug ? memorySpaceMissingFileHint(error, memorySlug, relPath) : ""),
+        );
       }
     },
   };
@@ -693,6 +704,7 @@ export function createWorkspaceEditFileTool(baseContext: WorkspaceCallerContext 
       // find an id, or it will reach for the one it knows -- its own (#615).
       let chosenWsId: string;
       let chosenBasePath = rawBasePath;
+      let memorySlug: string | undefined;
       if (memorySpace !== undefined) {
         const memoryTarget = await resolveMemorySpaceToolTarget({
           memorySpace,
@@ -706,6 +718,7 @@ export function createWorkspaceEditFileTool(baseContext: WorkspaceCallerContext 
         }
         chosenWsId = memoryTarget.workspaceId;
         chosenBasePath = memoryTarget.basePath;
+        memorySlug = memoryTarget.slug;
       } else {
         const chosen = resolveToolWorkspaceId(rawWsId, context);
         if (!chosen.ok) {
@@ -791,11 +804,16 @@ export function createWorkspaceEditFileTool(baseContext: WorkspaceCallerContext 
             current = fileResult.bytes.toString("utf-8");
           } catch (e) {
             const msg = e instanceof Error ? e.message : String(e);
-            const scope = workspaceScopeSuffix(effectiveBasePath);
+            // A Space is named by its slug, never by the container basePath the caller did not give.
+            const scope = memorySlug ? ` in Memory Space '${memorySlug}'` : workspaceScopeSuffix(effectiveBasePath);
             if (msg === "workspace_path_not_file" || msg === "workspace_path_outside") {
               return err("file_not_found", `Cannot edit '${relPath}'${scope}: ${msg}`);
             }
-            return err("read_failed", `Could not read '${relPath}'${scope}: ${workspaceFailureMessage(e, relPath)}`);
+            return err(
+              "read_failed",
+              `Could not read '${relPath}'${scope}: ${workspaceFailureMessage(e, relPath)}` +
+                (memorySlug ? memorySpaceMissingFileHint(e, memorySlug, relPath) : ""),
+            );
           }
 
           // Count occurrences. indexOf-based scan avoids regex escaping pitfalls
