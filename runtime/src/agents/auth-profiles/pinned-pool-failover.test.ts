@@ -759,7 +759,172 @@ describe("T-1210 pinned session in-pool failover and cooldown wait", () => {
     expect(attempted).toEqual([A2_VIA, A8_VIA]);
   });
 
-  it("a router copy the router switched off (disabled_upstream) in the pool is never a pinned turn's failover (review P2-1)", async () => {
+  it("a router copy the router switched off (disabled_upstream) in the pool is never reached on pinned or unpinned turns, and waits when none is left", async () => {
+    const A4_VIA = "anthropic:via:cliproxy:a4";
+    const A5_VIA = "anthropic:via:cliproxy:a5";
+    const now = Date.now();
+    poolsStore.writeAccountPool({
+      id: "g1",
+      name: "G1",
+      isDefault: false,
+      accountOrder: [A2_VIA, DIRECT_D1, A4_VIA, A5_VIA],
+      strategy: { kind: "inherit" },
+    });
+    const base = makeLocalStore();
+    const a5OtherModel = {
+      ...routerCopy("a5", "D5 G1"),
+      servedModels: ["claude-sonnet-4-5"],
+    };
+    const store = makeLocalStore({
+      profiles: {
+        ...base.profiles,
+        [A4_VIA]: routerCopy("a4", "D4 G1", "disabled_upstream"),
+        [A5_VIA]: a5OtherModel,
+      },
+      accountPlace: { ...base.accountPlace, [A4_VIA]: "routable", [A5_VIA]: "routable" },
+      arcUse: {
+        ...base.arcUse,
+        [A4_VIA]: { allowed: true, by: "operator", at: "2026-12-10T10:00:00Z" },
+        [A5_VIA]: { allowed: true, by: "operator", at: "2026-12-10T10:00:00Z" },
+      },
+      operatorDisabled: {
+        [DIRECT_D1]: { setAt: now - 60_000 },
+      },
+    });
+
+    // 1. Unpinned (auto) turn: a2 hits 429, skips operator-off DIRECT_D1, router-paused a4, and non-serving a5.
+    //    Then a follow-up turn while a2 is cooling makes zero attempts and waits with cooldownResetAt.
+    await writeAuthStore(store);
+    const autoAttempted: string[] = [];
+    runEmbeddedAttemptMock.mockImplementation(async (rawParams) => {
+      const pid = (rawParams as { authProfileId?: string }).authProfileId ?? "unknown";
+      autoAttempted.push(pid);
+      return makeAttemptResult(makeErrorAssistant(CLIPROXY_429_BODY));
+    });
+    const runAutoTurn = async (runId: string) =>
+      await runWithModelFallback({
+        cfg,
+        provider: "anthropic",
+        model: MODEL,
+        pickedModel: true,
+        agentDir: tmpDir,
+        poolId: "g1",
+        fallbacksOverride: [],
+        runId,
+        run: (provider, model, runOptions) =>
+          runEmbeddedPiAgent({
+            sessionId: "sess-g1-auto-wait",
+            sessionKey: "agent:local-dev:subagent:a2a-g1-auto-wait",
+            sessionFile,
+            workspaceDir,
+            agentDir: tmpDir,
+            config: cfg,
+            prompt: "keep writing",
+            provider,
+            model,
+            authProfileId: A2_VIA,
+            authProfileIdSource: "auto",
+            poolId: "g1",
+            allowTransientCooldownProbe: runOptions?.allowTransientCooldownProbe,
+            ...(runOptions?.allowedProfileIds !== undefined ? { allowedProfileIds: runOptions.allowedProfileIds } : {}),
+            timeoutMs: 10_000,
+            runId,
+          }),
+      });
+    try {
+      await runAutoTurn("run-g1-auto-skip-disabled-upstream-1");
+    } catch {
+      // Expected if the runner surfaces a terminal error; either way only a2 may have been attempted.
+    }
+    expect(autoAttempted).toEqual([A2_VIA]);
+
+    // While a2 is now cooling, the next auto turn makes zero attempts (skips a4) and waits until a2's reset.
+    autoAttempted.length = 0;
+    let autoCaught: unknown;
+    try {
+      await runAutoTurn("run-g1-auto-skip-disabled-upstream-wait");
+    } catch (err) {
+      autoCaught = err;
+    }
+    expect(autoAttempted).toEqual([]);
+    expect(isModelFallbackFailureError(autoCaught)).toBe(true);
+    if (isModelFallbackFailureError(autoCaught)) {
+      const computedReset = resolveCooldownWaitResetAt(autoCaught, now);
+      expect(computedReset).toBeDefined();
+      expect(Math.abs((computedReset ?? 0) - (now + RESET_DURATION_MS))).toBeLessThan(15_000);
+    }
+
+    // 2. Pinned (user) turn on the exact same pool: attempts only [a2], and waits on cooldown with zero attempts.
+    await writeAuthStore(store);
+    const allowed = resolvePinnedTurnAllowedProfiles({
+      store,
+      profileId: A2_VIA,
+      provider: "anthropic",
+      modelId: MODEL,
+      poolId: "g1",
+    });
+    const pinnedAttempted: string[] = [];
+    runEmbeddedAttemptMock.mockImplementation(async (rawParams) => {
+      const pid = (rawParams as { authProfileId?: string }).authProfileId ?? "unknown";
+      pinnedAttempted.push(pid);
+      return makeAttemptResult(makeErrorAssistant(CLIPROXY_429_BODY));
+    });
+    const runUserTurn = async (runId: string) =>
+      await runWithModelFallback({
+        cfg,
+        provider: "anthropic",
+        model: MODEL,
+        pickedModel: true,
+        agentDir: tmpDir,
+        poolId: "g1",
+        namedProfileId: A2_VIA,
+        ...(allowed ? { primaryAllowedProfileIds: allowed } : {}),
+        fallbacksOverride: [],
+        runId,
+        run: (provider, model, runOptions) =>
+          runEmbeddedPiAgent({
+            sessionId: "sess-g1-user-wait",
+            sessionKey: "agent:local-dev:subagent:a2a-g1-user-wait",
+            sessionFile,
+            workspaceDir,
+            agentDir: tmpDir,
+            config: cfg,
+            prompt: "keep writing",
+            provider,
+            model,
+            authProfileId: A2_VIA,
+            authProfileIdSource: "user",
+            poolId: "g1",
+            allowTransientCooldownProbe: runOptions?.allowTransientCooldownProbe,
+            ...(runOptions?.allowedProfileIds !== undefined ? { allowedProfileIds: runOptions.allowedProfileIds } : {}),
+            timeoutMs: 10_000,
+            runId,
+          }),
+      });
+    try {
+      await runUserTurn("run-g1-user-skip-disabled-upstream-1");
+    } catch {
+      // Expected if the runner surfaces a terminal error.
+    }
+    expect(pinnedAttempted).toEqual([A2_VIA]);
+
+    pinnedAttempted.length = 0;
+    let pinnedCaught: unknown;
+    try {
+      await runUserTurn("run-g1-user-skip-disabled-upstream-wait");
+    } catch (err) {
+      pinnedCaught = err;
+    }
+    expect(pinnedAttempted).toEqual([]);
+    expect(isModelFallbackFailureError(pinnedCaught)).toBe(true);
+    if (isModelFallbackFailureError(pinnedCaught)) {
+      const computedReset = resolveCooldownWaitResetAt(pinnedCaught, now);
+      expect(computedReset).toBeDefined();
+      expect(Math.abs((computedReset ?? 0) - (now + RESET_DURATION_MS))).toBeLessThan(15_000);
+    }
+  });
+
+  it("a router copy paused in the router (disabled_upstream) is skipped in favor of the next routable account for both auto and user turns, and even when pinned directly", async () => {
     const A4_VIA = "anthropic:via:cliproxy:a4";
     poolsStore.writeAccountPool({
       id: "g1",
@@ -774,6 +939,46 @@ describe("T-1210 pinned session in-pool failover and cooldown wait", () => {
       accountPlace: { ...base.accountPlace, [A4_VIA]: "routable" },
       arcUse: { ...base.arcUse, [A4_VIA]: { allowed: true, by: "operator", at: "2026-12-10T10:00:00Z" } },
     });
+
+    // Unpinned (auto) turn: a2 hits 429 -> skips router-paused a4 -> lands on DIRECT_D1.
+    await writeAuthStore(store);
+    const autoAttempted: string[] = [];
+    runEmbeddedAttemptMock.mockImplementation(async (rawParams) => {
+      const pid = (rawParams as { authProfileId?: string }).authProfileId ?? "unknown";
+      autoAttempted.push(pid);
+      return makeAttemptResult(pid === A2_VIA ? makeErrorAssistant(CLIPROXY_429_BODY) : makeOkAssistant());
+    });
+    await runWithModelFallback({
+      cfg,
+      provider: "anthropic",
+      model: MODEL,
+      pickedModel: true,
+      agentDir: tmpDir,
+      poolId: "g1",
+      fallbacksOverride: [],
+      runId: "run-g1-auto-skip-off-in-router",
+      run: (provider, model, runOptions) =>
+        runEmbeddedPiAgent({
+          sessionId: "sess-g1-auto-move",
+          sessionKey: "agent:local-dev:subagent:a2a-g1-auto-move",
+          sessionFile,
+          workspaceDir,
+          agentDir: tmpDir,
+          config: cfg,
+          prompt: "keep writing",
+          provider,
+          model,
+          authProfileId: A2_VIA,
+          authProfileIdSource: "auto",
+          poolId: "g1",
+          ...(runOptions?.allowedProfileIds !== undefined ? { allowedProfileIds: runOptions.allowedProfileIds } : {}),
+          timeoutMs: 10_000,
+          runId: "run-g1-auto-skip-off-in-router",
+        }),
+    });
+    expect(autoAttempted).toEqual([A2_VIA, DIRECT_D1]);
+
+    // Pinned (user) turn on a2: allowed includes the pool's accounts (no pinned-only special case); shared order drops a4.
     await writeAuthStore(store);
     const allowed = resolvePinnedTurnAllowedProfiles({
       store,
@@ -782,9 +987,57 @@ describe("T-1210 pinned session in-pool failover and cooldown wait", () => {
       modelId: MODEL,
       poolId: "g1",
     });
-    expect(allowed).toEqual([A2_VIA, DIRECT_D1]);
-    const attempted = await runPinnedTurn({ allowed, runId: "run-g1-skip-off-in-router", failOn: [A2_VIA] });
-    expect(attempted).toEqual([A2_VIA, DIRECT_D1]);
+    expect(allowed).toEqual([A2_VIA, A4_VIA, DIRECT_D1]);
+    const pinnedAttempted = await runPinnedTurn({ allowed, runId: "run-g1-skip-off-in-router", failOn: [A2_VIA] });
+    expect(pinnedAttempted).toEqual([A2_VIA, DIRECT_D1]);
+
+    // Pinned (user) turn directly on router-paused a4: never sends a call to a4; moves to healthy sibling in the pool.
+    await writeAuthStore(store);
+    const allowedPinnedA4 = resolvePinnedTurnAllowedProfiles({
+      store,
+      profileId: A4_VIA,
+      provider: "anthropic",
+      modelId: MODEL,
+      poolId: "g1",
+    });
+    const pinnedA4Attempted: string[] = [];
+    runEmbeddedAttemptMock.mockImplementation(async (rawParams) => {
+      const pid = (rawParams as { authProfileId?: string }).authProfileId ?? "unknown";
+      pinnedA4Attempted.push(pid);
+      return makeAttemptResult(makeOkAssistant());
+    });
+    await runWithModelFallback({
+      cfg,
+      provider: "anthropic",
+      model: MODEL,
+      pickedModel: true,
+      agentDir: tmpDir,
+      poolId: "g1",
+      namedProfileId: A4_VIA,
+      ...(allowedPinnedA4 ? { primaryAllowedProfileIds: allowedPinnedA4 } : {}),
+      fallbacksOverride: [],
+      runId: "run-g1-pinned-a4-paused",
+      run: (provider, model, runOptions) =>
+        runEmbeddedPiAgent({
+          sessionId: "sess-g1-pinned-a4",
+          sessionKey: "agent:local-dev:subagent:a2a-g1-pinned-a4",
+          sessionFile,
+          workspaceDir,
+          agentDir: tmpDir,
+          config: cfg,
+          prompt: "keep writing",
+          provider,
+          model,
+          authProfileId: A4_VIA,
+          authProfileIdSource: "user",
+          poolId: "g1",
+          ...(runOptions?.allowedProfileIds !== undefined ? { allowedProfileIds: runOptions.allowedProfileIds } : {}),
+          timeoutMs: 10_000,
+          runId: "run-g1-pinned-a4-paused",
+        }),
+    });
+    expect(pinnedA4Attempted).not.toContain(A4_VIA);
+    expect(pinnedA4Attempted).toEqual([A2_VIA]);
   });
 
   /** A turn pinned to a2 in g1, through the real fallback walk and runner; the accounts in `failOn` answer the real 429. */
