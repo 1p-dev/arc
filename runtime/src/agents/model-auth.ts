@@ -471,9 +471,8 @@ export async function resolveApiKeyForProvider(params: {
         ? { listed: params.listed }
         : { poolId: effectivePoolId || DEFAULT_ACCOUNT_POOL_ID }),
       ...(params.allowedProfiles !== undefined ? { allowedProfiles: params.allowedProfiles } : {}),
-      ...(params.routableFor ? { routableFor: params.routableFor } : {}),
+      ...(params.routableFor ? { routableFor: params.routableFor, named: [profileId] } : {}),
       ...(params.use ? { use: params.use } : {}),
-      ...(params.use !== "automatic" && params.use !== "allowed" ? { named: [profileId] } : {}),
       turnContext,
       ...(excludeManagedInfrastructure ? { excludeManagedInfrastructure: true } : {}),
     });

@@ -141,6 +141,8 @@ export type FollowupRun = {
     authProfileIdSource?: "auto" | "user";
     /** The run is on the chat's own pick: the walk tries it on every account that serves it first (T-15b94974f8f3). */
     pickedModel?: boolean;
+    /** The pin is the operator's own pick (`isOperatorModelPin`): only then may a `<router>/<model>` use the router. */
+    operatorPickedModel?: boolean;
     /** Optional hard payer-affinity allowlist for the primary candidate (`@profileId` pin or route). */
     primaryAllowedProfileIds?: readonly string[];
     /** Active account pool ID to fence account selection, rotation, and compaction strictly to the pool. */

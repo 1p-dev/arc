@@ -526,6 +526,8 @@ export async function runPreparedReply(
   const authProfileIdSource = sessionEntry?.authProfileOverrideSource;
   // The chat's own pick rotates through every account that serves it before another model (T-15b94974f8f3).
   const pickedModel = modelState.pinned === true && provider === modelState.provider && model === modelState.model;
+  // Only the operator's own pick may use a router connection (`isOperatorModelPin`): never Auto's or an agent's pin.
+  const operatorPickedModel = pickedModel && modelState.operatorPinned === true;
   const activePinnedProfileId =
     modelState.pinnedProfileId && provider === modelState.provider && model === modelState.model
       ? modelState.pinnedProfileId
@@ -595,6 +597,7 @@ export async function runPreparedReply(
       authProfileId: authProfileId ?? activePinnedProfileId,
       authProfileIdSource: authProfileId ? authProfileIdSource : activePinnedProfileId ? "user" : authProfileIdSource,
       ...(pickedModel ? { pickedModel: true } : {}),
+      ...(operatorPickedModel ? { operatorPickedModel: true } : {}),
       ...(primaryAllowedProfileIds ? { primaryAllowedProfileIds } : {}),
       ...(effectiveTurnPoolId ? { poolId: effectiveTurnPoolId } : {}),
       ...(effectiveResolvedPool ? { resolvedPool: effectiveResolvedPool } : {}),

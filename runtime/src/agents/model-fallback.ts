@@ -260,11 +260,11 @@ export type ModelFallbackRunOptions = {
    */
   poolId?: string;
   /**
-   * True when this attempt is the turn's explicitly picked model (e.g. an explicit
-   * `<router>/<model>` pick admitted on the plain router connection when no synced
-   * account serves it). Never set on automatic routes or fallback hops.
+   * True when this attempt is the operator's own `<router>/<model>` pick that no synced account serves: the runner's
+   * own account order admits the plain router connection for it. Never set on automatic routes, fallback hops, or
+   * Auto's or an agent's pin.
    */
-  pickedModel?: boolean;
+  operatorPickedModel?: boolean;
 };
 
 export type BeforeUndersizedCandidateParams = {
@@ -867,6 +867,15 @@ function resolveImageFallbackCandidates(params: {
  * subscription step can put a subscription ahead of it, and it stays a choice
  * on purpose there.
  */
+/** Auto's or an agent's pin on `<router>/<model>`, which only the operator's own pick may run. */
+function routerPinNeedsOperatorRefusal(provider: string, model: string): string {
+  return (
+    `Model "${provider}/${model}" runs only through the router itself, and only the operator's own pick may use it: ` +
+    `this chat's model was pinned by Auto or an agent. Pick the model by hand, or ask the operator to pick it. ` +
+    `No other model was tried in its place.`
+  );
+}
+
 function requestedCandidate(provider: string, model: string): ModelCandidate | undefined {
   const providerRaw = (provider ?? "").trim();
   const modelRaw = (model ?? "").trim();
@@ -1373,6 +1382,12 @@ export async function runWithModelFallback<T>(params: {
    * it, in the one Accounts order, before any other model (T-15b94974f8f3). A route's chain keeps its own order.
    */
   pickedModel?: boolean;
+  /**
+   * The pin is the operator's own pick (their picker or `/model`), not Auto's or an agent's (`isOperatorModelPin`).
+   * Only then may the requested `<router>/<model>` use the router connection itself or the synced accounts serving it;
+   * Auto's or an agent's pin there is refused plainly, never switched to another model.
+   */
+  operatorPickedModel?: boolean;
   runId?: string;
   agentDir?: string;
   /** Optional explicit fallbacks list; when provided (even empty), replaces the fallbacks the router gives for an empty context. */
@@ -1578,6 +1593,7 @@ export async function runWithModelFallback<T>(params: {
     ? declaresNoImageInput(getPrimedInputModalities(primaryCandidate.provider, primaryCandidate.model))
     : false;
 
+  const requestedRef = requestedCandidate(params.provider, params.model);
   while (sourceCandidateIndex < candidates.length || deferredCandidateIndex < deferredUndersizedCandidates.length) {
     const fromDeferredQueue = sourceCandidateIndex >= candidates.length;
     const deferred = fromDeferredQueue ? deferredUndersizedCandidates[deferredCandidateIndex++] : undefined;
@@ -1707,7 +1723,16 @@ export async function runWithModelFallback<T>(params: {
     let attemptedDuringCooldown = false;
     let transientProbeProviderForAttempt: string | null = null;
     let activeCandidateProfileIds: string[] = [];
-    const explicitModelUse = isPrimary && params.pickedModel === true ? ("on-purpose" as const) : undefined;
+    // The requested model itself (by its normalised ref too), never another candidate in its place.
+    const isRequestedCandidate =
+      requestedModel ||
+      (requestedRef !== undefined &&
+        requestedRef.provider === candidate.provider &&
+        requestedRef.model === candidate.model);
+    const explicitModelUse =
+      isRequestedCandidate && params.pickedModel === true && params.operatorPickedModel === true
+        ? ("on-purpose" as const)
+        : undefined;
     const candidateAllowedProfiles =
       candidate.allowedProfileIds && candidate.allowedProfileIds.length > 0
         ? authStore
@@ -1871,6 +1896,34 @@ export async function runWithModelFallback<T>(params: {
         candidateProviderProfiles.length > 0 &&
         candidateProviderProfiles.every((id) => isRouterConnectionAccount(authStore, id));
       if (
+        routerConnectionOnlyProvider &&
+        profileIds.length === 0 &&
+        isRequestedCandidate &&
+        params.pickedModel === true &&
+        params.operatorPickedModel !== true
+      ) {
+        // Auto's or an agent's pin on `<router>/<model>`: only the operator's own pick may use the router (D-1203 §6).
+        // Said plainly, and no other model is tried in its place.
+        const error = routerPinNeedsOperatorRefusal(candidate.provider, candidate.model);
+        attempts.push({ provider: candidate.provider, model: candidate.model, error, reason: "auth" });
+        logModelFallbackDecision({
+          decision: "skip_candidate",
+          runId: params.runId,
+          requestedProvider: params.provider,
+          requestedModel: params.model,
+          candidate,
+          attempt: i + 1,
+          total: candidates.length,
+          reason: "auth",
+          error,
+          isPrimary,
+          requestedModelMatched: requestedModel,
+          fallbackConfigured: hasFallbackCandidates,
+          profileCount: 0,
+        });
+        break;
+      }
+      if (
         (candidateAllowedProfiles !== undefined ||
           hasHardPoolFence ||
           poolFenced ||
@@ -1943,9 +1996,9 @@ export async function runWithModelFallback<T>(params: {
           });
           runOptions = { ...runOptions, allowedProfileIds: viaProfiles };
         } else if (profileIds.some((id) => isRouterConnectionAccount(authStore, id))) {
-          // Explicit `<router>/<model>` served by no synced copy: carry `pickedModel` into the runner so
-          // its own auth-order check admits the plain connection for this explicit turn.
-          runOptions = { ...runOptions, pickedModel: true };
+          // The operator's `<router>/<model>` served by no synced copy: the runner's own account order admits the
+          // plain connection for this attempt only.
+          runOptions = { ...runOptions, operatorPickedModel: true };
         }
       }
       consideredCandidates.push({ model: candidate.model, profileIds: [...profileIds] });

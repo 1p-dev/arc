@@ -70,6 +70,7 @@ import {
   resolveAgentWorkspaceDir,
 } from "../agents/agent-scope.js";
 import { ensureAuthProfileStore } from "../agents/auth-profiles.js";
+import { storedPinOrderUse } from "../agents/auth-profiles/account-use-refusal.js";
 import { resolveAuthProfileOrder } from "../agents/auth-profiles/order.js";
 import {
   parsePinnedModelOverride,
@@ -143,6 +144,7 @@ import { isEmbeddedPiRunActive } from "../agents/pi-embedded-runner/runs.js";
 import { turnTimingEnabled } from "../agents/pi-embedded-runner/turn-timing.js";
 import { runEmbeddedPiAgent } from "../agents/pi-embedded.js";
 import { operatorTimeZoneForTurn } from "../agents/prompt/operator-section.js";
+import { isOperatorModelPin } from "../agents/routing/chosen-by.js";
 import { logModelRouteDecision } from "../agents/routing/decision-log.js";
 import { formatRouteDropReason, routeDropCause } from "../agents/routing/drop-reason.js";
 import { resolveLiveSessionPoolId, sameActivePoolId } from "../agents/routing/live-session-pool.js";
@@ -564,6 +566,8 @@ function runAgentAttempt(params: {
   sessionGenerationWriteGuard: SessionGenerationWriteGuard;
   allowTransientCooldownProbe?: boolean;
   allowedProfileIds?: readonly string[];
+  /** The walk's `operatorPickedModel` for this attempt (`ModelFallbackRunOptions`). */
+  operatorPickedModel?: boolean;
   pinnedProfileId?: string;
   poolId?: string;
 }) {
@@ -834,6 +838,7 @@ function runAgentAttempt(params: {
     preDispatchFallbackTransition: params.preDispatchFallbackTransition,
     ...authProfile,
     ...(params.allowedProfileIds !== undefined ? { allowedProfileIds: params.allowedProfileIds } : {}),
+    ...(params.operatorPickedModel ? { operatorPickedModel: true } : {}),
     ...(params.poolId ? { poolId: params.poolId } : {}),
     thinkLevel: params.resolvedThinkLevel,
     verboseLevel: params.resolvedVerboseLevel,
@@ -2292,15 +2297,18 @@ async function agentCommandInternalAdmitted(
         allowedKeys: allowedModelKeys,
         inCatalog: modelCatalog?.some((entry) => modelKey(entry.provider, entry.id) === key) ?? false,
       });
+      const pinStore = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
+      const pinUse = storedPinOrderUse(pinStore, normalizedStored.provider, isOperatorModelPin(sessionEntry));
       const storedPinOutsideHardPool =
         isPoolListFenced(effectiveTurnPoolId) &&
         resolveAuthProfileOrder({
           cfg,
-          store: ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false }),
+          store: pinStore,
           provider: normalizedStored.provider,
           modelId: normalizedStored.model,
           poolId: effectiveTurnPoolId,
           routableFor: "chat",
+          ...(pinUse ? { use: pinUse } : {}),
           ...(sessionEntry?.authProfileOverride && sessionEntry.authProfileOverrideSource === "user"
             ? { named: [sessionEntry.authProfileOverride] }
             : {}),
@@ -2895,6 +2903,8 @@ async function agentCommandInternalAdmitted(
         model,
         // The chat's own pin rotates through every account that serves it before another model (T-15b94974f8f3).
         ...(pinRan ? { pickedModel: true } : {}),
+        // Only the operator's own pick may use a router connection: never Auto's or an agent's pin.
+        ...(pinRan && isOperatorModelPin(sessionEntry) ? { operatorPickedModel: true } : {}),
         ...(primaryAllowedProfileIds ? { primaryAllowedProfileIds } : {}),
         ...(effectiveRunPoolId ? { poolId: effectiveRunPoolId } : {}),
         resolvePoolId: () => {
@@ -3012,6 +3022,7 @@ async function agentCommandInternalAdmitted(
             sessionGenerationWriteGuard,
             allowTransientCooldownProbe: runOptions?.allowTransientCooldownProbe,
             ...(runOptions?.allowedProfileIds !== undefined ? { allowedProfileIds: runOptions.allowedProfileIds } : {}),
+            ...(runOptions?.operatorPickedModel ? { operatorPickedModel: true } : {}),
             ...(!poolChangedOnSwitch && activePinnedProfileId ? { pinnedProfileId: activePinnedProfileId } : {}),
             ...(attemptPoolId ? { poolId: attemptPoolId } : {}),
             onAgentEvent: (evt) => {

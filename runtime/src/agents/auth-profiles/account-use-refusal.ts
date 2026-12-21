@@ -21,6 +21,7 @@ import type { AccountUseRefusal, AvailabilityContext } from "../../canon/availab
 import { providerAccountSubject } from "../../canon/provider-account-subject.js";
 import { curatedProviderAccount } from "../../catalog/curated-models.js";
 import { accountKindForCredential } from "../account-plan-predicate.js";
+import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { type TurnContextInput, effectiveTurnUseContext } from "../turn-use-scope.js";
 import type { AuthProfileCredential, AuthProfileStore } from "./types.js";
 import { isVirtualAccountCredential } from "./virtual-account-fields.js";
@@ -95,6 +96,29 @@ export function isRouterConnectionAccount(store: AccountUseStore, profileId: str
   return Object.values(store.profiles).some(
     (credential) => isVirtualAccountCredential(credential) && credential.via.connectionProfileId === profileId,
   );
+}
+
+/** Whether `provider` is a router connection's own provider (`cliproxy`), whose plain connection has copies behind it. */
+export function providerIsRouterConnection(store: AccountUseStore, provider: string): boolean {
+  const key = normalizeProviderIdForAuth(provider);
+  return Object.entries(store.profiles).some(
+    ([id, credential]) =>
+      normalizeProviderIdForAuth(credential.provider) === key && isRouterConnectionAccount(store, id),
+  );
+}
+
+/**
+ * The `use` a stored pin's "is it in the pool" check asks with. The operator's own pick is on purpose, so its
+ * `<router>/<model>` finds the router (`order.ts`). Auto's or an agent's pin on a router model asks the same, so the
+ * pin is kept and the walk refuses it plainly (`routerPinNeedsOperatorRefusal`) rather than the turn moving to the
+ * route's model unseen. Any other pin asks as before.
+ */
+export function storedPinOrderUse(
+  store: AccountUseStore,
+  provider: string,
+  operatorPick: boolean,
+): "on-purpose" | undefined {
+  return operatorPick || providerIsRouterConnection(store, provider) ? "on-purpose" : undefined;
 }
 
 /** The plain reason a router connection gives when asked to set a switch. */

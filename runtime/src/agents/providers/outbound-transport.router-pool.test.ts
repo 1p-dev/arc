@@ -19,6 +19,7 @@ import {
 } from "../routing/pools-store.js";
 import { closeRoutingStore, setRoutingDbPathForTests } from "../routing/store.js";
 import { OutboundTransportError, prepareOutboundStreamCall, resolveOutboundTransport } from "./outbound-transport.js";
+import { recordAccountModelList, resetAccountModelListsForTests } from "./router-account-lists.js";
 import { clearVirtualAccountAdaptersForTests, registerVirtualAccountAdapter } from "./virtual-account-adapter.js";
 
 // The router connection's plain pool (Use in Arc 03 row 7): an unprefixed call to `cliproxy:default` lets the router
@@ -478,14 +479,23 @@ describe("the router's plain pool across account pools", () => {
       strategy: { kind: "inherit" },
     });
 
-    // Explicit pick of a model no synced account serves resolves cliproxy:default cleanly.
+    // The operator's pick of a model no synced account serves (`use: "on-purpose"`, as the runner asks for it)
+    // resolves cliproxy:default cleanly.
     const explicitForms = [
       { poolId: DEFAULT_ACCOUNT_POOL_ID, use: "on-purpose" as const },
       { use: "on-purpose" as const },
+      { profileId: "cliproxy:default", poolId: DEFAULT_ACCOUNT_POOL_ID, use: "on-purpose" as const },
+      { profileId: "cliproxy:default", routableFor: "chat" as const, use: "on-purpose" as const },
+      { profileId: "cliproxy:default", use: "on-purpose" as const },
+    ];
+    // Naming the connection alone (a `@cliproxy:default` pin riding a failover hop) is not a pick of the model.
+    for (const extra of [
       { profileId: "cliproxy:default", poolId: DEFAULT_ACCOUNT_POOL_ID },
       { profileId: "cliproxy:default", routableFor: "chat" as const },
       { profileId: "cliproxy:default" },
-    ];
+    ]) {
+      await expect(getApiKeyForModel({ model: unservedCliproxyModel, store: s, ...extra })).rejects.toThrow();
+    }
     for (const extra of explicitForms) {
       const resolved = await getApiKeyForModel({
         model: unservedCliproxyModel,
@@ -701,6 +711,7 @@ describe("the router's plain pool across account pools", () => {
         provider: "cliproxy",
         model: "claude-opus-5-5",
         pickedModel: true,
+        operatorPickedModel: true,
         poolId: DEFAULT_ACCOUNT_POOL_ID,
         fallbacksOverride: [],
         run: servedRun,
@@ -715,7 +726,8 @@ describe("the router's plain pool across account pools", () => {
         }),
       );
 
-      // 2. Explicit pick of cliproxy/unprefixed-model (no synced copy serves it) dispatches on cliproxy with pickedModel: true.
+      // 2. The operator's pick of cliproxy/unprefixed-model (no synced copy serves it) dispatches on cliproxy, and tells
+      // the runner so (operatorPickedModel).
       const unservedRun = vi.fn(async () => "served-plain");
       const unservedRes = await runWithModelFallback({
         cfg: {},
@@ -723,6 +735,7 @@ describe("the router's plain pool across account pools", () => {
         provider: "cliproxy",
         model: "unprefixed-model",
         pickedModel: true,
+        operatorPickedModel: true,
         poolId: DEFAULT_ACCOUNT_POOL_ID,
         fallbacksOverride: [],
         run: unservedRun,
@@ -732,7 +745,7 @@ describe("the router's plain pool across account pools", () => {
       expect(unservedRun).toHaveBeenCalledWith(
         "cliproxy",
         "unprefixed-model",
-        expect.objectContaining({ pickedModel: true }),
+        expect.objectContaining({ operatorPickedModel: true }),
       );
 
       // 3. Failover to cliproxy/unprefixed-model (not an explicit pick) NEVER admits cliproxy:default, even if accountPlace lacks not_routable.
@@ -773,6 +786,102 @@ describe("the router's plain pool across account pools", () => {
         process.env.PLAYER_ONE_AUTH_SINGLE_STORE = prevSingleStore;
       }
       recheckAuthSingleStoreEnabled();
+    }
+  });
+  it("refuses Auto's or an agent's pin on cliproxy/<model> plainly, served or not, and tries no other model", async () => {
+    const prevSingleStore = process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
+    process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
+    recheckAuthSingleStoreEnabled();
+    try {
+      const agentDir = path.join(tmpDir, "agent");
+      fs.mkdirSync(agentDir, { recursive: true });
+      fs.writeFileSync(path.join(agentDir, "auth-profiles.json"), JSON.stringify(store()), "utf8");
+      clearRuntimeAuthProfileStoreSnapshots();
+      writeAccountPool({
+        id: DEFAULT_ACCOUNT_POOL_ID,
+        name: DEFAULT_ACCOUNT_POOL_NAME,
+        isDefault: true,
+        accountOrder: ["anthropic:via:cliproxy:a1", "anthropic:via:cliproxy:a2", "openai:key"],
+        strategy: { kind: "inherit" },
+      });
+      for (const model of ["unprefixed-model", "claude-opus-5-5"]) {
+        // A pin that is not the operator's (pickedModel without operatorPickedModel), with a fallback that would serve.
+        const run = vi.fn(async () => "unexpected");
+        await expect(
+          runWithModelFallback({
+            cfg: {},
+            agentDir,
+            provider: "cliproxy",
+            model,
+            pickedModel: true,
+            poolId: DEFAULT_ACCOUNT_POOL_ID,
+            fallbacksOverride: ["openai/gpt-test-a"],
+            run,
+          }),
+        ).rejects.toThrow(/only the operator's own pick may use it.*Pick the model by hand, or ask the operator/);
+        expect(run).not.toHaveBeenCalled();
+      }
+    } finally {
+      clearRuntimeAuthProfileStoreSnapshots();
+      if (prevSingleStore === undefined) {
+        delete process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
+      } else {
+        process.env.PLAYER_ONE_AUTH_SINGLE_STORE = prevSingleStore;
+      }
+      recheckAuthSingleStoreEnabled();
+    }
+  });
+
+  it("admits the router only for a chat model picked on purpose: never an account named on the row, nor another kind", () => {
+    const s = store();
+    writeAccountPool({
+      id: DEFAULT_ACCOUNT_POOL_ID,
+      name: DEFAULT_ACCOUNT_POOL_NAME,
+      isDefault: true,
+      accountOrder: ["anthropic:via:cliproxy:a1", "anthropic:via:cliproxy:a2"],
+      strategy: { kind: "inherit" },
+    });
+    const base = {
+      store: s,
+      provider: "cliproxy",
+      modelId: "unprefixed-model",
+      poolId: DEFAULT_ACCOUNT_POOL_ID,
+    } as const;
+    // A user `@cliproxy:default` pin rides every hop as `named`: it does not make a failover hop a pick.
+    expect(resolveAuthProfileOrder({ ...base, routableFor: "chat", named: ["cliproxy:default"] })).toEqual([]);
+    expect(resolveAuthProfileOrder({ ...base, named: ["cliproxy:default"] })).toEqual([]);
+    // An agent's side call naming the model (an image, say) is on purpose for its kind, never the operator's chat pick.
+    expect(resolveAuthProfileOrder({ ...base, routableFor: "image", use: "on-purpose" })).toEqual([]);
+    expect(resolveAuthProfileOrder({ ...base, routableFor: "chat", use: "on-purpose" })).toEqual(["cliproxy:default"]);
+  });
+
+  it("does not redirect to a copy whose own key's model list leaves the model out", () => {
+    resetAccountModelListsForTests();
+    try {
+      const s = store();
+      writeAccountPool({
+        id: DEFAULT_ACCOUNT_POOL_ID,
+        name: DEFAULT_ACCOUNT_POOL_NAME,
+        isDefault: true,
+        accountOrder: ["anthropic:via:cliproxy:a1", "anthropic:via:cliproxy:a2"],
+        strategy: { kind: "inherit" },
+      });
+      void recordAccountModelList("cliproxy", "anthropic:via:cliproxy:a1", {
+        models: [{ id: "claude-other" } as never],
+        fetchedAt: Date.now(),
+      });
+      expect(
+        resolveAuthProfileOrder({
+          store: s,
+          provider: "cliproxy",
+          modelId: "claude-opus-5-5",
+          poolId: DEFAULT_ACCOUNT_POOL_ID,
+          routableFor: "chat",
+          use: "on-purpose",
+        }),
+      ).toEqual(["anthropic:via:cliproxy:a2"]);
+    } finally {
+      resetAccountModelListsForTests();
     }
   });
 });

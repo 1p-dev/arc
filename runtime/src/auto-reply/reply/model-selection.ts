@@ -1,3 +1,4 @@
+import { storedPinOrderUse } from "../../agents/auth-profiles/account-use-refusal.js";
 import { resolveAuthProfileOrder } from "../../agents/auth-profiles/order.js";
 import {
   parsePinnedModelOverride,
@@ -24,6 +25,7 @@ import {
   sessionRowPoolInput,
   type ResolvedPoolRef,
 } from "../../agents/routing/active-pool.js";
+import { isOperatorModelPin } from "../../agents/routing/chosen-by.js";
 import { logModelRouteDecision } from "../../agents/routing/decision-log.js";
 import { isPoolListFenced } from "../../agents/routing/pools-store.js";
 import type { ResolvedRoute } from "../../agents/routing/router.js";
@@ -64,6 +66,8 @@ type ModelSelectionState = {
   route?: ResolvedRoute;
   /** The run is on the chat's own pin (its own or a thread parent's), not on a route's row (T-15b94974f8f3). */
   pinned?: boolean;
+  /** That pin is the operator's own pick (`isOperatorModelPin`): only then may a `<router>/<model>` use the router. */
+  operatorPinned?: boolean;
   /** Optional hard payer-affinity profile ID carried on the stored pin or route primary. */
   pinnedProfileId?: string;
 };
@@ -93,6 +97,8 @@ export type StoredModelOverride = {
   authProfileOverride?: string;
   authProfileOverrideSource?: "auto" | "user";
   source: "session" | "parent";
+  /** The pin is the operator's own pick on the entry it came from (`isOperatorModelPin`), not Auto's or an agent's. */
+  operatorPick?: true;
 };
 
 function resolveModelOverrideFromEntry(entry?: SessionEntry): {
@@ -185,7 +191,7 @@ function resolveStoredModelOverrideInternal(params: {
   });
   const direct = resolveModelOverrideFromEntry(params.sessionEntry);
   if (direct) {
-    return { ...direct, source: "session" };
+    return { ...direct, source: "session", ...(isOperatorModelPin(params.sessionEntry) ? { operatorPick: true } : {}) };
   }
   const parentKey = resolveParentSessionKeyCandidate({
     sessionKey: params.sessionKey,
@@ -208,7 +214,7 @@ function resolveStoredModelOverrideInternal(params: {
   if (!parentOverride) {
     return null;
   }
-  return { ...parentOverride, source: "parent" };
+  return { ...parentOverride, source: "parent", ...(isOperatorModelPin(parentEntry) ? { operatorPick: true } : {}) };
 }
 
 export function resolveStoredModelOverride(params: {
@@ -517,6 +523,7 @@ export async function createModelSelectionState(params: {
   // the regular session/parent model override behavior.
   const skipStoredOverride = params.hasResolvedSentryModelOverride === true;
   let pinRan = false;
+  let operatorPinRan = false;
   let pinnedProfileId: string | undefined;
   if (storedOverride?.model && !skipStoredOverride) {
     const parsedStored = parsePinnedModelOverride(storedOverride.model);
@@ -527,6 +534,11 @@ export async function createModelSelectionState(params: {
     if (normalizedStoredOverride && isPoolListFenced(activePoolId)) {
       const { ensureAuthProfileStore } = await import("../../agents/auth-profiles.runtime.js");
       const poolStore = ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
+      const pinUse = storedPinOrderUse(
+        poolStore,
+        normalizedStoredOverride.provider,
+        storedOverride.operatorPick === true,
+      );
       storedPinOutsideHardPool =
         resolveAuthProfileOrder({
           cfg,
@@ -535,6 +547,7 @@ export async function createModelSelectionState(params: {
           modelId: normalizedStoredOverride.model,
           poolId: activePoolId,
           routableFor: "chat",
+          ...(pinUse ? { use: pinUse } : {}),
           ...(storedOverride.authProfileOverride && storedOverride.authProfileOverrideSource === "user"
             ? { named: [storedOverride.authProfileOverride] }
             : {}),
@@ -544,6 +557,7 @@ export async function createModelSelectionState(params: {
       provider = normalizedStoredOverride.provider;
       model = normalizedStoredOverride.model;
       pinRan = true;
+      operatorPinRan = storedOverride.operatorPick === true;
       const { ensureAuthProfileStore: pinStore } = await import("../../agents/auth-profiles.runtime.js");
       pinnedProfileId = resolveStoredSessionPinProfileId({
         modelOverride: storedOverride.model,
@@ -667,6 +681,7 @@ export async function createModelSelectionState(params: {
     needsModelCatalog,
     route: params.route,
     ...(pinRan ? { pinned: true } : {}),
+    ...(operatorPinRan ? { operatorPinned: true } : {}),
     ...(pinnedProfileId ? { pinnedProfileId } : {}),
   };
 }

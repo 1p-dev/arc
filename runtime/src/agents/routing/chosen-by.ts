@@ -74,6 +74,15 @@ export function sessionModelChosenBy(entry: SessionEntry | undefined): ModelChos
   return choice?.via === "route" ? auto() : undefined;
 }
 
+/**
+ * Whether the chat's stored pin is the operator's own pick (their picker or `/model`): a pin with no actor stamp
+ * (`modelInitiatedBy` absent, as every operator write leaves it), not Auto's or an agent's, and not a plan's model or
+ * a promoted fallback. Only such a pin names its model on purpose for the router connection (`order.ts`).
+ */
+export function isOperatorModelPin(entry: SessionEntry | undefined): boolean {
+  return sessionModelChosenBy(entry)?.by === "you";
+}
+
 /** Whether a rule is an agent's own models: one condition, on that agent (agents/tools/routing-chain-order.ts). */
 function isAgentModelsRule(rule: RoutingRule): boolean {
   return rule.when.length === 1 && rule.when[0]?.provider === "agent";

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import type { RoutingRule } from "../../config/types.model-routing.js";
 import { chatRoutingContext } from "./chat-context.js";
-import { routeModelChosenBy, sessionModelChosenBy } from "./chosen-by.js";
+import { isOperatorModelPin, routeModelChosenBy, sessionModelChosenBy } from "./chosen-by.js";
 import type { ResolvedRoute } from "./router.js";
 
 // The chat's model chip says what chose the model, from the runtime's own records (the production sweep, phase 1).
@@ -118,5 +118,17 @@ describe("chatRoutingContext", () => {
       setPlayerOneDbPathForTests(null);
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("isOperatorModelPin: only the operator's own pick names a router model on purpose", () => {
+  it("is true only for an unstamped pin", () => {
+    expect(isOperatorModelPin(pinned())).toBe(true);
+    expect(isOperatorModelPin(pinned({ modelInitiatedBy: "auto" }))).toBe(false);
+    expect(isOperatorModelPin(pinned({ modelInitiatedBy: "agent" }))).toBe(false);
+    expect(isOperatorModelPin(pinned({ modelOnPlan: { from: "openai/gpt-5" } }))).toBe(false);
+    expect(isOperatorModelPin(pinned({ modelPromotedFrom: "openai/gpt-5" }))).toBe(false);
+    expect(isOperatorModelPin({ sessionId: "s", updatedAt: 1 } as SessionEntry)).toBe(false);
+    expect(isOperatorModelPin(undefined)).toBe(false);
   });
 });

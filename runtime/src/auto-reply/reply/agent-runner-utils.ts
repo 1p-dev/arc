@@ -119,6 +119,7 @@ export function resolveModelFallbackOptions(run: FollowupRun["run"]) {
     provider: run.provider,
     model: run.model,
     ...(run.pickedModel ? { pickedModel: true } : {}),
+    ...(run.operatorPickedModel ? { operatorPickedModel: true } : {}),
     ...(run.primaryAllowedProfileIds ? { primaryAllowedProfileIds: run.primaryAllowedProfileIds } : {}),
     ...(run.poolId ? { poolId: run.poolId } : {}),
     agentDir: run.agentDir,

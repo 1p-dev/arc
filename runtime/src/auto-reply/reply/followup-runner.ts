@@ -308,6 +308,7 @@ export function createFollowupRunner(params: {
           provider: queued.run.provider,
           model: queued.run.model,
           ...(queued.run.pickedModel ? { pickedModel: true } : {}),
+          ...(queued.run.operatorPickedModel ? { operatorPickedModel: true } : {}),
           ...(queued.run.primaryAllowedProfileIds
             ? { primaryAllowedProfileIds: queued.run.primaryAllowedProfileIds }
             : {}),
@@ -421,6 +422,7 @@ export function createFollowupRunner(params: {
                         : {}),
                     }
                   : {}),
+                ...(runOptions?.operatorPickedModel ? { operatorPickedModel: true } : {}),
                 // Per candidate, not per run: a fallback serving in place of
                 // the requested model runs at ITS own effort, never at the
                 // level the requested model's entry or the chat's pin named

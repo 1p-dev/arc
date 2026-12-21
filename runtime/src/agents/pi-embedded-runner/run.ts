@@ -977,7 +977,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 : undefined;
             let allProfileCandidates: string[];
             let poolFenced = false;
-            const explicitModelUse = params.pickedModel === true ? ("on-purpose" as const) : undefined;
+            const explicitModelUse = params.operatorPickedModel === true ? ("on-purpose" as const) : undefined;
             if (preferredAbsentDirectSubCred) {
               allProfileCandidates = [];
             } else if (hasHardPoolFence) {

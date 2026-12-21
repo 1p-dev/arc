@@ -438,22 +438,28 @@ function resolveFullAuthProfileOrderWithFence(params: AuthProfileOrderParams): {
       return true;
     });
     // D-1203 §6: once individual accounts sync behind a router, its plain connection is NEVER admitted in
-    // automatic order or failover. Only an explicit `<router>/<model>` pick (`use === "on-purpose"`, or
-    // `named` naming the connection with a `modelId`) may resolve it:
+    // automatic order or failover. Only the operator's own `<router>/<model>` pick (`use === "on-purpose"`, which
+    // callers set only for that pick; an account named on the row is not enough) may resolve it:
     // - If any synced account behind that router in this pool serves `modelId`, route through those via
     //   accounts in pool order instead of the plain connection.
     // - Only when NO synced account behind that router in this pool serves `modelId` — and every copy behind
     //   the router belongs to this pool and is allowed for this turn — admit the plain connection.
-    const hasExplicitModel = Boolean(params.modelId?.trim());
+    // A side call of another kind (an image an agent names, say) is never the operator's pick of a chat model.
+    const operatorPickedModel =
+      Boolean(params.modelId?.trim()) && params.use === "on-purpose" && (params.routableFor ?? "chat") === "chat";
     const inPoolSet = new Set(inPool);
     const redirectedViaIds = new Set<string>();
     for (const connId of routerConnections) {
-      const isExplicitRouterModelPick =
-        hasExplicitModel && (params.use === "on-purpose" || Boolean(params.named?.includes(connId)));
-      if (!isExplicitRouterModelPick) {
+      if (!operatorPickedModel) {
         continue;
       }
-      const servingCopies = routerConnectionCopiesServingModelInPool(store, connId, pool.accountOrder, params.modelId);
+      // A copy whose own key's model list leaves the model out does not serve it (`virtualProfileServesModel`).
+      const servingCopies = routerConnectionCopiesServingModelInPool(
+        store,
+        connId,
+        pool.accountOrder,
+        params.modelId,
+      ).filter((copyId) => accountListsModel(copyId, params.modelId) !== false);
       if (servingCopies.length > 0) {
         for (const copyId of servingCopies) {
           if (!inPoolSet.has(copyId)) {
