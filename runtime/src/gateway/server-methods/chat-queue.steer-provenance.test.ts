@@ -8,7 +8,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createSessionInputDeliveryService } from "../../agents/session-input/service.js";
 import { createSessionInputQueueStore } from "../../agents/session-input/store.js";
-import type { StoredSessionInputPayload } from "../../agents/session-input/types.js";
+import { hasTrustedOwnerTurnAuthorization, type StoredSessionInputPayload } from "../../agents/session-input/types.js";
 import { migratePlayerOneDb } from "../../player-one-db/schema.js";
 import {
   clearGatewayComposerQueueService,
@@ -401,6 +401,35 @@ describe("chat.queue.edit: only the operator, or the kind of connection that que
     expect(storedText("host-row")).toBe("hi there");
     expect(payload.ownerTurnAuthorized).toBe(true);
     expect(payload.steerProvenance).toBeUndefined();
+  });
+
+  it("in a hosted chat the operator's own app queues the owner's words, whose owner-turn stamp holds at drain", async () => {
+    mocks.hostedChat = true;
+    const ownerApp = browserClient(undefined, { app: OWNER_APP });
+    expect((await enqueue({ idempotencyKey: "app-host", text: "hi" }, ownerApp)).ok).toBe(true);
+    const queued = storedPayload("app-host");
+    expect(queued.ownerTurnAuthorized).toBe(true);
+    expect(queued.input.kind === "user" && queued.input.inputProvenance).toMatchObject({
+      localAuthor: { kind: "owner" },
+    });
+    // The check the queue's drain holds every stored row to (`validateStoredPayload`).
+    expect(hasTrustedOwnerTurnAuthorization(queued)).toBe(true);
+
+    expect((await edit({ idempotencyKey: "app-host", text: "hi there" }, ownerApp)).ok).toBe(true);
+    const edited = storedPayload("app-host");
+    expect(storedText("app-host")).toBe("hi there");
+    expect(hasTrustedOwnerTurnAuthorization(edited)).toBe(true);
+  });
+
+  it("in a hosted chat an app that is not the owner keeps its own provenance", async () => {
+    mocks.hostedChat = true;
+    const app = browserClient(undefined, { app: OUTSIDE_APP });
+    expect((await enqueue({ idempotencyKey: "outside-host", text: "hi" }, app)).ok).toBe(true);
+    const queued = storedPayload("outside-host");
+    expect(queued.input.kind === "user" && queued.input.inputProvenance).toMatchObject({
+      sourceChannel: "arc-app",
+      origin: "api",
+    });
   });
 
   it("the operator editing someone else's voice row gives it no steer stamp: the transcript is still that person's", async () => {

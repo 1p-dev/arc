@@ -368,7 +368,8 @@ function composerSteerProvenance(
 /**
  * The provenance a composer row this connection queues states on its input, in the one place both the enqueue and the
  * edit's author check read it: a hosted chat's owner, an app (`appSenderFields`) or a software caller
- * (`platformCallerSenderFields`), the later winning as the enqueue's spreads always did; none for anyone else.
+ * (`platformCallerSenderFields`), the later winning as the enqueue's spreads always did; none for anyone else. In a
+ * hosted chat an app that acts as the owner states the hosted owner's provenance, as the owner's own page does.
  */
 function composerStatedProvenance(
   client: GatewayRequestHandlerOptions["client"],
@@ -378,9 +379,15 @@ function composerStatedProvenance(
   if (platformStated) {
     return platformStated;
   }
-  const appStated = appSenderFields(client).queuedInput.inputProvenance;
+  const appSender = appSenderFields(client);
+  const appStated = appSender.queuedInput.inputProvenance;
   if (appStated) {
-    return appStated;
+    // In a chat another instance opened, an app that acts as the owner is the owner writing, as their UI is: its row
+    // states the hosted owner's provenance, the one the owner-turn stamp is held to (`hasTrustedOwnerTurnAuthorization`).
+    // Any other app keeps its own.
+    return appSender.ownerConnection.ownerApp === true && isA2aHostedChat(canonicalKey)
+      ? A2A_HOSTED_OWNER_PROVENANCE
+      : appStated;
   }
   return isA2aHostedChat(canonicalKey) ? A2A_HOSTED_OWNER_PROVENANCE : undefined;
 }
