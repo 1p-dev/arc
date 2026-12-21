@@ -115,19 +115,29 @@ export function foldStatusPresentation(status: string | null | undefined): FoldS
   };
 }
 
-export function foldBindingPresentation(status: MemorySystemFoldStatus | null | undefined) {
+export function foldBindingPresentation(
+  status: MemorySystemFoldStatus | null | undefined,
+  server?: FoldStatus | null,
+): FoldStatusPresentation {
   if (!status) {
     return {
       label: "Unknown",
       description: "The search connection could not be checked.",
-      tone: "unknown" as const,
+      tone: "unknown",
     };
   }
   if (!status.configured || status.health === "unbound") {
     return {
       label: "Not connected",
       description: "Connect search to make this Memory Space available to recall.",
-      tone: "unknown" as const,
+      tone: "unknown",
+    };
+  }
+  if (foldTabServerNotAnswering(status, server)) {
+    return {
+      label: "Not answering",
+      description: "",
+      tone: "error",
     };
   }
   if (
@@ -139,10 +149,59 @@ export function foldBindingPresentation(status: MemorySystemFoldStatus | null | 
     return {
       label: "Needs repair",
       description: "Repair the search connection before checking its index.",
-      tone: "error" as const,
+      tone: "error",
+    };
+  }
+  if (foldTabWaitingForAiAccount(status)) {
+    return {
+      label: "Waiting for an AI account",
+      description: "Indexing starts by itself within a minute of connecting one.",
+      tone: "waiting",
     };
   }
   return foldStatusPresentation(memoryRuntimeHealth(status)?.status ?? "ready");
+}
+
+/** Shared reason shown on disabled Fold tab controls while indexing waits for an AI account. */
+export const FOLD_WAITING_FOR_AI_ACCOUNT_REASON =
+  "Waiting for an AI account. Indexing starts by itself within a minute of connecting one.";
+
+/**
+ * Whether this Memory Space's Fold index is waiting for an AI account: Fold
+ * paused the indexing job with `provider_unavailable` and the runtime confirmed
+ * no chat model is connected yet, while the operator has not manually paused
+ * indexing.
+ */
+export function foldTabWaitingForAiAccount(
+  status: MemorySystemFoldStatus | null | undefined,
+): boolean {
+  if (!status || !status.configured || status.health !== "live") {
+    return false;
+  }
+  if (status.waiting_for_ai_account !== true) {
+    return false;
+  }
+  return !foldHealthIsPaused(memoryRuntimeHealth(status));
+}
+
+/**
+ * Whether Fold itself is configured and its health check failed. Applies on
+ * both self-hosted and hosted installs; shell-level hints additionally require
+ * `selfHosted: true` (`foldNotAnsweringHintShows`).
+ */
+export function foldServerNotAnswering(server: FoldStatus | null | undefined): boolean {
+  return server?.configured === true && server.healthy === false;
+}
+
+/**
+ * Whether a Memory Space's `dead_binding` reading is caused by Fold not
+ * answering rather than a missing project, so repair actions would only fail.
+ */
+export function foldTabServerNotAnswering(
+  binding: MemorySystemFoldStatus | null | undefined,
+  server: FoldStatus | null | undefined,
+): boolean {
+  return binding?.health === "dead_binding" && foldServerNotAnswering(server);
 }
 
 /**
@@ -152,7 +211,7 @@ export function foldBindingPresentation(status: MemorySystemFoldStatus | null | 
  * it never sees a hint it has no shell to follow; no reading means no hint.
  */
 export function foldNotAnsweringHintShows(server: FoldStatus | null | undefined): boolean {
-  return server?.configured === true && server.healthy === false && server.selfHosted === true;
+  return foldServerNotAnswering(server) && server?.selfHosted === true;
 }
 
 /**
@@ -164,7 +223,7 @@ export function foldTabNotAnsweringHintShows(
   binding: MemorySystemFoldStatus | null | undefined,
   server: FoldStatus | null | undefined,
 ): boolean {
-  return binding?.health === "dead_binding" && foldNotAnsweringHintShows(server);
+  return foldTabServerNotAnswering(binding, server) && server?.selfHosted === true;
 }
 
 /** One line saying why memory search is off and where to look, for a self-hosted install whose Fold is down. */
@@ -237,17 +296,19 @@ export function foldProgressPercent(health: FoldRuntimeHealth | null | undefined
 
 export function FoldStatusBadge({
   status,
+  presentation: explicitPresentation,
   className,
 }: {
-  status: string | null | undefined;
+  status?: string | null;
+  presentation?: FoldStatusPresentation;
   className?: string;
 }) {
-  const presentation = foldStatusPresentation(status);
+  const presentation = explicitPresentation ?? foldStatusPresentation(status);
   return (
     <Badge
       variant="outline"
       className={cn("gap-1.5 whitespace-nowrap", STATUS_CLASSES[presentation.tone], className)}
-      title={presentation.description}
+      title={presentation.description || undefined}
     >
       <span className="h-1.5 w-1.5 rounded-full bg-current [corner-shape:round]" aria-hidden="true" />
       {presentation.label}

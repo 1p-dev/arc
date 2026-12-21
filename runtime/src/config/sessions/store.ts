@@ -1424,27 +1424,48 @@ function resolveMutableSessionStoreKey(store: Record<string, SessionEntry>, sess
   return Object.keys(store).find((key) => normalizeStoreSessionKey(key) === normalized);
 }
 
-function collectAcpMetadataSnapshot(
-  store: Record<string, SessionEntry>,
-): Map<string, NonNullable<SessionEntry["acp"]>> {
-  const snapshot = new Map<string, NonNullable<SessionEntry["acp"]>>();
+type MultiKeyPreservedSnapshot = {
+  acpByKey: Map<string, NonNullable<SessionEntry["acp"]>>;
+  /**
+   * Live `sessionTarget` state keyed by normalized session key for every row
+   * present before the mutation. `undefined` marks an existing row with no
+   * target (absent-live), so a stale snapshot cannot resurrect one onto it; a
+   * defined value marks a bound target that multi-key lifecycle writes cannot
+   * drop or overwrite.
+   */
+  sessionTargetByNormalizedKey: Map<string, SessionEntry["sessionTarget"]>;
+};
+
+function collectMultiKeyPreservedSnapshot(store: Record<string, SessionEntry>): MultiKeyPreservedSnapshot {
+  const acpByKey = new Map<string, NonNullable<SessionEntry["acp"]>>();
+  const sessionTargetByNormalizedKey = new Map<string, SessionEntry["sessionTarget"]>();
   for (const [sessionKey, entry] of Object.entries(store)) {
-    if (entry?.acp) {
-      snapshot.set(sessionKey, entry.acp);
+    if (!entry) {
+      continue;
+    }
+    if (entry.acp) {
+      acpByKey.set(sessionKey, entry.acp);
+    }
+    const normalizedKey = normalizeStoreSessionKey(sessionKey);
+    if (!sessionTargetByNormalizedKey.has(normalizedKey) || entry.sessionTarget !== undefined) {
+      sessionTargetByNormalizedKey.set(
+        normalizedKey,
+        entry.sessionTarget !== undefined ? structuredClone(entry.sessionTarget) : undefined,
+      );
     }
   }
-  return snapshot;
+  return { acpByKey, sessionTargetByNormalizedKey };
 }
 
-function preserveExistingAcpMetadata(params: {
-  previousAcpByKey: Map<string, NonNullable<SessionEntry["acp"]>>;
+function preserveMultiKeyOwnedState(params: {
+  snapshot: MultiKeyPreservedSnapshot;
   nextStore: Record<string, SessionEntry>;
-  allowDropSessionKeys?: string[];
+  allowDropAcpSessionKeys?: string[];
 }): void {
-  const allowDrop = new Set((params.allowDropSessionKeys ?? []).map((key) => normalizeStoreSessionKey(key)));
-  for (const [previousKey, previousAcp] of params.previousAcpByKey.entries()) {
+  const allowDropAcp = new Set((params.allowDropAcpSessionKeys ?? []).map((key) => normalizeStoreSessionKey(key)));
+  for (const [previousKey, previousAcp] of params.snapshot.acpByKey.entries()) {
     const normalizedKey = normalizeStoreSessionKey(previousKey);
-    if (allowDrop.has(normalizedKey)) {
+    if (allowDropAcp.has(normalizedKey)) {
       continue;
     }
     const nextKey = resolveMutableSessionStoreKey(params.nextStore, previousKey);
@@ -1459,6 +1480,29 @@ function preserveExistingAcpMetadata(params: {
       ...nextEntry,
       acp: previousAcp,
     };
+  }
+  for (const [nextKey, nextEntry] of Object.entries(params.nextStore)) {
+    if (!nextEntry) {
+      continue;
+    }
+    const normalizedKey = normalizeStoreSessionKey(nextKey);
+    if (!params.snapshot.sessionTargetByNormalizedKey.has(normalizedKey)) {
+      continue;
+    }
+    const liveTarget = params.snapshot.sessionTargetByNormalizedKey.get(normalizedKey);
+    if (liveTarget === undefined) {
+      if (nextEntry.sessionTarget !== undefined) {
+        const { sessionTarget: _stale, ...rest } = nextEntry;
+        params.nextStore[nextKey] = rest;
+      }
+      continue;
+    }
+    if (!isDeepStrictEqual(nextEntry.sessionTarget, liveTarget)) {
+      params.nextStore[nextKey] = {
+        ...nextEntry,
+        sessionTarget: liveTarget,
+      };
+    }
   }
 }
 
@@ -1583,12 +1627,12 @@ export async function updateSessionStore<T>(
     // the DB; the generic whole-map mutator is the rare/Phase-2 path -- single-
     // entry callers go through updateSessionStoreEntry (one-row point write).
     const store = loadSessionStore(storePath, caller);
-    const previousAcpByKey = collectAcpMetadataSnapshot(store);
+    const preserved = collectMultiKeyPreservedSnapshot(store);
     const result = await mutator(store);
-    preserveExistingAcpMetadata({
-      previousAcpByKey,
+    preserveMultiKeyOwnedState({
+      snapshot: preserved,
       nextStore: store,
-      allowDropSessionKeys: opts?.allowDropAcpMetaSessionKeys,
+      allowDropAcpSessionKeys: opts?.allowDropAcpMetaSessionKeys,
     });
     await saveSessionStoreUnlocked(storePath, store, opts);
     return result;
@@ -1661,14 +1705,14 @@ export async function updateSessionStoreKeys<T>(params: {
       store[key] = entry;
     }
     const before = structuredClone(store);
-    const previousAcpByKey = collectAcpMetadataSnapshot(store);
+    const preserved = collectMultiKeyPreservedSnapshot(store);
 
     const result = await mutate(store);
 
-    preserveExistingAcpMetadata({
-      previousAcpByKey,
+    preserveMultiKeyOwnedState({
+      snapshot: preserved,
       nextStore: store,
-      allowDropSessionKeys: params.allowDropAcpMetaSessionKeys,
+      allowDropAcpSessionKeys: params.allowDropAcpMetaSessionKeys,
     });
 
     const removed: string[] = [];
@@ -1820,8 +1864,10 @@ function changedPluginSessionState(
       "harnessAccounts",
       "poolId",
       "poolAssignedBy",
+      "poolInheritedFromOperator",
       "poolCoversChildren",
       "pairedWith",
+      "sessionTarget",
       ...LIVE_ROW_PLACE_FIELDS,
     ] as const
   ).filter((field) => existing[field] === undefined && next[field] !== undefined);
@@ -1861,9 +1907,13 @@ function changedPluginSessionState(
     // The session's account pool assignment, written out of band via partial updates.
     (existing.poolId !== undefined && existing.poolId !== next.poolId) ||
     (existing.poolAssignedBy !== undefined && existing.poolAssignedBy !== next.poolAssignedBy) ||
+    (existing.poolInheritedFromOperator !== undefined &&
+      existing.poolInheritedFromOperator !== next.poolInheritedFromOperator) ||
     (existing.poolCoversChildren !== undefined && existing.poolCoversChildren !== next.poolCoversChildren) ||
     // One-job peer pairing written at `teammate(action="start", pairWith=...)` (`sessions/paired-session-store.ts`).
-    (existing.pairedWith !== undefined && !isDeepStrictEqual(existing.pairedWith, next.pairedWith));
+    (existing.pairedWith !== undefined && !isDeepStrictEqual(existing.pairedWith, next.pairedWith)) ||
+    // Runtime-authored per-session execution target (`sessions/session-target-store.ts`).
+    (existing.sessionTarget !== undefined && !isDeepStrictEqual(existing.sessionTarget, next.sessionTarget));
   // A session's place, which only a move changes, and through the partial
   // update: a full-value write that differs from a set place is a stale one.
   const placeChanged = LIVE_ROW_PLACE_FIELDS.filter(

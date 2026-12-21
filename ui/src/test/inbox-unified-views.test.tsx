@@ -4,7 +4,6 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AlertsHistoryPanel } from "@/components/notifications/AlertsHistoryPanel";
-import { AlertsWaitingSection } from "@/components/notifications/AlertsWaitingSection";
 import type { InboxFacetCounts, OperatorRequest } from "@/gateway/jobsApi";
 
 const mocks = vi.hoisted(() => {
@@ -161,67 +160,5 @@ describe("AlertsHistoryPanel unified tag-filtered view (N-12)", () => {
     // Empty filter state: switching to "From flows" shows preset-specific empty state.
     fireEvent.click(within(filterBar).getByRole("tab", { name: /From flows/i }));
     expect(await screen.findByTestId("alerts-history-empty")).toHaveTextContent("No flow items in history yet");
-  });
-});
-
-describe("AlertsWaitingSection unified view states (N-12)", () => {
-  it("renders choices, Urgent reason, preset filter, Load more, and Retry without clearing rows", async () => {
-    const onRespond = vi.fn(async () => {});
-    const onCancel = vi.fn(async () => {});
-    const onPresetChange = vi.fn();
-    const onLoadMore = vi.fn();
-    const onRetry = vi.fn();
-
-    const pendingQ = makeRequest({
-      id: "w-1",
-      question: "Pick deployment region?",
-      urgency: "urgent",
-      reason: "Release window closes in 10m.",
-      status: "pending",
-      options: ["eu-west", "us-east"],
-      recommendation: "eu-west",
-      tags: ["source:flow", "kind:question", "recipient:operator"],
-      source: { kind: "flow", runId: "r1", dispatchId: "d1", stepName: "region" },
-    });
-
-    render(
-      <AlertsWaitingSection
-        requests={[pendingQ]}
-        preset="all"
-        onPresetChange={onPresetChange}
-        counts={{
-          total: 2,
-          presets: { all: 2, questions: 2, notices: 0, flows: 1, agents: 1 },
-          tags: { "kind:question": 2, "kind:notice": 0, "source:flow": 1, "source:agent": 1 },
-        }}
-        serverFiltered
-        hasMore
-        onLoadMore={onLoadMore}
-        error="Gateway disconnected"
-        onRetry={onRetry}
-        onRespond={onRespond}
-        onCancel={onCancel}
-      />,
-    );
-
-    // Item stays visible alongside the error banner with Retry.
-    expect(screen.getByText("Pick deployment region?")).toBeTruthy();
-    expect(screen.getByTestId("alert-request-reason").textContent).toContain("Release window closes in 10m.");
-    expect(screen.getByTestId("alerts-waiting-error")).toHaveTextContent("Gateway disconnected");
-
-    fireEvent.click(within(screen.getByTestId("alerts-waiting-error")).getByRole("button", { name: /Retry/i }));
-    expect(onRetry).toHaveBeenCalledTimes(1);
-
-    // Choice button answers immediately.
-    fireEvent.click(screen.getByRole("button", { name: /eu-west/i }));
-    await waitFor(() => expect(onRespond).toHaveBeenCalledWith("w-1", "eu-west"));
-
-    // Load more triggers pagination callback.
-    fireEvent.click(screen.getByTestId("alerts-waiting-load-more"));
-    expect(onLoadMore).toHaveBeenCalledTimes(1);
-
-    // Filter tab notifies parent.
-    fireEvent.click(within(screen.getByTestId("alerts-waiting-filters")).getByRole("tab", { name: /From flows/i }));
-    expect(onPresetChange).toHaveBeenCalledWith("flows");
   });
 });

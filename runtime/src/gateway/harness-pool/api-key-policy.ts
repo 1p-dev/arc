@@ -185,6 +185,7 @@ export function resolveProxyCallerPolicy(params: {
       scope: {
         ...(caller.sessionPoolId ? { sessionPoolId: caller.sessionPoolId } : {}),
         ...(caller.sessionPoolAssignedBy ? { sessionPoolAssignedBy: caller.sessionPoolAssignedBy } : {}),
+        ...(caller.sessionPoolInheritedFromOperator ? { sessionPoolInheritedFromOperator: true as const } : {}),
         ...(caller.projectId ? { projectId: caller.projectId } : {}),
         ...(caller.agentId ? { agentId: caller.agentId } : {}),
       },

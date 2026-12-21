@@ -5,7 +5,9 @@ import { APP_PLACES } from "../../apps/types.js";
 import type { AgentProfileId } from "../agent-profiles/table.js";
 import {
   APPS_TOOL_ACTIONS,
+  APPS_TOOL_DESCRIPTION,
   APPS_TOOL_NAME,
+  CODING_APPS_ACTIONS,
   createAppsTool,
   type AppsToolContext,
   type AppsToolDeps,
@@ -49,6 +51,11 @@ beforeEach(() => {
     place: vi.fn(async () => ({ ok: true as const, placements: view })),
     unplace: vi.fn(async () => ({ ok: true as const, placements: view })),
     placements: vi.fn(async () => view),
+    listPages: vi.fn(async () => []),
+    createPage: vi.fn(async () => ({ ok: true as const, pages: [] })),
+    updatePage: vi.fn(async () => ({ ok: true as const, pages: [] })),
+    deletePage: vi.fn(async () => ({ ok: true as const, pages: [] })),
+    resetPage: vi.fn(async () => ({ ok: true as const, pages: [] })),
   };
 });
 
@@ -68,10 +75,13 @@ function tool(ctx: AppsToolContext = { sessionKey: SESSION }, extra: Partial<App
 }
 
 describe("the apps tool", () => {
-  it("offers exactly its nine actions, and no grant action", () => {
+  it("offers exactly its fourteen actions, no grant action, and drops 'where the operator asked' from its description", () => {
     expect(APPS_TOOL_NAME).toBe("apps");
     expect([...AppsInput.properties.action.enum]).toEqual([...APPS_TOOL_ACTIONS]);
+    expect(APPS_TOOL_ACTIONS).toHaveLength(14);
     expect(APPS_TOOL_ACTIONS).not.toContain("grant" as never);
+    expect(APPS_TOOL_DESCRIPTION).not.toContain("where the operator asked");
+    expect(APPS_TOOL_DESCRIPTION).toContain("when it helps the person");
   });
 
   it("offers every place an app can be put, Window included, in its schema", () => {
@@ -79,13 +89,17 @@ describe("the apps tool", () => {
     expect(AppsInput.properties.place.description).toContain("window");
   });
 
-  it("lets a coding agent list, get, add and copy apps, and nothing else", async () => {
+  it("lets a coding agent list, get, add, copy and manage pages, while still refusing remove and placements", async () => {
     profile = "coding";
+    for (const action of ["pages", "page_create", "page_update", "page_delete", "page_reset"]) {
+      expect(CODING_APPS_ACTIONS).toContain(action);
+    }
     for (const params of [
       { action: "remove", name: "x", confirm: true },
       { action: "place", source: "arc", name: "pulse", place: "page" },
       { action: "unplace", source: "arc", name: "pulse" },
       { action: "placements" },
+      { action: "prefer", source: "arc", name: "arc-live", panel: "whole" },
     ]) {
       expect(
         payload(await tool({ sessionKey: SESSION, agentId: "coder" }).execute("c", params)),
@@ -103,6 +117,11 @@ describe("the apps tool", () => {
       { action: "get", source: "arc", name: "pulse" },
       { action: "add", name: "x", files: [] },
       { action: "copy", source: "arc", name: "pulse" },
+      { action: "pages" },
+      { action: "page_create", title: "Ops" },
+      { action: "page_update", id: "ops", title: "Ops 2" },
+      { action: "page_delete", id: "ops" },
+      { action: "page_reset" },
     ]) {
       expect(
         payload(await tool({ sessionKey: SESSION, agentId: "coder" }).execute("c", params)),
@@ -111,6 +130,11 @@ describe("the apps tool", () => {
     }
     expect(service.add).toHaveBeenCalled();
     expect(service.copy).toHaveBeenCalled();
+    expect(service.listPages).toHaveBeenCalled();
+    expect(service.createPage).toHaveBeenCalled();
+    expect(service.updatePage).toHaveBeenCalled();
+    expect(service.deletePage).toHaveBeenCalled();
+    expect(service.resetPage).toHaveBeenCalled();
   });
 
   it("takes the project from the chat and ignores a projectId argument naming another", async () => {
@@ -275,5 +299,260 @@ describe("the apps tool", () => {
     turn.refusal = "outside";
     expect(payload(await prefer({ fullMap: "panel" }))).toMatchObject({ error: "owner_only" });
     expect(setFullMapOpens).toHaveBeenCalledTimes(3);
+  });
+
+  it("runs page actions on owner-flagged turns directly, binds project item refs to the chat's project, and defaults item scope", async () => {
+    const askOperator = vi.fn(async () => true);
+    const ownerCtx: AppsToolContext = { sessionKey: SESSION, agentId: "helper", senderIsOwner: true };
+    expect(payload(await tool(ownerCtx, { takeOnCard: { askOperator } }).execute("c", { action: "pages" }))).toEqual({
+      pages: [],
+    });
+    expect(service.listPages).toHaveBeenCalledTimes(1);
+
+    await tool(ownerCtx, { takeOnCard: { askOperator } }).execute("c", {
+      action: "page_create",
+      id: "ops",
+      title: "Ops",
+      onMenu: true,
+      items: [
+        {
+          id: "sales",
+          title: "Sales",
+          what: { kind: "app", ref: { source: "project", projectId: OTHER_PROJECT, name: "sales" } },
+        },
+        {
+          id: "tasks",
+          title: "Tasks",
+          scope: "site",
+          what: { kind: "app", ref: { source: "arc", name: "arc-live" }, view: "tasks" },
+        },
+      ],
+    });
+    expect(askOperator).not.toHaveBeenCalled();
+    expect(service.createPage).toHaveBeenCalledWith({
+      id: "ops",
+      title: "Ops",
+      onMenu: true,
+      items: [
+        {
+          id: "sales",
+          title: "Sales",
+          scope: "project",
+          what: { kind: "app", ref: { source: "project", projectId: CHAT_PROJECT, name: "sales" } },
+        },
+        {
+          id: "tasks",
+          title: "Tasks",
+          scope: "site",
+          what: { kind: "app", ref: { source: "arc", name: "arc-live" }, view: "tasks" },
+        },
+      ],
+      actor: "owner-turn",
+    });
+
+    await tool(ownerCtx).execute("c", { action: "page_update", id: "ops", title: "Ops 2", icon: "" });
+    expect(service.updatePage).toHaveBeenCalledWith({
+      id: "ops",
+      title: "Ops 2",
+      icon: null,
+      actor: "owner-turn",
+    });
+
+    await tool(ownerCtx).execute("c", { action: "page_delete", id: "ops" });
+    expect(service.deletePage).toHaveBeenCalledWith({ id: "ops" });
+
+    await tool(ownerCtx).execute("c", { action: "page_reset" });
+    expect(service.resetPage).toHaveBeenCalledWith({});
+
+    expect(payload(await tool({}).execute("c", { action: "pages" }))).toMatchObject({ error: "no_chat" });
+  });
+
+  it("holds coding-profile site-scope writes for an operator approval card, writes on Allow, and skips on refuse or timeout", async () => {
+    profile = "coding";
+    const siteCreate = {
+      action: "page_create",
+      title: "Company",
+      items: [{ id: "sales", title: "Sales", scope: "site", what: { kind: "app", ref: { name: "sales" } } }],
+    };
+
+    // Denied: card raised, nothing written.
+    const deny = vi.fn(async (_ask: { line: string }) => false);
+    const denied = payload(
+      await tool(
+        { sessionKey: SESSION, agentId: "coder", senderIsOwner: true },
+        { agentName: () => "Wren", takeOnCard: { askOperator: deny } },
+      ).execute("c", siteCreate),
+    );
+    expect(deny).toHaveBeenCalledTimes(1);
+    expect(deny.mock.calls[0]?.[0]?.line).toBe("Let Wren show sales across every project on your Company page?");
+    expect(denied).toMatchObject({ error: "approval_denied" });
+    expect(service.createPage).not.toHaveBeenCalled();
+
+    // Timed out: card raised, nothing written.
+    const expire = vi.fn(async () => null);
+    const expired = payload(
+      await tool(
+        { sessionKey: SESSION, agentId: "coder" },
+        { agentName: () => "Wren", takeOnCard: { askOperator: expire } },
+      ).execute("c", siteCreate),
+    );
+    expect(expire).toHaveBeenCalledTimes(1);
+    expect(expired).toMatchObject({ error: "approval_expired" });
+    expect(service.createPage).not.toHaveBeenCalled();
+
+    // Allowed: card raised, write proceeds with card-allowed-agent actor.
+    const allow = vi.fn(async () => true);
+    const allowed = payload(
+      await tool(
+        { sessionKey: SESSION, agentId: "coder" },
+        { agentName: () => "Wren", takeOnCard: { askOperator: allow } },
+      ).execute("c", siteCreate),
+    );
+    expect(allow).toHaveBeenCalledTimes(1);
+    expect(allowed).toMatchObject({ ok: true });
+    expect(service.createPage).toHaveBeenCalledWith({
+      title: "Company",
+      items: [
+        {
+          id: "sales",
+          title: "Sales",
+          scope: "site",
+          what: { kind: "app", ref: { source: "project", projectId: CHAT_PROJECT, name: "sales" } },
+        },
+      ],
+      actor: "card-allowed-agent",
+    });
+  });
+
+  it("lets a coding agent write scope: project directly without an approval card, and only asks on page_update when site scope is newly set", async () => {
+    profile = "coding";
+    const askOperator = vi.fn(async (_ask: { line: string }) => false);
+
+    // Project-scope create is direct.
+    const created = payload(
+      await tool(
+        { sessionKey: SESSION, agentId: "coder" },
+        { agentName: () => "Wren", takeOnCard: { askOperator } },
+      ).execute("c", {
+        action: "page_create",
+        title: "Team",
+        items: [{ id: "board", title: "Board", scope: "project", what: { kind: "app", ref: { name: "board" } } }],
+      }),
+    );
+    expect(created).toMatchObject({ ok: true });
+    expect(askOperator).not.toHaveBeenCalled();
+    expect(service.createPage).toHaveBeenCalledTimes(1);
+
+    // Existing page already has arc-live/tasks at site scope; adding a project-scope tab stays direct.
+    vi.mocked(service.listPages).mockResolvedValueOnce([
+      {
+        id: "ops",
+        title: "Ops",
+        onMenu: true,
+        items: [
+          {
+            id: "tasks",
+            title: "Tasks",
+            scope: "site",
+            what: { kind: "app", ref: { source: "arc", name: "arc-live" }, view: "tasks" },
+          },
+        ],
+      },
+    ]);
+    const updatedUnchangedSite = payload(
+      await tool(
+        { sessionKey: SESSION, agentId: "coder" },
+        { agentName: () => "Wren", takeOnCard: { askOperator } },
+      ).execute("c", {
+        action: "page_update",
+        id: "ops",
+        items: [
+          {
+            id: "tasks",
+            title: "Tasks",
+            scope: "site",
+            what: { kind: "app", ref: { source: "arc", name: "arc-live" }, view: "tasks" },
+          },
+          { id: "board", title: "Board", scope: "project", what: { kind: "app", ref: { name: "board" } } },
+        ],
+      }),
+    );
+    expect(updatedUnchangedSite).toMatchObject({ ok: true });
+    expect(askOperator).not.toHaveBeenCalled();
+    expect(service.updatePage).toHaveBeenCalledTimes(1);
+
+    // Flipping board to site scope on page_update raises the card and refuses on deny.
+    vi.mocked(service.listPages).mockResolvedValueOnce([
+      {
+        id: "ops",
+        title: "Ops",
+        onMenu: true,
+        items: [
+          {
+            id: "board",
+            title: "Board",
+            scope: "project",
+            what: { kind: "app", ref: { source: "project", projectId: CHAT_PROJECT, name: "board" } },
+          },
+        ],
+      },
+    ]);
+    const flipped = payload(
+      await tool(
+        { sessionKey: SESSION, agentId: "coder" },
+        { agentName: () => "Wren", takeOnCard: { askOperator } },
+      ).execute("c", {
+        action: "page_update",
+        id: "ops",
+        items: [{ id: "board", title: "Board", scope: "site", what: { kind: "app", ref: { name: "board" } } }],
+      }),
+    );
+    expect(askOperator).toHaveBeenCalledTimes(1);
+    expect(askOperator.mock.calls[0]?.[0]?.line).toBe("Let Wren show board across every project on your Ops page?");
+    expect(flipped).toMatchObject({ error: "approval_denied" });
+    expect(service.updatePage).toHaveBeenCalledTimes(1);
+  });
+
+  it("holds non-owner-flagged turns (even non-coding profiles) for an approval card on site-scope writes", async () => {
+    profile = "worker";
+    const askOperator = vi.fn(async () => false);
+    const refused = payload(
+      await tool(
+        { sessionKey: SESSION, agentId: "helper", senderIsOwner: false },
+        { agentName: () => "Helper", takeOnCard: { askOperator } },
+      ).execute("c", {
+        action: "page_create",
+        title: "All",
+        items: [
+          { id: "p", title: "Pulse", scope: "site", what: { kind: "app", ref: { source: "arc", name: "pulse" } } },
+        ],
+      }),
+    );
+    expect(askOperator).toHaveBeenCalledTimes(1);
+    expect(refused).toMatchObject({ error: "approval_denied" });
+    expect(service.createPage).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a turn from outside", "outside" as const, "outside this installation"],
+    ["a sandboxed session", "reach" as const, "sandboxed session"],
+  ])("refuses every page action on %s with the existing sentences", async (_name, refusal, words) => {
+    turn.refusal = refusal;
+    for (const params of [
+      { action: "pages" },
+      { action: "page_create", title: "Ops" },
+      { action: "page_update", id: "dashboard", title: "Home" },
+      { action: "page_delete", id: "ops" },
+      { action: "page_reset" },
+    ]) {
+      const refused = payload(await tool().execute("c", params));
+      expect(refused, params.action).toMatchObject({ error: "owner_only" });
+      expect(refused.message, params.action).toContain(words);
+    }
+    expect(service.listPages).not.toHaveBeenCalled();
+    expect(service.createPage).not.toHaveBeenCalled();
+    expect(service.updatePage).not.toHaveBeenCalled();
+    expect(service.deletePage).not.toHaveBeenCalled();
+    expect(service.resetPage).not.toHaveBeenCalled();
   });
 });

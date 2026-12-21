@@ -3666,6 +3666,7 @@ function parseMarkerValue(
   provider?: string;
   modelId?: string;
   credentialType?: string;
+  accountKind?: string;
   level?: string;
 } | null {
   let parsed: Record<string, unknown>;
@@ -3683,6 +3684,7 @@ function parseMarkerValue(
       provider: typeof data.provider === "string" ? data.provider : undefined,
       modelId: typeof data.modelId === "string" ? data.modelId : undefined,
       credentialType: typeof data.credentialType === "string" ? data.credentialType : undefined,
+      accountKind: typeof data.accountKind === "string" ? data.accountKind : undefined,
     };
   }
   return { level: typeof data.thinkingLevel === "string" ? data.thinkingLevel : undefined };
@@ -3718,6 +3720,10 @@ function reconstruct(text: string, seq: number, kind: OffsetItemKind, opts?: { t
     const provider = typeof data.provider === "string" ? data.provider : undefined;
     const modelId = typeof data.modelId === "string" ? data.modelId : undefined;
     const credentialType = typeof data.credentialType === "string" ? data.credentialType : undefined;
+    const accountKind =
+      data.accountKind === "api" || data.accountKind === "subscription" || data.accountKind === "included"
+        ? data.accountKind
+        : undefined;
     // Only the runner's `model-snapshot` carries an actor; pi-native records
     // and pre-#331 snapshots do not.
     const initiatedBy = readModelInitiatedBy(data.initiatedBy);
@@ -3745,6 +3751,7 @@ function reconstruct(text: string, seq: number, kind: OffsetItemKind, opts?: { t
         ...(provider ? { provider } : {}),
         ...(modelId ? { modelId } : {}),
         ...(credentialType ? { credentialType } : {}),
+        ...(accountKind ? { accountKind } : {}),
         ...(initiatedBy ? { initiatedBy } : {}),
         ...(level ? { thinkingLevel: level } : {}),
       },

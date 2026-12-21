@@ -243,4 +243,37 @@ describe("ProviderSetupScreen showKey reset", () => {
     expect(observedTypes.length).toBeGreaterThan(0);
     expect(observedTypes).not.toContain("text");
   });
+
+  it("keeps showKey revealed when Show is clicked immediately after mount before passive effects flush", async () => {
+    render(<ProviderSetupScreen initialProviderId="openai-api" recheck={() => {}} />);
+    const findPromise = screen.findByLabelText("API key");
+
+    // Simulate a brief event-loop pause right after waitFor's MutationObserver schedules
+    // Testing Library's asyncWrapper setTimeout(0) so the timer phase beats React's
+    // scheduled passive effects (the phase inversion seen on loaded shard runs).
+    const mo = new MutationObserver(() => {
+      if (document.querySelector('input[aria-label="API key"]')) {
+        mo.disconnect();
+        void Promise.resolve()
+          .then(() => Promise.resolve())
+          .then(() => {
+            const end = performance.now() + 3;
+            while (performance.now() < end) {
+              // hold past the 1 ms timer threshold
+            }
+          });
+      }
+    });
+    mo.observe(document.body, { childList: true, subtree: true });
+
+    try {
+      const keyInput = (await findPromise) as HTMLInputElement;
+      expect(keyInput.type).toBe("password");
+      fireEvent.click(screen.getByRole("button", { name: "Show" }));
+      expect(keyInput.type).toBe("text");
+      expect(screen.getByRole("button", { name: "Hide" })).toBeInTheDocument();
+    } finally {
+      mo.disconnect();
+    }
+  });
 });

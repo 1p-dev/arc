@@ -264,18 +264,35 @@ describe("Arc's look, as the host tells the frame", () => {
   it("hands the page's own kinds from the port to the page's handlers", async () => {
     const onOpen = vi.fn();
     const onView = vi.fn();
+    const onCount = vi.fn();
     const onPopout = vi.fn();
-    const h = themed("light", { onOpen, onView, onPopout });
+    const h = themed("light", { onOpen, onView, onCount, onPopout });
     const port = fakePort();
     h.host.attachPort(port);
     port.deliver({ t: "open", kind: "agent", ref: "arc-coder" });
     port.deliver({ t: "view", query: "tab=organization" });
+    port.deliver({ t: "count", view: "tasks", n: 5 });
     port.deliver({ t: "popout" });
     await vi.advanceTimersByTimeAsync(0);
     expect(onOpen.mock.calls).toEqual([[{ kind: "agent", ref: "arc-coder" }]]);
     expect(onView.mock.calls).toEqual([["tab=organization"]]);
+    expect(onCount.mock.calls).toEqual([["tasks", 5]]);
     expect(onPopout).toHaveBeenCalledTimes(1);
     expect(h.socket.request).not.toHaveBeenCalled();
+  });
+
+  it("pushes show messages to the frame and queues one called before port attach", () => {
+    const h = themed("light");
+    h.host.showView("tasks");
+    const port = fakePort();
+    h.host.attachPort(port);
+    expect(port.sent.at(-1)).toEqual({ t: "show", view: "tasks" });
+    h.host.showView("decisions");
+    expect(port.sent.at(-1)).toEqual({ t: "show", view: "decisions" });
+    h.host.dispose();
+    const before = port.sent.length;
+    h.host.showView("activity");
+    expect(port.sent).toHaveLength(before);
   });
 });
 

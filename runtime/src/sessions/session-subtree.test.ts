@@ -315,6 +315,9 @@ describe("sessionTreeKind and sessionTreeState", () => {
     // A session waiting for an account cooldown reset stays "waiting" until its run starts (T-1210).
     [{ status: "waiting", runActive: false }, "waiting"],
     [{ status: "waiting", runActive: true }, "running"],
+    // A harness session queued for a machine seat stays "waiting" while its ACP state is idle (T-1213).
+    [{ acpState: "idle", status: "waiting", runActive: false }, "waiting"],
+    [{ acpState: "running", status: "waiting", runActive: false }, "running"],
   ] as const)("the state of %o is %s", (input, state) => {
     expect(sessionTreeState(input)).toBe(state);
   });

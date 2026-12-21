@@ -26,6 +26,7 @@ import {
 } from "../acp/control-plane/manager.runtime-controls.js";
 import { validateRuntimeCwdInput } from "../acp/control-plane/runtime-options.js";
 import { cleanupFailedAcpSpawn, type AcpSpawnRuntimeCloseHandle } from "../acp/control-plane/spawn.js";
+import type { HarnessSeatWaitInfo } from "../acp/harness-seat.js";
 import { resolveAcpSessionCwd } from "../acp/runtime/session-identifiers.js";
 import { loadConfig } from "../config/config.js";
 import type { PlayerOneConfig } from "../config/config.js";
@@ -125,6 +126,7 @@ export type SpawnAcpResult = {
   childSessionKey?: string;
   runId?: string;
   note?: string;
+  waiting?: HarnessSeatWaitInfo;
   error?: string;
 };
 
@@ -437,12 +439,15 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
   // with its parentage, and on its first task (mirrors subagent-spawn).
   const spawningTurnOrigin =
     ctx.operatorDeviceTurn?.origin ?? readRunTurnOrigin(ctx.operatorDeviceTurn?.runId ?? undefined);
+  let sessionPatchAttempted = false;
   let sessionCreated = false;
   let initializedRuntime: AcpSpawnRuntimeCloseHandle | undefined;
   let modelNotice: string | undefined;
+  let seatWait: HarnessSeatWaitInfo | undefined;
   const inheritedPoolId = resolveInheritedPoolIdForChild({
     parentSessionPoolId: requesterEntry?.poolId,
     parentSessionPoolAssignedBy: requesterEntry?.poolAssignedBy,
+    parentSessionPoolInheritedFromOperator: requesterEntry?.poolInheritedFromOperator,
     parentSessionPoolCoversChildren: requesterEntry?.poolCoversChildren,
     parentAgentId: resolveAgentIdFromSessionKey(requesterInternalKey),
     parentProjectId:
@@ -456,10 +461,13 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
       })(),
   });
   try {
+    sessionPatchAttempted = true;
     await callGateway({
       method: "sessions.patch",
       params: {
         key: sessionKey,
+        failIfExists: true,
+        initiatedBy: "agent",
         spawnedBy: requesterInternalKey,
         ...(inheritedPoolId ? { poolId: inheritedPoolId, poolAssignedBy: "inherited" as const } : {}),
         messageOrigin: originToRecord(spawningTurnOrigin),
@@ -518,7 +526,10 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
       ...(params.effortFromAgentDefault ? { effortFromAgentDefault: true as const } : {}),
     });
     initializedRuntime = initializedSession.runtimeCloseHandle;
-    if (explicitModel) {
+    seatWait = initializedSession.initialized.seatWait;
+    // Skip eager live-model verification while queued for a machine seat so `teammate start` returns `waiting`
+    // immediately; `applyManagerRuntimeControls` enforces `verifyOwnSignInPinnedModel` once the first turn claims its seat.
+    if (explicitModel && !seatWait) {
       await verifyOwnSignInPinnedModel({
         ...initializedSession.initialized,
         sessionKey,
@@ -529,7 +540,9 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
     await cleanupFailedAcpSpawn({
       cfg,
       sessionKey,
-      shouldDeleteSession: sessionCreated,
+      shouldDeleteSession: sessionPatchAttempted,
+      sessionCreated,
+      expectedSpawnedBy: requesterInternalKey,
       deleteTranscript: true,
       runtimeCloseHandle: initializedRuntime,
     });
@@ -595,7 +608,10 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
       cfg,
       sessionKey,
       shouldDeleteSession: true,
+      sessionCreated: true,
+      expectedSpawnedBy: requesterInternalKey,
       deleteTranscript: true,
+      runtimeCloseHandle: initializedRuntime,
     });
     return {
       status: "error",
@@ -609,10 +625,14 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
     parentRelay.dispose();
     startParentRelay(childRunId);
   }
+  const baseNote = seatWait
+    ? `${seatWait.message}. ${ACP_SPAWN_SESSION_ACCEPTED_NOTE}`
+    : ACP_SPAWN_SESSION_ACCEPTED_NOTE;
   return {
     status: "accepted",
     childSessionKey: sessionKey,
     runId: childRunId,
-    note: withModelNotice(ACP_SPAWN_SESSION_ACCEPTED_NOTE, modelNotice),
+    note: withModelNotice(baseNote, modelNotice),
+    ...(seatWait ? { waiting: seatWait } : {}),
   };
 }

@@ -1,9 +1,8 @@
 import type { Request } from "./org-snapshot";
 
 /**
- * Answering a question the person is asked: one call, `operator.respondToRequest`, the same the bell makes
- * (`useOperatorRequests.respond`), so the asker gets the answer on the channel it waits on. This is the UI's own
- * connection, so the answer is the person's plainly (`via: "in-app"`).
+ * Answering a question the person is asked: one call, `operator.respondToRequest`, so the asker gets the answer on the
+ * channel it waits on. This is the UI's own connection, so the answer is the person's plainly (`via: "in-app"`).
  *
  * The answer is the request's, never the asking chat's: it goes to the id of the card it was given, and a card that
  * is no longer waiting is refused by the runtime, which this maps to words.
@@ -29,7 +28,7 @@ export const ANSWER_FAILURE_WORDS: Record<AnswerFailure, string> = {
   unavailable: "The answer could not be sent. Try again.",
 };
 
-/** The runtime's `error` codes for a request that cannot be answered (`respondToOperatorRequest`). */
+/** The runtime's `error` codes for a request that cannot be answered (`operator.respondToRequest`). */
 const REASON_OF_ERROR: ReadonlyMap<string, AnswerFailure> = new Map<string, AnswerFailure>([
   ["not_found", "not-waiting"],
   ["already_cancelled", "not-waiting"],

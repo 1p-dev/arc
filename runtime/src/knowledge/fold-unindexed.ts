@@ -34,10 +34,16 @@ import type {
  *
  * The distinction earns its place: without it every instance carries a standing
  * warning about two files too small to chunk, which is how a warning surface
- * stops being read. These four stay visible in the breakdown and never raise
+ * stops being read. These five stay visible in the breakdown and never raise
  * the strip or the notice by themselves.
  */
-export const FOLD_BENIGN_UNINDEXED_REASONS = ["tiny_file", "no_chunks", "binary_file", "excluded_by_pattern"] as const;
+export const FOLD_BENIGN_UNINDEXED_REASONS = [
+  "tiny_file",
+  "no_chunks",
+  "binary_file",
+  "excluded_by_pattern",
+  "unreadable",
+] as const;
 
 export function isBenignFoldUnindexedReason(reason: string): boolean {
   return (FOLD_BENIGN_UNINDEXED_REASONS as readonly string[]).includes(reason);
@@ -189,6 +195,7 @@ const REASON_PHRASES: Record<string, string> = {
   summary_failed: "that failed to summarise",
   embedding_failed: "that failed to embed",
   excluded_by_pattern: "excluded by a pattern",
+  unreadable: "that couldn't be read (check file permissions)",
 };
 
 /**

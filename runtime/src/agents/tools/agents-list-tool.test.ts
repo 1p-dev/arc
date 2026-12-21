@@ -203,6 +203,7 @@ describe("agents_list detail", () => {
         effort: null,
         routingProfile: null,
         builtInRoutingProfile: "codex",
+        seat: null,
       });
     } finally {
       closePlayerOneDb();

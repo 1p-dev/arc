@@ -28,12 +28,17 @@ vi.mock("./auth-profiles.js", async (importOriginal) => {
 });
 
 type AuthProfilesModule = typeof import("./auth-profiles.js");
+type FailoverErrorModule = typeof import("./failover-error.js");
 type ModelFallbackModule = typeof import("./model-fallback.js");
+type ModelFallbackFailureModule = typeof import("./model-fallback-failure.js");
 type FixtureModule = typeof import("./test-helpers/model-fallback-config-fixture.js");
 
 let mockedEnsureAuthProfileStore: ReturnType<typeof vi.mocked<AuthProfilesModule["ensureAuthProfileStore"]>>;
+let FailoverErrorCtor: FailoverErrorModule["FailoverError"];
 let runWithModelFallback: ModelFallbackModule["runWithModelFallback"];
 let _probeThrottleInternals: ModelFallbackModule["_probeThrottleInternals"];
+let isModelFallbackFailureError: ModelFallbackFailureModule["isModelFallbackFailureError"];
+let resolveCooldownWaitResetAt: ModelFallbackFailureModule["resolveCooldownWaitResetAt"];
 let makeCfg: FixtureModule["makeConnectedModelFallbackCfg"];
 let resetFixture: FixtureModule["resetModelFallbackFixture"];
 
@@ -109,11 +114,16 @@ describe("runWithModelFallback – a sibling model cannot escape an account-wide
   beforeEach(async () => {
     vi.resetModules();
     const authProfilesModule = await import("./auth-profiles.js");
+    const failoverErrorModule = await import("./failover-error.js");
     const modelFallbackModule = await import("./model-fallback.js");
+    const modelFallbackFailureModule = await import("./model-fallback-failure.js");
     const fixtureModule: FixtureModule = await import("./test-helpers/model-fallback-config-fixture.js");
     mockedEnsureAuthProfileStore = vi.mocked(authProfilesModule.ensureAuthProfileStore);
+    FailoverErrorCtor = failoverErrorModule.FailoverError;
     runWithModelFallback = modelFallbackModule.runWithModelFallback;
     _probeThrottleInternals = modelFallbackModule._probeThrottleInternals;
+    isModelFallbackFailureError = modelFallbackFailureModule.isModelFallbackFailureError;
+    resolveCooldownWaitResetAt = modelFallbackFailureModule.resolveCooldownWaitResetAt;
     makeCfg = fixtureModule.makeConnectedModelFallbackCfg;
     resetFixture = fixtureModule.resetModelFallbackFixture;
 
@@ -175,5 +185,48 @@ describe("runWithModelFallback – a sibling model cannot escape an account-wide
     const { dispatched } = await walk(storeWithCooledAccounts({ until: WEEK_LIMIT_UNTIL, reason: undefined }));
 
     expect(dispatched[0]).toBe(`${SIBLING.provider}/${SIBLING.model}`);
+  });
+
+  it("stamps cooldownReason on a rate-limit-burst probe failure so resolveCooldownWaitResetAt enters waiting instead of failed", async () => {
+    const burstUntil = NOW + 60 * 60 * 1000;
+    mockedEnsureAuthProfileStore.mockReturnValue(
+      storeWithCooledAccounts({ until: burstUntil, reason: "rate-limit-burst" }),
+    );
+    const singleProviderCfg = makeCfg({
+      agents: {
+        defaults: {
+          model: {
+            primary: `${PRIMARY.provider}/${PRIMARY.model}`,
+            fallbacks: [`${SIBLING.provider}/${SIBLING.model}`],
+          },
+        },
+      },
+    } as unknown as Partial<PlayerOneConfig>);
+
+    let caught: unknown;
+    try {
+      await runWithModelFallback({
+        cfg: singleProviderCfg,
+        provider: PRIMARY.provider,
+        model: PRIMARY.model,
+        agentDir: "/tmp/burst-wait-test",
+        run: async (provider, model) => {
+          throw new FailoverErrorCtor(
+            "Your OpenAI account (D1) hit its rate limit; it is usable again in about an hour (22:13 UTC).",
+            { reason: "rate_limit", provider, model, status: 429 },
+          );
+        },
+      });
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(isModelFallbackFailureError(caught)).toBe(true);
+    if (isModelFallbackFailureError(caught)) {
+      const siblingAttempt = caught.attempts.find((a) => a.model === SIBLING.model);
+      expect(siblingAttempt?.cooldownReason).toBe("rate-limit-burst");
+      expect(caught.presentation.reason).toBe("rate_limit");
+      expect(resolveCooldownWaitResetAt(caught, NOW)).toBe(burstUntil);
+    }
   });
 });

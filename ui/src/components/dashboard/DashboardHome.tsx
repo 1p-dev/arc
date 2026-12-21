@@ -41,13 +41,15 @@ export function DashboardHome() {
   );
 
   return (
-    <div className="w-full space-y-8 px-[var(--page-gutter)] pb-8">
-      <DashboardStatusRow feed={automations}>
-        <DeadProviderAlert />
-        <EngramCoordinatorAlert />
-        <MemorySleepFaults />
-      </DashboardStatusRow>
-      <RunList feed={automations} scope={{ ...scope, refreshKey: liveKey }} />
+    <div className="w-full [container-type:inline-size] [container-name:dashboard-home]">
+      <div className="w-full space-y-8 px-4 pb-8 [@container_dashboard-home_(min-width:36rem)]:px-[var(--page-gutter)]">
+        <DashboardStatusRow feed={automations}>
+          <DeadProviderAlert />
+          <EngramCoordinatorAlert />
+          <MemorySleepFaults />
+        </DashboardStatusRow>
+        <RunList feed={automations} scope={{ ...scope, refreshKey: liveKey }} />
+      </div>
     </div>
   );
 }

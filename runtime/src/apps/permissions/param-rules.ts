@@ -92,10 +92,10 @@ export const APP_REFUSED_PARAMS: Readonly<Record<string, AppParamRule>> = {
       message: "Only the operator makes a memory account automatic or confirms it, on the Accounts page.",
     },
   },
-  // An app opening another app would mint a session the person never asked for.
+  // An app opening another app (or a configurable page, which hosts apps) would mint a session the person never asked for.
   "panels.open": {
-    refused: { kind: ["app"] },
-    answer: { in: "error", message: "an app does not open an app; the person opens it, or their agent" },
+    refused: { kind: ["app", "page"] },
+    answer: { in: "error", message: "an app does not open an app or page; the person opens it, or their agent" },
   },
 };
 

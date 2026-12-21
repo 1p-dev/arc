@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { OAUTH_REFRESH_CREDENTIAL_HASH_SALT } from "../../canon/legacy-names.js";
 import { OAUTH_REFRESH_RECOGNIZED_CODES, OAUTH_REFRESH_TERMINAL_CODES } from "../../canon/oauth-refresh-codes.js";
 import { resolveGlobalMap } from "../../shared/global-singleton.js";
+import { sanitizeOAuthErrorDetail } from "./oauth-error-code.js";
 import { isTransientStreakNoticeDue } from "./oauth-transient-streak.js";
 import type { OAuthRefreshFailureState, ResolvedOAuthCredential } from "./types.js";
 
@@ -214,7 +215,18 @@ export function isTerminalOAuthRefreshExchangeError(error: unknown): boolean {
 export type OAuthRefreshFailureDiagnostic = {
   code: string;
   httpStatus?: number;
+  /** The provider's own explanation, sanitised and bounded; only handlers that opt in set it. */
+  detail?: string;
 };
+
+function readSafeOAuthErrorDetail(error: unknown): string | undefined {
+  if (error !== null && typeof error === "object") {
+    const detail = (error as Record<string, unknown>).oauthErrorDetail;
+    // Cleaned again here: a log line never trusts the thrower to have sanitised.
+    return sanitizeOAuthErrorDetail(detail);
+  }
+  return undefined;
+}
 
 /**
  * Reduce a provider error to safe, useful log fields.
@@ -229,13 +241,16 @@ export function describeOAuthRefreshExchangeError(error: unknown): OAuthRefreshF
   const text = parts.join("\n");
   const httpStatus = resolveRefreshHttpStatus(error, new Set(), 0);
 
+  const detail = readSafeOAuthErrorDetail(error);
+  const detailField = detail ? { detail } : {};
   if (structuredCode) {
-    return { code: structuredCode, ...(httpStatus ? { httpStatus } : {}) };
+    return { code: structuredCode, ...(httpStatus ? { httpStatus } : {}), ...detailField };
   }
   if (isTerminalOAuthRefreshExchangeError(error)) {
     return {
       code: "refresh_credential_rejected",
       ...(httpStatus ? { httpStatus } : {}),
+      ...detailField,
     };
   }
   if (/\b(?:timed?\s*out|timeout|abort(?:ed)?)\b/i.test(text)) {

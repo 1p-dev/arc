@@ -6,7 +6,6 @@
  *   - Bell / Mobile BellSheet (`view: "bell"`)
  *   - Live Arc "Needs you" (`view: "needs-you"`, arc-tree scoped by `arc-live/needs.ts`)
  *   - Organisation pop-up (`view: "org-popup"`, shares `arc.needs`)
- *   - Admin > Alerts "Waiting for you" (`view: "alerts-waiting"`)
  *   - Admin > Alerts "History" (`view: "alerts-history"`)
  *
  * All tag filters and facet counts execute against the indexed
@@ -52,15 +51,7 @@ export function classifyInboxItem(request: Pick<OperatorRequest, "expectReply" |
   return asksForAnswer(request) ? "question" : "notice";
 }
 
-export const INBOX_VIEWS = [
-  "bell",
-  "needs-you",
-  "org-popup",
-  "alerts-waiting",
-  "alerts-history",
-  "waiting",
-  "history",
-] as const;
+export const INBOX_VIEWS = ["bell", "needs-you", "org-popup", "alerts-history", "waiting", "history"] as const;
 export type InboxView = (typeof INBOX_VIEWS)[number];
 
 const INBOX_VIEW_SET: ReadonlySet<string> = new Set(INBOX_VIEWS);
@@ -201,29 +192,28 @@ function viewScopePredicate(
 ): { sql: string; params: unknown[] } {
   const own = includePretend ? "" : ` AND ${alias}.pretend IS NULL`;
   const statusCol = hasLeadingPositiveTag ? `+${alias}.status` : `${alias}.status`;
-  if (view === "alerts-history") {
-    return {
-      sql: `${statusCol} IN ${SETTLED_STATUS_SQL}${own}`,
-      params: [],
-    };
+  switch (view) {
+    case "alerts-history":
+      return {
+        sql: `${statusCol} IN ${SETTLED_STATUS_SQL}${own}`,
+        params: [],
+      };
+    case "history":
+      return {
+        sql: `${statusCol} IN ${SETTLED_STATUS_SQL} AND COALESCE(${alias}.noticeUnread, 0) = 0${own}`,
+        params: [],
+      };
+    case "needs-you":
+    case "org-popup":
+      return {
+        sql: `${statusCol} = 'pending' AND ${alias}.heldUntil IS NULL AND (${alias}.deadline IS NULL OR ${alias}.deadline > ?) AND COALESCE(${alias}.expectsReply, 1) = 1 AND ${alias}.action IS NULL${own}`,
+        params: [nowIso],
+      };
+    default: {
+      const exhaustive: never = view;
+      throw new Error(`Unknown inbox view: ${String(exhaustive)}`);
+    }
   }
-  if (view === "history") {
-    return {
-      sql: `${statusCol} IN ${SETTLED_STATUS_SQL} AND COALESCE(${alias}.noticeUnread, 0) = 0${own}`,
-      params: [],
-    };
-  }
-  if (view === "needs-you" || view === "org-popup") {
-    return {
-      sql: `${statusCol} = 'pending' AND ${alias}.heldUntil IS NULL AND (${alias}.deadline IS NULL OR ${alias}.deadline > ?) AND COALESCE(${alias}.expectsReply, 1) = 1 AND ${alias}.action IS NULL${own}`,
-      params: [nowIso],
-    };
-  }
-  // alerts-waiting
-  return {
-    sql: `${statusCol} = 'pending' AND ${alias}.heldUntil IS NULL AND (${alias}.deadline IS NULL OR ${alias}.deadline > ?)${own}`,
-    params: [nowIso],
-  };
 }
 
 function buildBeforeClause(

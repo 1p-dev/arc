@@ -69,7 +69,18 @@ function sideAction(ctx: PanelsToolContext, params: Record<string, unknown>) {
 
 function sourceFrom(params: Record<string, unknown>): Record<string, unknown> {
   const source: Record<string, unknown> = {};
-  for (const key of ["workspaceId", "path", "url", "templateId", "providerId", "line", "lineEnd", "uiId", "appName"]) {
+  for (const key of [
+    "workspaceId",
+    "path",
+    "url",
+    "templateId",
+    "providerId",
+    "line",
+    "lineEnd",
+    "uiId",
+    "appName",
+    "pageId",
+  ]) {
     if (params[key] !== undefined) {
       source[key] = params[key];
     }

@@ -29,7 +29,7 @@ opencode --version
 
 ## On a paired computer
 
-OpenCode runs on one of the operator's own computers paired through Sidekick as a harness agent whose machine is that computer, which only the operator sets, on the agent's page (`ui-agents`). Arc starts its adapter there over Sidekick (`npx -y opencode-ai acp`, which fetches OpenCode itself, so the computer needs Node 18 or later with `npx` on its PATH) and speaks to it as to one on this machine. `machines-sidekick` has the flow; this is OpenCode's part of it. A server reached over ssh runs it the same way once Sidekick runs there, paired as a computer.
+OpenCode runs on one of the operator's own computers paired through Sidekick as a harness agent whose machine is that computer (`ui-agents`). Arc starts its adapter there over Sidekick (`npx -y opencode-ai acp`, which fetches OpenCode itself, so the computer needs Node 18 or later with `npx` on its PATH) and speaks to it as to one on this machine. `machines-sidekick` has the flow; this is OpenCode's part of it. A server reached over ssh runs it the same way once Sidekick runs there, paired as a computer.
 
 - **Through Arc's endpoint** it calls this installation's public address with a key Arc makes for its session, its config carried in its environment, so nothing is written on the computer and the person's own `~/.config/opencode` is left as it is.
 - **The computer runs Linux or macOS** and its Sidekick connection is in Full access; Windows is refused for now.

@@ -89,6 +89,12 @@ export interface SelectAuthProfileParams {
   modelId?: string;
   /** Optional active pool id for active-pool flat `accountOrder` ordering (D-1203). */
   poolId?: string;
+  /**
+   * Optional classifier for accounts past their plan's own early stop (`PlacementProfile.stopNewAt`, e.g. via
+   * `planOwnStopMatcher`). Healthy accounts returning true are tried only after all open healthy accounts are
+   * exhausted (tier 2), while a healthy `preferredProfile` is still honoured first.
+   */
+  isPastPlanStop?: (profileId: string) => boolean;
   now?: number;
 }
 
@@ -119,9 +125,24 @@ export function selectAuthProfile(params: SelectAuthProfileParams): AccountSelec
     chooseMove,
     modelId,
     poolId,
+    isPastPlanStop,
     now,
   } = params;
   const ts = now ?? Date.now();
+  const checkPastPlanStop = isPastPlanStop
+    ? (() => {
+        const cache = new Map<string, boolean>();
+        return (profileId: string): boolean => {
+          const cached = cache.get(profileId);
+          if (cached !== undefined) {
+            return cached;
+          }
+          const result = isPastPlanStop(profileId);
+          cache.set(profileId, result);
+          return result;
+        };
+      })()
+    : undefined;
 
   if (
     preferredProfile &&
@@ -141,6 +162,7 @@ export function selectAuthProfile(params: SelectAuthProfileParams): AccountSelec
     store,
     provider,
     now: ts,
+    ...(checkPastPlanStop ? { isPastPlanStop: checkPastPlanStop } : {}),
     ...(listed ? { listed } : {}),
     ...(allowedProfiles !== undefined ? { allowedProfiles } : {}),
     ...(modelId ? { modelId } : {}),
@@ -163,11 +185,14 @@ export function selectAuthProfile(params: SelectAuthProfileParams): AccountSelec
     return { profileId: preferredProfile, allInCooldown: false, isProbe: false, order };
   }
 
-  // 2. A healthy account exists -> use the best one. If we passed over a cooled
-  //    USER pin to get here, record the yield so the runner can surface a notice.
+  // 2. A healthy account exists -> prefer open tier-1 accounts ahead of accounts past their plan's own stop (tier 2),
+  //    falling back to tier 2 only when no open healthy account remains. If we passed over a cooled USER pin to get
+  //    here, record the yield so the runner can surface a notice.
   if (available.length > 0) {
-    const moved = preferredProfile && chooseMove ? chooseMove(available) : undefined;
-    const chosen = moved && available.includes(moved) ? moved : available[0];
+    const openAvailable = checkPastPlanStop ? available.filter((id) => !checkPastPlanStop(id)) : available;
+    const pool = openAvailable.length > 0 ? openAvailable : available;
+    const moved = preferredProfile && chooseMove ? chooseMove(pool) : undefined;
+    const chosen = moved && pool.includes(moved) ? moved : pool[0];
     const yieldedFromPin =
       preferredEligible && preferredSource === "user" && preferredProfile !== chosen ? preferredProfile : undefined;
     return { profileId: chosen, allInCooldown: false, isProbe: false, yieldedFromPin, order };

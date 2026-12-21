@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
+import { realpathSync } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { resolveStateDir } from "../../config/paths.js";
+import { removeTreeAt } from "../../workspaces/pinned-tree.js";
 
 /**
  * The folder of Arc's own that a harness routed through Arc's endpoint reads its settings from (and keeps its sessions
@@ -82,4 +84,35 @@ export async function installHarnessFolder(params: {
       throw error;
     }
   }
+}
+
+const ENDPOINT_PART_NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/u;
+
+/**
+ * Deletes a single named child folder inside `<state>/<harness>/arc-endpoint` through the held walk
+ * (`workspaces/pinned-tree.ts`), proven under `stateDir` and the harness's own endpoint root. Rejects invalid folder
+ * names and symlink traversal; returns whether a folder was removed.
+ */
+export async function removeEndpointHomePart(params: {
+  harness: string;
+  part: string;
+  stateDir?: string;
+}): Promise<boolean> {
+  if (!ENDPOINT_PART_NAME.test(params.part) || params.part.includes("..")) {
+    throw new Error(`${JSON.stringify(params.part)} is not a valid endpoint folder name for ${params.harness}.`);
+  }
+  const stateDir = params.stateDir ?? resolveStateDir();
+  let stateReal: string;
+  try {
+    stateReal = realpathSync(stateDir);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return false;
+    }
+    throw error;
+  }
+  const root = harnessEndpointHome(params.harness, stateDir);
+  const target = path.join(root, params.part);
+  const folderReal = path.join(stateReal, path.relative(stateDir, root));
+  return (await removeTreeAt(target, stateDir, folderReal)).removed;
 }

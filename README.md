@@ -39,7 +39,7 @@ For manual Docker Compose setup, unattended installs, environment options, TLS o
 
 ## Why?
 
-We needed it ourselves, for our friends and family. 90% of people can't (or don't want to) use a terminal; Arc puts the power of an agent harness in everyone's hands, as a web app. We've been battle-testing it with hundreds of customers since March 2026.
+We needed it ourselves, for our friends and family. 90% of people can't (or don't want to) use a terminal; Arc puts the power of an agent harness in everyone's hands, as a web app. We've been battle-testing it with hundreds of customers since April 2026.
 
 Another reason was trust. Handing every conversation to a closed system, and tethering ourselves to a company like OpenAI or Anthropic, felt dangerous. We wanted the same features they offer on their sites, with the freedom of owning our data, chats, jobs and projects, and without the mess of switching between them and finding half our history in one place and half in the other.
 

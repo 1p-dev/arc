@@ -1,26 +1,31 @@
-import type { CSSProperties } from "react";
-import { Navigate, useLocation } from "react-router-dom";
-import { DashboardHome } from "@/components/dashboard/DashboardHome";
-import { inboxHrefForOldLink, liveArcHrefForDashboardSearch } from "@/components/dashboard/dashboard-links";
+import { useCallback, useMemo, useState } from "react";
+import { Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
+import { ARC_LIVE_APP_NAME, useArcTarget, type ArcTargetState } from "@/components/apps/useArcTarget";
+import {
+  dashboardHrefForLiveArcTab,
+  inboxHrefForOldLink,
+  liveArcHrefForDashboardSearch,
+} from "@/components/dashboard/dashboard-links";
+import { EditablePageView } from "@/components/pages/EditablePageView";
+import {
+  buildDefaultDashboardPage,
+  DEFAULT_DASHBOARD_PAGE_ID,
+  filterDashboardPageItems,
+  liveArcSlotKeys,
+} from "@/components/pages/page-types";
+import { useAppPages } from "@/components/pages/useAppPages";
+import { useProject } from "@/contexts/ProjectContext";
+import type { AppAddress } from "@/lib/app-routes";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 
 /**
- * Dashboard page — operator-overview entry from the sidebar nav.
- *
- * Manages its own scroll surface rather than using PageShell, and wears the
- * pages' shared wash (`.page-backdrop` in index.css, the demo's cool and warm
- * washes). Horizontal padding and vertical rhythm deliberately
- * mirror PageShell's (`--page-gutter`, `py-10`): the dashboard sits beside the
- * same nav as every other page, so content that starts at a different left
- * edge reads as a bug rather than a different layout.
- *
- * (The original reason for the bypass -- PageShell capping content at
- * `max-w-5xl` -- no longer applies; the shell runs full width now.)
+ * Dashboard page — operator-overview entry from the sidebar nav, shown under
+ * the site's tab row: Dashboard (`DashboardHome`), then Live arc's Activity,
+ * Organization, Tasks, and Decisions (the last three hidden when the selected
+ * project has no arc). The Dashboard keeps the full status corner at the top
+ * right on desktop, so the tab row sits under the corner's band (`underCorner`).
  */
-const backdropStyle: CSSProperties = {
-  scrollbarGutter: "stable",
-};
 
 const DASHBOARD_ASSIST_DEF = defineAssist({
   id: "dashboard",
@@ -51,21 +56,80 @@ const DASHBOARD_ASSIST_DEF = defineAssist({
   },
 });
 
+/**
+ * Fallback arc presence from `arc.target` before the shared Live arc frame has mounted and reported `"arc"` (0 or 1).
+ * Stays `false` while settling so installs without an arc never flash Organization, Tasks, or Decisions.
+ */
+function targetHasArc(target: ArcTargetState, allProjects: boolean): boolean {
+  if (!target.settled) return false;
+  if (target.failed || target.notSetUp || !target.chat) return false;
+  if (allProjects) return !target.pretend && Boolean(target.chat);
+  return Boolean(target.chat);
+}
+
+function DashboardPageBody({ itemId }: { itemId?: string }) {
+  const navigate = useNavigate();
+  const { allProjects } = useProject();
+  const arcTarget = useArcTarget();
+  const { pages } = useAppPages();
+  // Authoritative report from Live arc (`PlayerOne.setCount("arc", 1 | 0)`); null until the frame has reported.
+  const [reportedHasArc, setReportedHasArc] = useState<boolean | null>(null);
+  const settling = reportedHasArc === null && !arcTarget.settled;
+  const hasArc = reportedHasArc ?? targetHasArc(arcTarget, allProjects === true);
+
+  const storedPage = useMemo(
+    () => pages.find((entry) => entry.id === DEFAULT_DASHBOARD_PAGE_ID) ?? buildDefaultDashboardPage(true),
+    [pages],
+  );
+  const displayPage = useMemo(
+    () => filterDashboardPageItems(storedPage, hasArc, settling ? itemId : null),
+    [storedPage, hasArc, settling, itemId],
+  );
+  const eagerSlotKeys = useMemo(() => (hasArc ? liveArcSlotKeys(displayPage) : []), [displayPage, hasArc]);
+
+  const firstId = displayPage.items[0]?.id ?? "dashboard";
+  const activeId = itemId && displayPage.items.some((item) => item.id === itemId) ? itemId : firstId;
+
+  const handleSelectItem = useCallback(
+    (nextId: string) => {
+      navigate(nextId === firstId ? "/dashboard" : `/dashboard/${nextId}`);
+    },
+    [firstId, navigate],
+  );
+
+  const handleAppCount = useCallback((appRef: AppAddress, view: string, n: number) => {
+    if (appRef.source === "arc" && appRef.name === ARC_LIVE_APP_NAME && view === "arc") {
+      setReportedHasArc(n > 0);
+    }
+  }, []);
+
+  return (
+    <EditablePageView
+      displayPage={displayPage}
+      storedPage={storedPage}
+      activeItemId={activeId}
+      onSelectItem={handleSelectItem}
+      underCorner
+      arcTarget={arcTarget}
+      eagerSlotKeys={eagerSlotKeys}
+      onAppCount={handleAppCount}
+    />
+  );
+}
+
 export default function DashboardPage() {
   useAssistDefinition(DASHBOARD_ASSIST_DEF, "page");
+  const { itemId } = useParams<{ itemId?: string }>();
   const { search } = useLocation();
-  // Links that used to land here: an old Inbox link opens the Inbox page, and any other Live arc link Live arc's page.
+
+  // Links that used to land here: Inbox links open /inbox, Live arc view links open /dashboard/<view>,
+  // and chat-pinned Live arc links open Live arc's own page, without querying arc.target first.
   const inbox = inboxHrefForOldLink(search);
   if (inbox) return <Navigate to={inbox} replace />;
-  const liveArc = liveArcHrefForDashboardSearch(search);
+  const dashboardTab = !itemId ? dashboardHrefForLiveArcTab(search) : null;
+  if (dashboardTab) return <Navigate to={dashboardTab} replace />;
+  const liveArc = !itemId ? liveArcHrefForDashboardSearch(search) : null;
   if (liveArc) return <Navigate to={liveArc} replace />;
-  return (
-    <div className="page-backdrop h-full overflow-auto bg-background" style={backdropStyle}>
-      {/* From md up the full corner floats over the top right (10px down, 32px tall), so the cards start one page
-          gutter (56px) down, in a band of their own under it; on a phone the top row is its own row, so 40px. */}
-      <div className="pt-10 pb-10 md:pt-14">
-        <DashboardHome />
-      </div>
-    </div>
-  );
+
+  return <DashboardPageBody itemId={itemId} />;
 }

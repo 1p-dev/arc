@@ -92,6 +92,8 @@ export function panelSourceKey(kind: PanelTabKind, source: PanelSourceByKind[Pan
       return typeof s.projectId === "string"
         ? `app:project/${s.projectId}/${String(s.appName)}`
         : `app:${String(s.appName)}`;
+    case "page":
+      return `page:${String(s.pageId)}`;
   }
 }
 
@@ -347,6 +349,8 @@ export function describePanelTabTarget(tab: PanelTab): string {
       return `the team ${quotedValue(tab.source.teamId)}, drawn live`;
     case "app":
       return `the app ${quotedValue(tab.source.appName)}, live`;
+    case "page":
+      return `the page ${quotedValue(tab.source.pageId)}`;
   }
 }
 

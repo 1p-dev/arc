@@ -16,7 +16,11 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { onContactsChanged } from "../../flowdown/runtime/contact-events.js";
 import { createContact, getContact, OperatorCardFieldRefusal, updateContact } from "../../flowdown/runtime/contacts.js";
-import { ensureOperatorCard, readOperatorTeamChatDisplay } from "../../flowdown/runtime/operator-card.js";
+import {
+  ensureOperatorCard,
+  peekOperatorTeamChatDisplay,
+  readOperatorTeamChatDisplay,
+} from "../../flowdown/runtime/operator-card.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../player-one-db/orchestration-store.js";
 import { JAIL_FLOOR } from "../sandbox/jail-floor.js";
 import { applyOwnerOnlyToolPolicy, isOwnerOnlyToolName } from "../tool-policy.js";
@@ -50,34 +54,37 @@ afterEach(() => {
 });
 
 describe("reading and setting the mode", () => {
-  it("reads show on a card nobody has set: nothing changes until someone picks a mode", async () => {
-    expect(await call()).toMatchObject({ status: "ok", mode: "show", default: "show" });
+  it("reads compact on a card nobody has set", async () => {
+    expect(peekOperatorTeamChatDisplay()).toBe("compact");
+    expect(await call()).toMatchObject({ status: "ok", mode: "compact", default: "compact" });
     expect(ensureOperatorCard().teamChatDisplay).toBeUndefined();
   });
 
-  it("sets compact, answers what it replaced, and the card holds it", async () => {
-    expect(await call({ mode: "compact" })).toMatchObject({ status: "ok", mode: "compact", previous: "show" });
-    expect(await call()).toMatchObject({ status: "ok", mode: "compact" });
-    expect(getContact(ensureOperatorCard().id)?.teamChatDisplay).toBe("compact");
-    expect(await call({ mode: "hide" })).toMatchObject({ status: "ok", mode: "hide", previous: "compact" });
-    expect(await call({ mode: "show" })).toMatchObject({ status: "ok", mode: "show", previous: "hide" });
+  it("sets show, keeps it stored, answers what it replaced, and transitions between all modes", async () => {
+    expect(await call({ mode: "show" })).toMatchObject({ status: "ok", mode: "show", previous: "compact" });
+    expect(await call()).toMatchObject({ status: "ok", mode: "show", default: "compact" });
+    expect(peekOperatorTeamChatDisplay()).toBe("show");
+    expect(getContact(ensureOperatorCard().id)?.teamChatDisplay).toBe("show");
+    expect(await call({ mode: "hide" })).toMatchObject({ status: "ok", mode: "hide", previous: "show" });
+    expect(await call({ mode: "compact" })).toMatchObject({ status: "ok", mode: "compact", previous: "hide" });
   });
 
   it("refuses a word it does not know, names the three, and stores nothing", async () => {
-    await call({ mode: "compact" });
+    await call({ mode: "show" });
     for (const mode of ["folded", "Compact", " hide", "off"]) {
       const refused = await call({ mode });
       expect(refused, mode).toMatchObject({ status: "error", error: "invalid_display_mode" });
       expect(String(refused.message)).toContain("show, compact, hide");
     }
-    expect(readOperatorTeamChatDisplay()).toBe("compact");
+    expect(readOperatorTeamChatDisplay()).toBe("show");
   });
 
-  it("survives a restart: the mode is on the card in the store, not in memory", async () => {
-    await call({ mode: "hide" });
+  it("survives a restart: a stored show or hide is on the card in the store, not in memory", async () => {
+    await call({ mode: "show" });
     closeOrchestrationDb();
     setOrchestrationDbPathForTests(path.join(dir, "orchestration.db"));
-    expect(await call()).toMatchObject({ mode: "hide" });
+    expect(await call()).toMatchObject({ mode: "show", default: "compact" });
+    expect(peekOperatorTeamChatDisplay()).toBe("show");
   });
 
   it("tells an open chat at once: the write names the card in contacts.changed", async () => {
@@ -100,11 +107,12 @@ describe("the card's field", () => {
     expect(getContact(other.id)?.teamChatDisplay).toBeUndefined();
   });
 
-  it("clears back to the default with null", () => {
+  it("clears back to the default (compact) with null, while a stored show stays show", () => {
     const card = ensureOperatorCard();
-    updateContact(card.id, { teamChatDisplay: "hide" });
-    updateContact(card.id, { teamChatDisplay: null });
+    updateContact(card.id, { teamChatDisplay: "show" });
     expect(readOperatorTeamChatDisplay()).toBe("show");
+    updateContact(card.id, { teamChatDisplay: null });
+    expect(readOperatorTeamChatDisplay()).toBe("compact");
   });
 });
 

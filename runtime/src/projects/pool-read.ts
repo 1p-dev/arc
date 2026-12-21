@@ -19,6 +19,56 @@ export type ProjectPoolPolicyReadResult =
   | { status: "absent" }
   | { status: "unavailable"; error?: string };
 
+export type ProjectPoolBinding = {
+  id: string;
+  name: string;
+  defaultPoolId?: string;
+  allowedPools?: string[];
+};
+
+export type ProjectPoolBindingsReadResult =
+  | { status: "present"; projects: ProjectPoolBinding[] }
+  | { status: "unavailable"; error?: string };
+
+/**
+ * Strict read of every project's pool bindings (`default_pool_id` and `allowed_pools_json`),
+ * distinguishing an empty/present table from DB/JSON faults so callers can resolve project names
+ * without pulling in the heavy `projects/store.ts` module graph.
+ */
+export function listProjectPoolBindingsStrict(): ProjectPoolBindingsReadResult {
+  try {
+    const rows = getPlayerOneDb()
+      .prepare("SELECT id, name, default_pool_id, allowed_pools_json FROM projects ORDER BY id ASC")
+      .all() as Array<{
+      id: string;
+      name: string;
+      default_pool_id: string | null;
+      allowed_pools_json: string | null;
+    }>;
+    const projects: ProjectPoolBinding[] = rows.map((row) => {
+      const defaultPoolId = row.default_pool_id?.trim().toLowerCase() || undefined;
+      let allowedPools: string[] | undefined;
+      if (row.allowed_pools_json) {
+        const parsed: unknown = JSON.parse(row.allowed_pools_json);
+        if (Array.isArray(parsed)) {
+          allowedPools = parsed
+            .filter((v): v is string => typeof v === "string" && v.trim().length > 0)
+            .map((v) => v.trim().toLowerCase());
+        }
+      }
+      return {
+        id: row.id,
+        name: row.name.trim() || row.id,
+        ...(defaultPoolId ? { defaultPoolId } : {}),
+        ...(allowedPools && allowedPools.length > 0 ? { allowedPools } : {}),
+      };
+    });
+    return { status: "present", projects };
+  } catch (error) {
+    return { status: "unavailable", error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
 /**
  * Strict read of a project's `default_pool_id` and `allowed_pools_json`,
  * distinguishing absent from DB/JSON faults so callers fail closed on errors.
@@ -79,20 +129,29 @@ export function readProjectDefaultPoolId(projectId: string): string | undefined 
 }
 
 /**
- * Read a session's explicit row from `session_projects`, preserving an explicit
- * `DEFAULT_PROJECT_ID` assignment while returning `undefined` when no row exists.
+ * Strict read of a session's explicit row from `session_projects`, preserving an
+ * explicit `DEFAULT_PROJECT_ID` assignment, returning `undefined` when no row
+ * exists, and propagating DB read errors so callers can fail closed.
  */
-export function readSessionProjectId(sessionKeyValue: string): string | undefined {
+export function readSessionProjectIdStrict(sessionKeyValue: string): string | undefined {
   const sessionKey = sessionKeyValue.trim();
   if (!sessionKey) {
     return undefined;
   }
+  const row = getPlayerOneDb()
+    .prepare("SELECT project_id FROM session_projects WHERE session_key = ?")
+    .get(sessionKey) as { project_id: string } | undefined;
+  const id = row?.project_id?.trim();
+  return id || undefined;
+}
+
+/**
+ * Read a session's explicit row from `session_projects`, preserving an explicit
+ * `DEFAULT_PROJECT_ID` assignment while returning `undefined` when no row exists.
+ */
+export function readSessionProjectId(sessionKeyValue: string): string | undefined {
   try {
-    const row = getPlayerOneDb()
-      .prepare("SELECT project_id FROM session_projects WHERE session_key = ?")
-      .get(sessionKey) as { project_id: string } | undefined;
-    const id = row?.project_id?.trim();
-    return id || undefined;
+    return readSessionProjectIdStrict(sessionKeyValue);
   } catch {
     return undefined;
   }

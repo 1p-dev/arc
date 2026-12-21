@@ -7,9 +7,6 @@ import { getOrchestrationEventStream, type OrchestrationEvent } from "@/gateway/
 
 const state = vi.hoisted(() => {
   const request = vi.fn(async (method: string, _params?: unknown) => {
-    if (method === "operator.listRequests") {
-      return { ok: true, payload: { requests: [] } };
-    }
     if (method === "job.operatorInbox") {
       return { ok: true, payload: { messages: [], total: 0, offset: 0, limit: 50 } };
     }
@@ -41,7 +38,6 @@ import {
   useJobDetail,
   useJobHealthCheck,
   useOperatorInbox,
-  useOperatorRequests,
 } from "@/gateway/jobsApi";
 
 function callsFor(method: string): number {
@@ -81,33 +77,6 @@ afterEach(() => {
 });
 
 describe("hidden-tab visibility guard on UI polls (T-1201)", () => {
-  it("pauses operator.listRequests while hidden and catches up on return", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    renderHook(() =>
-      useOperatorRequests({
-        status: "pending",
-        limit: 50,
-        includeUnreadNotices: true,
-      }),
-    );
-
-    await waitFor(() => expect(callsFor("operator.listRequests")).toBe(2));
-
-    act(() => setVisibility("hidden"));
-    await act(async () => {
-      vi.advanceTimersByTime(60_000);
-    });
-    expect(callsFor("operator.listRequests")).toBe(2);
-
-    act(() => setVisibility("visible"));
-    await waitFor(() => expect(callsFor("operator.listRequests")).toBe(4));
-
-    await act(async () => {
-      vi.advanceTimersByTime(10_000);
-    });
-    await waitFor(() => expect(callsFor("operator.listRequests")).toBe(6));
-  });
-
   it("pauses job.healthCheck while hidden and catches up on return", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     renderHook(() => useJobHealthCheck());

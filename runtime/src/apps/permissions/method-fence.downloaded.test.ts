@@ -83,6 +83,7 @@ describe("an app that is not this installation's", () => {
       ["chat.appendMessage", { ...chat, role: "assistant" }],
       ["memory_accounts.set_place", { id: "acct-1", place: "automatic" }],
       ["panels.open", { ...chat, kind: "app" }],
+      ["panels.open", { ...chat, kind: "page", pageId: "dashboard" }],
     ] as const) {
       expect(appParamsRefusal(method, params, client), method).not.toBeNull();
     }

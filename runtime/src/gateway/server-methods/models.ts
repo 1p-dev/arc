@@ -32,6 +32,7 @@ import { isRetiredCatalogueModel } from "../../agents/providers/discovered-model
 import { foldEffortVariantEntries, stripEffortFromModelName } from "../../agents/providers/effort-variant-folding.js";
 import { getCatalogChangeGeneration } from "../../agents/providers/events.js";
 import { providersStoreRevision, readProviders } from "../../agents/providers/store.js";
+import { readPoolAccountSetForDisplay } from "../../agents/routing/pools-store.js";
 import { collectRoutedModelKeys } from "../../agents/routing/router.js";
 import { routingStoreRevision } from "../../agents/routing/store.js";
 import { authProfileDisplayName } from "../../canon/account-name.js";
@@ -169,42 +170,39 @@ export type WireModelServingRefusal = {
 };
 
 /**
- * Operator-facing label for an account in the model picker: operator name first, then sign-in email, then plain
- * credential kind ("sign-in" or "API key"), with ` · via <router>` for virtual accounts. Never falls back to a raw
- * profile id suffix (such as a UUID or `:default`).
+ * Operator-facing label for an account in the model picker: operator name first, then plain credential kind
+ * ("sign-in", "API key", or "included"), with ` · via <router>` for virtual accounts. Never falls back to an email
+ * or a raw profile id suffix (such as a UUID or `:default`).
  */
 function servingAccountLabel(store: AuthProfileStore, profileId: string): string {
   const credential = store.profiles?.[profileId]; // secret-scan-ok -- typed runtime value, not a literal secret
   const explicitName = authProfileDisplayName(credential);
-  const directEmail =
-    typeof (credential as { email?: unknown } | undefined)?.email === "string"
-      ? (credential as { email: string }).email.trim() || undefined
-      : undefined;
-  const virtualEmail = isVirtualAccountCredential(credential) ? credential.display?.email : undefined;
-  const email = directEmail ?? virtualEmail;
   const viaLabel = isVirtualAccountCredential(credential) ? credential.via.label : undefined;
-  const kind = !explicitName && !email && credential ? accountKindOfStoredProfile(store, profileId) : undefined;
-  const fallbackKind =
-    kind === "subscription" ? "sign-in" : kind === "included" ? "included" : kind === "api" ? "API key" : undefined;
+  const accountKind = credential ? (accountKindOfStoredProfile(store, profileId) ?? credential.type) : undefined;
   return describeProviderAccount({
     profileId,
     ...(credential ? { provider: credential.provider } : {}),
-    ...(explicitName ? { accountName: explicitName } : fallbackKind ? { accountName: fallbackKind } : {}),
-    ...(email ? { email } : {}),
+    ...(explicitName ? { accountName: explicitName } : {}),
+    ...(accountKind ? { accountKind } : {}),
     ...(viaLabel ? { viaLabel } : {}),
   }).subject;
 }
 
 function formatServingRefusal(store: AuthProfileStore, refusal: OnlyWhenPickedRefusal): WireModelServingRefusal {
-  const placedId = refusal.placed[0];
-  const keptOutId = refusal.keptOut[0];
+  const placedId = (refusal.namedPlaced ?? refusal.placed)[0];
+  const keptOutId = (refusal.namedKeptOut ?? refusal.keptOut)[0];
   const placedLabel = placedId ? servingAccountLabel(store, placedId) : undefined;
   const keptOutLabel = keptOutId ? servingAccountLabel(store, keptOutId) : undefined;
-  const why =
-    placedId && accountUseRefusal(store, placedId)
+  const why = placedId
+    ? accountUseRefusal(store, placedId)
       ? `${placedLabel ?? "Your default account"} is switched off in Arc.`
-      : `${placedLabel ?? "Your default account"} can't serve this right now.`;
-  const message = `${why} ${keptOutLabel ?? "The remaining account"} is used for chat only when you pick it.`;
+      : `${placedLabel ?? "Your default account"} can't serve this right now.`
+    : undefined;
+  const message = !keptOutId
+    ? why
+      ? `${why} Other accounts are used for chat only when you pick them, so Arc won't fall back to them.`
+      : "No account in this chat's account pool is set to serve chat automatically, so Arc won't fall back to accounts that are used only when you pick them."
+    : `${why ? `${why} ` : ""}${keptOutLabel ?? "The remaining account"} is used for chat only when you pick it.`;
   return {
     code: "only_when_picked",
     message,
@@ -261,6 +259,7 @@ function resolveChatServingAccount(params: {
           kind: "chat",
           modelId: params.modelId,
           keptOut: usableKeptOut,
+          visibleAccounts: () => readPoolAccountSetForDisplay(params.poolId),
         });
         if (refusal) {
           return { servingRefusal: formatServingRefusal(store, refusal) };

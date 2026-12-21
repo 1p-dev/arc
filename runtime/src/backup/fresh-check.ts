@@ -634,6 +634,8 @@ function isOperatorCustomizedDefaultPool(pool: {
   disabled_kinds_json: string | null;
   strategy_json: string;
   placement?: string | null;
+  harness_sign_in_refs_json?: string | null;
+  allowed_harnesses_json?: string | null;
 }): boolean {
   if (pool.name.trim() !== DEFAULT_ACCOUNT_POOL_NAME) {
     return true;
@@ -641,7 +643,16 @@ function isOperatorCustomizedDefaultPool(pool: {
   if (typeof pool.placement === "string" && pool.placement.trim().length > 0) {
     return true;
   }
+  if (pool.allowed_harnesses_json !== undefined && pool.allowed_harnesses_json !== null) {
+    return true;
+  }
   try {
+    if (pool.harness_sign_in_refs_json !== undefined && pool.harness_sign_in_refs_json !== null) {
+      const refs: unknown = JSON.parse(pool.harness_sign_in_refs_json);
+      if (!Array.isArray(refs) || refs.length > 0) {
+        return true;
+      }
+    }
     const order: unknown = JSON.parse(pool.account_order_json);
     // The one-time pool seed (D-1207) puts a new hosted tenant's Player One plan account in Default's list: the
     // platform's own account is no routing the operator set, so only another id makes the list theirs.
@@ -693,9 +704,15 @@ export function operatorRoutingEntries(db: DatabaseSync): string[] {
   }
   if (hasTable(db, "account_pools")) {
     const selectPlacement = hasColumn(db, "account_pools", "placement") ? ", placement" : "";
+    const selectHarnessSignInRefs = hasColumn(db, "account_pools", "harness_sign_in_refs_json")
+      ? ", harness_sign_in_refs_json"
+      : "";
+    const selectAllowedHarnesses = hasColumn(db, "account_pools", "allowed_harnesses_json")
+      ? ", allowed_harnesses_json"
+      : "";
     for (const pool of db
       .prepare(
-        `SELECT id, name, account_order_json, disabled_kinds_json, strategy_json${selectPlacement}
+        `SELECT id, name, account_order_json, disabled_kinds_json, strategy_json${selectPlacement}${selectHarnessSignInRefs}${selectAllowedHarnesses}
          FROM account_pools
          ORDER BY is_default DESC, position ASC, id ASC`,
       )
@@ -706,6 +723,8 @@ export function operatorRoutingEntries(db: DatabaseSync): string[] {
       disabled_kinds_json: string | null;
       strategy_json: string;
       placement?: string | null;
+      harness_sign_in_refs_json?: string | null;
+      allowed_harnesses_json?: string | null;
     }>) {
       if (pool.id !== DEFAULT_ACCOUNT_POOL_ID || isOperatorCustomizedDefaultPool(pool)) {
         names.push(`pool ${pool.name || pool.id}`);

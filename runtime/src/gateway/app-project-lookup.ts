@@ -13,7 +13,12 @@
  *   app's own was deleted after it opened), and that job is not in it.
  */
 
+import type { AppConnectionMark } from "../apps/app-credential.js";
+import { findSiteWideAppItem } from "../apps/pages.js";
 import type { AppProjectLookup } from "../apps/permissions/index.js";
+import { readAppPages } from "../apps/placements.js";
+import { hasAppSiteWideConfirm, siteWideConfirmReason } from "../apps/site-wide-confirm.js";
+import type { AppRef } from "../apps/types.js";
 import { isPretendProject } from "../arc-live/pretend.js";
 import { getOperatorRequest } from "../channels/operator/registry.js";
 import { operatorRequestSourceChat } from "../channels/operator/request-entries.js";
@@ -44,6 +49,39 @@ function isProject(value: string): boolean {
   }
 }
 
+function appRefOfMark(app: AppConnectionMark): AppRef | null {
+  if (app.source === "arc") {
+    return { source: "arc", name: app.name };
+  }
+  return app.projectId ? { source: "project", projectId: app.projectId, name: app.name } : null;
+}
+
+/**
+ * Live check for a site-wide connection mark: verifies that the stored page item still grants `scope: "site"` to this
+ * app and that any required one-time confirmation in `apps.siteWide` is still present. Throws on store/config errors
+ * so the fence fails closed.
+ */
+export function isAppSiteWideActive(app: AppConnectionMark): boolean {
+  if (app.siteWide !== true) {
+    return false;
+  }
+  const ref = appRefOfMark(app);
+  if (!ref) {
+    return false;
+  }
+  if (findSiteWideAppItem(readAppPages(), ref, app.siteWidePageId, app.siteWideItemId) === null) {
+    return false;
+  }
+  const confirmReason = siteWideConfirmReason({
+    ref,
+    scopeProjectId: app.scopeProjectId,
+  });
+  if (confirmReason !== null && !hasAppSiteWideConfirm(ref)) {
+    return false;
+  }
+  return true;
+}
+
 export const appProjectLookup: AppProjectLookup = {
   projectOfSession: getSessionProjectId,
   canonicalSessionKey: (sessionKey) => resolveSessionStoreKey({ cfg: loadConfig(), sessionKey }),
@@ -56,6 +94,9 @@ export const appProjectLookup: AppProjectLookup = {
   // The pretend projects come from the live config on every call, and a config that cannot be read throws: the fence
   // refuses the call (`arc-live/pretend.ts`).
   isPretendProject: (projectId) => isPretendProject(projectId),
+  // Live re-verification of stored `apps.pages` scope and `apps.siteWide` confirm so revoking site-wide scope stops
+  // widened reach on an already-open connection immediately.
+  isSiteWideActive: isAppSiteWideActive,
   // Every chat an answer/dismiss reaches is read from the stored request, never
   // from what the app sent (`apps/permissions/pretend-fence.ts`): both the
   // asking chat (`source.sessionKey`) and any explicit `replyTo` target must

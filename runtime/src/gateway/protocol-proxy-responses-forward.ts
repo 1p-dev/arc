@@ -26,6 +26,7 @@ import {
   STREAM_TOTAL_TIMEOUT_MS,
   type createIdleAbortScope,
   type JsonObject,
+  type ProxyCallFailure,
   type ProxyUsageKey,
 } from "./protocol-proxy-shared.js";
 import { StreamStalledError, type StreamWriter } from "./protocol-proxy-stream-writer.js";
@@ -233,7 +234,7 @@ export async function forwardResponsesToOpenAi(params: {
       : "served" in result
         ? result.served.model
         : resolved.model;
-  const record = (outcome: "ok" | "error" | "aborted", profileId?: string) => {
+  const record = (outcome: "ok" | "error" | "aborted", profileId?: string, failure?: ProxyCallFailure) => {
     recordProxyCall({
       apiKey: callingKey,
       resolved: profileId ? { ...resolved, profileId, model: servedModel } : resolved,
@@ -242,6 +243,7 @@ export async function forwardResponsesToOpenAi(params: {
       streaming,
       startedAt: params.startedAt,
       prompt: params.prompt,
+      ...(failure ? { failure } : {}),
     });
     params.onRecorded();
     // A harness's key keeps its account through its pool; any other key's session through the pin.
@@ -252,12 +254,17 @@ export async function forwardResponsesToOpenAi(params: {
 
   if ("limit" in result) {
     sendLimit(res, out, result.limit, forward);
-    record("error");
+    record("error", undefined, { status: 429, body: result.limit.reason });
     return;
   }
   if ("refusal" in result) {
     relayRefusal({ refusal: result.refusal, res, out, resolved, forward });
-    record("error");
+    record("error", result.refusal.profileId, {
+      status: result.refusal.status,
+      destination: result.refusal.destination,
+      profileId: result.refusal.profileId,
+      body: result.refusal.body,
+    });
     return;
   }
   if ("none" in result) {
@@ -333,7 +340,10 @@ export async function forwardResponsesToOpenAi(params: {
       }
       return;
     }
-    record(abort.signal.aborted || error instanceof StreamStalledError ? "aborted" : "error");
+    record(abort.signal.aborted || error instanceof StreamStalledError ? "aborted" : "error", servedBy, {
+      error,
+      profileId: servedBy,
+    });
     if (error instanceof StreamStalledError) {
       throw error;
     }

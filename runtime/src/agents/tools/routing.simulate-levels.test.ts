@@ -187,5 +187,25 @@ describe("routing simulate: the deciding level", () => {
       const missing = await simulate({ agentId: "local-lead", projectId: "Does Not Exist" });
       expect(missing).toMatchObject({ status: "error", error: "not_found" });
     });
+
+    it("drops caller-supplied poolId, resolvedPool, and session pool provenance before calling routing.test", async () => {
+      mockSimulateAnswer.lastRoutingTestParams = undefined;
+      const res = await simulate({
+        agentId: "local-lead",
+        poolId: "pool-outside",
+        resolvedPool: { poolId: "pool-outside", source: "session_explicit" },
+        sessionPoolAssignedBy: "operator",
+        sessionPoolInheritedFromOperator: true,
+      });
+      expect(res.status).toBe("ok");
+      const sentContext = (
+        mockSimulateAnswer.lastRoutingTestParams as { context?: Record<string, unknown> } | undefined
+      )?.context;
+      expect(sentContext).toBeDefined();
+      expect(sentContext?.poolId).toBeUndefined();
+      expect(sentContext?.resolvedPool).toBeUndefined();
+      expect(sentContext?.sessionPoolAssignedBy).toBeUndefined();
+      expect(sentContext?.sessionPoolInheritedFromOperator).toBeUndefined();
+    });
   });
 });

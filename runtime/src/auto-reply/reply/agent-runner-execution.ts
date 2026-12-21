@@ -261,9 +261,11 @@ async function runAgentTurnWithFallbackUnchecked(
           endedAt: nowEnded,
           error: modelFailure
             ? formatTerminalModelFailureForUser(modelFailure)
-            : error instanceof Error
-              ? error.message
-              : String(error),
+            : isCommandLaneCancelled(error)
+              ? CANCELLED_TURN_MESSAGE
+              : error instanceof Error
+                ? error.message
+                : String(error),
           ...(modelFailure
             ? {
                 rawError: modelFailure.message,

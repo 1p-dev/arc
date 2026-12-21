@@ -1,6 +1,6 @@
 ---
 name: machines-sidekick
-description: "Run a coding harness (Claude Code, Codex, Kimi Code, OpenCode) on the operator's own computer, PC, Mac, laptop or Linux server paired through Sidekick, or do heavy work there: choose the computer with enough memory from machines list, add it as a machine, check what the harness needs there and install it with the operator's ok, have the operator set a harness agent's machine to that computer on its page, take a seat, start the harness agent with teammate, check one turn, and end it. Load from machines before you start anything on a paired computer."
+description: "Run a coding harness (Claude Code, Codex, Kimi Code, OpenCode) on the operator's own computer, PC, Mac, laptop or Linux server paired through Sidekick, or do heavy work there: choose the computer with enough memory from machines list, add it as a machine, check what the harness needs there and install it with the operator's ok, set a harness agent's machine to that computer, take a seat, start the harness agent with teammate, check one turn, and end it. Load from machines before you start anything on a paired computer."
 parent: machines
 tier: deferred
 tags: [machines, sidekick, paired computer, my computer, my pc, my mac, laptop, desktop, windows, macos, linux, wsl, harness, harness agent, install harness, run harness, test harness, claude-code, codex, kimi, kimi-code, opencode, pi, heavy work, test suite, remote machine]
@@ -14,7 +14,7 @@ disable-model-invocation: true
 
 # A harness on a paired computer
 
-A computer the operator paired through Sidekick (their PC, Mac or Linux server) is a machine like any other, reached with `exec` and `host: "node"`. A harness runs there as a **harness agent whose machine is that computer**: the operator sets the machine on the agent's page (`ui-agents`), and from then on its sessions run there. Arc starts the harness's adapter on that computer over Sidekick, through its own ACP client, in the agent's own folder there (`~/.player-one/agents/<agentId>` in the home of the account Sidekick runs as), and speaks to it as to one on this installation. A harness on Arc's own provider calls this installation's public endpoint with a key Arc makes for its session, which ends with the session; Claude Code's Player One tools travel inside the connection, so no key that opens Arc's tools is on the computer. *Why: the operator connected their accounts once, here, and a session Arc runs is one it can see, steer and stop.*
+A computer the operator paired through Sidekick (their PC, Mac or Linux server) is a machine like any other, reached with `exec` and `host: "node"`. A harness runs there as a **harness agent whose machine is that computer** (`ui-agents`), and from then on its sessions run there. Arc starts the harness's adapter on that computer over Sidekick, through its own ACP client, in the agent's own folder there (`~/.player-one/agents/<agentId>` in the home of the account Sidekick runs as), and speaks to it as to one on this installation. A harness on Arc's own provider calls this installation's public endpoint with a key Arc makes for its session, which ends with the session; Claude Code's Player One tools travel inside the connection, so no key that opens Arc's tools is on the computer. *Why: the operator connected their accounts once, here, and a session Arc runs is one it can see, steer and stop.*
 
 `sidekick-use` is the manual for working on a paired computer (the shell, output paging, Linux servers); this skill is the harness on top of it. A server reached over ssh runs a harness the same way once Sidekick runs on it, paired as a computer (`sidekick-setup`).
 
@@ -40,7 +40,7 @@ Installing changes the person's computer, so ask before you install, in a line n
 
 ## 3. The harness agent
 
-The machine and `computer` reach are the operator's to set, never an agent's. Ask the operator, in a line, which harness agent should run on that computer, or make one first (`acp-router`: `agent_create` with `harness: { name }`) and ask them to set its machine on its page, with its reach. `oc_agents_list` then shows the computer as the agent's `harness.machine`.
+Ask the operator, in a line, which harness agent should run on that computer, or make one with that computer as its machine and the reach it needs (`acp-router`); you set the machine by confirming your own call. `oc_agents_list` then shows the computer as the agent's `harness.machine`.
 
 ## 4. Start it, and check one turn first
 

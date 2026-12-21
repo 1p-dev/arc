@@ -2,11 +2,12 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { scheduleA2aPendingExchangeSweep } from "../a2a/conversation/boot-sweep.js";
 import { getAcpSessionManager } from "../acp/control-plane/manager.js";
-import { resolveOwnProcessIdleMs } from "../acp/control-plane/manager.utils.js";
+import { resolveDoneProcessIdleMs, resolveOwnProcessIdleMs } from "../acp/control-plane/manager.utils.js";
 import { startArcHarnessBackend } from "../acp/harness-client/backend.js";
 import { ArcHarnessRuntime } from "../acp/harness-client/runtime.js";
 import { deliverHarnessNudge } from "../acp/harness-nudge/deliver.js";
 import { createCachedConnectedReposReader } from "../acp/harness-nudge/engine.js";
+import { reconcileStaleHarnessSeatsOnBoot, registerHarnessDoneIdleMarker } from "../acp/harness-seat.js";
 import { holdAcpBackendsForStartup } from "../acp/runtime/backend-startup.js";
 import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { registerExecWakeHandler } from "../agents/bash-tools.exec-wake.js";
@@ -30,6 +31,11 @@ import { initSubagentRegistry } from "../agents/subagent-registry.js";
 import { stopRegisteredHostAppsForGatewayShutdown } from "../agents/tools/host-app/shutdown-state.js";
 import { startHostAppsAutostartOnce } from "../agents/tools/host-site.js";
 import { registerChannelChatOwnerCheck } from "../agents/tools/policy/operator-devices.js";
+import {
+  seedTakeOnCardsDroppedOnRestart,
+  tellTakeOnCardsDroppedOnRestart,
+  type WaitingTakeOnCard,
+} from "../agents/tools/policy/take-on-card-restart.js";
 import { runtimeNoticeOriginForSession } from "../agents/turn-origin.js";
 import { getAppCredentialStore } from "../apps/app-credential.js";
 import { isArcConfigPath } from "../arc-live/pretend.js";
@@ -2694,6 +2700,29 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   }
 
   const execApprovalManager = new ExecApprovalManager();
+  const takeOnRestartAtMs = Date.now();
+  let droppedTakeOnCards: WaitingTakeOnCard[] = [];
+  try {
+    droppedTakeOnCards = await seedTakeOnCardsDroppedOnRestart({
+      now: () => takeOnRestartAtMs,
+      markExpired: (id, expiredAtMs) => execApprovalManager.rememberDroppedOnRestart(id, expiredAtMs),
+    });
+  } catch (error) {
+    log.warn(`failed to seed take-on cards dropped on restart: ${String(error)}`);
+  }
+  if (droppedTakeOnCards.length > 0) {
+    log.info(`take-on cards dropped on restart: count=${droppedTakeOnCards.length}`);
+    bootJobs.start("take-on-cards:restart-sweep", async (signal) => {
+      await sleepWithAbort(2_000, signal);
+      await tellTakeOnCardsDroppedOnRestart(droppedTakeOnCards, {
+        recordEntry: (entry) => appendSystemEntryInSessionLane(entry),
+        deliverNote: (note) => deliverSystemSessionInput(note),
+        recordNote: (note) => appendSystemEntryInSessionLane(note),
+        expiredAtMs: takeOnRestartAtMs,
+        signal,
+      });
+    });
+  }
   const execApprovalForwarder = createExecApprovalForwarder();
   const execApprovalHandlers = createExecApprovalHandlers(execApprovalManager, {
     forwarder: execApprovalForwarder,
@@ -2843,6 +2872,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
         new ArcHarnessRuntime({
           computer: harnessComputerDeps(nodeRegistry),
           ownProcessIdleMs: resolveOwnProcessIdleMs(cfgAtStart),
+          doneProcessIdleMs: resolveDoneProcessIdleMs(cfgAtStart),
           // A turn a harness starts on its own is written in its chat (`harness-own-turn.ts`).
           ownTurns: (params) => recordHarnessOwnTurn(params),
           // Its own subagents are helper sessions of its chat (`harness-subagent-session.ts`).
@@ -2858,6 +2888,10 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
           ),
         }),
       );
+  if (!minimalTestGateway) {
+    registerHarnessDoneIdleMarker((sessionKey) => getAcpSessionManager().markSessionDoneIdle(sessionKey));
+    await reconcileStaleHarnessSeatsOnBoot();
+  }
   const stopMachineQuotaMonitor = minimalTestGateway ? undefined : startMachineQuotaMonitor({ nodeRegistry });
   // harness_setup probes an agent's sign-in home through the live registry, so its account exists before a first chat.
   const unbindSignInProbe = minimalTestGateway ? undefined : bindSignInProbeNodeRegistry(nodeRegistry);

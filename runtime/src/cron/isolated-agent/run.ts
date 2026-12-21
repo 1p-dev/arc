@@ -35,6 +35,11 @@ import { compactEmbeddedPiSession } from "../../agents/pi-embedded-runner/compac
 import { runEmbeddedPiAgent } from "../../agents/pi-embedded.js";
 import { isImportedAgentId } from "../../agents/policy/imported-agents.js";
 import { operatorTimeZoneForTurn } from "../../agents/prompt/operator-section.js";
+import {
+  resolveActivePoolForContext,
+  sessionRowPoolInput,
+  sessionRowRoutingPoolInput,
+} from "../../agents/routing/active-pool.js";
 import { logJobIgnoresSubagentsModel, logModelRouteDecision } from "../../agents/routing/decision-log.js";
 import { holdRunOperatorText, RUN_OPERATOR_WORDS_WHERE } from "../../agents/run-operator-text.js";
 import { countActiveDescendantRunsSince, listDescendantRunsForRequester } from "../../agents/subagent-registry.js";
@@ -65,7 +70,11 @@ import {
   registerAgentRunContext,
 } from "../../infra/agent-events.js";
 import { logInfo, logWarn } from "../../logger.js";
-import { CommandLaneWithdrawnError } from "../../process/command-queue.js";
+import {
+  CANCELLED_TURN_MESSAGE,
+  CommandLaneWithdrawnError,
+  isCommandLaneCancelled,
+} from "../../process/command-queue.js";
 import { readSessionProjectId } from "../../projects/pool-read.js";
 import { isValidAgentId, normalizeAgentId } from "../../routing/session-key.js";
 import {
@@ -456,7 +465,7 @@ export async function runCronIsolatedAgentTurn(params: {
       agentId,
       sessionKey: agentSessionKey,
       fromScheduler: params.messageOrigin !== "hook",
-      ...(cronSession.sessionEntry.poolId ? { poolId: cronSession.sessionEntry.poolId } : {}),
+      ...sessionRowRoutingPoolInput(cronSession.sessionEntry),
       ...(sessionProjectId ? { projectId: sessionProjectId } : {}),
     }),
     payload: params.job.payload,
@@ -466,8 +475,16 @@ export async function runCronIsolatedAgentTurn(params: {
   if (!resolvedModelSelection.ok) {
     return { status: "error", error: resolvedModelSelection.error };
   }
-  const effectiveTurnPoolId =
-    resolvedModelSelection.route?.poolId ?? cronSession.sessionEntry.poolId?.trim() ?? undefined;
+  const effectiveTurnPoolId = resolvedModelSelection.route
+    ? resolvedModelSelection.route.poolId
+    : (() => {
+        const resolved = resolveActivePoolForContext({
+          ...sessionRowPoolInput(cronSession.sessionEntry),
+          agentId,
+          ...(sessionProjectId ? { projectId: sessionProjectId } : {}),
+        });
+        return resolved.source === "default" && !resolved.pool ? undefined : resolved.poolId;
+      })();
   let provider = resolvedModelSelection.provider;
   let model = resolvedModelSelection.model;
   // One line for the model this fire starts on and what decided it
@@ -707,7 +724,11 @@ export async function runCronIsolatedAgentTurn(params: {
         data: {
           phase: "error",
           endedAt: Date.now(),
-          error: error instanceof Error ? error.message : String(error),
+          error: isCommandLaneCancelled(error)
+            ? CANCELLED_TURN_MESSAGE
+            : error instanceof Error
+              ? error.message
+              : String(error),
         },
       });
     }

@@ -286,4 +286,17 @@ describe("Running and recent", () => {
     expect(within(table).getByText("Duration")).toBeInTheDocument();
     expect(table.firstElementChild).not.toBe(screen.getByRole("list", { name: "Runs" }));
   });
+
+  it("switches the filter bar and run rows on container width rather than viewport breakpoints", () => {
+    renderRunning([card({})]);
+    const section = screen.getByRole("heading", { name: "Running and recent" }).closest("section") as HTMLElement;
+    expect(section).toHaveClass("[container-type:inline-size]", "[container-name:dashboard-runs]");
+    const table = screen.getByRole("list", { name: "Running and recent" }).parentElement as HTMLElement;
+    expect(table).toHaveClass("[container-type:inline-size]", "[container-name:run-table]");
+
+    const allClasses = [section, ...section.querySelectorAll("[class]")].flatMap((el) =>
+      (el.getAttribute("class") ?? "").split(/\s+/),
+    );
+    expect(allClasses.filter((cls) => /^(sm|md|lg|xl):/.test(cls))).toEqual([]);
+  });
 });

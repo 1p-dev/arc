@@ -155,7 +155,8 @@ describe("the page under the status bar", () => {
     // Non-chat pages still wear the shared wash.
     expect(read("src/components/PageShell.tsx")).toContain("page-backdrop");
     expect(read("src/pages/Search.tsx")).toContain("page-backdrop");
-    expect(read("src/pages/Dashboard.tsx")).toContain("page-backdrop");
+    expect(read("src/pages/Dashboard.tsx")).toMatch(/<(?:Editable)?PageView\b/);
+    expect(read("src/components/pages/PageView.tsx")).toContain("page-backdrop");
   });
 
   it("starts side sheets below the strip", () => {

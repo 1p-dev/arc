@@ -160,6 +160,9 @@ const saveSessionToMemory: HookHandler = async (event) => {
           ...(event.sessionKey ? { sessionKey: event.sessionKey } : {}),
           ...(sessionPoolId ? { poolId: sessionPoolId } : {}),
           ...(sessionPoolAssignedBy ? { poolAssignedBy: sessionPoolAssignedBy } : {}),
+          ...(sessionPoolId && sessionEntry.poolInheritedFromOperator === true
+            ? { poolInheritedFromOperator: true as const }
+            : {}),
         });
         log.debug("Generated slug", { slug });
       }

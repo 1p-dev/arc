@@ -62,7 +62,29 @@ export type HarnessSessionDelivery = {
   readOnlyMode?: string;
   /** The mode its reach puts it in on a paired computer (Claude Code's `bypassPermissions` for `computer`). */
   reachMode?: string;
+  /**
+   * Config overrides whose serialized JSON exceeded `MAX_CONFIG_ENV_BYTES` and therefore travel in a per-session
+   * settings file inside the harness's `settings.homeEnv` folder (Codex's per-session `CODEX_HOME/config.toml`)
+   * instead of `processEnv`.
+   */
+  configFileOverrides?: Record<string, string>;
 };
+
+/**
+ * Maximum UTF-8 byte length of a JSON config override passed through an environment variable (such as Codex's
+ * `CODEX_CONFIG`). Sidekick refuses any single env value longer than 32,768 bytes (`MAX_ENV_VALUE_BYTES`) and Windows
+ * caps the entire environment block at 32,767 characters, so anything larger goes in a per-session settings file
+ * instead of the environment.
+ */
+export const MAX_CONFIG_ENV_BYTES = 24 * 1024;
+
+/**
+ * Whether `{ [key]: text }` serialized as JSON exceeds `MAX_CONFIG_ENV_BYTES`, so it must travel in a per-session
+ * settings file rather than a process environment variable.
+ */
+export function configEnvExceedsLimit(key: string, text: string): boolean {
+  return Buffer.byteLength(JSON.stringify({ [key]: text }), "utf8") > MAX_CONFIG_ENV_BYTES;
+}
 
 export type HarnessSessionDeliveryResult =
   | { ok: true; delivery: HarnessSessionDelivery }
@@ -107,7 +129,12 @@ function deliverSystemPrompt(params: {
   text: string;
   support: AdapterSessionSupport;
   ownProcess: boolean;
-  out: { params: Record<string, unknown>; meta: Record<string, unknown>; processEnv: Record<string, string> };
+  out: {
+    params: Record<string, unknown>;
+    meta: Record<string, unknown>;
+    processEnv: Record<string, string>;
+    configFileOverrides?: Record<string, string>;
+  };
 }): string | undefined {
   const { definition, text, out } = params;
   const via: HarnessSettingDelivery = definition.systemPrompt;
@@ -129,7 +156,16 @@ function deliverSystemPrompt(params: {
     if (!configEnv || !params.ownProcess) {
       return `${definition.displayName} takes its instructions only for a whole process, and this session has none of its own.`;
     }
-    out.processEnv[configEnv] = JSON.stringify({ [via.key]: text });
+    const serialized = JSON.stringify({ [via.key]: text });
+    const bytes = Buffer.byteLength(serialized, "utf8");
+    if (bytes > MAX_CONFIG_ENV_BYTES) {
+      if (!definition.settings.homeEnv) {
+        return `${definition.displayName}'s instructions are ${bytes} bytes in ${configEnv} (limit ${MAX_CONFIG_ENV_BYTES} bytes), and it has no settings home for a file route.`;
+      }
+      out.configFileOverrides = { ...out.configFileOverrides, [via.key]: text };
+      return undefined;
+    }
+    out.processEnv[configEnv] = serialized;
     return undefined;
   }
   return undefined;
@@ -178,13 +214,18 @@ export function deliverHarnessSession(params: {
 }): HarnessSessionDeliveryResult {
   const { definition, facts, support } = params;
   const ownProcess = harnessNeedsOwnProcess(definition);
-  const out = {
+  const out: {
+    params: Record<string, unknown>;
+    meta: Record<string, unknown>;
+    processEnv: Record<string, string>;
+    configFileOverrides?: Record<string, string>;
+  } = {
     params: {
       cwd: facts.cwd,
       mcpServers: facts.mcpServers.filter((server) => takesMcpServer(definition, server)),
-    } as Record<string, unknown>,
-    meta: {} as Record<string, unknown>,
-    processEnv: {} as Record<string, string>,
+    },
+    meta: {},
+    processEnv: {},
   };
   const sessionEnv = definition.acp.sessionEnv;
   if (ownProcess || !sessionEnv) {
@@ -241,6 +282,7 @@ export function deliverHarnessSession(params: {
       params: out.params,
       ...(readOnlyMode ? { readOnlyMode } : {}),
       ...(reachMode ? { reachMode } : {}),
+      ...(out.configFileOverrides ? { configFileOverrides: out.configFileOverrides } : {}),
     },
   };
 }

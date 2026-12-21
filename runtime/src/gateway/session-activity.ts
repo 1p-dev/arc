@@ -8,9 +8,19 @@ export type SessionActivityState =
   | "queued"
   | "tool_continuation"
   | "waiting_for_user"
+  | "waiting_for_reset"
   | "failed"
   | "stopped"
   | "idle";
+
+export interface SessionActivityCooldownWait {
+  /** ISO 8601 timestamp when the cooled account resets. */
+  until: string;
+  /** Accounts-page display name for the cooled account (never a raw profile id). */
+  account?: string;
+  /** Number of queued inputs waiting on the session. */
+  queuedCount: number;
+}
 
 export type SessionActivitySource =
   | "active_run"
@@ -68,6 +78,11 @@ export interface SessionActivity {
    * so existing state-machine consumers stay untouched.
    */
   hold?: SessionTurnHold;
+  /**
+   * Present when the session is parked waiting for a cooled account to reset
+   * (`state: "waiting_for_reset"`, `active: false`).
+   */
+  cooldownWait?: SessionActivityCooldownWait;
   awaitingUser: boolean;
   source: SessionActivitySource;
   activeRunId?: string;
@@ -239,6 +254,8 @@ export interface ResolveSessionActivityParams {
   stuck?: SessionActivityStuck | null;
   /** Active turn-budget hold pausing this session's queued background turn, if any. */
   hold?: SessionTurnHold | null;
+  /** Active account cooldown wait pausing this session until reset, if any. */
+  cooldownWait?: SessionActivityCooldownWait | null;
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -432,6 +449,18 @@ export function resolveSessionActivity(params: ResolveSessionActivityParams): Se
       awaitingUser: true,
       source: "user_prompt",
       prompt,
+    };
+  }
+
+  if (params.cooldownWait) {
+    return {
+      ...base,
+      state: "waiting_for_reset",
+      active: false,
+      cooldownWait: params.cooldownWait,
+      ...compaction,
+      awaitingUser: false,
+      source: "session_status",
     };
   }
 

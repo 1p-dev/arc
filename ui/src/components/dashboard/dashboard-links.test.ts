@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { dashboardHrefForAutomationsView, inboxHrefForOldLink, liveArcHrefForDashboardSearch, LIVE_ARC_PAGE_ROUTE } from "./dashboard-links";
+import {
+  dashboardHrefForAutomationsView,
+  dashboardHrefForLiveArcTab,
+  inboxHrefForOldLink,
+  liveArcHrefForDashboardSearch,
+  LIVE_ARC_PAGE_ROUTE,
+} from "./dashboard-links";
 
 describe("where a /dashboard link goes", () => {
   it("keeps the Dashboard's own links on the Dashboard", () => {
@@ -16,6 +22,17 @@ describe("where a /dashboard link goes", () => {
       "/apps/arc/arc-live?chat=agent%3Amain%3Amain&tab=activity",
     );
     expect(liveArcHrefForDashboardSearch("?status=failed&tab=decisions")).toBe("/apps/arc/arc-live?status=failed&tab=decisions");
+  });
+
+  it("maps Live arc view links (?tab=activity|organization|tasks|decisions) to /dashboard/<view> unless a chat is named", () => {
+    for (const view of ["activity", "organization", "tasks", "decisions"]) {
+      expect(dashboardHrefForLiveArcTab(`?tab=${view}`)).toBe(`/dashboard/${view}`);
+      expect(dashboardHrefForLiveArcTab(`?tab=${view}&single=1`)).toBe(`/dashboard/${view}`);
+      expect(dashboardHrefForLiveArcTab(`?chat=agent%3Amain%3Amain&tab=${view}`)).toBeNull();
+    }
+    for (const search of ["", "?", "?tab=now", "?tab=inbox", "?tab=unknown", "?status=failed"]) {
+      expect([search, dashboardHrefForLiveArcTab(search)]).toEqual([search, null]);
+    }
   });
 });
 

@@ -11,22 +11,12 @@ const mocks = vi.hoisted(() => {
   return {
     request,
     gateway: { request, on: () => () => {} },
-    operatorRequests: {
-      requests: [] as unknown[],
-      notices: [] as unknown[],
-      respond: vi.fn(async () => true),
-      cancel: vi.fn(async () => true),
-    },
     tabRoute: { tab: "modes" as const, setTab: vi.fn() },
   };
 });
 
 vi.mock("@/gateway/hooks", () => ({
   useGateway: () => mocks.gateway,
-}));
-
-vi.mock("@/gateway/jobsApi", () => ({
-  useOperatorRequests: () => mocks.operatorRequests,
 }));
 
 vi.mock("@/site-assist/SiteAssistContext", () => ({

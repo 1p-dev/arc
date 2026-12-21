@@ -1,7 +1,10 @@
 import crypto from "node:crypto";
 import type { Skill } from "@earendil-works/pi-coding-agent/core/skills";
+import type { PlaceRef } from "../../acp/harness-client/place/types.js";
 import type { HaltedInput } from "../../agents/halted-inputs.js";
 import type { HaltedWake } from "../../agents/session-wakes.js";
+import type { HarnessId } from "../../canon/harnesses/types.js";
+import type { MachineSignInProvider } from "../../canon/machine-sign-in.js";
 import type { ChatType } from "../../channels/chat-type.js";
 import type { ChannelId } from "../../channels/plugins/types.js";
 import type { TeamChatDisplayMode } from "../../infra/team-chat-display.js";
@@ -97,6 +100,8 @@ export type SessionAccountWaiting = {
   /** When the wait began. */
   since: number;
   reason: "all-accounts-resting";
+  /** Display name of the cooled account as shown on the Accounts page (never a raw profile id). */
+  account?: string;
 };
 
 /** A harness session's context fill (`SessionEntry.harnessContextFill`). */
@@ -314,6 +319,64 @@ export type SessionPair = {
   pairedBy: string;
 };
 
+/** Schema version of a runtime-authored per-session execution target (`SessionEntry.sessionTarget`). */
+export const SESSION_TARGET_VERSION = 1 as const;
+
+/** Native Arc harness identifier used beside external `HarnessId` values in `SessionTarget`. */
+export const NATIVE_SESSION_HARNESS = "arc" as const;
+
+/** Execution harness for a session target: native Arc or one of the external coding harnesses (`canon/harnesses`). */
+export type SessionTargetHarness = typeof NATIVE_SESSION_HARNESS | HarnessId;
+
+/**
+ * Reference to a fixed sign-in store location held on a paired computer for machine-signed-in harnesses.
+ *
+ * Identifies the store location only (`provider`, optional `home` matching `AcpRuntimeComputer.home`, and
+ * canonical `profileId` from `machineSignInProfileId(place.nodeId, provider, home)`). Never holds credentials,
+ * secrets, or routed `:via:` accounts, and is not proof of the signed-in account identity (which later
+ * integration revalidates at use).
+ */
+export type SessionTargetSignInRef = {
+  provider: MachineSignInProvider;
+  /** Canonical machine sign-in store profile id (`machineSignInProfileId`), matching `place.nodeId` and `home`. */
+  profileId: string;
+  /** Optional sign-in home folder name (`isMachineSignInHome`); absent means the computer account's own home. */
+  home?: string;
+};
+
+export type SessionTargetBase = {
+  version: typeof SESSION_TARGET_VERSION;
+  /** Canonical normalized session key this target is bound to. */
+  sessionKey: string;
+  /** Canonical normalized agent id owning this session (must match `sessionKey`; confers no authority). */
+  agentId: string;
+  /** Epoch ms when the runtime committed this target. */
+  recordedAt: number;
+};
+
+export type NativeSessionTarget = SessionTargetBase & {
+  kind: "native";
+  harness: typeof NATIVE_SESSION_HARNESS;
+};
+
+export type HarnessSessionTarget = SessionTargetBase & {
+  kind: "harness";
+  harness: HarnessId;
+  /** Where the external harness runs: this installation (`gateway`) or a paired Sidekick computer (`sidekick`). */
+  place: PlaceRef;
+  /** Fixed machine sign-in store reference; required for machine-signed-in harnesses, forbidden for endpoint-routed harnesses. */
+  signIn?: SessionTargetSignInRef;
+};
+
+/**
+ * Runtime-authored, owner-bound execution target recorded once on a session (`sessions/session-target.ts`).
+ *
+ * Absent on legacy sessions (all pre-existing semantics stay unchanged when absent). Agent, node, project/pool
+ * policy, model, effort, route, account pin, reach, and conversation handles remain in their existing owners
+ * and are never duplicated here as authority.
+ */
+export type SessionTarget = NativeSessionTarget | HarnessSessionTarget;
+
 export type SessionEntry = {
   /**
    * Last delivered heartbeat payload (used to suppress duplicate heartbeat notifications).
@@ -530,6 +593,7 @@ export type SessionEntry = {
   /**
    * The session's last move between accounts of one provider (account placement, part 6): the placer's choice when
    * its account hit a limit (`limit`), when its cache had gone cold on an account past its stop point (`cache_cold`),
+   * when an auto-placed session moved off a plan past its own early stop while warm (`plan_stop`),
    * or when an overflow compaction could only run on another account (`overflow`). `authProfileOverride` holds the
    * account it moved to; this says why, and from where.
    */
@@ -548,6 +612,12 @@ export type SessionEntry = {
   poolId?: string;
   /** Who assigned `poolId` (`operator`, `agent`, or `inherited` from parent task/session). */
   poolAssignedBy?: SessionPoolAssignedBy;
+  /**
+   * Internal runtime-only provenance set when a child inherits a session pool whose parent
+   * was operator-approved with `poolCoversChildren !== false` (transitively for grandchildren).
+   * Never accepted from callers; cleared whenever the session's pool changes or is cleared.
+   */
+  poolInheritedFromOperator?: true;
   /**
    * Whether an explicit session `poolId` propagates to spawned child sessions/teammates.
    * `false` means "this chat/task only" (set from a `pool-assign` card with `coversChildren: false`).
@@ -851,6 +921,13 @@ export type SessionEntry = {
   skillsSnapshot?: SessionSkillSnapshot;
   systemPromptReport?: SessionSystemPromptReport;
   acp?: SessionAcpMeta;
+  /**
+   * Runtime-authored, owner-bound per-session execution target (`sessions/session-target.ts`).
+   * Distinguishes native Arc execution from external harness execution (with machine and fixed sign-in
+   * reference where relevant). Written once via locked partial update (`sessions/session-target-store.ts`),
+   * so the live row owns it (`merge-load-state.ts`). Absent on legacy sessions.
+   */
+  sessionTarget?: SessionTarget;
   /**
    * G1 fork extension (tiered-tools-visibility): names of tools the agent
    * has loaded via `tools_load` this session, in load order. Read by the
@@ -1281,7 +1358,7 @@ export type SessionLastRequest = {
 };
 
 /** Why a session's account last moved (`SessionEntry.authProfileMove`). */
-export type SessionAccountMoveCause = "limit" | "cache_cold" | "compaction" | "unavailable";
+export type SessionAccountMoveCause = "limit" | "cache_cold" | "plan_stop" | "compaction" | "unavailable";
 
 /** A session's move from one account to another, and when (epoch ms). */
 export type SessionAccountMove = {

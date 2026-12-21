@@ -1,4 +1,5 @@
 import type { ExecToolDefaults } from "../../../agents/bash-tools.js";
+import type { ResolvedPoolRef } from "../../../agents/routing/session-pool-rule.js";
 import type { SessionOwnerAuthoritySource } from "../../../agents/session-owner-authority.js";
 import type { SkillSnapshot } from "../../../agents/skills.js";
 import type { AttemptThinkingInputs } from "../../../agents/thinking-resolution.js";
@@ -142,8 +143,10 @@ export type FollowupRun = {
     pickedModel?: boolean;
     /** Optional hard payer-affinity allowlist for the primary candidate (`@profileId` pin or route). */
     primaryAllowedProfileIds?: readonly string[];
-    /** Active account pool ID (D-1203) to fence account selection, rotation, and compaction strictly to the pool. */
+    /** Active account pool ID to fence account selection, rotation, and compaction strictly to the pool. */
     poolId?: string;
+    /** Internal-only already-resolved pool for this turn; never persisted to any store. */
+    resolvedPool?: ResolvedPoolRef;
     thinkLevel?: ThinkLevel;
     /**
      * The inputs each fallback candidate resolves its own level from

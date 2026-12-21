@@ -6,6 +6,7 @@ import { resolveSessionAccount } from "../sessions/session-account.js";
 import { ensureAuthProfileStore } from "./auth-profiles.js";
 import { agentsMayUseAccount } from "./auth-profiles/agent-use.js";
 import { resolveAuthProfileOrder } from "./auth-profiles/order.js";
+import { planOwnStopMatcher } from "./auth-profiles/plan-own-stop.js";
 import { listProfilesForProvider } from "./auth-profiles/profiles.js";
 import { isProfileInCooldown } from "./auth-profiles/usage.js";
 import { isHardPoolFenceId } from "./routing/pools-store.js";
@@ -75,6 +76,7 @@ export function resolveCompactionAccount(params: {
         ...(activePoolId ? { poolId: activePoolId } : {}),
         routableFor: "chat",
         ...(params.turnContext ? { turnContext: params.turnContext } : {}),
+        isPastPlanStop: planOwnStopMatcher({ store, provider, cfg: params.cfg }),
       });
       const candidate = order.find(
         (profileId) =>
@@ -112,6 +114,7 @@ export function resolveCompactionAccount(params: {
         routableFor: "chat",
         ...(params.turnContext ? { turnContext: params.turnContext } : {}),
         ...(account.source === "override-user" ? { named: [account.profileId] } : {}),
+        isPastPlanStop: planOwnStopMatcher({ store, provider, cfg: params.cfg }),
       });
       const inOrder = order.includes(account.profileId);
       if (personsOwnChat) {

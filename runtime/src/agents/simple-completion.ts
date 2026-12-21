@@ -40,6 +40,7 @@ import { completeSimple } from "./pi-api-registry.js";
 import { resolveModelAsync } from "./pi-embedded-runner/model.js";
 import { mapThinkingLevel } from "./pi-embedded-runner/utils.js";
 import { withStreamAuthProfileId } from "./providers/served-model-capture.js";
+import type { ResolvedPoolRef } from "./routing/session-pool-rule.js";
 import { prepareModelForSimpleCompletion } from "./simple-completion-transport.js";
 
 export type SimpleCompletionParams = {
@@ -69,6 +70,8 @@ export type SimpleCompletionParams = {
   profileId?: string;
   /** Optional hard payer-affinity allowlist, with `modelRef`. */
   allowedProfileIds?: readonly string[];
+  /** Internal-only already-resolved pool for this turn/run; looked up directly without re-judging. */
+  resolvedPool?: ResolvedPoolRef;
   /** Optional active Account Pool ID fencing route selection and credential resolution. */
   poolId?: string;
   /** Optional project ID for pool hierarchy resolution when `poolId` is not pinned explicitly. */
@@ -133,6 +136,7 @@ export async function completeSimpleText(params: SimpleCompletionParams): Promis
           need: params.need,
           ...(params.account ? { account: params.account } : {}),
           ...(params.attended !== undefined ? { attended: params.attended } : {}),
+          ...(params.resolvedPool ? { resolvedPool: params.resolvedPool } : {}),
           ...(params.poolId ? { poolId: params.poolId } : {}),
           ...(params.projectId ? { projectId: params.projectId } : {}),
         })

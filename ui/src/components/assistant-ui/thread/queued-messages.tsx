@@ -6,7 +6,6 @@ import {
   GripVertical,
   Pause,
   Pencil,
-  Play,
   RefreshCw,
   Settings2,
   Square,
@@ -14,6 +13,7 @@ import {
   TriangleAlert,
   X,
 } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -205,55 +205,108 @@ export const QueuedMessagesPanel = ({
         ? "border-b border-border/50"
         : "rounded-t-2xl border border-b-0 border-border",
     )}>
-      {/* Header row -- same grid as items so buttons align */}
-      <div className="grid w-full grid-cols-[1rem,minmax(0,1fr),auto,1.5rem,1.5rem] items-center gap-1 px-2 py-1 text-[11px] text-muted-foreground leading-none border-b border-border bg-muted/40">
-        <Clock className="h-3 w-3" />
-        <div className="flex items-center gap-1.5 min-w-0">
-          <span className="whitespace-nowrap">{queuedMessages.length} queued</span>
-          {(reconnecting || isQueuePaused) && (
-            <span className="inline-flex items-center gap-0.5 text-[10px] whitespace-nowrap">
-              {reconnecting ? <RefreshCw className="h-2.5 w-2.5" /> : <Pause className="h-2.5 w-2.5" />}
-              {reconnecting ? "Reconnecting" : "Paused"}
+      {/* Header row -- paused queue shows explicit Run now and Discard actions; active queue keeps the compact grid */}
+      {isQueuePaused && !reconnecting ? (
+        <div
+          data-paused-queue-header="true"
+          className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground"
+        >
+          <div className="flex min-w-0 items-center gap-1.5">
+            <Pause className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span className="whitespace-nowrap font-medium text-foreground tabular-nums">
+              {queuedMessages.length} queued
             </span>
-          )}
-          {!reconnecting && !isQueuePaused && isRunning && (
-            <span className="inline-flex items-center gap-0.5 text-[10px] whitespace-nowrap">
-              <Square className="h-2 w-2 fill-current" />
-              <QueueWaitReason />
+            <span aria-hidden="true">·</span>
+            <span className="whitespace-nowrap">Paused</span>
+            <span
+              className="hidden whitespace-nowrap text-[11px] text-muted-foreground/75 sm:inline"
+              title="Your queued messages are kept on the server: they go out in order even if you close this page."
+            >
+              · Kept on the server
             </span>
-          )}
+          </div>
+          <div className="flex items-center gap-1.5 max-sm:w-full">
+            <Button
+              type="button"
+              variant="default"
+              onClick={resumeQueue}
+              className="h-11 px-4 text-xs sm:h-8 sm:px-3 max-sm:flex-1"
+            >
+              Run now
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={handleClearQueue}
+              disabled={!hasClearableMessages}
+              className="h-11 px-4 text-xs hover:text-destructive sm:h-8 sm:px-3 max-sm:flex-1"
+            >
+              Discard
+            </Button>
+          </div>
         </div>
-        {/* Said once, here: the queue lives on the server, so leaving the page loses nothing. */}
-        <div className="min-w-0 text-right">
-          {/* Its grid cell stays on narrow screens, so the buttons keep their columns; only the words go. */}
-          <span
-            className="hidden whitespace-nowrap text-[10px] text-muted-foreground/70 sm:inline"
-            title="Your queued messages are kept on the server: they go out in order even if you close this page."
+      ) : (
+        <div className="grid w-full grid-cols-[1rem,minmax(0,1fr),auto,1.5rem,1.5rem] items-center gap-1 px-2 py-1 text-[11px] text-muted-foreground leading-none border-b border-border bg-muted/40">
+          {reconnecting ? <RefreshCw className="h-3 w-3" aria-hidden="true" /> : <Clock className="h-3 w-3" aria-hidden="true" />}
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span className="whitespace-nowrap">{queuedMessages.length} queued</span>
+            {reconnecting && (
+              <span className="inline-flex items-center gap-0.5 text-[10px] whitespace-nowrap">
+                <RefreshCw className="h-2.5 w-2.5" aria-hidden="true" />
+                Reconnecting
+              </span>
+            )}
+            {!reconnecting && isRunning && (
+              <span className="inline-flex items-center gap-0.5 text-[10px] whitespace-nowrap">
+                <Square className="h-2 w-2 fill-current" />
+                <QueueWaitReason />
+              </span>
+            )}
+          </div>
+          {/* Said once, here: the queue lives on the server, so leaving the page loses nothing. */}
+          <div className="min-w-0 text-right">
+            {/* Its grid cell stays on narrow screens, so the buttons keep their columns; only the words go. */}
+            <span
+              className="hidden whitespace-nowrap text-[10px] text-muted-foreground/70 sm:inline"
+              title="Your queued messages are kept on the server: they go out in order even if you close this page."
+            >
+              Kept on the server
+            </span>
+          </div>
+          {reconnecting ? (
+            <button
+              type="button"
+              disabled
+              className="inline-flex h-5 w-5 items-center justify-center rounded text-muted-foreground pointer-events-none opacity-50"
+              title="Reconnecting"
+              aria-label="Reconnecting"
+            >
+              <RefreshCw className="h-2.5 w-2.5" aria-hidden="true" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={pauseQueue}
+              className="inline-flex h-5 w-5 items-center justify-center rounded transition-colors hover:bg-accent"
+              title="Pause queue"
+            >
+              <Pause className="h-2.5 w-2.5" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={handleClearQueue}
+            disabled={!hasClearableMessages}
+            className={cn(
+              "inline-flex h-5 w-5 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground",
+              !hasClearableMessages && "pointer-events-none opacity-35",
+            )}
+            title={hasClearableMessages ? "Clear queued messages" : "No queued messages to clear"}
           >
-            Kept on the server
-          </span>
+            <Trash2 className="h-2.5 w-2.5" />
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={isQueuePaused ? resumeQueue : pauseQueue}
-          className="inline-flex h-5 w-5 items-center justify-center rounded transition-colors hover:bg-accent"
-          title={isQueuePaused ? "Resume queue" : "Pause queue"}
-        >
-          {isQueuePaused ? <Play className="h-2.5 w-2.5 fill-current" /> : <Pause className="h-2.5 w-2.5" />}
-        </button>
-        <button
-          type="button"
-          onClick={handleClearQueue}
-          disabled={!hasClearableMessages}
-          className={cn(
-            "inline-flex h-5 w-5 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground",
-            !hasClearableMessages && "pointer-events-none opacity-35",
-          )}
-          title={hasClearableMessages ? "Clear queued messages" : "No queued messages to clear"}
-        >
-          <Trash2 className="h-2.5 w-2.5" />
-        </button>
-      </div>
+      )}
       {/* Queue items */}
       <div className="relative">
       {queuedMessages.map((queued, index) => {
@@ -289,7 +342,7 @@ export const QueuedMessagesPanel = ({
         // between steps: a normal wait, which can last a whole long answer.
         const joinsAtPause = itemState === "steered" && !agentRead && !deliveryIssue;
         const pauseNote = joinsAtPause
-          ? "Queued safely. It joins this reply at its next pause. To have it sooner, press Stop, then Resume."
+          ? "Queued safely. It joins this reply at its next pause. To have it sooner, press Stop, then Run now."
           : undefined;
         // Handed on while the chat is busy, but not in yet: its own turn waits for the running one, or it is held
         // to join the turn once a compaction is done. "Delivering…" stays for the moment of handing to an idle chat.

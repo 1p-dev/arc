@@ -11,7 +11,6 @@ import { isForgeBootstrapMessage } from "@/lib/forgeBootstrap";
 import { isHiddenKickoffMessage } from "@/lib/hiddenKickoff";
 import { moveChatToTrash, permanentlyDeleteChat } from "@/lib/chat-trash";
 import { cooldownToastCopy } from "@/lib/cooldown-copy";
-import { explainRequest, type ExplainResult } from "@/lib/operator-explain";
 import type { NotificationLevel } from "@/lib/notification-level";
 import { toast } from "sonner";
 import { createThrottledTask } from "@/lib/throttledTask";
@@ -2080,90 +2079,6 @@ export function useJobsApi() {
       },
 
       // ----- Operator channel --------------------------------------------------
-      listOperatorRequests: async (
-        params: {
-          status?: OperatorRequest["status"];
-          limit?: number;
-          unreadNotices?: boolean;
-          recipient?: OperatorRequestRecipientFilter;
-          tags?: string | { all?: string[]; any?: string[]; exclude?: string[] };
-          view?: InboxView;
-          preset?: string;
-          before?: OperatorRequestCursor;
-          includeCounts?: boolean;
-        } = {},
-      ): Promise<OperatorRequest[]> => {
-        const res = await gw.request("operator.listRequests", params);
-        if (!res.ok || !res.payload) return [];
-        return (res.payload as { requests?: OperatorRequest[] }).requests ?? [];
-      },
-
-      queryOperatorInboxView: async (params: {
-        view: InboxView;
-        preset?: string;
-        recipient?: OperatorRequestRecipientFilter;
-        limit?: number;
-        before?: OperatorRequestCursor;
-        includeCounts?: boolean;
-      }): Promise<OperatorInboxViewPage> => {
-        const res = await gw.request("operator.listRequests", params);
-        if (!res.ok) {
-          const errPayload = res.payload as { message?: string; error?: string } | undefined;
-          return {
-            ok: false,
-            requests: [],
-            hasMore: false,
-            nextCursor: null,
-            error:
-              errPayload?.message ??
-              (res.error as { message?: string } | undefined)?.message ??
-              errPayload?.error ??
-              "Could not reach the gateway.",
-          };
-        }
-        const payload = (res.payload ?? {}) as {
-          requests?: OperatorRequest[];
-          hasMore?: boolean;
-          nextCursor?: OperatorRequestCursor | null;
-          counts?: InboxFacetCounts;
-        };
-        return {
-          ok: true,
-          requests: payload.requests ?? [],
-          hasMore: payload.hasMore === true,
-          nextCursor: payload.nextCursor ?? null,
-          ...(payload.counts ? { counts: payload.counts } : {}),
-        };
-      },
-
-      getOperatorRequest: async (requestId: string): Promise<OperatorRequest | null> => {
-        const res = await gw.request("operator.getRequest", { requestId });
-        if (!res.ok || !res.payload) return null;
-        return (res.payload as { request?: OperatorRequest }).request ?? null;
-      },
-
-      respondToOperatorRequest: async (params: {
-        requestId?: string;
-        token?: string;
-        answer: string;
-        via?: string;
-      }) => {
-        const res = await gw.request("operator.respondToRequest", { via: "in-app", ...params });
-        return res.ok;
-      },
-
-      /** "Explain more": the chat that asked is asked to explain. Not an answer. */
-      explainOperatorRequest: (requestId: string): Promise<ExplainResult> =>
-        explainRequest(requestId, (method, params) => gw.request(method, params)),
-
-      cancelOperatorRequest: async (params: { requestId: string; reason?: string }) => {
-        const res = await gw.request("operator.cancelRequest", {
-          reason: "dismissed_by_operator",
-          ...params,
-        });
-        return res.ok;
-      },
-
       claimOperatorRequestAction: async (requestId: string): Promise<OperatorActionClaim> => {
         const res = await gw.request("operator.claimAction", { requestId });
         const payload = res.payload as { claim?: OperatorActionClaim; error?: string } | undefined;
@@ -2197,13 +2112,6 @@ export function useJobsApi() {
           ok: payload.ok === true,
           message: payload.message ?? (payload.ok === true ? "Your settings are back." : "Nothing was restored."),
         };
-      },
-
-      /** The operator read or dismissed these notices in the bell (#880). */
-      markOperatorNoticesRead: async (requestIds: string[]): Promise<boolean> => {
-        if (requestIds.length === 0) return true;
-        const res = await gw.request("operator.markNoticesRead", { requestIds });
-        return res.ok;
       },
 
       releaseOperatorRequestAction: async (
@@ -2264,8 +2172,6 @@ export type OperatorRequestSender = {
 
 export type OperatorRequestRecipientFilter = "mine" | "others" | "all" | (string & {});
 
-export type InboxView = "bell" | "needs-you" | "org-popup" | "alerts-waiting" | "alerts-history";
-
 export type OperatorRequestCursor = {
   createdAt: string;
   id: string;
@@ -2275,15 +2181,6 @@ export type InboxFacetCounts = {
   total: number;
   presets: Record<"all" | "questions" | "notices" | "flows" | "agents", number>;
   tags: Record<string, number>;
-};
-
-export type OperatorInboxViewPage = {
-  ok: boolean;
-  requests: OperatorRequest[];
-  hasMore: boolean;
-  nextCursor: OperatorRequestCursor | null;
-  counts?: InboxFacetCounts;
-  error?: string;
 };
 
 export type OperatorRequest = {
@@ -2343,247 +2240,6 @@ export type OperatorActionClaim = {
   claimedAt: string;
   leaseExpiresAt: string;
 };
-
-export function useOperatorRequests(
-  options: {
-    status?: OperatorRequest["status"] | null;
-    limit?: number;
-    poll?: boolean;
-    pollIntervalMs?: number;
-    /** Also fetch the unread notices the bell shows (#880). */
-    includeUnreadNotices?: boolean;
-    /** Recipient scope filter (`"mine"` default, `"others"`, `"all"`, or a contact id). */
-    recipient?: OperatorRequestRecipientFilter;
-    /** Unified server inbox view (`bell`, `alerts-waiting`, `alerts-history`, etc., N-12). */
-    view?: InboxView;
-    /** Named tag filter preset (`all`, `questions`, `notices`, `flows`, `agents`). */
-    preset?: string;
-    /** Request indexed facet counts alongside the list. */
-    includeCounts?: boolean;
-  } = {},
-) {
-  const api = useJobsApi();
-  const { status: gwStatus } = useGatewayStatus();
-  const [requests, setRequests] = useState<OperatorRequest[]>([]);
-  const [notices, setNotices] = useState<OperatorRequest[]>([]);
-  const [counts, setCounts] = useState<InboxFacetCounts | null>(null);
-  const [hasMore, setHasMore] = useState(false);
-  const [nextCursor, setNextCursor] = useState<OperatorRequestCursor | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const seqRef = useRef(0);
-  const connected = gwStatus === "connected";
-  const {
-    status = "pending",
-    limit = 50,
-    poll = true,
-    pollIntervalMs = POLL_INTERVAL,
-    includeUnreadNotices = false,
-    recipient,
-    view,
-    preset,
-    includeCounts = false,
-  } = options;
-
-  const refresh = useCallback(() => {
-    if (!connected) return;
-    const seq = ++seqRef.current;
-    if (view) {
-      api
-        .queryOperatorInboxView({
-          view,
-          ...(preset ? { preset } : {}),
-          ...(recipient !== undefined ? { recipient } : {}),
-          limit,
-          ...(includeCounts ? { includeCounts: true } : {}),
-        })
-        .then((page) => {
-          if (seq !== seqRef.current) return;
-          if (!page.ok) {
-            setError(page.error ?? "Could not load alerts.");
-            setLoading(false);
-            return;
-          }
-          setError(null);
-          if (view === "bell") {
-            setRequests(page.requests.filter((r) => r.status === "pending"));
-            setNotices(page.requests.filter((r) => r.status !== "pending"));
-          } else {
-            setRequests(page.requests);
-          }
-          setHasMore(page.hasMore);
-          setNextCursor(page.nextCursor);
-          if (page.counts) {
-            setCounts(page.counts);
-          }
-          setLoading(false);
-        })
-        .catch((err) => {
-          if (seq !== seqRef.current) return;
-          setError(err instanceof Error ? err.message : "Could not load alerts.");
-          setLoading(false);
-        });
-      return;
-    }
-
-    api
-      .listOperatorRequests({
-        ...(status !== null ? { status } : {}),
-        limit,
-        ...(recipient !== undefined ? { recipient } : {}),
-      })
-      .then((rs) => {
-        if (seq !== seqRef.current) return;
-        setRequests(rs);
-        setError(null);
-        setLoading(false);
-      })
-      .catch((err) => {
-        if (seq !== seqRef.current) return;
-        setError(err instanceof Error ? err.message : "Could not load alerts.");
-        setLoading(false);
-      });
-    if (includeUnreadNotices) {
-      api
-        .listOperatorRequests({
-          unreadNotices: true,
-          limit,
-          ...(recipient !== undefined ? { recipient } : {}),
-        })
-        .then((ns) => {
-          if (seq !== seqRef.current) return;
-          setNotices(ns);
-        })
-        .catch(() => {});
-    }
-  }, [api, connected, status, limit, includeUnreadNotices, recipient, view, preset, includeCounts]);
-
-  const loadMore = useCallback(async () => {
-    if (!connected || !view || !nextCursor || loadingMore) return;
-    setLoadingMore(true);
-    try {
-      const page = await api.queryOperatorInboxView({
-        view,
-        ...(preset ? { preset } : {}),
-        ...(recipient !== undefined ? { recipient } : {}),
-        limit,
-        before: nextCursor,
-      });
-      if (!page.ok) {
-        setError(page.error ?? "Could not load more items.");
-        return;
-      }
-      setError(null);
-      if (view === "bell") {
-        const morePending = page.requests.filter((r) => r.status === "pending");
-        const moreNotices = page.requests.filter((r) => r.status !== "pending");
-        setRequests((prev) => {
-          const seen = new Set(prev.map((r) => r.id));
-          return [...prev, ...morePending.filter((r) => !seen.has(r.id))];
-        });
-        setNotices((prev) => {
-          const seen = new Set(prev.map((r) => r.id));
-          return [...prev, ...moreNotices.filter((r) => !seen.has(r.id))];
-        });
-      } else {
-        setRequests((prev) => {
-          const seen = new Set(prev.map((r) => r.id));
-          return [...prev, ...page.requests.filter((r) => !seen.has(r.id))];
-        });
-      }
-      setHasMore(page.hasMore);
-      setNextCursor(page.nextCursor);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load more items.");
-    } finally {
-      setLoadingMore(false);
-    }
-  }, [api, connected, view, preset, recipient, limit, nextCursor, loadingMore]);
-
-  useEffect(() => {
-    refresh();
-  }, [refresh]);
-
-  useVisiblePolling(refresh, connected && poll, pollIntervalMs);
-
-  const respond = useCallback(
-    async (requestId: string, answer: string) => {
-      const ok = await api.respondToOperatorRequest({ requestId, answer, via: "in-app" });
-      if (ok) refresh();
-      return ok;
-    },
-    [api, refresh],
-  );
-
-  const explain = useCallback(
-    async (requestId: string) => {
-      const result = await api.explainOperatorRequest(requestId);
-      if (result.ok) refresh();
-      return result;
-    },
-    [api, refresh],
-  );
-
-  const cancel = useCallback(
-    async (requestId: string, reason = "dismissed_by_operator") => {
-      const ok = await api.cancelOperatorRequest({ requestId, reason });
-      if (ok) refresh();
-      return ok;
-    },
-    [api, refresh],
-  );
-
-  const markNoticesRead = useCallback(
-    async (requestIds: string[]) => {
-      if (requestIds.length === 0) return true;
-      const ok = await api.markOperatorNoticesRead(requestIds);
-      if (ok) refresh();
-      return ok;
-    },
-    [api, refresh],
-  );
-
-  const claimAction = useCallback(
-    (requestId: string) => api.claimOperatorRequestAction(requestId),
-    [api],
-  );
-
-  const finaliseAction = useCallback(
-    async (requestId: string, claimToken: string) => {
-      await api.finaliseOperatorRequestAction(requestId, claimToken);
-      refresh();
-    },
-    [api, refresh],
-  );
-
-  const releaseAction = useCallback(
-    (requestId: string, claimToken: string) =>
-      api.releaseOperatorRequestAction(requestId, claimToken),
-    [api],
-  );
-
-  return {
-    requests,
-    notices,
-    counts,
-    hasMore,
-    loadingMore,
-    loadMore,
-    error,
-    retry: refresh,
-    serverFiltered: Boolean(view),
-    loading,
-    refresh,
-    respond,
-    explain,
-    cancel,
-    markNoticesRead,
-    claimAction,
-    finaliseAction,
-    releaseAction,
-  };
-}
 
 const POLL_INTERVAL = 10_000;
 

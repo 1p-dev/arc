@@ -2883,6 +2883,99 @@ describe("agentCommand", () => {
       }
     });
 
+    it("logs the stored pin a turn moved off a superseded model as pinFrom, beside the model that ran", async () => {
+      const { curatedSuccessor } = await import("../catalog/curated-models.js");
+      const successor = curatedSuccessor("anthropic", "claude-opus-5")!;
+      const lines: string[] = [];
+      const push = (line: string) => lines.push(line);
+      decisionLogTesting.setBaseForTest({ info: push, warn: push, error: push });
+      try {
+        await withTempHome(async (home) => {
+          const store = path.join(home, "sessions.json");
+          const sessionKey = "agent:main:main:superseded-pin";
+          writeSessionStoreSeed(store, {
+            [sessionKey]: {
+              sessionId: "session-superseded-pin",
+              updatedAt: Date.now(),
+              providerOverride: "anthropic",
+              modelOverride: "claude-opus-5",
+            },
+          });
+          seedRoutingDefaultChain(["anthropic/claude-test-sonnet"]);
+          mockConfig(home, store, {
+            models: { [`anthropic/${successor}`]: {}, "anthropic/claude-test-sonnet": {} },
+          });
+          vi.mocked(loadModelCatalog).mockResolvedValue([
+            { id: successor, name: "Opus", provider: "anthropic" },
+            { id: "claude-test-sonnet", name: "Sonnet", provider: "anthropic" },
+          ]);
+
+          await agentCommand({ message: "a chat turn", sessionKey }, runtime);
+          await agentCommand({ message: "the next turn", sessionKey }, runtime);
+
+          const decisions = lines.filter((line) => line.includes("evt=model-route-decision"));
+          expect(decisions).toHaveLength(2);
+          expect(decisions[0]).toContain(`model=anthropic/${successor}`);
+          expect(decisions[0]).toContain("by=pin");
+          expect(decisions[0]).toContain("pinFrom=anthropic/claude-opus-5");
+          // The pin moved on the first turn, so the next one has nothing to name.
+          expect(decisions[1]).toContain(`model=anthropic/${successor}`);
+          expect(decisions[1]).not.toContain("pinFrom=");
+        });
+      } finally {
+        decisionLogTesting.setBaseForTest(undefined);
+      }
+    });
+
+    it("has no pinFrom when the caller names the model, even though the turn moved the pin", async () => {
+      const { curatedSuccessor } = await import("../catalog/curated-models.js");
+      const successor = curatedSuccessor("anthropic", "claude-opus-5")!;
+      const lines: string[] = [];
+      const push = (line: string) => lines.push(line);
+      decisionLogTesting.setBaseForTest({ info: push, warn: push, error: push });
+      try {
+        await withTempHome(async (home) => {
+          const store = path.join(home, "sessions.json");
+          const sessionKey = "agent:main:main:superseded-pin-caller";
+          writeSessionStoreSeed(store, {
+            [sessionKey]: {
+              sessionId: "session-superseded-pin-caller",
+              updatedAt: Date.now(),
+              providerOverride: "anthropic",
+              modelOverride: "claude-opus-5",
+            },
+          });
+          seedRoutingDefaultChain(["anthropic/claude-test-sonnet"]);
+          mockConfig(home, store, {
+            models: { [`anthropic/${successor}`]: {}, "anthropic/claude-test-sonnet": {} },
+          });
+          vi.mocked(loadModelCatalog).mockResolvedValue([
+            { id: successor, name: "Opus", provider: "anthropic" },
+            { id: "claude-test-sonnet", name: "Sonnet", provider: "anthropic" },
+          ]);
+
+          await agentCommandFromIngress(
+            {
+              message: "a caller-named turn",
+              sessionKey,
+              senderIsOwner: true,
+              allowModelOverride: true,
+              provider: "anthropic",
+              model: "claude-test-sonnet",
+            },
+            runtime,
+          );
+
+          const decisions = lines.filter((line) => line.includes("evt=model-route-decision"));
+          expect(decisions).toHaveLength(1);
+          expect(decisions[0]).toContain("by=caller");
+          expect(decisions[0]).not.toContain("pinFrom=");
+        });
+      } finally {
+        decisionLogTesting.setBaseForTest(undefined);
+      }
+    });
+
     it("temporarily routes a voice turn while preserving the chat model", async () => {
       await withTempHome(async (home) => {
         const store = path.join(home, "sessions.json");
@@ -4327,14 +4420,14 @@ describe("agentCommand", () => {
       } as never;
     }
 
-    // Each account's 5h window at the given use, with a fresh placement count.
+    // Each account's 5h window at the given use, with a fresh placement count (Max plan: operator stop only).
     function placementDeps(usedPercent: Record<string, number>) {
       return {
         usageOf: (profileId: string) =>
           profileId in usedPercent
             ? { windows: [{ label: "5h", usedPercent: usedPercent[profileId], accountWide: true }], fresh: true }
             : undefined,
-        profileOf: () => ({ weight: 1, stopNewAt: 90, windows: ["5h"] }),
+        profileOf: () => ({ weight: 1, windows: ["5h"] }),
         recent: new RecentPlacements(),
         requestRead: () => {},
       };
@@ -4495,7 +4588,8 @@ describe("agentCommand", () => {
             writeSessionStoreSeed(store, {
               [sessionKey]: placedRowWithLastRequest("session-cold-helper", Date.now() - 2 * 60 * 60 * 1000),
             });
-            mockConfig(home, store);
+            const cfg = mockConfig(home, store);
+            cfg.auth = { placement: { stopPercentLeft: 10 } };
 
             placementSeam.deps = placementDeps({ "anthropic:one": 95, "anthropic:two": 10 });
             await agentCommand({ message: "back after a while", sessionKey }, runtime);
@@ -4522,7 +4616,8 @@ describe("agentCommand", () => {
           writeSessionStoreSeed(store, {
             [sessionKey]: placedRowWithLastRequest("session-warm-helper", Date.now() - 1000),
           });
-          mockConfig(home, store);
+          const cfg = mockConfig(home, store);
+          cfg.auth = { placement: { stopPercentLeft: 10 } };
 
           placementSeam.deps = placementDeps({ "anthropic:one": 99, "anthropic:two": 10 });
           await agentCommand({ message: "next turn", sessionKey }, runtime);

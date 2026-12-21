@@ -59,6 +59,19 @@ vi.mock("./auth-profiles/place-moving-session.js", async (importOriginal) => {
   return { ...actual, placeMovingSession: moverSpies.placeMovingSession };
 });
 
+type PlanOwnStopMatcher = typeof import("./auth-profiles/plan-own-stop.js").planOwnStopMatcher;
+const planStopSpies = vi.hoisted(() => ({
+  planOwnStopMatcher: vi.fn<PlanOwnStopMatcher>(),
+  realPlanOwnStopMatcher: undefined as PlanOwnStopMatcher | undefined,
+}));
+
+vi.mock("./auth-profiles/plan-own-stop.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./auth-profiles/plan-own-stop.js")>();
+  planStopSpies.realPlanOwnStopMatcher = actual.planOwnStopMatcher;
+  planStopSpies.planOwnStopMatcher.mockImplementation(actual.planOwnStopMatcher);
+  return { ...actual, planOwnStopMatcher: planStopSpies.planOwnStopMatcher };
+});
+
 vi.mock("./pi-embedded-runner/run/session-last-turn-store.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./pi-embedded-runner/run/session-last-turn-store.js")>();
   return {
@@ -2080,6 +2093,62 @@ describe("runEmbeddedPiAgent auth profile rotation", () => {
       const persisted = placementSpies.persistSessionLastTurn.mock.calls[0]?.[0];
       expect(persisted?.authProfileId).toBe("openai:p1");
       expect(persisted?.accountMovedFrom).toBeUndefined();
+    });
+
+    it("rotates past an account past its plan's own stop onto the next open account", async () => {
+      planStopSpies.planOwnStopMatcher.mockClear();
+      planStopSpies.planOwnStopMatcher.mockReturnValue((profileId) => profileId === "openai:p2");
+      try {
+        await withAgentWorkspace(async ({ agentDir, workspaceDir }) => {
+          const authPath = path.join(agentDir, "auth-profiles.json");
+          await fs.writeFile(
+            authPath,
+            JSON.stringify({
+              version: 1,
+              profiles: {
+                "openai:p1": { type: "api_key", provider: "openai", key: "sk-one" },
+                "openai:p2": { type: "api_key", provider: "openai", key: "sk-two" },
+                "openai:p3": { type: "api_key", provider: "openai", key: "sk-three" },
+              },
+              order: { openai: ["openai:p1", "openai:p2", "openai:p3"] },
+              usageStats: {
+                "openai:p1": { lastUsed: 1 },
+                "openai:p2": { lastUsed: 2 },
+                "openai:p3": { lastUsed: 3 },
+              },
+            }),
+          );
+          runEmbeddedAttemptMock
+            .mockResolvedValueOnce(
+              makeAttempt({
+                assistantTexts: [],
+                lastAssistant: buildAssistant({ stopReason: "error", errorMessage: "403 terminated" }),
+              }),
+            )
+            .mockResolvedValueOnce(
+              makeAttempt({
+                assistantTexts: ["ok"],
+                lastAssistant: buildAssistant({ stopReason: "stop", content: [{ type: "text", text: "ok" }] }),
+              }),
+            );
+
+          await runAutoPinnedOpenAiTurn({
+            agentDir,
+            workspaceDir,
+            sessionKey: "agent:test:rotate-skip-plan-stop",
+            runId: "run:rotate-skip-plan-stop",
+          });
+        });
+      } finally {
+        if (planStopSpies.realPlanOwnStopMatcher) {
+          planStopSpies.planOwnStopMatcher.mockImplementation(planStopSpies.realPlanOwnStopMatcher);
+        }
+      }
+
+      expect(planStopSpies.planOwnStopMatcher).toHaveBeenCalled();
+      expect(runEmbeddedAttemptMock).toHaveBeenCalledTimes(2);
+      expect(placementSpies.persistSessionLastTurn).toHaveBeenCalledTimes(1);
+      expect(placementSpies.persistSessionLastTurn.mock.calls[0]?.[0]?.authProfileId).toBe("openai:p3");
     });
   });
 });

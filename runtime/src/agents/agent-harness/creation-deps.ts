@@ -7,7 +7,7 @@
 
 import { loadConfig } from "../../config/config.js";
 import { listDevicePairing } from "../../infra/device-pairing.js";
-import { readMachine } from "../../machines/store.js";
+import { listMachines, readMachine } from "../../machines/store.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { sessionMayStartHarness } from "../harness-permissions/index.js";
 import { isAgentJailed } from "../policy/local-resource-principal.js";
@@ -21,6 +21,7 @@ export function defaultHarnessCreationDeps(): HarnessCreationDeps {
     isSessionSandboxed: (sessionKey) => isAgentJailed(resolveAgentIdFromSessionKey(sessionKey)),
     config: loadConfig,
     readMachine,
+    listMachines,
     routingProfileExists: (id) => readRoutingProfile(id) !== undefined,
     routingProfileModels: (id) => readRoutingProfile(id)?.models,
     // The pairing keeps the platform its Sidekick last named, so a computer that is offline now still answers.

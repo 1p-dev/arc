@@ -94,7 +94,7 @@ const EMPTY: OperatorIdentity = {
 const OperatorIdentityContext = createContext<OperatorIdentity>(EMPTY);
 
 export type OperatorTeamChatDisplay = {
-  /** The mode in force: the card's, `show` until it is read. */
+  /** The mode in force: the card's, `compact` until it is read. */
   mode: TeamChatDisplayMode;
   /** Write a mode to the card. Answers false when the write was refused or failed. */
   setMode: (mode: TeamChatDisplayMode) => Promise<boolean>;
@@ -259,7 +259,7 @@ export function useOperatorIdentity(): OperatorIdentity {
 
 /**
  * How the operator's chats draw messages between agents, and the way to change
- * it. Outside the provider it is `show` and a setter that does nothing.
+ * it. Outside the provider it is `compact` and a setter that does nothing.
  */
 export function useOperatorTeamChatDisplay(): OperatorTeamChatDisplay {
   return useContext(OperatorTeamChatDisplayContext);

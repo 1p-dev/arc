@@ -1,6 +1,8 @@
 import type { AccountPool, AccountPoolPlacement, AccountPoolStrategy } from "@/gateway/accountPools";
 import { isCliProxyRouterProviderId } from "@/gateway/routerPanelApi";
 import type { RoutingProfile } from "@/gateway/routingProfiles";
+import { acpHarnessDisplayName } from "@/lib/acp-harness";
+import { POOL_NATIVE_HARNESS_ID } from "@/lib/pool-harness-ids";
 import { providerDisplayName } from "@/lib/provider-display";
 
 /**
@@ -312,6 +314,35 @@ export function reorderFlatIds(ids: readonly string[], fromIndex: number, toInde
   return next;
 }
 
+/**
+ * Place reordered visible account ids back into the slots they held in `poolOrder`,
+ * leaving every hidden id (router connections, unknown/unloaded entries) at its original index.
+ */
+export function spliceReorderedAccountIds(
+  poolOrder: readonly string[],
+  reorderedVisibleIds: readonly string[],
+): string[] {
+  const visibleSet = new Set(reorderedVisibleIds);
+  const consumed = new Set<string>();
+  let cursor = 0;
+  const merged: string[] = [];
+  for (const id of poolOrder) {
+    if (!visibleSet.has(id)) {
+      merged.push(id);
+      continue;
+    }
+    if (consumed.has(id)) continue;
+    consumed.add(id);
+    if (cursor < reorderedVisibleIds.length) {
+      merged.push(reorderedVisibleIds[cursor++]);
+    }
+  }
+  while (cursor < reorderedVisibleIds.length) {
+    merged.push(reorderedVisibleIds[cursor++]);
+  }
+  return merged;
+}
+
 /** Derive legacy `providerOrder` + per-provider `accountOrder` from a flat list (fallback when `pools.update` is absent). */
 export function deriveLegacyOrderFromFlat(
   orderedRows: ReadonlyArray<{ id: string; provider: string }>,
@@ -401,6 +432,13 @@ export function summarizePoolPlacement(placement: AccountPoolPlacement | undefin
   if (placement === "spread") return "Spread";
   if (placement === "reserve") return "Reserve";
   return "Inherit install setting";
+}
+
+/** Human label for a pool's allowed-harness id (`"arc"` -> "Arc", built-in harnesses via `acpHarnessDisplayName`). */
+export function poolHarnessLabel(harnessId: string): string {
+  const normalized = harnessId.trim().toLowerCase();
+  if (normalized === POOL_NATIVE_HARNESS_ID) return "Arc";
+  return acpHarnessDisplayName(normalized);
 }
 
 /** Short location label for a router card ("Local" for loopback addresses, else hostname). */

@@ -16,6 +16,7 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveJudgementTarget } from "../../judge/service.js";
 import { resolveAgentDir } from "../agent-scope.js";
 import { autoProvidersInRoutingOrder } from "../routing/router.js";
+import type { ResolvedPoolRef } from "../routing/session-pool-rule.js";
 import { readOperatorIgnoredModelKeys } from "../routing/store.js";
 import { runOutsideAnyTurn } from "../turn-use-scope.js";
 import { autoModelChoices, autoModelRowsForProvider } from "./candidates.js";
@@ -34,7 +35,7 @@ export const AUTO_NEEDS_ROUTABLE_MODEL =
  */
 export function autoHasRoutableChoice(
   cfg: PlayerOneConfig,
-  opts?: { poolId?: string; agentId?: string; projectId?: string },
+  opts?: { resolvedPool?: ResolvedPoolRef; poolId?: string; agentId?: string; projectId?: string },
 ): boolean {
   const auto = autoProvidersInRoutingOrder(cfg, { ...opts, availability: "structural" });
   return (
@@ -52,12 +53,14 @@ export function autoHasRoutableChoice(
 export function autoModelUnavailable(params: {
   cfg: PlayerOneConfig;
   agentId: string;
+  resolvedPool?: ResolvedPoolRef;
   poolId?: string;
   projectId?: string;
 }): string | undefined {
   if (
     !autoHasRoutableChoice(params.cfg, {
       agentId: params.agentId,
+      ...(params.resolvedPool ? { resolvedPool: params.resolvedPool } : {}),
       ...(params.poolId ? { poolId: params.poolId } : {}),
       ...(params.projectId ? { projectId: params.projectId } : {}),
     })

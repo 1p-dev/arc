@@ -13,7 +13,7 @@
  * its route entry's level (agents/routing/needs.ts).
  */
 import { jobAccount } from "../../agents/model-selection.js";
-import { resolveActivePoolForContext } from "../../agents/routing/active-pool.js";
+import { resolveActivePoolForContext, sessionRowPoolInput } from "../../agents/routing/active-pool.js";
 import { AUTO_TITLE_ROUTING_SCOPE } from "../../agents/routing/needs.js";
 import { completeSimpleText } from "../../agents/simple-completion.js";
 import type { PlayerOneConfig } from "../../config/config.js";
@@ -61,6 +61,7 @@ export async function generateTopicLabel(params: {
     authProfileOverride?: string;
     poolId?: string;
     poolAssignedBy?: SessionPoolAssignedBy;
+    poolInheritedFromOperator?: true;
   };
 }): Promise<string | null> {
   const { userMessage, prompt, cfg, agentId, agentDir } = params;
@@ -76,8 +77,7 @@ export async function generateTopicLabel(params: {
   const sessionKey = params.sessionKey?.trim();
   const projectId = sessionKey ? getSessionProjectId(sessionKey) : undefined;
   const resolvedPool = resolveActivePoolForContext({
-    ...(params.session?.poolId ? { sessionPoolId: params.session.poolId } : {}),
-    ...(params.session?.poolAssignedBy ? { sessionPoolAssignedBy: params.session.poolAssignedBy } : {}),
+    ...sessionRowPoolInput(params.session),
     ...(agentId ? { agentId } : {}),
     ...(projectId ? { projectId } : {}),
   });

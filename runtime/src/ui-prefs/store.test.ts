@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { requireNodeSqlite } from "../infra/node-sqlite.js";
 import { migratePlayerOneDb } from "../player-one-db/schema.js";
 import { onUiPrefsUpdated } from "./events.js";
-import { MAX_UI_PREFS_BYTES, patchUiPrefs, readUiPrefs, updateUiPref } from "./store.js";
+import { MAX_UI_PREFS_BYTES, patchUiPrefs, readUiPrefs, updateUiPref, updateUiPrefs } from "./store.js";
 
 let db: DatabaseSync;
 let directory = "";
@@ -88,5 +88,59 @@ describe("1p.db UI preferences store", () => {
     expect(updated).toBe("compact-wide");
     expect(readUiPrefs(db)).toEqual({ density: "compact-wide", untouched: true });
     expect(events).toEqual([{ prefs: { density: "compact-wide" } }]);
+  });
+
+  it("updates multiple keys atomically in both the outer transaction path and a nested savepoint path", () => {
+    const events: unknown[] = [];
+    const unsubscribe = onUiPrefsUpdated((event) => events.push(event));
+    try {
+      expect(db.isTransaction).toBe(false);
+      updateUiPrefs(() => ({ first: 1, second: 2 }), db);
+      expect(readUiPrefs(db)).toEqual({ first: 1, second: 2 });
+
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        expect(db.isTransaction).toBe(true);
+        updateUiPrefs((current) => ({ first: Number(current.first) + 10, third: 3 }), db);
+        expect(db.isTransaction).toBe(true);
+        db.exec("COMMIT");
+      } catch (error) {
+        db.exec("ROLLBACK");
+        throw error;
+      }
+    } finally {
+      unsubscribe();
+    }
+
+    expect(readUiPrefs(db)).toEqual({ first: 11, second: 2, third: 3 });
+    expect(events).toEqual([{ prefs: { first: 1, second: 2 } }, { prefs: { first: 11, third: 3 } }]);
+  });
+
+  it("rolls back only the savepoint writes on throw and leaves the outer transaction usable", () => {
+    const events: unknown[] = [];
+    const unsubscribe = onUiPrefsUpdated((event) => events.push(event));
+    try {
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        updateUiPrefs(() => ({ outer: "kept" }), db);
+        // `first` is written before `second` throws on non-JSON-serializable `undefined`.
+        expect(() => updateUiPrefs(() => ({ first: "rolled-back", second: undefined }), db)).toThrow(
+          "ui prefs value for second is not JSON serializable",
+        );
+        // Outer transaction is still active, still holds its own write, and can keep writing and commit.
+        expect(db.isTransaction).toBe(true);
+        expect(readUiPrefs(db)).toEqual({ outer: "kept" });
+        updateUiPrefs(() => ({ after: "still-works" }), db);
+        db.exec("COMMIT");
+      } catch (error) {
+        db.exec("ROLLBACK");
+        throw error;
+      }
+    } finally {
+      unsubscribe();
+    }
+
+    expect(readUiPrefs(db)).toEqual({ outer: "kept", after: "still-works" });
+    expect(events).toEqual([{ prefs: { outer: "kept" } }, { prefs: { after: "still-works" } }]);
   });
 });

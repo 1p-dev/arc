@@ -23,7 +23,7 @@ import { resolveModelAsync } from "../agents/pi-embedded-runner/model.js";
 import { mapThinkingLevel } from "../agents/pi-embedded-runner/utils.js";
 import { withStreamRoutingKind } from "../agents/providers/outbound-transport.js";
 import { withStreamAuthProfileId } from "../agents/providers/served-model-capture.js";
-import { resolveActivePoolForContext } from "../agents/routing/active-pool.js";
+import { resolveActivePoolForContext, sessionRowPoolInput } from "../agents/routing/active-pool.js";
 import { prepareModelForSimpleCompletion } from "../agents/simple-completion-transport.js";
 import type { TurnContextInput } from "../agents/turn-use-scope.js";
 import { speechVoiceSettingsToSend } from "../canon/voice-speech-models.js";
@@ -450,6 +450,7 @@ export type TtsSummarySession = {
   authProfileOverride?: string;
   poolId?: string;
   poolAssignedBy?: SessionPoolAssignedBy;
+  poolInheritedFromOperator?: true;
   projectId?: string;
 };
 
@@ -462,8 +463,7 @@ function resolveSummaryPoolScope(session?: TtsSummarySession): { poolId?: string
     return {};
   }
   const resolved = resolveActivePoolForContext({
-    ...(session.poolId ? { sessionPoolId: session.poolId } : {}),
-    ...(session.poolAssignedBy ? { sessionPoolAssignedBy: session.poolAssignedBy } : {}),
+    ...sessionRowPoolInput(session),
     ...(session.agentId ? { agentId: session.agentId } : {}),
     ...(projectId ? { projectId } : {}),
   });

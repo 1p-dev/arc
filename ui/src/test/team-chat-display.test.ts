@@ -75,9 +75,10 @@ const noReply = (id: string): TeamChatRowInput => ({
 });
 
 describe("the vocabulary", () => {
-  it("reads show for anything it does not know: the default changes nothing", () => {
-    expect(readTeamChatDisplayMode(undefined)).toBe("show");
-    expect(readTeamChatDisplayMode("folded")).toBe("show");
+  it("reads compact for anything it does not know, and keeps a stored show", () => {
+    expect(readTeamChatDisplayMode(undefined)).toBe("compact");
+    expect(readTeamChatDisplayMode("folded")).toBe("compact");
+    expect(readTeamChatDisplayMode("show")).toBe("show");
     expect(readTeamChatDisplayMode("compact")).toBe("compact");
     expect(readTeamChatDisplayMode("hide")).toBe("hide");
   });
@@ -108,11 +109,12 @@ describe("the vocabulary", () => {
 
 describe("a chat's own mode", () => {
   it("is one of the three modes, and anything else follows All chats", () => {
+    expect(readChatTeamChatDisplay("show")).toBe("show");
     expect(readChatTeamChatDisplay("compact")).toBe("compact");
     expect(readChatTeamChatDisplay("hide")).toBe("hide");
     expect(readChatTeamChatDisplay(null)).toBeNull();
     expect(readChatTeamChatDisplay(undefined)).toBeNull();
-    // Unlike the operator's value, an unknown word is not "show": the chat follows every chat's value.
+    // Unlike the operator's value, an unknown word is not the default: the chat follows every chat's value.
     expect(readChatTeamChatDisplay("folded")).toBeNull();
   });
 });

@@ -34,6 +34,8 @@ export interface NavMenuProps {
   destinationFor?: (node: NavNode) => string | undefined;
   /** Trailing label text, e.g. the scoped agent name on New chat. */
   renderLabelSuffix?: (node: NavNode, active: boolean) => ReactNode;
+  /** Optional wrapper around a rendered top-level leaf row (e.g. right-click context menu for own pages). */
+  renderRowWrapper?: (node: NavNode, row: ReactNode) => ReactNode;
   badgeCounts?: Record<string, number>;
   /**
    * "admin" (the default) is the Admin menu's row: no fill at rest, on hover
@@ -96,6 +98,7 @@ export default function NavMenu({
   isLeafActive,
   destinationFor,
   renderLabelSuffix,
+  renderRowWrapper,
   badgeCounts,
   shape = "admin",
 }: NavMenuProps) {
@@ -232,57 +235,61 @@ export default function NavMenu({
           );
         }
 
+        const rowLink = (
+          <NavLink
+            to={destination ?? "/"}
+            data-sidebar-navigation-row
+            data-sidebar-navigation-current={current ? "true" : undefined}
+            // Only the current row may match a longer path: NavLink would
+            // otherwise mark Overview (/admin) as the current page on every
+            // Admin page, beside the page itself.
+            end={!current}
+            data-sidebar-navigation-parent-key={isGroup ? node.key : undefined}
+            // The row names itself as its parent only when its page is a
+            // child's page, so a click paints it in the section tone; on
+            // its own page (Dashboard) the click paints it selected.
+            data-sidebar-navigation-parent-keys={isGroup && !ownsPage ? node.key : undefined}
+            // A section that is also a page (Dashboard) is one press: it
+            // goes to the page, and on the page it opens or closes the
+            // section (the caller's onNavigate decides; operator,
+            // 2026-10-13). Its open state is said on the link.
+            aria-expanded={isGroup ? open : undefined}
+            onClick={(event) => onNavigate(event, node, destination ?? "/")}
+            className={rowClasses}
+          >
+            <node.icon className={iconClasses} strokeWidth={iconStroke} aria-hidden="true" />
+            <span className="flex-1 min-w-0 truncate">
+              {node.label}
+              {renderLabelSuffix?.(node, active)}
+            </span>
+            {badge > 0 && (
+              // The run count on an opaque fill (ruling 4: no
+              // translucent tint under text), the primary tone the
+              // corner's running-jobs count wears (B67).
+              // The Inbox's count wears the alerts' red, as the corner's tray icon does (one way to show each fact).
+              <span
+                className={cn(
+                  "inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full [corner-shape:round] text-[10px] font-semibold tabular-nums",
+                  node.badge === "inboxNeedsYou" ? "bg-destructive text-destructive-foreground" : "bg-primary text-primary-foreground",
+                )}
+              >
+                {badge}
+              </span>
+            )}
+            {isGroup && (
+              <ChevronDown
+                className={`w-4 h-4 shrink-0 transition-transform ${column ? "text-muted-foreground duration-150" : "opacity-60"} ${open ? "" : "-rotate-90"}`}
+                strokeWidth={iconStroke}
+                aria-hidden="true"
+              />
+            )}
+          </NavLink>
+        );
+
         return (
           <div key={node.key} className={column ? "flex flex-col gap-px" : undefined}>
             <div className="relative">
-              <NavLink
-                to={destination ?? "/"}
-                data-sidebar-navigation-row
-                data-sidebar-navigation-current={current ? "true" : undefined}
-                // Only the current row may match a longer path: NavLink would
-                // otherwise mark Overview (/admin) as the current page on every
-                // Admin page, beside the page itself.
-                end={!current}
-                data-sidebar-navigation-parent-key={isGroup ? node.key : undefined}
-                // The row names itself as its parent only when its page is a
-                // child's page, so a click paints it in the section tone; on
-                // its own page (Dashboard) the click paints it selected.
-                data-sidebar-navigation-parent-keys={isGroup && !ownsPage ? node.key : undefined}
-                // A section that is also a page (Dashboard) is one press: it
-                // goes to the page, and on the page it opens or closes the
-                // section (the caller's onNavigate decides; operator,
-                // 2026-10-13). Its open state is said on the link.
-                aria-expanded={isGroup ? open : undefined}
-                onClick={(event) => onNavigate(event, node, destination ?? "/")}
-                className={rowClasses}
-              >
-                <node.icon className={iconClasses} strokeWidth={iconStroke} aria-hidden="true" />
-                <span className="flex-1 min-w-0 truncate">
-                  {node.label}
-                  {renderLabelSuffix?.(node, active)}
-                </span>
-                {badge > 0 && (
-                  // The run count on an opaque fill (ruling 4: no
-                  // translucent tint under text), the primary tone the
-                  // corner's running-jobs count wears (B67).
-                  // The Inbox's count wears the alerts' red, as the corner's tray icon does (one way to show each fact).
-                  <span
-                    className={cn(
-                      "inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full [corner-shape:round] text-[10px] font-semibold tabular-nums",
-                      node.badge === "inboxNeedsYou" ? "bg-destructive text-destructive-foreground" : "bg-primary text-primary-foreground",
-                    )}
-                  >
-                    {badge}
-                  </span>
-                )}
-                {isGroup && (
-                  <ChevronDown
-                    className={`w-4 h-4 shrink-0 transition-transform ${column ? "text-muted-foreground duration-150" : "opacity-60"} ${open ? "" : "-rotate-90"}`}
-                    strokeWidth={iconStroke}
-                    aria-hidden="true"
-                  />
-                )}
-              </NavLink>
+              {renderRowWrapper ? renderRowWrapper(node, rowLink) : rowLink}
             </div>
             {isGroup ? fold(childBlock) : null}
           </div>

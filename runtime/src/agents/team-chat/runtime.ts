@@ -614,7 +614,7 @@ export function createAgentChatRuntime(
         })();
         const alreadyApprovedOnParent =
           parentEntry?.poolId?.trim().toLowerCase() === explicitStartPoolId &&
-          parentEntry.poolAssignedBy === "operator" &&
+          (parentEntry.poolAssignedBy === "operator" || parentEntry.poolInheritedFromOperator === true) &&
           parentEntry.poolCoversChildren !== false;
         const hasSpawnGrant =
           !alreadyApprovedOnParent &&

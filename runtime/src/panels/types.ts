@@ -18,6 +18,7 @@ export const PANEL_TAB_KINDS = [
   "card",
   "team",
   "app",
+  "page",
 ] as const;
 export type PanelTabKind = (typeof PANEL_TAB_KINDS)[number];
 
@@ -58,6 +59,8 @@ export type PanelTeamSource = { teamId: string };
  * A-1126-04), and the view it opens at.
  */
 export type PanelAppSource = { appName: string; projectId?: string; query?: string };
+/** A configurable page (Dashboard or an operator-created page), rendered in the panel with PageView. */
+export type PanelPageSource = { pageId: string };
 
 export type PanelSourceByKind = {
   file: PanelFileSource;
@@ -70,6 +73,7 @@ export type PanelSourceByKind = {
   card: PanelCardSource;
   team: PanelTeamSource;
   app: PanelAppSource;
+  page: PanelPageSource;
 };
 
 export type PanelTabView = Record<string, string | number | boolean | null>;

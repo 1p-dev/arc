@@ -203,6 +203,8 @@ export const FIELD_HELP: Record<string, string> = {
   "acp.runtime.ttlMinutes": "Idle runtime TTL in minutes for ACP session workers before eligible cleanup.",
   "acp.runtime.processIdleMinutes":
     "Minutes a per-session harness adapter process (such as Antigravity or Codex) may sit idle before Arc ends the process while keeping the session resumable. Default 20; set 0 to disable.",
+  "acp.runtime.doneProcessIdleSeconds":
+    "Seconds a per-session harness adapter process with a machine seat configured stays alive after a turn ends with no open wait before Arc ends the process while keeping the session resumable. Harnesses without a seat use processIdleMinutes. Default 30; set 0 to disable.",
   "acp.logins":
     "Retired and unread: harnesses that once signed in with a Vault token (GitHub Copilot CLI, Gemini CLI) now run through Arc's endpoint on an account from their list. Kept so an older config still loads.",
   "acp.runtime.installCommand":
@@ -254,6 +256,14 @@ export const FIELD_HELP: Record<string, string> = {
     "Budget in milliseconds for one page action when the caller supplies no deadline of its own, such as the HTTP control server (default 60000). In-process callers are watched just inside their own transport deadline.",
   "browser.watchdog.memoryCapMb":
     "Managed-browser private memory in MiB above which a page action is refused and the browser is recovered (default 2048). Set 0 to disable the cap. The reading comes from the browser processes themselves.",
+  "browser.scope":
+    "Isolates managed Chromium in its own Linux systemd user scope with absolute memory caps so browser growth cannot push the gateway unit to its memory limit or OOM-kill it. Ignored on Windows, macOS, Docker, and non-systemd hosts.",
+  "browser.scope.enabled":
+    "Enables Linux systemd user scope isolation for managed Chromium (default true). Fails open to plain spawn if systemd-run cannot create a scope at runtime.",
+  "browser.scope.memoryHigh":
+    'Soft memory throttle limit (systemd MemoryHigh) for the managed browser scope as an absolute size such as "3G" or "2560M" (default "3G"). Percentages of host RAM are not allowed.',
+  "browser.scope.memoryMax":
+    'Hard memory cap (systemd MemoryMax) for the managed browser scope as an absolute size such as "4G" or "3072M" (default "4G"). Percentages of host RAM are not allowed.',
   "browser.cdpUrl":
     "Remote CDP websocket URL used to attach to an externally managed browser instance. Use this for centralized browser hosts and keep URL access restricted to trusted network paths.",
   "browser.color":
@@ -778,7 +788,7 @@ export const FIELD_HELP: Record<string, string> = {
   "auth.placement.reserve":
     "Auth profile ID kept back under the \"reserve\" strategy for managers' sessions and the operator's chats, while the other accounts have room.",
   "auth.placement.stopPercentLeft":
-    "Percent left (0-50, default 3) at which an account takes no new session while another has room, unless its provider stops that plan earlier (a Claude Pro stops at 75% used). 0 uses each account to its limit. An account whose weekly window resets within a day is used first, so its room is not lost. Only the operator sets it; an agent's config write that changes it is refused.",
+    "Percent left (0-50, default 3) at which an account takes no new session while another has room, unless its provider stops that plan earlier (a Claude Pro stops at 75% used). 0 uses each account to its limit. An account whose weekly window resets within a day, with more room left than it would use before then, is used first, so that room is not lost. Only the operator sets it; an agent's config write that changes it is refused.",
   "auth.cooldowns":
     "Cooldown/backoff controls for temporary profile suppression after billing-related failures and retry windows. Use these to prevent rapid re-selection of profiles that are still blocked.",
   "auth.cooldowns.billingBackoffHours":

@@ -203,6 +203,25 @@ describe("a harness agent, which runs through Arc", () => {
     expect(placed.checks.find((check) => check.id === "account")?.says).toContain("studio-mac");
   });
 
+  it("tells an agent to ask the operator which paired computer it runs on only for a machine-signed-in harness", () => {
+    const missingAgy = decide("antigravity", {
+      agent: { missing: undefined },
+      cli: { needed: false, path: null },
+    });
+    expect(missingAgy.checks.find((check) => check.id === "agent")?.fix).toEqual({
+      by: "agent",
+      step: 'Ask the operator which paired computer it runs on, then make one: agent_create with harness: { name: "antigravity", machine: "<that computer\'s name>" } and an id of its own, such as "antigravity-code": the harness\'s own id, "antigravity", is reserved.',
+    });
+
+    for (const id of HARNESS_IDS.filter((one) => one !== "antigravity")) {
+      const missingOther = decide(id, { agent: { missing: undefined } });
+      expect(missingOther.checks.find((check) => check.id === "agent")?.fix, id).toEqual({
+        by: "agent",
+        step: `Make one: agent_create with harness: { name: "${id}" } and an id of its own, such as "${id}-code": the harness's own id, "${id}", is reserved.`,
+      });
+    }
+  });
+
   it("says which routing profile the agent runs on", () => {
     const result = decide("claude", {
       agent: { row: row("claude", { routingProfile: "gpt-coding" }) },

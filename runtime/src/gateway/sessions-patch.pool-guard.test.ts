@@ -219,13 +219,37 @@ describe("sessions-patch cross-payer pool guard (defense in depth)", () => {
     });
     expect(mutateCovers.ok).toBe(false);
 
-    // Clearing poolId (null) by an agent is blocked when the fallback pool ("default") is outside project.allowedPools.
+    // Clearing poolId (null) by an agent in a project with allowedPools: ["studio"] and no defaultPoolId
+    // falls back to the first allowed pool ("studio") under Rule 4, so it stays inside the project's fence.
     projectWorld.projects.set("proj-restricted", {
       id: "proj-restricted",
       name: "Restricted Project",
       allowedPools: ["studio"],
     });
     projectWorld.projectBySession.set(SESSION, "proj-restricted");
+    const clearToFirstAllowed = await applySessionsPatchToStore({
+      cfg: EMPTY_CFG,
+      store,
+      storeKey: SESSION,
+      patch: { key: SESSION, poolId: null, initiatedBy: "agent" },
+    });
+    expect(clearToFirstAllowed.ok).toBe(true);
+    expect(store[SESSION]?.poolId).toBeUndefined();
+
+    // When a project's defaultPoolId sits outside its allowedPools, clearing poolId (null) by an agent is blocked.
+    store[SESSION] = {
+      sessionId: "s-1",
+      updatedAt: 3,
+      poolId: "studio",
+      poolAssignedBy: "agent",
+    } as SessionEntry;
+    projectWorld.projects.set("proj-mismatched-default", {
+      id: "proj-mismatched-default",
+      name: "Mismatched Default Project",
+      defaultPoolId: "client-b",
+      allowedPools: ["studio"],
+    });
+    projectWorld.projectBySession.set(SESSION, "proj-mismatched-default");
     const clearToUnauthorizedFallback = await applySessionsPatchToStore({
       cfg: EMPTY_CFG,
       store,
@@ -863,5 +887,163 @@ describe("sessions-patch cross-payer pool guard (defense in depth)", () => {
     if (!expiredChild.ok) {
       expect(expiredChild.error.message).toContain("cross_payer_confirmation_required");
     }
+  });
+
+  it("stamps poolInheritedFromOperator only server-side from an operator-approved covering parent, clears on change/clear, and refuses forgery", async () => {
+    const parentKey = "agent:main:aa:op-covering-parent";
+    const childKey = "agent:main:subagent:op-covering-child";
+    const grandchildKey = "agent:main:subagent:op-covering-grandchild";
+    const agentParentKey = "agent:main:aa:agent-parent";
+    const agentChildKey = "agent:main:subagent:agent-child";
+
+    projectWorld.projects.set("proj-restricted", {
+      id: "proj-restricted",
+      name: "Restricted Project",
+      defaultPoolId: "studio",
+      allowedPools: ["studio"],
+    });
+    projectWorld.projectBySession.set(parentKey, "proj-restricted");
+    projectWorld.projectBySession.set(childKey, "proj-restricted");
+    projectWorld.projectBySession.set(grandchildKey, "proj-restricted");
+    projectWorld.projectBySession.set(agentParentKey, "proj-restricted");
+    projectWorld.projectBySession.set(agentChildKey, "proj-restricted");
+
+    const store: Record<string, SessionEntry> = {
+      [parentKey]: {
+        sessionId: "s-op-parent",
+        updatedAt: 1,
+        poolId: "client-b",
+        poolAssignedBy: "operator",
+        poolCoversChildren: true,
+      } as SessionEntry,
+      [agentParentKey]: {
+        sessionId: "s-ag-parent",
+        updatedAt: 1,
+        poolId: "studio",
+        poolAssignedBy: "agent",
+      } as SessionEntry,
+    };
+
+    // 1. Direct caller attempt to set or clear poolInheritedFromOperator is always refused.
+    const forgedDirect = await applySessionsPatchToStore({
+      cfg: EMPTY_CFG,
+      store,
+      storeKey: childKey,
+      patch: {
+        key: childKey,
+        failIfExists: true,
+        spawnedBy: parentKey,
+        poolId: "client-b",
+        poolAssignedBy: "inherited",
+        poolInheritedFromOperator: true,
+        initiatedBy: "agent",
+      } as never,
+    });
+    expect(forgedDirect.ok).toBe(false);
+    expect(store[childKey]).toBeUndefined();
+
+    // 2. Child inheriting from an operator-approved covering parent gets poolAssignedBy="inherited" + poolInheritedFromOperator=true.
+    const childRes = await applySessionsPatchToStore({
+      cfg: EMPTY_CFG,
+      store,
+      storeKey: childKey,
+      patch: {
+        key: childKey,
+        failIfExists: true,
+        spawnedBy: parentKey,
+        poolId: "client-b",
+        poolAssignedBy: "inherited",
+        initiatedBy: "agent",
+      },
+    });
+    expect(childRes.ok).toBe(true);
+    expect(store[childKey]?.poolId).toBe("client-b");
+    expect(store[childKey]?.poolAssignedBy).toBe("inherited");
+    expect(store[childKey]?.poolInheritedFromOperator).toBe(true);
+
+    // 3. Grandchild inherits transitively from a covering child carrying poolInheritedFromOperator=true.
+    const grandchildRes = await applySessionsPatchToStore({
+      cfg: EMPTY_CFG,
+      store,
+      storeKey: grandchildKey,
+      patch: {
+        key: grandchildKey,
+        failIfExists: true,
+        spawnedBy: childKey,
+        poolId: "client-b",
+        poolAssignedBy: "inherited",
+        initiatedBy: "agent",
+      },
+    });
+    expect(grandchildRes.ok).toBe(true);
+    expect(store[grandchildKey]?.poolAssignedBy).toBe("inherited");
+    expect(store[grandchildKey]?.poolInheritedFromOperator).toBe(true);
+
+    // 4. Child inheriting from an agent-assigned parent does NOT get poolInheritedFromOperator.
+    const agentChildRes = await applySessionsPatchToStore({
+      cfg: EMPTY_CFG,
+      store,
+      storeKey: agentChildKey,
+      patch: {
+        key: agentChildKey,
+        failIfExists: true,
+        spawnedBy: agentParentKey,
+        poolId: "studio",
+        poolAssignedBy: "inherited",
+        initiatedBy: "agent",
+      },
+    });
+    expect(agentChildRes.ok).toBe(true);
+    expect(store[agentChildKey]?.poolAssignedBy).toBe("inherited");
+    expect(store[agentChildKey]?.poolInheritedFromOperator).toBeUndefined();
+
+    // 5. Changing or clearing the child's pool clears poolInheritedFromOperator.
+    const changed = await applySessionsPatchToStore({
+      cfg: EMPTY_CFG,
+      store,
+      storeKey: childKey,
+      patch: {
+        key: childKey,
+        poolId: "studio",
+        initiatedBy: "agent",
+      },
+    });
+    expect(changed.ok).toBe(true);
+    expect(store[childKey]?.poolId).toBe("studio");
+    expect(store[childKey]?.poolAssignedBy).toBe("agent");
+    expect(store[childKey]?.poolInheritedFromOperator).toBeUndefined();
+
+    const cleared = await applySessionsPatchToStore({
+      cfg: EMPTY_CFG,
+      store,
+      storeKey: grandchildKey,
+      patch: {
+        key: grandchildKey,
+        poolId: null,
+      },
+    });
+    expect(cleared.ok).toBe(true);
+    expect(store[grandchildKey]?.poolId).toBeUndefined();
+    expect(store[grandchildKey]?.poolInheritedFromOperator).toBeUndefined();
+  });
+
+  it("refuses any caller attempting to supply resolvedPool directly and never persists it", async () => {
+    const store: Record<string, SessionEntry> = {
+      [SESSION]: { sessionId: "s-1", updatedAt: 1 } as SessionEntry,
+    };
+    const res = await applySessionsPatchToStore({
+      cfg: EMPTY_CFG,
+      store,
+      storeKey: SESSION,
+      patch: {
+        key: SESSION,
+        resolvedPool: { poolId: "client-b", source: "session_explicit" },
+      } as never,
+    });
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.error.message).toMatch(/resolvedPool/);
+    }
+    expect((store[SESSION] as Record<string, unknown>)?.resolvedPool).toBeUndefined();
   });
 });

@@ -1,5 +1,6 @@
 import { statSync } from "node:fs";
 import * as path from "node:path";
+import { performance } from "node:perf_hooks";
 import { relativeWithin } from "../canon/paths.js";
 import { resolveMemorySystemFoldSourceId } from "../context-sources/service.js";
 import type { MemoryProviderId } from "../memory-providers/types.js";
@@ -49,6 +50,7 @@ import {
   readOptionalMemorySystemSleepRecall,
   readOptionalMemorySystemSleepSummary,
   readSettingsForSleep,
+  readSettingsForSleepAsync,
   resolveNestedMemorySystemRoots,
   resolveZones,
   type MemorySystemRow,
@@ -103,21 +105,30 @@ function requireRow(selector: MemorySpaceSelector): MemorySystemRow {
  * and v0.3.282 shakedowns on tenant-1a2b3c4e). A Space Player One already knows keeps
  * its coordinator row; this seed never changes it.
  */
-function legacySleep(row: MemorySystemRow): NonNullable<MemorySpaceDescriptor["legacySleep"]> {
-  let settings;
-  try {
-    settings = readSettingsForSleep(row.system_root, row.workspace_path);
-  } catch (error) {
-    return {
-      enabled: false,
-      thresholdFiles: row.threshold_files,
-      thresholdMinutes: row.threshold_minutes,
-      lastCompletedAt: row.last_sleep_at,
-      lastStartedAt: row.last_sleep_started_at,
-      faultAt: row.sleep_fault_at,
-      faultReason: error instanceof Error ? error.message : String(error),
-    };
-  }
+const LIST_SPACES_SLICE_MS = 16;
+
+function yieldToEventLoop(): Promise<void> {
+  return new Promise((resolve) => {
+    setImmediate(resolve);
+  });
+}
+
+function legacySleepFallback(row: MemorySystemRow, error: unknown): NonNullable<MemorySpaceDescriptor["legacySleep"]> {
+  return {
+    enabled: false,
+    thresholdFiles: row.threshold_files,
+    thresholdMinutes: row.threshold_minutes,
+    lastCompletedAt: row.last_sleep_at,
+    lastStartedAt: row.last_sleep_started_at,
+    faultAt: row.sleep_fault_at,
+    faultReason: error instanceof Error ? error.message : String(error),
+  };
+}
+
+function legacySleepFromSettings(
+  row: MemorySystemRow,
+  settings: ReturnType<typeof readSettingsForSleep>,
+): NonNullable<MemorySpaceDescriptor["legacySleep"]> {
   return {
     enabled: settings.sleep.enabled,
     thresholdFiles: settings.sleep.threshold_files,
@@ -129,7 +140,27 @@ function legacySleep(row: MemorySystemRow): NonNullable<MemorySpaceDescriptor["l
   };
 }
 
-function descriptor(row: MemorySystemRow, provider?: MemoryProviderId): MemorySpaceDescriptor {
+function legacySleep(row: MemorySystemRow): NonNullable<MemorySpaceDescriptor["legacySleep"]> {
+  try {
+    return legacySleepFromSettings(row, readSettingsForSleep(row.system_root, row.workspace_path));
+  } catch (error) {
+    return legacySleepFallback(row, error);
+  }
+}
+
+async function legacySleepAsync(row: MemorySystemRow): Promise<NonNullable<MemorySpaceDescriptor["legacySleep"]>> {
+  try {
+    return legacySleepFromSettings(row, await readSettingsForSleepAsync(row.system_root, row.workspace_path));
+  } catch (error) {
+    return legacySleepFallback(row, error);
+  }
+}
+
+function buildDescriptor(
+  row: MemorySystemRow,
+  sleep: NonNullable<MemorySpaceDescriptor["legacySleep"]>,
+  provider?: MemoryProviderId,
+): MemorySpaceDescriptor {
   return {
     id: row.memory_id,
     bindingVersion: row.binding_version,
@@ -145,8 +176,16 @@ function descriptor(row: MemorySystemRow, provider?: MemoryProviderId): MemorySp
     projectAssociations: memorySpaceProjectAssociations(row),
     globallyAvailable: getGlobalMemoryConnection(row.memory_id) !== null,
     createdAt: row.created_at,
-    legacySleep: legacySleep(row),
+    legacySleep: sleep,
   };
+}
+
+function descriptor(row: MemorySystemRow, provider?: MemoryProviderId): MemorySpaceDescriptor {
+  return buildDescriptor(row, legacySleep(row), provider);
+}
+
+async function descriptorAsync(row: MemorySystemRow, provider?: MemoryProviderId): Promise<MemorySpaceDescriptor> {
+  return buildDescriptor(row, await legacySleepAsync(row), provider);
 }
 
 function permanentTargetFaultDetails(
@@ -507,7 +546,20 @@ async function withMutationLocks<T>(keys: readonly string[], operation: () => Pr
 export function createMemorySpaceProvider(): MemorySpaceProvider {
   return {
     // The instance's own spaces, as the one registry lists them, each with the provider that keeps it.
-    listSpaces: () => listInstanceMemorySpaces().map((space) => descriptor(space.system, space.provider)),
+    async listSpaces() {
+      const spaces = listInstanceMemorySpaces();
+      const descriptors: MemorySpaceDescriptor[] = [];
+      let sliceStartedAt = performance.now();
+      for (let index = 0; index < spaces.length; index += 1) {
+        if (index > 0 && performance.now() - sliceStartedAt >= LIST_SPACES_SLICE_MS) {
+          await yieldToEventLoop();
+          sliceStartedAt = performance.now();
+        }
+        const space = spaces[index];
+        descriptors.push(await descriptorAsync(space.system, space.provider));
+      }
+      return descriptors;
+    },
     async getSnapshot(selector, options) {
       const row = rowForSelector(selector);
       return row ? await withTargetFaultBoundary(row, () => snapshot(row, options)) : null;

@@ -3,11 +3,12 @@
  *
  * Wire contract (shared with Admin Accounts & Pools UI):
  * - `pools.list` (READ): `{ pools: PoolListRow[], defaultPoolId: "default", agentPools: Record<agentId, poolId>, unpooledProfileIds: string[] }`;
- *   a row is `AccountPool & { readyCount?: number; accountCount: number; apiKeyCount: number; payerSummary: string }`,
+ *   a row is `AccountPool & { revision: string | null; readyCount?: number; accountCount: number; apiKeyCount: number; payerSummary: string }`,
  *   the payer in the words the cross-payer card uses (`describePoolPayer`); `unpooledProfileIds` lists eligible
  *   pool-member accounts not currently in any pool (e.g. newly synced router accounts awaiting placement on multi-pool installs)
- * - `pools.create` (WRITE): `{ name?, accountOrder?, disabledKinds?, strategy?, placement? }` -> `{ pool: AccountPool }`
- * - `pools.update` (WRITE): `{ id, name?, accountOrder?, disabledKinds?, strategy?, placement? }` -> `{ pool: AccountPool }`
+ * - `pools.create` (WRITE): `{ name?, accountOrder?, disabledKinds?, strategy?, placement?, harnessSignInRefs?, allowedHarnesses? }` -> `{ pool: PoolListRow }`
+ * - `pools.update` (WRITE): `{ id, name?, accountOrder?, disabledKinds?, strategy?, placement?, harnessSignInRefs?, allowedHarnesses?, expectedRevision? }` -> `{ pool: PoolListRow }`
+ *   (refuses with `pool_conflict` and `details: { poolId, currentRevision, pool }` when `expectedRevision` does not match or stored values are unreadable)
  * - `pools.delete` (WRITE): `{ id }` -> `{ ok: true }` (refuses `id === "default"`)
  * - `pools.assignProject` (ADMIN): `{ projectId, allowedPools?, defaultPoolId? }` -> `{ ok: true }`
  * - `pools.assignAgent` (ADMIN): `{ agentId, poolId }` -> `{ ok: true }`
@@ -25,6 +26,7 @@
  */
 
 import { isCredentialExtensionInstalled } from "../../agents/auth-profiles/extension-ready.js";
+import { resolveMachineSignInRef } from "../../agents/auth-profiles/machine-sign-in-credential.js";
 import type { PlacementStrategy } from "../../agents/auth-profiles/placer.js";
 import { listPoolMemberCandidates, reconcileAccountPoolMembership } from "../../agents/auth-profiles/pool-members.js";
 import { ensureAuthProfileStore } from "../../agents/auth-profiles/store.js";
@@ -44,21 +46,33 @@ import {
 import { finishOperatorPoolsWrite } from "../../agents/routing/pool-operator-write.js";
 import {
   type AccountPool,
+  AccountPoolConflictError,
+  type AccountPoolConflictReason,
+  AccountPoolMissingError,
   type AccountPoolStrategy,
   buildDefaultPoolAccountOrder,
   clearAgentPool,
+  computeAccountPoolRevision,
   DEFAULT_ACCOUNT_POOL_ID,
   DEFAULT_ACCOUNT_POOL_NAME,
   deleteAccountPool,
   listAccountPools,
+  listAccountPoolsWithRevision,
   listAgentPools,
+  matchesAccountPoolExpected,
+  normalizeAccountPoolAllowedHarnesses,
   normalizeAccountPoolDisabledKinds,
+  normalizeAccountPoolHarnessSignInRefs,
   normalizeAccountPoolId,
   normalizeAccountPoolOrder,
   normalizeAccountPoolPlacement,
   normalizeAccountPoolStrategy,
+  type PoolAllowedHarnessesPolicy,
+  type PoolHarnessId,
   readAccountPool,
+  readAccountPoolWithRevision,
   removeProfileFromNamedAccountPools,
+  resolvePoolAllowedHarnessesPolicy,
   seedDefaultAccountPoolFromLegacy,
   writeAccountPool,
   writeAgentPool,
@@ -66,11 +80,13 @@ import {
 import { assignProjectAccountPools } from "../../agents/routing/project-pool-assign.js";
 import { readRoutingTable } from "../../agents/routing/store.js";
 import { hasTerminalOAuthRefreshEvidence, isOperatorDisableActive } from "../../canon/availability.js";
+import { type MachineSignInStatus, parseMachineSignInRef } from "../../canon/machine-sign-in.js";
 import { loadConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolveAvailableProviders } from "../../plugins/providers.runtime.js";
 import { listProjects, updateProject } from "../../projects/store.js";
 import { countLiveApiKeysByPool } from "../api-keys-store.js";
+import { isPlatformCallerClient } from "../platform-caller.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import { isOwnerOperatorCaller } from "./agent-config-writer.js";
 import type { GatewayRequestHandler, GatewayRequestHandlers } from "./types.js";
@@ -95,14 +111,152 @@ function requireOwnerForPoolWrite(
   return false;
 }
 
+export type PoolHarnessSignInRefView = {
+  profileId: string;
+  provider: string;
+  nodeId: string;
+  home?: string;
+  status: MachineSignInStatus | "unavailable";
+  available: boolean;
+};
+
+export type PoolHarnessSignInStatus = "none" | "available" | "partial" | "unavailable" | "invalid";
+
 export type PoolListRow = AccountPool & {
+  /** Canonical content revision hash for optimistic concurrency on `pools.update`, or `null` when stored values are unreadable/invalid. */
+  revision: string | null;
   readyCount?: number;
   accountCount: number;
   /** Number of live non-seat API keys bound to this pool. */
   apiKeyCount: number;
   /** Who pays for the pool, from the one helper the cross-payer card uses (`describePoolPayer`). */
   payerSummary: string;
+  /** Worked-out fail-closed allowed-harnesses policy (`all-compatible` | `restricted` | `invalid`). */
+  allowedHarnessesPolicy: PoolAllowedHarnessesPolicy;
+  /** Resolved status for each stored `harnessSignInRefs` entry (missing sign-ins stay stored and read as unavailable). */
+  harnessSignIns?: PoolHarnessSignInRefView[];
+  /** Software-caller-only count of configured harness sign-ins (omitted for operator callers). */
+  harnessSignInCount?: number;
+  /** Software-caller-only aggregate harness sign-in status (omitted for operator callers). */
+  harnessSignInStatus?: PoolHarnessSignInStatus;
 };
+
+const SOFTWARE_CALLER_INVALID_ALLOWED_HARNESSES_REASON = "Stored allowed harnesses policy is invalid.";
+
+function summarizePoolHarnessSignInStatus(
+  harnessSignIns: readonly PoolHarnessSignInRefView[] | undefined,
+  hasReadError: boolean,
+): PoolHarnessSignInStatus {
+  if (hasReadError) {
+    return "invalid";
+  }
+  if (!harnessSignIns || harnessSignIns.length === 0) {
+    return "none";
+  }
+  const availableCount = harnessSignIns.filter((entry) => entry.available).length;
+  if (availableCount === harnessSignIns.length) {
+    return "available";
+  }
+  return availableCount > 0 ? "partial" : "unavailable";
+}
+
+function buildPoolListRow(params: {
+  pool: AccountPool;
+  revision: string | null;
+  store: AuthProfileStore | null;
+  apiKeyCounts: ReadonlyMap<string, number>;
+  now: number;
+  redactSignInDetails?: boolean;
+}): PoolListRow {
+  const { pool, revision, store, apiKeyCounts, now, redactSignInDetails } = params;
+  const accountOrder = filterOutMachineProfiles(pool.accountOrder, store);
+  const visiblePool = accountOrder.length === pool.accountOrder.length ? pool : { ...pool, accountOrder };
+  const rawAllowedHarnessesPolicy = resolvePoolAllowedHarnessesPolicy(visiblePool);
+  const harnessSignIns = resolvePoolHarnessSignIns(visiblePool.harnessSignInRefs, store, now);
+
+  if (redactSignInDetails) {
+    const {
+      allowedHarnesses: _rawAllowedHarnesses,
+      allowedHarnessesError: _rawAllowedHarnessesError,
+      harnessSignInRefs: _rawHarnessSignInRefs,
+      harnessSignInRefsError: rawHarnessSignInRefsError,
+      ...safePool
+    } = visiblePool;
+    const allowedHarnessesPolicy: PoolAllowedHarnessesPolicy =
+      rawAllowedHarnessesPolicy.mode === "invalid"
+        ? { mode: "invalid", reason: SOFTWARE_CALLER_INVALID_ALLOWED_HARNESSES_REASON }
+        : rawAllowedHarnessesPolicy;
+    return {
+      ...safePool,
+      ...(allowedHarnessesPolicy.mode === "restricted"
+        ? { allowedHarnesses: [...allowedHarnessesPolicy.harnesses] }
+        : {}),
+      ...(rawAllowedHarnessesPolicy.mode === "invalid"
+        ? { allowedHarnessesError: SOFTWARE_CALLER_INVALID_ALLOWED_HARNESSES_REASON }
+        : {}),
+      allowedHarnessesPolicy,
+      revision,
+      accountCount: accountOrder.length,
+      readyCount: countReadyAccounts(accountOrder, store, now),
+      apiKeyCount: apiKeyCounts.get(pool.id) ?? 0,
+      payerSummary: describePoolPayer(visiblePool),
+      harnessSignInCount: harnessSignIns?.length ?? 0,
+      harnessSignInStatus: summarizePoolHarnessSignInStatus(harnessSignIns, Boolean(rawHarnessSignInRefsError)),
+    };
+  }
+
+  const { allowedHarnesses: _rawAllowedHarnesses, ...poolWithoutRawAllowed } = visiblePool;
+  return {
+    ...poolWithoutRawAllowed,
+    ...(rawAllowedHarnessesPolicy.mode === "restricted"
+      ? { allowedHarnesses: [...rawAllowedHarnessesPolicy.harnesses] }
+      : {}),
+    allowedHarnessesPolicy: rawAllowedHarnessesPolicy,
+    revision,
+    accountCount: accountOrder.length,
+    readyCount: countReadyAccounts(accountOrder, store, now),
+    apiKeyCount: apiKeyCounts.get(pool.id) ?? 0,
+    payerSummary: describePoolPayer(visiblePool),
+    ...(harnessSignIns ? { harnessSignIns } : {}),
+  };
+}
+
+function resolvePoolHarnessSignIns(
+  refs: readonly string[] | undefined,
+  store: AuthProfileStore | null,
+  now: number,
+): PoolHarnessSignInRefView[] | undefined {
+  if (!refs || refs.length === 0) {
+    return undefined;
+  }
+  return refs.map((profileId) => {
+    const parsed = parseMachineSignInRef(profileId, { requireRegisteredProvider: false });
+    const provider = parsed?.provider ?? profileId.slice(0, Math.max(0, profileId.indexOf(":")));
+    const nodeId = parsed?.nodeId ?? "";
+    const home = parsed?.home;
+    const cred = resolveMachineSignInRef(profileId, store);
+    if (!cred) {
+      return {
+        profileId,
+        provider,
+        nodeId,
+        ...(home ? { home } : {}),
+        status: "unavailable",
+        available: false,
+      };
+    }
+    const operatorDisabled = isOperatorDisableActive(store?.operatorDisabled?.[profileId], now);
+    const available = cred.status === "signed-in" && !operatorDisabled;
+    return {
+      profileId,
+      provider,
+      nodeId,
+      ...(home ? { home } : {}),
+      status: cred.status,
+      available,
+    };
+  });
+}
 
 function safeCountLiveApiKeysByPool(now: number): Map<string, number> {
   try {
@@ -154,6 +308,40 @@ function nonMachineAccountOrderByProvider(store: AuthProfileStore | null): Recor
 }
 
 export const POOL_REMOVE_LAST_POOL = "pool_remove_last_pool";
+export const POOL_CONFLICT = "pool_conflict";
+
+function refusePoolConflict(
+  respond: Parameters<GatewayRequestHandler>[0]["respond"],
+  params: {
+    poolId: string;
+    reason: AccountPoolConflictReason;
+    currentPool: AccountPool;
+    currentRevision: string | null;
+    store: AuthProfileStore | null;
+  },
+): void {
+  const now = Date.now();
+  const apiKeyCounts = safeCountLiveApiKeysByPool(now);
+  const pool = buildPoolListRow({
+    pool: params.currentPool,
+    revision: params.currentRevision,
+    store: params.store,
+    apiKeyCounts,
+    now,
+  });
+  respond(false, undefined, {
+    code: POOL_CONFLICT,
+    message:
+      params.reason === "unreadable"
+        ? "This pool has unreadable or invalid stored values and needs repair. Reload the pool to review and repair it."
+        : "This pool changed since it was loaded. Reload the pool and try saving again.",
+    details: {
+      poolId: params.poolId,
+      currentRevision: params.currentRevision,
+      pool,
+    },
+  });
+}
 
 export type PoolOrphan = { id: string; routerCopy?: true };
 
@@ -343,26 +531,21 @@ function listUnpooledProfileIds(
   return out;
 }
 
-const listPools: GatewayRequestHandler = ({ respond }) => {
+const listPools: GatewayRequestHandler = ({ respond, client }) => {
   try {
     const store = safeReadAuthStore();
     const now = Date.now();
-    const stored = listAccountPools();
-    const hasDefault = stored.some((pool) => pool.id === DEFAULT_ACCOUNT_POOL_ID);
+    const stored = listAccountPoolsWithRevision();
+    const hasDefault = stored.some((entry) => entry.pool.id === DEFAULT_ACCOUNT_POOL_ID);
     const defaultFallback = isRoutingStorePoolsLost() ? emptyDefaultFailClosedPool() : synthesizeDefaultPool(store);
-    const pools = hasDefault ? stored : [defaultFallback, ...stored];
+    const entries = hasDefault
+      ? stored
+      : [{ pool: defaultFallback, revision: computeAccountPoolRevision(defaultFallback) }, ...stored];
     const apiKeyCounts = safeCountLiveApiKeysByPool(now);
-    const rows: PoolListRow[] = pools.map((pool) => {
-      const accountOrder = filterOutMachineProfiles(pool.accountOrder, store);
-      const visiblePool = accountOrder.length === pool.accountOrder.length ? pool : { ...pool, accountOrder };
-      return {
-        ...visiblePool,
-        accountCount: accountOrder.length,
-        readyCount: countReadyAccounts(accountOrder, store, now),
-        apiKeyCount: apiKeyCounts.get(pool.id) ?? 0,
-        payerSummary: describePoolPayer(visiblePool),
-      };
-    });
+    const redactSignInDetails = isPlatformCallerClient(client);
+    const rows: PoolListRow[] = entries.map(({ pool, revision }) =>
+      buildPoolListRow({ pool, revision, store, apiKeyCounts, now, redactSignInDetails }),
+    );
     const unpooledProfileIds = listUnpooledProfileIds(rows, store);
     // Every agent's own pool (bounded by agent count), so Agent settings read the binding without a request each.
     respond(
@@ -434,6 +617,34 @@ const createPool: GatewayRequestHandler = ({ params, respond, client }) => {
       }
     }
 
+    let harnessSignInRefs: string[] | undefined;
+    if ("harnessSignInRefs" in params && params.harnessSignInRefs !== undefined) {
+      try {
+        harnessSignInRefs = normalizeAccountPoolHarnessSignInRefs(params.harnessSignInRefs);
+      } catch (err) {
+        respond(
+          false,
+          undefined,
+          errorShape(ErrorCodes.INVALID_REQUEST, err instanceof Error ? err.message : String(err)),
+        );
+        return;
+      }
+    }
+
+    let allowedHarnesses: PoolHarnessId[] | undefined;
+    if ("allowedHarnesses" in params && params.allowedHarnesses !== undefined) {
+      try {
+        allowedHarnesses = normalizeAccountPoolAllowedHarnesses(params.allowedHarnesses);
+      } catch (err) {
+        respond(
+          false,
+          undefined,
+          errorShape(ErrorCodes.INVALID_REQUEST, err instanceof Error ? err.message : String(err)),
+        );
+        return;
+      }
+    }
+
     const pool = writeAccountPool({
       id,
       name,
@@ -442,12 +653,23 @@ const createPool: GatewayRequestHandler = ({ params, respond, client }) => {
       ...(disabledKinds ? { disabledKinds } : {}),
       strategy,
       ...(placement ? { placement } : {}),
+      ...(harnessSignInRefs ? { harnessSignInRefs } : {}),
+      ...(allowedHarnesses ? { allowedHarnesses } : {}),
     });
     finishOperatorPoolsWrite(store);
+    const storedEntry = readAccountPoolWithRevision(pool.id);
+    const now = Date.now();
+    const row = buildPoolListRow({
+      pool: storedEntry?.pool ?? pool,
+      revision: storedEntry?.revision ?? null,
+      store,
+      apiKeyCounts: safeCountLiveApiKeysByPool(now),
+      now,
+    });
     log.info(
-      `evt=pool-created id=${pool.id} accounts=${pool.accountOrder.length} strategy=${pool.strategy.kind} placement=${pool.placement ?? "inherit"}`,
+      `evt=pool-created id=${pool.id} accounts=${pool.accountOrder.length} signInRefs=${pool.harnessSignInRefs?.length ?? 0} allowedHarnesses=${pool.allowedHarnesses ? pool.allowedHarnesses.join(",") : "all"} strategy=${pool.strategy.kind} placement=${pool.placement ?? "inherit"}`,
     );
-    respond(true, { pool }, undefined);
+    respond(true, { pool: row }, undefined);
   } catch (err) {
     respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
   }
@@ -465,12 +687,44 @@ const updatePool: GatewayRequestHandler = ({ params, respond, client }) => {
     return;
   }
 
+  const hasExpectedRevision = "expectedRevision" in params && params.expectedRevision !== undefined;
+  let expectedRevision: string | null | undefined;
+  if (hasExpectedRevision) {
+    if (params.expectedRevision === null) {
+      expectedRevision = null;
+    } else if (typeof params.expectedRevision === "string" && params.expectedRevision.trim().length > 0) {
+      expectedRevision = params.expectedRevision.trim();
+    } else {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "expectedRevision must be a non-empty string."));
+      return;
+    }
+  }
+
   try {
     const store = safeReadAuthStore();
     if (id === DEFAULT_ACCOUNT_POOL_ID) {
+      if (hasExpectedRevision && !readAccountPool(DEFAULT_ACCOUNT_POOL_ID)) {
+        const defaultFallback = isRoutingStorePoolsLost() ? emptyDefaultFailClosedPool() : synthesizeDefaultPool(store);
+        const fallbackRevision = computeAccountPoolRevision(defaultFallback);
+        const check = matchesAccountPoolExpected(
+          { pool: defaultFallback, revision: fallbackRevision },
+          { kind: "revision", revision: expectedRevision ?? null },
+        );
+        if (!check.ok) {
+          refusePoolConflict(respond, {
+            poolId: DEFAULT_ACCOUNT_POOL_ID,
+            reason: check.reason,
+            currentPool: defaultFallback,
+            currentRevision: fallbackRevision,
+            store,
+          });
+          return;
+        }
+      }
       ensureDefaultPoolSeeded(store);
     }
-    const existing = readAccountPool(id);
+    const existingEntry = readAccountPoolWithRevision(id);
+    const existing = existingEntry?.pool;
     if (!existing) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `Account pool "${id}" does not exist.`));
       return;
@@ -536,26 +790,92 @@ const updatePool: GatewayRequestHandler = ({ params, respond, client }) => {
       }
     }
 
+    const hasHarnessSignInRefs = "harnessSignInRefs" in params && params.harnessSignInRefs !== undefined;
+    const hasAllowedHarnesses = "allowedHarnesses" in params && params.allowedHarnesses !== undefined;
+
     const orphans = orphansOfPoolChange(new Map([[existing.id, accountOrder]]));
     if (orphans.length > 0) {
+      if (hasExpectedRevision) {
+        const currentRevision = existingEntry.revision;
+        const check = matchesAccountPoolExpected(
+          { pool: existing, revision: currentRevision },
+          { kind: "revision", revision: expectedRevision ?? null },
+        );
+        if (!check.ok) {
+          refusePoolConflict(respond, {
+            poolId: existing.id,
+            reason: check.reason,
+            currentPool: existing,
+            currentRevision,
+            store,
+          });
+          return;
+        }
+      }
       refuseOrphans(respond, orphans);
       return;
     }
 
-    const pool = writeAccountPool({
-      id: existing.id,
-      name,
-      isDefault: existing.isDefault,
-      accountOrder,
-      ...(disabledKinds ? { disabledKinds } : {}),
-      strategy,
-      ...(placement ? { placement } : {}),
-    });
+    // Omit `harnessSignInRefs` / `allowedHarnesses` when not provided so `writeAccountPool` leaves stored columns
+    // byte-for-byte untouched. When provided, pass straight through so `writeAccountPool`'s keep-if-equal rule runs
+    // before strict validation (allowing re-saves as shown when a stored ref's provider is currently unloaded).
+    let pool: AccountPool;
+    try {
+      pool = writeAccountPool(
+        {
+          id: existing.id,
+          name,
+          isDefault: existing.isDefault,
+          accountOrder,
+          ...(disabledKinds ? { disabledKinds } : {}),
+          strategy,
+          ...(placement ? { placement } : {}),
+          ...(hasHarnessSignInRefs ? { harnessSignInRefs: params.harnessSignInRefs as string[] | null } : {}),
+          ...(hasAllowedHarnesses ? { allowedHarnesses: params.allowedHarnesses as PoolHarnessId[] | null } : {}),
+        },
+        {
+          ...(hasExpectedRevision ? { expected: { kind: "revision", revision: expectedRevision ?? null } } : {}),
+          repair: true,
+        },
+      );
+    } catch (writeErr) {
+      if (writeErr instanceof AccountPoolConflictError) {
+        refusePoolConflict(respond, {
+          poolId: writeErr.poolId,
+          reason: writeErr.reason,
+          currentPool: writeErr.currentPool,
+          currentRevision: writeErr.currentRevision,
+          store,
+        });
+        return;
+      }
+      if (writeErr instanceof AccountPoolMissingError) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, writeErr.message));
+        return;
+      }
+      if (
+        writeErr instanceof Error &&
+        (writeErr.message.startsWith("invalid_account_pool_") || writeErr.message === "account_pool_name_required")
+      ) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, writeErr.message));
+        return;
+      }
+      throw writeErr;
+    }
     finishOperatorPoolsWrite(store);
+    const storedEntry = readAccountPoolWithRevision(pool.id);
+    const now = Date.now();
+    const row = buildPoolListRow({
+      pool: storedEntry?.pool ?? pool,
+      revision: storedEntry?.revision ?? null,
+      store,
+      apiKeyCounts: safeCountLiveApiKeysByPool(now),
+      now,
+    });
     log.info(
-      `evt=pool-updated id=${pool.id} accounts=${pool.accountOrder.length} strategy=${pool.strategy.kind} placement=${pool.placement ?? "inherit"}`,
+      `evt=pool-updated id=${pool.id} accounts=${pool.accountOrder.length} signInRefs=${pool.harnessSignInRefs?.length ?? 0} allowedHarnesses=${pool.allowedHarnesses ? pool.allowedHarnesses.join(",") : "all"} strategy=${pool.strategy.kind} placement=${pool.placement ?? "inherit"}`,
     );
-    respond(true, { pool }, undefined);
+    respond(true, { pool: row }, undefined);
   } catch (err) {
     respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
   }
@@ -588,8 +908,13 @@ const deletePool: GatewayRequestHandler = ({ params, respond, client }) => {
       const defaultPool = ensureDefaultPoolSeeded(safeReadAuthStore());
       const have = new Set(defaultPool.accountOrder);
       writeAccountPool({
-        ...defaultPool,
+        id: defaultPool.id,
+        name: defaultPool.name,
+        isDefault: defaultPool.isDefault,
         accountOrder: [...defaultPool.accountOrder, ...orphans.map((o) => o.id).filter((o) => !have.has(o))],
+        ...(defaultPool.disabledKinds ? { disabledKinds: defaultPool.disabledKinds } : {}),
+        strategy: defaultPool.strategy,
+        ...(defaultPool.placement ? { placement: defaultPool.placement } : {}),
       });
       log.info(`evt=pool-orphans-moved from=${id} to=default count=${orphans.length}`);
     }

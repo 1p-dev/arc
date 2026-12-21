@@ -1,4 +1,10 @@
-import { hasComposerQueueItemsOrPaused, readComposerQueueSnapshot } from "../agents/session-input/store.js";
+import {
+  clearSessionCooldownWaitOnStop,
+  hasComposerQueueItemsOrPaused,
+  readComposerQueueSnapshot,
+  releaseSessionCooldownWait,
+  type ClearCooldownWaitOnStopResult,
+} from "../agents/session-input/store.js";
 import type {
   ComposerQueueItemKind,
   ComposerQueuePauseReason,
@@ -27,6 +33,7 @@ export type GatewayComposerQueueService = {
     modelOverrideAuthorized?: true;
     ownerTurnAuthorized?: true;
     steerProvenance?: InputProvenance;
+    composerAuthor?: ComposerRowAuthor;
   }): {
     status: "queued" | "duplicate" | "processed" | "dropped";
     deliveryId: string;
@@ -90,6 +97,8 @@ export type GatewayComposerQueueService = {
     queue: QueueSnapshot;
   };
   notifySessionTurnEnded(sessionKey: string): void;
+  releaseCooldownWait?(sessionKey: string): number;
+  clearCooldownWaitOnStop?(sessionKey: string): ClearCooldownWaitOnStopResult;
 };
 
 let boundComposerQueueService: GatewayComposerQueueService | null = null;
@@ -142,5 +151,27 @@ export function hasPendingComposerQueueOrPaused(sessionKey: string): boolean {
     return hasComposerQueueItemsOrPaused(getPlayerOneDb(), sessionKey);
   } catch {
     return false;
+  }
+}
+
+export function releaseCooldownWaitForSession(sessionKey: string): number {
+  if (boundComposerQueueService?.releaseCooldownWait) {
+    return boundComposerQueueService.releaseCooldownWait(sessionKey);
+  }
+  try {
+    return releaseSessionCooldownWait(getPlayerOneDb(), sessionKey, Date.now());
+  } catch {
+    return 0;
+  }
+}
+
+export function clearCooldownWaitOnStopForSession(sessionKey: string): ClearCooldownWaitOnStopResult {
+  if (boundComposerQueueService?.clearCooldownWaitOnStop) {
+    return boundComposerQueueService.clearCooldownWaitOnStop(sessionKey);
+  }
+  try {
+    return clearSessionCooldownWaitOnStop(getPlayerOneDb(), sessionKey, Date.now());
+  } catch {
+    return { droppedCount: 0, unparkedNonComposerCount: 0, unparkedComposerCount: 0, cleared: false };
   }
 }

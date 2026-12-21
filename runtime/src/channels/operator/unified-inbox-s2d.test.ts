@@ -912,7 +912,6 @@ describe("held live questions: lifecycle, visibility, owner check, timers, and q
       ["inbox waiting project", buildInboxViewQuery({ view: "waiting", projectId: project.id }, nowIso)],
       ["inbox bell all", buildInboxViewQuery({ view: "bell" }, nowIso)],
       ["inbox needs-you", buildInboxViewQuery({ view: "needs-you" }, nowIso)],
-      ["inbox alerts-waiting", buildInboxViewQuery({ view: "alerts-waiting" }, nowIso)],
       ["inbox unread count all", buildInboxUnreadCountQuery({ view: "waiting", nowIso })],
       ["inbox unread count project", buildInboxUnreadCountQuery({ view: "waiting", projectId: project.id, nowIso })],
       [

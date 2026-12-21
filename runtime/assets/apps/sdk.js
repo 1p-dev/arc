@@ -17,6 +17,8 @@
  *
  *   PlayerOne.context();                                         // the page's context, or null before it has said
  *   PlayerOne.onContextChange((context) => { ... });             // each change, not at subscribe; returns an unsubscribe
+ *   PlayerOne.onShow((view) => { ... });                         // host telling a shared frame which declared view to show
+ *   PlayerOne.setCount(view, n);                                 // report a non-negative integer count for a declared view
  *   // context = { projectId, allProjects, projectName, agentId, sessionKey, person: { id, name } | null, theme, locale }
  *   // What Arc's own pages have. The project is the one the person works in and follows their picker (`allProjects: true`
  *   // when the shell is on All projects, with `projectId` still the last selected concrete project). Every request this
@@ -34,9 +36,9 @@
  * - from the parent, with one MessagePort: { type: "player-one-app:connected", instanceId }
  * - over the port, out: { t: "req", id, method, params } | { t: "open", kind, ref, draft? } (the page opens it only
  *   when it is one the person may open in this app's project, or for a `link` an https address, and answers nothing
- *   either way) | { t: "view", query } | { t: "popout" }
+ *   either way) | { t: "view", query } | { t: "count", view, n } | { t: "popout" }
  * - over the port, in:  { t: "res", id, ok, payload, error } | { t: "evt", event, payload, seq } | { t: "status", status }
- *   | { t: "theme", mode } | { t: "context", context }
+ *   | { t: "theme", mode } | { t: "context", context } | { t: "show", view }
  *
  * The theme: from the start, Arc's where the app is open, which the page names the frame with
  * (`window.name` = `player-one-app:theme=light|dark`, read before the first paint); with no such name, the browser's
@@ -59,11 +61,13 @@
   var framed = window.parent && window.parent !== window;
 
   var gateway = null;
+  var activePort = null;
   var waiting = [];
   // The page's context, as it last said: a frozen copy, null before the first. Held out here, not in the gateway, so
   // `PlayerOne.context()` answers the moment the page speaks, whether or not the app has called `connect` yet.
   var context = null;
   var contextListeners = [];
+  var showListeners = [];
   var OPEN_KINDS = ["chat", "session", "agent", "job", "link", "workspace", "inbox"];
 
   function applyTheme(mode) {
@@ -169,6 +173,8 @@
         }
       } else if (msg.t === "navigate" && typeof msg.entryId === "string" && msg.entryId) {
         call(navigateListeners.slice(), Object.freeze({ entryId: msg.entryId }));
+      } else if (msg.t === "show" && typeof msg.view === "string" && msg.view) {
+        call(showListeners.slice(), msg.view);
       } else if (msg.t === "evt" && typeof msg.event === "string") {
         call((events[msg.event] || []).slice(), msg.payload);
       } else if (msg.t === "status" && typeof msg.status === "string") {
@@ -314,6 +320,7 @@
     var port = event.ports && event.ports[0];
     if (!data || data.type !== CONNECTED || data.instanceId !== instanceId || !port) return;
     window.removeEventListener("message", onMessage);
+    activePort = port;
     gateway = createGateway(port);
     settle();
   }
@@ -337,6 +344,22 @@
         var at = contextListeners.indexOf(fn);
         if (at >= 0) contextListeners.splice(at, 1);
       };
+    },
+    /** Hear the host tell this shared app frame which declared view to show. Returns an unsubscribe. */
+    onShow: function (fn) {
+      if (typeof fn !== "function") return function () {};
+      showListeners.push(fn);
+      return function () {
+        var at = showListeners.indexOf(fn);
+        if (at >= 0) showListeners.splice(at, 1);
+      };
+    },
+    /** Report a non-negative integer count for one of this app's declared views to the host tab row. */
+    setCount: function (view, n) {
+      if (!activePort) return;
+      if (typeof view !== "string" || !view) return;
+      if (typeof n !== "number" || !isFinite(n) || Math.floor(n) !== n || n < 0) return;
+      activePort.postMessage({ t: "count", view: view, n: n });
     },
     /** Resolves to the app's gateway once the page has connected it. */
     connect: function () {

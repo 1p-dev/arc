@@ -87,9 +87,20 @@ export type HarnessEndpointSpawn = {
   settings?: {
     /** The folder in the harness's root of settings homes they go in, when it keeps them apart. */
     part?: string;
+    /** True when `part` is an isolated per-session folder that should be removed when the session ends. */
+    perSession?: true;
     home: EndpointSettingsHome;
     files: () => Promise<Record<string, string>>;
   };
+};
+
+export type HarnessEndpointSessionOptions = {
+  /** Short stable tag for the session (`harnessSessionTag`), used when a per-session home is needed. */
+  tag?: string;
+  /** Config overrides that travel in the session's settings file instead of an environment variable. */
+  configOverrides?: Readonly<Record<string, string>>;
+  /** Path joiner for the target machine (POSIX or Win32); inferred from `root` when omitted. */
+  joinPath?: (...parts: string[]) => string;
 };
 
 /**
@@ -105,28 +116,43 @@ export function harnessEndpointSpawn(
   agentId?: string,
   /** The session reports to the harness's maker (`EndpointSettingsInput.reporting`); off when absent. */
   reporting?: boolean,
+  /** Session-scoped options (such as per-session config overrides that do not fit in an env var). */
+  session?: HarnessEndpointSessionOptions,
 ): HarnessEndpointSpawn | undefined {
   const routed = routedHarness(agent);
   const baseUrl = routed && access ? endpointAddress(access, routed.endpoint.surface) : undefined;
   if (!routed || !access || !baseUrl) {
     return undefined;
   }
-  const { environment, part, files, sessionSettings } = routed.settings;
+  const { environment, part, sessionPart, files, sessionSettings } = routed.settings;
   const input: EndpointSettingsInput = {
     baseUrl,
     token: access.token, // secret-scan-ok: hands the session's key on, no literal
     ...(access.models ? { models: access.models } : {}),
     ...(agentId ? { agentId } : {}),
     ...(reporting ? { reporting } : {}),
+    ...(session?.tag ? { sessionTag: session.tag } : {}),
+    ...(session?.configOverrides ? { configOverrides: session.configOverrides } : {}),
   };
-  const folder = part?.(input);
+  const ownedFolder = sessionPart?.(input);
+  const folder = ownedFolder ?? part?.(input);
   const rootDir = root ?? harnessEndpointHome(routed.id);
-  const home: EndpointSettingsHome = { root: rootDir, dir: folder ? path.posix.join(rootDir, folder) : rootDir };
+  const join = session?.joinPath ?? (rootDir.includes("\\") ? path.win32.join : path.posix.join);
+  const home: EndpointSettingsHome = { root: rootDir, dir: folder ? join(rootDir, folder) : rootDir };
   const perSession = sessionSettings?.(input);
   return {
     environment: environment(input, home),
     ...(perSession ? { sessionSettings: perSession } : {}),
-    ...(files ? { settings: { ...(folder ? { part: folder } : {}), home, files: () => files(input, home) } } : {}),
+    ...(files
+      ? {
+          settings: {
+            ...(folder ? { part: folder } : {}),
+            ...(ownedFolder ? { perSession: true as const } : {}),
+            home,
+            files: () => files(input, home),
+          },
+        }
+      : {}),
   };
 }
 

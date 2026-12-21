@@ -33,9 +33,11 @@ import type { SessionEntry } from "../../config/sessions/types.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { isAcpSessionKey, parseAgentSessionKey } from "../../routing/session-key.js";
+import { readSessionTarget } from "../../sessions/session-target.js";
 import { harnessChatModels } from "../harness-chat-model/chat-models.js";
 import { chooseHarnessChatSettings } from "../harness-chat-model/write.js";
 import { harnessChatOpenRefusal } from "../harness-permissions/index.js";
+import { boundHarnessTargetConflict } from "./bound-target.js";
 import { resolveHarnessAgentTarget } from "./start-target.js";
 
 const log = createSubsystemLogger("agent-harness");
@@ -151,7 +153,41 @@ export async function openHarnessAgentChat(
       message: `${agentId} runs on a coding harness, so its chats are harness chats (agent:${agentId}:acp:<id>), and this one is not. Open a new chat with it.`,
     };
   }
-  if (params.readEntry()?.acp) {
+  const existingEntry = params.readEntry();
+  const storedTarget = readSessionTarget({ sessionKey: params.sessionKey, entry: existingEntry });
+  if (storedTarget.status === "invalid") {
+    log.warn(
+      `evt=harness_agent_chat_target_invalid agent=${agentId} session=${params.sessionKey} error=${storedTarget.error}`,
+    );
+    return {
+      kind: "refused",
+      message: "This chat's recorded run place can't be read; open a new chat.",
+    };
+  }
+  if (storedTarget.status === "valid") {
+    if (storedTarget.target.kind !== "harness") {
+      return {
+        kind: "refused",
+        message:
+          "This chat is bound to native Arc execution and cannot run as a harness chat. Open a new chat instead.",
+      };
+    }
+    if (resolved.kind === "refused") {
+      return { kind: "refused", message: resolved.error };
+    }
+    const conflict = boundHarnessTargetConflict({
+      bound: storedTarget.target,
+      resolved: resolved.target,
+      agentId,
+    });
+    if (conflict) {
+      return {
+        kind: "refused",
+        message: `This chat is ${conflict}. Open a new chat instead.`,
+      };
+    }
+  }
+  if (existingEntry?.acp) {
     return { kind: "ready" };
   }
   if (resolved.kind === "refused") {

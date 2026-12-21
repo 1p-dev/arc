@@ -19,7 +19,7 @@ import {
  * resolving to `"show"`.
  *
  * Called lazily ONLY for team-chat rows so ordinary messages add zero store
- * reads, and fails open to `DEFAULT_TEAM_CHAT_DISPLAY` (`"show"`) if a store
+ * reads, and fails open to `DEFAULT_TEAM_CHAT_DISPLAY` (`"compact"`) if a store
  * is uninitialized (for example in isolated unit tests).
  */
 export function resolveChatTeamChatDisplayMode(sessionKey: string, agentId?: string): TeamChatDisplayMode {
@@ -51,7 +51,7 @@ export function resolveChatTeamChatDisplayMode(sessionKey: string, agentId?: str
   try {
     operatorDisplay = peekOperatorTeamChatDisplay();
   } catch {
-    // Best-effort: an uninitialized orchestration store falls back to the default (`show`).
+    // Best-effort: an uninitialized orchestration store falls back to the default (`compact`).
   }
   return effectiveTeamChatDisplayMode({
     sessionKey,

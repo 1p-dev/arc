@@ -71,9 +71,11 @@ describe("the panels tool", () => {
       "provider-approval",
       "card",
       "app",
+      "page",
     ]);
-    // An app tab names its app, and nothing else says which of Arc's apps to show.
+    // An app tab names its app, and a page tab names its configurable page.
     expect(PanelsInput.properties.appName.type).toBe("string");
+    expect(PanelsInput.properties.pageId.type).toBe("string");
   });
 
   it("opens through the service as the agent, on its own chat, and lists every tab in the result", async () => {
@@ -110,6 +112,20 @@ describe("the panels tool", () => {
         kind: "app",
         title: "Live arc",
         source: { appName: "arc-live" },
+      }),
+    );
+  });
+
+  it("opens a configurable page by its pageId", async () => {
+    const service = fakeService();
+    const tool = createPanelsTool({ sessionKey: "agent:main:aa:x", agentId: "main" }, () => service);
+    await tool.execute("c", { action: "open", kind: "page", pageId: "dashboard", title: "Dashboard" });
+    expect(service.open).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionKey: "agent:main:aa:x",
+        kind: "page",
+        title: "Dashboard",
+        source: { pageId: "dashboard" },
       }),
     );
   });

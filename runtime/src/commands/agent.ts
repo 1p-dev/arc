@@ -149,6 +149,7 @@ import { resolveLiveSessionPoolId, sameActivePoolId } from "../agents/routing/li
 import { DEFAULT_ACCOUNT_POOL_ID, isPoolListFenced } from "../agents/routing/pools-store.js";
 import { deriveRoutingContextFromSessionKey } from "../agents/routing/providers.js";
 import { resolveRoute, resolveRouteFallbacksForTurn } from "../agents/routing/router.js";
+import { resolvedPoolOfRoute, sessionRowRoutingPoolInput } from "../agents/routing/session-pool-rule.js";
 import { isAuthorizedSessionAgent } from "../agents/session-agent-authority.js";
 import { buildWorkspaceSkillSnapshot } from "../agents/skills.js";
 import { getSkillsSnapshotVersion } from "../agents/skills/refresh.js";
@@ -235,7 +236,7 @@ import { applyVerboseOverride } from "../sessions/level-overrides.js";
 import { assertSessionFitsCandidateModel } from "../sessions/model-fit-check.js";
 import { readModelInitiatedBy } from "../sessions/model-initiated-by.js";
 import { applyModelOverrideToSessionEntry } from "../sessions/model-overrides.js";
-import { reconcileSessionModelPin } from "../sessions/reconcile-model-pin.js";
+import { reconcileSessionModelPinDetailed } from "../sessions/reconcile-model-pin.js";
 import { resolveSendPolicy } from "../sessions/send-policy.js";
 import type { InboundSystemEntry } from "../sessions/system-entry.js";
 import {
@@ -2009,18 +2010,15 @@ async function agentCommandInternalAdmitted(
         jobId: runContext.routing?.jobId ?? derivedRouting.jobId,
         flowId: runContext.routing?.flowId ?? derivedRouting.flowId,
         scope: runContext.routing?.scope ?? derivedRouting.scope,
-        ...(sessionEntry?.poolId ? { poolId: sessionEntry.poolId } : {}),
-        // The same source the chat preview reports (`chatRoutingContext`): it names the tier, it never moves the pool.
-        ...(sessionEntry?.poolId && sessionEntry.poolAssignedBy
-          ? { sessionPoolAssignedBy: sessionEntry.poolAssignedBy }
-          : {}),
+        ...sessionRowRoutingPoolInput(sessionEntry),
         ...(sessionProjectId ? { projectId: sessionProjectId } : {}),
         ...(runContext.routing?.account ? { account: runContext.routing.account } : {}),
       },
       opts.inputSystemEntry,
     );
     const route = resolveRoute({ cfg, context: routingContext });
-    const effectiveTurnPoolId = route.poolId ?? sessionEntry?.poolId?.trim() ?? undefined;
+    const effectiveTurnPoolId = route.poolId;
+    const effectiveResolvedPool = resolvedPoolOfRoute(route);
     // A job no person watches (Fold), on an account whose terms rule out
     // background use, has no model: it fails with the reason, and never moves
     // to another account. A caller's own model still runs.
@@ -2103,12 +2101,13 @@ async function agentCommandInternalAdmitted(
     // is read (this entry in memory now, the stored entry off the turn's path).
     // A pin on a per-token key then moves to a subscription serving the same
     // model when the operator's provider order puts that subscription first.
-    reconcileSessionModelPin({
+    const pinReconcile = reconcileSessionModelPinDetailed({
       entry: sessionEntry,
       cfg,
       storePath,
       sessionKey,
       ...(effectiveTurnPoolId ? { poolId: effectiveTurnPoolId } : {}),
+      resolvedPool: effectiveResolvedPool,
     });
     // A legacy chat starting a turn is upgraded to the current Player One session
     // version, so this turn and its history carry the usage ledger.
@@ -2593,6 +2592,7 @@ async function agentCommandInternalAdmitted(
             ? "voice-route"
             : "route",
       ...(pinRan ? { pinBy: readModelInitiatedBy(sessionEntry?.modelInitiatedBy) ?? "you" } : {}),
+      ...(pinRan && pinReconcile.supersededFrom ? { pinFrom: pinReconcile.supersededFrom } : {}),
       route,
       ...(sessionEntryForRun?.authProfileOverride ? { account: sessionEntryForRun.authProfileOverride } : {}),
     });
@@ -2811,7 +2811,7 @@ async function agentCommandInternalAdmitted(
       // post-prompt fallback continues the stored turn; a pre-prompt fallback
       // still has to start the original task.
       let fallbackAttemptIndex = 0;
-      const effectiveRunPoolId = effectiveTurnPoolId ?? sessionEntryForRun?.poolId?.trim() ?? undefined;
+      const effectiveRunPoolId = effectiveTurnPoolId;
       let liveRunPoolId = effectiveRunPoolId;
       // A fallback continues only after Pi confirms the actionable input is in
       // SessionManager. Error classes cannot reveal whether prompt submission

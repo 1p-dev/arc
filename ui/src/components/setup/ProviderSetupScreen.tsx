@@ -321,12 +321,16 @@ export function ProviderSetupScreen({ recheck, onSuccess, initialProviderId, onB
   const [tokenFormOpen, setTokenFormOpen] = useState(false);
   // Scope key reveal to the active provider, phase and token-fallback fold so switching cards,
   // retrying after an error, or reopening the token form never mounts a fresh input as type="text".
+  // Reset at render time rather than in a passive useEffect: an effect scheduled after a phase
+  // transition can flush after an immediate Show click and snap the input back to password.
   const showKeyScope = `${initialProviderId}:${selected?.id ?? ""}:${phase}:${tokenFormOpen ? "1" : "0"}`;
+  const [prevShowKeyScope, setPrevShowKeyScope] = useState(showKeyScope);
   const [shownKeyScope, setShownKeyScope] = useState<string | null>(null);
+  if (prevShowKeyScope !== showKeyScope) {
+    setPrevShowKeyScope(showKeyScope);
+    if (shownKeyScope !== null) setShownKeyScope(null);
+  }
   const showKey = shownKeyScope === showKeyScope;
-  useEffect(() => {
-    setShownKeyScope(null);
-  }, [showKeyScope]);
   const tokenFormId = useId();
   const [callbackUrl, setCallbackUrl] = useState("");
   const [showRedirectWarning, setShowRedirectWarning] = useState(false);

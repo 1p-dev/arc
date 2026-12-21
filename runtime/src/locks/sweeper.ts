@@ -14,7 +14,7 @@ import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveMachineSeatLimitForResource } from "../machines/seat-limit.js";
 import { settleResource } from "./decide.js";
 import { lockNoticeDelivery, lockNoticeIdempotencyKey } from "./notice.js";
-import { lockServiceState as state } from "./service-state.js";
+import { isLockNoticeSuppressed, lockServiceState as state, notifyLockResourceChanged } from "./service-state.js";
 import {
   changeResource,
   clearLockNotice,
@@ -58,8 +58,9 @@ export async function sweepDueLocks(): Promise<number> {
   const now = state.deps.now();
   let changed = 0;
   const endedHeld: EndedHeldLockClaim[] = [];
+  const changedResources: string[] = [];
   for (const resource of listDueLockResources(now)) {
-    changed += await changeResource(resource, (rows) => {
+    const resourceChanged = await changeResource(resource, (rows) => {
       const settled = settleResource(rows, now, undefined, resolveMachineSeatLimitForResource(resource));
       for (const row of settled) {
         if (row.state === "ended" && row.endReason === "expired") {
@@ -68,7 +69,12 @@ export async function sweepDueLocks(): Promise<number> {
       }
       return { write: { update: settled }, result: settled.length };
     });
+    if (resourceChanged > 0) {
+      changed += resourceChanged;
+      changedResources.push(resource);
+    }
   }
+  notifyLockResourceChanged(changedResources);
   await cancelEndedGrantNotices(endedHeld);
   if (changed > 0) {
     await deliverOwed();
@@ -83,6 +89,11 @@ const OWED_NOTICE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 async function deliverOne(row: LockRow, notice: LockNotice): Promise<boolean> {
   if (notice === "granted" && !isLockClaimHeld(row.id, state.deps.now())) {
     log.info(`evt=lock-notice-dropped event=${notice} resource=${row.resource} claim=${row.id} reason=not-current`);
+    await clearLockNotice(row.id, notice);
+    return false;
+  }
+  if (isLockNoticeSuppressed(row, notice)) {
+    log.info(`evt=lock-notice-suppressed event=${notice} resource=${row.resource} claim=${row.id} reason=managed`);
     await clearLockNotice(row.id, notice);
     return false;
   }
@@ -131,8 +142,12 @@ function deliverOwed(): Promise<void> {
   return state.delivering;
 }
 
-/** After a change is committed: cancel any ended claims' grant wakes, send what is owed, and arm. Never throws. */
-export async function afterLockChange(endedHeld: readonly EndedHeldLockClaim[] = []): Promise<void> {
+/** After a change is committed: wake in-process listeners, cancel ended grant wakes, send owed notices, and arm. Never throws. */
+export async function afterLockChange(
+  endedHeld: readonly EndedHeldLockClaim[] = [],
+  changedResources: readonly string[] = [],
+): Promise<void> {
+  notifyLockResourceChanged(changedResources);
   await cancelEndedGrantNotices(endedHeld);
   await deliverOwed();
   try {

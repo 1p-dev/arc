@@ -231,17 +231,23 @@ export function RunList({
   ) : null;
 
   return (
-    <section aria-labelledby="dashboard-runs-heading" className="w-full">
+    <section
+      aria-labelledby="dashboard-runs-heading"
+      className="w-full [container-type:inline-size] [container-name:dashboard-runs]"
+    >
       <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2 px-1">
         <h2 id="dashboard-runs-heading" className="flex items-center gap-2 text-base font-semibold text-foreground">
-          <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-brand-icon/10">
+          <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-brand-icon/10">
             <Zap aria-hidden className="h-4 w-4 text-brand-icon" />
           </span>
           Running and recent
         </h2>
-        <div className="flex items-center gap-2 md:ml-auto">
+        <div className="flex w-full flex-wrap items-center gap-2 [@container_dashboard-runs_(min-width:34rem)]:ml-auto [@container_dashboard-runs_(min-width:34rem)]:w-auto">
           <Select value={status} onValueChange={(value) => setFilter("status", value)}>
-            <SelectTrigger aria-label="Status" className="h-8 w-[9.5rem] text-xs">
+            <SelectTrigger
+              aria-label="Status"
+              className="h-8 min-w-[8.5rem] flex-1 text-xs [@container_dashboard-runs_(min-width:34rem)]:w-[9.5rem] [@container_dashboard-runs_(min-width:34rem)]:flex-none"
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -254,7 +260,10 @@ export function RunList({
             </SelectContent>
           </Select>
           <Select value={kind} onValueChange={(value) => setFilter("kind", value)}>
-            <SelectTrigger aria-label="Kind" className="h-8 w-[9.5rem] text-xs">
+            <SelectTrigger
+              aria-label="Kind"
+              className="h-8 min-w-[8.5rem] flex-1 text-xs [@container_dashboard-runs_(min-width:34rem)]:w-[9.5rem] [@container_dashboard-runs_(min-width:34rem)]:flex-none"
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>

@@ -607,6 +607,7 @@ async function resolveApiKeyProfileAuths(params: {
   provider: UsageProviderId;
   skipScopedKeys?: ReadonlySet<string>;
 }): Promise<ProviderAuth[]> {
+  const accounts = readStoredAccounts(params.state.store);
   const auths: ProviderAuth[] = [];
   for (const profileId of dedupeProfileIds(listProfilesForProvider(params.state.store, params.provider))) {
     const cred = params.state.store.profiles[profileId];
@@ -616,6 +617,7 @@ async function resolveApiKeyProfileAuths(params: {
     ) {
       continue;
     }
+    const account = accounts[profileId];
     const readSkip = usageReadSkipOf(params.state.store, profileId);
     if (readSkip) {
       // Not read, so its key is not resolved either (Use in Arc 03 row 5).
@@ -624,6 +626,7 @@ async function resolveApiKeyProfileAuths(params: {
         provider: params.provider,
         token: "",
         profileId,
+        ...(account ? { account } : {}),
         ...(skippedName ? { displayName: skippedName } : {}),
         credentialType: "api_key",
         readSkip,
@@ -639,7 +642,13 @@ async function resolveApiKeyProfileAuths(params: {
       continue;
     }
     const displayName = authProfileDisplayName(cred);
-    auths.push({ ...auth, profileId, ...(displayName ? { displayName } : {}), credentialType: "api_key" });
+    auths.push({
+      ...auth,
+      profileId,
+      ...(account ? { account } : {}),
+      ...(displayName ? { displayName } : {}),
+      credentialType: "api_key",
+    });
   }
   return auths;
 }

@@ -15,13 +15,89 @@ import { ensureAuthProfileStore } from "../auth-profiles/store.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { acknowledgeOperatorPoolsWrite, isRoutingStorePoolsLost } from "./pool-fence-seen.js";
 import { markPoolsRecoveredAfterLoss, prunePoolRecoveryHeldOut } from "./pool-membership.js";
+import {
+  type AccountPool,
+  buildDefaultPoolAccountOrder,
+  DEFAULT_ACCOUNT_POOL_ID,
+  DEFAULT_ACCOUNT_POOL_NAME,
+} from "./pools-store.js";
+import { readRoutingTable } from "./store.js";
 
-function safeReadAuthStore(): AuthProfileStore | null {
+export function safeReadAuthStoreForPools(): AuthProfileStore | null {
   try {
     return ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
   } catch {
     return null;
   }
+}
+
+function isMachineProfileId(store: AuthProfileStore | null, profileId: string): boolean {
+  return store?.profiles?.[profileId]?.type === "machine";
+}
+
+function filterOutMachineProfiles(accountOrder: readonly string[], store: AuthProfileStore | null): string[] {
+  if (!store?.profiles) {
+    return [...accountOrder];
+  }
+  return accountOrder.filter((id) => !isMachineProfileId(store, id));
+}
+
+function nonMachineProfileIds(store: AuthProfileStore | null): string[] {
+  if (!store?.profiles) {
+    return [];
+  }
+  return Object.keys(store.profiles).filter((id) => !isMachineProfileId(store, id));
+}
+
+function nonMachineAccountOrderByProvider(store: AuthProfileStore | null): Record<string, string[]> | undefined {
+  if (!store?.order) {
+    return undefined;
+  }
+  const out: Record<string, string[]> = {};
+  for (const [provider, ids] of Object.entries(store.order)) {
+    const filtered = filterOutMachineProfiles(ids, store);
+    if (filtered.length > 0) {
+      out[provider] = filtered;
+    }
+  }
+  return out;
+}
+
+/** Store-derived inputs shared by `ensureDefaultPoolSeeded` and `resolveExistingPoolForOperatorEdit`. */
+export function buildDefaultPoolLegacySeedParams(store: AuthProfileStore | null): {
+  accountOrderByProvider?: Record<string, string[]>;
+  allProfileIds: string[];
+  resolveProvider: (id: string) => string | undefined;
+} {
+  return {
+    accountOrderByProvider: nonMachineAccountOrderByProvider(store),
+    allProfileIds: nonMachineProfileIds(store),
+    resolveProvider: (id) => store?.profiles?.[id]?.provider,
+  };
+}
+
+/** Synthesize the built-in Default Pool from the auth store and routing table without writing to SQLite. */
+export function synthesizeDefaultPoolFromAuthStore(store: AuthProfileStore | null): AccountPool {
+  let providerOrder: string[] = [];
+  try {
+    providerOrder = readRoutingTable().providerOrder ?? [];
+  } catch {
+    providerOrder = [];
+  }
+  const accountOrder = filterOutMachineProfiles(
+    buildDefaultPoolAccountOrder({
+      providerOrder,
+      ...buildDefaultPoolLegacySeedParams(store),
+    }),
+    store,
+  );
+  return {
+    id: DEFAULT_ACCOUNT_POOL_ID,
+    name: DEFAULT_ACCOUNT_POOL_NAME,
+    isDefault: true,
+    accountOrder,
+    strategy: { kind: "inherit" },
+  };
 }
 
 function collectExistingAccountIds(store: AuthProfileStore | null): string[] {
@@ -45,7 +121,7 @@ function collectExistingAccountIds(store: AuthProfileStore | null): string[] {
 
 export function finishOperatorPoolsWrite(store?: AuthProfileStore | null): void {
   if (isRoutingStorePoolsLost()) {
-    const resolvedStore = store !== undefined ? store : safeReadAuthStore();
+    const resolvedStore = store !== undefined ? store : safeReadAuthStoreForPools();
     markPoolsRecoveredAfterLoss(collectExistingAccountIds(resolvedStore));
   } else {
     prunePoolRecoveryHeldOut();

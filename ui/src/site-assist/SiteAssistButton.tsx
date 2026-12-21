@@ -10,6 +10,7 @@ import { useSiteAssist } from "./SiteAssistContext";
 import { isAdminPath } from "@/lib/admin-routes";
 import { isSidekickPath } from "@/lib/chat-routes";
 import { isInboxEntryPath } from "@/components/inbox-unified/inbox-entry-seam";
+import { isPageWindowPath } from "@/components/pages/apps-pages-api";
 
 /** Only the dedicated chat surfaces hide the assist button: the homepage
  *  (the main chat), resumed-session routes, and the Sidekick side panel,
@@ -33,6 +34,9 @@ export default function SiteAssistButton() {
   // An open Inbox entry has the chat's reply box at the foot of its pane, and the launcher sat over its microphone at
   // 1280, 1440 and 1920 (18 Dec 2026). Like a chat, the entry's page has no launcher; the Inbox's lists keep it.
   if (isInboxEntryPath(location.pathname)) return null;
+  // A configurable page in its own window (`/pages/window/<id>`) is the page alone, with no shell chrome or floating
+  // launcher, matching the approved window mockup.
+  if (isPageWindowPath(location.pathname)) return null;
   if (activeDefinition.hidden) return null;
 
   // In Admin the panel reopens from the side toggle at the top right rather

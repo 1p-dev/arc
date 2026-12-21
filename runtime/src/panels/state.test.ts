@@ -310,3 +310,44 @@ describe("a file tab stepped through its folder (ruling 39)", () => {
     expect(describePanelTabs(reopened)).toEqual(['t1 "a.jpg" (file, visible): "photos/a.jpg" in workspace "ws1"']);
   });
 });
+
+describe("a page tab", () => {
+  it("deduplicates by pageId and describes which configurable page it shows", () => {
+    const opened = applied(
+      openPanelTab(EMPTY_PANELS_STATE, {
+        kind: "page",
+        title: "Dashboard",
+        source: { pageId: "dashboard" },
+        actor: "agent",
+        now: 1,
+      }),
+    );
+    expect(opened.state.tabs).toHaveLength(1);
+    expect(describePanelTabs(opened.state)).toEqual(['t1 "Dashboard" (page, visible): the page "dashboard"']);
+
+    const reopened = applied(
+      openPanelTab(opened.state, {
+        kind: "page",
+        title: "Overview",
+        source: { pageId: "dashboard" },
+        actor: "agent",
+        now: 2,
+      }),
+    );
+    expect(reopened.change).toMatchObject({ type: "opened", existed: true });
+    expect(reopened.state.tabs).toHaveLength(1);
+    expect(reopened.state.tabs[0]?.title).toBe("Overview");
+
+    const other = applied(
+      openPanelTab(reopened.state, {
+        kind: "page",
+        title: "Ops",
+        source: { pageId: "ops-board" },
+        actor: "agent",
+        now: 3,
+      }),
+    );
+    expect(other.state.tabs).toHaveLength(2);
+    expect(describePanelTabs(other.state)[1]).toBe('t2 "Ops" (page, visible): the page "ops-board"');
+  });
+});

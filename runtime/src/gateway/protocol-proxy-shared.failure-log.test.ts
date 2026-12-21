@@ -52,7 +52,8 @@ describe("a failed proxy call", () => {
     expect(line).toContain("outcome=error");
     expect(line).toContain("profile=anthropic:via:cliproxy:a5");
     expect(line).toContain("destination=https://api.anthropic.com");
-    expect(line).toContain("reason=upstream_401");
+    expect(line).toContain("upstreamStatus=401");
+    expect(line).toContain("reason=auth");
     expect(line).not.toContain(SECRET);
   });
 

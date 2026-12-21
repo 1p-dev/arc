@@ -4,6 +4,7 @@ import type { AppConnectionMark } from "../app-credential.js";
 import {
   APP_METHOD_REFUSED_CODE,
   APP_OUTSIDE_PROJECT_CODE,
+  appCallProject,
   appHearsPayload,
   appParamsRefusal,
   appProjectScope,
@@ -245,6 +246,102 @@ describe("events an app hears", () => {
       },
     };
     expect(appHearsPayload(mark(PROJECT_A), { sessionKey: A_KEY }, failing)).toBe(false);
+  });
+});
+
+describe("site-wide mark: project apps and cross-project reach", () => {
+  const held: AppProjectLookup = {
+    ...lookup,
+    isProject: (id) => id === PROJECT_A || id === PROJECT_B,
+    isSiteWideActive: (app) => app.siteWide === true,
+  };
+  const projectAppHeld: AppConnectionMark = {
+    source: "project",
+    projectId: PROJECT_A,
+    name: "tracker",
+    scopeProjectId: PROJECT_A,
+    credential: `appcred_${"b".repeat(32)}`, // secret-scan-ok -- a test mark, not a value
+  };
+  const projectAppSiteWide: AppConnectionMark = {
+    ...projectAppHeld,
+    siteWide: true,
+    siteWidePageId: "ops",
+    siteWideItemId: "tracker",
+  };
+
+  it("appCallProject follows the named project or host project only when live-verified siteWide is passed, failing closed otherwise", () => {
+    expect(appCallProject(projectAppHeld, { project: PROJECT_B })).toBe(PROJECT_A);
+    // Without live-verified `siteWide: true`, `appCallProject` fails closed to `scopeProjectId`.
+    expect(appCallProject(projectAppSiteWide, { project: PROJECT_B })).toBe(PROJECT_A);
+    expect(appCallProject(projectAppSiteWide, { project: PROJECT_B }, { siteWide: true })).toBe(PROJECT_B);
+    expect(
+      appCallProject(
+        projectAppSiteWide,
+        { project: PROJECT_A },
+        { siteWide: true, params: { projectId: PROJECT_B }, isProject: held.isProject },
+      ),
+    ).toBe(PROJECT_B);
+    expect(
+      appCallProject(
+        projectAppSiteWide,
+        { project: PROJECT_A },
+        { siteWide: true, params: { projectId: "unknown" }, isProject: held.isProject },
+      ),
+    ).toBe(PROJECT_A);
+  });
+
+  it("lets a site-wide project app reach every project's sessions, jobs, unpinned reads, and chat events", () => {
+    const siteClient = { internal: { app: projectAppSiteWide } };
+    expect(
+      appProjectScope("chat.send", { sessionKey: B_KEY, message: "hi" }, siteClient, held, { project: PROJECT_B }),
+    ).toEqual({
+      ok: true,
+      project: PROJECT_B,
+      siteWide: true,
+    });
+    expect(appProjectScope("job.get", { jobId: "job-b" }, siteClient, held)).toEqual({
+      ok: true,
+      project: PROJECT_A,
+      siteWide: true,
+    });
+    expect(appProjectScope("journal.query", { project: "all" }, siteClient, held)).toEqual({
+      ok: true,
+      project: PROJECT_A,
+      siteWide: true,
+    });
+    expect(appProjectScope("session_index.list", {}, siteClient, held)).toEqual({
+      ok: true,
+      project: PROJECT_A,
+      siteWide: true,
+    });
+    expect(appHearsPayload(projectAppSiteWide, { sessionKey: B_KEY, phase: "message" }, held, "chat")).toBe(true);
+    expect(appHearsPayload(projectAppHeld, { sessionKey: B_KEY, phase: "message" }, held, "chat")).toBe(false);
+  });
+
+  it("still refuses a project-held project app sending allProjects: true and a siteWide marker in params", () => {
+    const heldClient = { internal: { app: projectAppHeld } };
+    const answer = appProjectScope(
+      "sidebar.chats.list",
+      { projectId: PROJECT_A, allProjects: true, siteWide: true, scope: "site" },
+      heldClient,
+      held,
+    );
+    expect(answer.ok).toBe(false);
+    if (!answer.ok) {
+      expect(answer.error.details).toEqual({ code: APP_OUTSIDE_PROJECT_CODE });
+    }
+  });
+
+  it("still enforces sessionId refusal, required chat/job params, and unknown project refusal for a site-wide mark", () => {
+    const siteClient = { internal: { app: projectAppSiteWide } };
+    expect(appProjectScope("agent", { message: "hi", agentId: "main" }, siteClient, held).ok).toBe(false);
+    expect(appProjectScope("agent", { message: "hi", sessionKey: B_KEY, sessionId: "s-1" }, siteClient, held).ok).toBe(
+      false,
+    );
+    expect(appProjectScope("job.get", {}, siteClient, held).ok).toBe(false);
+    expect(
+      appProjectScope("journal.query", { project: "cccccccc-0000-4000-8000-00000000000c" }, siteClient, held).ok,
+    ).toBe(false);
   });
 });
 

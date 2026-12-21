@@ -48,7 +48,7 @@ Or start a harness agent on Codex (`acp-router`: `teammate` start with `agentId:
 
 ## On a paired computer
 
-Codex runs on one of the operator's own computers paired through Sidekick as a harness agent whose machine is that computer, which only the operator sets, on the agent's page (`ui-agents`). Arc starts Codex's adapter there over Sidekick and speaks to it as to one on this machine. `machines-sidekick` has the flow; this is Codex's part of it. A server reached over ssh runs it the same way once Sidekick runs there, paired as a computer.
+Codex runs on one of the operator's own computers paired through Sidekick as a harness agent whose machine is that computer (`ui-agents`). Arc starts Codex's adapter there over Sidekick and speaks to it as to one on this machine. `machines-sidekick` has the flow; this is Codex's part of it. A server reached over ssh runs it the same way once Sidekick runs there, paired as a computer.
 
 - **It runs through Arc there as here.** Arc writes Codex's settings home for it (`CODEX_HOME`) in Arc's own folder on that computer, `~/.player-one/harnesses/codex`, before each start, and Codex calls its models at this installation's public address with the session's own key.
 - **The computer runs Linux or macOS,** its Sidekick connection is in Full access, and it has Node 18 or later with `npx` on its PATH: the adapter is fetched through `npx` and brings its own Codex. Windows is refused for now.

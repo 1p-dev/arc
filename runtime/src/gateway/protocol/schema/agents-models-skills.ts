@@ -176,6 +176,8 @@ export const ModelChoiceSchema = Type.Object(
     billing: Type.Optional(BillingPhraseSchema),
     /** The level that decided whether Player One may use the row by itself: off, allowed, the account, blocked, or nothing above. */
     decidedBy: Type.Optional(DecidingLevelSchema),
+    /** The catalogue marks the row, or the catalogue row a router row matches, by hand only: picked by name, never by Auto. */
+    manualOnly: Type.Optional(Type.Boolean()),
     /** Whether the row is a chat model; the catalogue grades image generators, decision models and other specialists out of chat. */
     chatCapable: Type.Optional(Type.Boolean()),
     /** A router row's canonical `<provider>/<modelId>` in the signed catalogue, when it maps to one. */
@@ -262,6 +264,21 @@ export const AgentSummarySchema = Type.Object(
           /** Its routing profile, or null for its harness's built-in one (`builtInRoutingProfile`). */
           routingProfile: Type.Union([NonEmptyString, Type.Null()]),
           builtInRoutingProfile: NonEmptyString,
+          /** Shared machine-seat lock held by each live session process, or null when unset. */
+          seat: Type.Optional(
+            Type.Union([
+              Type.Object(
+                {
+                  resource: NonEmptyString,
+                  seats: Type.Integer({ minimum: 1, maximum: 1000 }),
+                  onFull: Type.Union([Type.Literal("queue"), Type.Literal("refuse")]),
+                  waitMinutes: Type.Optional(Type.Number({ exclusiveMinimum: 0, maximum: 1440 })),
+                },
+                { additionalProperties: false },
+              ),
+              Type.Null(),
+            ]),
+          ),
           /** A harness on the person's own sign-in on its computer, which takes no routing profile; absent for any other. */
           ownSignIn: Type.Optional(Type.Literal(true)),
           /**

@@ -1,5 +1,6 @@
 import path from "node:path";
 import { type Api, type Model } from "@earendil-works/pi-ai";
+import type { AccountKind } from "../canon/account-kind.js";
 import type { RoutableKind } from "../canon/account-routability.js";
 import { isProviderExtensionInstalled } from "../canon/provider-extension-installed.js";
 import { formatCliCommand } from "../cli/command-format.js";
@@ -34,6 +35,7 @@ import {
 import {
   accountUseRefusal,
   accountUseRefusalMessage,
+  accountUseSubject,
   firstTurnRefusalOf,
 } from "./auth-profiles/account-use-refusal.js";
 import { isManagedInfrastructureCredential } from "./auth-profiles/credential-state.js";
@@ -43,14 +45,24 @@ import {
   isCredentialExtensionInstalled,
   signInModeOfCredential,
 } from "./auth-profiles/extension-ready.js";
-import { AccountKeptOutError, type AccountUse, onlyWhenPickedMessage } from "./auth-profiles/routability.js";
-import { virtualAccountServesModel, virtualProfilesNotServingModel } from "./auth-profiles/virtual-account-fields.js";
+import {
+  AccountKeptOutError,
+  type AccountUse,
+  accountKindOfStoredProfile,
+  onlyWhenPickedMessage,
+} from "./auth-profiles/routability.js";
+import {
+  isVirtualAccountDisabledUpstream,
+  virtualAccountServesModel,
+  virtualProfilesNotServingModel,
+} from "./auth-profiles/virtual-account-fields.js";
 import { bedrockHostCredentialsEnabled, detectAwsCredentialSource } from "./aws-credentials.js";
 import { FailoverError } from "./failover-error.js";
 import { resolveHostCloudCredential } from "./host-cloud-credentials.js";
 import { CUSTOM_LOCAL_AUTH_MARKER, isNonSecretApiKeyMarker, OLLAMA_LOCAL_AUTH_MARKER } from "./model-auth-markers.js";
 import { normalizeProviderId, normalizeProviderIdForAuth } from "./model-selection.js";
 import { mayServePlanRow } from "./providers/player-one-plan-in-use.js";
+import { describeProviderNotInPool } from "./providers/provider-access-message.js";
 import { accountListsModel } from "./providers/router-account-lists.js";
 import { assertSignInDestination } from "./providers/sign-in-destination.js";
 import { ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL } from "./routing/pool-fence-seen.js";
@@ -263,6 +275,8 @@ export type ResolvedProviderAuth = {
   profileId?: string;
   source: string;
   mode: "api-key" | "oauth" | "token" | "aws-sdk";
+  /** Canonical billing kind of the resolved account, independent of transport mode. */
+  accountKind?: AccountKind;
 };
 
 export function hasVaultCutoverForProvider(
@@ -404,6 +418,18 @@ export async function resolveApiKeyForProvider(params: {
         ...(params.modelId ? { model: params.modelId } : {}),
       });
     }
+    if (explicitCred && isVirtualAccountDisabledUpstream(explicitCred)) {
+      const pausedMessage = effectiveTurnUseContext(turnContext).outside
+        ? "This account is paused in its router."
+        : `${accountUseSubject(store, profileId)} is paused in its router.`;
+      throw new FailoverError(pausedMessage, {
+        reason: "no_usable_account",
+        code: "disabled_upstream",
+        provider,
+        profileId,
+        ...(params.modelId ? { model: params.modelId } : {}),
+      });
+    }
     if (explicitCred && !isCredentialExtensionInstalled(explicitCred)) {
       throw new FailoverError(formatMissingExtensionError(explicitCred, profileId), {
         reason: "auth",
@@ -488,11 +514,13 @@ export async function resolveApiKeyForProvider(params: {
       throw new Error(`No credentials found for profile "${profileId}".`);
     }
     const mode = store.profiles[profileId]?.type;
+    const accountKind = accountKindOfStoredProfile(store, profileId, params.modelId);
     return {
       apiKey: resolved.apiKey,
       profileId,
       source: `profile:${profileId}`,
       mode: mode === "oauth" ? "oauth" : mode === "token" ? "token" : "api-key",
+      ...(accountKind ? { accountKind } : {}),
     };
   }
 
@@ -585,11 +613,13 @@ export async function resolveApiKeyForProvider(params: {
       });
       if (resolved) {
         const mode = store.profiles[candidate]?.type;
+        const accountKind = accountKindOfStoredProfile(store, candidate, params.modelId);
         return {
           apiKey: resolved.apiKey,
           profileId: candidate,
           source: `profile:${candidate}`,
           mode: mode === "oauth" ? "oauth" : mode === "token" ? "token" : "api-key",
+          ...(accountKind ? { accountKind } : {}),
         };
       }
     } catch (err) {
@@ -627,7 +657,12 @@ export async function resolveApiKeyForProvider(params: {
       poolId === UNREADABLE_ACCOUNT_POOL_ID
         ? ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL
         : hasHardPoolFence || poolFenced
-          ? `No eligible auth profile in pool "${poolId ?? "default"}" for provider "${provider}".`
+          ? describeProviderNotInPool({
+              provider,
+              poolId,
+              routableFor: params.routableFor,
+              outside: turnContext.outside,
+            })
           : `No eligible allowed auth profile found for provider "${provider}".`,
       {
         reason: "auth",

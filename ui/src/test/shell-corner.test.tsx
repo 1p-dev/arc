@@ -991,9 +991,11 @@ describe("ShellCorner", () => {
   });
 
   describe("the route rule (B33)", () => {
-    it("names the new-chat page and chat sessions, and nothing else", () => {
-      for (const path of ["/", "/chat", "/chat/abc", "/chat/abc/def", "/dashboard"]) expect(isFullCornerRoute(path), path).toBe(true);
-      for (const path of ["/chatty", "/jobs", "/search", "/cron", "/manage/agents", "/admin", "/dashboards", "/dashboard/x"]) {
+    it("names the new-chat page, chat sessions, and the Dashboard page and its tabs, and nothing else", () => {
+      for (const path of ["/", "/chat", "/chat/abc", "/chat/abc/def", "/dashboard", "/dashboard/tasks", "/dashboard/activity"]) {
+        expect(isFullCornerRoute(path), path).toBe(true);
+      }
+      for (const path of ["/chatty", "/jobs", "/search", "/cron", "/manage/agents", "/admin", "/dashboards"]) {
         expect(isFullCornerRoute(path), path).toBe(false);
       }
     });

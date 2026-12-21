@@ -70,5 +70,8 @@ export function appConnectionMark(record: AppCredentialRecord): AppConnectionMar
     title: record.title,
     credential: record.credential, // secret-scan-ok -- the wire field, not a value
     ...(record.mintedByOwner === true ? { mintedByOwner: true as const } : {}),
+    ...(record.siteWide === true ? { siteWide: true as const } : {}),
+    ...(record.siteWide === true && record.siteWidePageId ? { siteWidePageId: record.siteWidePageId } : {}),
+    ...(record.siteWide === true && record.siteWideItemId ? { siteWideItemId: record.siteWideItemId } : {}),
   };
 }

@@ -75,7 +75,9 @@ const SearchPage = lazyWithRetry(() => import("./pages/Search"));
 const Trash = lazyWithRetry(() => import("./pages/Trash"));
 const AppPage = lazyWithRetry(() => import("./pages/AppPage"));
 const AppWindowPage = lazyWithRetry(() => import("./pages/AppWindowPage"));
+const PageWindowPage = lazyWithRetry(() => import("./pages/PageWindowPage"));
 const Apps = lazyWithRetry(() => import("./pages/Apps"));
+const CustomPage = lazyWithRetry(() => import("./pages/CustomPage"));
 const AdminOverview = lazyWithRetry(() => import("./pages/admin/AdminOverview"));
 const AdminSectionHub = lazyWithRetry(() => import("./pages/admin/AdminSectionHub"));
 const AdminSite = lazyWithRetry(() => import("./pages/admin/AdminSite"));
@@ -194,6 +196,7 @@ export const appRoutes = (
         <Route path={`${PROJECT_ROUTE}/*`} element={<Projects />} />
       </Route>
       <Route path="/dashboard" element={<DashboardPage />} />
+      <Route path="/dashboard/:itemId" element={<DashboardPage />} />
       {/* The Inbox: its list, /inbox/history, /inbox/others and /inbox/<entry id>; the corner's panel is the same. */}
       <Route path="/inbox" element={<InboxPage />} />
       <Route path="/inbox/:segment" element={<InboxPage />} />
@@ -205,8 +208,8 @@ export const appRoutes = (
       {/* Before :name -- a tag filter is not an agent. */}
       <Route path="/agents/tag/:tag" element={<Agents />} />
       <Route path="/agents/:name/*" element={<AgentDetail />} />
-      {/* T-1215 / D-1215: /activity redirects to Live arc's Activity tab; Activity.tsx stays until the inbox takes its asks. */}
-      <Route path="/activity" element={<Navigate to="/apps/arc/arc-live?tab=activity" replace />} />
+      {/* /activity redirects to the Dashboard page's Activity tab; Activity.tsx stays until the inbox retires it. */}
+      <Route path="/activity" element={<Navigate to="/dashboard/activity" replace />} />
       <Route path="/jobs" element={<JobSelector />} />
       {/* Job LIST views are routed, so each tab is a real
           URL with its own history entry. Nested under
@@ -219,10 +222,13 @@ export const appRoutes = (
       <Route path="/test-voice" element={<TestVoice />} />
       <Route path="/search" element={<SearchPage />} />
       <Route path="/trash" element={<Trash />} />
-      {/* The list of apps (Manage > Apps), and one of Arc's own apps placed as a page (components/apps/). */}
+      {/* The list of apps (Manage > Apps), configurable Pages tab, and app/custom page routes. */}
       <Route path="/apps" element={<Apps />} />
+      <Route path="/apps/pages" element={<Apps />} />
       <Route path="/apps/arc/:name" element={<AppPage />} />
       <Route path="/apps/project/:projectId/:name" element={<AppPage />} />
+      <Route path="/pages/:pageId" element={<CustomPage />} />
+      <Route path="/pages/:pageId/:itemId" element={<CustomPage />} />
       <Route path="/workspaces" element={<WorkspaceSelector />} />
       {/* Type filters are routes. Listed explicitly, not as a
           pattern: react-router v6 has no regex params, and these
@@ -376,6 +382,9 @@ export const appRoutes = (
     {/* One of Arc's own apps in a window of its own (a panel tab's pop-out): outside <Layout>, the app alone. */}
     <Route path="/apps/window/arc/:name" element={<AppWindowPage />} />
     <Route path="/apps/window/project/:projectId/:name" element={<AppWindowPage />} />
+    {/* A configurable page in a window of its own: outside <Layout>, no sidebar, following this device's theme. */}
+    <Route path="/pages/window/:pageId" element={<PageWindowPage />} />
+    <Route path="/pages/window/:pageId/:itemId" element={<PageWindowPage />} />
     <Route path="/test-bootstrap" element={<TestBootstrapChat />} />
     <Route path="*" element={<NotFound />} />
   </Routes>

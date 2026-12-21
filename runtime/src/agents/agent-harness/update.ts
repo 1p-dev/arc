@@ -67,6 +67,7 @@ const PATCH_FIELDS = [
   "effort",
   "mcpServers",
   "routingProfile",
+  "seat",
   "signInHome",
 ] as const;
 
@@ -81,6 +82,7 @@ export function planHarnessUpdate(
     mcpServers: ConfigMcpServers;
     readOnlySupported?: Parameters<typeof parseHarnessBlock>[1]["readOnlySupported"];
     readMachine?: Parameters<typeof parseHarnessBlock>[1]["readMachine"];
+    listMachines?: Parameters<typeof parseHarnessBlock>[1]["listMachines"];
     routingProfileExists?: (id: string) => boolean;
   },
 ):
@@ -112,6 +114,7 @@ export function planHarnessUpdate(
       current: before,
       ...(ctx.readOnlySupported ? { readOnlySupported: ctx.readOnlySupported } : {}),
       ...(ctx.readMachine ? { readMachine: ctx.readMachine } : {}),
+      ...(ctx.listMachines ? { listMachines: ctx.listMachines } : {}),
       ...(ctx.routingProfileExists ? { routingProfileExists: ctx.routingProfileExists } : {}),
     },
   );
@@ -192,6 +195,7 @@ export async function updateHarnessAgent(
     editor: params.editor,
     mcpServers: normalizeConfiguredMcpServers(cfg.mcp?.servers),
     readMachine: deps.readMachine,
+    ...(deps.listMachines ? { listMachines: deps.listMachines } : {}),
     ...(deps.routingProfileExists ? { routingProfileExists: deps.routingProfileExists } : {}),
   });
   if (!plan.ok) {

@@ -329,4 +329,49 @@ describe("machine sign-ins belong to their machine, not an account pool (T-1214)
     expect(updated.ok).toBe(true);
     expect(readAccountPool("studio")?.accountOrder).toEqual(["anthropic:a"]);
   });
+
+  it("keeps one-time machine clean-up and account membership unchanged while preserving explicit harnessSignInRefs", async () => {
+    const now = Date.now();
+    writeProfiles({
+      "anthropic:a": { type: "api_key", provider: "anthropic", key: "test-a" }, // secret-scan-ok -- inert test fixture
+      [AGY_LOCAL_ID]: {
+        type: "machine",
+        provider: GOOGLE_ANTIGRAVITY_PROVIDER,
+        nodeId: NODE_WIN,
+        status: "signed-in",
+        statusAt: now,
+      },
+      [AGY_PC_ID]: {
+        type: "machine",
+        provider: GOOGLE_ANTIGRAVITY_PROVIDER,
+        nodeId: NODE_WSL,
+        status: "signed-in",
+        statusAt: now,
+      },
+    });
+    writeAccountPool({
+      id: DEFAULT_ACCOUNT_POOL_ID,
+      name: "Default Pool",
+      isDefault: true,
+      accountOrder: ["anthropic:a", AGY_LOCAL_ID],
+      harnessSignInRefs: [AGY_PC_ID],
+      strategy: { kind: "inherit" },
+    });
+
+    // One-time clean-up removes machine rows from accountOrder without touching harnessSignInRefs or disconnecting anything.
+    reconcileAccountPoolMembership({ stateDir });
+    const afterCleanup = readAccountPool(DEFAULT_ACCOUNT_POOL_ID);
+    expect(afterCleanup?.accountOrder).toEqual(["anthropic:a"]);
+    expect(afterCleanup?.harnessSignInRefs).toEqual([AGY_PC_ID]);
+
+    // Removing the explicit harnessSignInRef never disconnects the machine sign-in in auth-profiles.json.
+    const cleared = await invoke("pools.update", {
+      id: DEFAULT_ACCOUNT_POOL_ID,
+      harnessSignInRefs: null,
+    });
+    expect(cleared.ok).toBe(true);
+    expect(readAccountPool(DEFAULT_ACCOUNT_POOL_ID)?.harnessSignInRefs).toBeUndefined();
+    expect(loadAuthProfileStore().profiles[AGY_PC_ID]).toMatchObject({ type: "machine", status: "signed-in" });
+    expect(loadAuthProfileStore().profiles[AGY_LOCAL_ID]).toMatchObject({ type: "machine", status: "signed-in" });
+  });
 });

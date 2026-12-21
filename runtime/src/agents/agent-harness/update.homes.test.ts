@@ -105,16 +105,14 @@ describe("setting a harness agent's sign-in home", () => {
     expect(writes).toEqual([]);
   });
 
-  it("refuses taking an agent that keeps its home off its computer, and writes nothing", async () => {
-    const { result, writes } = await change({ machine: null }, agy({ signInHome: "agy2-home" }));
-    expect(result).toMatchObject({ ok: false, error: "harness_sign_in_home_no_machine" });
-    expect(writes).toEqual([]);
-  });
+  it("refuses clearing the paired computer on an Antigravity agent, whether signInHome stays or is cleared too", async () => {
+    const keptHome = await change({ machine: null }, agy({ signInHome: "agy2-home" }));
+    expect(keptHome.result).toMatchObject({ ok: false, error: "harness_machine_required" });
+    expect(keptHome.writes).toEqual([]);
 
-  it("takes an agent off its computer when the same change clears its home", async () => {
-    const { result, writes } = await change({ machine: null, signInHome: null }, agy({ signInHome: "agy2-home" }));
-    expect(result).toMatchObject({ ok: true, harness: { machine: null, signInHome: null } });
-    expect(writes.at(-1)).toMatchObject({ machine: null, signInHome: null });
+    const clearedHome = await change({ machine: null, signInHome: null }, agy({ signInHome: "agy2-home" }));
+    expect(clearedHome.result).toMatchObject({ ok: false, error: "harness_machine_required" });
+    expect(clearedHome.writes).toEqual([]);
   });
 
   it("moves an agent that keeps its home to another POSIX computer", async () => {

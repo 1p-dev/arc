@@ -79,6 +79,22 @@ describe("#206 v4, P2 3 holds: a run is placed by the chat it belongs to", () =>
     expect(passes("sessions.abort", { key: A_KEY, runId: 7 })).toBe(false);
     expect(passes("chat.abort", { sessionKey: A_KEY, runId: "run-b" })).toBe(false);
   });
+
+  it("site-wide mark counterpart: allows aborting B's run when naming B, and still refuses naming A for B's run", () => {
+    const siteClient = {
+      internal: { app: { ...mark, siteWide: true as const, siteWidePageId: "dashboard", siteWideItemId: "live" } },
+    };
+    const activeLookup: AppProjectLookup = { ...lookup, isSiteWideActive: (app) => app.siteWide === true };
+    expect(appProjectScope("sessions.abort", { key: B_ROOT, runId: "run-b" }, siteClient, activeLookup)).toEqual({
+      ok: true,
+      project: PROJECT_A,
+      siteWide: true,
+    });
+    expect(appProjectScope("sessions.abort", { key: A_KEY, runId: "run-b" }, siteClient, activeLookup).ok).toBe(false);
+    expect(appProjectScope("sessions.abort", { key: A_KEY, runId: "run-a-other" }, siteClient, activeLookup).ok).toBe(
+      false,
+    );
+  });
 });
 
 describe("#206 v4, P3 1 closed: the lineage keys the team-tree scrub drops are read from the catalogue row", () => {

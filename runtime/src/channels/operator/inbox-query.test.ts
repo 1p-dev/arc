@@ -9,9 +9,11 @@ import {
 } from "../../player-one-db/orchestration-store.js";
 import {
   buildInboxFacetCountQuery,
+  buildInboxViewQuery,
   classifyInboxItem,
   countInboxFacets,
   INBOX_LIST_PRESETS,
+  isInboxView,
   queryInboxView,
 } from "./inbox-query.js";
 import {
@@ -89,7 +91,7 @@ describe("unified inbox classification, views, presets, and parity (N-12)", () =
     expect(byId.get(nudge.requestId)?.inboxKind).toBe("action");
   });
 
-  it("maintains strict parity across Bell, Needs you, Org pop-up, Alerts Waiting, and Alerts History over one shared dataset", async () => {
+  it("maintains strict parity across Bell, Needs you, Org pop-up, and Alerts History over one shared dataset", async () => {
     const db = getOrchestrationDb();
 
     // 1. Arc-scoped pending agent question (urgent + reason + options + recommendation)
@@ -191,20 +193,7 @@ describe("unified inbox classification, views, presets, and parity (N-12)", () =
     expect(arcNeeds.items.map((item) => item.id)).toEqual([arcQuestion.requestId]);
     expect(orgNeeds.items.map((item) => item.id)).toEqual([arcQuestion.requestId]);
 
-    // --- View 4a: Admin > Alerts "Waiting for you" (pending items only, no closed notices/settled/pretend) ---
-    const waiting = queryInboxView({ view: "alerts-waiting", limit: 50, includeCounts: true });
-    expect(new Set(waiting.requests.map((r) => r.id))).toEqual(
-      new Set([
-        arcQuestion.requestId,
-        outsideQuestion.requestId,
-        flowQuestion.requestId,
-        approval.requestId,
-        actionNudge.requestId,
-      ]),
-    );
-    expect(waiting.counts?.total).toBe(5);
-
-    // --- View 4b: Admin > Alerts "History" (settled/closed items only, server-side filtered) ---
+    // --- View 4: Admin > Alerts "History" (settled/closed items only, server-side filtered) ---
     const history = queryInboxView({ view: "alerts-history", limit: 50, includeCounts: true });
     expect(new Set(history.requests.map((r) => r.id))).toEqual(
       new Set([unreadNotice.requestId, readNotice.requestId, answered.requestId]),
@@ -277,7 +266,7 @@ describe("unified inbox classification, views, presets, and parity (N-12)", () =
 
     // EXPLAIN QUERY PLAN proof for indexed facet count query: zero full table scan.
     const facetTags = INBOX_LIST_PRESETS.map((p) => p.facetTag).filter((t): t is string => Boolean(t));
-    for (const view of ["bell", "alerts-waiting", "alerts-history"] as const) {
+    for (const view of ["bell", "needs-you", "alerts-history"] as const) {
       const built = buildInboxFacetCountQuery({ view, facetTags });
       const details = (
         db.prepare(`EXPLAIN QUERY PLAN ${built.sql}`).all(...(built.params as string[])) as Array<{ detail: string }>
@@ -296,5 +285,18 @@ describe("unified inbox classification, views, presets, and parity (N-12)", () =
     expect(facets.total).toBe(5);
     expect(facets.presets.flows).toBe(3);
     expect(facets.presets.agents).toBe(2);
+  });
+
+  it("refuses removed alerts-waiting view like any unknown view", async () => {
+    expect(isInboxView("alerts-waiting")).toBe(false);
+
+    const rpcResult = await callListRequests({ view: "alerts-waiting" });
+    expect(rpcResult.ok).toBe(false);
+    expect(rpcResult.payload).toMatchObject({
+      error: "invalid_view",
+    });
+    expect(String(rpcResult.payload.message)).not.toContain("alerts-waiting");
+
+    expect(() => buildInboxViewQuery({ view: "alerts-waiting" as never })).toThrow(/Unknown inbox view/);
   });
 });

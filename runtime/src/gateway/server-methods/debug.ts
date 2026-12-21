@@ -417,8 +417,12 @@ export const debugHandlers: GatewayRequestHandlers = {
         // session record rather than maintaining a lossy projection that can
         // drift whenever the runtime adds metadata. __agentDir is an internal
         // lookup hint injected by this module, not part of the stored record.
+        // Raw sessionTarget carries internal paired-computer node ids and
+        // sign-in profile ids and debug.session.read is operator.read scope, so
+        // omit it here; operator screens read the display-safe row view.
         const storedMeta = { ...meta };
         delete storedMeta.__agentDir;
+        delete storedMeta.sessionTarget;
         result.meta = storedMeta;
       }
 

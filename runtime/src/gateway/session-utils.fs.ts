@@ -134,13 +134,17 @@ function readModelMarker(parsed: Record<string, unknown>): {
   provider?: string;
   modelId?: string;
   credentialType?: string;
+  accountKind?: "api" | "subscription" | "included";
   initiatedBy?: ModelInitiatedBy;
 } | null {
+  const readAccountKind = (raw: unknown): "api" | "subscription" | "included" | undefined =>
+    raw === "api" || raw === "subscription" || raw === "included" ? raw : undefined;
   if (parsed?.type === "model_change") {
     return {
       provider: typeof parsed.provider === "string" ? parsed.provider : undefined,
       modelId: typeof parsed.modelId === "string" ? parsed.modelId : undefined,
       credentialType: typeof parsed.credentialType === "string" ? parsed.credentialType : undefined,
+      accountKind: readAccountKind(parsed.accountKind),
     };
   }
   if (parsed?.type === "custom" && parsed.customType === "model-snapshot") {
@@ -153,6 +157,7 @@ function readModelMarker(parsed: Record<string, unknown>): {
         provider: typeof data.provider === "string" ? data.provider : undefined,
         modelId: typeof data.modelId === "string" ? data.modelId : undefined,
         credentialType: typeof data.credentialType === "string" ? data.credentialType : undefined,
+        accountKind: readAccountKind(data.accountKind),
         // Only the runner's snapshot carries an actor; pi-native records never
         // do, and neither do snapshots written before #331.
         initiatedBy: readModelInitiatedBy(data.initiatedBy),
@@ -212,6 +217,7 @@ interface TranscriptParseState {
     provider?: string;
     modelId?: string;
     credentialType?: string;
+    accountKind?: "api" | "subscription" | "included";
   } | null;
   lastThinkingMarker: string | null;
 }
@@ -375,6 +381,7 @@ function processTranscriptLine(line: string, st: TranscriptParseState): void {
           ...(marker.provider ? { provider: marker.provider } : {}),
           ...(marker.modelId ? { modelId: marker.modelId } : {}),
           ...(marker.credentialType ? { credentialType: marker.credentialType } : {}),
+          ...(marker.accountKind ? { accountKind: marker.accountKind } : {}),
           ...(marker.initiatedBy ? { initiatedBy: marker.initiatedBy } : {}),
           // The effective effort level at the switch point, so the divider
           // can read "Switched to X · effort high". Null for transcripts

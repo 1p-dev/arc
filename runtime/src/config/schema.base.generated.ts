@@ -487,6 +487,23 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
             },
             additionalProperties: false,
           },
+          scope: {
+            type: "object",
+            properties: {
+              enabled: {
+                type: "boolean",
+              },
+              memoryHigh: {
+                type: "string",
+                pattern: "^[1-9]\\d*[KMGT]$",
+              },
+              memoryMax: {
+                type: "string",
+                pattern: "^[1-9]\\d*[KMGT]$",
+              },
+            },
+            additionalProperties: false,
+          },
           profiles: {
             type: "object",
             propertyNames: {
@@ -976,6 +993,11 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                 maximum: 9007199254740991,
               },
               processIdleMinutes: {
+                type: "integer",
+                minimum: 0,
+                maximum: 9007199254740991,
+              },
+              doneProcessIdleSeconds: {
                 type: "integer",
                 minimum: 0,
                 maximum: 9007199254740991,
@@ -11625,6 +11647,26 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       help: "Managed-browser private memory in MiB above which a page action is refused and the browser is recovered (default 2048). Set 0 to disable the cap. The reading comes from the browser processes themselves.",
       tags: ["advanced"],
     },
+    "browser.scope": {
+      label: "Browser Systemd Scope",
+      help: "Isolates managed Chromium in its own Linux systemd user scope with absolute memory caps so browser growth cannot push the gateway unit to its memory limit or OOM-kill it. Ignored on Windows, macOS, Docker, and non-systemd hosts.",
+      tags: ["advanced"],
+    },
+    "browser.scope.enabled": {
+      label: "Browser Systemd Scope Enabled",
+      help: "Enables Linux systemd user scope isolation for managed Chromium (default true). Fails open to plain spawn if systemd-run cannot create a scope at runtime.",
+      tags: ["advanced"],
+    },
+    "browser.scope.memoryHigh": {
+      label: "Browser Scope MemoryHigh",
+      help: 'Soft memory throttle limit (systemd MemoryHigh) for the managed browser scope as an absolute size such as "3G" or "2560M" (default "3G"). Percentages of host RAM are not allowed.',
+      tags: ["advanced"],
+    },
+    "browser.scope.memoryMax": {
+      label: "Browser Scope MemoryMax",
+      help: 'Hard memory cap (systemd MemoryMax) for the managed browser scope as an absolute size such as "4G" or "3072M" (default "4G"). Percentages of host RAM are not allowed.',
+      tags: ["performance"],
+    },
     "browser.cdpUrl": {
       label: "Browser CDP URL",
       help: "Remote CDP websocket URL used to attach to an externally managed browser instance. Use this for centralized browser hosts and keep URL access restricted to trusted network paths.",
@@ -12711,7 +12753,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "auth.placement.stopPercentLeft": {
       label: "Stop At Percent Left",
-      help: "Percent left (0-50, default 3) at which an account takes no new session while another has room, unless its provider stops that plan earlier (a Claude Pro stops at 75% used). 0 uses each account to its limit. An account whose weekly window resets within a day is used first, so its room is not lost. Only the operator sets it; an agent's config write that changes it is refused.",
+      help: "Percent left (0-50, default 3) at which an account takes no new session while another has room, unless its provider stops that plan earlier (a Claude Pro stops at 75% used). 0 uses each account to its limit. An account whose weekly window resets within a day, with more room left than it would use before then, is used first, so that room is not lost. Only the operator sets it; an agent's config write that changes it is refused.",
       tags: ["auth", "access"],
     },
     "auth.cooldowns": {
@@ -12807,6 +12849,11 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     "acp.runtime.processIdleMinutes": {
       label: "ACP Harness Process Idle Timeout (minutes)",
       help: "Minutes a per-session harness adapter process (such as Antigravity or Codex) may sit idle before Arc ends the process while keeping the session resumable. Default 20; set 0 to disable.",
+      tags: ["advanced"],
+    },
+    "acp.runtime.doneProcessIdleSeconds": {
+      label: "ACP Done Harness Process Idle Timeout (seconds)",
+      help: "Seconds a per-session harness adapter process with a machine seat configured stays alive after a turn ends with no open wait before Arc ends the process while keeping the session resumable. Harnesses without a seat use processIdleMinutes. Default 30; set 0 to disable.",
       tags: ["advanced"],
     },
     "acp.runtime.installCommand": {

@@ -296,6 +296,7 @@ export function openHarnessPool(params: {
       const scope: HarnessPoolScope = {
         ...(caller.sessionPoolId ? { sessionPoolId: caller.sessionPoolId } : {}),
         ...(caller.sessionPoolAssignedBy ? { sessionPoolAssignedBy: caller.sessionPoolAssignedBy } : {}),
+        ...(caller.sessionPoolInheritedFromOperator ? { sessionPoolInheritedFromOperator: true as const } : {}),
         ...(caller.projectId ? { projectId: caller.projectId } : {}),
         agentId: caller.agentId?.trim() || resolveAgentIdFromSessionKey(caller.sessionKey),
       };

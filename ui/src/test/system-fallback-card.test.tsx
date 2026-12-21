@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { formatAvailabilityUntil } from "@/lib/modelAvailability";
+import { formatAvailabilityUntil, formatResetPhrase } from "@/lib/modelAvailability";
 import {
   ROUTING_CARD_TITLE,
   SystemNoticeCard,
@@ -595,5 +595,43 @@ describe("the terminal all-models-failed card explains itself too", () => {
     );
 
     expect(screen.getByText(line)).toBeInTheDocument();
+  });
+
+  it("formats a rate-limit routing card reset time in local time matching the waiting line instead of UTC", () => {
+    const now = Date.now();
+    const resetAt = now + 25 * 60 * 1000;
+    const { prefix, timeText } = formatResetPhrase(resetAt, now);
+    const { container } = render(
+      <SystemNoticeCard
+        system={{
+          type: "auth",
+          severity: "error",
+          data: {
+            modelFailure: {
+              reason: "rate_limit",
+              provider: "openai",
+              title: "OpenAI usage limit reached",
+              message: "Wait for OpenAI to reset at 21:46 UTC, or switch to another connected provider.",
+              resetAt,
+              action: { label: "Review providers", path: "/admin/accounts" },
+              attempts: [
+                {
+                  provider: "openai",
+                  model: "gpt-6-luna",
+                  reason: "rate_limit",
+                  error: "rate limited",
+                  until: resetAt,
+                },
+              ],
+              availableProviders: [],
+            },
+          },
+        }}
+        text="⚠️ OpenAI usage limit reached. Wait for OpenAI to reset at 21:46 UTC, or switch to another connected provider."
+      />,
+    );
+
+    expect(container.textContent).toContain(`to reset ${prefix}${timeText}`);
+    expect(container.textContent).not.toContain("21:46 UTC");
   });
 });

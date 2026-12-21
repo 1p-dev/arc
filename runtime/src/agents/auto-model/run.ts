@@ -14,6 +14,7 @@ import { accountKindServed } from "../model-billing.js";
 import { modelKey } from "../model-key.js";
 import { splitTrailingAuthProfile } from "../model-ref-profile.js";
 import { autoProvidersInRoutingOrder, type ResolvedRoute } from "../routing/router.js";
+import type { ResolvedPoolRef } from "../routing/session-pool-rule.js";
 import { readOperatorIgnoredModelKeys, readRoutingTable, readUnavailableModelKeys } from "../routing/store.js";
 import { accountsText, modelNamer, routingText } from "./blocks.js";
 import { type AutoModelChoice, autoModelChoices, autoModelRowsForProvider } from "./candidates.js";
@@ -35,6 +36,7 @@ export function autoModelInputs(params: {
   /** An Auto pick's listed models (`provider/model` keys): the choice is narrowed to them. */
   narrowTo?: readonly string[];
   /** Active pool scope: Auto never switches pools or picks models outside this pool. */
+  resolvedPool?: ResolvedPoolRef;
   poolId?: string;
   agentId?: string;
   projectId?: string;
@@ -43,8 +45,9 @@ export function autoModelInputs(params: {
   const ignored = readOperatorIgnoredModelKeys();
   const unavailable = readUnavailableModelKeys();
   const poolScope =
-    params.poolId || params.agentId || params.projectId
+    params.resolvedPool || params.poolId || params.agentId || params.projectId
       ? {
+          ...(params.resolvedPool ? { resolvedPool: params.resolvedPool } : {}),
           ...(params.poolId ? { poolId: params.poolId } : {}),
           ...(params.agentId ? { agentId: params.agentId } : {}),
           ...(params.projectId ? { projectId: params.projectId } : {}),
@@ -122,6 +125,7 @@ export function autoWorkChoices(params: {
   ownRuleId?: string;
   ownScope?: string;
   routeFor: (scope: string) => ResolvedRoute;
+  resolvedPool?: ResolvedPoolRef;
   poolId?: string;
   agentId?: string;
   projectId?: string;
@@ -139,8 +143,9 @@ export function autoWorkChoices(params: {
   const ignored = readOperatorIgnoredModelKeys();
   const unavailable = readUnavailableModelKeys();
   const poolScope =
-    params.poolId || params.agentId || params.projectId
+    params.resolvedPool || params.poolId || params.agentId || params.projectId
       ? {
+          ...(params.resolvedPool ? { resolvedPool: params.resolvedPool } : {}),
           ...(params.poolId ? { poolId: params.poolId } : {}),
           ...(params.agentId ? { agentId: params.agentId } : {}),
           ...(params.projectId ? { projectId: params.projectId } : {}),
@@ -245,6 +250,7 @@ export async function runAutoModel(params: {
   /** Routing's level for a model, below the chat's own (choose.ts). */
   effortBaseline?: AutoChooseParams["effortBaseline"];
   /** Active pool scope: Auto never switches pools or picks models outside this pool. */
+  resolvedPool?: ResolvedPoolRef;
   poolId?: string;
   agentId?: string;
   projectId?: string;
@@ -254,6 +260,7 @@ export async function runAutoModel(params: {
     cfg: params.cfg,
     ...(params.matchedRuleId ? { matchedRuleId: params.matchedRuleId } : {}),
     ...(params.narrowTo ? { narrowTo: params.narrowTo } : {}),
+    ...(params.resolvedPool ? { resolvedPool: params.resolvedPool } : {}),
     ...(params.poolId ? { poolId: params.poolId } : {}),
     ...(params.agentId ? { agentId: params.agentId } : {}),
     ...(params.projectId ? { projectId: params.projectId } : {}),

@@ -155,3 +155,16 @@ describe("a file tab at a line", () => {
     });
   });
 });
+
+describe("a page tab source", () => {
+  it("accepts a valid page slug and refuses missing or malformed pageIds", () => {
+    expect(parsePanelSource("page", { pageId: "dashboard" })).toEqual({ ok: true, source: { pageId: "dashboard" } });
+    expect(parsePanelSource("page", { pageId: "ops-board-2" })).toEqual({
+      ok: true,
+      source: { pageId: "ops-board-2" },
+    });
+    for (const bad of [{}, { pageId: "" }, { pageId: "../dashboard" }, { pageId: "Dashboard" }, { pageId: "a\nb" }]) {
+      expect(parsePanelSource("page", bad), JSON.stringify(bad)).toMatchObject({ ok: false, code: "invalid_source" });
+    }
+  });
+});

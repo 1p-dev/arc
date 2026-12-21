@@ -18,14 +18,16 @@ import {
   type OutageRetryPolicy,
   outageRetryAt,
   readCooldownWaitResetAtFromError,
+  SessionInputTurnFailedError,
 } from "./outage-retry.js";
-import type { SessionInputQueueStore } from "./store.js";
+import type { ClearCooldownWaitOnStopResult, SessionInputQueueStore } from "./store.js";
 import {
   composerRowTouchableBy,
   hasTrustedModelOverrideAuthorization,
   hasTrustedOwnerRunAuthority,
   hasTrustedOwnerTurnAuthorization,
   hasTrustedSteerProvenance,
+  isOperatorCooldownBypassItem,
   isSessionInputOnceRetryKey,
   requestsSessionModelOverride,
   sessionInputLockRetryKey,
@@ -1085,10 +1087,64 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     }
     const nextAttempts = item.attempts + 1;
     const failedAt = now();
-    // Known-reset account cooldown wait (T-1210): hold an unpersisted input
-    // until the reset rather than burning the 10-minute outage retry cap or
-    // dead-lettering it. A persisted input already exited above via hasPersisted.
+    // Known-reset account cooldown wait: hold an unpersisted input until the
+    // reset rather than burning the 10-minute outage retry cap or dead-lettering
+    // it. A composer item from the owner that bypassed a cooldown park onto the
+    // same still-cooled account fails once visibly (pausing the composer queue
+    // with the error) instead of silently parking or looping. Non-composer
+    // owner-marked rows (hosted-chat owner messages, owner-authority callbacks)
+    // keep the normal cooldown wait and are never dropped here.
     const cooldownResetAt = readCooldownWaitResetAtFromError(error, failedAt);
+    const composerCooldownFailure =
+      item.composerItem === true &&
+      isOperatorCooldownBypassItem(item) &&
+      (cooldownResetAt !== undefined ||
+        (error instanceof SessionInputTurnFailedError &&
+          error.failoverReason === "rate_limit" &&
+          deps.store.hasCooldownWait(item.sessionKey, failedAt)));
+    if (composerCooldownFailure) {
+      const failure = errorText(error);
+      const recordedAttempts = deps.store.recordFailure({
+        deliveryId: item.deliveryId,
+        owner,
+        now: failedAt,
+        retryAt: failedAt,
+        cooldownUntil: null,
+        error: failure,
+        terminal: true,
+      });
+      if (recordedAttempts === null) {
+        return;
+      }
+      try {
+        await withTimeout(
+          () => deps.appendFailureNotice({ ...item, attempts: recordedAttempts, lastError: failure }, recordedAttempts),
+          { timeoutMs: deadLetterTimeoutMs, label: "failure notice" },
+        );
+      } catch (noticeError) {
+        deps.logger.warn(
+          `session input failure notice could not be appended: deliveryId=${item.deliveryId} ${errorText(noticeError)}`,
+        );
+      }
+      liveComposerStates.delete(item.deliveryId);
+      deps.store.updateComposerItemFields({
+        deliveryId: item.deliveryId,
+        sessionKey: item.sessionKey,
+        owner,
+        deliveryIssue: failure,
+        bumpRevision: false,
+        now: now(),
+      });
+      deps.store.releaseClaim({ deliveryId: item.deliveryId, owner, now: now() });
+      deps.store.setComposerQueuePaused({
+        sessionKey: item.sessionKey,
+        paused: true,
+        pauseReason: "error",
+        now: now(),
+      });
+      publishComposerSnapshot(item.sessionKey);
+      return;
+    }
     if (cooldownResetAt !== undefined && nextAttempts < outagePolicy.maxAttempts) {
       const retryAt = cooldownResetAt + 1_000;
       const failure = errorText(error);
@@ -1097,6 +1153,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         owner,
         now: failedAt,
         retryAt,
+        cooldownUntil: retryAt,
         error: failure,
         terminal: false,
       });
@@ -2505,6 +2562,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       modelOverrideAuthorized?: true;
       ownerTurnAuthorized?: true;
       steerProvenance?: InputProvenance;
+      composerAuthor?: ComposerRowAuthor;
     }): {
       status: "queued" | "duplicate" | "processed" | "dropped";
       deliveryId: string;
@@ -2526,6 +2584,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         ...(params.modelOverrideAuthorized ? { modelOverrideAuthorized: true } : {}),
         ...(params.ownerTurnAuthorized ? { ownerTurnAuthorized: true } : {}),
         ...(params.steerProvenance ? { steerProvenance: params.steerProvenance } : {}),
+        ...(params.composerAuthor ? { composerAuthor: params.composerAuthor } : {}),
         now: now(),
       });
       const queue =
@@ -2833,12 +2892,14 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
 
     resumeComposerQueue(params: { sessionKey: string }): { ok: true; queue: QueueSnapshot } {
       const sessionKey = cleanRequiredString(params.sessionKey, "sessionKey");
+      const at = now();
       deps.store.setComposerQueuePaused({
         sessionKey,
         paused: false,
         pauseReason: null,
-        now: now(),
+        now: at,
       });
+      deps.store.releaseCooldownWait(sessionKey, at);
       const queue = publishComposerSnapshot(sessionKey);
       const items = deps.store.listComposerItems(sessionKey);
       const head = items[0];
@@ -2853,6 +2914,20 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       }
       kick();
       return { ok: true, queue };
+    },
+
+    releaseCooldownWait(sessionKey: string): number {
+      const cleanKey = cleanRequiredString(sessionKey, "sessionKey");
+      const released = deps.store.releaseCooldownWait(cleanKey, now());
+      if (released > 0) {
+        kick();
+      }
+      return released;
+    },
+
+    clearCooldownWaitOnStop(sessionKey: string): ClearCooldownWaitOnStopResult {
+      const cleanKey = cleanRequiredString(sessionKey, "sessionKey");
+      return deps.store.clearCooldownWaitOnStop(cleanKey, now());
     },
 
     reorderComposerQueue(params: { sessionKey: string; orderedIds: readonly string[]; editor: ComposerRowEditor }): {

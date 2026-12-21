@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { coerceToFailoverError, isTimeoutError } from "../../agents/failover-error.js";
 import { onAgentEvent } from "../../infra/agent-events.js";
-import { CommandLaneWithdrawnError } from "../../process/command-queue.js";
+import {
+  CANCELLED_TURN_MESSAGE,
+  CommandLaneClearedError,
+  CommandLaneWithdrawnError,
+} from "../../process/command-queue.js";
 import {
   clearFastTestEnv,
   loadRunCronIsolatedAgentTurn,
@@ -114,5 +118,48 @@ describe("runCronIsolatedAgentTurn run withdrawn while queued", () => {
     expect(coerceToFailoverError(fallbackError)).toBeNull();
     // No lifecycle error, so the chat gets no provider-timeout notice.
     expect(lifecycle).toEqual([]);
+  });
+
+  it("emits CANCELLED_TURN_MESSAGE on the lifecycle error event when its lane is cleared without job abort", async () => {
+    const job = new AbortController();
+    runEmbeddedPiAgentMock.mockRejectedValueOnce(
+      new Error("lane cleared wrapper", { cause: new CommandLaneClearedError(`session:${CHAT_KEY}`) }),
+    );
+    const lifecycleErrors: Array<Record<string, unknown>> = [];
+    const stop = onAgentEvent((event) => {
+      if (event.stream === "lifecycle" && event.data?.phase === "error") {
+        lifecycleErrors.push(event.data);
+      }
+    });
+
+    try {
+      await runCronIsolatedAgentTurn(makeParams(job.signal));
+    } finally {
+      stop();
+    }
+
+    expect(lifecycleErrors).toHaveLength(1);
+    expect(lifecycleErrors[0]).toMatchObject({ phase: "error", error: CANCELLED_TURN_MESSAGE });
+  });
+
+  it("keeps the error's own message on the lifecycle error event for an unrelated failure", async () => {
+    const job = new AbortController();
+    const unrelatedMessage = "upstream socket reset";
+    runEmbeddedPiAgentMock.mockRejectedValueOnce(new Error(unrelatedMessage));
+    const lifecycleErrors: Array<Record<string, unknown>> = [];
+    const stop = onAgentEvent((event) => {
+      if (event.stream === "lifecycle" && event.data?.phase === "error") {
+        lifecycleErrors.push(event.data);
+      }
+    });
+
+    try {
+      await runCronIsolatedAgentTurn(makeParams(job.signal));
+    } finally {
+      stop();
+    }
+
+    expect(lifecycleErrors).toHaveLength(1);
+    expect(lifecycleErrors[0]).toMatchObject({ phase: "error", error: unrelatedMessage });
   });
 });

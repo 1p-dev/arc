@@ -17,6 +17,8 @@ const MAX_PROJECT_IDS = 50;
 
 export type AppListRef = { source: "arc"; name: string } | { source: "project"; projectId: string; name: string };
 
+export type AppManifestView = { id: string; title: string };
+
 /**
  * One app as the list draws it. One that reads has its manifest's words and no problems; one that does not has
  * `ok: false`, its folder's name for a title and what is wrong. (A flat shape, not a union on `ok`: the UI compiles
@@ -29,7 +31,10 @@ export type AppListRow = {
   title: string;
   description: string;
   places: string[];
+  views: AppManifestView[];
   problems: string[];
+  /** Where the app came from (`"arc"` or `"project"` for this installation's own apps; another value for downloaded apps). */
+  trust?: string;
 };
 
 function record(value: unknown): Record<string, unknown> {
@@ -39,6 +44,18 @@ function record(value: unknown): Record<string, unknown> {
 const text = (value: unknown): string => (typeof value === "string" ? value : "");
 
 const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string") : []);
+
+function readViews(value: unknown): AppManifestView[] {
+  if (!Array.isArray(value)) return [];
+  const out: AppManifestView[] = [];
+  for (const entry of value) {
+    const view = record(entry);
+    const id = text(view.id).trim();
+    const title = text(view.title).trim();
+    if (id && title) out.push({ id, title });
+  }
+  return out;
+}
 
 function readRef(value: unknown): AppListRef | null {
   const ref = record(value);
@@ -62,6 +79,7 @@ export function readAppListRows(payload: unknown): AppListRow[] {
     if (!ref || !key) continue;
     if (row.ok === true) {
       const manifest = record(row.manifest);
+      const trust = text(row.trust);
       rows.push({
         ok: true,
         key,
@@ -69,10 +87,12 @@ export function readAppListRows(payload: unknown): AppListRow[] {
         title: text(manifest.title) || ref.name,
         description: text(manifest.description),
         places: strings(manifest.places),
+        views: readViews(manifest.views),
         problems: [],
+        ...(trust ? { trust } : {}),
       });
     } else {
-      rows.push({ ok: false, key, ref, title: ref.name, description: "", places: [], problems: strings(row.problems) });
+      rows.push({ ok: false, key, ref, title: ref.name, description: "", places: [], views: [], problems: strings(row.problems) });
     }
   }
   return rows;
@@ -106,6 +126,15 @@ export function projectIdsToRead(scope: {
   if (scope.scopeProjectId) return [scope.scopeProjectId];
   if (!scope.enabled) return [DEFAULT_PROJECT_ID];
   return scope.allProjects ? scope.projects.map((project) => project.id).slice(0, MAX_PROJECT_IDS) : [];
+}
+
+/** Every project whose apps a tab picker can attach alongside Arc's own. */
+export function allProjectIdsToRead(scope: {
+  enabled: boolean;
+  projects: ReadonlyArray<{ id: string }>;
+}): string[] {
+  if (!scope.enabled || scope.projects.length === 0) return [DEFAULT_PROJECT_ID];
+  return scope.projects.map((project) => project.id).slice(0, MAX_PROJECT_IDS);
 }
 
 /** A refusal or a failed call, with the sentence to show. */

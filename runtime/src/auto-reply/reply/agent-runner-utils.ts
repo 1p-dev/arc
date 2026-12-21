@@ -129,7 +129,7 @@ export function resolveModelFallbackOptions(run: FollowupRun["run"]) {
       provider: run.provider,
       model: run.model,
       ...(run.primaryAllowedProfileIds ? { primaryAllowedProfileIds: run.primaryAllowedProfileIds } : {}),
-      ...(run.poolId ? { poolId: run.poolId } : {}),
+      ...(run.resolvedPool ? { resolvedPool: run.resolvedPool } : run.poolId ? { poolId: run.poolId } : {}),
     }),
     ...(priorTrace ? { priorTrace } : {}),
     // An account the user named for this chat is a choice on purpose.

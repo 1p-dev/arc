@@ -1,12 +1,14 @@
 import { Squiggle } from "./CompactionDivider";
 import { providerAccountTypeLabel } from "@/components/modelProviders";
 import { getCachedProviderAccounts } from "@/gateway/providerAccounts";
+import type { AccountKind } from "@/lib/accountKind";
 import { MODEL_SWITCH_ACTOR_WORDS, type ModelInitiatedBy } from "@/lib/modelInitiatedBy";
 
 interface ModelSwitchDividerProps {
   provider?: string;
   modelId?: string;
   credentialType?: string;
+  accountKind?: AccountKind;
   /** Set only when the AGENT moved the session, via its own `models` tool, or
    *  Auto chose the model for a chat started on Auto. The operator has no other
    *  way to tell that apart from their own picker change, and the switch is not
@@ -32,7 +34,7 @@ interface ModelSwitchDividerProps {
  * agent is deliberately not prevented from switching, so the divider is where
  * an operator finds out (#331).
  */
-export function ModelSwitchDivider({ provider, modelId, credentialType, initiatedBy, thinkingLevel, animateEntrance = false }: ModelSwitchDividerProps) {
+export function ModelSwitchDivider({ provider, modelId, credentialType, accountKind, initiatedBy, thinkingLevel, animateEntrance = false }: ModelSwitchDividerProps) {
   const label = modelId ?? provider;
   if (!label) return null;
   // How the provider's accounts are billed comes from its catalogue account
@@ -41,6 +43,7 @@ export function ModelSwitchDivider({ provider, modelId, credentialType, initiate
   const accountType = provider
     ? providerAccountTypeLabel(provider, {
         type: credentialType,
+        ...(accountKind ? { accountKind } : {}),
         catalogueAccount: getCachedProviderAccounts()?.catalogueAccounts?.[provider.toLowerCase()],
       })
     : undefined;

@@ -37,6 +37,11 @@ export type AppConnectionHost = {
    */
   setContext: (context: AppContext) => void;
   /**
+   * Tell a shared app frame which of its declared views to show (`{ t: "show", view }`). Kept and sent on port attach
+   * if the frame has not connected yet.
+   */
+  showView: (view: string) => void;
+  /**
    * The page's own connection is back: a new session waiting for its next try is minted now, not up to a minute later
    * (after a roll the person would otherwise wait with "Reconnecting…" up). Nothing waiting, nothing done.
    */
@@ -92,6 +97,7 @@ export function createAppConnectionHost(options: AppHostOptions): AppConnectionH
   let remintTimer: ReturnType<typeof setTimeout> | null = null;
   let reconnecting = false;
   let context: AppContext = options.context;
+  let currentView: string | null = null;
   const stopTimers = () => {
     if (renewTimer) clearTimeout(renewTimer);
     if (remintTimer) clearTimeout(remintTimer);
@@ -241,9 +247,15 @@ export function createAppConnectionHost(options: AppHostOptions): AppConnectionH
       relay.send({ t: "theme", mode: context.theme });
       relay.send({ t: "context", context });
       relay.send({ t: "status", status: socket.status });
+      if (currentView !== null) relay.send({ t: "show", view: currentView });
     },
     setTheme: (mode) => setContext({ ...context, theme: mode }),
     setContext,
+    showView(view) {
+      if (closed || !view) return;
+      currentView = view;
+      relay?.send({ t: "show", view });
+    },
     retryNow() {
       if (closed || reminting || !remintTimer) return;
       clearTimeout(remintTimer);

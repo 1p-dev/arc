@@ -139,6 +139,11 @@ const CENSUS: Record<string, { branches: number; machine: string }> = {
       'explicitly skips `type === "machine"` in providerVaultItemIdsFromProfiles and hasUsableProviderCredentials; credentialSecretRef returns undefined for it',
   },
   "src/backup/pack-instance.ts": { branches: 1, machine: "OAuth only" },
+  "src/canon/provider-account-subject.ts": {
+    branches: 3,
+    machine:
+      'display-only plainAccountKindLabel maps subscription/oauth/token/machine to "sign-in", api/api_key to "API key", and included to "included" for notice/refusal wording; nothing routes, refuses or chooses on it',
+  },
   "src/commands/auth-choice.apply.api-key-providers.ts": { branches: 1, machine: "API key only" },
   "src/commands/daemon-install-helpers.ts": { branches: 2, machine: "key and token refs only" },
   "src/commands/models/auth.ts": { branches: 2, machine: "never stored from a plugin (refused)" },
@@ -169,6 +174,11 @@ const CENSUS: Record<string, { branches: number; machine: string }> = {
   "src/gateway/server-methods/providers.ts": {
     branches: 2,
     machine: "keys and tokens only: a sign-in on a computer holds no Vault item, so binds none (itemEndpointsVia)",
+  },
+  "src/gateway/server-methods/usage.ts": {
+    branches: 2,
+    machine:
+      "display-only usage.status enrichment reads credentialExpiresAt for oauth/token only; a machine sign-in has no stored expiry so passes undefined and nothing is routed or refused on it",
   },
   "src/infra/provider-usage.auth.ts": {
     branches: 7,
@@ -267,7 +277,10 @@ const MACHINE_CENSUS: Record<string, { mentions: number; does: string }> = {
   "src/agents/auth-profiles/agent-use.ts": { mentions: 2, does: "its own agent-use switch" },
   "src/agents/auth-profiles/credential-state.ts": { mentions: 1, does: "never eligible" },
   "src/agents/auth-profiles/extension-ready.ts": { mentions: 2, does: "whether its extension is installed" },
-  "src/agents/auth-profiles/machine-sign-in-credential.ts": { mentions: 3, does: "parses the record; no secret ref" },
+  "src/agents/auth-profiles/machine-sign-in-credential.ts": {
+    mentions: 4,
+    does: "parses and resolves the record; no secret ref",
+  },
   "src/agents/auth-profiles/migrate-saved-choices.ts": { mentions: 1, does: "skipped" },
   "src/agents/auth-profiles/oauth.ts": { mentions: 1, does: "resolves no key" },
   "src/agents/auth-profiles/onboard-status.ts": { mentions: 3, does: "its own Accounts row" },
@@ -279,13 +292,17 @@ const MACHINE_CENSUS: Record<string, { mentions: number; does: string }> = {
   },
   "src/agents/auth-profiles/routability.ts": { mentions: 2, does: "serves no kind" },
   "src/agents/auth-profiles/store.ts": { mentions: 2, does: "parsed and saved as is" },
-  "src/agents/availability/evaluate.ts": { mentions: 1, does: "skipped from candidates" },
+  "src/agents/availability/evaluate.ts": { mentions: 2, does: "skipped from candidates" },
   "src/agents/harness-permissions/settings.ts": { mentions: 1, does: "a harness's computer setting, not a credential" },
   "src/agents/harnesses/machine-sign-in-account.ts": { mentions: 2, does: "writes what its computer's last read said" },
   "src/agents/harnesses/machine-sign-in-usage.ts": { mentions: 1, does: "quota from agy turns that already ran" },
   "src/agents/model-auth-label.ts": { mentions: 1, does: "its own label" },
   "src/agents/models-config.providers.ts": { mentions: 1, does: "skipped as a provider's auth" },
   "src/agents/providers/player-one-plans-own-chat.ts": { mentions: 2, does: "ineligible" },
+  "src/agents/routing/pool-operator-write.ts": {
+    mentions: 1,
+    does: "filtered out when seeding or synthesizing Default Pool",
+  },
   "src/agents/routing/router.ts": { mentions: 3, does: "skipped" },
   "src/agents/tools/account-usage-load.ts": { mentions: 1, does: "listed apart; no read" },
   "src/auto-reply/reply/directive-handling.auth.ts": { mentions: 2, does: "its own label" },
@@ -294,6 +311,10 @@ const MACHINE_CENSUS: Record<string, { mentions: number; does: string }> = {
     does: "skipped in providerVaultItemIdsFromProfiles and hasUsableProviderCredentials (type check only; never reads machine sign-in fields)",
   },
   "src/canon/machine-sign-in.ts": { mentions: 4, does: "the predicate and its docs" },
+  "src/canon/provider-account-subject.ts": {
+    mentions: 1,
+    does: 'display-only plainAccountKindLabel maps machine to "sign-in" for notice/refusal wording; nothing routes, refuses or chooses on it',
+  },
   "src/commands/models/list.auth-overview.ts": { mentions: 1, does: "its own line" },
   "src/gateway/harness-pool/credential-identity.ts": { mentions: 1, does: "its computer is its identity" },
   "src/gateway/harness-pool/effective-pool.ts": { mentions: 1, does: "skipped" },

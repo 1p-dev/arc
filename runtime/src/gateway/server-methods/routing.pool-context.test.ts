@@ -176,13 +176,13 @@ describe("routing.test's pool report", () => {
     const answer = await ask({ agentId: "main", projectId: project.id });
 
     expect(answer.activePool).toMatchObject({ id: "g1", source: "project", exists: true });
-    // No list is set, so the project's chats may use Default and the project's own default pool freely.
+    // No list is set, so the project's chats may use only the project's own default pool freely.
     expect(answer.projectPoolPolicy).toEqual({
       projectId: project.id,
       projectName: "Client X Work",
       defaultPoolId: "g1",
       allowedPools: [],
-      effectiveAllowedPools: ["default", "g1"],
+      effectiveAllowedPools: ["g1"],
     });
 
     updateProject(project.id, { allowedPools: ["default"] });
@@ -210,10 +210,13 @@ describe("routing.test's pool report", () => {
     expect(answer.sessionPool).toEqual({ poolId: "g1", assignedBy: "operator", coversChildren: true });
   });
 
-  it("reports an inherited chat pool as inherited, and the fallback follows the agent's own pool", async () => {
+  it("reports an inherited chat pool as inherited when allowed by the project, and the fallback follows the agent's own pool", async () => {
     seedPool("g1", "G1");
     seedPool("studio", "Studio");
     writeAgentPool("main", "studio");
+    const project = createProject({ name: "Shared Project" });
+    updateProject(project.id, { allowedPools: ["g1", "studio"] });
+    setSessionProjectId(CHAT_KEY, project.id);
     chat({ poolId: "g1", poolAssignedBy: "inherited", poolCoversChildren: false });
 
     const answer = await ask({ chatSessionKey: CHAT_KEY });

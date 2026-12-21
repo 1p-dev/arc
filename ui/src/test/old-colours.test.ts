@@ -149,7 +149,9 @@ describe("hard-coded old colours", () => {
 
   it("the dashboard wears the shared page wash, and its status cards have no grey glow", () => {
     const dashboard = read("src/pages/Dashboard.tsx");
-    expect(dashboard).toContain("page-backdrop");
+    const pageView = read("src/components/pages/PageView.tsx");
+    expect(dashboard).toMatch(/<(?:Editable)?PageView\b/);
+    expect(pageView).toContain("page-backdrop");
     expect(dashboard).not.toContain("--brand-icon");
     expect(read("src/components/dashboard/DashboardStatusRow.tsx")).not.toMatch(/bg-brand-icon\/10 blur/);
   });

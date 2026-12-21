@@ -17,9 +17,9 @@
  * drawn is the operator's setting, not the agent's behaviour, so the agent is
  * given the setting instead of a rule it cannot keep.
  *
- * The default is `show` (operator, 2026-09-24): nothing changes for anyone until
- * an agent or the operator picks `compact` or `hide`. A card with no value, or
- * one this runtime no longer knows, reads as `show`.
+ * The default is `compact` (operator, 2026-12-20): an operator card with no
+ * value, or one this runtime no longer knows, reads as `compact`. An explicit
+ * stored `show` or `hide` choice is kept.
  *
  * Pure: no I/O, so any module may import it.
  */
@@ -28,7 +28,7 @@ export const TEAM_CHAT_DISPLAY_MODES = ["show", "compact", "hide"] as const;
 
 export type TeamChatDisplayMode = (typeof TEAM_CHAT_DISPLAY_MODES)[number];
 
-export const DEFAULT_TEAM_CHAT_DISPLAY: TeamChatDisplayMode = "show";
+export const DEFAULT_TEAM_CHAT_DISPLAY: TeamChatDisplayMode = "compact";
 
 export const INVALID_TEAM_CHAT_DISPLAY_CODE = "invalid_display_mode";
 

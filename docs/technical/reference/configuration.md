@@ -343,6 +343,10 @@ Managed browser launch and attachment, per-profile routing, and the fetch policy
 | `browser.profiles.*.userDataDir` | string |  | Per-profile Chromium user data directory for existing-session attachment through Chrome DevTools MCP. | hot |
 | `browser.remoteCdpHandshakeTimeoutMs` | integer |  | Timeout in milliseconds for post-connect CDP handshake readiness checks against remote browser targets. | hot |
 | `browser.remoteCdpTimeoutMs` | integer |  | Timeout in milliseconds for connecting to a remote CDP endpoint before failing the browser attach attempt. | hot |
+| `browser.scope` | object |  | Isolates managed Chromium in its own Linux systemd user scope with absolute memory caps. | hot |
+| `browser.scope.enabled` | boolean | `true` | Enables Linux systemd user scope isolation for managed Chromium, failing open to plain spawn if unavailable. | hot |
+| `browser.scope.memoryHigh` | string | `"3G"` | Soft memory throttle limit (systemd MemoryHigh) for the managed browser scope as an absolute size (`K`, `M`, `G`, or `T`); default clamps to `min(3G, 25% of host RAM)` while explicit values are never clamped. | hot |
+| `browser.scope.memoryMax` | string | `"4G"` | Hard memory cap (systemd MemoryMax) for the managed browser scope as an absolute size (`K`, `M`, `G`, or `T`); default clamps to `min(4G, 30% of host RAM)` while explicit values are never clamped. | hot |
 | `browser.snapshotDefaults` | object |  | Default snapshot capture configuration used when callers do not provide explicit snapshot options. | hot |
 | `browser.snapshotDefaults.mode` | `efficient` |  | Default snapshot extraction mode controlling how page content is transformed for agent consumption. | hot |
 | `browser.ssrfPolicy` | object |  | Server-side request forgery guardrail settings for browser/network fetch paths that could reach internal hosts. | hot |

@@ -774,6 +774,7 @@ export type PermissionRequestStaleWhat =
   | "uses"
   | "pool-missing"
   | "pool-renamed"
+  | "pool-changed"
   | "project-missing"
   | "project-pool-invalid";
 

@@ -2,6 +2,7 @@ import { buildModelAliasIndex, type ModelAliasIndex } from "../../agents/model-s
 import { deriveRoutingContextFromSessionKey, type RoutingContext } from "../../agents/routing/providers.js";
 import { type ResolvedRoute, resolveRoute } from "../../agents/routing/router.js";
 import type { PlayerOneConfig } from "../../config/config.js";
+import type { SessionPoolAssignedBy } from "../../config/sessions/types.js";
 import { readSessionProjectId } from "../../projects/pool-read.js";
 
 export function resolveDefaultModel(params: {
@@ -12,6 +13,8 @@ export function resolveDefaultModel(params: {
   messageChannel?: string;
   surface?: string;
   poolId?: string;
+  sessionPoolAssignedBy?: SessionPoolAssignedBy;
+  sessionPoolInheritedFromOperator?: true;
   projectId?: string;
 }): {
   /**
@@ -47,6 +50,8 @@ export function resolveDefaultModel(params: {
     messageChannel: params.messageChannel,
     surface: params.surface,
     ...(poolId ? { poolId } : {}),
+    ...(poolId && params.sessionPoolAssignedBy ? { sessionPoolAssignedBy: params.sessionPoolAssignedBy } : {}),
+    ...(poolId && params.sessionPoolInheritedFromOperator ? { sessionPoolInheritedFromOperator: true as const } : {}),
     ...(projectId ? { projectId } : {}),
   };
   const route = resolveRoute({ cfg: params.cfg, context: routingContext });

@@ -64,6 +64,10 @@ export type UsageEventInput = {
    * in (`currentTurnUseScope`), else none is recorded. Stored in `usage_events.pool_id` only.
    */
   poolId?: string;
+  /** Upstream HTTP status on a failed call, when known. Stored in `usage_events.upstream_status` only. */
+  upstreamStatus?: number;
+  /** Semantic failure reason on a failed call (e.g. `rate_limit`, `quota`, `auth`, `upstream_5xx`), when known. Stored in `usage_events.error_reason` only. */
+  errorReason?: string;
   now?: number;
 };
 
@@ -144,6 +148,21 @@ function poolIdForRow(poolId: string | undefined): string | null {
   return id === UNREADABLE_ACCOUNT_POOL_ID ? null : id;
 }
 
+function upstreamStatusForRow(outcome: UsageOutcome, status: number | undefined): number | null {
+  if (outcome === "ok" || typeof status !== "number" || !Number.isInteger(status) || status < 100 || status > 599) {
+    return null;
+  }
+  return status;
+}
+
+function errorReasonForRow(outcome: UsageOutcome, reason: string | undefined): string | null {
+  if (outcome === "ok") {
+    return null;
+  }
+  const trimmed = nullableText(reason);
+  return trimmed ? trimmed.slice(0, 120) : null;
+}
+
 export function recordUsageEvent(input: UsageEventInput): boolean {
   const subjectId = input.subjectId.trim();
   const model = input.model.trim();
@@ -172,8 +191,9 @@ export function recordUsageEvent(input: UsageEventInput): boolean {
           input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
           cost_usd, duration_ms, outcome, streaming, tool_calls,
           prompt_chars, prompt_msgs, prompt_sha, preview, event_key,
-          router_auth_index, router_request_id, router_provider, served_model, pool_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          router_auth_index, router_request_id, router_provider, served_model, pool_id,
+          upstream_status, error_reason)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       ts,
       input.source,
@@ -202,6 +222,8 @@ export function recordUsageEvent(input: UsageEventInput): boolean {
       input.routerTrace ? nullableText(input.routerProvider?.trim().toLowerCase()) : null,
       nullableText(input.servedModel),
       poolIdForRow(input.poolId ?? currentTurnUseScope()?.poolId),
+      upstreamStatusForRow(outcome, input.upstreamStatus),
+      errorReasonForRow(outcome, input.errorReason),
     );
 
     if (Number(inserted.changes ?? 0) === 0) {
@@ -425,6 +447,111 @@ export function sumUsageEvents(query: UsageLogQuery = {}): UsageEventSums {
     cacheReadTokens: row?.cache_read_tokens ?? 0, // secret-scan-ok: usage count
     cacheWriteTokens: row?.cache_write_tokens ?? 0, // secret-scan-ok: usage count
     costUsd: row?.cost_usd ?? 0,
+  };
+}
+
+export type UsageEventLastCall = {
+  outcome: UsageOutcome;
+  ts: number;
+  model: string;
+  upstreamStatus?: number;
+  errorReason?: string;
+};
+
+export type UsageEventOutcomeSummary = {
+  ok: number;
+  error: number;
+  aborted: number;
+  /** The newest matching call (`ORDER BY ts DESC, id DESC`), when any matched. */
+  lastCall?: UsageEventLastCall;
+  /** The newest matching failed call (`outcome = 'error'`), when any failed. */
+  lastError?: {
+    ts: number;
+    model: string;
+    upstreamStatus?: number;
+    errorReason?: string;
+  };
+};
+
+type OutcomeTailRow = {
+  outcome: string;
+  ts: number;
+  model: string;
+  upstream_status: number | null;
+  error_reason: string | null;
+};
+
+function toOutcomeTail(row: OutcomeTailRow): UsageEventLastCall {
+  const outcome: UsageOutcome = row.outcome === "error" || row.outcome === "aborted" ? row.outcome : "ok";
+  return {
+    outcome,
+    ts: row.ts,
+    model: row.model,
+    ...(typeof row.upstream_status === "number" ? { upstreamStatus: row.upstream_status } : {}),
+    ...(typeof row.error_reason === "string" && row.error_reason ? { errorReason: row.error_reason } : {}),
+  };
+}
+
+/**
+ * Counts matching calls by outcome and returns the latest call (plus the latest failed call, when any failed), in
+ * bounded indexed reads over `usage_events`. Used beside `sumUsageEvents` to detect turns whose proxy calls failed.
+ */
+export function summarizeUsageEventOutcomes(query: UsageLogQuery = {}): UsageEventOutcomeSummary {
+  const { where, values } = buildLogFilter(query);
+  const counts = usageStatement(
+    `SELECT COALESCE(SUM(CASE WHEN outcome = 'ok' THEN 1 ELSE 0 END), 0) AS ok_calls,
+            COALESCE(SUM(CASE WHEN outcome = 'error' THEN 1 ELSE 0 END), 0) AS error_calls,
+            COALESCE(SUM(CASE WHEN outcome = 'aborted' THEN 1 ELSE 0 END), 0) AS aborted_calls
+       FROM usage_events
+       ${where}`,
+  ).get(...values) as { ok_calls: number; error_calls: number; aborted_calls: number } | undefined;
+  const ok = counts?.ok_calls ?? 0;
+  const error = counts?.error_calls ?? 0;
+  const aborted = counts?.aborted_calls ?? 0;
+  if (ok + error + aborted <= 0) {
+    return { ok: 0, error: 0, aborted: 0 };
+  }
+  const lastRow = usageStatement(
+    `SELECT outcome, ts, model, upstream_status, error_reason
+       FROM usage_events
+       ${where}
+      ORDER BY ts DESC, id DESC
+      LIMIT 1`,
+  ).get(...values) as OutcomeTailRow | undefined;
+  const lastCall = lastRow ? toOutcomeTail(lastRow) : undefined;
+  let lastError: UsageEventOutcomeSummary["lastError"];
+  if (lastCall?.outcome === "error") {
+    lastError = {
+      ts: lastCall.ts,
+      model: lastCall.model,
+      ...(lastCall.upstreamStatus !== undefined ? { upstreamStatus: lastCall.upstreamStatus } : {}),
+      ...(lastCall.errorReason !== undefined ? { errorReason: lastCall.errorReason } : {}),
+    };
+  } else if (error > 0) {
+    const errFilter = buildLogFilter({ ...query, outcome: "error" });
+    const errRow = usageStatement(
+      `SELECT outcome, ts, model, upstream_status, error_reason
+         FROM usage_events
+         ${errFilter.where}
+        ORDER BY ts DESC, id DESC
+        LIMIT 1`,
+    ).get(...errFilter.values) as OutcomeTailRow | undefined;
+    if (errRow) {
+      const parsed = toOutcomeTail(errRow);
+      lastError = {
+        ts: parsed.ts,
+        model: parsed.model,
+        ...(parsed.upstreamStatus !== undefined ? { upstreamStatus: parsed.upstreamStatus } : {}),
+        ...(parsed.errorReason !== undefined ? { errorReason: parsed.errorReason } : {}),
+      };
+    }
+  }
+  return {
+    ok,
+    error,
+    aborted,
+    ...(lastCall ? { lastCall } : {}),
+    ...(lastError ? { lastError } : {}),
   };
 }
 

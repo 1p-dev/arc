@@ -38,4 +38,6 @@ export type FallbackAttempt = {
   limitScope?: "model" | "account";
   /** Operator-facing label of the limited account (omitted on outsider turns). */
   accountLabel?: string;
+  /** Recorded usage-cooldown reason from the auth store (e.g. "rate-limit-burst", "5h-limit") when every active candidate profile is in an active usage cooldown. */
+  cooldownReason?: string;
 };

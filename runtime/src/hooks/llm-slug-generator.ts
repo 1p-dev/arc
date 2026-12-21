@@ -7,7 +7,7 @@ import path from "node:path";
 import { resolveDefaultAgentId, resolveAgentWorkspaceDir, resolveAgentDir } from "../agents/agent-scope.js";
 import { resolveModelForJob } from "../agents/model-selection.js";
 import { runEmbeddedPiAgent } from "../agents/pi-embedded.js";
-import { resolveActivePoolForContext } from "../agents/routing/active-pool.js";
+import { resolveActivePoolForContext, sessionRowPoolInput } from "../agents/routing/active-pool.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { SessionPoolAssignedBy } from "../config/sessions/types.js";
 import { createAgentRunLifecycleOwner } from "../infra/agent-events.js";
@@ -27,6 +27,7 @@ export async function generateSlugViaLLM(params: {
   sessionKey?: string;
   poolId?: string;
   poolAssignedBy?: SessionPoolAssignedBy;
+  poolInheritedFromOperator?: true;
   projectId?: string;
 }): Promise<string | null> {
   let tempSessionFile: string | null = null;
@@ -37,8 +38,7 @@ export async function generateSlugViaLLM(params: {
     const agentId = params.agentId?.trim() || resolveDefaultAgentId(params.cfg);
     const projectId = params.projectId ?? (params.sessionKey ? readSessionProjectId(params.sessionKey) : undefined);
     const resolvedPool = resolveActivePoolForContext({
-      ...(params.poolId ? { sessionPoolId: params.poolId } : {}),
-      ...(params.poolAssignedBy ? { sessionPoolAssignedBy: params.poolAssignedBy } : {}),
+      ...sessionRowPoolInput(params),
       agentId,
       ...(projectId ? { projectId } : {}),
     });

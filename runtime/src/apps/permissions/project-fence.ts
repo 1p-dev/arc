@@ -84,12 +84,17 @@ export type AppProjectLookup = {
    * from the stored request; none when it has no asking chat or is not there.
    */
   sessionOfRequest?: (requestId: string) => string | readonly string[] | null | undefined;
+  /**
+   * Whether a `siteWide: true` mark is still backed by a stored `scope: "site"` page item for this app (and still
+   * carries any required one-time confirmation). Checked live on every call and event so revoking site-wide scope
+   * stops widened reach immediately on live connections. Fails closed to `false` when omitted.
+   */
+  isSiteWideActive?: (app: AppConnectionMark) => boolean;
 };
 
-/** The gate's answer: refused, or allowed with the parameters to hand the handler when the fence pinned a project. */
 /** The answer: refused, or held, with the project the call was held to and the parameters with any pin put in. */
 export type AppProjectScope =
-  | { ok: true; project?: string; params?: Record<string, unknown> }
+  | { ok: true; project?: string; params?: Record<string, unknown>; siteWide?: true }
   | { ok: false; error: ErrorShape };
 
 /** Parameters that name a session on every method. */
@@ -133,6 +138,18 @@ export const APP_PROJECT_PINS: Readonly<Record<string, "project" | "projectId">>
 );
 
 const isText = (value: unknown): value is string => typeof value === "string" && value.trim() !== "";
+const isWildcardAll = (value: string): boolean => value.trim().toLowerCase() === "all";
+
+/**
+ * Whether `app` currently holds active whole-site scope. Fails closed when `lookup.isSiteWideActive` is absent so no
+ * lookup can silently honor a stale static `siteWide: true` mark.
+ */
+function isActiveSiteWide(app: AppConnectionMark, lookup: AppProjectLookup): boolean {
+  if (app.siteWide !== true || !lookup.isSiteWideActive) {
+    return false;
+  }
+  return lookup.isSiteWideActive(app);
+}
 
 function sessionKeysNamed(method: string, sent: Record<string, unknown>): string[] {
   const family = SESSION_KEY_FAMILIES.find((entry) => method.startsWith(entry.prefix));
@@ -199,6 +216,13 @@ export function appCascadeFilter(
   if (!app) {
     return undefined;
   }
+  try {
+    if (isActiveSiteWide(app, lookup)) {
+      return undefined;
+    }
+  } catch {
+    return () => false;
+  }
   const project = appCallProject(app);
   return (sessionKey) => {
     try {
@@ -211,13 +235,33 @@ export function appCascadeFilter(
 
 export type AppCall = { project?: unknown };
 
+export type AppCallProjectOptions = {
+  /** Live-checked site-wide state; fails closed to `false` when omitted. */
+  siteWide?: boolean;
+  /** Request parameters: for a site-wide mark, a held project named in `projectId`/`project` wins. */
+  params?: Record<string, unknown>;
+  /** Whether the project store holds a project id. */
+  isProject?: (value: string) => boolean;
+};
+
 /**
- * The project a call is held to: the one the host stamped on the frame, else the one this connection last held (the
- * project the app was opened in, until a call says otherwise). A project's own app is held to its own project always.
+ * The project a call is held to:
+ * - For a live-verified site-wide call (`options?.siteWide === true`, including project apps), the project the call
+ *   names (any project the store holds), else the host's current project (`call.project`, then `currentProjectId`,
+ *   then `scopeProjectId`).
+ * - Otherwise (project-held mark or omitted live check), a project's own app is always held to its `scopeProjectId`;
+ *   an Arc app takes the host's stamped project, else the connection's last project, else `scopeProjectId`.
  */
-export function appCallProject(app: AppConnectionMark, call?: AppCall): string {
-  if (app.source === "project") {
+export function appCallProject(app: AppConnectionMark, call?: AppCall, options?: AppCallProjectOptions): string {
+  const siteWide = options?.siteWide === true;
+  if (app.source === "project" && !siteWide) {
     return app.scopeProjectId;
+  }
+  if (siteWide && options?.params && options.isProject) {
+    const named = namedProject(options.params);
+    if (named !== undefined && options.isProject(named)) {
+      return named;
+    }
   }
   const stamped = typeof call?.project === "string" ? call.project.trim() : "";
   return stamped || app.currentProjectId || app.scopeProjectId;
@@ -231,17 +275,19 @@ function refusalOf(
   app: AppConnectionMark,
   lookup: AppProjectLookup,
   project: string,
+  siteWide: boolean,
 ): AppProjectScope | null {
   const declared = projectScopeOf(method);
   if (declared?.scope !== "project") {
     // An instance-wide or undeclared method holds nothing to a project: this installation's apps reach it as the
-    // operator's page does (Frank, 24 Nov 2026, 23:00-23:03), and any other app is refused it.
+    // operator's page does (Frank, 24 Nov 2026, 23:00-23:03), and any other app is refused it. `siteWide` never opens
+    // a method that was never project-scoped.
     return appIsThisInstallations(app) ? null : outside(`${method} has no project scope`);
   }
   if (sent.sessionId !== undefined) {
     return outside("a session id names a chat by no key; name it by key");
   }
-  // The declared filter: what the method acts on must be named, and be the project's.
+  // The declared filter: what the method acts on must be named, and (unless site-wide) be the project's.
   const filter = declared.filter;
   if (filter.by === "chat" && !filter.params.some((name) => isText(sent[name]))) {
     return outside(
@@ -252,27 +298,43 @@ function refusalOf(
     if (!isText(sent.jobId)) {
       return outside(`${method} names the job it acts on (jobId)`);
     }
-    if (!lookup.jobInProject(sent.jobId.trim(), project)) {
+    if (!siteWide && !lookup.jobInProject(sent.jobId.trim(), project)) {
       return outside("the job is in another project");
     }
   }
-  for (const name of PROJECT_PARAMS) {
-    if (sent[name] !== undefined && sent[name] !== project) {
-      return outside(`${name} names another project`);
+  if (!siteWide) {
+    for (const name of PROJECT_PARAMS) {
+      if (sent[name] !== undefined && sent[name] !== project) {
+        return outside(`${name} names another project`);
+      }
+    }
+    if (sessionKeysNamed(method, sent).some((key) => !appSessionInProject(app, key, lookup, project))) {
+      return outside("the session is in another project");
+    }
+  } else {
+    for (const name of PROJECT_PARAMS) {
+      const value = sent[name];
+      if (value === undefined) {
+        continue;
+      }
+      if (typeof value !== "string" || !value.trim()) {
+        return outside(`${name} names no project`);
+      }
+      if (!isWildcardAll(value) && lookup.isProject && !lookup.isProject(value)) {
+        return outside(`${name} names a project the store does not hold`);
+      }
     }
   }
-  if (sessionKeysNamed(method, sent).some((key) => !appSessionInProject(app, key, lookup, project))) {
-    return outside("the session is in another project");
-  }
   // A run names the chat it acts on by itself: `sessions.abort` acts on the chat the run belongs to, whatever `key`
-  // said. So the run must be one the fence can place, in the project, and in the chat the call names.
+  // said. So the run must be one the fence can place and in the chat the call names; only the other-project check is
+  // skipped when site-wide.
   if (sent.runId !== undefined) {
     const runId = typeof sent.runId === "string" ? sent.runId.trim() : "";
     const runKey = runId ? lookup.sessionOfRun?.(runId) : undefined;
     if (!runKey) {
       return outside("the run is not one the fence can place in the project");
     }
-    if (!appSessionInProject(app, runKey, lookup, project)) {
+    if (!siteWide && !appSessionInProject(app, runKey, lookup, project)) {
       return outside("the run belongs to a chat of another project");
     }
     const runChat = lookup.canonicalSessionKey(runKey).trim();
@@ -280,19 +342,22 @@ function refusalOf(
       return outside("the run belongs to another chat than the call names");
     }
   }
-  // Whatever else it names, by value, must not be another project's (this refuses; it never lets a call through).
+  // Whatever else it names, by value: the size limit always holds; widening flags and other-project session/id checks
+  // are skipped for an active site-wide mark.
   const touches = readTouches(params);
   if (touches.tooLarge) {
     return outside("the request is too large to check");
   }
-  if (touches.widened) {
-    return outside("the request asks for every project");
-  }
-  if (touches.sessionKeys.some((key) => !appSessionInProject(app, key, lookup, project))) {
-    return outside("the session is in another project");
-  }
-  if (touches.ids.some((id) => isAnotherProjects(id, project, lookup))) {
-    return outside("the request names another project's resource");
+  if (!siteWide) {
+    if (touches.widened) {
+      return outside("the request asks for every project");
+    }
+    if (touches.sessionKeys.some((key) => !appSessionInProject(app, key, lookup, project))) {
+      return outside("the session is in another project");
+    }
+    if (touches.ids.some((id) => isAnotherProjects(id, project, lookup))) {
+      return outside("the request names another project's resource");
+    }
   }
   return null;
 }
@@ -311,20 +376,23 @@ export function appProjectScope(
   }
   const sent =
     params && typeof params === "object" && !Array.isArray(params) ? (params as Record<string, unknown>) : {};
-  let project = appCallProject(app, call);
+  let project: string;
+  let siteWide = false;
   let refusal: AppProjectScope | null;
   try {
-    // A stamped project the store does not hold, or another project than a project's own app is bound to, is refused.
-    if (typeof call?.project === "string" && call.project.trim() && call.project.trim() !== project) {
+    siteWide = isActiveSiteWide(app, lookup);
+    project = appCallProject(app, call, { siteWide });
+    // A stamped project other than what a project-held project app is bound to is refused.
+    if (!siteWide && typeof call?.project === "string" && call.project.trim() && call.project.trim() !== project) {
       return outside("the call names another project than the app's own");
     }
-    // The project is context, not authority (Arc lead, 25 Nov 2026, 11:34): this installation's app that names a
-    // project in the call (`projectId`, `project`) is held to that one, as the UI switches project, and everything
-    // else the call names is judged against it. A call that names none stays on the app's current project.
-    const named = appIsThisInstallations(app) ? namedProject(sent) : undefined;
-    if (named !== undefined && named !== project) {
-      // An app held in a pretend project does not switch away by naming another (`pretend-fence.ts`).
-      if (lookup.isPretendProject?.(project)) {
+    // The project is context, not authority (Arc lead, 25 Nov 2026, 11:34): this installation's app (or a site-wide
+    // mark) that names a project in the call (`projectId`, `project`) is held to that one, as the UI switches project,
+    // and everything else the call names is judged against it. A call that names none stays on the host's current one.
+    const named = siteWide || appIsThisInstallations(app) ? namedProject(sent) : undefined;
+    if (named !== undefined && named !== project && !(siteWide && isWildcardAll(named))) {
+      // A project-held app in a pretend project does not switch away by naming another (`pretend-fence.ts`).
+      if (!siteWide && lookup.isPretendProject?.(project)) {
         return outside("an app in a pretend project names no other project");
       }
       if (!lookup.isProject?.(named)) {
@@ -335,9 +403,9 @@ export function appProjectScope(
     if (lookup.isProject && !lookup.isProject(project)) {
       return outside("the call's project is not one the store holds");
     }
-    refusal = refusalOf(method, params, sent, app, lookup, project);
-    // A call that holds to a pretend project is held inside it: its methods and the answers it may make are narrower.
-    if (!refusal && lookup.isPretendProject?.(project)) {
+    refusal = refusalOf(method, params, sent, app, lookup, project, siteWide);
+    // A call that holds to a pretend project is held inside it unless the mark is actively site-wide (confirmed once).
+    if (!refusal && !siteWide && lookup.isPretendProject?.(project)) {
       const why = pretendRefusal({
         method,
         sent,
@@ -352,6 +420,9 @@ export function appProjectScope(
   }
   if (refusal) {
     return refusal;
+  }
+  if (siteWide) {
+    return { ok: true, project, siteWide: true };
   }
   const pin = Object.hasOwn(APP_PROJECT_PINS, method) ? APP_PROJECT_PINS[method] : undefined;
   return pin && sent[pin] === undefined
@@ -369,9 +440,10 @@ function namedProject(sent: Record<string, unknown>): string | undefined {
 /**
  * Does the app hear an event with this payload. Given the event's name, the events registry decides
  * (`gateway/event-project-scope.ts`): an event about a chat is heard only for a chat filed, as the stores hold it now,
- * in the project the connection currently holds; an ambient one is heard; an instance-wide one, and one that declares
- * nothing, are not. Without a name the payload alone decides: a session it names must be in the project. A lookup
- * that throws answers no, so one bad read cannot stop the broadcast to every other connection.
+ * in the project the connection currently holds (or for any project when the mark is actively site-wide); an ambient
+ * one is heard; an instance-wide one, and one that declares nothing, are heard by this installation's apps only.
+ * Without a name the payload alone decides: a session it names must be in the project (unless actively site-wide). A
+ * lookup that throws answers no, so one bad read cannot stop the broadcast to every other connection.
  */
 export function appHearsPayload(
   app: AppConnectionMark,
@@ -379,7 +451,6 @@ export function appHearsPayload(
   lookup: AppProjectLookup,
   event?: string,
 ): boolean {
-  const project = app.source === "project" ? app.scopeProjectId : (app.currentProjectId ?? app.scopeProjectId);
   const declared = event === undefined ? undefined : eventProjectScopeOf(event);
   if (event !== undefined && (declared === undefined || declared === "instance")) {
     // An instance-wide or undeclared event: this installation's apps hear it as the operator's page does.
@@ -394,6 +465,10 @@ export function appHearsPayload(
     return declared !== "chat";
   }
   try {
+    if (isActiveSiteWide(app, lookup)) {
+      return true;
+    }
+    const project = app.source === "project" ? app.scopeProjectId : (app.currentProjectId ?? app.scopeProjectId);
     return appSessionInProject(app, sessionKey, lookup, project);
   } catch {
     return false;

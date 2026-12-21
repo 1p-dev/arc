@@ -14,7 +14,11 @@ import type { SessionEntry } from "../../config/sessions.js";
 import { loadSessionStore, saveSessionStore } from "../../config/sessions.js";
 import { onAgentEvent } from "../../infra/agent-events.js";
 import { peekSystemEvents, resetSystemEventsForTest } from "../../infra/system-events.js";
-import { CANCELLED_TURN_MESSAGE, CommandLaneClearedError } from "../../process/command-queue.js";
+import {
+  CANCELLED_TURN_MESSAGE,
+  CommandLaneClearedError,
+  CommandLaneWithdrawnError,
+} from "../../process/command-queue.js";
 import type { TemplateContext } from "../templating.js";
 import { enqueueFollowupRun, isQueuedFollowupCancelledError, type FollowupRun, type QueueSettings } from "./queue.js";
 import { createMockTypingController } from "./test-helpers.js";
@@ -248,6 +252,54 @@ describe("runReplyAgent onAgentRunStart", () => {
 
     expect(runWithModelFallbackMock).toHaveBeenCalledTimes(1);
     expect(result).toMatchObject({ text: CANCELLED_TURN_MESSAGE });
+  });
+
+  async function captureLifecycleErrors(runId: string, run: () => Promise<unknown>) {
+    const lifecycleErrors: Array<Record<string, unknown>> = [];
+    const unsubscribe = onAgentEvent((evt) => {
+      if (evt.runId === runId && evt.stream === "lifecycle" && evt.data?.phase === "error") {
+        lifecycleErrors.push(evt.data);
+      }
+    });
+    try {
+      await run();
+    } finally {
+      unsubscribe();
+    }
+    return lifecycleErrors;
+  }
+
+  it("emits CANCELLED_TURN_MESSAGE on the lifecycle error event for a lane-cleared error", async () => {
+    const runId = "run-lifecycle-lane-cleared";
+    runWithModelFallbackMock.mockRejectedValueOnce(new CommandLaneClearedError("session:agent:main:main"));
+
+    const lifecycleErrors = await captureLifecycleErrors(runId, () => createRun({ opts: { runId } }));
+
+    expect(lifecycleErrors).toHaveLength(1);
+    expect(lifecycleErrors[0]).toMatchObject({ phase: "error", error: CANCELLED_TURN_MESSAGE });
+  });
+
+  it("emits CANCELLED_TURN_MESSAGE on the lifecycle error event for a lane-withdrawn error (including via cause)", async () => {
+    const runId = "run-lifecycle-lane-withdrawn";
+    runWithModelFallbackMock.mockRejectedValueOnce(
+      new Error("queued turn withdrawn wrapper", { cause: new CommandLaneWithdrawnError("session:agent:main:main") }),
+    );
+
+    const lifecycleErrors = await captureLifecycleErrors(runId, () => createRun({ opts: { runId } }));
+
+    expect(lifecycleErrors).toHaveLength(1);
+    expect(lifecycleErrors[0]).toMatchObject({ phase: "error", error: CANCELLED_TURN_MESSAGE });
+  });
+
+  it("keeps the error's own message on the lifecycle error event for an unrelated error", async () => {
+    const runId = "run-lifecycle-unrelated-error";
+    const unrelatedMessage = "upstream socket reset";
+    runWithModelFallbackMock.mockRejectedValueOnce(new Error(unrelatedMessage));
+
+    const lifecycleErrors = await captureLifecycleErrors(runId, () => createRun({ opts: { runId } }));
+
+    expect(lifecycleErrors).toHaveLength(1);
+    expect(lifecycleErrors[0]).toMatchObject({ phase: "error", error: unrelatedMessage });
   });
 
   it("emits start callback when cli runner starts", async () => {

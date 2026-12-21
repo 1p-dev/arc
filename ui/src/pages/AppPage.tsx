@@ -6,7 +6,7 @@ import { openInThisWindow } from "@/components/apps/app-open-actions";
 import { appOwnProject, useAppProject } from "@/components/apps/useAppProject";
 import { isAppProjectId } from "@/lib/app-routes";
 import { ARC_LIVE_APP_NAME, useArcTarget } from "@/components/apps/useArcTarget";
-import { inboxHrefForOldLink } from "@/components/dashboard/dashboard-links";
+import { dashboardHrefForLiveArcTab, inboxHrefForOldLink } from "@/components/dashboard/dashboard-links";
 import type { AppSessionState } from "@/components/apps/useAppSession";
 import { useProject } from "@/contexts/ProjectContext";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -158,6 +158,8 @@ function AppPageAt({ name, search, appProjectId }: { name: string; search: strin
   const liveArc = appProjectId === undefined && name === ARC_LIVE_APP_NAME;
   const inbox = liveArc ? inboxHrefForOldLink(search) : null;
   if (inbox) return <Navigate to={inbox} replace />;
+  const dashboardTab = liveArc ? dashboardHrefForLiveArcTab(search) : null;
+  if (dashboardTab) return <Navigate to={dashboardTab} replace />;
   const bare = liveArc && !new URLSearchParams(search).has("chat");
   if (bare) return <BareLiveArc name={name} search={search} />;
   return <AppPageBody name={name} search={search} appProjectId={appProjectId} />;

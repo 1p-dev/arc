@@ -111,6 +111,21 @@ function ensurePoolColumn(db: DatabaseSync): void {
 }
 
 /**
+ * Additive columns recording the upstream HTTP status and semantic failure reason on a failed call
+ * (`outcome != 'ok'`). Nullable and events-only: never rolled up, and null for successful calls or rows written before
+ * this. Used so a harness turn that ended with failed model calls surfaces why instead of reading as "done".
+ */
+function ensureFailureColumns(db: DatabaseSync): void {
+  const events = columnNames(db, "usage_events");
+  if (!events.has("upstream_status")) {
+    db.exec("ALTER TABLE usage_events ADD COLUMN upstream_status INTEGER");
+  }
+  if (!events.has("error_reason")) {
+    db.exec("ALTER TABLE usage_events ADD COLUMN error_reason TEXT");
+  }
+}
+
+/**
  * Stamp the moment this instance started metering system model calls.
  *
  * Figures before and after are not measured the same way -- compaction and its
@@ -278,6 +293,7 @@ export function migrateUsageDb(db: DatabaseSync): void {
   ensureRouterTraceColumns(db);
   ensureServedModelColumn(db);
   ensurePoolColumn(db);
+  ensureFailureColumns(db);
   ensureMeteringStamp(db, Date.now());
   importLegacyApiKeyUsage(db);
 }

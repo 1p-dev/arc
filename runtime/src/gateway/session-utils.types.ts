@@ -1,5 +1,6 @@
+import type { HarnessId } from "../canon/harnesses/index.js";
 import type { ChatType } from "../channels/chat-type.js";
-import type { SessionEntry } from "../config/sessions.js";
+import type { NATIVE_SESSION_HARNESS, SessionEntry } from "../config/sessions.js";
 import type { TurnPauseReason } from "../process/turn-budget.js";
 import type { SessionAccount } from "../sessions/session-account.js";
 import type {
@@ -16,6 +17,32 @@ export type GatewaySessionsDefaults = {
 };
 
 export type SessionRunStatus = "running" | "done" | "waiting" | "failed" | "killed" | "timeout";
+
+/**
+ * Display-safe projection of `SessionEntry.sessionTarget` for operator session rows.
+ * Carries only what is stored (never recomputed from agent setup, no credentials or profile ids).
+ * Malformed or conflicting stored targets report `{ kind: "unreadable" }` rather than native or absent.
+ */
+export type GatewaySessionTargetView =
+  | {
+      kind: "native";
+      harness: typeof NATIVE_SESSION_HARNESS;
+    }
+  | {
+      kind: "harness";
+      harness: HarnessId;
+      place: "gateway";
+    }
+  | {
+      kind: "harness";
+      harness: HarnessId;
+      place: "sidekick";
+      computer: { name: string; nodeId: string };
+      signInHome?: string;
+    }
+  | {
+      kind: "unreadable";
+    };
 
 export type GatewaySessionRow = {
   key: string;
@@ -102,6 +129,11 @@ export type GatewaySessionRow = {
    */
   projectId?: string;
   projectName?: string;
+  /**
+   * Display-safe view of the session's stored execution target (`SessionEntry.sessionTarget`),
+   * omitted when no target is stored on the session row.
+   */
+  sessionTarget?: GatewaySessionTargetView;
 };
 
 export type GatewayAgentRow = SharedGatewayAgentRow;

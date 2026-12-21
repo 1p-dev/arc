@@ -48,6 +48,8 @@ export interface AppliedSessionSettingsSnapshot {
   thinkingLevelIsOverride?: boolean | null;
   thinkingLevelSource?: string | null;
   fastMode?: boolean | null;
+  /** Set when a model patch returned an entry that is no longer waiting for a cooldown reset. */
+  cooldownWaitCleared?: boolean;
 }
 type NotifySessionSettingsAppliedFn = (applied: AppliedSessionSettingsSnapshot) => void;
 
@@ -89,6 +91,8 @@ interface SessionsPatchEntry {
   modelOverride?: string;
   thinkingLevel?: string | null;
   fastMode?: boolean | null;
+  status?: string | null;
+  waiting?: unknown;
 }
 
 interface ApplyPatchOptions {
@@ -846,6 +850,9 @@ export function ChatModelProvider({ agentId, children }: { agentId?: string; chi
         setConfirmedModel(resolvedModel);
         setActiveModel((cur) => (cur === expectedModel ? resolvedModel : cur));
         appliedSnapshot.modelOverride = resolvedModel;
+        if (!refusal && "model" in patch && !entry.waiting && entry.status !== "waiting") {
+          appliedSnapshot.cooldownWaitCleared = true;
+        }
         if (typeof payload?.resolved?.thinkingLevel === "string") {
           const resolvedEffort = payload.resolved.thinkingLevel;
           const resolvedIsOverride = payload.resolved.thinkingLevelIsOverride ??

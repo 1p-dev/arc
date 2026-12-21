@@ -25,7 +25,6 @@ import type { A2aPublicationRow } from "../src/lib/a2a-connections";
 import { BuiltInsReplaced, ItemProblems } from "../src/pages/backups/restore/PreviewLists";
 import {
   AccessRequestMarkup,
-  AlertsWaitingMarkup,
   ApprovalNoteMarkup,
   ApprovalUnavailableMarkup,
   BootstrapErrorBannerMarkup,
@@ -409,7 +408,6 @@ export const SITE_CASES: NoticeCase[] = [
   { id: "site-vault-requests-waiting", group: "Other notices", where: "VaultSection (Items tab), components/settings/VaultSection.tsx:879", node: <VaultRequestsWaitingMarkup /> },
   { id: "site-danger-zone", group: "Other notices", where: "AgentDetailContent, pages/AgentDetail.tsx:804 (was :798)", node: <DangerZoneMarkup /> },
   { id: "site-delete-project", group: "Other notices", where: "ProjectAdvanced, pages/projects/ProjectDashboard.tsx:1425 (card at 1424)", node: <DeleteProjectMarkup /> },
-  { id: "site-alerts-waiting", group: "Other notices", where: "Alerts (Waiting for you), pages/Alerts.tsx:412 (PendingRow at 773)", node: <AlertsWaitingMarkup /> },
 
   // Empty states
   {

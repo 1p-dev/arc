@@ -247,16 +247,20 @@ export function firstTurnRefusalOf(
   return undefined;
 }
 
-/** The account as a refusal names it ("<provider> (<name>) · via <router>"), never its id alone. */
+/** The account as a refusal names it ("<provider> (<name>)" or plain kind, never a raw id or email). */
 export function accountUseSubject(store: AccountUseStore, profileId: string): string {
   const credential = store.profiles[profileId]; // secret-scan-ok -- typed runtime value, not a literal secret
-  const email = (credential as { email?: unknown } | undefined)?.email;
   const name = authProfileDisplayName(credential);
+  const viaLabel = isVirtualAccountCredential(credential) ? credential.via.label : undefined;
+  const accountKind = credential
+    ? (accountKindForCredential(credential.provider, credential) ?? credential.type)
+    : undefined;
   return providerAccountSubject({
     profileId,
     ...(credential ? { provider: credential.provider } : {}),
     ...(name ? { accountName: name } : {}),
-    ...(typeof email === "string" ? { email } : {}),
+    ...(accountKind ? { accountKind } : {}),
+    ...(viaLabel ? { viaLabel } : {}),
   });
 }
 

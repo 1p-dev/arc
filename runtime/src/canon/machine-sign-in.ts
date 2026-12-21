@@ -313,6 +313,80 @@ export function nodeIdOfMachineSignInProfile(profileId: string, provider?: Machi
 }
 
 /**
+ * The node id a paired computer's record holds: letters, digits, dot, colon, underscore, and hyphen, beginning with a
+ * letter or digit, up to 128 characters. Single owner shared by `machines/validate.ts` (`readNodeId`) and
+ * `parseMachineSignInRef`.
+ */
+export const MACHINE_NODE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+
+/** True when `value` matches `MACHINE_NODE_ID_PATTERN` exactly (never trimmed or folded). */
+export function isValidMachineNodeId(value: unknown): value is string {
+  return typeof value === "string" && MACHINE_NODE_ID_PATTERN.test(value);
+}
+
+/** Lowercase canonical provider id shape for read-time parsing when a dynamic provider extension is not loaded. */
+const MACHINE_SIGN_IN_PROVIDER_SHAPE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+
+/** Validated parts of a machine sign-in reference (`<provider>:<nodeId>` or `<provider>:<nodeId>~<home>`). */
+export type ParsedMachineSignInRef = {
+  profileId: string;
+  provider: MachineSignInProvider;
+  nodeId: string;
+  home?: string;
+};
+
+/**
+ * Parse and validate a machine sign-in account id (`<provider>:<nodeId>` or `<provider>:<nodeId>~<home>`), built on
+ * `machineSignInTargetOfProfile` and `machineSignInProfileId`. Accepts a value only when it parses cleanly and
+ * re-serializes to exactly itself (canonical form).
+ *
+ * - Write boundaries (`requireRegisteredProvider: true`, the default): also require `isMachineSignInProvider(provider)`.
+ * - Read boundaries (`requireRegisteredProvider: false`): validate shape only, because providers can register at
+ *   runtime and a stored ref whose provider is not currently loaded must still read back as unavailable.
+ */
+export function parseMachineSignInRef(
+  value: unknown,
+  options?: { requireRegisteredProvider?: boolean },
+): ParsedMachineSignInRef | undefined {
+  if (typeof value !== "string" || !value || isVirtualAccountProfileId(value)) {
+    return undefined;
+  }
+  const cut = value.indexOf(":");
+  if (cut <= 0) {
+    return undefined;
+  }
+  const provider = value.slice(0, cut);
+  if (!MACHINE_SIGN_IN_PROVIDER_SHAPE.test(provider)) {
+    return undefined;
+  }
+  if (options?.requireRegisteredProvider !== false && !isMachineSignInProvider(provider)) {
+    return undefined;
+  }
+  const target = machineSignInTargetOfProfile(value, provider);
+  if (!target || !isValidMachineNodeId(target.nodeId)) {
+    return undefined;
+  }
+  const canonical = machineSignInProfileId(target.nodeId, provider, target.home);
+  if (canonical !== value) {
+    return undefined;
+  }
+  return {
+    profileId: canonical,
+    provider,
+    nodeId: target.nodeId,
+    ...(target.home ? { home: target.home } : {}),
+  };
+}
+
+/** True when `value` is a strictly valid machine sign-in account id (`<provider>:<nodeId>[~<home>]`). */
+export function isValidMachineSignInRef(
+  value: unknown,
+  options?: { requireRegisteredProvider?: boolean },
+): value is string {
+  return parseMachineSignInRef(value, options) !== undefined;
+}
+
+/**
  * Keys of the account's `metadata`: the plan worked out from the limits the last read showed, and the computer's name
  * at that read. The email the person told is the credential's own `email`, marked by `emailTold` as never checked.
  */

@@ -985,8 +985,7 @@ export const operatorHandlers: GatewayRequestHandlers = {
     if (params?.view !== undefined && !isInboxView(params.view)) {
       return respond(false, {
         error: "invalid_view",
-        message:
-          "view must be one of 'bell', 'needs-you', 'org-popup', 'alerts-waiting', 'alerts-history', 'waiting', or 'history'.",
+        message: "view must be one of 'bell', 'needs-you', 'org-popup', 'alerts-history', 'waiting', or 'history'.",
       });
     }
     if (params?.preset !== undefined && !isInboxListPresetId(params.preset)) {

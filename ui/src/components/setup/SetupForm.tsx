@@ -23,19 +23,20 @@ import {
   usesPlatformSignIn,
   type PlatformSignInErrorCode,
 } from "@/lib/platform-sign-in";
+import { isSelfHostedInstall, recordSelfHosted } from "@/lib/self-hosted";
 import { ConnectionStatus } from "./ConnectionStatus";
 import {
   ErrorDetail,
   ErrorInfoBox,
   getErrorInfo,
   getPlatformSignInErrorInfo,
-  INSTANCE_RECONNECTING,
   INSTANCE_UNAVAILABLE,
   PLATFORM_SIGN_IN_ANOTHER_ACCOUNT,
   PLATFORM_SIGN_IN_BUTTON,
   PLATFORM_SIGN_IN_COMPLETING,
   PLATFORM_SIGN_IN_FROM_PANEL,
   PLATFORM_SIGN_IN_UNAVAILABLE,
+  resolveInstanceReconnecting,
 } from "./setupErrors";
 import { Notice, NoticeText } from "@/components/ui/notice";
 import { Button } from "@/components/ui/button";
@@ -186,13 +187,13 @@ export function SetupForm({ initialError }: SetupFormProps) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const apiUrl = getPlayerOneAuthUrl();
-  const [showPassword, setShowPassword] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [loginError, setLoginError] = useState<unknown>(null);
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   // Player One auth now runs in the runtime process. Keep the reachability probe for
   // status messaging, but default to true and never block the login form.
   const [gatewayReachable, setGatewayReachable] = useState(() => lastGatewayReachable);
+  const [selfHosted, setSelfHosted] = useState(() => isSelfHostedInstall());
   const [showSlowNotice, setShowSlowNotice] = useState(false);
   // Bumped after every finished attempt, so the retry effect below re-arms
   // even when the new error is equivalent to the last one.
@@ -243,6 +244,13 @@ export function SetupForm({ initialError }: SetupFormProps) {
         if (cancelled) return;
         lastGatewayReachable = s.gatewayReachable;
         setGatewayReachable(s.gatewayReachable);
+        if (s.selfHosted === true) {
+          recordSelfHosted(true);
+          setSelfHosted(true);
+        } else if (s.signIn) {
+          recordSelfHosted(false);
+          setSelfHosted(isSelfHostedInstall());
+        }
         // A runtime that says how it signs people in is believed. The probe's
         // own fail-open answer (the runtime could not be reached) says
         // nothing: the last answer stands, or the password form is drawn when
@@ -554,6 +562,27 @@ export function SetupForm({ initialError }: SetupFormProps) {
     leavingForEndSession ||
     !signInKnown ||
     (platformSignIn && !framed && (completing || (starting && !flowError) || aboutToLeave));
+  // Scope secret reveal to the active form surface (direct token vs auth password)
+  // so switching modes or leaving the form never mounts a secret input as type="text",
+  // not even for one render frame.
+  // Reset at render time rather than in a passive useEffect: an effect scheduled after a mode
+  // or probe transition can flush after an immediate Show click and snap the input back to password.
+  const revealScope = waiting
+    ? "waiting"
+    : platformSignIn
+      ? "platform"
+      : direct
+        ? "direct"
+        : "auth";
+  const [prevRevealScope, setPrevRevealScope] = useState(revealScope);
+  const [shownRevealScope, setShownRevealScope] = useState<string | null>(null);
+  if (prevRevealScope !== revealScope) {
+    setPrevRevealScope(revealScope);
+    if (shownRevealScope !== null) setShownRevealScope(null);
+  }
+  const revealActive = shownRevealScope === revealScope;
+  const showToken = direct && revealActive;
+  const showPassword = !direct && revealActive;
   const waitingLabel = leavingForEndSession
     ? "Signing you out"
     : !signInKnown
@@ -732,6 +761,7 @@ export function SetupForm({ initialError }: SetupFormProps) {
                     to save it as the Player One account's password and then fills it
                     back into the real password box next visit. */}
                 <input
+                  key="gateway-token"
                   id="gateway-token"
                   name="gateway-token"
                   autoComplete="off"
@@ -740,17 +770,19 @@ export function SetupForm({ initialError }: SetupFormProps) {
                   spellCheck={false}
                   className={inputCls + " pr-11 font-mono"}
                   placeholder="Runtime auth token"
-                  type={showPassword ? "text" : "password"}
+                  type={showToken ? "text" : "password"}
                   value={form.token}
                   onChange={(e) => set("token", e.target.value)}
                 />
                 <button
                   type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  aria-label={showPassword ? "Hide token" : "Show token"}
+                  onClick={() =>
+                    setShownRevealScope((prev) => (prev === revealScope ? null : revealScope))
+                  }
+                  aria-label={showToken ? "Hide token" : "Show token"}
                   className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
                 >
-                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  {showToken ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
               </div>
             </div>
@@ -782,6 +814,7 @@ export function SetupForm({ initialError }: SetupFormProps) {
               <label htmlFor="login-password" className="text-sm font-medium text-foreground">Password</label>
               <div className="relative">
                 <input
+                  key="login-password"
                   id="login-password"
                   name="password"
                   autoComplete="current-password"
@@ -797,7 +830,9 @@ export function SetupForm({ initialError }: SetupFormProps) {
                 />
                 <button
                   type="button"
-                  onClick={() => setShowPassword(!showPassword)}
+                  onClick={() =>
+                    setShownRevealScope((prev) => (prev === revealScope ? null : revealScope))
+                  }
                   aria-label={showPassword ? "Hide password" : "Show password"}
                   className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
                 >
@@ -892,11 +927,11 @@ export function SetupForm({ initialError }: SetupFormProps) {
             {retryingConnection ? (
               showSlowNotice && (
                 <div className="animate-in fade-in duration-700 motion-reduce:animate-none">
-                  <ErrorInfoBox info={INSTANCE_RECONNECTING} tone="info" />
+                  <ErrorInfoBox info={resolveInstanceReconnecting(selfHosted)} tone="info" />
                 </div>
               )
             ) : hasError ? (
-              <ErrorDetail error={displayError} />
+              <ErrorDetail error={displayError} selfHosted={selfHosted} />
             ) : null}
 
             {!hasError && status !== "disconnected" && (

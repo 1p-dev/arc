@@ -78,6 +78,24 @@ export const APP_ANSWER_METHODS: ReadonlySet<string> = new Set([
  */
 export const APP_SESSION_METHODS: ReadonlySet<string> = new Set(["apps.session.mint", "apps.session.renew"]);
 
+/**
+ * Recording one-time whole-site app confirmation: no app's connection may confirm itself or another app, this
+ * installation's included. Only the operator's own paired device confirms (`apps/site-wide-rpc.ts`).
+ */
+export const APP_SITE_WIDE_CONFIRM_METHOD = "apps.siteWide.confirm";
+
+/**
+ * Configurable page writes: no app's connection may create, update, delete, or reset pages, this installation's
+ * included. `apps.session.mint` grants whole-site reach from stored `scope: "site"` items in `apps.pages`, so
+ * letting an app call `apps.pages.create` or `apps.pages.update` would let an app make itself whole-site.
+ */
+export const APP_PAGE_WRITE_METHODS: ReadonlySet<string> = new Set([
+  "apps.pages.create",
+  "apps.pages.update",
+  "apps.pages.delete",
+  "apps.pages.reset",
+]);
+
 /** Method families an app never reaches. */
 export const APP_REFUSED_PREFIXES: readonly string[] = ["flow.runtime."];
 
@@ -98,7 +116,11 @@ export function appMethodRefusal(
       details: { code: APP_SESSION_ENDED_CODE },
     });
   }
-  if (APP_SESSION_METHODS.has(method)) {
+  if (
+    APP_SESSION_METHODS.has(method) ||
+    method === APP_SITE_WIDE_CONFIRM_METHOD ||
+    APP_PAGE_WRITE_METHODS.has(method)
+  ) {
     return refused(method);
   }
   // This installation's apps are the operator, like the UI (Frank, 24 Nov 2026, 23:00-23:03): nothing else here

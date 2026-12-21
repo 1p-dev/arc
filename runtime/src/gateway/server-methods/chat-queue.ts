@@ -180,11 +180,14 @@ function resolveComposerQueueService(): GatewayComposerQueueService {
       return { ok: true, queue: publish(params.sessionKey) };
     },
     resumeComposerQueue: (params) => {
+      const now = Date.now();
       store.setComposerQueuePaused({
         sessionKey: params.sessionKey,
         paused: false,
         pauseReason: null,
+        now,
       });
+      store.releaseCooldownWait(params.sessionKey, now);
       return { ok: true, queue: publish(params.sessionKey) };
     },
     reorderComposerQueue: (params) => {
@@ -192,6 +195,8 @@ function resolveComposerQueueService(): GatewayComposerQueueService {
       return { ok: true, queue: publish(params.sessionKey) };
     },
     notifySessionTurnEnded: () => {},
+    releaseCooldownWait: (sessionKey) => store.releaseCooldownWait(sessionKey, Date.now()),
+    clearCooldownWaitOnStop: (sessionKey) => store.clearCooldownWaitOnStop(sessionKey, Date.now()),
   };
 }
 
@@ -554,7 +559,12 @@ export async function enqueueComposerQueueMessage(params: {
 
   // A row that already states its provenance (hosted owner, app, software caller) keeps exactly that, and no stamp.
   const statedProvenance = composerStatedProvenance(params.client, canonicalKey);
-  const steerProvenance = hostedOwner ? undefined : composerSteerProvenance(params.client, canonicalKey);
+  const { editor, steerProvenance: editorSteerProvenance } = composerRowEditor(params.client, canonicalKey);
+  const steerProvenance = hostedOwner ? undefined : editorSteerProvenance;
+  const composerAuthor = {
+    ...editor,
+    ownerAuthority: editor.ownerAuthority || hostedOwner,
+  };
 
   const service = resolveComposerQueueService();
   const enqueued = service.enqueueComposerMessage({
@@ -582,6 +592,7 @@ export async function enqueueComposerQueueMessage(params: {
     ...(hasModelOverride ? { modelOverrideAuthorized: true as const } : {}),
     ...(hostedOwner ? { ownerTurnAuthorized: true as const } : {}),
     ...(steerProvenance ? { steerProvenance } : {}),
+    composerAuthor,
   });
 
   if (enqueued.status !== "queued" || !enqueued.item) {
@@ -948,7 +959,7 @@ export const chatQueueHandlers: GatewayRequestHandlers = {
     respond(true, res, undefined);
   },
 
-  "chat.queue.resume": ({ params, respond, client }) => {
+  "chat.queue.resume": async ({ params, respond, context, client }) => {
     if (!validateChatQueueResumeParams(params)) {
       respond(
         false,
@@ -973,8 +984,22 @@ export const chatQueueHandlers: GatewayRequestHandlers = {
       respond(false, appRefusal.payload, appRefusal.error);
       return;
     }
+    const clearedWait = await import("../session-cooldown-wake.runtime.js")
+      .then(({ clearSessionCooldownWait }) => clearSessionCooldownWait(canonicalKey))
+      .catch(() => false);
     const service = resolveComposerQueueService();
     const res = service.resumeComposerQueue({ sessionKey: canonicalKey });
+    if (clearedWait) {
+      const connIds = context?.getSessionEventSubscriberConnIds?.();
+      if (connIds && connIds.size > 0) {
+        context?.broadcastToConnIds?.(
+          "sessions.changed",
+          { sessionKey: canonicalKey, phase: "patch", ts: Date.now() },
+          connIds,
+          { dropIfSlow: true },
+        );
+      }
+    }
     respond(true, res, undefined);
   },
 

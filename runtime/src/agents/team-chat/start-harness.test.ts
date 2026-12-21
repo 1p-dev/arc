@@ -876,9 +876,10 @@ describe("teammate start of a harness agent: project", () => {
   });
 
   it("leaves the harness start rules where they were: a starter the rules refuse starts nothing in any project", async () => {
+    const resolveProject = vi.fn(() => TESTING);
     const { deps, spawned } = setup({
       mayStartHarness: async () => false,
-      startProject: projectDeps({ [TESTING]: ["main", "claude"] }),
+      startProject: { ...projectDeps({ [TESTING]: ["main", "claude"] }), resolveProject },
     });
 
     const answer = await startHarnessTeammate(
@@ -888,7 +889,52 @@ describe("teammate start of a harness agent: project", () => {
     );
 
     expect(answer.status).not.toBe("accepted");
+    expect(resolveProject).not.toHaveBeenCalled();
     expect(spawned).toHaveLength(0);
+  });
+
+  it("resolves the start project once and passes it with the starter session to the early agent-use check", async () => {
+    const readFacts = vi.fn(async () => ({ kind: "pooled" as const, harness: "Claude Code", anyAllowed: true }));
+    const resolveProject = vi.fn((value: string) => {
+      if (value === TESTING || value.toLowerCase() === "harness testing") {
+        return TESTING;
+      }
+      throw new Error("project_not_found");
+    });
+    const sessionProject = vi.fn(() => "proj-home");
+    const { deps, spawned } = setup({
+      startProject: {
+        ...projectDeps({ [TESTING]: ["main", "claude"] }),
+        resolveProject,
+        sessionProject,
+      },
+      agentUse: { readFacts },
+    });
+
+    const explicitAnswer = await startHarnessTeammate(
+      { ...START, project: "Harness Testing" },
+      { ...TURN, agentSessionKey: "agent:main:main" },
+      deps,
+    );
+    expect(explicitAnswer).toMatchObject({ status: "accepted" });
+    expect(resolveProject).toHaveBeenCalledTimes(1);
+    expect(readFacts).toHaveBeenCalledWith("claude", {
+      starterSessionKey: "agent:main:main",
+      projectId: TESTING,
+    });
+    expect(spawned[0].params).toMatchObject({ projectId: TESTING });
+
+    // Without an explicit project, passes only starterSessionKey so the scope reader resolves the starter's project,
+    // and leaves spawn projectId unset.
+    readFacts.mockClear();
+    resolveProject.mockClear();
+    const implicitAnswer = await startHarnessTeammate(START, TURN, deps);
+    expect(implicitAnswer).toMatchObject({ status: "accepted" });
+    expect(resolveProject).not.toHaveBeenCalled();
+    expect(readFacts).toHaveBeenCalledWith("claude", {
+      starterSessionKey: MANAGER,
+    });
+    expect(spawned[1].params).not.toHaveProperty("projectId");
   });
 });
 

@@ -28,11 +28,21 @@ import { ErrorCodes, errorShape } from "../gateway/protocol/index.js";
 import { isOperatorCaller } from "../gateway/server-methods/agent-config-writer.js";
 import type { GatewayRequestHandlers, RespondFn } from "../gateway/server-methods/types.js";
 import { getProject } from "../projects/store.js";
+import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 import { getAppCredentialStore, type AppCredentialStore } from "./app-credential.js";
-import { APP_SESSION_MINTED_EVT, APPS_METHOD_FAILED_EVT, appsLog, safeErrorCode, type AppsLog } from "./apps-log.js";
+import {
+  APP_SESSION_MINTED_EVT,
+  APP_SITE_WIDE_MINT_EVT,
+  APPS_METHOD_FAILED_EVT,
+  appsLog,
+  safeErrorCode,
+  type AppsLog,
+} from "./apps-log.js";
+import { findSiteWideAppItem, isPageId } from "./pages.js";
 import { appConnectionOf, appScopesAtMint } from "./permissions/index.js";
-import { readAppRef, readProjectId } from "./placements.js";
-import { appRefKey, type AppEntry, type AppRef } from "./types.js";
+import { readAppPages, readAppRef, readProjectId } from "./placements.js";
+import { hasAppSiteWideConfirm, siteWideConfirmMissingMessage, siteWideConfirmReason } from "./site-wide-confirm.js";
+import { appRefKey, type AppEntry, type AppPage, type AppRef } from "./types.js";
 
 export const APPS_SESSION_MINT_METHOD = "apps.session.mint";
 export const APPS_SESSION_RENEW_METHOD = "apps.session.renew";
@@ -50,10 +60,19 @@ export type AppSessionDeps = {
   getApp: (ref: AppRef) => Promise<AppEntry | null>;
   /** Does the project store hold this project. */
   projectExists?: (projectId: string) => boolean;
+  /** Reads stored configurable pages (`apps.pages`) so mint resolves `scope: "site"` server-side. */
+  readPages?: () => AppPage[];
+  /** Checks whether `ref` has a recorded one-time whole-site confirmation in `apps.siteWide`. */
+  hasSiteWideConfirm?: (ref: AppRef) => boolean;
+  /** Checks whether `projectId` is a pretend project (fail closed on throw). */
+  isPretendProject?: (projectId: string) => boolean;
+  /** Override for `appIsThisInstallations` in tests standing in for a downloaded app. */
+  isThisInstallations?: (app: Pick<AppRef, "source" | "name"> & { projectId?: string }) => boolean;
   log?: AppsLog;
 };
 
 export const APP_INVALID_PROJECT_CODE = "invalid_project";
+export const APP_SITE_WIDE_NOT_CONFIRMED_CODE = "site_wide_not_confirmed";
 
 /** The project an Arc app's credential is scoped to: undefined for none named, null for one that is not there. */
 function readScopeProjectId(params: unknown, projectExists: (projectId: string) => boolean): string | null | undefined {
@@ -138,6 +157,34 @@ export function createAppSessionHandlers(deps: AppSessionDeps): GatewayRequestHa
           respond(true, entry);
           return;
         }
+        // Site-wide scope is read strictly from stored `apps.pages` by optional `(pageId, itemId)`, never from any
+        // frame/request claim (`siteWide`, `allProjects`, `scope`). With no matching `scope: "site"` item for `ref`,
+        // `siteWide` stays false.
+        const rawPageId = params && typeof params === "object" ? (params as { pageId?: unknown }).pageId : undefined;
+        const rawItemId = params && typeof params === "object" ? (params as { itemId?: unknown }).itemId : undefined;
+        const siteWideItem =
+          isPageId(rawPageId) && isPageId(rawItemId)
+            ? findSiteWideAppItem((deps.readPages ?? readAppPages)(), ref, rawPageId, rawItemId)
+            : null;
+        if (siteWideItem) {
+          const effectiveScopeProjectId =
+            ref.source === "project" ? ref.projectId : (scopeProjectId ?? DEFAULT_PROJECT_ID);
+          const confirmReason = siteWideConfirmReason({
+            ref,
+            scopeProjectId: effectiveScopeProjectId,
+            ...(deps.isThisInstallations ? { isThisInstallations: deps.isThisInstallations } : {}),
+            ...(deps.isPretendProject ? { isPretendProject: deps.isPretendProject } : {}),
+          });
+          if (confirmReason !== null && !(deps.hasSiteWideConfirm ?? hasAppSiteWideConfirm)(ref)) {
+            respond(true, {
+              ok: false,
+              code: APP_SITE_WIDE_NOT_CONFIRMED_CODE,
+              reason: confirmReason,
+              message: siteWideConfirmMissingMessage(confirmReason),
+            });
+            return;
+          }
+        }
         // Whether the minting device itself carries owner authority, by the owner resolver's own test: an app never gets
         // more than the device that opened it (the #208 delta look, R7-1).
         const mintedByOwner = connectionCarriesOwnerAuthority({ scopes: client?.connect?.scopes });
@@ -149,15 +196,27 @@ export function createAppSessionHandlers(deps: AppSessionDeps): GatewayRequestHa
           // The minting device's own scopes for this installation's apps: an app never holds more than that device.
           scopes: appScopesAtMint(ref, client?.connect?.scopes),
           ...(scopeProjectId ? { scopeProjectId } : {}),
+          ...(siteWideItem
+            ? { siteWide: true, siteWidePageId: siteWideItem.pageId, siteWideItemId: siteWideItem.itemId }
+            : {}),
         });
         // The app only: the instance id is the frame's address, a capability, and stays out of the log.
         log.info({ evt: APP_SESSION_MINTED_EVT, app: appRefKey(ref) });
+        if (record.siteWide && record.siteWidePageId && record.siteWideItemId) {
+          log.info({
+            evt: APP_SITE_WIDE_MINT_EVT,
+            app: appRefKey(ref),
+            pageId: record.siteWidePageId,
+            itemId: record.siteWideItemId,
+          });
+        }
         respond(true, {
           ok: true,
           credential: record.credential, // secret-scan-ok -- the wire field, not a value
           instanceId: record.instanceId,
           src: appFrameSrc(record.instanceId),
           expiresAt: record.expiresAt,
+          ...(record.siteWide === true ? { siteWide: true } : {}),
         });
       } catch (error) {
         fault(respond, log, APPS_SESSION_MINT_METHOD, error);
@@ -192,6 +251,31 @@ export function createAppSessionHandlers(deps: AppSessionDeps): GatewayRequestHa
           store.revokeForApp(record.ref);
           respond(true, ENDED);
           return;
+        }
+        if (record.siteWide) {
+          const stillSiteWide =
+            findSiteWideAppItem(
+              (deps.readPages ?? readAppPages)(),
+              record.ref,
+              record.siteWidePageId,
+              record.siteWideItemId,
+            ) !== null;
+          if (!stillSiteWide) {
+            store.revoke(credential);
+            respond(true, ENDED);
+            return;
+          }
+          const confirmReason = siteWideConfirmReason({
+            ref: record.ref,
+            scopeProjectId: record.scopeProjectId,
+            ...(deps.isThisInstallations ? { isThisInstallations: deps.isThisInstallations } : {}),
+            ...(deps.isPretendProject ? { isPretendProject: deps.isPretendProject } : {}),
+          });
+          if (confirmReason !== null && !(deps.hasSiteWideConfirm ?? hasAppSiteWideConfirm)(record.ref)) {
+            store.revoke(credential);
+            respond(true, ENDED);
+            return;
+          }
         }
         const renewed = store.renew(credential);
         respond(true, renewed ? { ok: true, expiresAt: renewed.expiresAt } : ENDED);

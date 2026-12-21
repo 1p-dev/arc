@@ -4,35 +4,75 @@ import {
   AlertCircle,
   ArrowRight,
   ArrowUpRight,
+  CheckCircle2,
+  ChevronDown,
   ExternalLink,
   Laptop,
   Layers,
+  LogIn,
+  Monitor,
   PlugZap,
+  Plus,
   RefreshCw,
+  Server,
+  Wrench,
 } from "lucide-react";
 import { toast } from "sonner";
 import EmptyState from "@/components/EmptyState";
 import { SECTION_LIST_CLASS } from "@/components/SectionHeader";
 import { SegmentedFilter } from "@/components/SegmentedFilter";
+import { PlanTag } from "@/components/provider-detail/PlanTag";
+import { AccountRowName } from "@/components/settings/AccountRowName";
 import { ADMIN_ACTION_BUTTON_CLASS } from "@/components/settings/AdminSettingRow";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Notice, NoticeEnd, NoticeText } from "@/components/ui/notice";
-import { DEFAULT_POOL_NAME } from "@/gateway/accountPools";
+import { DEFAULT_POOL_ID, DEFAULT_POOL_NAME } from "@/gateway/accountPools";
+import {
+  lookupSignInQuota,
+  useHarnessManagerSource,
+  type MachineSignInRecord,
+  type MachinesViewData,
+} from "@/gateway/harnessManager";
 import { inlineChain, type HarnessOnLimit, type HarnessPoolView } from "@/gateway/harnessPool";
 import { useGateway } from "@/gateway/hooks";
+import { invalidateProviderUsage } from "@/gateway/providerUsage";
 import { saveRoutingProfile } from "@/gateway/routingProfiles";
-import { availabilityToneClasses } from "@/lib/modelAvailability";
+import { availabilityToneClasses, UNAVAILABLE_CONFIG_ROW_CLASSES } from "@/lib/modelAvailability";
+import { PLAYER_ONE_MARK_DATA_URI } from "@/lib/player-one-mark";
 import { cn } from "@/lib/utils";
+import { useOptionalSiteAssist } from "@/site-assist/SiteAssistContext";
+import {
+  canReauthSignInRow,
+  formatInstallEvidence,
+  formatSignInQuotaLine,
+  instancesForHarness,
+  offlineNextAction,
+  signInHomeLabel,
+  signInPrimaryLabel,
+  type HarnessInventoryInstance,
+  type HarnessSetupTarget,
+  type SignInQuotaLine,
+} from "./harness-inventory-model";
+import { HarnessSetupDialog } from "./HarnessSetupDialog";
 import { HarnessesSkeleton } from "./HarnessesSkeleton";
 import {
+  COARSE_TOUCH_REACH,
   HARNESS_PILL_BASE,
   HARNESS_STATUS_MUTED_CLASS,
   HARNESS_STATUS_OK_CLASS,
+  HARNESS_STATUS_WORKING_CLASS,
   HarnessLogo,
+  NotAvailableYet,
+  RunningChatsLink,
 } from "./HarnessVisualParts";
+import { signInPlaceLabel } from "./machines-model";
 import {
   harnessLabel,
   harnessPath,
+  harnessTransportMode,
+  MACHINE_HARNESSES,
   MACHINES_TAB_PATH,
   ON_LIMIT_OPTIONS,
   plural,
@@ -41,7 +81,16 @@ import {
   standingOf,
 } from "./model";
 
-const PRIMARY_ENDPOINT_IDS = new Set(["claude", "codex", "gemini"]);
+const QUOTA_LINE_TONE: Record<SignInQuotaLine["tone"], string> = {
+  quiet: "text-muted-foreground",
+  automatic: "font-medium text-[hsl(var(--tone-warning-fg))]",
+  alert: "font-medium text-destructive",
+};
+
+function poolTabHref(poolId: string | undefined): string {
+  const target = poolId?.trim() || DEFAULT_POOL_ID;
+  return `/admin/accounts?pool=${encodeURIComponent(target)}`;
+}
 
 function formatModelChain(view: HarnessPoolView | undefined): string {
   if (!view?.rule) return "Default from pool";
@@ -100,12 +149,596 @@ export function countHarnessWarnings(views: Record<string, HarnessPoolView>, now
   return count;
 }
 
+function HarnessInventoryRow({
+  id,
+  view,
+  instances,
+  machinesLoading,
+  machinesSupported,
+  machinesError,
+  quotaByKey,
+  quotaSupported,
+  now,
+  savingLimit,
+  reauthingId,
+  onChangeLimit,
+  onOpenSetup,
+  onRenameSignIn,
+  onSignInAgain,
+  onRetryMachines,
+}: {
+  id: string;
+  view: HarnessPoolView | undefined;
+  instances: readonly HarnessInventoryInstance[];
+  machinesLoading: boolean;
+  machinesSupported: boolean;
+  machinesError: string | null;
+  quotaByKey: Readonly<Record<string, NonNullable<MachinesViewData["quotaByKey"][string]>>>;
+  quotaSupported: boolean;
+  now: number;
+  savingLimit: boolean;
+  reauthingId: string | null;
+  onChangeLimit: (next: HarnessOnLimit) => void;
+  onOpenSetup: (target: HarnessSetupTarget) => void;
+  onRenameSignIn: (profileId: string, nextName: string) => Promise<void>;
+  onSignInAgain: (signIn: MachineSignInRecord) => Promise<void>;
+  onRetryMachines?: () => void;
+}) {
+  const [open, setOpen] = useState(id === "antigravity" || id === "claude");
+  const [editingSignInId, setEditingSignInId] = useState<string | null>(null);
+
+  const name = harnessLabel(id);
+  const mode = harnessTransportMode(id, view);
+  const isMachine = mode === "machine-signed-in";
+
+  const poolId = view?.poolId?.trim() || DEFAULT_POOL_ID;
+  const poolName = view?.poolName?.trim() || DEFAULT_POOL_NAME;
+  const standing = poolStandingSummary(view, now);
+  const { reporting, connectors } = reportingSummary(view);
+  const onLimit: HarnessOnLimit = view?.onLimit ?? "fallover";
+  const canToggleLimit = Boolean(view?.profile && view?.rule);
+
+  const onlineCount = instances.filter((i) => i.online).length;
+  const totalSignIns = instances.reduce((sum, i) => sum + i.signIns.length, 0);
+  const instanceRunningCount = instances.reduce((sum, i) => sum + i.runningCount, 0);
+  const viewRunningCount = (view?.sessions ?? []).filter(
+    (s) => s.liveTurn || (s.state === "running" && !s.halted),
+  ).length;
+  const runningCount = Math.max(instanceRunningCount, viewRunningCount);
+  const totalSessionsCount = (view?.sessions.length ?? 0) + (view?.olderSessions?.total ?? 0);
+
+  const summaryBits: string[] = [];
+  if (instances.length > 0) {
+    summaryBits.push(plural(instances.length, "computer"));
+    summaryBits.push(onlineCount > 0 ? `${onlineCount} online` : "offline");
+    if (totalSignIns > 0) summaryBits.push(plural(totalSignIns, "sign-in"));
+  } else if (machinesLoading) {
+    summaryBits.push("Checking computers…");
+  } else if (machinesError) {
+    summaryBits.push("Computers could not be loaded");
+  } else if (!machinesSupported) {
+    if (isMachine) {
+      summaryBits.push("Pays with machine sign-ins");
+    } else {
+      summaryBits.push(plural(totalSessionsCount, "session"));
+    }
+  } else {
+    summaryBits.push("Not checked on any computer yet");
+  }
+  if (!isMachine) {
+    summaryBits.push(`Fallback: ${poolName}`);
+  } else if (instances.length === 0 && !machinesSupported && !machinesLoading) {
+    summaryBits.push("no account pool");
+  }
+
+  const instancesHeadingId = `harness-instances-heading-${id}`;
+  const defaultsHeadingId = `harness-defaults-heading-${id}`;
+
+  return (
+    <li data-harness-inventory-row={id} data-harness-overview-row={id}>
+      <Collapsible open={open} onOpenChange={setOpen}>
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
+          <CollapsibleTrigger asChild>
+            <button
+              type="button"
+              aria-expanded={open}
+              data-harness-inventory-toggle={id}
+              className="flex min-w-[min(100%,11rem)] flex-1 items-center gap-3 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-11"
+            >
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[hsl(var(--tile-chip))]">
+                <HarnessLogo id={id} name={name} />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="truncate text-sm font-semibold text-foreground">{name}</span>
+                  <span className={cn(HARNESS_PILL_BASE, HARNESS_STATUS_MUTED_CLASS)}>
+                    {isMachine ? (
+                      <>
+                        <Laptop className="h-3 w-3 shrink-0" aria-hidden="true" />
+                        Machine sign-in
+                      </>
+                    ) : (
+                      <>
+                        <PlugZap className="h-3 w-3 shrink-0" aria-hidden="true" />
+                        Arc endpoint
+                      </>
+                    )}
+                  </span>
+                  {runningCount > 0 ? (
+                    <span className={cn(HARNESS_PILL_BASE, HARNESS_STATUS_WORKING_CLASS)}>
+                      {runningCount} running
+                    </span>
+                  ) : null}
+                </div>
+                <p className="mt-0.5 text-xs text-muted-foreground">{summaryBits.join(" · ")}</p>
+              </div>
+              <ChevronDown
+                className={cn(
+                  "h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-150 motion-reduce:transition-none",
+                  open && "rotate-180",
+                )}
+                aria-hidden="true"
+              />
+            </button>
+          </CollapsibleTrigger>
+
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            {!isMachine ? (
+              <Link
+                to={poolTabHref(poolId)}
+                data-harness-pool-link={poolId}
+                className="inline-flex h-8 items-center gap-1 rounded-full [corner-shape:round] px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-11"
+              >
+                <Layers className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span className="max-w-[12rem] truncate">{poolName}</span>
+                <ArrowUpRight className="h-3 w-3 shrink-0" aria-hidden="true" />
+              </Link>
+            ) : (
+              <Button
+                asChild
+                variant="ghost"
+                size="sm"
+                className="h-8 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground [@media(pointer:coarse)]:min-h-11"
+              >
+                <Link to={MACHINES_TAB_PATH}>
+                  Open Machines
+                  <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                </Link>
+              </Button>
+            )}
+
+            <Button
+              asChild
+              variant="ghost"
+              size="sm"
+              className="h-8 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground [@media(pointer:coarse)]:min-h-11"
+            >
+              <Link to={harnessPath(id)} aria-label={`Configure ${name}`}>
+                Configure
+                <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              </Link>
+            </Button>
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              aria-label={`Set up ${name}`}
+              data-harness-setup-trigger={id}
+              onClick={() =>
+                onOpenSetup({
+                  harnessId: id,
+                  harnessLabel: name,
+                  isMachineSignIn: isMachine,
+                })
+              }
+              className="h-8 gap-1.5 rounded-full [corner-shape:round] px-3 text-xs [@media(pointer:coarse)]:min-h-11"
+            >
+              <Wrench className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              Set up
+            </Button>
+          </div>
+        </div>
+
+        <CollapsibleContent className="border-t border-border">
+          <div className="divide-y divide-border px-4 py-1 sm:px-5">
+            {/* 1. Configured instances by computer and OS */}
+            <section aria-labelledby={instancesHeadingId} className="space-y-2 py-3">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h2 id={instancesHeadingId} className="text-xs font-semibold text-foreground">
+                  Configured instances
+                </h2>
+                <span className="text-xs text-muted-foreground">
+                  Installed software, sign-ins and running sessions shown separately
+                </span>
+              </div>
+
+              {machinesLoading && instances.length === 0 ? (
+                <p role="status" className="text-xs text-muted-foreground" data-harness-instances-loading>
+                  Loading computers…
+                </p>
+              ) : machinesError && instances.length === 0 ? (
+                <Notice role="status" tone="warning" compact>
+                  <AlertCircle aria-hidden="true" />
+                  <NoticeText>{machinesError}</NoticeText>
+                  {onRetryMachines ? (
+                    <NoticeEnd>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className={cn(ADMIN_ACTION_BUTTON_CLASS, "[@media(pointer:coarse)]:min-h-11")}
+                        onClick={onRetryMachines}
+                      >
+                        Try again
+                      </Button>
+                    </NoticeEnd>
+                  ) : null}
+                </Notice>
+              ) : !machinesSupported && instances.length === 0 ? (
+                <p className="text-xs text-muted-foreground">
+                  Computer inventory: <NotAvailableYet />
+                </p>
+              ) : instances.length === 0 ? (
+                <p className="text-xs text-muted-foreground">
+                  Not checked or recorded on any computer yet. Use Set up to install or check {name} on a computer.
+                </p>
+              ) : (
+                <div className="divide-y divide-border">
+                  {instances.map((inst) => {
+                    const MachineIcon =
+                      inst.machineKind === "sidekick"
+                        ? Laptop
+                        : inst.machineKind === "local"
+                          ? Server
+                          : Monitor;
+                    const offlineHint = offlineNextAction(inst);
+                    return (
+                      <div
+                        key={inst.machineName}
+                        data-harness-instance={`${id}:${inst.machineName}`}
+                        className={cn(
+                          "space-y-2 py-2.5",
+                          inst.extensionNotInstalled && UNAVAILABLE_CONFIG_ROW_CLASSES,
+                        )}
+                      >
+                        {/* Computer header: software state vs running sessions kept apart */}
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs">
+                            <MachineIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                            <span className="truncate font-medium text-foreground">{inst.machineName}</span>
+                            <Badge variant="outline" className="[corner-shape:round]">
+                              {inst.osLabel}
+                            </Badge>
+                            <span
+                              className={cn(
+                                "inline-flex items-center gap-1.5 text-xs",
+                                inst.connectionKind === "damaged"
+                                  ? "font-medium text-destructive"
+                                  : "text-muted-foreground",
+                              )}
+                            >
+                              <span
+                                className={cn(
+                                  "h-1.5 w-1.5 shrink-0 rounded-full [corner-shape:round]",
+                                  inst.connectionKind === "online"
+                                    ? "bg-emerald-500"
+                                    : inst.connectionKind === "damaged"
+                                      ? "bg-destructive"
+                                      : "bg-muted-foreground/50",
+                                )}
+                                aria-hidden="true"
+                              />
+                              {inst.connectionKind === "ssh"
+                                ? "SSH"
+                                : inst.connectionKind === "damaged"
+                                  ? "Damaged"
+                                  : inst.connectionKind === "online"
+                                    ? "Online"
+                                    : "Offline"}
+                            </span>
+                            {inst.extensionNotInstalled ? (
+                              <span
+                                className="font-medium text-[hsl(var(--tone-warning-fg))]"
+                                title={inst.missingExtensionHint}
+                              >
+                                Extension not installed
+                              </span>
+                            ) : (
+                              <span className="text-muted-foreground" data-harness-install-status={inst.installEvidence.kind}>
+                                {formatInstallEvidence(inst.installEvidence, now)}
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2 text-xs">
+                            <RunningChatsLink
+                              count={inst.runningCount}
+                              label={`sessions of ${name} on ${inst.machineName}`}
+                              firstSessionKey={inst.firstRunningSessionKey}
+                              fallbackHarnessId={id}
+                            />
+                            {inst.staleSessions > 0 ? (
+                              <span className="font-medium text-[hsl(var(--tone-warning-fg))]">
+                                · {plural(inst.staleSessions, "stale session")}
+                              </span>
+                            ) : null}
+                            {isMachine && inst.supportsMultipleSignIns ? (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                data-add-signin-on-machine={inst.machineName}
+                                onClick={() =>
+                                  onOpenSetup({
+                                    harnessId: id,
+                                    harnessLabel: name,
+                                    isMachineSignIn: true,
+                                    defaultMachine: inst.machineName,
+                                    initialMode: "extra-home",
+                                  })
+                                }
+                                className="h-7 gap-1 rounded-full [corner-shape:round] px-2 text-xs text-muted-foreground hover:text-foreground [@media(pointer:coarse)]:min-h-11"
+                              >
+                                <Plus className="h-3 w-3 shrink-0" aria-hidden="true" />
+                                Add another sign-in
+                              </Button>
+                            ) : null}
+                          </div>
+                        </div>
+
+                        {offlineHint ? (
+                          <p
+                            className={cn(
+                              "pl-5 text-xs",
+                              offlineHint.showDevicesLink
+                                ? "text-[hsl(var(--tone-warning-fg))]"
+                                : "text-muted-foreground",
+                            )}
+                            data-harness-instance-offline={inst.machineName}
+                          >
+                            {offlineHint.text}
+                            {offlineHint.showDevicesLink ? (
+                              <>
+                                {" "}
+                                <Link
+                                  to="/admin/devices"
+                                  className={cn(
+                                    COARSE_TOUCH_REACH,
+                                    "inline-flex items-center underline underline-offset-2 hover:text-foreground",
+                                  )}
+                                >
+                                  Devices
+                                </Link>
+                              </>
+                            ) : null}
+                          </p>
+                        ) : null}
+
+                        {/* Sign-ins under this computer (machine-signed-in harnesses) */}
+                        {isMachine && inst.signIns.length > 0 ? (
+                          <div className="space-y-1.5 pl-5">
+                            {inst.signIns.map((signIn) => {
+                              const homeLabel = signInHomeLabel(signIn);
+                              const customName = signIn.customName?.trim() || undefined;
+                              const defaultName =
+                                signIn.email?.trim() ||
+                                (signIn.probeStatus === "offline"
+                                  ? "Offline"
+                                  : signIn.signedIn
+                                    ? homeLabel
+                                    : "Not signed in");
+                              const displayName = signInPrimaryLabel(signIn);
+                              const quota = quotaSupported ? lookupSignInQuota(quotaByKey, signIn) : null;
+                              const quotaLine = formatSignInQuotaLine(signIn, quota, quotaSupported, now);
+                              const isReauthing = signIn.reauthInProgress === true || reauthingId === signIn.id;
+                              const reauthCheck = canReauthSignInRow(inst, signIn);
+                              const reauthDisabled = isReauthing || !reauthCheck.allowed;
+
+                              return (
+                                <div
+                                  key={signIn.id}
+                                  data-harness-instance-signin={signIn.id}
+                                  className="group space-y-0.5 py-1 text-xs"
+                                >
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                                      {signIn.profileId ? (
+                                        <AccountRowName
+                                          name={displayName}
+                                          customName={customName}
+                                          defaultName={defaultName}
+                                          editing={editingSignInId === signIn.id}
+                                          onEditingChange={(isEditing) =>
+                                            setEditingSignInId(isEditing ? signIn.id : null)
+                                          }
+                                          onRename={(nextName) => onRenameSignIn(signIn.profileId!, nextName)}
+                                        />
+                                      ) : (
+                                        <span
+                                          className={cn(
+                                            "truncate font-medium",
+                                            signIn.signedIn || signIn.probeStatus === "offline"
+                                              ? "text-foreground"
+                                              : "text-destructive",
+                                          )}
+                                        >
+                                          {displayName}
+                                        </span>
+                                      )}
+                                      {displayName !== homeLabel ? (
+                                        <span className="text-muted-foreground">· {homeLabel}</span>
+                                      ) : null}
+                                      {signIn.email && displayName !== signIn.email ? (
+                                        <span className="truncate text-muted-foreground">· {signIn.email}</span>
+                                      ) : null}
+                                      <PlanTag plan={signIn.plan} className="[corner-shape:round]" />
+                                    </div>
+
+                                    <div className="flex shrink-0 items-center gap-2">
+                                      <span
+                                        className={cn(
+                                          "text-xs",
+                                          signIn.signedIn || signIn.probeStatus === "offline"
+                                            ? "text-muted-foreground"
+                                            : "font-medium text-destructive",
+                                        )}
+                                      >
+                                        {signIn.probeStatus === "offline"
+                                          ? "Offline"
+                                          : signIn.signedIn
+                                            ? "Signed in"
+                                            : "Signed out"}
+                                      </span>
+                                      <Button
+                                        type="button"
+                                        variant={signIn.signedIn ? "ghost" : "outline"}
+                                        size="sm"
+                                        disabled={reauthDisabled}
+                                        aria-label={`Sign in again for ${displayName}`}
+                                        title={reauthCheck.allowed === false ? reauthCheck.reason : undefined}
+                                        onClick={() => void onSignInAgain(signIn)}
+                                        data-harness-instance-signin-reauth={signIn.id}
+                                        className={cn(
+                                          "h-7 gap-1 rounded-full [corner-shape:round] px-2.5 text-xs [@media(pointer:coarse)]:min-h-11",
+                                          signIn.signedIn && "text-muted-foreground hover:text-foreground",
+                                        )}
+                                      >
+                                        <LogIn className="h-3 w-3 shrink-0" aria-hidden="true" />
+                                        {isReauthing ? "Signing in…" : "Sign in again"}
+                                      </Button>
+                                    </div>
+                                  </div>
+
+                                  {quotaLine ? (
+                                    <p
+                                      className={cn("text-xs tabular-nums", QUOTA_LINE_TONE[quotaLine.tone])}
+                                      data-harness-signin-quota={signIn.id}
+                                    >
+                                      {quotaLine.text}
+                                    </p>
+                                  ) : null}
+                                </div>
+                              );
+                            })}
+
+                            {inst.isWindows ? (
+                              <p className="text-xs text-muted-foreground" data-windows-single-store-note>
+                                Native Windows supports one isolated sign-in store per computer (multiple sessions can
+                                still share it).
+                              </p>
+                            ) : null}
+                          </div>
+                        ) : isMachine && inst.installed ? (
+                          <p className="pl-5 text-xs text-muted-foreground">
+                            No coder sign-ins reported on {inst.machineName} yet.{" "}
+                            {inst.isWindows
+                              ? "Native Windows uses one isolated sign-in store per computer (without limiting concurrent sessions)."
+                              : null}
+                          </p>
+                        ) : null}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+
+            {/* 2. Fallback defaults (endpoint-routed harnesses) — flat heading-led section */}
+            {!isMachine ? (
+              <section aria-labelledby={defaultsHeadingId} className="space-y-2 py-3 text-xs">
+                <h2 id={defaultsHeadingId} className="text-xs font-semibold text-foreground">
+                  Fallback defaults
+                </h2>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex min-w-0 flex-wrap items-center gap-x-6 gap-y-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-muted-foreground">Fallback pool:</span>
+                      <Link
+                        to={poolTabHref(poolId)}
+                        data-harness-fallback-pool-link={poolId}
+                        className={cn(
+                          COARSE_TOUCH_REACH,
+                          "inline-flex items-center gap-1 font-medium text-foreground underline-offset-2 hover:underline",
+                        )}
+                      >
+                        {poolName}
+                        <ArrowUpRight className="h-3 w-3 text-muted-foreground" aria-hidden="true" />
+                      </Link>
+                      <span
+                        className={cn(
+                          HARNESS_PILL_BASE,
+                          "text-[10px]",
+                          standing.tone === "ok"
+                            ? HARNESS_STATUS_OK_CLASS
+                            : standing.tone === "cooling"
+                              ? availabilityToneClasses("intent")
+                              : HARNESS_STATUS_MUTED_CLASS,
+                        )}
+                      >
+                        {standing.text}
+                      </span>
+                    </div>
+
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <span className="shrink-0 text-muted-foreground">Model chain:</span>
+                      <Link
+                        to={PROFILES_PATH}
+                        data-harness-model-chain-link={id}
+                        className={cn(
+                          COARSE_TOUCH_REACH,
+                          "inline-flex min-w-0 items-center gap-1 font-medium text-foreground underline-offset-2 hover:underline",
+                        )}
+                      >
+                        <span className="truncate">{formatModelChain(view)}</span>
+                        <ArrowRight className="h-3 w-3 shrink-0 text-muted-foreground" aria-hidden="true" />
+                      </Link>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 text-muted-foreground">
+                      <span>Reporting:</span>
+                      <span className="text-foreground">{reporting}</span>
+                      {connectors ? (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span>Connectors:</span>
+                          <span className="text-foreground">{connectors}</span>
+                        </>
+                      ) : null}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <span className="text-muted-foreground">At a limit:</span>
+                    <SegmentedFilter<HarnessOnLimit>
+                      label={`When an account reaches its limit for ${name}`}
+                      value={onLimit}
+                      options={[...ON_LIMIT_OPTIONS]}
+                      disabled={!canToggleLimit || savingLimit}
+                      onChange={onChangeLimit}
+                      itemClassName={COARSE_TOUCH_REACH}
+                      onCard
+                    />
+                  </div>
+                </div>
+              </section>
+            ) : null}
+          </div>
+        </CollapsibleContent>
+      </Collapsible>
+    </li>
+  );
+}
+
 /**
- * Harnesses tab overview on Admin > Harnesses (`/admin/harnesses?tab=harnesses`):
- * - Antigravity CLI as one line linking to Machines (and Configure)
- * - Endpoint-routed harnesses showing fallback defaults (Fallback pool, Model chain,
- *   inline At a limit toggle, Reporting/Connectors) with Configure → into each
- *   harness's full detail view (`/admin/harnesses/<name>`).
+ * Harnesses tab inventory on Admin > Harnesses (`/admin/harnesses?tab=harnesses`):
+ * - Built-in native Arc row first, followed by every supported external harness
+ * - Expandable per-computer instances (Linux, WSL, Windows, macOS) keeping installed
+ *   software, sign-ins and running sessions apart, shown even when idle
+ * - Set up wired to direct interactive sign-in (`harnesses.signIns.reauth`) or
+ *   Site Assist prefilled setup (`openWithPrompt(..., { mode: "draft" })`)
+ * - Direct links to each pool's tab (`/admin/accounts?pool=<id>`), Configure,
+ *   Open Machines and Routing profiles.
  */
 export function HarnessesOverviewTab({
   endpointIds,
@@ -114,6 +747,10 @@ export function HarnessesOverviewTab({
   error,
   now,
   reload,
+  machinesData,
+  machinesLoading = false,
+  machinesError = null,
+  reloadMachines,
 }: {
   endpointIds: readonly string[];
   views: Record<string, HarnessPoolView>;
@@ -121,9 +758,18 @@ export function HarnessesOverviewTab({
   error: string | null;
   now: number;
   reload: () => Promise<void>;
+  machinesData?: MachinesViewData | null;
+  machinesLoading?: boolean;
+  machinesError?: string | null;
+  reloadMachines?: (opts?: { forceProbe?: boolean }) => Promise<void>;
 }) {
   const gw = useGateway();
+  const source = useHarnessManagerSource();
+  const siteAssist = useOptionalSiteAssist();
+  const assistAvailable = typeof siteAssist?.openWithPrompt === "function";
   const [savingLimitId, setSavingLimitId] = useState<string | null>(null);
+  const [reauthingId, setReauthingId] = useState<string | null>(null);
+  const [setupTarget, setSetupTarget] = useState<HarnessSetupTarget | null>(null);
 
   const handleLimitChange = async (harnessId: string, next: HarnessOnLimit) => {
     const view = views[harnessId];
@@ -148,6 +794,59 @@ export function HarnessesOverviewTab({
     }
   };
 
+  const handleRenameSignIn = async (profileId: string, nextName: string) => {
+    const customName = nextName.trim();
+    const response = await gw.request("providers.setAccountName", {
+      profileId,
+      name: customName || null,
+    });
+    if (!response.ok) {
+      const message = response.error?.message ?? "The connection name could not be saved.";
+      toast.error(message);
+      throw new Error(message);
+    }
+    invalidateProviderUsage();
+    toast.success(customName ? `Connection named ${customName}.` : "Connection name removed.");
+    if (reloadMachines) await reloadMachines();
+    else await reload();
+  };
+
+  const handleDirectReauth = async (params: { harness: string; machine: string; storeId: string }) => {
+    try {
+      const res = await source.reauthSignIn(params);
+      const place = signInPlaceLabel({ machine: params.machine, storeId: params.storeId });
+      const own =
+        res.status === "already_running"
+          ? `Sign-in is already open on ${place}.`
+          : `Sign-in started on ${place}. Complete it in the browser there.`;
+      toast.success(place === params.machine ? (res.message ?? own) : own);
+      if (reloadMachines) await reloadMachines();
+      else await reload();
+    } catch (err) {
+      const place = signInPlaceLabel({ machine: params.machine, storeId: params.storeId });
+      toast.error(err instanceof Error ? err.message : `Could not start sign-in on ${place}.`);
+      throw err;
+    }
+  };
+
+  const handleSignInAgain = async (signIn: MachineSignInRecord) => {
+    setReauthingId(signIn.id);
+    try {
+      await handleDirectReauth({
+        harness: signIn.harness,
+        machine: signIn.machine,
+        storeId: signIn.storeId,
+      });
+    } finally {
+      setReauthingId(null);
+    }
+  };
+
+  const handleStartAssist = (prompt: string) => {
+    if (!assistAvailable || !siteAssist) return;
+    siteAssist.openWithPrompt(prompt, { mode: "draft" });
+  };
+
   if (loading && Object.keys(views).length === 0) {
     return <HarnessesSkeleton />;
   }
@@ -165,7 +864,7 @@ export function HarnessesOverviewTab({
               type="button"
               size="sm"
               variant="outline"
-              className={ADMIN_ACTION_BUTTON_CLASS}
+              className={cn(ADMIN_ACTION_BUTTON_CLASS, "[@media(pointer:coarse)]:min-h-11")}
               onClick={() => void reload()}
             >
               <RefreshCw className="h-4 w-4" aria-hidden="true" />
@@ -177,26 +876,15 @@ export function HarnessesOverviewTab({
     );
   }
 
-  const agyView = views.antigravity;
-  // Machines, not sign-ins: a machine with sign-in homes has a row per home.
-  const agyOnlineMachines = new Set((agyView?.machines ?? []).filter((m) => m.online).map((m) => m.nodeId)).size;
-  const agyRunningCount = (agyView?.sessions ?? []).filter(
-    (s) => s.liveTurn || (s.state === "running" && !s.halted),
-  ).length;
-
-  const primaryIds: string[] = [];
-  const otherIds: string[] = [];
-  for (const id of endpointIds) {
-    const v = views[id];
-    const hasActivity = (v?.sessions.length ?? 0) > 0 || (v?.olderSessions?.total ?? 0) > 0 || Boolean(v?.rule);
-    if (PRIMARY_ENDPOINT_IDS.has(id) || hasActivity) {
-      primaryIds.push(id);
-    } else {
-      otherIds.push(id);
-    }
-  }
-
-  const totalHarnesses = endpointIds.length + 1;
+  const orderedExternalIds = [...MACHINE_HARNESSES, ...endpointIds];
+  const totalHarnesses = orderedExternalIds.length + 1;
+  const machines = machinesData?.machines ?? [];
+  const machinesSupported = machinesData?.machinesSupported ?? false;
+  const machinesPending = machinesLoading && !machinesData;
+  const signIns = machinesData?.signIns ?? [];
+  const quotaByKey = machinesData?.quotaByKey ?? {};
+  const quotaSupported = machinesData?.quotaSupported ?? false;
+  const coders = machinesData?.coders ?? [];
 
   return (
     <div
@@ -213,7 +901,7 @@ export function HarnessesOverviewTab({
               type="button"
               size="sm"
               variant="outline"
-              className={ADMIN_ACTION_BUTTON_CLASS}
+              className={cn(ADMIN_ACTION_BUTTON_CLASS, "[@media(pointer:coarse)]:min-h-11")}
               onClick={() => void reload()}
             >
               Try again
@@ -224,8 +912,11 @@ export function HarnessesOverviewTab({
 
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
         <span>
-          <span className="font-medium text-foreground tabular-nums">{plural(totalHarnesses, "harness", "harnesses")}</span> ·
-          Pools live in Accounts &amp; Pools (used as fallback when session, project, and coder do not pick one)
+          <span className="font-medium text-foreground tabular-nums">
+            {plural(totalHarnesses, "harness", "harnesses")}
+          </span>{" "}
+          · Arc built in plus {plural(orderedExternalIds.length, "external harness", "external harnesses")} · Pool
+          membership lives on each pool&apos;s tab in Accounts &amp; Pools
         </span>
         <div className="flex flex-wrap items-center gap-2">
           <Button
@@ -254,187 +945,83 @@ export function HarnessesOverviewTab({
         </div>
       </div>
 
-      {/* Antigravity: one line linking to Machines */}
-      <div
-        data-harness-overview-row="antigravity"
-        className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-card px-4 py-3 shadow-surface"
-      >
-        <div className="flex min-w-0 flex-wrap items-center gap-2.5">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted">
-            <HarnessLogo id="antigravity" name="Antigravity CLI" />
+      <ul aria-label="Supported harnesses inventory" className={SECTION_LIST_CLASS}>
+        {/* Built-in native Arc row */}
+        <li
+          data-harness-inventory-row="arc"
+          className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5"
+        >
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-[hsl(var(--tile-chip))]">
+              <img src={PLAYER_ONE_MARK_DATA_URI} alt="" aria-hidden="true" className="h-5 w-5 rounded" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-sm font-semibold text-foreground">Arc</span>
+                <span className={cn(HARNESS_PILL_BASE, HARNESS_STATUS_OK_CLASS)}>
+                  <CheckCircle2 className="h-3 w-3 shrink-0" aria-hidden="true" />
+                  Built-in
+                </span>
+              </div>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                Always available on this installation · native chat, agents and tools · follows each project&apos;s pool
+              </p>
+            </div>
           </div>
-          <span className="text-sm font-semibold text-foreground">Antigravity CLI</span>
-          <span className={cn(HARNESS_PILL_BASE, HARNESS_STATUS_MUTED_CLASS)}>
-            <Laptop className="h-3 w-3 shrink-0" aria-hidden="true" />
-            Machine sign-in
-          </span>
-          <span className="text-xs text-muted-foreground">
-            Pays with machine sign-ins (no account pool) ·{" "}
-            <span className="tabular-nums text-foreground">
-              {plural(agyOnlineMachines, "online machine")} · {agyRunningCount} running
-            </span>
-          </span>
-        </div>
+          <span className="text-xs text-muted-foreground">Ready · no setup needed</span>
+        </li>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            asChild
-            variant="ghost"
-            size="sm"
-            className="h-8 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground [@media(pointer:coarse)]:min-h-11"
-          >
-            <Link to={harnessPath("antigravity")}>
-              Configure
-              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-            </Link>
-          </Button>
-          <Button
-            asChild
-            variant="outline"
-            size="sm"
-            className={cn(ADMIN_ACTION_BUTTON_CLASS, "[@media(pointer:coarse)]:min-h-11")}
-          >
-            <Link to={MACHINES_TAB_PATH}>
-              Open Machines
-              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-            </Link>
-          </Button>
-        </div>
-      </div>
-
-      {/* Endpoint-routed fallback defaults */}
-      <ul aria-label="Endpoint-routed harness defaults" className={SECTION_LIST_CLASS}>
-        {primaryIds.map((id) => {
+        {/* External harnesses */}
+        {orderedExternalIds.map((id) => {
           const view = views[id];
-          const name = harnessLabel(id);
-          const poolName = view?.poolName?.trim() || DEFAULT_POOL_NAME;
-          const standing = poolStandingSummary(view, now);
-          const { reporting, connectors } = reportingSummary(view);
-          const onLimit: HarnessOnLimit = view?.onLimit ?? "fallover";
-          const canToggleLimit = Boolean(view?.profile && view?.rule);
-          const sessionsCount = (view?.sessions.length ?? 0) + (view?.olderSessions?.total ?? 0);
-
+          const mode = harnessTransportMode(id, view);
+          const instances = instancesForHarness({
+            harnessId: id,
+            transportMode: mode,
+            machines,
+            machinesSupported,
+            signIns,
+            coders,
+            view,
+          });
           return (
-            <li key={id} data-harness-overview-row={id} className="space-y-2.5 px-4 py-3.5">
-              <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-                <div className="flex min-w-0 flex-wrap items-center gap-2.5">
-                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted">
-                    <HarnessLogo id={id} name={name} />
-                  </div>
-                  <Link
-                    to={harnessPath(id)}
-                    className="inline-flex items-center text-sm font-semibold text-foreground underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-11"
-                  >
-                    {name}
-                  </Link>
-                  <span className={cn(HARNESS_PILL_BASE, HARNESS_STATUS_MUTED_CLASS)}>
-                    <PlugZap className="h-3 w-3 shrink-0" aria-hidden="true" />
-                    Arc endpoint
-                  </span>
-                  <span className="text-xs text-muted-foreground tabular-nums">
-                    {plural(sessionsCount, "session")}
-                  </span>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-3">
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs text-muted-foreground">At a limit:</span>
-                    <SegmentedFilter<HarnessOnLimit>
-                      label={`When an account reaches its limit for ${name}`}
-                      value={onLimit}
-                      options={[...ON_LIMIT_OPTIONS]}
-                      disabled={!canToggleLimit || savingLimitId === id}
-                      onChange={(next) => void handleLimitChange(id, next)}
-                      onCard
-                    />
-                  </div>
-                  <Button
-                    asChild
-                    variant="ghost"
-                    size="sm"
-                    className="h-8 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground [@media(pointer:coarse)]:min-h-11"
-                  >
-                    <Link to={harnessPath(id)} aria-label={`Configure ${name}`}>
-                      Configure
-                      <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                    </Link>
-                  </Button>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-x-6 gap-y-1.5 rounded-lg bg-background px-3 py-2 text-xs">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-muted-foreground">Fallback pool:</span>
-                  <Link
-                    to="/admin/accounts"
-                    className="inline-flex items-center gap-1 font-medium text-foreground underline-offset-2 hover:underline [@media(pointer:coarse)]:min-h-11"
-                  >
-                    {poolName}
-                    <ArrowUpRight className="h-3 w-3 text-muted-foreground" aria-hidden="true" />
-                  </Link>
-                  <span
-                    className={cn(
-                      HARNESS_PILL_BASE,
-                      "text-[10px]",
-                      standing.tone === "ok"
-                        ? HARNESS_STATUS_OK_CLASS
-                        : standing.tone === "cooling"
-                          ? availabilityToneClasses("intent")
-                          : HARNESS_STATUS_MUTED_CLASS,
-                    )}
-                  >
-                    {standing.text}
-                  </span>
-                </div>
-
-                <div className="flex min-w-0 items-center gap-1.5">
-                  <span className="shrink-0 text-muted-foreground">Model chain:</span>
-                  <span className="truncate font-medium text-foreground">{formatModelChain(view)}</span>
-                </div>
-
-                <div className="flex items-center gap-1.5 text-muted-foreground">
-                  <span>Reporting:</span>
-                  <span className="text-foreground">{reporting}</span>
-                  {connectors ? (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span>Connectors:</span>
-                      <span className="text-foreground">{connectors}</span>
-                    </>
-                  ) : null}
-                </div>
-              </div>
-            </li>
+            <HarnessInventoryRow
+              key={id}
+              id={id}
+              view={view}
+              instances={instances}
+              machinesLoading={machinesPending}
+              machinesSupported={machinesSupported}
+              machinesError={machinesError}
+              quotaByKey={quotaByKey}
+              quotaSupported={quotaSupported}
+              now={now}
+              savingLimit={savingLimitId === id}
+              reauthingId={reauthingId}
+              onChangeLimit={(next) => void handleLimitChange(id, next)}
+              onOpenSetup={setSetupTarget}
+              onRenameSignIn={handleRenameSignIn}
+              onSignInAgain={handleSignInAgain}
+              onRetryMachines={reloadMachines ? () => void reloadMachines() : undefined}
+            />
           );
         })}
-
-        {otherIds.length > 0 ? (
-          <li className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs text-muted-foreground">
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
-              <span className="font-medium text-foreground">Other harnesses:</span>
-              {otherIds.map((id) => {
-                const view = views[id];
-                const name = harnessLabel(id);
-                const poolName = view?.poolName?.trim() || DEFAULT_POOL_NAME;
-                const standing = poolStandingSummary(view, now);
-                return (
-                  <Link
-                    key={id}
-                    to={harnessPath(id)}
-                    className="inline-flex items-center gap-1.5 rounded-md py-1 underline-offset-2 hover:underline [@media(pointer:coarse)]:min-h-11"
-                  >
-                    <HarnessLogo id={id} name={name} className="h-3.5 w-3.5" />
-                    <span className="font-medium text-foreground">{name}</span>
-                    <span>
-                      ({poolName} · {standing.text})
-                    </span>
-                  </Link>
-                );
-              })}
-            </div>
-          </li>
-        ) : null}
       </ul>
+
+      <HarnessSetupDialog
+        target={setupTarget}
+        machines={machines}
+        machinesLoading={machinesPending}
+        machinesSupported={machinesSupported}
+        signIns={signIns}
+        coders={coders}
+        view={setupTarget ? views[setupTarget.harnessId] : undefined}
+        now={now}
+        assistAvailable={assistAvailable}
+        onClose={() => setSetupTarget(null)}
+        onDirectReauth={handleDirectReauth}
+        onStartAssist={handleStartAssist}
+      />
     </div>
   );
 }

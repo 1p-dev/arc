@@ -60,6 +60,8 @@ services:
     restart: unless-stopped
     networks:
       - arc
+    environment:
+      PLAYER_ONE_DEPLOY: compose
     labels:
       - "traefik.enable=true"
       # Catch-all for the SPA and static assets; lower priority than gateway routes.
@@ -320,8 +322,9 @@ services:
       - "host.docker.internal:host-gateway"
     environment:
       # GOOGLE_API_KEY, OPENROUTER_API_KEY, OLLAMA_URL, INDEXING_MAX_FILE_BYTES,
-      # INDEXING_CONCURRENCY, and CHUNK_SUMMARY_CONCURRENCY come from .env via
-      # env_file above so host shell exports never override them.
+      # INDEXING_CONCURRENCY, CHUNK_SUMMARY_CONCURRENCY, and
+      # LLM_REQUEST_TIMEOUT_SECS come from .env via env_file above so host shell
+      # exports never override them.
       PORT: "3030"
       DATABASE_PATH: /data/fold.db
       QDRANT_URL: http://qdrant:6334

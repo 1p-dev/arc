@@ -87,6 +87,45 @@ export function patchUiPrefs(
   return next;
 }
 
+let nextSavepointId = 0;
+
+/**
+ * Runs a short SQLite write sequence atomically: uses a named SAVEPOINT when the connection is already inside an
+ * outer transaction (`db.isTransaction`), and `BEGIN IMMEDIATE` otherwise.
+ */
+function runInTransaction<T>(db: DatabaseSync, fn: () => T): T {
+  if (db.isTransaction) {
+    const name = `ui_prefs_sp_${++nextSavepointId}`;
+    db.exec(`SAVEPOINT ${name}`);
+    try {
+      const result = fn();
+      db.exec(`RELEASE SAVEPOINT ${name}`);
+      return result;
+    } catch (error) {
+      try {
+        db.exec(`ROLLBACK TO SAVEPOINT ${name}`);
+        db.exec(`RELEASE SAVEPOINT ${name}`);
+      } catch {
+        // Preserve the original failure when rollback itself fails.
+      }
+      throw error;
+    }
+  }
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const result = fn();
+    db.exec("COMMIT");
+    return result;
+  } catch (error) {
+    try {
+      db.exec("ROLLBACK");
+    } catch {
+      // Preserve the original failure when rollback itself fails.
+    }
+    throw error;
+  }
+}
+
 export function updateUiPref<T>(
   keyValue: string,
   update: (current: unknown) => T,
@@ -97,19 +136,44 @@ export function updateUiPref<T>(
     throw new Error("ui prefs key must not be empty");
   }
 
-  let value: T;
-  db.exec("BEGIN IMMEDIATE");
-  try {
+  const value = runInTransaction(db, () => {
     const prefs = readUiPrefs(db);
-    value = update(prefs[key]);
-    const next = { ...prefs, [key]: value };
+    const nextValue = update(prefs[key]);
+    const next = { ...prefs, [key]: nextValue };
     assertPrefsSize(next);
-    writeUiPref(key, value, new Date().toISOString(), db);
-    db.exec("COMMIT");
-  } catch (error) {
-    db.exec("ROLLBACK");
-    throw error;
-  }
+    writeUiPref(key, nextValue, new Date().toISOString(), db);
+    return nextValue;
+  });
   emitUiPrefsUpdated({ prefs: { [key]: value } });
   return value;
+}
+
+/** Updates one or more ui.prefs keys atomically in one transaction (or savepoint if already in one). Returns the written patch. */
+export function updateUiPrefs(update: (current: UiPrefs) => UiPrefs, db: DatabaseSync = getPlayerOneDb()): UiPrefs {
+  const patch = runInTransaction(db, () => {
+    const prefs = readUiPrefs(db);
+    const nextPatch = update(prefs);
+    const next: UiPrefs = { ...prefs };
+    for (const [rawKey, value] of Object.entries(nextPatch)) {
+      const key = rawKey.trim();
+      if (!key) {
+        throw new Error("ui prefs key must not be empty");
+      }
+      if (value === null) {
+        delete next[key];
+      } else {
+        next[key] = value;
+      }
+    }
+    assertPrefsSize(next);
+    const updatedAt = new Date().toISOString();
+    for (const [rawKey, value] of Object.entries(nextPatch)) {
+      writeUiPref(rawKey.trim(), value, updatedAt, db);
+    }
+    return nextPatch;
+  });
+  if (Object.keys(patch).length > 0) {
+    emitUiPrefsUpdated({ prefs: patch });
+  }
+  return patch;
 }

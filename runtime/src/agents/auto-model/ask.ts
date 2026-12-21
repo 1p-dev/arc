@@ -24,6 +24,7 @@ import { emitSessionLifecycleEvent } from "../../sessions/session-lifecycle-even
 import { modelKey } from "../model-key.js";
 import type { RoutingContext } from "../routing/providers.js";
 import { type ResolvedRoute, resolveRoute } from "../routing/router.js";
+import { resolvedPoolOfRoute } from "../routing/session-pool-rule.js";
 import { readRoutingTable } from "../routing/store.js";
 import { resolveAttemptThinking } from "../thinking-resolution.js";
 import { autoHasRoutableChoice } from "./available.js";
@@ -96,15 +97,13 @@ export async function askAutoBeforeTurn(params: {
   // used automatically it does not start, asks no decision model and spends
   // neither flag, and the turn takes routing's answer, which with nothing
   // routable is the "Select a model" refusal (agents/no-model-failure.ts).
-  const activePoolId = route.poolId ?? routingContext.poolId ?? sessionEntry?.poolId;
-  const poolScope =
-    activePoolId || params.agentId || routingContext.projectId
-      ? {
-          ...(activePoolId ? { poolId: activePoolId } : {}),
-          ...(params.agentId ? { agentId: params.agentId } : {}),
-          ...(routingContext.projectId ? { projectId: routingContext.projectId } : {}),
-        }
-      : undefined;
+  // Use the pool already resolved on `route` (never falling back to an ignored
+  // `sessionEntry.poolId` when `route.poolId` is unset on unseeded Default Pool).
+  const poolScope = {
+    resolvedPool: resolvedPoolOfRoute(route),
+    ...(params.agentId ? { agentId: params.agentId } : {}),
+    ...(routingContext.projectId ? { projectId: routingContext.projectId } : {}),
+  };
   const autoCanStart = (startedOnAuto || askAuto) && autoHasRoutableChoice(cfg, poolScope);
   if ((startedOnAuto || askAuto) && !autoCanStart) {
     log.info(`auto-model: not started for session ${sessionKey ?? "(none)"}: no chat model is used automatically`);

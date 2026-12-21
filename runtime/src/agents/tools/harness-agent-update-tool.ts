@@ -15,6 +15,7 @@
 import { CREATABLE_HARNESSES } from "../agent-harness/creatable.js";
 import { rosterHarnessOf } from "../agent-harness/execution-kind.js";
 import { HARNESS_CHANGE_SCOPES } from "../agent-harness/scope.js";
+import { HARNESS_SEAT_ON_FULL } from "../agent-harness/store.js";
 import { defaultHarnessUpdateDeps } from "../agent-harness/update-deps.js";
 import { updateHarnessAgent } from "../agent-harness/update.js";
 import { toolCallConfirmOf } from "../confirm/call.js";
@@ -62,6 +63,22 @@ export function createHarnessAgentUpdateTool(ctx: { sessionKey?: string; runId?:
               type: ["string", "null"],
               description:
                 "The routing profile its sessions take their models from (routing action=profiles lists them), or null for its harness's own.",
+            },
+            seat: {
+              type: ["object", "null"],
+              description:
+                "Shared machine-seat lock held by each live session process ({ resource, seats, onFull?, waitMinutes? }), or null to clear.",
+              properties: {
+                resource: { type: "string", description: "Shared lock resource name (for example machine:pc-agy)." },
+                seats: { type: "integer", minimum: 1, maximum: 1000, description: "Maximum concurrent seats." },
+                onFull: {
+                  type: "string",
+                  enum: [...HARNESS_SEAT_ON_FULL],
+                  description: "When full: queue (default) or refuse.",
+                },
+                waitMinutes: { type: "number", description: "Optional wait timeout in minutes when onFull is queue." },
+              },
+              required: ["resource", "seats"],
             },
             signInHome: {
               type: ["string", "null"],

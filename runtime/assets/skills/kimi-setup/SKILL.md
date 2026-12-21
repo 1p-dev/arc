@@ -28,7 +28,7 @@ kimi --version
 
 ## On a paired computer
 
-Kimi Code runs on one of the operator's own computers paired through Sidekick as a harness agent whose machine is that computer, which only the operator sets, on the agent's page (`ui-agents`). Arc starts `kimi acp` there over Sidekick and speaks to it as to one on this machine. `machines-sidekick` has the flow; this is Kimi's part of it. A server reached over ssh runs it the same way once Sidekick runs there, paired as a computer.
+Kimi Code runs on one of the operator's own computers paired through Sidekick as a harness agent whose machine is that computer (`ui-agents`). Arc starts `kimi acp` there over Sidekick and speaks to it as to one on this machine. `machines-sidekick` has the flow; this is Kimi's part of it. A server reached over ssh runs it the same way once Sidekick runs there, paired as a computer.
 
 - **It runs through Arc there as here.** Arc writes Kimi's home for it (`KIMI_CODE_HOME`) in Arc's own folder on that computer, `~/.player-one/harnesses/kimi`, before each start, and Kimi calls its models at this installation's public address with the session's own key.
 - **Install it there, with the person's ok,** by Moonshot's installer, `curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash`, which puts `kimi` in `~/.kimi-code/bin`, or `npm i -g @moonshot-ai/kimi-code` where Node is. It must be on the PATH of the account Sidekick runs as (`machines-sidekick`). `kimi --version` checks it.

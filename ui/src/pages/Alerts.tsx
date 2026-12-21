@@ -6,7 +6,7 @@ import PageShell from "@/components/PageShell";
 import PageHeader from "@/components/PageHeader";
 import EmptyState from "@/components/EmptyState";
 import { AlertsHistoryPanel } from "@/components/notifications/AlertsHistoryPanel";
-import { AlertsWaitingSection } from "@/components/notifications/AlertsWaitingSection";
+import { useInboxSourcesOptional } from "@/components/inbox-unified/inbox-sources-context";
 import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,7 +15,7 @@ import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { useTabRoute } from "@/lib/tab-routes";
 import { useGateway } from "@/gateway/hooks";
-import { useOperatorRequests, type OperatorRequest } from "@/gateway/jobsApi";
+import type { OperatorRequest } from "@/gateway/jobsApi";
 import { onContactsChanged } from "@/gateway/contactsApi";
 import { WaitingOnOthersList } from "@/components/operator/WaitingOnOthersList";
 import {
@@ -36,7 +36,7 @@ import {
 import { ActiveModeBanner } from "@/components/alerts/ActiveModeBanner";
 import { ModeTableEditor } from "@/components/alerts/ModeTableEditor";
 import { ChannelsAvailabilityTab } from "@/components/alerts/ChannelsAvailabilityTab";
-import type { InboxListPresetId } from "@/lib/inbox-classification";
+import { openInbox } from "@/lib/inbox/inbox-open";
 import { cn } from "@/lib/utils";
 
 const ALERTS_ASSIST_DEF = defineAssist({
@@ -48,7 +48,7 @@ const ALERTS_ASSIST_DEF = defineAssist({
       "Alert modes govern how Urgent, Normal, and Low items reach the operator across all declared channels.",
   },
   summary:
-    "The Alerts page: named notification modes, live channel availability and per-row testing, plus waiting questions and recent history.",
+    "The Alerts page: named notification modes, live channel availability and per-row testing, plus recent history.",
   context:
     "This page manages the operator's notification modes (Current, Work, Home, Travelling, Sleep, and custom modes) and their contact card's alert channels. " +
     "The `communication` skill covers switching or editing modes with `notification_modes`, asking questions with `operator_ask` / `questions`, and sending notices with `operator_notify`. " +
@@ -142,27 +142,8 @@ export default function Alerts() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [serverWarnings, setServerWarnings] = useState<readonly ModeWarning[]>([]);
 
-  const [waitingPreset, setWaitingPreset] = useState<InboxListPresetId>("all");
   const [historyRefreshKey, setHistoryRefreshKey] = useState(0);
-  const {
-    requests: pendingRequests,
-    counts: waitingCounts,
-    serverFiltered: waitingServerFiltered,
-    hasMore: waitingHasMore,
-    loadingMore: waitingLoadingMore,
-    loadMore: loadMoreWaiting,
-    error: waitingError,
-    retry: retryWaiting,
-    respond: respondToRequest,
-    cancel: cancelRequest,
-    explain: explainRequest,
-  } = useOperatorRequests({
-    view: "alerts-waiting",
-    preset: waitingPreset,
-    status: "pending",
-    limit: 50,
-    includeCounts: true,
-  });
+  const needsYouCount = useInboxSourcesOptional()?.needsYouCount ?? null;
 
   const refreshOperatorCard = useCallback(async () => {
     if (typeof gw?.request !== "function") {
@@ -548,28 +529,19 @@ export default function Alerts() {
           </Notice>
         )}
 
-        {/* Waiting for you -- powered by unified alerts-waiting view */}
-        <AlertsWaitingSection
-          requests={pendingRequests}
-          preset={waitingPreset}
-          onPresetChange={setWaitingPreset}
-          counts={waitingCounts}
-          serverFiltered={waitingServerFiltered}
-          hasMore={waitingHasMore}
-          loadingMore={waitingLoadingMore}
-          onLoadMore={() => void loadMoreWaiting?.()}
-          error={waitingError}
-          onRetry={retryWaiting}
-          onRespond={async (id, answer) => {
-            await respondToRequest(id, answer);
-            refreshHistory();
-          }}
-          onCancel={async (id) => {
-            await cancelRequest(id);
-            refreshHistory();
-          }}
-          onExplain={explainRequest}
-        />
+        {needsYouCount !== null && needsYouCount > 0 ? (
+          <p data-testid="alerts-inbox-link" className="text-sm text-muted-foreground">
+            <span className="tabular-nums">{needsYouCount} waiting on you</span>
+            <span aria-hidden="true"> · </span>
+            <button
+              type="button"
+              onClick={() => openInbox()}
+              className="font-medium text-foreground underline underline-offset-4 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm cursor-pointer"
+            >
+              Open Inbox
+            </button>
+          </p>
+        ) : null}
 
         {loading ? (
           <p className="text-sm text-muted-foreground">Loading…</p>

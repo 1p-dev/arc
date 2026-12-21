@@ -13,7 +13,8 @@
  * The vocabulary is the runtime's (`runtime/src/infra/team-chat-display.ts`),
  * copied across the wire and pinned by
  * `platform-tests/unit/team-chat-display-parity.test.ts`. The default is
- * `show`: nothing changes until the operator or an agent picks another mode.
+ * `compact`: unset values read as `compact`, while stored `show` or `hide`
+ * choices are kept.
  *
  * Pure: the vocabulary and the row classes. What the thread draws from them is
  * the layout's (`lib/thread-layout`, drawn by `components/chat/TeamChatRuns.tsx`).
@@ -26,7 +27,7 @@ export const TEAM_CHAT_DISPLAY_MODES = ["show", "compact", "hide"] as const;
 
 export type TeamChatDisplayMode = (typeof TEAM_CHAT_DISPLAY_MODES)[number];
 
-export const DEFAULT_TEAM_CHAT_DISPLAY: TeamChatDisplayMode = "show";
+export const DEFAULT_TEAM_CHAT_DISPLAY: TeamChatDisplayMode = "compact";
 
 /** A value from the wire as the mode it means: anything unknown is the default. */
 export function readTeamChatDisplayMode(value: unknown): TeamChatDisplayMode {

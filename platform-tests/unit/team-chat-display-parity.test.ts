@@ -25,8 +25,8 @@ describe("the UI's copy of the team message display vocabulary", () => {
     expect(uiModes).toEqual([...TEAM_CHAT_DISPLAY_MODES]);
   });
 
-  it("has the same default, show: nothing changes until someone picks a mode", () => {
-    expect(DEFAULT_TEAM_CHAT_DISPLAY).toBe("show");
+  it("has the same default, compact", () => {
+    expect(DEFAULT_TEAM_CHAT_DISPLAY).toBe("compact");
     expect(uiSource).toContain(
       `export const DEFAULT_TEAM_CHAT_DISPLAY: TeamChatDisplayMode = "${DEFAULT_TEAM_CHAT_DISPLAY}";`,
     );

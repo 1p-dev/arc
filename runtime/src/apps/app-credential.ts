@@ -61,6 +61,15 @@ export type AppConnectionMark = {
    * gets more than the device that opened it: only then may it act as the owner (`apps/permissions/access.ts`).
    */
   mintedByOwner?: true;
+  /**
+   * Whether this connection was minted for a stored `scope: "site"` page item (`apps.pages`), verified by
+   * `apps.session.mint` from server-stored pages (never from a frame or request claim).
+   */
+  siteWide?: true;
+  /** The stored page id that granted `siteWide` at mint (used for live revocation checks). */
+  siteWidePageId?: string;
+  /** The stored page item id that granted `siteWide` at mint (used for live revocation checks). */
+  siteWideItemId?: string;
 };
 
 export type AppCredentialRecord = {
@@ -74,11 +83,22 @@ export type AppCredentialRecord = {
   mintedByDeviceId?: string;
   /** The minting connection carried owner authority (`connectionCarriesOwnerAuthority`), read once, at mint. */
   mintedByOwner?: true;
+  /** Set only when `apps.session.mint` verified a stored `scope: "site"` item for `ref` in `apps.pages`. */
+  siteWide?: true;
+  siteWidePageId?: string;
+  siteWideItemId?: string;
   mintedAt: number;
   expiresAt: number;
 };
 
-export type AppCredentialEndReason = "revoked" | "expired" | "app-removed" | "device-revoked" | "evicted" | "shutdown";
+export type AppCredentialEndReason =
+  | "revoked"
+  | "expired"
+  | "app-removed"
+  | "device-revoked"
+  | "evicted"
+  | "shutdown"
+  | "scope-changed";
 export type AppCredentialEnded = { record: AppCredentialRecord; reason: AppCredentialEndReason };
 export type AppCredentialListener = (ended: readonly AppCredentialEnded[]) => void;
 
@@ -101,6 +121,9 @@ export type AppCredentialStore = {
     scopeProjectId?: string;
     /** The credential's scopes (`appScopesAtMint`); read and write when absent. */
     scopes?: readonly string[];
+    siteWide?: boolean;
+    siteWidePageId?: string;
+    siteWideItemId?: string;
   }) => AppCredentialRecord;
   /** Extends a live credential by a whole lifetime; null when it is unknown or has ended. */
   renew: (credential: string) => AppCredentialRecord | null;
@@ -112,6 +135,8 @@ export type AppCredentialStore = {
   revoke: (credential: string) => boolean;
   revokeForApp: (ref: AppRef) => number;
   revokeForDevice: (deviceId: string) => number;
+  /** Ends every live site-wide credential for which `keep(record)` returns false (used when page scopes change). */
+  revokeSiteWideUnless: (keep: (record: AppCredentialRecord) => boolean) => number;
   revokeAll: () => number;
   /** Ends every credential past its expiry, telling the listeners. */
   sweep: () => number;
@@ -219,7 +244,17 @@ export function createAppCredentialStore(deps: AppCredentialDeps = {}): AppCrede
   }
 
   return {
-    mint({ ref, title, mintedByDeviceId, mintedByOwner, scopeProjectId, scopes }) {
+    mint({
+      ref,
+      title,
+      mintedByDeviceId,
+      mintedByOwner,
+      scopeProjectId,
+      scopes,
+      siteWide,
+      siteWidePageId,
+      siteWideItemId,
+    }) {
       const at = now();
       if (!Number.isFinite(at)) {
         throw new Error("app credential clock is not a number");
@@ -233,6 +268,9 @@ export function createAppCredentialStore(deps: AppCredentialDeps = {}): AppCrede
         scopes: [...(scopes ?? APP_CREDENTIAL_SCOPES)],
         ...(mintedByDeviceId ? { mintedByDeviceId } : {}),
         ...(mintedByOwner === true ? { mintedByOwner: true as const } : {}),
+        ...(siteWide === true ? { siteWide: true as const } : {}),
+        ...(siteWide === true && siteWidePageId ? { siteWidePageId } : {}),
+        ...(siteWide === true && siteWideItemId ? { siteWideItemId } : {}),
         mintedAt: at,
         expiresAt: at + ttlMs,
       };
@@ -274,6 +312,7 @@ export function createAppCredentialStore(deps: AppCredentialDeps = {}): AppCrede
     revokeForApp: (ref) => endWhere((record) => sameRef(record.ref, ref), "app-removed"),
     revokeForDevice: (deviceId) =>
       deviceId ? endWhere((record) => record.mintedByDeviceId === deviceId, "device-revoked") : 0,
+    revokeSiteWideUnless: (keep) => endWhere((record) => record.siteWide === true && !keep(record), "scope-changed"),
     revokeAll: () => endWhere(() => true, "shutdown"),
     sweep,
     onRevoke(listener) {

@@ -70,6 +70,8 @@ describe("an ACP chat's key and its harness", () => {
     expect(isAuthorizedAcpSession("agent:robin:acp:4f1c", { ...entry("claude"), sessionId: " " })).toBe(false);
     expect(isAuthorizedAcpSession("agent:robin:acp:4f1c", { sessionId: "s-1", updatedAt: 1 })).toBe(false);
     expect(isAuthorizedAcpSession(undefined, entry("claude"))).toBe(false);
+    expect(isAuthorizedAcpSession(null, entry("claude"))).toBe(false);
+    expect(isAuthorizedAcpSession("", entry("claude"))).toBe(false);
   });
 
   it("refuses a harness agent's chat while the rows cannot be read, and still takes today's", async () => {

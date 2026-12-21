@@ -41,6 +41,7 @@ import {
 } from "./providers/router-account-lists.js";
 import { readProviders } from "./providers/store.js";
 import { resolveNeedPickOnAccount, resolveProviderConnectivity, resolveRoute } from "./routing/router.js";
+import type { ResolvedPoolRef } from "./routing/session-pool-rule.js";
 import { readRoutingTable, readUnavailableModels } from "./routing/store.js";
 
 export type ModelRef = {
@@ -493,6 +494,7 @@ export type JobAccount = {
 export function jobAccount(params: {
   cfg: PlayerOneConfig;
   agentId?: string;
+  resolvedPool?: ResolvedPoolRef;
   poolId?: string;
   projectId?: string;
   turn?: { provider: string; model: string; thinking?: ThinkLevel; profileId?: string };
@@ -526,6 +528,7 @@ export function jobAccount(params: {
     cfg: params.cfg,
     context: {
       ...(params.agentId ? { agentId: params.agentId } : {}),
+      ...(params.resolvedPool ? { resolvedPool: params.resolvedPool } : {}),
       ...(params.poolId ? { poolId: params.poolId } : {}),
       ...(params.projectId ? { projectId: params.projectId } : {}),
     },
@@ -573,16 +576,19 @@ export function resolveModelForJob(params: {
   account?: JobAccount["account"];
   attended?: boolean;
   pickOnly?: boolean;
+  resolvedPool?: ResolvedPoolRef;
   poolId?: string;
   projectId?: string;
 }): JobModel | JobRefused | undefined {
+  const effectivePoolId = params.resolvedPool?.poolId ?? params.poolId;
   if (params.pickOnly && params.need && params.account?.provider.trim()) {
     return needPickOnAccount({
       cfg: params.cfg,
       need: params.need,
       account: params.account,
       attended: params.attended ?? false,
-      ...(params.poolId ? { poolId: params.poolId } : {}),
+      ...(params.resolvedPool ? { resolvedPool: params.resolvedPool } : {}),
+      ...(effectivePoolId ? { poolId: effectivePoolId } : {}),
       ...(params.agentId ? { agentId: params.agentId } : {}),
       ...(params.projectId ? { projectId: params.projectId } : {}),
     });
@@ -595,6 +601,7 @@ export function resolveModelForJob(params: {
       ...(params.need ? { need: params.need } : {}),
       ...(params.account ? { account: params.account } : {}),
       ...(params.attended !== undefined ? { attended: params.attended } : {}),
+      ...(params.resolvedPool ? { resolvedPool: params.resolvedPool } : {}),
       ...(params.poolId ? { poolId: params.poolId } : {}),
       ...(params.projectId ? { projectId: params.projectId } : {}),
     },
@@ -687,6 +694,7 @@ function needPickOnAccount(params: {
   need: RankedModelNeed;
   account: JobAccount["account"];
   attended: boolean;
+  resolvedPool?: ResolvedPoolRef;
   poolId?: string;
   agentId?: string;
   projectId?: string;
@@ -696,6 +704,7 @@ function needPickOnAccount(params: {
     need: params.need,
     account: params.account,
     attended: params.attended,
+    ...(params.resolvedPool ? { resolvedPool: params.resolvedPool } : {}),
     ...(params.poolId ? { poolId: params.poolId } : {}),
     ...(params.agentId ? { agentId: params.agentId } : {}),
     ...(params.projectId ? { projectId: params.projectId } : {}),

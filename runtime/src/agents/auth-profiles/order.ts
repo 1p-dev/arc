@@ -30,7 +30,11 @@ import { dedupeProfileIds, listProfilesForProvider } from "./profiles.js";
 import { type AccountUse, type OnlyWhenPickedRefusal, partitionRoutableProfiles } from "./routability.js";
 import type { AuthProfileStore } from "./types.js";
 import { clearExpiredCooldowns, isProfileInCooldown, resolveProfileUnusableUntil } from "./usage.js";
-import { isVirtualAccountCredential, virtualAccountServesModel } from "./virtual-account-fields.js";
+import {
+  isProfileDisabledUpstream,
+  isVirtualAccountCredential,
+  virtualAccountServesModel,
+} from "./virtual-account-fields.js";
 
 export type AuthProfileEligibilityReasonCode =
   | AuthCredentialReasonCode
@@ -141,6 +145,11 @@ export type AuthProfileOrderParams = {
   turnContext?: AvailabilityContext;
   /** Exclude platform-managed infrastructure credentials (always enforced when `routableFor === "chat"`). */
   excludeManagedInfrastructure?: boolean;
+  /**
+   * Optional tier-2 classifier: healthy accounts returning true (e.g. a plan past its provider-declared `stopNewAt`)
+   * are placed after open healthy accounts and ahead of cooled accounts. A healthy `preferredProfile` still comes first.
+   */
+  isPastPlanStop?: (profileId: string) => boolean;
 };
 
 /** True when a virtual account's parent router connection is currently in an unreachable hold (20 s backoff). */
@@ -241,9 +250,13 @@ export function resolveAuthProfileOrderForUse(params: AuthProfileOrderParams): {
 } {
   const fenced = resolveFullAuthProfileOrderWithFence(params);
   const { poolFenced, storeUnavailableFenced } = fenced;
-  // The account's use switches are the operator's last word: an account they refuse leaves the order, a named pin
-  // included (Use in Arc, T-1206).
-  const full = fenced.order.filter((profileId) => !accountUseRefusal(params.store, profileId, params.turnContext));
+  // The account's use switches and router pause are the operator's last word: an account they refuse leaves the order,
+  // a named pin included.
+  const full = fenced.order.filter(
+    (profileId) =>
+      !accountUseRefusal(params.store, profileId, params.turnContext) &&
+      !isProfileDisabledUpstream(params.store, profileId),
+  );
   const blockPaidApiSpillover = pinsAbsentDirectSubscription({
     store: params.store,
     providerAuthKey: normalizeProviderIdForAuth(params.provider),
@@ -279,6 +292,7 @@ export function resolveAuthProfileOrderForUse(params: AuthProfileOrderParams): {
         : usableAccountsOutside(params, full),
     ...(params.use ? { use: params.use } : {}),
     ...(params.apiKeyOnly ? { only: isKey } : {}),
+    ...(fenced.poolMemberIds ? { visibleAccounts: fenced.poolMemberIds } : {}),
     ...(params.now !== undefined ? { now: params.now } : {}),
   });
   return {
@@ -322,6 +336,7 @@ function usableAccountsOutside(params: AuthProfileOrderParams, full: readonly st
       ) &&
       !isOperatorDisableActive(params.store.operatorDisabled?.[profileId], now) &&
       !accountUseRefusal(params.store, profileId, params.turnContext) &&
+      !isProfileDisabledUpstream(params.store, profileId) &&
       resolveAuthProfileEligibility({
         cfg: params.cfg,
         store: params.store,
@@ -340,6 +355,7 @@ function resolveFullAuthProfileOrderWithFence(params: AuthProfileOrderParams): {
   order: string[];
   poolFenced: boolean;
   storeUnavailableFenced?: boolean;
+  poolMemberIds?: ReadonlySet<string>;
 } {
   const { cfg, store, provider, preferredProfile } = params;
   if (!store || typeof store !== "object") {
@@ -363,7 +379,9 @@ function resolveFullAuthProfileOrderWithFence(params: AuthProfileOrderParams): {
   }
   const requestedPoolId = params.poolId?.trim().toLowerCase() || DEFAULT_ACCOUNT_POOL_ID;
   const isNonDefaultPool = isHardPoolFenceId(requestedPoolId);
-  const poolInfo: { order: string[]; hardFence: boolean; storeUnavailableFenced?: boolean } | undefined = (() => {
+  const poolInfo:
+    | { order: string[]; hardFence: boolean; storeUnavailableFenced?: boolean; memberIds?: ReadonlySet<string> }
+    | undefined = (() => {
     if (params.listed) {
       return undefined;
     }
@@ -372,21 +390,21 @@ function resolveFullAuthProfileOrderWithFence(params: AuthProfileOrderParams): {
       pool = readAccountPool(requestedPoolId);
     } catch {
       if (isNonDefaultPool) {
-        return { order: [], hardFence: true };
+        return { order: [], hardFence: true, memberIds: new Set<string>() };
       }
       if (isPoolFenceSeen()) {
-        return { order: [], hardFence: false, storeUnavailableFenced: true };
+        return { order: [], hardFence: false, storeUnavailableFenced: true, memberIds: new Set<string>() };
       }
       warnRoutingDbDegraded();
       return undefined;
     }
     if (!pool) {
       if (isNonDefaultPool) {
-        return { order: [], hardFence: true };
+        return { order: [], hardFence: true, memberIds: new Set<string>() };
       }
       if (!isRoutingStoreAvailable()) {
         if (isPoolFenceSeen()) {
-          return { order: [], hardFence: false, storeUnavailableFenced: true };
+          return { order: [], hardFence: false, storeUnavailableFenced: true, memberIds: new Set<string>() };
         }
         warnRoutingDbDegraded();
       }
@@ -395,7 +413,7 @@ function resolveFullAuthProfileOrderWithFence(params: AuthProfileOrderParams): {
     // Only apply per-pool capability switches when the caller explicitly names the kind:
     // no-kind callers (usage reads, discovery, labels) must not be blanked when chat is off in Default Pool.
     if (params.routableFor && pool.disabledKinds?.[params.routableFor] === true) {
-      return { order: [], hardFence: true };
+      return { order: [], hardFence: true, memberIds: new Set(pool.accountOrder) };
     }
     const poolMemberSet = new Set(pool.accountOrder);
     const inPool = pool.accountOrder.filter((id) => {
@@ -440,10 +458,11 @@ function resolveFullAuthProfileOrderWithFence(params: AuthProfileOrderParams): {
     // payer fallback policy differs: when `allowedProfiles` is omitted, Default keeps managed-infrastructure and env
     // fallbacks (`isHardPoolFenceId`), which reach providers with no stored profile and never a stored account outside
     // its list.
-    return { order: inPool, hardFence: isNonDefaultPool };
+    return { order: inPool, hardFence: isNonDefaultPool, memberIds: poolMemberSet };
   })();
   const hardPoolFence = poolInfo?.hardFence === true;
   const storeUnavailableFenced = poolInfo?.storeUnavailableFenced === true;
+  const poolMemberIds = poolInfo?.memberIds;
   const poolOrderForProvider = poolInfo?.order;
   const storedOrder = findNormalizedProviderValue(store.order, providerKey);
   const configuredOrder = findNormalizedProviderValue(cfg?.auth?.order, providerKey);
@@ -487,6 +506,7 @@ function resolveFullAuthProfileOrderWithFence(params: AuthProfileOrderParams): {
       order: [],
       poolFenced: hardPoolFence,
       ...(storeUnavailableFenced ? { storeUnavailableFenced: true } : {}),
+      ...(poolMemberIds ? { poolMemberIds } : {}),
     };
   }
 
@@ -550,12 +570,15 @@ function resolveFullAuthProfileOrderWithFence(params: AuthProfileOrderParams): {
   // to avoid repeatedly selecting known-bad/rate-limited accounts as the first candidate.
   if (explicitOrder && explicitOrder.length > 0) {
     const available: string[] = [];
+    const pastPlanStop: string[] = [];
     const inCooldown: Array<{ profileId: string; cooldownUntil: number }> = [];
 
     for (const profileId of deduped) {
       if (isProfileUnavailableForModel(store, profileId, params.modelId, now)) {
         const cooldownUntil = resolveProfileModelUnusableUntil(store, profileId, params.modelId, now) ?? now;
         inCooldown.push({ profileId, cooldownUntil });
+      } else if (params.isPastPlanStop?.(profileId)) {
+        pastPlanStop.push(profileId);
       } else {
         available.push(profileId);
       }
@@ -565,7 +588,7 @@ function resolveFullAuthProfileOrderWithFence(params: AuthProfileOrderParams): {
       .toSorted((a, b) => a.cooldownUntil - b.cooldownUntil)
       .map((entry) => entry.profileId);
 
-    const ordered = [...available, ...cooldownSorted];
+    const ordered = [...available, ...pastPlanStop, ...cooldownSorted];
 
     // Still put preferredProfile first if specified -- but only when it is NOT
     // itself in cooldown, so a stale preference can never outrank a healthy
@@ -579,19 +602,21 @@ function resolveFullAuthProfileOrderWithFence(params: AuthProfileOrderParams): {
         order: [preferredProfile, ...ordered.filter((e) => e !== preferredProfile)],
         poolFenced: hardPoolFence,
         ...(storeUnavailableFenced ? { storeUnavailableFenced: true } : {}),
+        ...(poolMemberIds ? { poolMemberIds } : {}),
       };
     }
     return {
       order: ordered,
       poolFenced: hardPoolFence,
       ...(storeUnavailableFenced ? { storeUnavailableFenced: true } : {}),
+      ...(poolMemberIds ? { poolMemberIds } : {}),
     };
   }
 
   // Otherwise, use round-robin: sort by lastUsed (oldest first)
   // preferredProfile goes first if specified (for explicit user choice)
   // lastGood is NOT prioritized - that would defeat round-robin
-  const sorted = orderProfilesByMode(deduped, store, params.modelId);
+  const sorted = orderProfilesByMode(deduped, store, params.modelId, now, params.isPastPlanStop);
 
   // Only front-load an explicit preference that is not itself cooled, so a
   // cooled pin cannot outrank a healthy account (it keeps its cooldown-sorted
@@ -605,6 +630,7 @@ function resolveFullAuthProfileOrderWithFence(params: AuthProfileOrderParams): {
       order: [preferredProfile, ...sorted.filter((e) => e !== preferredProfile)],
       poolFenced: hardPoolFence,
       ...(storeUnavailableFenced ? { storeUnavailableFenced: true } : {}),
+      ...(poolMemberIds ? { poolMemberIds } : {}),
     };
   }
 
@@ -612,53 +638,64 @@ function resolveFullAuthProfileOrderWithFence(params: AuthProfileOrderParams): {
     order: sorted,
     poolFenced: hardPoolFence,
     ...(storeUnavailableFenced ? { storeUnavailableFenced: true } : {}),
+    ...(poolMemberIds ? { poolMemberIds } : {}),
   };
 }
 
-function orderProfilesByMode(order: string[], store: AuthProfileStore, modelId?: string): string[] {
-  const now = Date.now();
-
-  // Partition into available and in-cooldown
+function orderProfilesByMode(
+  order: string[],
+  store: AuthProfileStore,
+  modelId?: string,
+  now: number = Date.now(),
+  isPastPlanStop?: (profileId: string) => boolean,
+): string[] {
+  // Partition into open healthy, past-plan-stop healthy, and in-cooldown
   const available: string[] = [];
+  const pastPlanStop: string[] = [];
   const inCooldown: string[] = [];
 
   for (const profileId of order) {
     if (isProfileUnavailableForModel(store, profileId, modelId, now)) {
       inCooldown.push(profileId);
+    } else if (isPastPlanStop?.(profileId)) {
+      pastPlanStop.push(profileId);
     } else {
       available.push(profileId);
     }
   }
 
-  // Sort available profiles by type preference, then by lastUsed (oldest first = round-robin within type)
-  const scored = available.map((profileId) => {
-    const type = store.profiles?.[profileId]?.type;
-    const managedInfrastructure = store.profiles?.[profileId]?.metadata?.vaultManaged?.startsWith(
-      "managed-infrastructure-",
-    )
-      ? 1
-      : 0;
-    const typeScore = type === "oauth" ? 0 : type === "token" ? 1 : type === "api_key" ? 2 : 3;
-    const lastUsed = store.usageStats?.[profileId]?.lastUsed ?? 0;
-    return { profileId, managedInfrastructure, typeScore, lastUsed };
-  });
+  // Sort healthy profiles by type preference, then by lastUsed (oldest first = round-robin within type)
+  const sortHealthy = (ids: string[]) =>
+    ids
+      .map((profileId) => {
+        const type = store.profiles?.[profileId]?.type;
+        const managedInfrastructure = store.profiles?.[profileId]?.metadata?.vaultManaged?.startsWith(
+          "managed-infrastructure-",
+        )
+          ? 1
+          : 0;
+        const typeScore = type === "oauth" ? 0 : type === "token" ? 1 : type === "api_key" ? 2 : 3;
+        const lastUsed = store.usageStats?.[profileId]?.lastUsed ?? 0;
+        return { profileId, managedInfrastructure, typeScore, lastUsed };
+      })
+      .toSorted((a, b) => {
+        if (a.managedInfrastructure !== b.managedInfrastructure) {
+          return a.managedInfrastructure - b.managedInfrastructure;
+        }
+        // First by type (oauth > token > api_key)
+        if (a.typeScore !== b.typeScore) {
+          return a.typeScore - b.typeScore;
+        }
+        // Then by lastUsed (oldest first)
+        return a.lastUsed - b.lastUsed;
+      })
+      .map((entry) => entry.profileId);
 
   // Infrastructure credentials are gateway-managed fallbacks, matching their
   // former ENV precedence after operator-owned profiles. Other profiles retain
   // the normal type preference and round-robin order.
-  const sorted = scored
-    .toSorted((a, b) => {
-      if (a.managedInfrastructure !== b.managedInfrastructure) {
-        return a.managedInfrastructure - b.managedInfrastructure;
-      }
-      // First by type (oauth > token > api_key)
-      if (a.typeScore !== b.typeScore) {
-        return a.typeScore - b.typeScore;
-      }
-      // Then by lastUsed (oldest first)
-      return a.lastUsed - b.lastUsed;
-    })
-    .map((entry) => entry.profileId);
+  const sorted = sortHealthy(available);
+  const sortedPastPlanStop = sortHealthy(pastPlanStop);
 
   // Append cooldown profiles at the end (sorted by cooldown expiry, soonest first)
   const cooldownSorted = inCooldown
@@ -669,5 +706,86 @@ function orderProfilesByMode(order: string[], store: AuthProfileStore, modelId?:
     .toSorted((a, b) => a.cooldownUntil - b.cooldownUntil)
     .map((entry) => entry.profileId);
 
-  return [...sorted, ...cooldownSorted];
+  return [...sorted, ...sortedPastPlanStop, ...cooldownSorted];
+}
+
+/** Why an account is kept out when a caller asks for an account that may be used right now. */
+export type AccountUnusableNowReason =
+  | "not_used_in_arc"
+  | "paused_in_router"
+  | "turned_off"
+  | "suspended"
+  | "cooling_down";
+
+/**
+ * Why `profileId` may not lend its key right now, or undefined when it may. Covers every account-wide stop: off in Arc,
+ * paused in its router (`disabled_upstream`), turned off by the operator, vendor-suspended, or in an account-wide
+ * cooldown/disable window. An account cooling on one model only (`modelCooldowns`) still may: the account-wide verdict
+ * (`isProfileInCooldown`) never reads per-model windows, and the call that names its model applies those itself.
+ */
+export function accountUnusableNowReason(
+  store: AuthProfileStore,
+  profileId: string,
+  now: number = Date.now(),
+): AccountUnusableNowReason | undefined {
+  if (accountUseRefusal(store, profileId) === "not_used_in_arc") {
+    return "not_used_in_arc";
+  }
+  if (isProfileDisabledUpstream(store, profileId)) {
+    return "paused_in_router";
+  }
+  if (isOperatorDisableActive(store.operatorDisabled?.[profileId], now)) {
+    return "turned_off";
+  }
+  const stats = store.usageStats?.[profileId];
+  if (
+    stats?.disabledReason === "suspended" &&
+    typeof stats.disabledUntil === "number" &&
+    Number.isFinite(stats.disabledUntil) &&
+    now < stats.disabledUntil
+  ) {
+    return "suspended";
+  }
+  if (isProfileInCooldown(store, profileId, now)) {
+    return "cooling_down";
+  }
+  return undefined;
+}
+
+/**
+ * A provider's accounts in account order (`resolveAuthProfileOrder`), keeping only those usable now
+ * (`accountUnusableNowReason === undefined`). Shared by pi's credential map (`pi-auth-credentials.ts`) and provider
+ * catalogue/discovery first-key shortcuts (`models-config.providers.ts`, `github-copilot`, `cloudflare-ai-gateway`).
+ *
+ * When `ignorePoolFence` is true (shared catalogue/discovery registration across all pools), builds `listed` from
+ * `store.order`, `cfg.auth.order` and `listProfilesForProvider` so keys added under named pools and router connections
+ * still resolve in account order without widening pool-fenced turn routing.
+ */
+export function resolveUsableAuthProfileOrder(params: {
+  cfg?: PlayerOneConfig;
+  store: AuthProfileStore;
+  provider: string;
+  ignorePoolFence?: boolean;
+  now?: number;
+}): string[] {
+  const now = params.now ?? Date.now();
+  let listed: string[] | undefined;
+  if (params.ignorePoolFence) {
+    const providerKey = normalizeProviderId(params.provider);
+    const storedOrder = findNormalizedProviderValue(params.store.order, providerKey) ?? [];
+    const configuredOrder = findNormalizedProviderValue(params.cfg?.auth?.order, providerKey) ?? [];
+    listed = dedupeProfileIds([
+      ...storedOrder,
+      ...configuredOrder,
+      ...listProfilesForProvider(params.store, params.provider),
+    ]);
+  }
+  const order = resolveAuthProfileOrder({
+    cfg: params.cfg,
+    store: params.store,
+    provider: params.provider,
+    ...(listed ? { listed } : {}),
+    now,
+  });
+  return order.filter((profileId) => accountUnusableNowReason(params.store, profileId, now) === undefined);
 }

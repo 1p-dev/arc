@@ -38,6 +38,8 @@ const FORBIDDEN: Array<{ label: string; pattern: RegExp }> = [
     pattern: /^src\/embeddings\/(provider|on-connection)\.ts$/,
   },
   { label: "agent command surface", pattern: /^src\/commands\/agent\.ts$/ },
+  { label: "agent tool common helpers", pattern: /^src\/agents\/tools\/common\.ts$/ },
+  { label: "turn origin stack", pattern: /^src\/agents\/turn-origin\.ts$/ },
   {
     label: "channel extensions",
     pattern: /^extensions\/(whatsapp|discord|slack|telegram|signal|matrix|irc|line|msteams|email)\//,
@@ -50,7 +52,9 @@ const FORBIDDEN: Array<{ label: string; pattern: RegExp }> = [
  * @aws-sdk/client-bedrock), not boundary violations. Raise this only with a measurement
  * showing the added modules are genuinely needed.
  */
-const MODULE_BUDGET = 4200;
+// +1 (4200 -> 4201): src/agents/routing/session-pool-rule.ts (shared session pool rule imported by active-pool.ts).
+// +1 (4201 -> 4202): src/canon/harnesses/pool-harnesses.ts (canon pool allowed-harnesses list imported by pools-store.ts).
+const MODULE_BUDGET = 4202;
 
 type Graph = { inputs: string[]; chainTo: (target: string) => string };
 

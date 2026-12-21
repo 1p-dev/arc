@@ -228,6 +228,9 @@ export async function dispatchReplyFromConfig(params: {
     ...(ttsSessionEntry?.authProfileOverride ? { authProfileOverride: ttsSessionEntry.authProfileOverride } : {}),
     ...(ttsSessionEntry?.poolId ? { poolId: ttsSessionEntry.poolId } : {}),
     ...(ttsSessionEntry?.poolAssignedBy ? { poolAssignedBy: ttsSessionEntry.poolAssignedBy } : {}),
+    ...(ttsSessionEntry?.poolId && ttsSessionEntry.poolInheritedFromOperator
+      ? { poolInheritedFromOperator: true as const }
+      : {}),
   };
   const hookRunner = getGlobalHookRunner();
 

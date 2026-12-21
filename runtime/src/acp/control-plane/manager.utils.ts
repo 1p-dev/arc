@@ -87,6 +87,7 @@ export function createUnsupportedControlError(params: { backend: string; control
 }
 
 export const DEFAULT_ACP_PROCESS_IDLE_MINUTES = 20;
+export const DEFAULT_ACP_DONE_PROCESS_IDLE_SECONDS = 30;
 
 export function resolveRuntimeIdleTtlMs(cfg: PlayerOneConfig): number {
   const ttlMinutes = cfg.acp?.runtime?.ttlMinutes;
@@ -109,6 +110,21 @@ export function resolveOwnProcessIdleMs(cfg: PlayerOneConfig): number {
     return 0;
   }
   return Math.round(minutes * 60 * 1000);
+}
+
+/**
+ * Idle timeout in ms before a per-session harness adapter process whose turn ended with no open wait is ended while
+ * keeping the session resumable. Defaults to 30 seconds when omitted; 0 disables done-session fast reaping.
+ */
+export function resolveDoneProcessIdleMs(cfg: PlayerOneConfig): number {
+  const seconds = cfg.acp?.runtime?.doneProcessIdleSeconds;
+  if (seconds === undefined) {
+    return DEFAULT_ACP_DONE_PROCESS_IDLE_SECONDS * 1000;
+  }
+  if (typeof seconds !== "number" || !Number.isFinite(seconds) || seconds <= 0) {
+    return 0;
+  }
+  return Math.round(seconds * 1000);
 }
 
 export function hasLegacyAcpIdentityProjection(meta: SessionAcpMeta): boolean {

@@ -1,6 +1,7 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, ChevronRight, Expand, ExternalLink, MessageSquare, Plus, Shrink, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { useGateway } from "@/gateway/hooks";
 import { panelCommandBus } from "@/components/flowdown/panelCommandBus";
 import FilePreviewPane from "@/components/right-panel/FilePreviewPane";
@@ -19,6 +20,7 @@ import { MessageCallbacksContext, type MessageCallbacks } from "@/components/ass
 import { CardTabBody } from "./CardTabBody";
 import { TeamTabBody } from "@/components/team-view/TeamTabBody";
 import { AppTabBody } from "./AppTabBody";
+import { PageTabBody } from "./PageTabBody";
 import type { WorkspaceOpenTarget } from "@/lib/workspace-link";
 import { hostedPageLocationOf, hostedSiteOf } from "@/lib/hosted-page-location";
 import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
@@ -91,6 +93,7 @@ export default function PanelHost({
   fileTabSteps?: boolean;
 }) {
   const { state, activeTab, focus, close } = panels;
+  const isMobile = useIsMobile();
   const hostRef = useRef<HTMLDivElement>(null);
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   const [pagerSlot, setPagerSlot] = useState<HTMLElement | null>(null);
@@ -211,12 +214,16 @@ export default function PanelHost({
                 "pl-1 absolute inset-x-0 top-0 z-40 shadow-floating transition-transform duration-200 ease-out motion-reduce:transition-none",
                 bandHidden && "-translate-y-full",
               )
-            : side === "left"
-              ? // The sidebar's icon floats over the band's left end (12px in, 32px wide, a 6px gap: the 50px the
-                // chat's own controls clear it by); the corner is over the chat, so the right end needs no room.
-                "pl-[50px] pr-2"
-              : // The corner's bell floats over the band's right end; its width is kept clear here.
-                "pl-1 pr-[calc(var(--shell-corner-w,44px)+20px)]",
+            : isMobile
+              ? // On a phone (Preview tab or full-screen page-tabs overlay), no desktop status corner or sidebar icon
+                // floats over the band, so the right-hand controls sit at the right edge.
+                "pl-1 pr-2"
+              : side === "left"
+                ? // The sidebar's icon floats over the band's left end (12px in, 32px wide, a 6px gap: the 50px the
+                  // chat's own controls clear it by); the corner is over the chat, so the right end needs no room.
+                  "pl-[50px] pr-2"
+                : // The corner's bell floats over the band's right end; its width is kept clear here.
+                  "pl-1 pr-[calc(var(--shell-corner-w,44px)+20px)]",
         )}
         persistentActions={
           <div className="flex items-center gap-1">
@@ -504,6 +511,13 @@ function PanelTabContent({
       // One of Arc's own apps, live beside the chat in its sandboxed frame, with a pop-out to a window of its own.
       return tab.source.appName ? (
         <AppTabBody tab={tab} panels={panels} sessionKey={sessionKey} onWorkspaceOpen={onWorkspaceOpen} />
+      ) : (
+        <Unsupported tab={tab} />
+      );
+    case "page":
+      // A configurable page (Dashboard or an operator page), rendered live with PageView (never framed).
+      return tab.source.pageId ? (
+        <PageTabBody tab={tab} panels={panels} onClose={onClose} onWorkspaceOpen={onWorkspaceOpen} />
       ) : (
         <Unsupported tab={tab} />
       );
