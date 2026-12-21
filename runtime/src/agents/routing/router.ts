@@ -2298,28 +2298,79 @@ function implicitDefaultChain(params: {
         : top;
     // The provider refused its lead, or no account of it offers the model: its next model answers instead, before any
     // other provider is asked. A model the operator ignored still rests the provider.
-    const leadFlagged = lead !== undefined && refusedAtDispatch.has(modelKey(providerId, lead));
-    const leadDueAgain =
-      leadFlagged && !modelRefusedSince(modelKey(providerId, lead), Date.now() - RECOMMENDATION_RETRY_MS);
-    const declined = (model: string): boolean =>
-      everyAccountDeclinesModel({ cfg, store, provider: providerId, modelId: model, poolId: activePool?.id });
+    const declines = (model: string): boolean =>
+      connectionDeclinesModel({ cfg, store, provider: providerId, model, poolId: activePool?.id });
+    const leadDeclined = lead !== undefined && declines(lead);
     const flagship =
-      lead && ((leadFlagged && !leadDueAgain) || declined(lead))
+      lead && leadDeclined
         ? (nextModelBelow(
             providerId,
             lead,
             (model) =>
               unavailable.has(modelKey(providerId, model)) ||
-              declined(model) ||
+              declines(model) ||
               judge?.({ provider: providerId, model }).routable === false,
           ) ?? lead)
         : lead;
-    if (!flagship || (unavailable.has(modelKey(providerId, flagship)) && !(leadDueAgain && flagship === lead))) {
+    if (!flagship) {
+      continue;
+    }
+    // A refusal more than a day old no longer holds the lead back: this turn asks for it again.
+    const askAgain = flagship === lead && !leadDeclined && refusedAtDispatch.has(modelKey(providerId, flagship));
+    if (unavailable.has(modelKey(providerId, flagship)) && !askAgain) {
       continue;
     }
     refs.push({ provider: providerId, model: flagship });
   }
   return { refs, raw: refs.map((ref) => modelKey(ref.provider, ref.model)), dropped };
+}
+
+/** Whether the provider refused the model within the last day, or no account a chat may use by itself offers it. */
+function connectionDeclinesModel(params: {
+  cfg: PlayerOneConfig;
+  store: AuthProfileStore | null;
+  poolId?: string;
+  provider: string;
+  model: string;
+}): boolean {
+  const { cfg, store, poolId, provider, model } = params;
+  const key = modelKey(provider, model);
+  return (
+    (compileRoutes(cfg).retryableUnavailable.has(key) &&
+      modelRefusedSince(key, Date.now() - RECOMMENDATION_RETRY_MS)) ||
+    everyAccountDeclinesModel({ cfg, store, provider, modelId: model, poolId })
+  );
+}
+
+/**
+ * The recommended model that `ref` answers for, when the turn follows the recommendation and its connection doesn't
+ * offer that model: what the chat tells the person, once. Undefined when `ref` is the recommendation itself, or
+ * anyone's choice.
+ */
+export function recommendationNotOffered(params: {
+  cfg: PlayerOneConfig | undefined;
+  context: RoutingContext;
+  ref: { provider: string; model: string };
+}): ModelRef | undefined {
+  const { context, ref } = params;
+  const cfg = params.cfg ?? {};
+  const route = resolveRoute({ cfg, context });
+  if (
+    route.source !== "platform" ||
+    modelKey(route.primary.provider, route.primary.model) !== modelKey(ref.provider, ref.model)
+  ) {
+    return undefined;
+  }
+  const { provider } = route.primary;
+  const store = readAccountsOrNull();
+  // The operator's switches alone: an account that doesn't list the lead is the very thing asked about.
+  const judge = modelSwitchJudge(compileRoutes(cfg));
+  const lead = flagshipForProvider(cfg, provider, (model) => !judge({ provider, model }).routable);
+  return lead &&
+    lead !== route.primary.model &&
+    connectionDeclinesModel({ cfg, store, poolId: route.poolId, provider, model: lead })
+    ? { provider, model: lead }
+    : undefined;
 }
 
 /**

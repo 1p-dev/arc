@@ -1,4 +1,5 @@
 import { formatFallbackAttemptReason } from "../agents/model-fallback.js";
+import { modelNotOfferedText } from "../agents/model-not-offered.js";
 import { explainDisplacement, formatFallbackNotice, type TraceReason, type TraceStep } from "../canon/displacement.js";
 import type { SessionEntry } from "../config/sessions.js";
 import { formatProviderModelRef } from "./model-runtime.js";
@@ -44,6 +45,17 @@ function attemptsToTraceSteps(
     steps.push({ ref: servedRef, outcome: "served" });
   }
   return steps;
+}
+
+/** The recommended model stood aside before the turn, its connection not offering it: told as the refusal it is. */
+export function notOfferedAttempt(ref: { provider: string; model: string }): RuntimeFallbackAttempt {
+  return {
+    provider: ref.provider,
+    model: ref.model,
+    error: modelNotOfferedText(ref.provider, ref.model),
+    reason: "model_not_found",
+    recommendationMoved: true,
+  };
 }
 
 export function buildFallbackReasonSummary(attempts: RuntimeFallbackAttempt[]): string {

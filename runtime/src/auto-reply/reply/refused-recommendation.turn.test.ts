@@ -20,6 +20,7 @@ import { scaleTestTimeout } from "../../../test/helpers/timeout-scale.js";
 import type { AuthProfileCredential, AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
+import { onAgentEvent } from "../../infra/agent-events.js";
 import { getActivePluginRegistry, getActivePluginRegistryKey, setActivePluginRegistry } from "../../plugins/runtime.js";
 import type { MsgContext } from "../templating.js";
 
@@ -152,49 +153,21 @@ describe("a turn on the recommended model its connection refuses", () => {
   let modules: Awaited<ReturnType<typeof load>>;
 
   async function load() {
-    const [
-      format,
-      holder,
-      config,
-      reply,
-      authStore,
-      sessionsDb,
-      sessions,
-      routing,
-      pools,
-      router,
-      providers,
-      refusals,
-      pins,
-    ] = await Promise.all([
-      import("../../catalog/catalogue-format.js"),
-      import("../../catalog/catalogue-holder.js"),
-      import("../../config/config.js"),
-      import("./get-reply.js"),
-      import("../../agents/auth-profiles/store.js"),
-      import("../../config/sessions/sessions-db.js"),
-      import("../../config/sessions.js"),
-      import("../../agents/routing/store.js"),
-      import("../../agents/routing/pools-store.js"),
-      import("../../agents/routing/router.js"),
-      import("../../agents/providers/store.js"),
-      import("../../canon/model-account-refusal.js"),
-      import("../../sessions/model-overrides.js"),
-    ]);
     return {
-      format,
-      holder,
-      config,
-      reply,
-      authStore,
-      sessionsDb,
-      sessions,
-      routing,
-      pools,
-      router,
-      providers,
-      refusals,
-      pins,
+      format: await import("../../catalog/catalogue-format.js"),
+      holder: await import("../../catalog/catalogue-holder.js"),
+      config: await import("../../config/config.js"),
+      reply: await import("./get-reply.js"),
+      command: await import("../../commands/agent.js"),
+      authStore: await import("../../agents/auth-profiles/store.js"),
+      sessionsDb: await import("../../config/sessions/sessions-db.js"),
+      sessions: await import("../../config/sessions.js"),
+      routing: await import("../../agents/routing/store.js"),
+      pools: await import("../../agents/routing/pools-store.js"),
+      router: await import("../../agents/routing/router.js"),
+      providers: await import("../../agents/providers/store.js"),
+      refusals: await import("../../canon/model-account-refusal.js"),
+      pins: await import("../../sessions/model-overrides.js"),
     };
   }
 
@@ -265,7 +238,15 @@ describe("a turn on the recommended model its connection refuses", () => {
   }
 
   /** One message in `chat`; the models asked, in order, what the person reads, and the chat's row after it. */
-  async function say(chat: string): Promise<{ asked: string[]; text: string; row: SessionEntry | undefined }> {
+  async function say(
+    chat: string,
+  ): Promise<{ asked: string[]; text: string; told: string[]; row: SessionEntry | undefined }> {
+    const told: string[] = [];
+    const stop = onAgentEvent((event) => {
+      if (event.stream === "lifecycle" && event.data.phase === "fallback") {
+        told.push(String(event.data.reasonSummary));
+      }
+    });
     const sessionKey = `agent:main:webchat:${chat}`;
     const from = sent.length;
     const reply = await modules.reply.getReplyFromConfig(
@@ -283,13 +264,41 @@ describe("a turn on the recommended model its connection refuses", () => {
       {},
       cfg,
     );
+    stop();
     const { getSessionEntry, resolveStorePath } = modules.sessions;
     return {
+      told,
       asked: sent.slice(from),
       text: [reply]
         .flat()
         .map((payload) => payload?.text ?? "")
         .join("\n"),
+      row: getSessionEntry(resolveStorePath(undefined, { agentId: "main" }), sessionKey),
+    };
+  }
+
+  /** The same message by the agent command, which the web app's chats and the API run. */
+  async function sayByCommand(
+    chat: string,
+  ): Promise<{ asked: string[]; told: string[]; row: SessionEntry | undefined }> {
+    const sessionKey = `agent:main:webchat:${chat}`;
+    const told: string[] = [];
+    const stop = onAgentEvent((event) => {
+      if (event.stream === "lifecycle" && event.data.phase === "fallback") {
+        told.push(String(event.data.reasonSummary));
+      }
+    });
+    const from = sent.length;
+    const quiet = () => {};
+    await modules.command.agentCommand(
+      { message: "hello", sessionKey, printReply: false },
+      { log: quiet, error: quiet, exit: quiet },
+    );
+    stop();
+    const { getSessionEntry, resolveStorePath } = modules.sessions;
+    return {
+      asked: sent.slice(from),
+      told,
       row: getSessionEntry(resolveStorePath(undefined, { agentId: "main" }), sessionKey),
     };
   }
@@ -382,7 +391,9 @@ describe("a turn on the recommended model its connection refuses", () => {
       expect(first.text).toBe(`answer from ${BEFORE.id}`);
       // The chat says what happened in plain words, and is not pinned to the model that answered.
       expect(first.row?.fallbackNoticeReason).toBe(`Your Claude connection doesn't offer ${NEWEST.name} yet`);
+      expect(first.told).toEqual([`Your Claude connection doesn't offer ${NEWEST.name} yet`]);
       expect(first.row?.modelOverride).toBeUndefined();
+      expect((await say(`refused-${installs}`)).told).toEqual([]);
 
       const later = await say(`later-${installs}`);
       expect(later.asked).toEqual([BEFORE.id]);
@@ -412,7 +423,11 @@ describe("a turn on the recommended model its connection refuses", () => {
     "asks a router only for a model it lists, and the recommended one once it lists that",
     async () => {
       await install({ "cliproxy:default": ROUTER, "anthropic:via:cliproxy:a1": routerAccount([BEFORE.id]) });
-      expect((await say("unlisted")).asked).toEqual([`a1/${BEFORE.id}`]);
+      const unlisted = await say("unlisted");
+      expect(unlisted.asked).toEqual([`a1/${BEFORE.id}`]);
+      expect(unlisted.told).toEqual([`Your Claude connection doesn't offer ${NEWEST.name} yet`]);
+      // Said once: the chat's next turn has nothing new to tell.
+      expect((await say("unlisted")).told).toEqual([]);
 
       await install({
         "cliproxy:default": ROUTER,
@@ -427,20 +442,24 @@ describe("a turn on the recommended model its connection refuses", () => {
   );
 
   it(
-    "asks for the recommended model again a day after it was refused",
+    "answers and says so once by the agent command too, refused or unlisted, and pins nothing",
     async () => {
+      const notice = `Your Claude connection doesn't offer ${NEWEST.name} yet`;
       await install({ "anthropic:key": KEY });
       refusal = NOT_FOUND;
-      await say("day-0");
-      expect((await say("same-day")).asked).toEqual([BEFORE.id]);
+      const refused = await sayByCommand("command-refused");
+      expect(refused.asked).toEqual([NEWEST.id, BEFORE.id]);
+      expect(refused.told).toEqual([notice]);
+      expect(refused.row?.modelOverride).toBeUndefined();
+      const next = await sayByCommand("command-refused");
+      expect(next.asked).toEqual([BEFORE.id]);
+      expect(next.told).toEqual([]);
 
-      vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 25 * 60 * 60 * 1000 });
-      expect((await say("still-refused")).asked).toEqual([NEWEST.id, BEFORE.id]);
-      expect((await say("resting-again")).asked).toEqual([BEFORE.id]);
-
-      vi.setSystemTime(Date.now() + 25 * 60 * 60 * 1000);
-      refusal = undefined;
-      expect((await say("offered-now")).asked).toEqual([NEWEST.id]);
+      await install({ "cliproxy:default": ROUTER, "anthropic:via:cliproxy:a1": routerAccount([BEFORE.id]) });
+      const unlisted = await sayByCommand("command-unlisted");
+      expect(unlisted.asked).toEqual([`a1/${BEFORE.id}`]);
+      expect(unlisted.told).toEqual([notice]);
+      expect((await sayByCommand("command-unlisted")).told).toEqual([]);
     },
     TURN_BUDGET_MS,
   );
@@ -468,6 +487,10 @@ describe("a turn on the recommended model its connection refuses", () => {
       expect(turn.asked).toEqual([NEWEST.id]);
       expect(turn.text).toContain(`Your Claude connection doesn't offer ${NEWEST.name} yet.`);
       expect(turn.row?.modelOverride).toBe(NEWEST.id);
+
+      // Still asked for on every turn, the refusal on record or not.
+      refusal = undefined;
+      expect((await say("picked")).asked).toEqual([NEWEST.id]);
     },
     TURN_BUDGET_MS,
   );
@@ -500,6 +523,26 @@ describe("a turn on the recommended model its connection refuses", () => {
         newModel: BEFORE.ref,
         reason: `Your Claude connection doesn't offer ${NEWEST.name} yet.`,
       });
+    },
+    TURN_BUDGET_MS,
+  );
+
+  // Last: it runs days ahead, and the caches the turns share do not expect the clock to come back.
+  it(
+    "asks for the recommended model again a day after it was refused",
+    async () => {
+      await install({ "anthropic:key": KEY });
+      refusal = NOT_FOUND;
+      await say("day-0");
+      expect((await say("same-day")).asked).toEqual([BEFORE.id]);
+
+      vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 25 * 60 * 60 * 1000 });
+      expect((await say("still-refused")).asked).toEqual([NEWEST.id, BEFORE.id]);
+      expect((await say("resting-again")).asked).toEqual([BEFORE.id]);
+
+      vi.setSystemTime(Date.now() + 25 * 60 * 60 * 1000);
+      refusal = undefined;
+      expect((await say("offered-now")).asked).toEqual([NEWEST.id]);
     },
     TURN_BUDGET_MS,
   );

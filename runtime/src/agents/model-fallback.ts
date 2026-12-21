@@ -238,8 +238,12 @@ export type ModelFallbackTransition = {
 
 export type ModelFallbackRunOptions = {
   allowTransientCooldownProbe?: boolean;
-  /** A refusal of the model alone must reach the walk, which has the provider's next model for it. */
-  throwOnModelRefusal?: true;
+  /**
+   * A refusal of the model alone must reach the walk, which has the provider's next model for it: at once for the
+   * recommended model, so its next one answers on the connection that refused it, and for the next ones once no
+   * account of the provider serves them.
+   */
+  onModelRefusal?: "leave" | "leave-after-accounts";
   /** Transition being attempted after the selected model failed. */
   fallbackTransition?: ModelFallbackTransition;
   /**
@@ -1753,7 +1757,9 @@ export async function runWithModelFallback<T>(params: {
     }
 
     let runOptions: ModelFallbackRunOptions | undefined =
-      params.nextRecommendedModel && !params.pickedModel ? { throwOnModelRefusal: true } : undefined;
+      params.nextRecommendedModel && !params.pickedModel && candidate.provider === candidates[0]?.provider
+        ? { onModelRefusal: isPrimary ? "leave" : "leave-after-accounts" }
+        : undefined;
     let attemptedDuringCooldown = false;
     let transientProbeProviderForAttempt: string | null = null;
     let activeCandidateProfileIds: string[] = [];

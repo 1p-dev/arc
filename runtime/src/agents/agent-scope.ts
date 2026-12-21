@@ -14,7 +14,12 @@ import {
 import { resolveUserPath } from "../utils.js";
 import { agentHasLocalResourcePrincipal } from "./policy/local-resource-principal.js";
 import { deriveRoutingContextFromSessionKey } from "./routing/providers.js";
-import { recommendedModelAfterRefusal, resolveRoute, resolveRouteFallbacksForTurn } from "./routing/router.js";
+import {
+  recommendationNotOffered,
+  recommendedModelAfterRefusal,
+  resolveRoute,
+  resolveRouteFallbacksForTurn,
+} from "./routing/router.js";
 import type { ResolvedPoolRef } from "./routing/session-pool-rule.js";
 import { normalizeSkillFilter } from "./skills/filter.js";
 import { resolveDefaultAgentWorkspaceDir } from "./workspace.js";
@@ -283,7 +288,16 @@ export function resolveRunModelFallbacksOverride(params: {
  * Undefined when a rule, a saved default or a person chose the run's model. The route is the one
  * `resolveRunModelFallbacksOverride` reads.
  */
-export function resolveNextRecommendedModel(params: {
+export function resolveNextRecommendedModel(params: RunModelScope): ReturnType<typeof recommendedModelAfterRefusal> {
+  return params.cfg ? recommendedModelAfterRefusal(recommendationQuery(params)) : undefined;
+}
+
+/** The recommended model a run's model answers for, when its connection doesn't offer it (`recommendationNotOffered`). */
+export function resolveRecommendationNotOffered(params: RunModelScope): ReturnType<typeof recommendationNotOffered> {
+  return params.cfg ? recommendationNotOffered(recommendationQuery(params)) : undefined;
+}
+
+type RunModelScope = {
   cfg: PlayerOneConfig | undefined;
   agentId?: string | null;
   sessionKey?: string | null;
@@ -291,12 +305,11 @@ export function resolveNextRecommendedModel(params: {
   model: string;
   resolvedPool?: ResolvedPoolRef;
   poolId?: string;
-}): ReturnType<typeof recommendedModelAfterRefusal> {
-  if (!params.cfg) {
-    return undefined;
-  }
+};
+
+function recommendationQuery(params: RunModelScope): Parameters<typeof recommendedModelAfterRefusal>[0] {
   const poolId = params.poolId?.trim();
-  return recommendedModelAfterRefusal({
+  return {
     cfg: params.cfg,
     context: {
       ...deriveRoutingContextFromSessionKey(params.sessionKey ?? undefined),
@@ -305,7 +318,7 @@ export function resolveNextRecommendedModel(params: {
       ...(params.resolvedPool ? { resolvedPool: params.resolvedPool } : poolId ? { poolId } : {}),
     },
     ref: { provider: params.provider, model: params.model },
-  });
+  };
 }
 
 /**

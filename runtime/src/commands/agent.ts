@@ -148,7 +148,12 @@ import { formatRouteDropReason, routeDropCause } from "../agents/routing/drop-re
 import { resolveLiveSessionPoolId, sameActivePoolId } from "../agents/routing/live-session-pool.js";
 import { DEFAULT_ACCOUNT_POOL_ID, isPoolListFenced } from "../agents/routing/pools-store.js";
 import { deriveRoutingContextFromSessionKey } from "../agents/routing/providers.js";
-import { recommendedModelAfterRefusal, resolveRoute, resolveRouteFallbacksForTurn } from "../agents/routing/router.js";
+import {
+  recommendationNotOffered,
+  recommendedModelAfterRefusal,
+  resolveRoute,
+  resolveRouteFallbacksForTurn,
+} from "../agents/routing/router.js";
 import { resolvedPoolOfRoute, sessionRowRoutingPoolInput } from "../agents/routing/session-pool-rule.js";
 import { isAuthorizedSessionAgent } from "../agents/session-agent-authority.js";
 import { buildWorkspaceSkillSnapshot } from "../agents/skills.js";
@@ -158,7 +163,11 @@ import { normalizeSpawnedRunMetadata } from "../agents/spawned-context.js";
 import { resolveAgentTimeoutMs } from "../agents/timeout.js";
 import { readTurnOrigin } from "../agents/turn-origin.js";
 import { ensureAgentWorkspace } from "../agents/workspace.js";
-import { buildFallbackAttemptSummaries, buildFallbackReasonSummary } from "../auto-reply/fallback-state.js";
+import {
+  buildFallbackAttemptSummaries,
+  buildFallbackReasonSummary,
+  notOfferedAttempt,
+} from "../auto-reply/fallback-state.js";
 import { extractModelDirective } from "../auto-reply/model.js";
 import {
   runMemoryReminderIfNeeded,
@@ -563,7 +572,7 @@ function runAgentAttempt(params: {
   storePath?: string;
   sessionGenerationWriteGuard: SessionGenerationWriteGuard;
   allowTransientCooldownProbe?: boolean;
-  throwOnModelRefusal?: true;
+  onModelRefusal?: "leave" | "leave-after-accounts";
   allowedProfileIds?: readonly string[];
   pinnedProfileId?: string;
   poolId?: string;
@@ -855,7 +864,7 @@ function runAgentAttempt(params: {
     agentDir: params.agentDir,
     allowGatewaySubagentBinding: params.opts.allowGatewaySubagentBinding,
     allowTransientCooldownProbe: params.allowTransientCooldownProbe,
-    ...(params.throwOnModelRefusal ? { throwOnModelRefusal: true as const } : {}),
+    ...(params.onModelRefusal ? { onModelRefusal: params.onModelRefusal } : {}),
     onAgentEvent: params.onAgentEvent,
     bootstrapPromptWarningSignaturesSeen,
     bootstrapPromptWarningSignature,
@@ -2893,10 +2902,10 @@ async function agentCommandInternalAdmitted(
       });
       opts.onTurnUseContext?.(runTurnContext);
       // Only a turn on the recommendation moves to the provider's next model: a pin or a model named for this run stays.
-      const nextRecommendedModel =
-        pinRan || typeof opts.model === "string" || typeof opts.provider === "string"
-          ? undefined
-          : recommendedModelAfterRefusal({ cfg, context: routingContext, ref: { provider, model } });
+      const followsRecommendation = !pinRan && typeof opts.model !== "string" && typeof opts.provider !== "string";
+      const nextRecommendedModel = !followsRecommendation
+        ? undefined
+        : recommendedModelAfterRefusal({ cfg, context: routingContext, ref: { provider, model } });
       const fallbackResult = await runWithModelFallback({
         cfg,
         provider,
@@ -3020,7 +3029,7 @@ async function agentCommandInternalAdmitted(
             storePath,
             sessionGenerationWriteGuard,
             allowTransientCooldownProbe: runOptions?.allowTransientCooldownProbe,
-            ...(runOptions?.throwOnModelRefusal ? { throwOnModelRefusal: true as const } : {}),
+            ...(runOptions?.onModelRefusal ? { onModelRefusal: runOptions.onModelRefusal } : {}),
             ...(runOptions?.allowedProfileIds !== undefined ? { allowedProfileIds: runOptions.allowedProfileIds } : {}),
             ...(!poolChangedOnSwitch && activePinnedProfileId ? { pinnedProfileId: activePinnedProfileId } : {}),
             ...(attemptPoolId ? { poolId: attemptPoolId } : {}),
@@ -3101,10 +3110,39 @@ async function agentCommandInternalAdmitted(
       // for the attempt-level error card the fallbackPending suppression
       // withheld. The auto-reply runner (agent-runner.ts) emits the same
       // event for channel turns; this is the webchat/agent-RPC leg.
+      // A turn that started on the provider's next model, because the connection doesn't offer the recommended one,
+      // says the same, once per chat: the chat's row remembers what it was told.
+      const movedOnTheWay = fallbackProvider !== provider || fallbackModel !== model;
+      const notOffered =
+        followsRecommendation && !movedOnTheWay && !resolvedTerminalFailure
+          ? recommendationNotOffered({ cfg, context: routingContext, ref: { provider, model } })
+          : undefined;
+      const askedFor = notOffered ?? { provider, model };
+      const fallbackAttempts = notOffered ? [notOfferedAttempt(notOffered)] : fallbackResult.attempts;
+      const recommendationMoved = fallbackAttempts.some((attempt) => attempt.recommendationMoved);
+      const askedRef = `${askedFor.provider}/${askedFor.model}`;
+      const servedRef = `${fallbackProvider}/${fallbackModel}`;
+      const alreadyTold =
+        sessionEntry?.fallbackNoticeSelectedModel === askedRef && sessionEntry.fallbackNoticeActiveModel === servedRef;
+      if (recommendationMoved && !resolvedTerminalFailure && !alreadyTold && sessionKey && storePath) {
+        await mutateSessionStoreEntry({
+          storePath,
+          sessionKey,
+          mutate: (current) =>
+            current
+              ? {
+                  ...current,
+                  fallbackNoticeSelectedModel: askedRef,
+                  fallbackNoticeActiveModel: servedRef,
+                  fallbackNoticeReason: buildFallbackReasonSummary(fallbackAttempts),
+                }
+              : undefined,
+        });
+      }
       if (
         !resolvedTerminalFailure &&
-        (fallbackProvider !== provider || fallbackModel !== model) &&
-        fallbackResult.attempts.length > 0
+        (movedOnTheWay || (notOffered !== undefined && !alreadyTold)) &&
+        fallbackAttempts.length > 0
       ) {
         emitAgentEvent({
           runId,
@@ -3112,17 +3150,17 @@ async function agentCommandInternalAdmitted(
           stream: "lifecycle",
           data: {
             phase: "fallback",
-            selectedProvider: provider,
-            selectedModel: model,
+            selectedProvider: askedFor.provider,
+            selectedModel: askedFor.model,
             activeProvider: fallbackProvider,
             activeModel: fallbackModel,
             promoted: fallbackPromoted,
-            reasonSummary: buildFallbackReasonSummary(fallbackResult.attempts),
-            attemptSummaries: buildFallbackAttemptSummaries(fallbackResult.attempts, {
-              chosenRef: `${provider}/${model}`,
+            reasonSummary: buildFallbackReasonSummary(fallbackAttempts),
+            attemptSummaries: buildFallbackAttemptSummaries(fallbackAttempts, {
+              chosenRef: askedRef,
               priorTrace: routeDroppedTraceSteps(route.dropped),
             }),
-            attempts: fallbackResult.attempts,
+            attempts: fallbackAttempts,
           },
         });
       }

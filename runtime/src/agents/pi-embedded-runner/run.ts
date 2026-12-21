@@ -3390,7 +3390,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   // A refused recommendation is answered on the connection that refused it, by its provider's next
                   // model: asking the next connection for the same model could move a plan's turn onto a key that bills.
                   const leavesModelAtOnce =
-                    params.throwOnModelRefusal === true && promptFailoverReason === "model_not_found";
+                    params.onModelRefusal === "leave" && promptFailoverReason === "model_not_found";
                   if (promptFailoverFailure && !leavesModelAtOnce && (await advanceAuthProfile(promptFailoverReason))) {
                     logPromptFailoverDecision("rotate_profile");
                     if (!promptOutboundError) {
@@ -3415,7 +3415,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   // rate-limit, auth, or billing failures.
                   if (
                     promptFailoverFailure &&
-                    (fallbackConfigured || (params.throwOnModelRefusal && isModelRefusalReason(promptFailoverReason)))
+                    (fallbackConfigured || (params.onModelRefusal && isModelRefusalReason(promptFailoverReason)))
                   ) {
                     const status = resolveFailoverStatus(promptFailoverReason ?? "unknown");
                     const promptCooldownUntil = promptFailureVerdict.cooldownUntil;
@@ -3621,7 +3621,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
 
                   // As on the prompt side: the recommendation's refusal stays on the connection that gave it.
                   const leavesModelAtOnce =
-                    params.throwOnModelRefusal === true && assistantFailoverReason === "model_not_found";
+                    params.onModelRefusal === "leave" && assistantFailoverReason === "model_not_found";
                   const rotated = !leavesModelAtOnce && (await advanceAuthProfile(assistantFailoverReason));
                   if (rotated) {
                     logAssistantFailoverDecision("rotate_profile");
@@ -3631,10 +3631,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                     continue;
                   }
 
-                  if (
-                    fallbackConfigured ||
-                    (params.throwOnModelRefusal && isModelRefusalReason(assistantFailoverReason))
-                  ) {
+                  if (fallbackConfigured || (params.onModelRefusal && isModelRefusalReason(assistantFailoverReason))) {
                     await maybeBackoffBeforeOverloadFailover(assistantFailoverReason);
                     // Prefer formatted error message (user-friendly) over raw errorMessage
                     const message =

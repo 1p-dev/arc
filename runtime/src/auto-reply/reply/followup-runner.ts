@@ -449,7 +449,7 @@ export function createFollowupRunner(params: {
                 deferAttemptTimeoutLifecycle: true,
                 abortSignal: combineModelFallbackAbortSignals(queued.deferredDispatch?.abortSignal, runOptions?.signal),
                 allowTransientCooldownProbe: runOptions?.allowTransientCooldownProbe,
-                ...(runOptions?.throwOnModelRefusal ? { throwOnModelRefusal: true as const } : {}),
+                ...(runOptions?.onModelRefusal ? { onModelRefusal: runOptions.onModelRefusal } : {}),
                 blockReplyBreak: queued.run.blockReplyBreak,
                 bootstrapPromptWarningSignaturesSeen,
                 bootstrapPromptWarningSignature:

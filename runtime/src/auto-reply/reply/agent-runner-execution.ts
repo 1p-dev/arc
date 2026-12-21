@@ -81,6 +81,8 @@ export type RuntimeFallbackAttempt = {
   code?: string;
   dispatched?: boolean;
   until?: number;
+  /** `FallbackAttempt.recommendationMoved`. */
+  recommendationMoved?: true;
 };
 
 export type AgentRunLoopResult =
@@ -529,7 +531,7 @@ async function runAgentTurnWithFallbackUnchecked(
             provider,
             runId,
             allowTransientCooldownProbe: runOptions?.allowTransientCooldownProbe,
-            ...(runOptions?.throwOnModelRefusal ? { throwOnModelRefusal: true as const } : {}),
+            ...(runOptions?.onModelRefusal ? { onModelRefusal: runOptions.onModelRefusal } : {}),
             model,
           });
           const attemptPoolId = runOptions && "poolId" in runOptions ? runOptions.poolId : liveRunPoolId;
