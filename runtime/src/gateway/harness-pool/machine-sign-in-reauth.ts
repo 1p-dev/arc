@@ -3,6 +3,9 @@ import { signInHomeEnv } from "../../acp/harness-client/place/sign-in-home-env.j
 import type { HarnessPlace } from "../../acp/harness-client/place/types.js";
 import type { AcpChannel } from "../../acp/harness-client/transport.js";
 import { listAgentHarnesses, type AgentHarnessRow } from "../../agents/agent-harness/store.js";
+import { storedSignInHomes } from "../../agents/auth-profiles/machine-sign-in-credential.js";
+import { loadAuthProfileStore } from "../../agents/auth-profiles/store.js";
+import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import {
   harnessDefinitionOf,
   ownSignInProviderOf,
@@ -94,10 +97,31 @@ export type MachineSignInReauthDeps = {
   }) => Pick<HarnessPlace, "findCli" | "facts" | "transport" | "run"> & Partial<Pick<HarnessPlace, "home" | "paths">>;
   /** The harness agents' rows, for which sign-in homes are in use (`agent_harness.sign_in_home`). */
   listHarnesses?: () => Array<Pick<AgentHarnessRow, "harness" | "machine" | "signInHome">>;
+  /** The account store, for the homes it keeps an account for (`storedSignInHomes`). */
+  store?: () => Pick<AuthProfileStore, "profiles">;
   onCompleted?: (params: { harness: string; machine: string; nodeId: string; storeId: string }) => Promise<void> | void;
   probeDeps?: MachineSignInProbeDeps;
   timeoutMs?: number;
 };
+
+/** True when the store keeps an account for `home` on the computer `nodeId`, of `harness`'s provider. Never throws. */
+function homeHasStoredAccount(
+  params: { harness: string; nodeId: string; home: string },
+  deps: Pick<MachineSignInReauthDeps, "store">,
+): boolean {
+  const provider = ownSignInProviderOf(params.harness);
+  if (!provider) {
+    return false;
+  }
+  try {
+    const store = deps.store ? deps.store() : loadAuthProfileStore();
+    return storedSignInHomes(store, provider).some(
+      (stored) => stored.nodeId === params.nodeId && stored.home === params.home,
+    );
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Starts an interactive `agy login` sign-in directly on the paired computer that owns `storeId`,
@@ -109,6 +133,11 @@ export async function startHarnessMachineSignInReauth(
     harness: string;
     machine: string;
     storeId: string;
+    /**
+     * Sign a new home in: the operator's own add of a separate sign-in store. Without it a home is signed in only when
+     * an agent uses it or the store already keeps its account, so no folder is made a sign-in by a stray click.
+     */
+    create?: boolean;
   },
   deps: MachineSignInReauthDeps = {},
 ): Promise<StartReauthResult> {
@@ -175,17 +204,20 @@ export async function startHarnessMachineSignInReauth(
     };
   }
 
-  // A home is a store only on a POSIX computer where an agent of this harness uses it: one no agent uses is never
-  // signed in from here, so no folder is made a sign-in by a click.
+  // A home is a store only on a POSIX computer, and only when an agent of this harness uses it, the store keeps its
+  // account (it is kept on its own), or the operator adds it (`create`). Any other home is never signed in from here,
+  // so no folder is made a sign-in by a click. Nothing is copied into a new home: it starts empty and signs in there.
   const homeInUse =
     home !== undefined &&
     place.facts.os !== "windows" &&
-    (deps.listHarnesses ?? listAgentHarnesses)().some(
-      (row) =>
-        row.harness === harness &&
-        row.signInHome === home &&
-        row.machine?.trim().toLowerCase() === record.name.trim().toLowerCase(),
-    );
+    (params.create === true ||
+      (deps.listHarnesses ?? listAgentHarnesses)().some(
+        (row) =>
+          row.harness === harness &&
+          row.signInHome === home &&
+          row.machine?.trim().toLowerCase() === record.name.trim().toLowerCase(),
+      ) ||
+      homeHasStoredAccount({ harness, nodeId: record.nodeId, home }, deps));
   const stores = signInStoresForPlatform(definition, place.facts.os);
   const storeSpec = homeInUse ? signInHomeStore(home) : stores.find((spec) => spec.storeId === storeId);
   if (!storeSpec) {

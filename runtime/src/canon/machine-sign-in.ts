@@ -397,6 +397,11 @@ export const MACHINE_SIGN_IN_METADATA = {
   computerName: "computerName",
   /** "1" when `email` is what the person told, which nothing checked. */
   emailTold: "emailTold",
+  /**
+   * The email the last status probe on the computer showed for this sign-in, as seen (never told). Two sign-ins whose
+   * seen emails match are one account, so they share its quota and its rest.
+   */
+  seenEmail: "seenEmail",
 } as const;
 
 /** Parse `metadata.planAt` as a positive finite epoch-ms timestamp, or undefined when absent/invalid. */

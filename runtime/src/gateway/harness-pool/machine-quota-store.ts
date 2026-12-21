@@ -325,12 +325,26 @@ export function evaluateMachineQuotaStartHold(params: {
     model: string | undefined,
     groups: readonly ProviderHarnessQuotaGroup[],
   ) => ProviderHarnessQuotaGroup | undefined;
+  /**
+   * The other sign-ins of the same account (the same email a probe saw, `sameAccountSignIns`): one account's quota is
+   * one quota, so the freshest good read of any of them decides, and a second home never makes more.
+   */
+  sharedWith?: readonly MachineSignInTarget[];
 }): MachineQuotaStartHoldResult {
   const { harness, displayName, nodeId, home, computerName, pinnedModel, thresholdPercent, now, selectGroup } = params;
   if (thresholdPercent <= 0) {
     return { held: false };
   }
-  const entry = getCachedMachineQuotaEntry(harness, { nodeId, ...(home ? { home } : {}) });
+  let entry: MachineQuotaCacheEntry | undefined;
+  for (const target of [{ nodeId, ...(home ? { home } : {}) }, ...(params.sharedWith ?? [])]) {
+    const read = getCachedMachineQuotaEntry(harness, target);
+    if (read?.status !== "ok" || read.readAt === undefined || read.groups.length === 0) {
+      continue;
+    }
+    if (!entry || (entry.readAt ?? 0) < read.readAt) {
+      entry = read;
+    }
+  }
   if (!entry || entry.status !== "ok" || entry.readAt === undefined || entry.groups.length === 0) {
     return { held: false };
   }

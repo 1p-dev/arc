@@ -259,6 +259,7 @@ describe("sign-in re-auth per sign-in home", () => {
       {
         readMachine: (name) => MACHINES.find((m) => m.name === name),
         listHarnesses: () => [harnessRow("agy-own", "dev-wsl", null), harnessRow("agy-other", "dev-wsl", "agy9-home")],
+        store: () => ({ profiles: {} }),
         placeFor: () => ({
           facts: { os: "linux", wsl: false, shell: "sh", connected: true, relay: "unix" },
           paths: POSIX_PATHS,

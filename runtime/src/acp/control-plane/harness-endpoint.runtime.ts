@@ -86,7 +86,7 @@ export async function readOwnSignInAccountFacts(params: {
   const [
     { readMachine },
     { loadAuthProfileStore },
-    { isMachineSignInCredential },
+    { isMachineSignInCredential, sameAccountSignIns },
     { readHarnessPoolRecord, readHarnessQuotaHoldPercent },
     { harnessDefinitionOf },
     { machineSignInProfileId },
@@ -113,6 +113,9 @@ export async function readOwnSignInAccountFacts(params: {
   const profileId = machineSignInProfileId(machine.nodeId, signIn.provider, params.home);
   // A sign-in in a home of its own is named with it, so two on one computer read apart.
   const where = params.home ? `${machine.name} (~/${params.home})` : machine.name;
+  const store = loadAuthProfileStore();
+  // The same account signed in elsewhere (the same email a probe saw): its quota and its rest are this one's too.
+  const sameAccount = sameAccountSignIns(store, profileId);
   const hold = evaluateMachineQuotaStartHold({
     harness: definition.id,
     displayName: definition.displayName,
@@ -123,6 +126,14 @@ export async function readOwnSignInAccountFacts(params: {
     thresholdPercent: readHarnessQuotaHoldPercent(definition.id),
     now: params.now,
     ...(signIn.quotaGroupForModel ? { selectGroup: signIn.quotaGroupForModel } : {}),
+    ...(sameAccount.length > 0
+      ? {
+          sharedWith: sameAccount.map(({ account: other }) => ({
+            nodeId: other.nodeId,
+            ...(other.home ? { home: other.home } : {}),
+          })),
+        }
+      : {}),
   });
   const facts: OwnSignInAccountFacts = {
     profileId,
@@ -132,22 +143,26 @@ export async function readOwnSignInAccountFacts(params: {
     computerName: where,
     ...(hold.held ? { quotaHold: { message: hold.message } } : {}),
   };
-  const store = loadAuthProfileStore();
   const account = store.profiles[profileId];
   if (!isMachineSignInCredential(account)) {
     return facts;
   }
   const harness = definition.id;
-  const stats = store.usageStats?.[profileId];
+  // Resting until the latest rest of this sign-in or any other of the same account.
+  let restingUntil: number | undefined;
+  for (const id of [profileId, ...sameAccount.map((other) => other.profileId)]) {
+    const stats = store.usageStats?.[id];
+    if (isUsageCooldownActive(stats, params.now) && typeof stats?.usageCooldownUntil === "number") {
+      restingUntil = Math.max(restingUntil ?? 0, stats.usageCooldownUntil);
+    }
+  }
   return {
     ...facts,
     account: {
       status: account.status,
       parked: isOperatorDisableActive(store.operatorDisabled?.[profileId], params.now),
       removed: readHarnessPoolRecord(harness)?.out?.includes(profileId) === true,
-      ...(isUsageCooldownActive(stats, params.now) && typeof stats?.usageCooldownUntil === "number"
-        ? { restingUntil: stats.usageCooldownUntil }
-        : {}),
+      ...(restingUntil !== undefined ? { restingUntil } : {}),
     },
   };
 }

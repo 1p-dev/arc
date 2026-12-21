@@ -167,7 +167,7 @@ afterEach(() => {
 });
 
 describe("machine quota per sign-in home", () => {
-  it("lists one target per (computer, home) in use and never a stored home no agent uses", () => {
+  it("lists one target per (computer, home) in use, and a stored home no agent uses, read on its own", () => {
     const machines: MachineRecord[] = [{ name: "dev-wsl", kind: "sidekick", nodeId: "node-wsl", setup: [], notes: "" }];
     const store: AuthProfileStore = {
       version: 1,
@@ -191,14 +191,41 @@ describe("machine quota per sign-in home", () => {
       ],
       store: () => store,
     });
-    expect(targets).toHaveLength(2);
+    expect(targets).toHaveLength(3);
     expect(targets).toEqual(
       expect.arrayContaining([
         { nodeId: "node-wsl", computerName: "dev-wsl" },
         { nodeId: "node-wsl", home: HOME_DIR, computerName: "dev-wsl" },
+        { nodeId: "node-wsl", home: "agy3-home", computerName: "node-wsl" },
       ]),
     );
-    expect(targets.some((t) => t.home === "agy3-home")).toBe(false);
+  });
+
+  it("never lists a stored home on a Windows computer, where sign-in homes do not exist", () => {
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "google-antigravity:node-win~agy3-home": {
+          type: "machine",
+          provider: "google-antigravity",
+          nodeId: "node-win",
+          home: "agy3-home",
+          status: "signed-in",
+          statusAt: NOW,
+        },
+      },
+    };
+    const targets = listEligibleQuotaTargets("antigravity", {
+      getNode: (nodeId) =>
+        nodeId === "node-win"
+          ? { nodeId, connId: "c1", displayName: "Win", platform: "win32", caps: [], commands: [] }
+          : undefined,
+      definitionOf: (h) => (h === "antigravity" ? ANTIGRAVITY_HARNESS : undefined),
+      machines: () => [],
+      agents: () => [],
+      store: () => store,
+    });
+    expect(targets).toEqual([]);
   });
 
   it("reads each home with its own env, caches them apart, and holds only the low one", async () => {
