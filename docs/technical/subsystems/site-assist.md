@@ -75,7 +75,7 @@ The floating opener is desktop only. On a phone `SiteAssistMobileTabs.tsx` puts 
 
 ## Giving a new page coverage
 
-The procedure lives in the `building-page-assistant` dev-skill. In outline:
+In outline:
 
 1. Inventory the area's surfaces from the route table and `web-ui-pages`, excluding routes that already host a chat and anything behind Development mode.
 2. Work out how each surface behaves: its reads and writes, what makes it update live, its draft guards and browser-local state, and which agent tool matches each page capability. A capability with no tool behind it is a coverage cap to report.

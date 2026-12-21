@@ -144,8 +144,6 @@ Credential roots are not one interchangeable directory. `resolveCredentialLayout
 - `pnpm config:strip-unknown` removes keys the schema does not recognise. It was deliberately kept as a script when the doctor command was disabled.
 - A check configured not to warn is not a check that passed. Before reading a clean report as an all-clear, confirm the check covers the thing being asked about; several capability rows switch their own warnings off.
 
-The procedure for changing configuration on a running installation, including what `1p security audit --fix` will change beyond the finding you came for, lives in the `config-safety` dev-skill.
-
 ## Related
 
 - [Runtime overview](README.md)

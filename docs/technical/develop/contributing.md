@@ -2,11 +2,11 @@
 
 The repository root carries the short form of this page as `CONTRIBUTING.md`, and `SECURITY.md` beside it holds the trust model and the private reporting route for vulnerabilities. This page carries the conventions a change to the Player One repository has to meet, the order to do the work in, and the short list of rules that exist because breaking one of them took a running installation down.
 
-The repository root `AGENTS.md` is the router. It holds the fundamentals and points at one skill per area under `dev-skills/`, which is where the fuller procedures live: `router-coding` for writing code, `git-discipline` for staging and committing, `repo-hygiene` for anything committed, `router-testing` and `testing-discipline` for tests, `config-safety` for configuration and state paths, and `router-build-deploy` for builds and releases. Each sub-project adds its own file on top: `runtime/AGENTS.md` for the runtime, `ui/AGENTS.md` for the web front end. Read the sub-project file before writing code in it.
+The repository root `AGENTS.md` is the router. It holds the fundamentals, and this page holds the conventions and the order of work in full. Each sub-project adds its own file on top: `runtime/AGENTS.md` for the runtime, `ui/AGENTS.md` for the web front end. Read the sub-project file before writing code in it.
 
 ## Prepare a change
 
-1. **Read the conventions for the surface you are touching.** Start at the root `AGENTS.md`, then the sub-project file, then the dev-skill it routes you to. Search the repository before reading speculatively; it is large and one good search returns the exact files.
+1. **Read the conventions for the surface you are touching.** Start at the root `AGENTS.md`, then the sub-project file, then the [conventions](#conventions) below. Search the repository before reading speculatively; it is large and one good search returns the exact files.
 
 2. **Install the git hooks, once per clone.**
 
