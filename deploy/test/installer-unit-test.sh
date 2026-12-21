@@ -2482,11 +2482,16 @@ case "$args" in
     exit 0
     ;;
   *"exec -T fold sh -c tok="*"/providers/embedding"*) printf '%s' "${STUB_FOLD_PROVIDERS:-}" ;;
-  *"exec -T fold curl -s --max-time 10 http://127.0.0.1:3030/health/ready")
+  *"exec -T fold curl -s --max-time "*" http://127.0.0.1:3030/health/ready")
     ready_attempt=1
     if [[ -n "${STUB_FOLD_READY_COUNT_FILE:-}" ]]; then
       ready_attempt=$(( $(cat "$STUB_FOLD_READY_COUNT_FILE" 2>/dev/null || echo 0) + 1 ))
       printf '%s\n' "$ready_attempt" > "$STUB_FOLD_READY_COUNT_FILE"
+    fi
+    if [[ -n "${STUB_FOLD_READY_MAXTIME_LOG:-}" ]]; then
+      max_t="${args#*--max-time }"
+      max_t="${max_t%% *}"
+      printf '%s\n' "$max_t" >> "$STUB_FOLD_READY_MAXTIME_LOG"
     fi
     if [[ -n "${STUB_FOLD_READY_UNKNOWN_TIMES:-}" ]] && (( ready_attempt <= STUB_FOLD_READY_UNKNOWN_TIMES )); then
       printf '%s' '{"ready":true,"checks":[{"name":"database","status":"healthy","latency_ms":1,"message":null},{"name":"qdrant","status":"healthy","latency_ms":2,"message":null},{"name":"embeddings","status":"unknown","latency_ms":0,"message":null}]}'
@@ -2740,17 +2745,40 @@ assert_eq "$rc" "0" "9t: unknown->degraded passes with warning"
 assert_eq "$(cat "${WORK_ROOT}/fold-ready-count" 2>/dev/null)" "3" "9t: retried while embeddings status was unknown"
 assert_contains "$out" 'Embedding probe failed: 400 "API key" not valid' "9t: warns once unknown resolves to degraded"
 
-# unknown -> stays unknown until timeout, then passes quietly
-rm -f "${WORK_ROOT}/fold-ready-count"
+# unknown -> stays unknown until timeout, passing remaining time as curl --max-time, then passes quietly
+rm -f "${WORK_ROOT}/fold-ready-count" "${WORK_ROOT}/fold-ready-maxtime.log"
 set +e
 out="$(smoke env STUB_FOLD_PROVIDERS="$PROVIDERS_OK" \
   STUB_FOLD_READY_UNKNOWN_TIMES=100 STUB_FOLD_READY_COUNT_FILE="${WORK_ROOT}/fold-ready-count" \
+  STUB_FOLD_READY_MAXTIME_LOG="${WORK_ROOT}/fold-ready-maxtime.log" \
   SMOKE_FOLD_READY_TIMEOUT_S=2 SMOKE_FOLD_READY_POLL_S=1)"
 rc=$?
 set -e
 assert_eq "$rc" "0" "9t: persistent unknown passes quietly after timeout"
 assert_eq "$(( $(cat "${WORK_ROOT}/fold-ready-count" 2>/dev/null || echo 0) >= 2 ))" "1" "9t: persistent unknown retried before giving up"
 assert_not_contains "$out" "[WARN]" "9t: persistent unknown emits no warning after timeout"
+first_max_t="$(head -n 1 "${WORK_ROOT}/fold-ready-maxtime.log" 2>/dev/null || echo 0)"
+last_max_t="$(tail -n 1 "${WORK_ROOT}/fold-ready-maxtime.log" 2>/dev/null || echo 0)"
+assert_eq "$(( first_max_t >= 1 && first_max_t <= 2 ))" "1" "9t: curl --max-time is capped to remaining timeout (first=${first_max_t})"
+assert_eq "$(( last_max_t >= 1 && last_max_t < first_max_t ))" "1" "9t: curl --max-time shrinks with remaining retry budget (first=${first_max_t} last=${last_max_t})"
+
+# degraded message with raw control escapes, JSON control escapes, and >300 chars is sanitized and capped
+long_pad="$(printf '%0*d' 320 0 | tr '0' 'x')"
+esc_body="$(printf '{"ready":true,"checks":[{"name":"embeddings","status":"degraded","message":"err %b[31mred%b\\u001b[32m\\b\\f %sTAIL_OVERFLOW"}]}' '\033' '\007\010\177' "$long_pad")"
+set +e
+out="$(smoke env STUB_FOLD_PROVIDERS="$PROVIDERS_OK" STUB_FOLD_READY="$esc_body")"
+rc=$?
+set -e
+assert_eq "$rc" "0" "9t: escape-laden degraded message still exits 0 with warning"
+warn_line="$(grep '^\[WARN\]' <<< "$out" | head -n 1)"
+assert_contains "$warn_line" "[WARN] Fold's embedding provider has reported errors" "9t: escape-laden degraded prints embedding warning"
+assert_not_contains "$warn_line" "TAIL_OVERFLOW" "9t: degraded message is capped at 300 characters"
+warn_cntrl_bytes="$(printf '%s' "$warn_line" | LC_ALL=C tr -cd '[:cntrl:]' | wc -c | tr -d ' ')"
+assert_eq "$warn_cntrl_bytes" "0" "9t: degraded warning strips all control characters"
+assert_not_contains "$warn_line" '\u001b' "9t: degraded warning drops JSON-escaped control sequences"
+warn_detail="${warn_line##*(}"
+warn_detail="${warn_detail%)}"
+assert_eq "${#warn_detail}" "300" "9t: degraded message detail is capped at exactly 300 characters"
 
 # qdrant degraded does not trigger embeddings warning; older Fold without embeddings row passes quietly
 set +e

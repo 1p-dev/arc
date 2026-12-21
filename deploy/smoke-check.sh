@@ -308,7 +308,7 @@ function top_val(s, k,   n, i, ch, b, a, ke, key, vs, ve, bd, ad, q, esc) {
   }
   return ""
 }
-function unquote(v,   n, i, ch, nx, out) {
+function unquote(v,   n, i, ch, nx, hex, out) {
   n = length(v)
   if (n < 2 || substr(v, 1, 1) != "\"" || substr(v, n, 1) != "\"") return ""
   out = ""
@@ -319,6 +319,17 @@ function unquote(v,   n, i, ch, nx, out) {
       nx = substr(v, i, 1)
       if (nx == "\"" || nx == "\\" || nx == "/") out = out nx
       else if (nx == "t" || nx == "r" || nx == "n") out = out " "
+      else if (nx == "b" || nx == "f") continue
+      else if (nx == "u" && i + 4 < n) {
+        hex = substr(v, i + 1, 4)
+        if (hex ~ /^[0-9a-fA-F]{4}$/) {
+          i += 4
+          if (hex ~ /^00[01][0-9a-fA-F]$/ || hex ~ /^007[fF]$/) continue
+          out = out "\\u" hex
+        } else {
+          out = out "\\u"
+        }
+      }
       else out = out "\\" nx
     } else {
       out = out ch
@@ -576,7 +587,15 @@ if [[ "$CHECK_DOCKER" == "1" ]] && command -v docker >/dev/null 2>&1 && [[ -f "$
             fold_embed_status=""
             fold_embed_msg=""
             while :; do
-              ready_body="$("${fold_compose[@]}" exec -T fold curl -s --max-time 10 http://127.0.0.1:3030/health/ready 2>/dev/null || true)"
+              fold_ready_remaining=$((fold_ready_deadline - SECONDS))
+              if (( fold_ready_remaining <= 0 )); then
+                break
+              fi
+              fold_ready_curl_max="$fold_ready_remaining"
+              if (( fold_ready_curl_max > 10 )); then
+                fold_ready_curl_max=10
+              fi
+              ready_body="$("${fold_compose[@]}" exec -T fold curl -s --max-time "$fold_ready_curl_max" http://127.0.0.1:3030/health/ready 2>/dev/null || true)"
               fold_embed_parsed="$(parse_fold_ready_embeddings "$ready_body")"
               fold_embed_status="${fold_embed_parsed%%$'\t'*}"
               fold_embed_msg=""
@@ -586,12 +605,21 @@ if [[ "$CHECK_DOCKER" == "1" ]] && command -v docker >/dev/null 2>&1 && [[ -f "$
               if [[ "$fold_embed_status" != "unknown" ]]; then
                 break
               fi
-              if (( SECONDS >= fold_ready_deadline )); then
+              fold_ready_remaining=$((fold_ready_deadline - SECONDS))
+              if (( fold_ready_remaining <= 0 )); then
                 break
               fi
-              sleep "$fold_ready_poll_s"
+              fold_ready_sleep="$fold_ready_poll_s"
+              if (( fold_ready_sleep > fold_ready_remaining )); then
+                fold_ready_sleep="$fold_ready_remaining"
+              fi
+              sleep "$fold_ready_sleep"
             done
             if [[ "$fold_embed_status" == "degraded" ]]; then
+              if [[ -n "$fold_embed_msg" ]]; then
+                fold_embed_msg="$(printf '%s' "$fold_embed_msg" | LC_ALL=C tr -d '[:cntrl:]')"
+                fold_embed_msg="${fold_embed_msg:0:300}"
+              fi
               if [[ -n "$fold_embed_msg" ]]; then
                 warn "${MSG_FOLD_EMBEDDING_ERRORS} (${fold_embed_msg})"
               else
