@@ -88,6 +88,13 @@ import { executeExpectedAct, executeLocateAct, isLocateRequest, readExpectation 
 import { runOnBrowserNode } from "./browser-tool.node-queue.js";
 import { executeRead, readQuestion, readScope } from "./browser-tool.read.js";
 import {
+  clearRememberedTabSnapshots,
+  getRememberedTabSnapshot,
+  remapActRequestRefs,
+  rememberTabSnapshot,
+} from "./browser-tool.ref-memory.js";
+import { isPreActionReattachStaleError } from "./browser-tool.refusal.js";
+import {
   clearRelaySnapshotRefs,
   hasLiveRelaySnapshotRefs,
   noteRelaySnapshotRefs,
@@ -1409,6 +1416,7 @@ export function createBrowserTool(opts?: {
       // the extension and cannot escalate into opening a new CDP relay).
       if (nodeTarget && action === "stop" && (getCdpRelayEndpointForNode(nodeTarget.nodeId) || nodeTarget.personal)) {
         clearRelaySnapshotRefs(nodeTarget.nodeId);
+        clearRememberedTabSnapshots(nodeTarget.nodeId);
         if (getCdpRelayEndpointForNode(nodeTarget.nodeId)) {
           await stopCdpRelayEndpointForNode(nodeTarget.nodeId, "the chat finished with this browser");
           return jsonResult({ ok: true, nodeId: nodeTarget.nodeId, detached: true });
@@ -1534,6 +1542,46 @@ export function createBrowserTool(opts?: {
         return result;
       };
 
+      const asAiSnapshot = (
+        value: unknown,
+      ): { format: "ai"; url: string; snapshot: string; targetId?: string } | null => {
+        if (!value || typeof value !== "object" || Array.isArray(value)) {
+          return null;
+        }
+        const record = value as Record<string, unknown>;
+        if (record.format !== "ai" || typeof record.url !== "string" || typeof record.snapshot !== "string") {
+          return null;
+        }
+        return {
+          format: "ai",
+          url: record.url,
+          snapshot: record.snapshot,
+          ...(typeof record.targetId === "string" && record.targetId.trim()
+            ? { targetId: record.targetId.trim() }
+            : {}),
+        };
+      };
+
+      const recordPersonalSnapshot = (request: BrowserRouteRequest, result: unknown): void => {
+        if (!nodeTarget?.personal || request.method.toUpperCase() !== "GET" || request.path !== "/snapshot") {
+          return;
+        }
+        const snap = asAiSnapshot(result);
+        if (!snap) {
+          return;
+        }
+        const tab = snap.targetId || routeRequestTargetId(request) || "";
+        if (!tab) {
+          return;
+        }
+        rememberTabSnapshot({
+          nodeId: nodeTarget.nodeId,
+          targetId: tab,
+          url: snap.url,
+          snapshot: snap.snapshot,
+        });
+      };
+
       const runProxyRequestOnce = nodeTarget
         ? async (request: {
             method: string;
@@ -1565,15 +1613,15 @@ export function createBrowserTool(opts?: {
             ) {
               return await runRequestOverRelay(nodeTarget, request);
             }
-            try {
+            const sendProxy = async (next: typeof request) => {
               const proxy = await callBrowserProxy({
                 nodeId: nodeTarget.nodeId,
-                method: request.method,
-                path: request.path,
-                query: request.query,
-                body: request.body,
-                timeoutMs: request.timeoutMs,
-                profile: request.profile,
+                method: next.method,
+                path: next.path,
+                query: next.query,
+                body: next.body,
+                timeoutMs: next.timeoutMs,
+                profile: next.profile,
                 // So the browser keeps a tab per chat: a request that names no
                 // tab is about the one THIS chat was in, or the one in front.
                 chat: sidekickChatToken(opts?.agentSessionKey),
@@ -1581,7 +1629,7 @@ export function createBrowserTool(opts?: {
                 // by `proxyRequest` below so two paths never race on one tab.
                 serial: false,
               });
-              if (proxyRequestAttachesPage(request)) {
+              if (proxyRequestAttachesPage(next)) {
                 clearRelaySnapshotRefs(nodeTarget.nodeId);
                 // Any page-attaching browser.proxy call makes the extension's
                 // Playwright reclaim Chrome's single debugger from the CDP relay,
@@ -1594,10 +1642,82 @@ export function createBrowserTool(opts?: {
                   await failCdpRelayEndpointForNode(nodeTarget.nodeId, "extension reclaimed the tab for browser.proxy");
                 }
               }
+              recordPersonalSnapshot(next, proxy.result);
               const mapping = await persistProxyFiles(proxy.files);
               applyProxyPaths(proxy.result, mapping);
               return proxy.result;
+            };
+            try {
+              return await sendProxy(request);
             } catch (err) {
+              // On a personal browser, switching tabs between snapshot and act
+              // causes the extension's `requireRefsFromThisAttachment` to refuse
+              // with a pre-action re-attach `SIDEKICK_STALE_ELEMENT` before any
+              // Playwright command runs. Take one fresh snapshot, verify same
+              // URL and a single unique identity match for every ref, and retry
+              // once; otherwise fail closed with the original refusal.
+              if (
+                nodeTarget.personal &&
+                request.method.toUpperCase() === "POST" &&
+                request.path === "/act" &&
+                requestUsesSnapshotRefs(request) &&
+                isPreActionReattachStaleError(err)
+              ) {
+                const targetTab = routeRequestTargetId(request);
+                let freshSnap: ReturnType<typeof asAiSnapshot> = null;
+                let rememberedBeforeRefresh = targetTab
+                  ? getRememberedTabSnapshot(nodeTarget.nodeId, targetTab)
+                  : undefined;
+                try {
+                  const snapProxy = await callBrowserProxy({
+                    nodeId: nodeTarget.nodeId,
+                    method: "GET",
+                    path: "/snapshot",
+                    query: {
+                      format: "ai",
+                      refs: "aria",
+                      ...(targetTab ? { targetId: targetTab } : {}),
+                    },
+                    profile: request.profile,
+                    chat: sidekickChatToken(opts?.agentSessionKey),
+                    serial: false,
+                  });
+                  freshSnap = asAiSnapshot(snapProxy.result);
+                  if (freshSnap) {
+                    const resolvedTab = freshSnap.targetId || targetTab || "";
+                    rememberedBeforeRefresh ??= resolvedTab
+                      ? getRememberedTabSnapshot(nodeTarget.nodeId, resolvedTab)
+                      : undefined;
+                    if (resolvedTab) {
+                      rememberTabSnapshot({
+                        nodeId: nodeTarget.nodeId,
+                        targetId: resolvedTab,
+                        url: freshSnap.url,
+                        snapshot: freshSnap.snapshot,
+                      });
+                    }
+                  }
+                } catch {
+                  // Fresh look failed: fail closed with the original stale refusal.
+                  freshSnap = null;
+                }
+                const remapped =
+                  freshSnap && rememberedBeforeRefresh
+                    ? remapActRequestRefs({
+                        body: request.body,
+                        remembered: rememberedBeforeRefresh,
+                        freshUrl: freshSnap.url,
+                        freshSnapshot: freshSnap.snapshot,
+                      })
+                    : null;
+                if (remapped) {
+                  return await sendProxy({ ...request, body: remapped });
+                }
+                if (getCdpRelayEndpointForNode(nodeTarget.nodeId)) {
+                  await failCdpRelayEndpointForNode(nodeTarget.nodeId, "extension reclaimed the tab for browser.proxy");
+                }
+                throw err;
+              }
               // The extension answers what it serves itself in one round trip,
               // and says so by name when it serves none. That refusal is the
               // only honest signal that this call needs the whole protocol, so

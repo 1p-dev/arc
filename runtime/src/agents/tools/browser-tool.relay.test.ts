@@ -9,6 +9,7 @@ import {
 import { cdpRelayProfileName } from "../../browser/relay-profiles.js";
 import { __testing as browserToolActionsTesting } from "./browser-tool.actions.js";
 import { __testing as browserToolTesting, createBrowserTool as createBrowserToolUnstated } from "./browser-tool.js";
+import { resetRememberedTabSnapshotsForTests } from "./browser-tool.ref-memory.js";
 
 /**
  * The tool as the tool set builds it for the operator's own turn: a paired browser asks the inside rule
@@ -273,6 +274,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   await stopAllCdpRelayEndpoints("test finished");
+  resetRememberedTabSnapshotsForTests();
   browserToolTesting.setDepsForTest(null);
   browserToolActionsTesting.setDepsForTest(null);
 });
@@ -1308,5 +1310,250 @@ describe("re-attaching cleanly after browser.proxy reclaims the tab", () => {
     });
     expect(res?.details).toMatchObject({ ok: true, via: "relay" });
     expect(node.cdpActions).toEqual(["attach"]);
+  });
+});
+
+describe("ref remap after pre-action re-attach SIDEKICK_STALE_ELEMENT on a personal browser", () => {
+  function setupReattachProxy(options: {
+    node?: Record<string, unknown>;
+    initialSnap: { targetId: string; url: string; snapshot: string };
+    freshSnap: { targetId: string; url: string; snapshot: string };
+    actErrors: Array<{ code: string; message: string }>;
+  }) {
+    const actsSent: Array<Record<string, unknown>> = [];
+    let snapCount = 0;
+    const node = options.node ?? EXTENSION_NODE;
+    const callGatewayTool = vi.fn(async (_method: string, _opts: unknown, params?: unknown) => {
+      const invoke = params as { command: string; params: Record<string, unknown> };
+      if (invoke.command !== "browser.proxy") {
+        throw new Error(`unexpected command ${invoke.command}`);
+      }
+      if (invoke.params.path === "/snapshot") {
+        snapCount += 1;
+        const snap = snapCount === 1 ? options.initialSnap : options.freshSnap;
+        return {
+          payload: {
+            result: {
+              ok: true,
+              format: "ai",
+              targetId: snap.targetId,
+              url: snap.url,
+              snapshot: snap.snapshot,
+              refs: {},
+            },
+          },
+        };
+      }
+      if (invoke.params.path === "/act") {
+        const body = invoke.params.body as Record<string, unknown>;
+        actsSent.push(body);
+        const fail = options.actErrors.shift();
+        if (fail) {
+          throw nodeRefusal(fail.code, fail.message);
+        }
+        return { payload: { result: { ok: true, targetId: body.targetId ?? options.freshSnap.targetId } } };
+      }
+      throw new Error(`unexpected path ${String(invoke.params.path)}`);
+    });
+    browserToolTesting.setDepsForTest({
+      loadConfig: (() => ({ browser: {} })) as never,
+      listNodes: (async () => [node]) as never,
+      callGatewayTool: callGatewayTool as never,
+      getSessionProjectId: (() => "project-1") as never,
+      getProjectDefaultBrowserProfile: (() => null) as never,
+      listProjectBrowserProfiles: (() => []) as never,
+      isBrowserLoginActive: (() => false) as never,
+      listChromeMcpSessions: (() => []) as never,
+      listNativeBrowserRuntimes: (() => []) as never,
+    });
+    browserToolActionsTesting.setDepsForTest({
+      loadConfig: (() => ({ browser: {} })) as never,
+    });
+    return { actsSent, snapshots: () => snapCount };
+  }
+
+  const REATTACH_STALE = {
+    code: "SIDEKICK_STALE_ELEMENT",
+    message:
+      "Sidekick has attached to this tab again since that snapshot was taken, so its refs no longer point anywhere.",
+  };
+
+  it("takes one fresh look, remaps the uniquely matched element on the same URL, and retries once", async () => {
+    const h = setupReattachProxy({
+      initialSnap: {
+        targetId: "3",
+        url: "http://127.0.0.1:8174/tabs.html?tab=3",
+        snapshot: ['- heading "Invoice" [ref=e1]', '- button "Approve" [ref=e20]'].join("\n"),
+      },
+      freshSnap: {
+        targetId: "3",
+        url: "http://127.0.0.1:8174/tabs.html?tab=3",
+        snapshot: ['- heading "Invoice" [ref=e1]', '- button "Approve" [ref=e24]'].join("\n"),
+      },
+      actErrors: [REATTACH_STALE],
+    });
+    const tool = relayTool();
+
+    await tool.execute?.("call-1", {
+      node: BROWSER,
+      action: "snapshot",
+      targetId: "3",
+      snapshotFormat: "ai",
+      refs: "aria",
+    });
+    const acted = await tool.execute?.("call-2", {
+      node: BROWSER,
+      action: "act",
+      targetId: "3",
+      request: { kind: "click", ref: "e20", targetId: "3" },
+    });
+
+    expect(acted?.details).toMatchObject({ ok: true, targetId: "3" });
+    expect(h.snapshots()).toBe(2);
+    expect(h.actsSent).toEqual([
+      { kind: "click", ref: "e20", targetId: "3" },
+      { kind: "click", ref: "e24", targetId: "3" },
+    ]);
+  });
+
+  it("fails closed without retrying when the URL changed, the element changed, or the retry fails again", async () => {
+    // URL changed.
+    const moved = setupReattachProxy({
+      initialSnap: {
+        targetId: "3",
+        url: "http://127.0.0.1:8174/tabs.html?tab=3",
+        snapshot: '- button "Approve" [ref=e20]',
+      },
+      freshSnap: {
+        targetId: "3",
+        url: "http://127.0.0.1:8174/tabs.html?tab=4",
+        snapshot: '- button "Approve" [ref=e20]',
+      },
+      actErrors: [REATTACH_STALE],
+    });
+    const tool = relayTool();
+    await tool.execute?.("call-1", {
+      node: BROWSER,
+      action: "snapshot",
+      targetId: "3",
+      snapshotFormat: "ai",
+      refs: "aria",
+    });
+    await expect(
+      tool.execute?.("call-2", {
+        node: BROWSER,
+        action: "act",
+        targetId: "3",
+        request: { kind: "click", ref: "e20", targetId: "3" },
+      }),
+    ).rejects.toThrow(/SIDEKICK_STALE_ELEMENT/);
+    expect(moved.actsSent).toHaveLength(1);
+
+    // Mid-action page-changed refusal is never retried (the first click may have landed).
+    resetRememberedTabSnapshotsForTests();
+    const midAction = setupReattachProxy({
+      initialSnap: {
+        targetId: "3",
+        url: "http://127.0.0.1:8174/tabs.html?tab=3",
+        snapshot: '- button "Approve" [ref=e20]',
+      },
+      freshSnap: {
+        targetId: "3",
+        url: "http://127.0.0.1:8174/tabs.html?tab=3",
+        snapshot: '- button "Approve" [ref=e20]',
+      },
+      actErrors: [
+        {
+          code: "SIDEKICK_STALE_ELEMENT",
+          message:
+            "The page navigated or changed while Arc was working on it, so what the request was aimed at is gone.",
+        },
+      ],
+    });
+    await tool.execute?.("call-3", {
+      node: BROWSER,
+      action: "snapshot",
+      targetId: "3",
+      snapshotFormat: "ai",
+      refs: "aria",
+    });
+    await expect(
+      tool.execute?.("call-4", {
+        node: BROWSER,
+        action: "act",
+        targetId: "3",
+        request: { kind: "click", ref: "e20", targetId: "3" },
+      }),
+    ).rejects.toThrow(/navigated or changed/);
+    expect(midAction.snapshots()).toBe(1);
+    expect(midAction.actsSent).toHaveLength(1);
+
+    // Retry fails a second time: stops after one retry.
+    resetRememberedTabSnapshotsForTests();
+    const twice = setupReattachProxy({
+      initialSnap: {
+        targetId: "3",
+        url: "http://127.0.0.1:8174/tabs.html?tab=3",
+        snapshot: '- button "Approve" [ref=e20]',
+      },
+      freshSnap: {
+        targetId: "3",
+        url: "http://127.0.0.1:8174/tabs.html?tab=3",
+        snapshot: '- button "Approve" [ref=e24]',
+      },
+      actErrors: [REATTACH_STALE, REATTACH_STALE],
+    });
+    await tool.execute?.("call-5", {
+      node: BROWSER,
+      action: "snapshot",
+      targetId: "3",
+      snapshotFormat: "ai",
+      refs: "aria",
+    });
+    await expect(
+      tool.execute?.("call-6", {
+        node: BROWSER,
+        action: "act",
+        targetId: "3",
+        request: { kind: "click", ref: "e20", targetId: "3" },
+      }),
+    ).rejects.toThrow(/SIDEKICK_STALE_ELEMENT/);
+    expect(twice.snapshots()).toBe(2);
+    expect(twice.actsSent).toHaveLength(2);
+  });
+
+  it("never remaps refs on a headless node host", async () => {
+    const h = setupReattachProxy({
+      node: HEADLESS_NODE,
+      initialSnap: {
+        targetId: "3",
+        url: "http://127.0.0.1:8174/tabs.html?tab=3",
+        snapshot: '- button "Approve" [ref=e20]',
+      },
+      freshSnap: {
+        targetId: "3",
+        url: "http://127.0.0.1:8174/tabs.html?tab=3",
+        snapshot: '- button "Approve" [ref=e20]',
+      },
+      actErrors: [REATTACH_STALE],
+    });
+    const tool = relayTool();
+    await tool.execute?.("call-1", {
+      node: HOST,
+      action: "snapshot",
+      targetId: "3",
+      snapshotFormat: "ai",
+      refs: "aria",
+    });
+    await expect(
+      tool.execute?.("call-2", {
+        node: HOST,
+        action: "act",
+        targetId: "3",
+        request: { kind: "click", ref: "e20", targetId: "3" },
+      }),
+    ).rejects.toThrow(/SIDEKICK_STALE_ELEMENT/);
+    expect(h.snapshots()).toBe(1);
+    expect(h.actsSent).toHaveLength(1);
   });
 });
