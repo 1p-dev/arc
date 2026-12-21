@@ -98,7 +98,9 @@ function makeManager(): AcpSessionManager {
       cwd,
       additionalDirectories: [],
       readOnly: false,
-      ...(sessionKey.includes(":agy-pc:") ? { computer: { name: "pc", nodeId: "node-pc", reach: "folder" as const } } : {}),
+      ...(sessionKey.includes(":agy-pc:")
+        ? { computer: { name: "pc", nodeId: "node-pc", reach: "folder" as const } }
+        : {}),
     }),
     // Antigravity runs on its own sign-in on a paired computer, so its start requires a machine on the agent's row.
     harnessAgentRouting: async (sessionKey) => (sessionKey.includes(":agy-pc:") ? { machine: "pc" } : undefined),
