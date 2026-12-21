@@ -163,7 +163,6 @@ export async function extractArchive(params: {
         timeoutMs,
         kind: "tar",
         stripComponents: strip,
-        tarGzip: true,
       });
       return { stdout: "", stderr: "", code: 0 };
     }
