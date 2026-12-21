@@ -9,6 +9,9 @@
  * - `operator.setConfig` stamps `verifiedBy = "operator"` only when called over an
  *   operator-authenticated UI connection (`isOperatorChatConnection`). Non-operator
  *   connections (CLI/backend/API key/non-owner app) never stamp `"operator"`.
+ * - `operator.setConfig` answers only to the owner flag (`isOwnerOperatorCaller`): a
+ *   write-only device, an API key without the owner switch, an app no owner minted and a
+ *   request with no connection are refused and write nothing.
  */
 
 import fs from "node:fs";
@@ -223,7 +226,7 @@ describe("operator channel config verifiedBy attribution (T-2fc70f194207)", () =
     // Then, operator saves via Admin > Alerts UI -> promoted to verifiedBy = "operator".
     const respond = vi.fn();
     await operatorHandlers["operator.setConfig"]({
-      client: makeClient(),
+      client: makeClient({ scopes: ["operator.admin", "operator.write"] }),
       params: {
         channels: {
           telegram: [{ chat_id: "777888", account: "tg-main" }],
@@ -257,16 +260,47 @@ describe("operator channel config verifiedBy attribution (T-2fc70f194207)", () =
     expect(listUnverifiedOperatorChannelRows()).toEqual([]);
   });
 
-  it("operator.setConfig from non-operator connections (CLI, API key, non-owner app, null) never stamps 'operator'", async () => {
-    const cases: Array<{ name: string; client: GatewayClient | null; address: string; expectedVerifier: string }> = [
+  it("operator.setConfig from the owner's shared-token CLI writes, but never stamps 'operator'", async () => {
+    const respond = vi.fn();
+    await operatorHandlers["operator.setConfig"]({
+      client: makeClient({ id: "cli", mode: "cli", scopes: ["operator.admin", "operator.write"] }),
+      params: { channels: { telegram: [{ chat_id: "111001" }] } },
+      respond,
+      req: {} as never,
+      context: {} as never,
+      isWebchatConnect: () => false,
+    });
+    expect(respond).toHaveBeenCalledWith(true, expect.anything());
+    const card = getContact(ensureOperatorCard().id)!;
+    expect(card.channels.find((c) => c.channel === "telegram" && c.address === "111001")).toMatchObject({
+      verified: true,
+      verifiedBy: "agent:cli",
+    });
+    expect(
+      isOperatorChannelConfigSender({
+        channel: "telegram",
+        senderId: "111001",
+        readConfig: () => readOperatorChannelConfig(paths),
+      }),
+    ).toBe(false);
+  });
+
+  it("operator.setConfig refuses every caller without the owner flag, and the operator's rows stay", async () => {
+    const owner = vi.fn();
+    await operatorHandlers["operator.setConfig"]({
+      client: makeClient({ scopes: ["operator.admin", "operator.write"] }),
+      params: { channels: { telegram: [{ chat_id: "777888" }] } },
+      respond: owner,
+      req: {} as never,
+      context: {} as never,
+      isWebchatConnect: () => false,
+    });
+    expect(owner).toHaveBeenCalledWith(true, expect.anything());
+
+    const cases: Array<{ name: string; client: GatewayClient | null }> = [
+      { name: "write-only device", client: makeClient() },
       {
-        name: "shared-token CLI",
-        client: makeClient({ id: "cli", mode: "cli", scopes: ["operator.admin", "operator.write"] }),
-        address: "111001",
-        expectedVerifier: "agent:cli",
-      },
-      {
-        name: "API key caller",
+        name: "API key caller without the owner switch",
         client: makeClient({
           internal: {
             apiKeyCaller: {
@@ -278,11 +312,9 @@ describe("operator channel config verifiedBy attribution (T-2fc70f194207)", () =
             },
           },
         }),
-        address: "111002",
-        expectedVerifier: "api-key:ak_test",
       },
       {
-        name: "non-owner app",
+        name: "app no owner minted",
         client: makeClient({
           internal: {
             app: {
@@ -294,44 +326,25 @@ describe("operator channel config verifiedBy attribution (T-2fc70f194207)", () =
             },
           },
         }),
-        address: "111003",
-        expectedVerifier: "agent:player-one-control-ui",
       },
-      {
-        name: "null client",
-        client: null,
-        address: "111004",
-        expectedVerifier: "agent:unknown",
-      },
+      { name: "null client", client: null },
     ];
 
     for (const tc of cases) {
       const respond = vi.fn();
+      // Dropping the channel would delete the operator's verified row (`writeOperatorChannelConfig`).
       await operatorHandlers["operator.setConfig"]({
         client: tc.client,
-        params: { channels: { telegram: [{ chat_id: tc.address }] } },
+        params: { channels: { telegram: null }, inboxHoldMinutes: 30 },
         respond,
         req: {} as never,
         context: {} as never,
         isWebchatConnect: () => false,
       });
-      expect(respond, tc.name).toHaveBeenCalledWith(true, expect.anything());
-
-      const card = getContact(ensureOperatorCard().id)!;
-      const row = card.channels.find((c) => c.channel === "telegram" && c.address === tc.address);
-      expect(row, tc.name).toMatchObject({
-        verified: true,
-        verifiedBy: tc.expectedVerifier,
+      expect(respond, tc.name).toHaveBeenCalledWith(false, expect.objectContaining({ error: "owner_only" }));
+      expect(readOperatorChannelConfig(paths).channels, tc.name).toMatchObject({
+        telegram: [expect.objectContaining({ chat_id: "777888" })],
       });
-      expect(row?.verifiedBy, tc.name).not.toBe("operator");
-      expect(
-        isOperatorChannelConfigSender({
-          channel: "telegram",
-          senderId: tc.address,
-          readConfig: () => readOperatorChannelConfig(paths),
-        }),
-        tc.name,
-      ).toBe(false);
     }
   });
 });
