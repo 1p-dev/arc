@@ -15,6 +15,11 @@ import EmptyState from "@/components/EmptyState";
 import { SECTION_LIST_CLASS } from "@/components/SectionHeader";
 import { AccountRowName } from "@/components/settings/AccountRowName";
 import { ADMIN_ACTION_BUTTON_CLASS } from "@/components/settings/AdminSettingRow";
+import {
+  signInQuotaMeterBarClass,
+  signInQuotaTextClass,
+  type SignInUsageTone,
+} from "@/components/settings/machine-sign-in/sign-in-helpers";
 import { Button } from "@/components/ui/button";
 import { Notice, NoticeEnd, NoticeText } from "@/components/ui/notice";
 import { useGateway } from "@/gateway/hooks";
@@ -27,6 +32,7 @@ import {
   type MachinesViewData,
 } from "@/gateway/harnessManager";
 import { cn } from "@/lib/utils";
+import { readSignInQuotaGroup } from "./harness-inventory-model";
 import { HarnessMachinesSection } from "./HarnessMachinesSection";
 import { HarnessesSkeleton } from "./HarnessesSkeleton";
 import {
@@ -36,13 +42,10 @@ import {
   RunningChatsLink,
 } from "./HarnessVisualParts";
 import {
-  extractGroupBuckets,
-  formatQuotaReset,
   machineConnectionKind,
   machineOsLabel,
   machineSupportsHarnesses,
   quotaNotReportedText,
-  shortQuotaGroupName,
   signInHasWarning,
   signInIsolationLabel,
   signInPlaceLabel,
@@ -50,13 +53,18 @@ import {
 import { CODERS_TAB_PATH, plural } from "./model";
 import { SeatLimitDialog } from "./SeatLimitDialog";
 
-function QuotaBar({ pct, low }: { pct: number; low?: boolean }) {
+function QuotaBar({ pct, tone }: { pct: number; tone: SignInUsageTone }) {
   const clamped = Math.max(0, Math.min(100, Math.round(pct)));
-  const isLow = low ?? clamped <= 20;
   return (
-    <span className="inline-flex h-1.5 w-10 shrink-0 overflow-hidden rounded-full bg-muted-foreground/20" aria-hidden="true">
+    <span
+      className={cn(
+        "inline-flex h-1.5 w-10 shrink-0 overflow-hidden rounded-full",
+        tone === "alert" && clamped === 0 ? "bg-destructive/20" : "bg-muted-foreground/20",
+      )}
+      aria-hidden="true"
+    >
       <span
-        className={cn("h-full rounded-full", isLow ? "bg-[hsl(var(--tone-warning))]" : "bg-primary/75")}
+        className={cn("h-full rounded-full", signInQuotaMeterBarClass(tone))}
         style={{ width: `${clamped}%` }}
       />
     </span>
@@ -447,26 +455,25 @@ export function MachinesTab({
                           ) : quota && quota.status === "ok" && quota.groups.length > 0 ? (
                             <>
                               {quota.groups.map((group) => {
-                                const { weekly, fiveHour } = extractGroupBuckets(group);
-                                const wkReset = formatQuotaReset(weekly?.resetAt, data.now);
-                                const fhReset = formatQuotaReset(fiveHour?.resetAt, data.now);
+                                const reading = readSignInQuotaGroup(group, data.now);
+                                const { weekly, fiveHour } = reading;
                                 return (
                                   <span
-                                    key={group.id}
+                                    key={reading.id}
                                     className="inline-flex flex-wrap items-center gap-1.5 tabular-nums"
                                   >
                                     <span className="font-medium text-foreground">
-                                      {shortQuotaGroupName(group.name)}:
+                                      {reading.name}:
                                     </span>
                                     {weekly ? (
                                       <>
-                                        <QuotaBar pct={weekly.remainingPercent} low={group.holdingStarts || weekly.remainingPercent <= 20} />
-                                        <span className="font-medium text-foreground">
-                                          {Math.round(weekly.remainingPercent)}% wk
+                                        <QuotaBar pct={weekly.remainingPercent} tone={weekly.tone} />
+                                        <span
+                                          className={signInQuotaTextClass(weekly.tone)}
+                                          data-quota-tone={weekly.tone}
+                                        >
+                                          {weekly.text}
                                         </span>
-                                        {wkReset ? (
-                                          <span className="text-muted-foreground">(resets {wkReset})</span>
-                                        ) : null}
                                       </>
                                     ) : null}
                                     {weekly && fiveHour ? (
@@ -475,14 +482,12 @@ export function MachinesTab({
                                       </span>
                                     ) : null}
                                     {fiveHour ? (
-                                      <>
-                                        <span className="font-medium text-foreground">
-                                          {Math.round(fiveHour.remainingPercent)}% 5h
-                                        </span>
-                                        {fhReset ? (
-                                          <span className="text-muted-foreground">(resets {fhReset})</span>
-                                        ) : null}
-                                      </>
+                                      <span
+                                        className={signInQuotaTextClass(fiveHour.tone)}
+                                        data-quota-tone={fiveHour.tone}
+                                      >
+                                        {fiveHour.text}
+                                      </span>
                                     ) : null}
                                   </span>
                                 );

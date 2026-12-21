@@ -5,6 +5,7 @@ import {
 import type {
   HarnessCoderOverviewRow,
   MachineListItem,
+  MachineQuotaGroup,
   MachineQuotaSnapshot,
   MachineSignInRecord,
 } from "@/gateway/harnessManager";
@@ -70,6 +71,47 @@ export type SignInQuotaLine = {
   tone: SignInQuotaTone;
   segments: SignInQuotaSegment[];
 };
+
+export type SignInQuotaBucketReading = {
+  remainingPercent: number;
+  text: string;
+  tone: SignInQuotaTone;
+};
+
+export type SignInQuotaGroupReading = {
+  id: string;
+  name: string;
+  weekly?: SignInQuotaBucketReading;
+  fiveHour?: SignInQuotaBucketReading;
+};
+
+export function readSignInQuotaGroup(group: MachineQuotaGroup, now: number): SignInQuotaGroupReading {
+  const { weekly, fiveHour } = extractGroupBuckets(group);
+  const groupMin = Math.round(group.minRemainingPercent);
+  const bucketHolding = (pct: number) =>
+    group.holdingStarts === true && (group.buckets.length <= 1 || pct <= groupMin);
+
+  const readBucket = (
+    bucket: { remainingPercent: number; resetAt?: number } | undefined,
+    suffix: "left this week" | "left in 5h",
+  ): SignInQuotaBucketReading | undefined => {
+    if (!bucket) return undefined;
+    const pct = Math.max(0, Math.min(100, Math.round(bucket.remainingPercent)));
+    const reset = pct <= 20 ? formatQuotaReset(bucket.resetAt, now) : null;
+    return {
+      remainingPercent: pct,
+      text: `${pct}% ${suffix}${reset ? ` (resets ${reset})` : ""}`,
+      tone: signInRemainingTone({ remainingPercent: pct, holdingStarts: bucketHolding(pct) }),
+    };
+  };
+
+  return {
+    id: group.id,
+    name: shortQuotaGroupName(group.name),
+    weekly: readBucket(weekly, "left this week"),
+    fiveHour: readBucket(fiveHour, "left in 5h"),
+  };
+}
 
 export type OfflineNextAction = {
   text: string;
@@ -272,33 +314,19 @@ export function formatSignInQuotaLine(
   if (quota && quota.status === "ok" && quota.groups.length > 0) {
     const segments: SignInQuotaSegment[] = [];
     for (const group of quota.groups) {
-      const { weekly, fiveHour } = extractGroupBuckets(group);
+      const reading = readSignInQuotaGroup(group, now);
       const bucketSegments: SignInQuotaSegment[] = [];
-      const groupMin = Math.round(group.minRemainingPercent);
-      const bucketHolding = (pct: number) =>
-        group.holdingStarts === true && (group.buckets.length <= 1 || pct <= groupMin);
-
-      if (weekly) {
-        const pct = Math.max(0, Math.min(100, Math.round(weekly.remainingPercent)));
-        const reset = pct <= 20 ? formatQuotaReset(weekly.resetAt, now) : null;
-        bucketSegments.push({
-          text: `${pct}% left this week${reset ? ` (resets ${reset})` : ""}`,
-          tone: signInRemainingTone({ remainingPercent: pct, holdingStarts: bucketHolding(pct) }),
-        });
+      if (reading.weekly) {
+        bucketSegments.push({ text: reading.weekly.text, tone: reading.weekly.tone });
       }
-      if (fiveHour) {
-        const pct = Math.max(0, Math.min(100, Math.round(fiveHour.remainingPercent)));
-        const reset = pct <= 20 ? formatQuotaReset(fiveHour.resetAt, now) : null;
-        bucketSegments.push({
-          text: `${pct}% left in 5h${reset ? ` (resets ${reset})` : ""}`,
-          tone: signInRemainingTone({ remainingPercent: pct, holdingStarts: bucketHolding(pct) }),
-        });
+      if (reading.fiveHour) {
+        bucketSegments.push({ text: reading.fiveHour.text, tone: reading.fiveHour.tone });
       }
       if (bucketSegments.length > 0) {
         if (segments.length > 0) {
           segments.push({ text: " · ", tone: "quiet" });
         }
-        segments.push({ text: `${shortQuotaGroupName(group.name)} `, tone: "quiet" });
+        segments.push({ text: `${reading.name} `, tone: "quiet" });
         bucketSegments.forEach((seg, idx) => {
           if (idx > 0) segments.push({ text: " · ", tone: "quiet" });
           segments.push(seg);

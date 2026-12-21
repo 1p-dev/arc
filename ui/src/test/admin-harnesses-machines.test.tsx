@@ -336,9 +336,11 @@ describe("Admin > Harnesses Machines tab (T-1214 PR 2)", () => {
     expect(linuxRow.textContent).toContain("Limit (optional): 12");
     expect(linuxRow.textContent).toContain("Isolated store");
     expect(linuxRow.textContent).not.toContain("Isolated file store");
-    expect(linuxRow.textContent).toContain("56% wk");
-    expect(linuxRow.textContent).toContain("85% 5h");
-    expect(linuxRow.textContent).toContain("100% wk");
+    expect(linuxRow.textContent).toContain("56% left this week");
+    expect(linuxRow.textContent).toContain("85% left in 5h");
+    expect(linuxRow.textContent).toContain("100% left this week");
+    expect(linuxRow.textContent).not.toContain("% wk");
+    expect(linuxRow.textContent).not.toContain("% 5h");
     // No limit hits today is said by saying nothing; a hit shows in the warning tone.
     expect(linuxRow.textContent).not.toContain("limit hits today");
     expect(linuxRow.textContent).toContain("Also runs:");
@@ -399,5 +401,123 @@ describe("Admin > Harnesses Machines tab (T-1214 PR 2)", () => {
     const dialog2 = await screen.findByRole("dialog");
     fireEvent.click(within(dialog2).getByRole("button", { name: "Remove limit" }));
     await waitFor(() => expect(source.setMachineSeatLimit).toHaveBeenCalledWith("workstation-linux", null));
+  });
+
+  it("reads remaining quota as left and colours each figure by its own value", async () => {
+    const now = Date.now();
+    const mixedQuota: HarnessesQuotaResponse = {
+      harness: "antigravity",
+      now,
+      hold: { thresholdPercent: 5 },
+      machines: [
+        {
+          nodeId: "node-linux",
+          storeId: "default",
+          displayName: "workstation-linux",
+          online: true,
+          quota: {
+            status: "ok",
+            observedAt: now - 60_000,
+            readAt: now - 60_000,
+            groups: [
+              {
+                id: "gemini",
+                name: "Gemini Models",
+                minRemainingPercent: 64,
+                holdingStarts: false,
+                buckets: [
+                  {
+                    id: "gemini-weekly",
+                    name: "Weekly",
+                    window: "weekly",
+                    remainingPercent: 88,
+                    usedPercent: 12,
+                    remainingFraction: 0.88,
+                    resetAt: now + 72 * HOUR,
+                  },
+                  {
+                    id: "gemini-5h",
+                    name: "5-hour",
+                    window: "5h",
+                    remainingPercent: 64,
+                    usedPercent: 36,
+                    remainingFraction: 0.64,
+                    resetAt: now + 2 * HOUR,
+                  },
+                ],
+              },
+              {
+                id: "claude-gpt",
+                name: "Claude and GPT models",
+                minRemainingPercent: 0,
+                holdingStarts: false,
+                buckets: [
+                  {
+                    id: "3p-weekly",
+                    name: "Weekly",
+                    window: "weekly",
+                    remainingPercent: 15,
+                    usedPercent: 85,
+                    remainingFraction: 0.15,
+                    resetAt: now + 26 * HOUR,
+                  },
+                  {
+                    id: "3p-5h",
+                    name: "5-hour",
+                    window: "5h",
+                    remainingPercent: 0,
+                    usedPercent: 100,
+                    remainingFraction: 0,
+                    resetAt: now + 3 * HOUR,
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      ],
+    };
+
+    const source = makeSource({
+      getQuota: vi.fn(async () => ({ supported: true as const, data: mixedQuota })),
+    });
+
+    const { container } = render(
+      <MemoryRouter initialEntries={["/admin/harnesses?tab=machines"]}>
+        <HarnessManagerSourceProvider value={source}>
+          <AdminHarnesses />
+        </HarnessManagerSourceProvider>
+      </MemoryRouter>,
+    );
+
+    await screen.findByText("team-a@example.com");
+    const signInEl = container.querySelector('[data-machine-signin="workstation-linux:default"]') as HTMLElement;
+    expect(signInEl).not.toBeNull();
+
+    const spans = [...signInEl.querySelectorAll("span[data-quota-tone]")];
+    const spanFor = (needle: string) =>
+      spans.find((el) => el.textContent?.includes(needle)) as HTMLElement | undefined;
+
+    const geminiWk = spanFor("88% left this week");
+    const gemini5h = spanFor("64% left in 5h");
+    const cgWk = spanFor("15% left this week");
+    const cg5h = spanFor("0% left in 5h");
+
+    expect(geminiWk?.textContent).toBe("88% left this week");
+    expect(geminiWk?.getAttribute("data-quota-tone")).toBe("quiet");
+    expect(geminiWk?.className).toContain("text-muted-foreground");
+    expect(geminiWk?.className).not.toContain("text-destructive");
+
+    expect(gemini5h?.textContent).toBe("64% left in 5h");
+    expect(gemini5h?.getAttribute("data-quota-tone")).toBe("quiet");
+    expect(gemini5h?.className).not.toContain("text-destructive");
+
+    expect(cgWk?.textContent).toMatch(/^15% left this week \(resets in .+\)$/);
+    expect(cgWk?.getAttribute("data-quota-tone")).toBe("automatic");
+    expect(cgWk?.className).toContain("tone-warning-fg");
+
+    expect(cg5h?.textContent).toMatch(/^0% left in 5h \(resets in .+\)$/);
+    expect(cg5h?.getAttribute("data-quota-tone")).toBe("alert");
+    expect(cg5h?.className).toContain("text-destructive");
   });
 });
