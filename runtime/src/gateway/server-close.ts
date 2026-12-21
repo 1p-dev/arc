@@ -10,6 +10,7 @@ import type { ResourceMonitor } from "../infra/resource-monitor.js";
 import type { SentryRunner } from "../infra/sentry-runner.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import type { PluginServicesHandle } from "../plugins/services.js";
+import { getProcessSupervisor } from "../process/supervisor/index.js";
 import type { BootJobs } from "./boot-jobs.js";
 import { CLOSE_CGROUP_STOP_GRACE_MS, terminateSystemdCgroupChildren } from "./cgroup-shutdown.js";
 import {
@@ -80,6 +81,13 @@ export function createGatewayCloseHandler(params: {
   browserControl: { stop: () => Promise<void> } | null;
   /** Stop supervised permanent host apps on full gateway shutdown (never on in-process restart). */
   hostAppsStop?: (() => Promise<void>) | null;
+  /**
+   * Stop active exec runs isolated in `player-one-exec-*.scope` units on full
+   * gateway shutdown (never on in-process SIGUSR1 reload). Stops strictly by
+   * unit name so nested `ops-*.scope` jobs survive. Defaults to
+   * `getProcessSupervisor().stopScopedRuns`; pass `null` to skip in tests.
+   */
+  execScopedRunsStop?: (() => Promise<void>) | null;
   /**
    * Under systemd KillMode=mixed, SIGTERM any remaining processes in our own
    * `.service` cgroup after host apps stop so children the gateway does not
@@ -414,6 +422,19 @@ export function createGatewayCloseHandler(params: {
       if (restartExpectedMs === null && params.hostAppsStop) {
         const hostAppsStop = params.hostAppsStop;
         await boundedCloseStep("host apps stop", timing.stepBudgetMs, () => hostAppsStop());
+      }
+      // Stop active exec runs isolated in `player-one-exec-*.scope` units on
+      // full shutdown only (never on in-process SIGUSR1 reload). Stopping by
+      // unit name rather than PID/PGID preserves nested `ops-scope.sh` jobs
+      // (`ops-*.scope`) and already-detached `setsid` processes.
+      const execScopedRunsStop =
+        params.execScopedRunsStop === undefined
+          ? async () => {
+              await getProcessSupervisor().stopScopedRuns({ waitMs: CLOSE_CGROUP_STOP_GRACE_MS });
+            }
+          : params.execScopedRunsStop;
+      if (restartExpectedMs === null && execScopedRunsStop) {
+        await boundedCloseStep("exec scoped runs stop", CLOSE_CGROUP_STOP_GRACE_MS + 500, () => execScopedRunsStop());
       }
       // Under KillMode=mixed, give any remaining processes in our own systemd
       // service cgroup (non-isolated ACP adapters, Sidekick bridges, exec

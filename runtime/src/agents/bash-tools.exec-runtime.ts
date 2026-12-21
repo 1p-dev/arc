@@ -3,9 +3,20 @@ import path from "node:path";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import { Type } from "@sinclair/typebox";
 import { LEGACY_EXEC_ENV_NAMES, withLegacyEnvNames } from "../canon/legacy-names.js";
+import { loadConfig } from "../config/config.js";
 import { renderExecApprovalCommandText } from "../infra/exec-approval-command-display.js";
 import { DEFAULT_EXEC_APPROVAL_TIMEOUT_MS, type ExecHost } from "../infra/exec-approvals.js";
 import type { ExecMemoryClass } from "../infra/exec-memory-class.js";
+import {
+  buildExecSystemdScopeLaunch,
+  isExecScopeLaunchFailure,
+  markExecScopeFallbackCooldown,
+  probeExecSystemdScopeAvailability,
+  resolveExecScopePolicy,
+  type ExecScopePolicy,
+  type ExecScopeProbeDeps,
+  type ExecSystemdScopeLaunch,
+} from "../infra/exec-systemd-scope.js";
 import { isDangerousHostEnvVarName } from "../infra/host-env-security.js";
 import { findPathKey, mergePathPrepend } from "../infra/path-prepend.js";
 import { maskSecretShapes } from "../infra/redact-command-text.js";
@@ -771,6 +782,10 @@ export async function runExecProcess(opts: {
    * into the output, which then carries one line naming the file.
    */
   outputFile?: string;
+  /** Optional Linux systemd scope policy override (defaults to live config). */
+  scopePolicy?: ExecScopePolicy;
+  /** Optional probe dependency overrides for unit tests. */
+  scopeProbeDeps?: ExecScopeProbeDeps;
   onUpdate?: (partialResult: AgentToolResult<ExecToolDetails>) => void;
 }): Promise<ExecProcessHandle> {
   if (opts.outputFile && opts.usePty) {
@@ -935,9 +950,16 @@ export async function runExecProcess(opts: {
 
   let managedRun: ManagedRun | null = null;
   let usingPty = spawnSpec.mode === "pty";
+  let cancelled = false;
+  let scopedAttemptActive = false;
+  let scopedStdoutBytes = 0;
+  let scopedStderrTail = "";
   const cursorResponse = buildCursorPositionResponse();
 
   const onSupervisorStdout = (chunk: string) => {
+    if (scopedAttemptActive) {
+      scopedStdoutBytes += Buffer.byteLength(chunk, "utf8");
+    }
     if (usingPty) {
       const { cleaned, requests } = stripDsrRequests(chunk);
       if (requests > 0 && managedRun?.stdin) {
@@ -951,64 +973,202 @@ export async function runExecProcess(opts: {
     handleStdout(chunk);
   };
 
+  const onSupervisorStdoutBytes = outputSink
+    ? (chunk: Buffer) => {
+        if (scopedAttemptActive) {
+          scopedStdoutBytes += chunk.byteLength;
+        }
+        outputSink.write(chunk);
+      }
+    : undefined;
+
+  const onSupervisorStderr = (chunk: string) => {
+    if (scopedAttemptActive && scopedStderrTail.length < 2_048) {
+      scopedStderrTail += chunk.slice(0, 2_048 - scopedStderrTail.length);
+    }
+    handleStderr(chunk);
+  };
+
+  const resolveLiveScopePolicy = (): ExecScopePolicy => {
+    if (opts.scopePolicy) {
+      return opts.scopePolicy;
+    }
+    try {
+      return resolveExecScopePolicy(loadConfig());
+    } catch {
+      return resolveExecScopePolicy(undefined);
+    }
+  };
+
+  const localScopeProbe = (() => {
+    if (opts.sandbox) {
+      return {
+        policy: null as ExecScopePolicy | null,
+        probe: null as ReturnType<typeof probeExecSystemdScopeAvailability> | null,
+      };
+    }
+    const policy = resolveLiveScopePolicy();
+    const probe = probeExecSystemdScopeAvailability({
+      policy,
+      deps: opts.scopeProbeDeps,
+    });
+    if (!probe.available && probe.warnOnSkip) {
+      logWarn(`evt=exec.scope.unavailable reason=${JSON.stringify(probe.reason)}`);
+    }
+    return { policy, probe };
+  })();
+
+  const buildLocalScopeLaunch = (targetArgv: readonly string[]): ExecSystemdScopeLaunch | null => {
+    if (!localScopeProbe.policy || !localScopeProbe.probe?.available) {
+      return null;
+    }
+    return buildExecSystemdScopeLaunch({
+      sessionId,
+      targetArgv,
+      childEnv: shellRuntimeEnv,
+      policy: localScopeProbe.policy,
+      memoryBudgetBytes: opts.memoryBudget?.memoryLimitBytes,
+      probeResult: localScopeProbe.probe,
+    });
+  };
+
+  const createSpawnBase = (env: NodeJS.ProcessEnv, systemdScopeUnit?: string) => ({
+    runId: sessionId,
+    sessionId: opts.sessionKey?.trim() || sessionId,
+    backendId: opts.sandbox ? "exec-sandbox" : "exec-host",
+    scopeKey: opts.scopeKey,
+    cwd: opts.workdir,
+    env,
+    timeoutMs,
+    commandLabel: opts.command,
+    ...(systemdScopeUnit ? { systemdScopeUnit } : {}),
+    memoryLimitBytes: opts.memoryBudget?.memoryLimitBytes,
+    memorySampleIntervalMs: opts.memoryBudget?.sampleMilliseconds,
+    captureOutput: false,
+    onStdout: onSupervisorStdout,
+    ...(onSupervisorStdoutBytes ? { onStdoutBytes: onSupervisorStdoutBytes } : {}),
+    onStderr: onSupervisorStderr,
+  });
+
+  const spawnUnwrapped = async (mode: "child" | "pty"): Promise<ManagedRun> => {
+    scopedAttemptActive = false;
+    usingPty = mode === "pty";
+    if (mode === "pty" && spawnSpec.mode === "pty") {
+      return await supervisor.spawn({
+        ...createSpawnBase(spawnSpec.env),
+        mode: "pty",
+        ptyCommand: spawnSpec.ptyCommand,
+      });
+    }
+    const argv = spawnSpec.mode === "pty" ? spawnSpec.childFallbackArgv : spawnSpec.argv;
+    return await supervisor.spawn({
+      ...createSpawnBase(spawnSpec.env),
+      mode: "child",
+      argv,
+      stdinMode: spawnSpec.mode === "pty" ? "pipe-open" : spawnSpec.stdinMode,
+    });
+  };
+
+  const initialScopeLaunch =
+    spawnSpec.mode === "pty"
+      ? buildLocalScopeLaunch(spawnSpec.childFallbackArgv)
+      : buildLocalScopeLaunch(spawnSpec.argv);
+  let activeScopeLaunch: ExecSystemdScopeLaunch | null = initialScopeLaunch;
+  scopedAttemptActive = activeScopeLaunch !== null;
+
   try {
-    const spawnBase = {
-      runId: sessionId,
-      sessionId: opts.sessionKey?.trim() || sessionId,
-      backendId: opts.sandbox ? "exec-sandbox" : "exec-host",
-      scopeKey: opts.scopeKey,
-      cwd: opts.workdir,
-      env: spawnSpec.env,
-      timeoutMs,
-      commandLabel: opts.command,
-      memoryLimitBytes: opts.memoryBudget?.memoryLimitBytes,
-      memorySampleIntervalMs: opts.memoryBudget?.sampleMilliseconds,
-      captureOutput: false,
-      onStdout: onSupervisorStdout,
-      ...(outputSink ? { onStdoutBytes: (chunk: Buffer) => outputSink.write(chunk) } : {}),
-      onStderr: handleStderr,
-    };
-    managedRun =
-      spawnSpec.mode === "pty"
+    if (spawnSpec.mode === "pty") {
+      managedRun = activeScopeLaunch
         ? await supervisor.spawn({
-            ...spawnBase,
+            ...createSpawnBase(activeScopeLaunch.env, activeScopeLaunch.scopeUnit),
             mode: "pty",
             ptyCommand: spawnSpec.ptyCommand,
+            ptyArgv: activeScopeLaunch.argv,
           })
         : await supervisor.spawn({
-            ...spawnBase,
+            ...createSpawnBase(spawnSpec.env),
+            mode: "pty",
+            ptyCommand: spawnSpec.ptyCommand,
+          });
+    } else {
+      managedRun = activeScopeLaunch
+        ? await supervisor.spawn({
+            ...createSpawnBase(activeScopeLaunch.env, activeScopeLaunch.scopeUnit),
+            mode: "child",
+            argv: activeScopeLaunch.argv,
+            stdinMode: spawnSpec.stdinMode,
+          })
+        : await supervisor.spawn({
+            ...createSpawnBase(spawnSpec.env),
             mode: "child",
             argv: spawnSpec.argv,
             stdinMode: spawnSpec.stdinMode,
           });
+    }
   } catch (err) {
+    const errCode = (err as NodeJS.ErrnoException | null | undefined)?.code;
+    const errText = err instanceof Error ? err.message : String(err);
+    const isSystemdRunSpawnErr =
+      activeScopeLaunch !== null &&
+      (spawnSpec.mode !== "pty" ||
+        errCode === "ENOENT" ||
+        errCode === "EACCES" ||
+        /systemd-run|posix_spawnp/i.test(errText));
     if (spawnSpec.mode === "pty") {
+      if (isSystemdRunSpawnErr) {
+        logWarn(`evt=exec.scope.fallback reason=${JSON.stringify(errText)}`);
+        markExecScopeFallbackCooldown();
+        activeScopeLaunch = null;
+      }
       const warning = `Warning: PTY spawn failed (${String(err)}); retrying without PTY for \`${opts.command}\`.`;
       logWarn(`exec: PTY spawn failed (${String(err)}); retrying without PTY for "${opts.command}".`);
       opts.warnings.push(warning);
       usingPty = false;
+      const fallbackScope = isSystemdRunSpawnErr ? null : buildLocalScopeLaunch(spawnSpec.childFallbackArgv);
+      activeScopeLaunch = fallbackScope;
+      scopedAttemptActive = fallbackScope !== null;
+      scopedStdoutBytes = 0;
+      scopedStderrTail = "";
       try {
-        managedRun = await supervisor.spawn({
-          runId: sessionId,
-          sessionId: opts.sessionKey?.trim() || sessionId,
-          backendId: "exec-host",
-          scopeKey: opts.scopeKey,
-          mode: "child",
-          argv: spawnSpec.childFallbackArgv,
-          cwd: opts.workdir,
-          env: spawnSpec.env,
-          stdinMode: "pipe-open",
-          timeoutMs,
-          commandLabel: opts.command,
-          memoryLimitBytes: opts.memoryBudget?.memoryLimitBytes,
-          memorySampleIntervalMs: opts.memoryBudget?.sampleMilliseconds,
-          captureOutput: false,
-          onStdout: handleStdout,
-          onStderr: handleStderr,
-        });
+        managedRun = fallbackScope
+          ? await supervisor.spawn({
+              ...createSpawnBase(fallbackScope.env, fallbackScope.scopeUnit),
+              mode: "child",
+              argv: fallbackScope.argv,
+              stdinMode: "pipe-open",
+            })
+          : await supervisor.spawn({
+              ...createSpawnBase(spawnSpec.env),
+              mode: "child",
+              argv: spawnSpec.childFallbackArgv,
+              stdinMode: "pipe-open",
+            });
       } catch (retryErr) {
+        if (fallbackScope) {
+          logWarn(`evt=exec.scope.fallback reason=${JSON.stringify(String(retryErr))}`);
+          markExecScopeFallbackCooldown();
+          activeScopeLaunch = null;
+          try {
+            managedRun = await spawnUnwrapped("child");
+          } catch (plainErr) {
+            markExited(session, null, null, "failed");
+            throw plainErr;
+          }
+        } else {
+          markExited(session, null, null, "failed");
+          throw retryErr;
+        }
+      }
+    } else if (isSystemdRunSpawnErr) {
+      logWarn(`evt=exec.scope.fallback reason=${JSON.stringify(errText)}`);
+      markExecScopeFallbackCooldown();
+      activeScopeLaunch = null;
+      try {
+        managedRun = await spawnUnwrapped("child");
+      } catch (plainErr) {
+        outputSink?.discard();
         markExited(session, null, null, "failed");
-        throw retryErr;
+        throw plainErr;
       }
     } else {
       outputSink?.discard();
@@ -1033,8 +1193,52 @@ export async function runExecProcess(opts: {
       appendOutput(session, "stdout", `${separator}${describeExecOutputFile(saved)}`);
     })());
 
-  const promise = managedRun
-    .wait()
+  const resetSessionOutputForScopeFallback = () => {
+    session.aggregated = "";
+    session.tail = "";
+    session.pendingStdout = [];
+    session.pendingStderr = [];
+    session.pendingStdoutChars = 0;
+    session.pendingStderrChars = 0;
+    session.totalOutputChars = 0;
+    session.truncated = false;
+  };
+
+  const waitWithScopeFallback = async (): Promise<RunExit> => {
+    const initialRun = managedRun;
+    if (!initialRun) {
+      throw new Error("Exec process handle missing.");
+    }
+    const firstExit = await initialRun.wait();
+    if (
+      !cancelled &&
+      activeScopeLaunch !== null &&
+      isExecScopeLaunchFailure({
+        spawnError: null,
+        exitCode: firstExit.exitCode,
+        exitSignal: firstExit.exitSignal,
+        stdoutBytes: scopedStdoutBytes,
+        stderrTail: scopedStderrTail,
+      })
+    ) {
+      logWarn(
+        `evt=exec.scope.fallback scope=${activeScopeLaunch.scopeUnit} reason=${JSON.stringify(
+          scopedStderrTail.replace(/\s+/g, " ").trim().slice(0, 240),
+        )}`,
+      );
+      markExecScopeFallbackCooldown();
+      activeScopeLaunch = null;
+      resetSessionOutputForScopeFallback();
+      const unwrappedRun = await spawnUnwrapped(usingPty ? "pty" : "child");
+      managedRun = unwrappedRun;
+      session.stdin = unwrappedRun.stdin;
+      session.pid = unwrappedRun.pid;
+      return await unwrappedRun.wait();
+    }
+    return firstExit;
+  };
+
+  const promise = waitWithScopeFallback()
     .then(async (exit): Promise<ExecProcessOutcome> => {
       await settleOutputFile();
       flushPendingOutput(session);
@@ -1085,6 +1289,7 @@ export async function runExecProcess(opts: {
     pid: session.pid ?? undefined,
     promise,
     kill: () => {
+      cancelled = true;
       managedRun?.cancel("manual-cancel");
     },
   };

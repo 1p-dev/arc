@@ -75,4 +75,61 @@ describe("process supervisor PTY command contract", () => {
     ).rejects.toThrow("PTY command cannot be empty");
     expect(createPtyAdapterMock).not.toHaveBeenCalled();
   });
+
+  it("uses ptyArgv override when wrapping PTY execution in a systemd scope", async () => {
+    createPtyAdapterMock.mockResolvedValue(createStubPtyAdapter());
+    const supervisor = createProcessSupervisor();
+    const ptyArgv = ["systemd-run", "--user", "--scope", "--quiet", "--", "sh", "-c", "echo scoped"];
+
+    const run = await supervisor.spawn({
+      sessionId: "s1",
+      backendId: "exec-host",
+      mode: "pty",
+      ptyCommand: "echo scoped",
+      ptyArgv,
+      systemdScopeUnit: "player-one-exec-s1-abcd1234.scope",
+    });
+    const exit = await run.wait();
+
+    expect(exit.reason).toBe("exit");
+    expect(createPtyAdapterMock).toHaveBeenCalledTimes(1);
+    const params = createPtyAdapterMock.mock.calls[0]?.[0] as { shell?: string; args?: string[] };
+    expect(params.shell).toBe("systemd-run");
+    expect(params.args).toEqual(["--user", "--scope", "--quiet", "--", "sh", "-c", "echo scoped"]);
+  });
+
+  it("stops scoped runs strictly by unit name on stopScopedRuns without calling adapter.kill", async () => {
+    let resolveWait: ((v: { code: number | null; signal: NodeJS.Signals | null }) => void) | null = null;
+    const killSpy = vi.fn();
+    createPtyAdapterMock.mockResolvedValue({
+      ...createStubPtyAdapter(),
+      wait: () =>
+        new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) => {
+          resolveWait = resolve;
+        }),
+      kill: killSpy,
+    });
+    const stopScopeSpy = vi.fn(async () => true);
+    const supervisor = createProcessSupervisor();
+
+    const run = await supervisor.spawn({
+      sessionId: "s1",
+      backendId: "exec-host",
+      mode: "pty",
+      ptyCommand: "sleep 60",
+      systemdScopeUnit: "player-one-exec-s1-deadbeef.scope",
+      stopSystemdScope: stopScopeSpy,
+    });
+
+    const stopped = await supervisor.stopScopedRuns({ waitMs: 500 });
+    expect(stopped).toEqual(["player-one-exec-s1-deadbeef.scope"]);
+    expect(stopScopeSpy).toHaveBeenCalledTimes(1);
+    expect(stopScopeSpy).toHaveBeenCalledWith("player-one-exec-s1-deadbeef.scope");
+    // Ops audit invariant: shutdown stops by unit, never by PID/PGID killProcessTree.
+    expect(killSpy).not.toHaveBeenCalled();
+
+    resolveWait?.({ code: null, signal: "SIGTERM" });
+    const exit = await run.wait();
+    expect(exit.reason).toBe("manual-cancel");
+  });
 });

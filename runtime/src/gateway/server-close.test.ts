@@ -459,11 +459,14 @@ describe("createGatewayCloseHandler", () => {
       expect(order.indexOf("sessionInputStop")).toBeLessThan(order.indexOf("hostAppsStop"));
     });
 
-    it("sweeps remaining systemd cgroup children after host apps stop on full shutdown, never on in-process restart", async () => {
+    it("stops scoped exec runs and sweeps remaining systemd cgroup children after host apps stop on full shutdown, never on in-process restart", async () => {
       channelPlugins = [];
       const order: string[] = [];
       const hostAppsStop = vi.fn(async () => {
         order.push("hostAppsStop");
+      });
+      const execScopedRunsStop = vi.fn(async () => {
+        order.push("execScopedRunsStop");
       });
       const cgroupChildrenStop = vi.fn(async () => {
         order.push("cgroupChildrenStop");
@@ -475,21 +478,25 @@ describe("createGatewayCloseHandler", () => {
       const close = createGatewayCloseHandler(
         createCloseParams({
           hostAppsStop,
+          execScopedRunsStop,
           cgroupChildrenStop,
           httpServer: { close: httpClose, closeIdleConnections: vi.fn() } as never,
           timing: quick,
         }),
       );
 
-      // In-process SIGUSR1 reload must not SIGTERM cgroup children.
+      // In-process SIGUSR1 reload must not stop exec scopes or SIGTERM cgroup children.
       await close({ reason: "gateway restarting", restartExpectedMs: 1500 });
+      expect(execScopedRunsStop).not.toHaveBeenCalled();
       expect(cgroupChildrenStop).not.toHaveBeenCalled();
 
-      // Full stop runs cgroupChildrenStop strictly after hostAppsStop and before listener close.
+      // Full stop runs execScopedRunsStop after hostAppsStop and before cgroupChildrenStop & listener close.
       order.length = 0;
       await close({ reason: "gateway stopping", restartExpectedMs: null });
+      expect(execScopedRunsStop).toHaveBeenCalledTimes(1);
       expect(cgroupChildrenStop).toHaveBeenCalledTimes(1);
-      expect(order.indexOf("hostAppsStop")).toBeLessThan(order.indexOf("cgroupChildrenStop"));
+      expect(order.indexOf("hostAppsStop")).toBeLessThan(order.indexOf("execScopedRunsStop"));
+      expect(order.indexOf("execScopedRunsStop")).toBeLessThan(order.indexOf("cgroupChildrenStop"));
       expect(order.indexOf("cgroupChildrenStop")).toBeLessThan(order.indexOf("httpClose"));
     });
 
