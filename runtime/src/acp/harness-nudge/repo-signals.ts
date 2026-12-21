@@ -6,7 +6,7 @@
  * - reads touched repository names from code-reading/changing shell commands (`git show`, `git grep`, `git diff`,
  *   `git log -p`/`-S`/`-G`/`-L`, mutating git ops, `gh pr diff`/`checkout`/`create`/`merge`, `gh repo clone`,
  *   `gh api repos/.../contents/...`, and `cat`/`Get-Content`/`head`/`tail`/`sed`/`awk`/`rg`/`grep` on explicit
- *   worktree/`repos/<repo>`/`git/1p/<repo>` paths) and ACP `read`/`edit`/`search` tool calls on clone/worktree paths,
+ *   worktree/`repos/<repo>`/`git/<org>/<repo>`/`git/<repo>` paths) and ACP `read`/`edit`/`search` tool calls on clone/worktree paths,
  * - ignores metadata commands (`git fetch`, `ls-remote`, `ls-tree`, `branch`, `status`, `remote`, plain `git log`,
  *   `gh pr list`/`view`/`checks`/`status`, `gh issue`/`run`/`workflow`, non-content `gh api`),
  * - normalises names through `parseRepoQuery` (`search/sources/repos.ts`) so R2 matches `#1265` and `context_search`,
@@ -64,10 +64,10 @@ export const MAX_COMMAND_SCAN_CHARS = 2_048;
 
 /** Fast pre-check so non-repo shell titles pay one regex test and zero allocations. */
 const HAS_REPO_COMMAND_SIGNAL =
-  /(?:^|[\s;&|(`'"/=])(?:git|gh)(?:\.exe)?(?=\s)|(?:^|[\s;&|(`'"/=\\])(?:repos[\\/]|git(?:\/|\\{1,2})1p[\\/]|[A-Za-z0-9._-]+-(?:worktrees|wt)(?:[\\/]|$)|\.?worktrees(?:[\\/]|$))/i;
+  /(?:^|[\s;&|(`'"/=])(?:git|gh)(?:\.exe)?(?=\s)|(?:^|[\s;&|(`'"/=\\])(?:repos[\\/]|git(?:\/|\\{1,2})|[A-Za-z0-9._-]+-(?:worktrees|wt)(?:[\\/]|$)|\.?worktrees(?:[\\/]|$))/i;
 /** Fast pre-check for stringified rawInput on file read/edit/search updates. */
 const HAS_PATH_REPO_MARKER =
-  /(?:^|[\s"'/=\\])(?:repos[\\/]|git(?:\/|\\{1,2})1p[\\/]|[A-Za-z0-9._-]+-(?:worktrees|wt)(?:[\\/]|["'\s]|$)|\.?worktrees(?:[\\/]|["'\s]|$))/i;
+  /(?:^|[\s"'/=\\])(?:repos[\\/]|git(?:\/|\\{1,2})|[A-Za-z0-9._-]+-(?:worktrees|wt)(?:[\\/]|["'\s]|$)|\.?worktrees(?:[\\/]|["'\s]|$))/i;
 
 /** Strict ASCII characters permitted in a validated repository segment (matches `repository-facts.ts`). */
 const SAFE_REPO_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
@@ -252,6 +252,38 @@ const NON_REPO_BASENAMES: ReadonlySet<string> = new Set([
   "git",
   "agents",
   "1p",
+]);
+
+/** Subdirectory names that identify the preceding segment under `.../git/<repo>/<subdir>` as the repository name. */
+const IN_REPO_SUBDIRS: ReadonlySet<string> = new Set([
+  "src",
+  "lib",
+  "dist",
+  "build",
+  "out",
+  "runtime",
+  "ui",
+  "packages",
+  "docs",
+  "scripts",
+  "test",
+  "tests",
+  "extensions",
+  "deploy",
+  "services",
+  "platform-tests",
+  "crates",
+  "cmd",
+  "pkg",
+  "internal",
+  "app",
+  "apps",
+  "web",
+  "server",
+  "client",
+  "bin",
+  "config",
+  ".github",
 ]);
 
 /** Git global flags before the subcommand that consume a separate following argument. */
@@ -699,8 +731,8 @@ function extractRepoFromSpec(raw: string): TouchedRepo | null {
  * only (zero filesystem I/O, zero `git` spawns, no arbitrary basename guessing):
  * 1. Worktree layouts: `<repo>/.worktrees/...`, `<repo>/.git/worktrees/...`, `<repo>/worktrees/...`,
  *    `<repo>-worktrees/...`, `<repo>-wt/...`.
- * 2. Known clone roots: `.../repos/<repo>(/...)` and `.../git/1p/<repo>(/...)` (excluding `/tmp`, `/var/tmp`,
- *    `NON_REPO_BASENAMES`, and `wt-*`).
+ * 2. Known clone roots: `.../repos/<repo>(/...)`, `.../git/<org>/<repo>(/...)`, and `.../git/<repo>(/...)`
+ *    (excluding `/tmp`, `/var/tmp`, `NON_REPO_BASENAMES`, and `wt-*`).
  */
 export function extractRepoFromPath(rawPath: string): TouchedRepo | null {
   const trimmed = rawPath.trim();
@@ -755,15 +787,29 @@ export function extractRepoFromPath(rawPath: string): TouchedRepo | null {
     return null;
   }
 
-  // Pass 2: explicit clone roots (`.../repos/<repo>` and `.../git/1p/<repo>`), left-to-right so an outer clone root
-  // wins over a nested `repos/` subdir inside a repo (still filtered by `NON_REPO_BASENAMES` and `wt-*`).
+  // Pass 2: explicit clone roots (`.../repos/<repo>`, `.../git/<org>/<repo>`, and `.../git/<repo>`), left-to-right so
+  // an outer clone root wins over a nested `repos/` subdir inside a repo (still filtered by `NON_REPO_BASENAMES` and
+  // `wt-*`).
   for (let i = 0; i < parts.length - 1; i += 1) {
     const seg = parts[i].toLowerCase();
     if (seg === "repos") {
       return toBareTouched(parts[i + 1]);
     }
-    if (seg === "git" && i + 2 < parts.length && parts[i + 1].toLowerCase() === "1p") {
-      return toBareTouched(parts[i + 2]);
+    if (seg === "git") {
+      const first = parts[i + 1];
+      const firstLower = first.toLowerCase();
+      if (!first || first.includes("..") || !SAFE_REPO_SEGMENT.test(first) || firstLower.startsWith("wt-")) {
+        return null;
+      }
+      if (i + 2 < parts.length) {
+        const second = parts[i + 2];
+        const secondLower = second.toLowerCase();
+        if (IN_REPO_SUBDIRS.has(secondLower)) {
+          return toBareTouched(first);
+        }
+        return toBareTouched(second);
+      }
+      return toBareTouched(first);
     }
   }
 
