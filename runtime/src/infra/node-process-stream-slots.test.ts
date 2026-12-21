@@ -675,10 +675,7 @@ describe("per-computer process stream FIFO queue", () => {
       undefined,
       {},
     ]) {
-      expect(
-        parseSidekickProcessStreamLimit(bad),
-        typeof bad === "object" ? JSON.stringify(bad) : String(bad),
-      ).toBeUndefined();
+      expect(parseSidekickProcessStreamLimit(bad), JSON.stringify(bad)).toBeUndefined();
     }
     expect(
       readSidekickProcessStreamLimitFromCaps(["sidekick.process:stream", "sidekick.process:stream-limit:48"]),
