@@ -17,7 +17,10 @@ export type LatestAccountHold = {
   models?: string[];
 };
 
-export function resolveLatestAccountHold(stats: ProfileUsageStats | undefined, now: number): LatestAccountHold | undefined {
+export function resolveLatestAccountHold(
+  stats: ProfileUsageStats | undefined,
+  now: number,
+): LatestAccountHold | undefined {
   if (!stats) {
     return undefined;
   }

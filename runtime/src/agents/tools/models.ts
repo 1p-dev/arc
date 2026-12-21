@@ -450,9 +450,7 @@ function fullModelEntry(m: CatalogModel, pid: string, routingReason?: RoutingUna
     // Kept out of automatic use, with the reason at its level; still selectable.
     ...(m.notRoutable ? { notRoutable: m.notRoutable } : {}),
     // The row's place, the level that decided it and how it bills, as the runtime answered them.
-    ...(m.decidedBy === "off"
-      ? {}
-      : { place: m.notRoutable || m.manualOnly === true ? "not_routable" : "routable" }),
+    ...(m.decidedBy === "off" ? {} : { place: m.notRoutable || m.manualOnly === true ? "not_routable" : "routable" }),
     ...(m.manualOnly === true ? { manualOnly: true } : {}),
     ...(m.decidedBy ? { decidedBy: m.decidedBy, decided: decidingLevelWords(m.decidedBy, m.manualOnly) } : {}),
     ...(billingWords(m.billing) ? { billing: billingWords(m.billing) } : {}),
