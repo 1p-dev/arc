@@ -83,8 +83,12 @@ const ensureSessionTranscriptHeaderSpy = vi.spyOn(sessionTranscript, "ensureSess
 const chooseSessionHarnessModelSpy = vi.spyOn(acpRuntimeControls, "chooseSessionHarnessModel");
 
 const { ACP_SPAWN_SESSION_ACCEPTED_NOTE, ACP_SPAWN_SLOW_CONFIRM_NOTE, spawnAcpDirect } = await import("./acp-spawn.js");
-const { clearLateOrphanRechecksForTests, pendingLateOrphanRecheckTimersForTests, runLateOrphanRechecksForTests } =
-  await import("../acp/control-plane/spawn.js");
+const {
+  clearLateOrphanRechecksForTests,
+  deleteFailedSpawnRowInProcessFallbackForTests,
+  pendingLateOrphanRecheckTimersForTests,
+  runLateOrphanRechecksForTests,
+} = await import("../acp/control-plane/spawn.js");
 type SpawnRequest = Parameters<typeof spawnAcpDirect>[0];
 type SpawnContext = Parameters<typeof spawnAcpDirect>[1];
 
@@ -1035,6 +1039,49 @@ describe("spawnAcpDirect", () => {
       }
     });
 
+    it("answers true from the locked SessionStore fallback only when it removed the row", async () => {
+      const os = await import("node:os");
+      const fs = await import("node:fs");
+      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "acp-spawn-fallback-result-"));
+      const storePath = path.join(tmpDir, "sessions.json");
+      const sessionKey = "agent:codex:acp:fallback-result";
+      const fallback = (why: string) =>
+        deleteFailedSpawnRowInProcessFallbackForTests({
+          storePath,
+          agentId: "codex",
+          sessionKey,
+          sessionCreated: true,
+          expectedSpawnedBy: STARTER,
+          why,
+          requireSessionId: true,
+        });
+      const seed = async () =>
+        await sessionConfig.SessionStore.upsert(storePath, sessionKey, {
+          sessionId: "sess-fallback-result",
+          updatedAt: Date.now(),
+          spawnedBy: STARTER,
+        });
+      try {
+        await seed();
+        expect(await fallback("removed")).toBe(true);
+        expect(realSessionStoreGet(storePath, sessionKey)).toBeUndefined();
+
+        // The row is read, but the locked compare-and-delete then finds it gone or replaced.
+        for (const outcome of ["missing", "conflict"] as const) {
+          await seed();
+          const deleteSpy = vi.spyOn(sessionConfig.SessionStore, "deleteIfSessionId").mockResolvedValueOnce(outcome);
+          try {
+            expect(await fallback(outcome)).toBe(false);
+            expect(deleteSpy).toHaveBeenCalledTimes(1);
+          } finally {
+            deleteSpy.mockRestore();
+          }
+        }
+      } finally {
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+      }
+    });
+
     it("removes a row that lands after the first check once the delayed re-check runs", async () => {
       const os = await import("node:os");
       const fs = await import("node:fs");
@@ -1352,23 +1399,24 @@ describe("spawnAcpDirect", () => {
         }
       });
 
-      it("closes nothing when the locked delete does not remove the row", async () => {
-        const { start } = await startTimingOut(() => {});
-        const deleteIfSessionIdSpy = vi
-          .spyOn(sessionConfig.SessionStore, "deleteIfSessionId")
-          .mockResolvedValue({ deleted: false } as Awaited<
-            ReturnType<typeof sessionConfig.SessionStore.deleteIfSessionId>
-          >);
-        try {
-          await runLateOrphanRechecksForTests();
+      it("closes nothing when the locked delete answers missing or conflict", async () => {
+        for (const outcome of ["missing", "conflict"] as const) {
+          hoisted.closeSessionMock.mockClear();
+          const { start } = await startTimingOut(() => {});
+          const deleteIfSessionIdSpy = vi
+            .spyOn(sessionConfig.SessionStore, "deleteIfSessionId")
+            .mockResolvedValueOnce(outcome);
+          try {
+            await runLateOrphanRechecksForTests();
 
-          expect(deleteIfSessionIdSpy).toHaveBeenCalledTimes(1);
-          expect(realSessionStoreGet(start.storePath, start.created.key)?.sessionId).toBe("sess-dispatch");
-          expect(start.closeRuntime).not.toHaveBeenCalled();
-          expect(hoisted.closeSessionMock).not.toHaveBeenCalled();
-        } finally {
-          deleteIfSessionIdSpy.mockRestore();
-          await removeTmp(start);
+            expect(deleteIfSessionIdSpy).toHaveBeenCalledTimes(1);
+            expect(realSessionStoreGet(start.storePath, start.created.key)?.sessionId).toBe("sess-dispatch");
+            expect(start.closeRuntime).not.toHaveBeenCalled();
+            expect(hoisted.closeSessionMock).not.toHaveBeenCalled();
+          } finally {
+            deleteIfSessionIdSpy.mockRestore();
+            await removeTmp(start);
+          }
         }
       });
 

@@ -264,7 +264,7 @@ async function deleteFailedSpawnRowInProcessFallback(params: {
       return false;
     }
     const deleted = sessionId
-      ? (await SessionStore.deleteIfSessionId(params.storePath, params.sessionKey, sessionId)).deleted
+      ? (await SessionStore.deleteIfSessionId(params.storePath, params.sessionKey, sessionId)) === "deleted"
       : (await SessionStore.delete(params.storePath, [params.sessionKey])) > 0;
     if (deleted) {
       // The store delete removes only the row: unlike sessions.delete it leaves
@@ -452,6 +452,9 @@ export function scheduleUnconfirmedDispatchRecheck(params: {
   recheck.timer.unref?.();
   pendingLateOrphanRechecks.add(recheck);
 }
+
+/** The in-process locked delete, for tests: true only when it removed the row. */
+export const deleteFailedSpawnRowInProcessFallbackForTests = deleteFailedSpawnRowInProcessFallback;
 
 /** Run every pending late orphan re-check now, in place of its timer. */
 export async function runLateOrphanRechecksForTests(): Promise<void> {
