@@ -14,11 +14,12 @@
  *   to open a chat, session, agent or job, or an outside https page (`link`) in a new tab (`app-open.ts` decides
  *   whether it does; nothing is answered); `{ t: "view",
  *   query }` to say what the app shows now, as a query its own address would carry (`app-view.ts`), so a reload, a
- *   tab and a pop-out come back to it; and `{ t: "popout" }` to move the app to a window of its own (a panel tab
+ *   tab and a pop-out come back to it; `{ t: "count", view, n }` to report a non-negative integer count for one of its
+ *   declared views to the host tab row; and `{ t: "popout" }` to move the app to a window of its own (a panel tab
  *   only). Host to frame: `{ t: "res", id, ok, payload, error }`, `{ t: "evt", event, payload, seq }`, `{ t: "status",
- *   status }`, `{ t: "theme", mode }`, Arc's own light or dark, on connect and on every change, and `{ t: "context",
+ *   status }`, `{ t: "theme", mode }`, Arc's own light or dark, on connect and on every change, `{ t: "context",
  *   context }`, the page's context (`AppContext`: project, agent, chat, person, theme, locale), whole, on connect and
- *   on every change.
+ *   on every change, and `{ t: "show", view }`, telling a shared app frame which declared view to show.
  * - The project an app works in is the host's word, never the app's. The host stamps `project` on every request it
  *   sends on the app's own connection (the field is on the gateway's request frame, `app-socket.ts`), and tells the
  *   gateway the project on connect and on every switch (`apps.session.context`, which the relay refuses an app). The
@@ -39,6 +40,8 @@ export const APP_PORT_KINDS = {
   canOpen: "canOpen",
   canOpenRes: "canOpenRes",
   view: "view",
+  show: "show",
+  count: "count",
   popout: "popout",
   theme: "theme",
   context: "context",
@@ -124,6 +127,8 @@ export type AppPortError = { code: string; message: string };
 
 export type AppPortRequest = { t: "req"; id: string | number; method: string; params?: Record<string, unknown> };
 
+export type AppPortCountMessage = { t: "count"; view: string; n: number };
+
 export type AppPortMessage =
   | { t: "res"; id: string | number; ok: boolean; payload?: unknown; error?: AppPortError }
   | { t: "canOpenRes"; id: string | number; allowed: boolean }
@@ -132,4 +137,5 @@ export type AppPortMessage =
   | { t: "status"; status: AppStatus }
   | { t: "theme"; mode: AppThemeMode }
   | { t: "context"; context: AppContext }
-  | { t: "navigate"; entryId: string };
+  | { t: "navigate"; entryId: string }
+  | { t: "show"; view: string };

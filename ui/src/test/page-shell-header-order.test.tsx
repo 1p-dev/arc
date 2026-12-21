@@ -79,4 +79,30 @@ describe("PageShell's sticky header", () => {
     expect(header).toHaveClass("bg-background", "shadow-sm");
     expect(header).toHaveAttribute("data-stuck", "");
   });
+
+  it("keeps the same header wrapper padding and sticky corner clearance in fillBody mode", () => {
+    const scrollView = render(
+      <PageShell stickyHeader={<div>Tabs</div>} fullBleedHeader pageHeader={<h1>Scroll</h1>}>
+        <div>Body</div>
+      </PageShell>,
+    );
+    const scrollHeaderWrapper = scrollView.getByRole("heading", { name: "Scroll" }).parentElement!;
+    const scrollClasses = scrollHeaderWrapper.className;
+    scrollView.unmount();
+
+    const fillView = render(
+      <PageShell stickyHeader={<div>Tabs</div>} fullBleedHeader fillBody pageHeader={<h1>Split</h1>}>
+        <div data-testid="split-body">Body</div>
+      </PageShell>,
+    );
+    const sticky = fillView.container.querySelector<HTMLElement>("[data-page-shell-sticky-header]")!;
+    const fillHeaderWrapper = fillView.getByRole("heading", { name: "Split" }).parentElement!;
+    const splitBodyWrapper = fillView.getByTestId("split-body").parentElement!;
+
+    expect(sticky).toHaveClass("shrink-0");
+    expect(fillHeaderWrapper).toHaveClass("shrink-0", "px-[var(--page-gutter)]", "py-10", "pb-0");
+    expect(fillHeaderWrapper.className.replace("shrink-0 ", "")).toBe(scrollClasses);
+    expect(splitBodyWrapper).toHaveClass("flex", "min-h-0", "flex-1", "flex-col");
+    expect(sticky.parentElement).toHaveClass("page-backdrop", "flex", "flex-col", "overflow-hidden");
+  });
 });

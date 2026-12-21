@@ -2,11 +2,12 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { scheduleA2aPendingExchangeSweep } from "../a2a/conversation/boot-sweep.js";
 import { getAcpSessionManager } from "../acp/control-plane/manager.js";
-import { resolveOwnProcessIdleMs } from "../acp/control-plane/manager.utils.js";
+import { resolveDoneProcessIdleMs, resolveOwnProcessIdleMs } from "../acp/control-plane/manager.utils.js";
 import { startArcHarnessBackend } from "../acp/harness-client/backend.js";
 import { ArcHarnessRuntime } from "../acp/harness-client/runtime.js";
 import { deliverHarnessNudge } from "../acp/harness-nudge/deliver.js";
 import { createCachedConnectedReposReader } from "../acp/harness-nudge/engine.js";
+import { reconcileStaleHarnessSeatsOnBoot, registerHarnessDoneIdleMarker } from "../acp/harness-seat.js";
 import { holdAcpBackendsForStartup } from "../acp/runtime/backend-startup.js";
 import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { registerExecWakeHandler } from "../agents/bash-tools.exec-wake.js";
@@ -122,6 +123,10 @@ import {
 import { clearStartupDegraded, markStartupDegraded } from "../infra/startup-degraded.js";
 import { enqueueSystemEvent } from "../infra/system-events.js";
 import { scheduleGatewayUpdateCheck } from "../infra/update-startup.js";
+import {
+  notifyFoldFirstModelWatcher,
+  startFoldFirstModelReindexWatcher,
+} from "../knowledge/fold-first-model-reindex.js";
 import { startFoldUnindexedSweep } from "../knowledge/fold-unindexed-sweep.js";
 import { startLockService, stopLockService } from "../locks/sweeper.js";
 import { readChatTraceClientId, traceChat } from "../logging/chat-trace.js";
@@ -1650,6 +1655,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   setCatalogChangedSink((reason) => {
     recheckEngramModelAdmission({ refreshUsage: true });
     scheduleRouterCatalogReprime({ cfg: loadConfig, reason });
+    notifyFoldFirstModelWatcher(reason);
     broadcast("config.changed", { reasons: [`catalog:${reason}`] });
   });
 
@@ -2838,6 +2844,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
         new ArcHarnessRuntime({
           computer: harnessComputerDeps(nodeRegistry),
           ownProcessIdleMs: resolveOwnProcessIdleMs(cfgAtStart),
+          doneProcessIdleMs: resolveDoneProcessIdleMs(cfgAtStart),
           // A turn a harness starts on its own is written in its chat (`harness-own-turn.ts`).
           ownTurns: (params) => recordHarnessOwnTurn(params),
           // Its own subagents are helper sessions of its chat (`harness-subagent-session.ts`).
@@ -2853,6 +2860,10 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
           ),
         }),
       );
+  if (!minimalTestGateway) {
+    registerHarnessDoneIdleMarker((sessionKey) => getAcpSessionManager().markSessionDoneIdle(sessionKey));
+    await reconcileStaleHarnessSeatsOnBoot();
+  }
   const stopMachineQuotaMonitor = minimalTestGateway ? undefined : startMachineQuotaMonitor({ nodeRegistry });
   // harness_setup probes an agent's sign-in home through the live registry, so its account exists before a first chat.
   const unbindSignInProbe = minimalTestGateway ? undefined : bindSignInProbeNodeRegistry(nodeRegistry);
@@ -3098,6 +3109,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // only thing in the runtime allowed to call Fold for this -- every consumer
   // reads its cache. A tenant with no Fold sources never makes a call.
   const stopFoldUnindexedSweep = minimalTestGateway ? null : startFoldUnindexedSweep();
+  let stopFoldFirstModelWatcher: (() => void) | null = null;
   // Tailscale exposure is a connectivity convenience like discovery: degrade
   // with a warning rather than abort the boot (#416).
   let tailscaleCleanup: (() => Promise<void>) | null = null;
@@ -3145,6 +3157,12 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     } finally {
       acpBackendsStarted?.();
     }
+    // Watch for the first usable chat model connecting (`none -> one`) so any
+    // Fold projects whose initial indexing failed before an account was
+    // connected get one bounded non-force reindex pass. Started after sidecars
+    // (model router init, pool membership reconcile, and boot discovery start)
+    // so the startup baseline reflects already-connected providers.
+    stopFoldFirstModelWatcher = startFoldFirstModelReindexWatcher();
     // After sidecars are up, release any cleanly restored agent full-restore
     // hold through the same `goLive` + `startChannels` path the Backups page uses.
     bootJobs.start("backup:auto-golive", async () => {
@@ -3348,7 +3366,10 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       stopPlatformLink?.();
       stopSignUpWelcome?.();
     },
-    foldUnindexedSweepStop: stopFoldUnindexedSweep,
+    foldUnindexedSweepStop: () => {
+      stopFoldUnindexedSweep?.();
+      stopFoldFirstModelWatcher?.();
+    },
     sessionInputStop: () => {
       stopMachineQuotaMonitor?.();
       unbindSignInProbe?.();

@@ -177,4 +177,15 @@ describe("the organisation pop-up (What's happening)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(await screen.findByText("Inbox reply bar")).toBeTruthy();
   });
+
+  it("caps desktop height to the popover's available viewport room while the body scrolls", async () => {
+    mount();
+    const popup = await screen.findByTestId("org-popup");
+    const body = screen.getByTestId("org-popup-body");
+    expect(popup.className).toContain("--radix-popover-content-available-height");
+    expect(popup.className).toContain("overflow-hidden");
+    expect(body.className).toContain("overflow-y-auto");
+    expect(body.className).toContain("min-h-0");
+    expect(body.className).toContain("flex-1");
+  });
 });

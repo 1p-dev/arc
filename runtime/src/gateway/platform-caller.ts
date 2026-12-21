@@ -305,6 +305,7 @@ export const PLATFORM_CALLER_READ_METHOD_POLICY: Readonly<Record<string, Platfor
   "node.list": KEEP_READ,
   "notifications.channels.list": KEEP_READ,
   "platform.upgrade.status": KEEP_READ,
+  // `harnessSignInRefs`, `harnessSignIns`, and raw read errors are redacted for software callers in `pools.ts`.
   "pools.list": KEEP_READ,
   "project.get": KEEP_READ,
   "project.list": KEEP_READ,

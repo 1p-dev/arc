@@ -85,27 +85,6 @@ export function classifyClientInboxItem(
   return "question";
 }
 
-/** Client-side preset match fallback used only when a test mocks `useOperatorRequests` without server filtering. */
-export function matchesInboxPresetFallback(
-  request: Pick<OperatorRequest, "inboxKind" | "action" | "expectReply" | "tags" | "source">,
-  preset: string,
-): boolean {
-  if (preset === "all") return true;
-  if (preset === "questions") {
-    return request.tags ? request.tags.includes("kind:question") : classifyClientInboxItem(request) === "question";
-  }
-  if (preset === "notices") {
-    return request.tags ? request.tags.includes("kind:notice") : classifyClientInboxItem(request) === "notice";
-  }
-  if (preset === "flows") {
-    return request.tags ? request.tags.includes("source:flow") : request.source?.kind === "flow";
-  }
-  if (preset === "agents") {
-    return request.tags ? request.tags.includes("source:agent") : request.source?.kind === "agent";
-  }
-  return request.tags?.includes(preset) ?? false;
-}
-
 export function emptyTextForInboxPreset(
   presetId: string,
   mode: "pending" | "history",

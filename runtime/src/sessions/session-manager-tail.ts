@@ -36,6 +36,7 @@ export type TailModelSnapshot = {
   modelApi?: string | null;
   modelId?: string;
   credentialType?: string;
+  accountKind?: string;
   initiatedBy?: string;
 };
 
@@ -300,6 +301,9 @@ function deserializeTailModelSnapshot(raw: unknown): TailModelSnapshot | undefin
   if (raw.credentialType !== undefined && typeof raw.credentialType !== "string") {
     return undefined;
   }
+  if (raw.accountKind !== undefined && typeof raw.accountKind !== "string") {
+    return undefined;
+  }
   if (raw.initiatedBy !== undefined && typeof raw.initiatedBy !== "string") {
     return undefined;
   }
@@ -309,6 +313,7 @@ function deserializeTailModelSnapshot(raw: unknown): TailModelSnapshot | undefin
     ...(raw.modelApi !== undefined ? { modelApi: raw.modelApi } : {}),
     ...(raw.modelId !== undefined ? { modelId: raw.modelId } : {}),
     ...(raw.credentialType !== undefined ? { credentialType: raw.credentialType } : {}),
+    ...(raw.accountKind !== undefined ? { accountKind: raw.accountKind } : {}),
     ...(raw.initiatedBy !== undefined ? { initiatedBy: raw.initiatedBy } : {}),
   };
 }

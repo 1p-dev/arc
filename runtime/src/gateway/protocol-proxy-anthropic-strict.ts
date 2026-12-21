@@ -1028,7 +1028,12 @@ async function forwardToUpstream(
           outcome: "error",
           streaming: state.streaming,
           startedAt,
-          failure: { status: refusal.status, destination: refusal.destination, profileId: refusal.profileId },
+          failure: {
+            status: refusal.status,
+            destination: refusal.destination,
+            profileId: refusal.profileId,
+            body: refusal.body,
+          },
         });
       }
       return;

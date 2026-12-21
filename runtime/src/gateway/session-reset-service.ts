@@ -109,12 +109,10 @@ class InvalidSessionTargetResetError extends Error {
 }
 
 function invalidSessionTargetResetRefusal(detail: string) {
+  log.warn(`evt=session_reset_target_invalid error=${detail}`);
   return {
     ok: false as const,
-    error: errorShape(
-      ErrorCodes.INVALID_REQUEST,
-      `Session reset refused because stored session target is invalid: ${detail}`,
-    ),
+    error: errorShape(ErrorCodes.INVALID_REQUEST, "This chat's recorded run place can't be read; open a new chat."),
   };
 }
 

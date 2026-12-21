@@ -3,6 +3,12 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { loadSessionStore, saveSessionStore, type SessionEntry } from "../../config/sessions.js";
+import { onAgentEvent } from "../../infra/agent-events.js";
+import {
+  CANCELLED_TURN_MESSAGE,
+  CommandLaneClearedError,
+  CommandLaneWithdrawnError,
+} from "../../process/command-queue.js";
 import { clearFollowupQueue, enqueueFollowupRun, type FollowupRun, type QueueSettings } from "./queue.js";
 import * as sessionRunAccounting from "./session-run-accounting.js";
 import { createMockFollowupRun, createMockTypingController } from "./test-helpers.js";
@@ -891,5 +897,77 @@ describe("createFollowupRunner owner-authority source", () => {
         ownerAuthoritySource: "none",
       }),
     );
+  });
+});
+
+describe("createFollowupRunner lifecycle error text", () => {
+  async function captureLifecycleErrors(runId: string, run: () => Promise<unknown>) {
+    const lifecycleErrors: Array<Record<string, unknown>> = [];
+    const unsubscribe = onAgentEvent((evt) => {
+      if (evt.runId === runId && evt.stream === "lifecycle" && evt.data?.phase === "error") {
+        lifecycleErrors.push(evt.data);
+      }
+    });
+    try {
+      await run();
+    } finally {
+      unsubscribe();
+    }
+    return lifecycleErrors;
+  }
+
+  function makeRunner() {
+    return createFollowupRunner({
+      opts: { onBlockReply: createAsyncReplySpy() },
+      typing: createMockTypingController(),
+      typingMode: "instant",
+      defaultModel: "anthropic/claude-opus-4-5",
+    });
+  }
+
+  function makeDeferredQueuedRun(runId: string) {
+    return createQueuedRun({
+      deferredDispatch: {
+        runId,
+        abortSignal: new AbortController().signal,
+        onAgentRunStart: vi.fn(),
+        settle: vi.fn(),
+      },
+    });
+  }
+
+  it("emits CANCELLED_TURN_MESSAGE on the lifecycle error event for a lane-cleared error", async () => {
+    const runId = "followup-lifecycle-lane-cleared";
+    runEmbeddedPiAgentMock.mockRejectedValueOnce(new CommandLaneClearedError("session:agent:main:main"));
+
+    const lifecycleErrors = await captureLifecycleErrors(runId, () => makeRunner()(makeDeferredQueuedRun(runId)));
+
+    expect(lifecycleErrors).toHaveLength(1);
+    expect(lifecycleErrors[0]).toMatchObject({ phase: "error", error: CANCELLED_TURN_MESSAGE });
+  });
+
+  it("emits CANCELLED_TURN_MESSAGE on the lifecycle error event for a lane-withdrawn error (including via cause)", async () => {
+    const runId = "followup-lifecycle-lane-withdrawn";
+    runEmbeddedPiAgentMock.mockRejectedValueOnce(
+      new Error("queued followup withdrawn wrapper", {
+        cause: new CommandLaneWithdrawnError("session:agent:main:main"),
+      }),
+    );
+
+    const lifecycleErrors = await captureLifecycleErrors(runId, () => makeRunner()(makeDeferredQueuedRun(runId)));
+
+    expect(lifecycleErrors).toHaveLength(1);
+    expect(lifecycleErrors[0]).toMatchObject({ phase: "error", error: CANCELLED_TURN_MESSAGE });
+  });
+
+  it("keeps the error's own message on the lifecycle error event for an unrelated error", async () => {
+    const runId = "followup-lifecycle-unrelated-error";
+    const unrelatedMessage = "upstream socket reset";
+    runEmbeddedPiAgentMock.mockRejectedValueOnce(new Error(unrelatedMessage));
+
+    const lifecycleErrors = await captureLifecycleErrors(runId, () => makeRunner()(makeDeferredQueuedRun(runId)));
+
+    expect(lifecycleErrors).toHaveLength(1);
+    expect(lifecycleErrors[0]).toMatchObject({ phase: "error", error: unrelatedMessage });
   });
 });

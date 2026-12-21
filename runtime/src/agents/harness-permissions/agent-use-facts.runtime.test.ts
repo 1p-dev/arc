@@ -19,12 +19,15 @@ const world = vi.hoisted(() => ({
   store: { version: 1, profiles: {} } as AuthProfileStore,
   storeFails: false,
   poolFails: false,
+  startScopeFails: false,
   list: [] as Array<{ profileId: string; needsOk?: true }>,
+  listByProject: {} as Record<string, Array<{ profileId: string; needsOk?: true }>>,
   anyPoolList: [] as Array<{ profileId: string; needsOk?: true }>,
   hook: undefined as undefined | Record<string, unknown>,
   askedEffective: [] as Array<Record<string, unknown>>,
   askedAnyPool: [] as Array<Record<string, unknown>>,
   resolvedScopes: [] as Array<Record<string, unknown>>,
+  resolvedStartScopes: [] as Array<Record<string, unknown>>,
 }));
 
 vi.mock("../agent-harness/store.js", () => ({ getAgentHarness: () => world.row }));
@@ -64,10 +67,24 @@ vi.mock("../../gateway/harness-pool/effective-pool.js", () => ({
       ...(typeof params.sessionPoolId === "string" ? { sessionPoolId: params.sessionPoolId } : {}),
     };
   },
+  resolveHarnessScopeForStart: (params: Record<string, unknown>) => {
+    world.resolvedStartScopes.push(params);
+    if (world.startScopeFails) {
+      throw new Error("Starter project unreadable");
+    }
+    return {
+      ...(typeof params.agentId === "string" ? { agentId: params.agentId } : {}),
+      projectId: typeof params.projectId === "string" ? params.projectId : "proj-from-starter",
+    };
+  },
   readEffectiveHarnessListedAccounts: (params: Record<string, unknown>) => {
     world.askedEffective.push(params);
     if (world.poolFails) {
       throw new Error("Harness pool binding unreadable");
+    }
+    const scope = params.scope as { projectId?: string } | undefined;
+    if (scope?.projectId && scope.projectId in world.listByProject) {
+      return world.listByProject[scope.projectId];
     }
     return world.list;
   },
@@ -93,13 +110,16 @@ describe("readHarnessAgentUseFacts", () => {
     world.row = undefined;
     world.store = { version: 1, profiles: {} };
     world.list = [];
+    world.listByProject = {};
     world.anyPoolList = [];
     world.hook = HOOK;
     world.storeFails = false;
     world.poolFails = false;
+    world.startScopeFails = false;
     world.askedEffective = [];
     world.askedAnyPool = [];
     world.resolvedScopes = [];
+    world.resolvedStartScopes = [];
   });
 
   it("reads a harness agent's own account it cannot read as off: no pool stands behind it", async () => {
@@ -200,7 +220,7 @@ describe("readHarnessAgentUseFacts", () => {
     expect(await readHarnessAgentUseFacts("coder")).toEqual({ kind: "untouched" });
   });
 
-  it("pins today's behaviour (known gap to be closed): keeps the any-pool check when neither session nor project is provided (teammate start)", async () => {
+  it("never falls back to anyPool when neither session nor project is provided, and scopes starts via starterSessionKey or projectId", async () => {
     world.row = { harness: "kimi", machine: null };
     world.store = {
       version: 1,
@@ -209,28 +229,61 @@ describe("readHarnessAgentUseFacts", () => {
         "kimi:key": { type: "api_key", provider: "kimi" },
       },
     };
-    // Session-scoped effective pool would have only the disallowed plan account,
-    // while another project's pool has an allowed API key account.
     world.list = [{ profileId: "kimi:plan" }];
+    world.listByProject = {
+      "proj-a": [{ profileId: "kimi:plan" }],
+      "proj-b": [{ profileId: "kimi:key" }],
+      "proj-from-starter": [{ profileId: "kimi:plan" }],
+    };
     world.anyPoolList = [{ profileId: "kimi:plan" }, { profileId: "kimi:key" }];
 
-    // With no sessionKey and no projectId (teammate start), keeps any-pool check so a start in another
-    // project is not wrongly refused against Default Project.
+    // Even with no session and no project, reads the effective pool for the agent (never anyPool).
     expect(await readHarnessAgentUseFacts("coder")).toEqual({
-      kind: "pooled",
-      harness: "Kimi Code",
-      anyAllowed: true,
-    });
-    expect(world.askedAnyPool).toHaveLength(1);
-    expect(world.askedAnyPool[0]).toMatchObject({ harness: "kimi", anyPool: true });
-    expect(world.askedEffective).toHaveLength(0);
-
-    // Session-keyed doors keep the strict session-pool check.
-    expect(await readHarnessAgentUseFacts("coder", { sessionKey: "agent:coder:acp:run-strict" })).toEqual({
       kind: "pooled",
       harness: "Kimi Code",
       anyAllowed: false,
     });
-    expect(world.askedEffective).toHaveLength(1);
+    expect(world.askedAnyPool).toHaveLength(0);
+    expect(world.askedEffective[0]).toMatchObject({ harness: "kimi", scope: { agentId: "coder" } });
+
+    // Teammate start with starterSessionKey resolves the start's scope (never anyPool).
+    expect(await readHarnessAgentUseFacts("coder", { starterSessionKey: "agent:lead:main" })).toEqual({
+      kind: "pooled",
+      harness: "Kimi Code",
+      anyAllowed: false,
+    });
+    expect(world.resolvedStartScopes).toEqual([{ starterSessionKey: "agent:lead:main", agentId: "coder" }]);
+    expect(world.askedAnyPool).toHaveLength(0);
+
+    // Explicit start project overrides starter's project: project A refused, project B allowed.
+    expect(
+      await readHarnessAgentUseFacts("coder", { starterSessionKey: "agent:lead:main", projectId: "proj-a" }),
+    ).toEqual({
+      kind: "pooled",
+      harness: "Kimi Code",
+      anyAllowed: false,
+    });
+    expect(
+      await readHarnessAgentUseFacts("coder", { starterSessionKey: "agent:lead:main", projectId: "proj-b" }),
+    ).toEqual({
+      kind: "pooled",
+      harness: "Kimi Code",
+      anyAllowed: true,
+    });
+    expect(world.askedAnyPool).toHaveLength(0);
+  });
+
+  it("fails closed when resolving the starter's start scope throws (never falls back to anyPool)", async () => {
+    world.row = { harness: "kimi", machine: null };
+    world.anyPoolList = [{ profileId: "kimi:key" }];
+    world.startScopeFails = true;
+
+    expect(await readHarnessAgentUseFacts("coder", { starterSessionKey: "agent:lead:main" })).toEqual({
+      kind: "pooled",
+      harness: "Kimi Code",
+      anyAllowed: false,
+      unreadable: true,
+    });
+    expect(world.askedAnyPool).toHaveLength(0);
   });
 });

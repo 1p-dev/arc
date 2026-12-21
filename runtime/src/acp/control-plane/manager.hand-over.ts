@@ -17,6 +17,7 @@ import { resolveHarnessAgentTarget } from "../../agents/agent-harness/start-targ
 import { getAgentHarness } from "../../agents/agent-harness/store.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { HarnessSessionTarget, SessionEntry } from "../../config/sessions/types.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { normalizeAgentId, parseAgentSessionKey } from "../../routing/session-key.js";
 import { readSessionTarget } from "../../sessions/session-target.js";
 import { AcpRuntimeError } from "../runtime/errors.js";
@@ -24,6 +25,8 @@ import { readAcpSessionEntry } from "../runtime/session-meta.js";
 import { harnessAgentSessionMcpServers } from "./harness-mcp-session.js";
 import { handOverHash, type HarnessSessionStart } from "./manager.hand-over-meta.js";
 import type { HarnessAgentRouting } from "./manager.types.js";
+
+const log = createSubsystemLogger("acp");
 
 function readBoundHarnessSessionTarget(params: {
   sessionKey: string;
@@ -39,9 +42,10 @@ function readBoundHarnessSessionTarget(params: {
     return undefined;
   }
   if (state.status === "invalid") {
+    log.warn(`evt=acp_handover_target_invalid session=${params.sessionKey} error=${state.error}`);
     throw new AcpRuntimeError(
       "ACP_SESSION_INIT_FAILED",
-      `Stored session target for ${params.sessionKey} is invalid (${state.error}). Start a new chat.`,
+      "This chat's recorded run place can't be read; open a new chat.",
     );
   }
   if (state.target.kind !== "harness") {
