@@ -284,6 +284,7 @@ export function resolveAuthProfileOrderForUse(params: AuthProfileOrderParams): {
         : usableAccountsOutside(params, full),
     ...(params.use ? { use: params.use } : {}),
     ...(params.apiKeyOnly ? { only: isKey } : {}),
+    ...(fenced.poolMemberIds ? { visibleAccounts: fenced.poolMemberIds } : {}),
     ...(params.now !== undefined ? { now: params.now } : {}),
   });
   return {
@@ -345,6 +346,7 @@ function resolveFullAuthProfileOrderWithFence(params: AuthProfileOrderParams): {
   order: string[];
   poolFenced: boolean;
   storeUnavailableFenced?: boolean;
+  poolMemberIds?: ReadonlySet<string>;
 } {
   const { cfg, store, provider, preferredProfile } = params;
   if (!store || typeof store !== "object") {
@@ -368,7 +370,9 @@ function resolveFullAuthProfileOrderWithFence(params: AuthProfileOrderParams): {
   }
   const requestedPoolId = params.poolId?.trim().toLowerCase() || DEFAULT_ACCOUNT_POOL_ID;
   const isNonDefaultPool = isHardPoolFenceId(requestedPoolId);
-  const poolInfo: { order: string[]; hardFence: boolean; storeUnavailableFenced?: boolean } | undefined = (() => {
+  const poolInfo:
+    | { order: string[]; hardFence: boolean; storeUnavailableFenced?: boolean; memberIds?: ReadonlySet<string> }
+    | undefined = (() => {
     if (params.listed) {
       return undefined;
     }
@@ -377,21 +381,21 @@ function resolveFullAuthProfileOrderWithFence(params: AuthProfileOrderParams): {
       pool = readAccountPool(requestedPoolId);
     } catch {
       if (isNonDefaultPool) {
-        return { order: [], hardFence: true };
+        return { order: [], hardFence: true, memberIds: new Set<string>() };
       }
       if (isPoolFenceSeen()) {
-        return { order: [], hardFence: false, storeUnavailableFenced: true };
+        return { order: [], hardFence: false, storeUnavailableFenced: true, memberIds: new Set<string>() };
       }
       warnRoutingDbDegraded();
       return undefined;
     }
     if (!pool) {
       if (isNonDefaultPool) {
-        return { order: [], hardFence: true };
+        return { order: [], hardFence: true, memberIds: new Set<string>() };
       }
       if (!isRoutingStoreAvailable()) {
         if (isPoolFenceSeen()) {
-          return { order: [], hardFence: false, storeUnavailableFenced: true };
+          return { order: [], hardFence: false, storeUnavailableFenced: true, memberIds: new Set<string>() };
         }
         warnRoutingDbDegraded();
       }
@@ -400,7 +404,7 @@ function resolveFullAuthProfileOrderWithFence(params: AuthProfileOrderParams): {
     // Only apply per-pool capability switches when the caller explicitly names the kind:
     // no-kind callers (usage reads, discovery, labels) must not be blanked when chat is off in Default Pool.
     if (params.routableFor && pool.disabledKinds?.[params.routableFor] === true) {
-      return { order: [], hardFence: true };
+      return { order: [], hardFence: true, memberIds: new Set(pool.accountOrder) };
     }
     const poolMemberSet = new Set(pool.accountOrder);
     const inPool = pool.accountOrder.filter((id) => {
@@ -445,10 +449,11 @@ function resolveFullAuthProfileOrderWithFence(params: AuthProfileOrderParams): {
     // payer fallback policy differs: when `allowedProfiles` is omitted, Default keeps managed-infrastructure and env
     // fallbacks (`isHardPoolFenceId`), which reach providers with no stored profile and never a stored account outside
     // its list.
-    return { order: inPool, hardFence: isNonDefaultPool };
+    return { order: inPool, hardFence: isNonDefaultPool, memberIds: poolMemberSet };
   })();
   const hardPoolFence = poolInfo?.hardFence === true;
   const storeUnavailableFenced = poolInfo?.storeUnavailableFenced === true;
+  const poolMemberIds = poolInfo?.memberIds;
   const poolOrderForProvider = poolInfo?.order;
   const storedOrder = findNormalizedProviderValue(store.order, providerKey);
   const configuredOrder = findNormalizedProviderValue(cfg?.auth?.order, providerKey);
@@ -492,6 +497,7 @@ function resolveFullAuthProfileOrderWithFence(params: AuthProfileOrderParams): {
       order: [],
       poolFenced: hardPoolFence,
       ...(storeUnavailableFenced ? { storeUnavailableFenced: true } : {}),
+      ...(poolMemberIds ? { poolMemberIds } : {}),
     };
   }
 
@@ -587,12 +593,14 @@ function resolveFullAuthProfileOrderWithFence(params: AuthProfileOrderParams): {
         order: [preferredProfile, ...ordered.filter((e) => e !== preferredProfile)],
         poolFenced: hardPoolFence,
         ...(storeUnavailableFenced ? { storeUnavailableFenced: true } : {}),
+        ...(poolMemberIds ? { poolMemberIds } : {}),
       };
     }
     return {
       order: ordered,
       poolFenced: hardPoolFence,
       ...(storeUnavailableFenced ? { storeUnavailableFenced: true } : {}),
+      ...(poolMemberIds ? { poolMemberIds } : {}),
     };
   }
 
@@ -613,6 +621,7 @@ function resolveFullAuthProfileOrderWithFence(params: AuthProfileOrderParams): {
       order: [preferredProfile, ...sorted.filter((e) => e !== preferredProfile)],
       poolFenced: hardPoolFence,
       ...(storeUnavailableFenced ? { storeUnavailableFenced: true } : {}),
+      ...(poolMemberIds ? { poolMemberIds } : {}),
     };
   }
 
@@ -620,6 +629,7 @@ function resolveFullAuthProfileOrderWithFence(params: AuthProfileOrderParams): {
     order: sorted,
     poolFenced: hardPoolFence,
     ...(storeUnavailableFenced ? { storeUnavailableFenced: true } : {}),
+    ...(poolMemberIds ? { poolMemberIds } : {}),
   };
 }
 

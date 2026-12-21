@@ -58,6 +58,10 @@ vi.mock("../session-utils.js", () => ({
   }),
 }));
 
+vi.mock("../session-cooldown-release.js", () => ({
+  releaseSessionCooldownWaitIfModelRoutable: async () => false,
+}));
+
 vi.mock("../sessions-patch.js", () => ({
   applySessionsPatchToStore: async (params: {
     store: Record<string, SessionEntry>;

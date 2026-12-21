@@ -318,6 +318,17 @@ describe("unread-visible-text pure rules (T-1214)", () => {
   });
 
   it("resolves effective team_chat_display with per-chat override and chat exemptions", () => {
+    // Unset falls back to compact; explicit operator or chat "show" is kept.
+    expect(effectiveTeamChatDisplayMode({ sessionKey: OP_CHAT })).toBe("compact");
+    expect(effectiveTeamChatDisplayMode({ sessionKey: OP_CHAT, operatorDisplay: "show" })).toBe("show");
+    expect(effectiveTeamChatDisplayMode({ sessionKey: OP_CHAT, chatDisplay: "show" })).toBe("show");
+    expect(
+      effectiveTeamChatDisplayMode({
+        sessionKey: OP_CHAT,
+        chatDisplay: "show",
+        operatorDisplay: "compact",
+      }),
+    ).toBe("show");
     expect(effectiveTeamChatDisplayMode({ sessionKey: OP_CHAT, operatorDisplay: "hide" })).toBe("hide");
     expect(
       effectiveTeamChatDisplayMode({

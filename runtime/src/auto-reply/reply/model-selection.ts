@@ -149,7 +149,7 @@ function resolvePoolFromSessionRow(params: { sessionEntry?: SessionEntry; sessio
   };
 }
 
-export function resolveStoredModelOverride(params: {
+function resolveStoredModelOverrideInternal(params: {
   sessionEntry?: SessionEntry;
   storePath?: string;
   sessionKey?: string;
@@ -209,6 +209,26 @@ export function resolveStoredModelOverride(params: {
     return null;
   }
   return { ...parentOverride, source: "parent" };
+}
+
+export function resolveStoredModelOverride(params: {
+  sessionEntry?: SessionEntry;
+  storePath?: string;
+  sessionKey?: string;
+  parentSessionKey?: string;
+  /** Without it a per-token pin is read as stored (no subscription preference). */
+  cfg?: PlayerOneConfig;
+  /** Active account pool ID so pin reconciliation evaluates availability within the pool. */
+  poolId?: string;
+}): StoredModelOverride | null {
+  return resolveStoredModelOverrideInternal({
+    sessionEntry: params.sessionEntry,
+    storePath: params.storePath,
+    sessionKey: params.sessionKey,
+    parentSessionKey: params.parentSessionKey,
+    cfg: params.cfg,
+    poolId: params.poolId,
+  });
 }
 
 function scoreFuzzyMatch(params: {
@@ -369,7 +389,7 @@ export async function createModelSelectionState(params: {
       : { poolId: undefined, resolvedPool: undefined };
   const activePoolId = poolState.poolId;
   const hasAllowlist = agentCfg?.models && Object.keys(agentCfg.models).length > 0;
-  const initialStoredOverride = resolveStoredModelOverride({
+  const initialStoredOverride = resolveStoredModelOverrideInternal({
     sessionEntry,
     storePath,
     sessionKey,
@@ -482,7 +502,7 @@ export async function createModelSelectionState(params: {
     }
   }
 
-  const storedOverride = resolveStoredModelOverride({
+  const storedOverride = resolveStoredModelOverrideInternal({
     sessionEntry,
     storePath,
     sessionKey,

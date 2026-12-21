@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AssistantRuntimeProvider, ComposerPrimitive, useExternalStoreRuntime, type ThreadMessageLike } from "@assistant-ui/react";
-import { useEffect, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ComposerTextInput } from "@/components/assistant-ui/thread/composer-input";
@@ -22,7 +22,6 @@ import { DIVISIONS, ENTRIES, LUMI, MAI, NOW, SESSIONS, WREN } from "./org-popup-
 import { resetFakeInboxList, setInboxEntries } from "./helpers/inbox-fake-list";
 
 const mocks = vi.hoisted(() => {
-  const emptyList: OperatorRequest[] = [];
   const agents = [
     { id: "main", name: "Mia" },
     { id: "coder", name: "Hawk" },
@@ -58,27 +57,11 @@ const mocks = vi.hoisted(() => {
     jobsApi: {
       getJob: vi.fn(),
       startRun: vi.fn(),
-      listOperatorRequests: vi.fn(async () => emptyList),
     },
     operatorInbox: {
       messages: [],
       markRead: vi.fn(async () => true),
       markAllRead: vi.fn(async () => true),
-    },
-    bellRetry: vi.fn(),
-    bellRespond: vi.fn(async () => true),
-    bellExplain: vi.fn(async () => ({ ok: true })),
-    bellCancel: vi.fn(async () => true),
-    bellMarkNoticesRead: vi.fn(async () => true),
-    bellClaimAction: vi.fn(async () => null),
-    bellFinaliseAction: vi.fn(async () => undefined),
-    bellReleaseAction: vi.fn(async () => undefined),
-    bellRequests: [] as OperatorRequest[],
-    emptyList,
-    bellListeners: new Set<() => void>(),
-    setBellRequests(next: OperatorRequest[]) {
-      this.bellRequests = next;
-      for (const listener of this.bellListeners) listener();
     },
   };
 });
@@ -135,34 +118,6 @@ vi.mock("@/gateway/jobsApi", async (original) => {
     ...actual,
     useJobsApi: () => mocks.jobsApi,
     useOperatorInbox: () => mocks.operatorInbox,
-    useOperatorRequests: () => {
-      const [, setTick] = useState(0);
-      useEffect(() => {
-        const cb = () => setTick((n) => n + 1);
-        mocks.bellListeners.add(cb);
-        return () => {
-          mocks.bellListeners.delete(cb);
-        };
-      }, []);
-      return {
-        requests: mocks.bellRequests,
-        notices: mocks.emptyList,
-        counts: null,
-        serverFiltered: false,
-        hasMore: false,
-        loadingMore: false,
-        loadMore: undefined,
-        error: null,
-        retry: mocks.bellRetry,
-        respond: mocks.bellRespond,
-        explain: mocks.bellExplain,
-        cancel: mocks.bellCancel,
-        markNoticesRead: mocks.bellMarkNoticesRead,
-        claimAction: mocks.bellClaimAction,
-        finaliseAction: mocks.bellFinaliseAction,
-        releaseAction: mocks.bellReleaseAction,
-      };
-    },
   };
 });
 vi.mock("framer-motion", async (original) => ({
@@ -339,15 +294,12 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  mocks.bellListeners.clear();
-  mocks.bellRequests = [createBellRequest("bell-req-1", "Approve the release?")];
   resetInboxPanelForTests();
   resetFakeInboxList();
   setInboxEntries([createBellRequest("bell-req-1", "Approve the release?")]);
 });
 
 afterEach(() => {
-  mocks.bellListeners.clear();
   cleanup();
   vi.restoreAllMocks();
 });
