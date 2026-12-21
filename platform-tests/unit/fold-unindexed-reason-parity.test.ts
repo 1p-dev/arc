@@ -59,4 +59,10 @@ describe("unindexed reasons", () => {
     expect(FOLD_UNINDEXED_REASONS).toContain("file_too_large");
     expect(FOLD_UNINDEXED_REASONS).toContain("summary_failed");
   });
+
+  it("treats Fold's unreadable skip reason as known, benign, and labelled in the UI", () => {
+    expect(FOLD_UNINDEXED_REASONS).toContain("unreadable");
+    expect(FOLD_BENIGN_UNINDEXED_REASONS).toContain("unreadable");
+    expect(uiSkipReasonKeys()).toContain("unreadable");
+  });
 });

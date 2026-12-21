@@ -152,7 +152,36 @@ export function foldBindingPresentation(
       tone: "error",
     };
   }
+  if (foldTabWaitingForAiAccount(status)) {
+    return {
+      label: "Waiting for an AI account",
+      description: "Indexing starts by itself within a minute of connecting one.",
+      tone: "waiting",
+    };
+  }
   return foldStatusPresentation(memoryRuntimeHealth(status)?.status ?? "ready");
+}
+
+/** Shared reason shown on disabled Fold tab controls while indexing waits for an AI account. */
+export const FOLD_WAITING_FOR_AI_ACCOUNT_REASON =
+  "Waiting for an AI account. Indexing starts by itself within a minute of connecting one.";
+
+/**
+ * Whether this Memory Space's Fold index is waiting for an AI account: Fold
+ * paused the indexing job with `provider_unavailable` and the runtime confirmed
+ * no chat model is connected yet, while the operator has not manually paused
+ * indexing.
+ */
+export function foldTabWaitingForAiAccount(
+  status: MemorySystemFoldStatus | null | undefined,
+): boolean {
+  if (!status || !status.configured || status.health !== "live") {
+    return false;
+  }
+  if (status.waiting_for_ai_account !== true) {
+    return false;
+  }
+  return !foldHealthIsPaused(memoryRuntimeHealth(status));
 }
 
 /**
