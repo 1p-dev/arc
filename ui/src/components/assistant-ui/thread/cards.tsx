@@ -791,14 +791,22 @@ const ErrorBubbleCard = ({
                             {attempt.provider}/{attempt.model}
                           </div>
                           <div className="mt-0.5 break-words whitespace-pre-wrap">
-                            {attempt.error}
+                            {localizeResetTimeInMessage(
+                              attempt.error,
+                              typeof attempt.until === "number" && Number.isFinite(attempt.until)
+                                ? attempt.until
+                                : failureResetAt,
+                            )}
                           </div>
                         </li>
                       ))}
                     </ol>
                   ) : (
                     <div className="mt-1 text-[11px] font-mono text-muted-foreground break-words whitespace-pre-wrap">
-                      {rawDetails ? stripLeadingWarningEmoji(rawDetails) : cleanMessage}
+                      {localizeResetTimeInMessage(
+                        rawDetails ? stripLeadingWarningEmoji(rawDetails) : cleanMessage,
+                        failureResetAt,
+                      )}
                     </div>
                   )}
                 </AnimatedCollapse>

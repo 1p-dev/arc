@@ -78,7 +78,7 @@ export function WaitingForResetNotice({
         <p className="min-w-0 text-[13px] leading-snug text-foreground">
           Waiting for {accountLabel ? <span className="font-medium">{accountLabel}</span> : "the account"} to reset{" "}
           {prefix}
-          <span className="font-medium tabular-nums" title={exactTitle}>
+          <span className="whitespace-nowrap font-medium tabular-nums" title={exactTitle}>
             {timeText}
           </span>
         </p>
