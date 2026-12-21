@@ -263,7 +263,15 @@ describe("disconnectRouterAsOperator", () => {
         gates.push(acknowledged);
         return acknowledged === "fp-1"
           ? { go: true }
-          : { go: false, payload: { error: "references_left", message: "", check: { fingerprint: "fp-1" } } as never };
+          : {
+              go: false,
+              payload: {
+                error: "references_left",
+                message: "",
+                refuses: false,
+                check: { fingerprint: "fp-1" },
+              } as never,
+            };
       },
       removeProvider: async (id) => {
         calls.list.push(`remove-provider ${id}`);
@@ -305,6 +313,35 @@ describe("disconnectRouterAsOperator", () => {
     expect(removeProvider).not.toHaveBeenCalled();
   });
 
+  it("never acknowledges away a routing rule, agent or setting that still uses the router (D-1221)", async () => {
+    const gates: unknown[] = [];
+    const removeProvider = vi.fn();
+    const answer = await disconnectRouterAsOperatorFor("player-one-cloud", undefined, {
+      getProvider: () => ROW,
+      ownsItem,
+      disconnectGate: async (_from, acknowledged) => {
+        gates.push(acknowledged);
+        return {
+          go: false,
+          payload: {
+            error: "references_left",
+            message: "1 routing chain or fallback still name cliproxy, so it was not disconnected.",
+            refuses: true,
+            check: { fingerprint: "fp-1" },
+          },
+        } as never;
+      },
+      removeProvider,
+    });
+    expect(gates).toEqual([undefined]);
+    expect(answer).toEqual({
+      ok: false,
+      code: "unavailable",
+      message: "1 routing chain or fallback still name cliproxy, so it was not disconnected.",
+    });
+    expect(removeProvider).not.toHaveBeenCalled();
+  });
+
   it("removes nothing when the references change between its read and its acknowledgement", async () => {
     const removeProvider = vi.fn();
     const answer = await disconnectRouterAsOperatorFor("player-one-cloud", undefined, {
@@ -313,7 +350,12 @@ describe("disconnectRouterAsOperator", () => {
       disconnectGate: async () =>
         ({
           go: false,
-          payload: { error: "references_left", message: "", check: { fingerprint: `fp-${Math.random()}` } },
+          payload: {
+            error: "references_left",
+            message: "",
+            refuses: false,
+            check: { fingerprint: `fp-${Math.random()}` },
+          },
         }) as never,
       removeProvider,
     });

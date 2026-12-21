@@ -23,7 +23,16 @@ import type { RetargetStores } from "./retarget.js";
 import { chatPlaceOf } from "./types.js";
 
 async function readRawConfig(): Promise<Record<string, unknown>> {
-  const raw = await fs.readFile(resolvePlayerOneConfigPath(), "utf-8");
+  let raw: string;
+  try {
+    raw = await fs.readFile(resolvePlayerOneConfigPath(), "utf-8");
+  } catch (err) {
+    // An install with no 1p.json yet has no settings that name anything; any other read failure is the caller's.
+    if ((err as NodeJS.ErrnoException | undefined)?.code === "ENOENT") {
+      return composeAgentsIntoConfig({});
+    }
+    throw err;
+  }
   return composeAgentsIntoConfig(JSON.parse(raw) as Record<string, unknown>);
 }
 

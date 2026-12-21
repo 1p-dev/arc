@@ -45,6 +45,17 @@ vi.mock("../../agents/providers/retarget/stores.js", () => ({
 vi.mock("../../agents/providers/retarget/retarget.js", () => ({
   checkDisconnect: vi.fn(async () => ({ from: "", counts: {}, total: 0, references: [], unread: [], fingerprint: "" })),
   disconnectCountsLine: () => "",
+  // The account check (D-1221): nothing depends on the account in these tests.
+  checkAccountDependents: vi.fn(async (_stores: unknown, ids: readonly string[]) => ({
+    accounts: [...ids],
+    counts: {},
+    total: 0,
+    references: [],
+    unread: [],
+    fingerprint: "",
+  })),
+  accountDependentsCountsLine: () => "",
+  ACCOUNT_DEPENDENT_GROUPS: [],
 }));
 vi.mock("../../vault/provider-credentials.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../vault/provider-credentials.js")>()),
