@@ -36,7 +36,13 @@ export type OldCliDisarmEntry = {
   version?: string;
 };
 
-export type OldCliUnwritableReason = "not_owned_by_user" | "not_writable" | "outside_root" | "no_launcher";
+export type OldCliUnwritableReason =
+  | "not_owned_by_user"
+  | "running_as_root"
+  | "outside_user_prefix"
+  | "not_writable"
+  | "outside_root"
+  | "no_launcher";
 
 export type OldCliUnwritableEntry = OldCliDisarmEntry & {
   reason: OldCliUnwritableReason;
@@ -68,6 +74,8 @@ export type OldCliDisarmOptions = {
   playerOneLauncherPath?: string | null;
   /** Override the running user's numeric uid (`null` disables POSIX uid check, e.g. on Windows). */
   uid?: number | null;
+  /** Override `process.platform` (tests). */
+  platform?: NodeJS.Platform;
   now?: () => number;
   log?: OldCliDisarmLogger;
 };
@@ -224,16 +232,92 @@ function defaultPlayerOneLauncherPath(): string | null {
   return realpathOrNull(candidate);
 }
 
-function discoverNodeModulesRoots(homeDir: string, env: NodeJS.ProcessEnv, binDirs: readonly string[]): string[] {
+const POSIX_SYSTEM_ROOTS = new Set([
+  "/",
+  "/usr",
+  "/usr/local",
+  "/opt",
+  "/bin",
+  "/sbin",
+  "/lib",
+  "/lib64",
+  "/etc",
+  "/var",
+]);
+
+function resolveAllowedUserBases(params: {
+  platform: NodeJS.Platform;
+  homeDir: string;
+  env: NodeJS.ProcessEnv;
+  uid: number | null;
+}): string[] {
+  if (params.platform === "win32") {
+    const winCandidates: string[] = [params.homeDir];
+    for (const candidate of [params.env.USERPROFILE, params.env.APPDATA, params.env.LOCALAPPDATA]) {
+      if (candidate?.trim()) {
+        winCandidates.push(candidate.trim());
+      }
+    }
+    return dedupeExistingDirs(winCandidates);
+  }
+  if (params.uid === 0) {
+    return [];
+  }
+  const posixCandidates: string[] = [params.homeDir];
+  for (const candidate of [params.env.NPM_CONFIG_PREFIX, params.env.npm_config_prefix, params.env.PNPM_HOME]) {
+    if (candidate?.trim()) {
+      posixCandidates.push(candidate.trim());
+    }
+  }
+  const bases: string[] = [];
+  for (const dir of dedupeExistingDirs(posixCandidates)) {
+    if (POSIX_SYSTEM_ROOTS.has(dir)) {
+      continue;
+    }
+    if (params.uid !== null) {
+      const stat = lstatOrNull(dir);
+      if (!stat || stat.uid === 0 || stat.uid !== params.uid) {
+        continue;
+      }
+    }
+    bases.push(dir);
+  }
+  return bases;
+}
+
+function isWithinAllowedUserBases(targetPath: string, allowedBases: readonly string[]): boolean {
+  return allowedBases.some((base) => isWithin(base, targetPath));
+}
+
+function discoverNodeModulesRoots(
+  homeDir: string,
+  env: NodeJS.ProcessEnv,
+  binDirs: readonly string[],
+  platform: NodeJS.Platform,
+): string[] {
   const candidates: string[] = [];
-  if (env.NPM_CONFIG_PREFIX?.trim()) {
-    candidates.push(path.join(env.NPM_CONFIG_PREFIX.trim(), "lib", "node_modules"));
+  for (const prefix of [env.NPM_CONFIG_PREFIX, env.npm_config_prefix]) {
+    if (prefix?.trim()) {
+      candidates.push(path.join(prefix.trim(), "lib", "node_modules"));
+      candidates.push(path.join(prefix.trim(), "node_modules"));
+    }
+  }
+  if (platform === "win32") {
+    if (env.APPDATA?.trim()) {
+      candidates.push(path.join(env.APPDATA.trim(), "npm", "node_modules"));
+    }
+    if (env.LOCALAPPDATA?.trim()) {
+      candidates.push(path.join(env.LOCALAPPDATA.trim(), "npm", "node_modules"));
+      candidates.push(path.join(env.LOCALAPPDATA.trim(), "pnpm", "global", "5", "node_modules"));
+    }
   }
   candidates.push(path.join(homeDir, ".npm-global", "lib", "node_modules"));
   if (process.execPath) {
     candidates.push(path.resolve(path.dirname(process.execPath), "..", "lib", "node_modules"));
   }
-  candidates.push("/usr/local/lib/node_modules", "/usr/lib/node_modules");
+  if (platform !== "win32") {
+    candidates.push("/usr/local/lib/node_modules", "/usr/lib/node_modules");
+  }
   for (const binDir of binDirs) {
     if (path.basename(binDir) === "bin") {
       candidates.push(path.resolve(binDir, "..", "lib", "node_modules"));
@@ -242,13 +326,24 @@ function discoverNodeModulesRoots(homeDir: string, env: NodeJS.ProcessEnv, binDi
   return dedupeExistingDirs(candidates);
 }
 
-function discoverBinDirs(homeDir: string, env: NodeJS.ProcessEnv): string[] {
+function discoverBinDirs(homeDir: string, env: NodeJS.ProcessEnv, platform: NodeJS.Platform): string[] {
   const rawPath = env.PATH ?? "";
   const candidates = rawPath
     .split(path.delimiter)
     .map((entry) => entry.trim())
     .filter(Boolean);
   candidates.push(path.join(homeDir, ".npm-global", "bin"));
+  if (env.PNPM_HOME?.trim()) {
+    candidates.push(env.PNPM_HOME.trim());
+  }
+  if (platform === "win32") {
+    if (env.APPDATA?.trim()) {
+      candidates.push(path.join(env.APPDATA.trim(), "npm"));
+    }
+    if (env.LOCALAPPDATA?.trim()) {
+      candidates.push(path.join(env.LOCALAPPDATA.trim(), "pnpm"));
+    }
+  }
   return dedupeExistingDirs(candidates);
 }
 
@@ -334,10 +429,12 @@ function writeStubAtomic(distDir: string, entryPath: string, mode: number): void
 function inspectAndDisarmPackage(params: {
   rootReal: string;
   name: OldCliName;
+  platform: NodeJS.Platform;
   uid: number | null;
+  allowedUserBases: readonly string[];
   report: OldCliDisarmReport;
 }): void {
-  const { rootReal, name, uid, report } = params;
+  const { rootReal, name, platform, uid, allowedUserBases, report } = params;
   const pkgPath = path.join(rootReal, name);
   const pkgStat = lstatOrNull(pkgPath);
   if (!pkgStat) {
@@ -413,8 +510,20 @@ function inspectAndDisarmPackage(params: {
     return;
   }
 
-  if (uid !== null && (entryStat.uid !== uid || distStat.uid !== uid)) {
+  if (platform !== "win32" && uid === 0) {
+    report.unwritable.push({ ...baseEntry, reason: "running_as_root" });
+    return;
+  }
+  if (
+    platform !== "win32" &&
+    uid !== null &&
+    (entryStat.uid === 0 || entryStat.uid !== uid || distStat.uid === 0 || distStat.uid !== uid)
+  ) {
     report.unwritable.push({ ...baseEntry, reason: "not_owned_by_user" });
+    return;
+  }
+  if (!isWithinAllowedUserBases(entryPath, allowedUserBases)) {
+    report.unwritable.push({ ...baseEntry, reason: "outside_user_prefix" });
     return;
   }
   if (!isWritableDirOrFile(distPath) || !isWritableDirOrFile(entryPath)) {
@@ -459,11 +568,13 @@ function targetLooksLikeOldCli(name: OldCliName, targetPath: string): boolean {
 function inspectAndDisarmBin(params: {
   binDirReal: string;
   name: OldCliName;
+  platform: NodeJS.Platform;
   uid: number | null;
+  allowedUserBases: readonly string[];
   playerOneLauncherReal: string | null;
   report: OldCliDisarmReport;
 }): void {
-  const { binDirReal, name, uid, playerOneLauncherReal, report } = params;
+  const { binDirReal, name, platform, uid, allowedUserBases, playerOneLauncherReal, report } = params;
   const binPath = path.join(binDirReal, name);
   const binStat = lstatOrNull(binPath);
   if (!binStat) {
@@ -485,6 +596,7 @@ function inspectAndDisarmBin(params: {
   }
 
   let version: string | undefined;
+  let originalSymlinkTarget: string | undefined;
   if (binStat.isSymbolicLink()) {
     let rawTarget: string;
     try {
@@ -492,6 +604,7 @@ function inspectAndDisarmBin(params: {
     } catch {
       return;
     }
+    originalSymlinkTarget = rawTarget;
     const resolvedFromBin = path.resolve(binDirReal, rawTarget);
     const nearestPkg = binReal ? findNearestPackageJson(binReal) : null;
     const isOldPkgName =
@@ -527,8 +640,20 @@ function inspectAndDisarmBin(params: {
   if (!binDirStat) {
     return;
   }
-  if (uid !== null && (binStat.uid !== uid || binDirStat.uid !== uid)) {
+  if (platform !== "win32" && uid === 0) {
+    report.unwritable.push({ ...baseEntry, reason: "running_as_root" });
+    return;
+  }
+  if (
+    platform !== "win32" &&
+    uid !== null &&
+    (binStat.uid === 0 || binStat.uid !== uid || binDirStat.uid === 0 || binDirStat.uid !== uid)
+  ) {
     report.unwritable.push({ ...baseEntry, reason: "not_owned_by_user" });
+    return;
+  }
+  if (!isWithinAllowedUserBases(binPath, allowedUserBases)) {
+    report.unwritable.push({ ...baseEntry, reason: "outside_user_prefix" });
     return;
   }
   if (!isWritableDirOrFile(binDirReal)) {
@@ -564,6 +689,25 @@ function inspectAndDisarmBin(params: {
     return;
   }
 
+  // Preserve the original symlink target as `<bin>.disarmed` so an undo
+  // (`mv <bin>.disarmed <bin>`) restores the exact link target.
+  const disarmedBinPath = `${binPath}.disarmed`;
+  const existingDisarmedStat = lstatOrNull(disarmedBinPath);
+  if (existingDisarmedStat?.isDirectory()) {
+    report.unwritable.push({ ...baseEntry, reason: "outside_root" });
+    return;
+  }
+  let createdBackupLink = false;
+  if (!existingDisarmedStat && originalSymlinkTarget !== undefined) {
+    try {
+      fs.symlinkSync(originalSymlinkTarget, disarmedBinPath);
+      createdBackupLink = true;
+    } catch {
+      report.unwritable.push({ ...baseEntry, reason: "not_writable" });
+      return;
+    }
+  }
+
   const tmpLink = path.join(binDirReal, `.${name}.disarm-tmp-${randomUUID()}`);
   try {
     fs.symlinkSync(playerOneLauncherReal, tmpLink);
@@ -573,6 +717,13 @@ function inspectAndDisarmBin(params: {
       fs.unlinkSync(tmpLink);
     } catch {
       // Ignore cleanup failure.
+    }
+    if (createdBackupLink) {
+      try {
+        fs.unlinkSync(disarmedBinPath);
+      } catch {
+        // Ignore cleanup failure.
+      }
     }
     report.unwritable.push({ ...baseEntry, reason: "not_writable" });
     return;
@@ -618,12 +769,18 @@ export function checkAndDisarmOldClisAtBoot(options: OldCliDisarmOptions = {}): 
       return report;
     }
 
+    const platform = options.platform ?? process.platform;
     const uid =
-      options.uid !== undefined ? options.uid : typeof process.getuid === "function" ? process.getuid() : null;
-    const binDirs = options.binDirs ? dedupeExistingDirs(options.binDirs) : discoverBinDirs(homeDir, env);
+      options.uid !== undefined
+        ? options.uid
+        : platform !== "win32" && typeof process.getuid === "function"
+          ? process.getuid()
+          : null;
+    const allowedUserBases = resolveAllowedUserBases({ platform, homeDir, env, uid });
+    const binDirs = options.binDirs ? dedupeExistingDirs(options.binDirs) : discoverBinDirs(homeDir, env, platform);
     const nodeModulesRoots = options.nodeModulesRoots
       ? dedupeExistingDirs(options.nodeModulesRoots)
-      : discoverNodeModulesRoots(homeDir, env, binDirs);
+      : discoverNodeModulesRoots(homeDir, env, binDirs, platform);
     const playerOneLauncherReal =
       options.playerOneLauncherPath !== undefined
         ? options.playerOneLauncherPath
@@ -633,12 +790,12 @@ export function checkAndDisarmOldClisAtBoot(options: OldCliDisarmOptions = {}): 
 
     for (const rootReal of nodeModulesRoots) {
       for (const name of activeNames) {
-        inspectAndDisarmPackage({ rootReal, name, uid, report });
+        inspectAndDisarmPackage({ rootReal, name, platform, uid, allowedUserBases, report });
       }
     }
     for (const binDirReal of binDirs) {
       for (const name of activeNames) {
-        inspectAndDisarmBin({ binDirReal, name, uid, playerOneLauncherReal, report });
+        inspectAndDisarmBin({ binDirReal, name, platform, uid, allowedUserBases, playerOneLauncherReal, report });
       }
     }
 
