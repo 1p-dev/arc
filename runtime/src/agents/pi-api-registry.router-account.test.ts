@@ -39,7 +39,7 @@ vi.mock("./providers/store.js", async (importOriginal) => {
 import { createCliProxyVirtualAccountAdapter } from "../../extensions/cliproxy/src/virtual-account-adapter.js";
 import { clearCliProxyConnectionHealth } from "../../extensions/cliproxy/src/virtual-account-errors.js";
 import { getBuiltInApiProvider } from "./pi-api-registry.js";
-import { withStreamAuthProfileId } from "./providers/served-model-capture.js";
+import { readInternalServedAccount, withStreamAuthProfileId } from "./providers/served-model-capture.js";
 import {
   clearVirtualAccountAdaptersForTests,
   registerVirtualAccountAdapter,
@@ -172,5 +172,15 @@ describe("the fixed adapters send a router account's key to its router alone (T-
     expect(sent.some((request) => new URL(request.url).origin === ROUTER_ORIGIN)).toBe(false);
     const sentKey = sent[0]?.headers.get("x-api-key") ?? sent[0]?.headers.get("authorization") ?? "";
     expect(sentKey).toContain(DIRECT_KEY);
+  });
+
+  it("links the router call's final message to the router account it was sent as, off the message", async () => {
+    stubFetch();
+    const adapter = getBuiltInApiProvider("anthropic-messages");
+    const options = withStreamAuthProfileId({ apiKey: ROUTER_KEY } as Record<string, unknown>, A5);
+    const message = await adapter!.stream(model, context, options as never).result();
+    expect(message.stopReason).toBe("error");
+    expect(readInternalServedAccount(message)).toBe(A5);
+    expect(JSON.stringify(message)).not.toContain(A5);
   });
 });

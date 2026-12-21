@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Model } from "@earendil-works/pi-ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { redactIdentifier } from "../logging/redact-identifier.js";
 import { recordProxyCall } from "./protocol-proxy-shared.js";
 import { closeUsageDb, getUsageDb, setUsageDbPathForTests } from "./usage-db/database.js";
 
@@ -112,5 +113,37 @@ describe("a failed proxy call in usage.db", () => {
       { outcome: "aborted", upstream_status: null, error_reason: "unknown" },
       { outcome: "ok", upstream_status: null, error_reason: null },
     ]);
+  });
+});
+
+// Which account served a proxy call, as the hash the route log prints: never the raw profile id, which can carry an email.
+describe("the account a proxy call went through, in usage.db", () => {
+  function accountRefs(): { outcome: string; account_ref: string | null }[] {
+    return getUsageDb().prepare("SELECT outcome, account_ref FROM usage_events ORDER BY id").all() as {
+      outcome: string;
+      account_ref: string | null;
+    }[];
+  }
+
+  it("records the served account's hash on a completed call, the tried one's on a failure, and null with none", () => {
+    const emailProfile = `kimi:${EMAIL}`;
+    const base = { apiKey: KEY, streaming: false, startedAt: Date.now() };
+    recordProxyCall({ ...base, resolved: resolved(), outcome: "ok" });
+    recordProxyCall({ ...base, resolved: { ...resolved()!, profileId: emailProfile }, outcome: "ok" });
+    recordProxyCall({
+      ...base,
+      resolved: resolved(),
+      outcome: "error",
+      failure: { status: 500, profileId: emailProfile },
+    });
+    recordProxyCall({ ...base, resolved: { ...resolved()!, profileId: undefined }, outcome: "ok" });
+    expect(accountRefs()).toEqual([
+      { outcome: "ok", account_ref: redactIdentifier("kimi:default") },
+      { outcome: "ok", account_ref: redactIdentifier(emailProfile) },
+      { outcome: "error", account_ref: redactIdentifier(emailProfile) },
+      { outcome: "ok", account_ref: null },
+    ]);
+    expect(redactIdentifier("kimi:default")).toMatch(/^sha256:[0-9a-f]{12}$/);
+    expect(JSON.stringify(getUsageDb().prepare("SELECT * FROM usage_events").all())).not.toContain(EMAIL);
   });
 });
