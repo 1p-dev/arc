@@ -9,6 +9,7 @@ import {
 import { cdpRelayProfileName } from "../../browser/relay-profiles.js";
 import { __testing as browserToolActionsTesting } from "./browser-tool.actions.js";
 import { __testing as browserToolTesting, createBrowserTool as createBrowserToolUnstated } from "./browser-tool.js";
+import { resetRememberedTabSnapshotsForTests } from "./browser-tool.ref-memory.js";
 
 /**
  * The tool as the tool set builds it for the operator's own turn: a paired browser asks the inside rule
@@ -273,6 +274,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   await stopAllCdpRelayEndpoints("test finished");
+  resetRememberedTabSnapshotsForTests();
   browserToolTesting.setDepsForTest(null);
   browserToolActionsTesting.setDepsForTest(null);
 });
@@ -1110,5 +1112,879 @@ describe("element refs from a partial-page snapshot that escalated to the relay"
 
     expect(otherChat?.details).toMatchObject({ ok: true, via: "proxy" });
     expect(otherTab?.details).toMatchObject({ ok: true, via: "proxy" });
+  });
+});
+
+describe("wait with textGone error translation", () => {
+  it("translates an older extension's misleading hidden/covered message on textGone into a clear timeout", async () => {
+    const node = installFakeNode();
+    node.refuseProxy(
+      "SIDEKICK_ACTION_FAILED",
+      'Element "cached 40 min ago" is on the page, but hidden, off screen or covered. That is normal for links only a screen reader can see.',
+    );
+
+    await expect(
+      relayTool().execute?.("call-1", {
+        node: BROWSER,
+        action: "act",
+        request: { kind: "wait", textGone: "cached 40 min ago" },
+      }),
+    ).rejects.toThrow(/Timed out waiting for "cached 40 min ago" to disappear: it is still visible on the page/);
+  });
+
+  it("preserves real Sidekick refusals on textGone waits untouched", async () => {
+    const node = installFakeNode();
+    node.refuseProxy("SIDEKICK_PAUSED_BY_USER", "the person took control");
+
+    await expect(
+      relayTool().execute?.("call-1", {
+        node: BROWSER,
+        action: "act",
+        request: { kind: "wait", textGone: "cached 40 min ago" },
+      }),
+    ).rejects.toThrow(/SIDEKICK_PAUSED_BY_USER/);
+  });
+});
+
+describe("parallel calls in one turn naming different tabs", () => {
+  it("queues five parallel relayed tab reads one tab at a time so none ends another's relay", async () => {
+    const node = installFakeNode();
+    node.refuseProxy("SIDEKICK_UNKNOWN_COMMAND", "served over the DevTools protocol");
+    let relayInFlight = 0;
+    let relayMostInFlight = 0;
+    for (let i = 0; i < 5; i += 1) {
+      node.beforeRelayDispatch(async () => {
+        relayInFlight += 1;
+        relayMostInFlight = Math.max(relayMostInFlight, relayInFlight);
+        const endpoint = getCdpRelayEndpointForNode(NODE_ID);
+        await new Promise((done) => setTimeout(done, 10));
+        relayInFlight -= 1;
+        // If another tab's call ran concurrently, it would have closed this endpoint.
+        if (endpoint?.closed) {
+          throw new Error("Target page, context or browser has been closed");
+        }
+      });
+    }
+
+    const tool = relayTool();
+    const tabIds = ["1", "2", "3", "4", "5"];
+    const results = await Promise.all(
+      tabIds.map((tabId, index) =>
+        tool.execute?.(`call-${index + 1}`, {
+          node: BROWSER,
+          action: "snapshot",
+          targetId: tabId,
+          selector: "#main",
+        }),
+      ),
+    );
+
+    expect(relayMostInFlight, "only one relayed tab call runs at a time on a personal browser").toBe(1);
+    expect(results.map((r) => (r?.details as { targetId?: string })?.targetId)).toEqual(tabIds);
+    expect(node.attachTabIds).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  it("queues parallel explicit relay calls naming different tabs without ending each other", async () => {
+    const node = installFakeNode();
+    let relayInFlight = 0;
+    let relayMostInFlight = 0;
+    for (let i = 0; i < 3; i += 1) {
+      node.beforeRelayDispatch(async () => {
+        relayInFlight += 1;
+        relayMostInFlight = Math.max(relayMostInFlight, relayInFlight);
+        const endpoint = getCdpRelayEndpointForNode(NODE_ID);
+        await new Promise((done) => setTimeout(done, 10));
+        relayInFlight -= 1;
+        if (endpoint?.closed) {
+          throw new Error("Target page, context or browser has been closed");
+        }
+      });
+    }
+
+    const tool = relayTool();
+    const results = await Promise.all(
+      ["11", "12", "13"].map((tabId, index) =>
+        tool.execute?.(`call-${index + 1}`, {
+          node: BROWSER,
+          action: "snapshot",
+          targetId: tabId,
+          relay: true,
+        }),
+      ),
+    );
+
+    expect(relayMostInFlight).toBe(1);
+    expect(results.map((r) => (r?.details as { targetId?: string })?.targetId)).toEqual(["11", "12", "13"]);
+    expect(node.attachTabIds).toEqual([11, 12, 13]);
+  });
+});
+
+describe("re-attaching cleanly after browser.proxy reclaims the tab", () => {
+  it("keeps the warm relay across non-attaching tabs reads, and drops it locally after a page-attaching proxy call or failure", async () => {
+    const node = installFakeNode();
+    const tool = relayTool();
+
+    // 1. Escalate a call to open the CDP relay on tab 1234.
+    node.refuseProxy("SIDEKICK_UNKNOWN_COMMAND", "served over the DevTools protocol");
+    await tool.execute?.("call-1", {
+      node: BROWSER,
+      action: "act",
+      request: { kind: "evaluate", fn: "() => 1" },
+      targetId: "1234",
+    });
+    expect(node.cdpActions).toEqual(["attach"]);
+    const firstEndpoint = getCdpRelayEndpointForNode(NODE_ID);
+    expect(firstEndpoint?.closed).toBe(false);
+
+    // 2. Non-attaching proxy call (tabs) leaves the warm relay untouched.
+    node.clearProxyRefusal();
+    await tool.execute?.("call-2", { node: BROWSER, action: "tabs" });
+    expect(getCdpRelayEndpointForNode(NODE_ID)).toBe(firstEndpoint);
+    expect(firstEndpoint?.closed).toBe(false);
+
+    // 3. A page-attaching proxy call that fails (e.g. failed steps act) already reclaimed the tab
+    //    on the extension side; drop the stale local relay without sending detach so the next
+    //    relayed call attaches fresh instead of hitting SIDEKICK_TARGET_NOT_FOUND.
+    node.refuseProxy("SIDEKICK_STALE_ELEMENT", "Sidekick has attached to this tab again");
+    await expect(
+      tool.execute?.("call-3", {
+        node: BROWSER,
+        action: "act",
+        request: { kind: "click", ref: "e1" },
+        targetId: "1234",
+      }),
+    ).rejects.toThrow(/SIDEKICK_STALE_ELEMENT/);
+    expect(firstEndpoint?.closed).toBe(true);
+    expect(getCdpRelayEndpointForNode(NODE_ID)).toBeUndefined();
+    expect(node.cdpActions, "local drop never sends detach to the extension").toEqual(["attach"]);
+
+    // 4. Next relayed call attaches cleanly on the first try.
+    node.refuseProxy("SIDEKICK_UNKNOWN_COMMAND", "served over the DevTools protocol");
+    await tool.execute?.("call-4", {
+      node: BROWSER,
+      action: "act",
+      request: { kind: "evaluate", fn: "() => 2" },
+      targetId: "1234",
+    });
+    expect(node.cdpActions).toEqual(["attach", "attach"]);
+    expect(getCdpRelayEndpointForNode(NODE_ID)?.closed).toBe(false);
+  });
+
+  it("extracts prefixed SIDEKICK_UNKNOWN_COMMAND codes from gateway errors so escalation still works", async () => {
+    const node = installFakeNode();
+    // Override callGatewayTool to throw a gateway-prefixed error without structured nodeError.
+    const originalCall = browserToolTesting;
+    void originalCall;
+    node.clearProxyRefusal();
+    const callGatewayTool = vi.fn(async (_method: string, _opts: unknown, params?: unknown) => {
+      const invoke = params as { command: string; params: Record<string, unknown> };
+      if (invoke.command === "browser.proxy") {
+        throw new Error("node.invoke failed: SIDEKICK_UNKNOWN_COMMAND: evaluate uses the DevTools relay");
+      }
+      if (invoke.command === "browser.cdp") {
+        node.cdpActions.push(String(invoke.params.action));
+        if (invoke.params.action === "attach") {
+          return { payload: ATTACH };
+        }
+        return { payload: { ok: true } };
+      }
+      throw new Error(`unexpected command ${invoke.command}`);
+    });
+    browserToolTesting.setDepsForTest({
+      loadConfig: (() => ({ browser: {} })) as never,
+      listNodes: (async () => [EXTENSION_NODE]) as never,
+      callGatewayTool: callGatewayTool as never,
+      fetchBrowserJson: (async () => ({ ok: true, via: "relay" })) as never,
+      getSessionProjectId: (() => "project-1") as never,
+      getProjectDefaultBrowserProfile: (() => null) as never,
+      listProjectBrowserProfiles: (() => []) as never,
+      isBrowserLoginActive: (() => false) as never,
+      listChromeMcpSessions: (() => []) as never,
+      listNativeBrowserRuntimes: (() => []) as never,
+    });
+
+    const res = await relayTool().execute?.("call-1", {
+      node: BROWSER,
+      action: "act",
+      request: { kind: "evaluate", fn: "() => 1" },
+    });
+    expect(res?.details).toMatchObject({ ok: true, via: "relay" });
+    expect(node.cdpActions).toEqual(["attach"]);
+  });
+});
+
+describe("ref remap after pre-action re-attach SIDEKICK_STALE_ELEMENT on a personal browser", () => {
+  type FakeSnap = { targetId: string; url: string; snapshot: string; truncated?: boolean };
+
+  function setupReattachProxy(options: {
+    node?: Record<string, unknown>;
+    snaps: FakeSnap[];
+    actErrors: Array<{ code: string; message: string } | null>;
+  }) {
+    const actsSent: Array<Record<string, unknown>> = [];
+    const snapshotQueries: Array<Record<string, unknown>> = [];
+    let snapCount = 0;
+    const node = options.node ?? EXTENSION_NODE;
+    const callGatewayTool = vi.fn(async (_method: string, _opts: unknown, params?: unknown) => {
+      const invoke = params as { command: string; params: Record<string, unknown> };
+      if (invoke.command !== "browser.proxy") {
+        throw new Error(`unexpected command ${invoke.command}`);
+      }
+      if (invoke.params.path === "/snapshot") {
+        snapshotQueries.push((invoke.params.query ?? {}) as Record<string, unknown>);
+        const snap = options.snaps[Math.min(snapCount, options.snaps.length - 1)];
+        snapCount += 1;
+        return {
+          payload: {
+            result: {
+              ok: true,
+              format: "ai",
+              targetId: snap.targetId,
+              url: snap.url,
+              snapshot: snap.snapshot,
+              ...(snap.truncated ? { truncated: true } : {}),
+              refs: {},
+            },
+          },
+        };
+      }
+      if (invoke.params.path === "/act") {
+        const body = invoke.params.body as Record<string, unknown>;
+        actsSent.push(body);
+        const fail = options.actErrors.shift();
+        if (fail) {
+          throw nodeRefusal(fail.code, fail.message);
+        }
+        return { payload: { result: { ok: true, targetId: body.targetId ?? options.snaps.at(-1)?.targetId } } };
+      }
+      throw new Error(`unexpected path ${String(invoke.params.path)}`);
+    });
+    browserToolTesting.setDepsForTest({
+      loadConfig: (() => ({ browser: {} })) as never,
+      listNodes: (async () => [node]) as never,
+      callGatewayTool: callGatewayTool as never,
+      getSessionProjectId: (() => "project-1") as never,
+      getProjectDefaultBrowserProfile: (() => null) as never,
+      listProjectBrowserProfiles: (() => []) as never,
+      isBrowserLoginActive: (() => false) as never,
+      listChromeMcpSessions: (() => []) as never,
+      listNativeBrowserRuntimes: (() => []) as never,
+    });
+    browserToolActionsTesting.setDepsForTest({
+      loadConfig: (() => ({ browser: {} })) as never,
+    });
+    return { actsSent, snapshotQueries, snapshots: () => snapCount };
+  }
+
+  const REATTACH_STALE = {
+    code: "SIDEKICK_STALE_ELEMENT",
+    message:
+      "Sidekick has attached to this tab again since that snapshot was taken, so its refs no longer point anywhere.",
+  };
+
+  it("takes one full fresh look (maxChars=0), remaps the uniquely matched element on the same URL, and retries once", async () => {
+    const h = setupReattachProxy({
+      snaps: [
+        {
+          targetId: "3",
+          url: "http://127.0.0.1:8174/tabs.html?tab=3",
+          snapshot: ['- heading "Invoice" [ref=e1]', '- button "Approve" [ref=e20]'].join("\n"),
+        },
+        {
+          targetId: "3",
+          url: "http://127.0.0.1:8174/tabs.html?tab=3",
+          snapshot: ['- heading "Invoice" [ref=e1]', '- button "Approve" [ref=e24]'].join("\n"),
+        },
+      ],
+      actErrors: [REATTACH_STALE],
+    });
+    const tool = relayTool();
+
+    await tool.execute?.("call-1", {
+      node: BROWSER,
+      action: "snapshot",
+      targetId: "3",
+      snapshotFormat: "ai",
+      refs: "aria",
+    });
+    const acted = await tool.execute?.("call-2", {
+      node: BROWSER,
+      action: "act",
+      targetId: "3",
+      request: { kind: "click", ref: "e20", targetId: "3" },
+    });
+
+    expect(acted?.details).toMatchObject({ ok: true, targetId: "3" });
+    expect(h.snapshots()).toBe(2);
+    expect(h.snapshotQueries[1]).toMatchObject({ format: "ai", refs: "aria", maxChars: 0, targetId: "3" });
+    expect(h.actsSent).toEqual([
+      { kind: "click", ref: "e20", targetId: "3" },
+      { kind: "click", ref: "e24", targetId: "3" },
+    ]);
+  });
+
+  it("isolates remembered refs per chat and ignores hidden locate snapshots so e20=Archive never remaps to Delete", async () => {
+    const url = "http://127.0.0.1:8174/tabs.html?tab=3";
+    const h = setupReattachProxy({
+      snaps: [
+        // 1. Chat 1's visible snapshot: e20 = Archive, e21 = Delete.
+        {
+          targetId: "3",
+          url,
+          snapshot: [
+            '- heading "Invoice 41" [ref=e1]',
+            '- button "Archive" [ref=e20]',
+            '- button "Delete" [ref=e21]',
+          ].join("\n"),
+        },
+        // 2. Chat 2's visible snapshot on the same tab after a re-attach: e20 = Delete.
+        {
+          targetId: "3",
+          url,
+          snapshot: ['- heading "Invoice 41" [ref=e1]', '- button "Delete" [ref=e20]'].join("\n"),
+        },
+        // 3. Chat 1's hidden locate snapshot where e20 = Delete and e22 = Refresh.
+        {
+          targetId: "3",
+          url,
+          snapshot: [
+            '- heading "Invoice 41" [ref=e1]',
+            '- button "Delete" [ref=e20]',
+            '- button "Refresh" [ref=e22]',
+          ].join("\n"),
+        },
+        // 4. Fresh snapshot during Chat 1's stale act click e20: Archive is gone, only Delete (e30) remains.
+        {
+          targetId: "3",
+          url,
+          snapshot: ['- heading "Invoice 41" [ref=e1]', '- button "Delete" [ref=e30]'].join("\n"),
+        },
+      ],
+      // First act is the hidden locate click on Refresh (succeeds); second act is Chat 1's click e20 (stale).
+      actErrors: [null, REATTACH_STALE],
+    });
+    const chat1 = createBrowserTool({ agentSessionKey: "agent:main:aa:chat-1" });
+    const chat2 = createBrowserTool({ agentSessionKey: "agent:main:aa:chat-2" });
+
+    await chat1.execute?.("c1-snap", {
+      node: BROWSER,
+      action: "snapshot",
+      targetId: "3",
+      snapshotFormat: "ai",
+      refs: "aria",
+    });
+    await chat2.execute?.("c2-snap", {
+      node: BROWSER,
+      action: "snapshot",
+      targetId: "3",
+      snapshotFormat: "ai",
+      refs: "aria",
+    });
+    await chat1.execute?.("c1-locate", {
+      node: BROWSER,
+      action: "act",
+      targetId: "3",
+      request: { kind: "click", find: "the Refresh button", targetId: "3" },
+    });
+
+    // Chat 1 sends click e20 (it saw e20 = Archive). Neither Chat 2's snapshot nor
+    // Chat 1's hidden locate snapshot may overwrite Chat 1's memory to e20 = Delete.
+    await expect(
+      chat1.execute?.("c1-click-stale", {
+        node: BROWSER,
+        action: "act",
+        targetId: "3",
+        request: { kind: "click", ref: "e20", targetId: "3" },
+      }),
+    ).rejects.toThrow(/SIDEKICK_STALE_ELEMENT/);
+
+    // Only the locate click on Refresh (e22) and the refused click on e20 were sent; e30 (Delete) was never clicked.
+    expect(h.actsSent).toEqual([
+      { kind: "click", ref: "e22", targetId: "3" },
+      { kind: "click", ref: "e20", targetId: "3" },
+    ]);
+  });
+
+  it("does not overwrite the agent's remembered snapshot with a hidden retry snapshot", async () => {
+    const url = "http://127.0.0.1:8174/tabs.html?tab=3";
+    const h = setupReattachProxy({
+      snaps: [
+        // 1. Agent sees S1: e15 = Expand, e20 = Archive, e21 = Delete.
+        {
+          targetId: "3",
+          url,
+          snapshot: [
+            '- heading "Invoice 41" [ref=e1]',
+            '- button "Expand" [ref=e15]',
+            '- button "Archive" [ref=e20]',
+            '- button "Delete" [ref=e21]',
+          ].join("\n"),
+        },
+        // 2. Hidden fresh look during retry of e15: e18 = Expand, e20 = Delete (Archive gone).
+        {
+          targetId: "3",
+          url,
+          snapshot: [
+            '- heading "Invoice 41" [ref=e1]',
+            '- button "Expand" [ref=e18]',
+            '- button "Delete" [ref=e20]',
+          ].join("\n"),
+        },
+        // 3. Hidden fresh look during later stale act click e20: only Delete (e30) exists.
+        {
+          targetId: "3",
+          url,
+          snapshot: ['- heading "Invoice 41" [ref=e1]', '- button "Delete" [ref=e30]'].join("\n"),
+        },
+      ],
+      // First click e15 -> stale, retry e18 -> succeeds; second click e20 -> stale -> must fail closed.
+      actErrors: [REATTACH_STALE, null, REATTACH_STALE],
+    });
+    const tool = relayTool();
+    await tool.execute?.("s1", {
+      node: BROWSER,
+      action: "snapshot",
+      targetId: "3",
+      snapshotFormat: "ai",
+      refs: "aria",
+    });
+    await tool.execute?.("act-expand", {
+      node: BROWSER,
+      action: "act",
+      targetId: "3",
+      request: { kind: "click", ref: "e15", targetId: "3" },
+    });
+    await expect(
+      tool.execute?.("act-archive", {
+        node: BROWSER,
+        action: "act",
+        targetId: "3",
+        request: { kind: "click", ref: "e20", targetId: "3" },
+      }),
+    ).rejects.toThrow(/SIDEKICK_STALE_ELEMENT/);
+
+    expect(h.actsSent).toEqual([
+      { kind: "click", ref: "e15", targetId: "3" },
+      { kind: "click", ref: "e18", targetId: "3" },
+      { kind: "click", ref: "e20", targetId: "3" },
+    ]);
+  });
+
+  it("supersedes S0 on locate's hidden snapshot so a stale locate click re-locates instead of remapping via S0", async () => {
+    const url = "http://127.0.0.1:8174/tabs.html?tab=3";
+    const h = setupReattachProxy({
+      snaps: [
+        // 1. Agent takes full snapshot S0: e20 = Archive, e21 = Refresh.
+        {
+          targetId: "3",
+          url,
+          snapshot: [
+            '- heading "Invoice 41" [ref=e1]',
+            '- button "Archive" [ref=e20]',
+            '- button "Refresh" [ref=e21]',
+          ].join("\n"),
+        },
+        // 2. Locate's hidden takeSnapshot reads L on attachment B where e20 = Refresh, e21 = Archive.
+        {
+          targetId: "3",
+          url,
+          snapshot: [
+            '- heading "Invoice 41" [ref=e1]',
+            '- button "Refresh" [ref=e20]',
+            '- button "Archive" [ref=e21]',
+          ].join("\n"),
+        },
+        // 3. Another chat causes attachment C before locate's click e20 lands. Because L superseded S0,
+        // proxyRequest refuses to remap via S0 (which would click Archive!) and lets locate re-locate on this snapshot.
+        {
+          targetId: "3",
+          url,
+          snapshot: [
+            '- heading "Invoice 41" [ref=e1]',
+            '- button "Archive" [ref=e25]',
+            '- button "Refresh" [ref=e26]',
+          ].join("\n"),
+        },
+      ],
+      actErrors: [REATTACH_STALE, null],
+    });
+    const tool = relayTool();
+
+    await tool.execute?.("s0", {
+      node: BROWSER,
+      action: "snapshot",
+      targetId: "3",
+      snapshotFormat: "ai",
+      refs: "aria",
+    });
+    const located = await tool.execute?.("locate-refresh", {
+      node: BROWSER,
+      action: "act",
+      targetId: "3",
+      request: { kind: "click", find: "the Refresh button", targetId: "3" },
+    });
+
+    expect(located?.details).toMatchObject({ ok: true, steps: [{ outcome: "acted" }] });
+    // Locate tried e20 (from L), hit stale without proxyRequest remapping to e25 (Archive!),
+    // then re-located Refresh to e26 and clicked e26.
+    expect(h.actsSent).toEqual([
+      { kind: "click", ref: "e20", targetId: "3" },
+      { kind: "click", ref: "e26", targetId: "3" },
+    ]);
+    expect(h.snapshots()).toBe(3);
+  });
+
+  it("supersedes S0 on scoped/limited snapshots and refuses to remap without an agentSessionKey", async () => {
+    const url = "http://127.0.0.1:8174/tabs.html?tab=3";
+    // Scoped snapshot (depth=2) supersedes S0 so a stale click on e20 from the scoped snapshot never remaps via S0.
+    const scoped = setupReattachProxy({
+      snaps: [
+        {
+          targetId: "3",
+          url,
+          snapshot: ['- heading "Invoice 41" [ref=e1]', '- button "Archive" [ref=e20]'].join("\n"),
+        },
+        {
+          targetId: "3",
+          url,
+          snapshot: ['- heading "Invoice 41" [ref=e1]', '- button "Delete" [ref=e20]'].join("\n"),
+        },
+      ],
+      actErrors: [REATTACH_STALE],
+    });
+    const tool = relayTool();
+    await tool.execute?.("s0", {
+      node: BROWSER,
+      action: "snapshot",
+      targetId: "3",
+      snapshotFormat: "ai",
+      refs: "aria",
+    });
+    await tool.execute?.("s-scoped", {
+      node: BROWSER,
+      action: "snapshot",
+      targetId: "3",
+      snapshotFormat: "ai",
+      refs: "aria",
+      depth: 2,
+    });
+    await expect(
+      tool.execute?.("act-after-scoped", {
+        node: BROWSER,
+        action: "act",
+        targetId: "3",
+        request: { kind: "click", ref: "e20", targetId: "3" },
+      }),
+    ).rejects.toThrow(/SIDEKICK_STALE_ELEMENT/);
+    expect(scoped.snapshots()).toBe(2);
+    expect(scoped.actsSent).toEqual([{ kind: "click", ref: "e20", targetId: "3" }]);
+
+    // Without agentSessionKey, nothing is remembered or remapped.
+    resetRememberedTabSnapshotsForTests();
+    const anon = setupReattachProxy({
+      snaps: [
+        {
+          targetId: "3",
+          url,
+          snapshot: '- button "Approve" [ref=e20]',
+        },
+        {
+          targetId: "3",
+          url,
+          snapshot: '- button "Approve" [ref=e24]',
+        },
+      ],
+      actErrors: [REATTACH_STALE],
+    });
+    const noSessionTool = createBrowserTool();
+    await noSessionTool.execute?.("anon-s0", {
+      node: BROWSER,
+      action: "snapshot",
+      targetId: "3",
+      snapshotFormat: "ai",
+      refs: "aria",
+    });
+    await expect(
+      noSessionTool.execute?.("anon-act", {
+        node: BROWSER,
+        action: "act",
+        targetId: "3",
+        request: { kind: "click", ref: "e20", targetId: "3" },
+      }),
+    ).rejects.toThrow(/SIDEKICK_STALE_ELEMENT/);
+    expect(anon.snapshots()).toBe(1);
+    expect(anon.actsSent).toEqual([{ kind: "click", ref: "e20", targetId: "3" }]);
+  });
+
+  it("supersedes S0 when a GET /snapshot runs over the CDP relay", async () => {
+    const node = installFakeNode();
+    const tool = relayTool();
+
+    // 1. Full proxy snapshot is remembered for tab 1234.
+    await tool.execute?.("s-proxy", {
+      node: BROWSER,
+      action: "snapshot",
+      targetId: "1234",
+      snapshotFormat: "ai",
+      refs: "aria",
+    });
+    // 2. Selector-scoped snapshot escalates to the CDP relay and must supersede the remembered proxy snapshot.
+    node.refuseProxy("SIDEKICK_UNKNOWN_COMMAND", "selector snapshots run over the DevTools protocol");
+    await tool.execute?.("s-relay", {
+      node: BROWSER,
+      action: "snapshot",
+      targetId: "1234",
+      selector: "#main",
+    });
+    // Verify the remembered proxy snapshot for (SESSION_KEY, NODE_ID, "1234") is now superseded.
+    const { getRememberedTabSnapshot } = await import("./browser-tool.ref-memory.js");
+    expect(getRememberedTabSnapshot({ sessionKey: SESSION_KEY, nodeId: NODE_ID, targetId: "1234" })).toBeUndefined();
+  });
+
+  it("fails closed when a snapshot is truncated, when the URL changed, on mid-action stale, or on second stale", async () => {
+    // Truncated remembered snapshot: does not even issue a fresh snapshot or retry.
+    const truncMem = setupReattachProxy({
+      snaps: [
+        {
+          targetId: "3",
+          url: "http://127.0.0.1:8174/tabs.html?tab=3",
+          snapshot: '- button "Approve" [ref=e20]',
+          truncated: true,
+        },
+      ],
+      actErrors: [REATTACH_STALE],
+    });
+    const tool = relayTool();
+    await tool.execute?.("call-trunc-mem-1", {
+      node: BROWSER,
+      action: "snapshot",
+      targetId: "3",
+      snapshotFormat: "ai",
+      refs: "aria",
+    });
+    await expect(
+      tool.execute?.("call-trunc-mem-2", {
+        node: BROWSER,
+        action: "act",
+        targetId: "3",
+        request: { kind: "click", ref: "e20", targetId: "3" },
+      }),
+    ).rejects.toThrow(/SIDEKICK_STALE_ELEMENT/);
+    expect(truncMem.snapshots()).toBe(1);
+    expect(truncMem.actsSent).toHaveLength(1);
+
+    // Truncated fresh snapshot: fails closed without retrying.
+    resetRememberedTabSnapshotsForTests();
+    const truncFresh = setupReattachProxy({
+      snaps: [
+        {
+          targetId: "3",
+          url: "http://127.0.0.1:8174/tabs.html?tab=3",
+          snapshot: '- button "Approve" [ref=e20]',
+        },
+        {
+          targetId: "3",
+          url: "http://127.0.0.1:8174/tabs.html?tab=3",
+          snapshot: '- button "Approve" [ref=e24]',
+          truncated: true,
+        },
+      ],
+      actErrors: [REATTACH_STALE],
+    });
+    await tool.execute?.("call-trunc-fresh-1", {
+      node: BROWSER,
+      action: "snapshot",
+      targetId: "3",
+      snapshotFormat: "ai",
+      refs: "aria",
+    });
+    await expect(
+      tool.execute?.("call-trunc-fresh-2", {
+        node: BROWSER,
+        action: "act",
+        targetId: "3",
+        request: { kind: "click", ref: "e20", targetId: "3" },
+      }),
+    ).rejects.toThrow(/SIDEKICK_STALE_ELEMENT/);
+    expect(truncFresh.snapshots()).toBe(2);
+    expect(truncFresh.actsSent).toHaveLength(1);
+
+    // URL changed.
+    resetRememberedTabSnapshotsForTests();
+    const moved = setupReattachProxy({
+      snaps: [
+        {
+          targetId: "3",
+          url: "http://127.0.0.1:8174/tabs.html?tab=3",
+          snapshot: '- button "Approve" [ref=e20]',
+        },
+        {
+          targetId: "3",
+          url: "http://127.0.0.1:8174/tabs.html?tab=4",
+          snapshot: '- button "Approve" [ref=e20]',
+        },
+      ],
+      actErrors: [REATTACH_STALE],
+    });
+    await tool.execute?.("call-1", {
+      node: BROWSER,
+      action: "snapshot",
+      targetId: "3",
+      snapshotFormat: "ai",
+      refs: "aria",
+    });
+    await expect(
+      tool.execute?.("call-2", {
+        node: BROWSER,
+        action: "act",
+        targetId: "3",
+        request: { kind: "click", ref: "e20", targetId: "3" },
+      }),
+    ).rejects.toThrow(/SIDEKICK_STALE_ELEMENT/);
+    expect(moved.actsSent).toHaveLength(1);
+
+    // Mid-action page-changed refusal is never retried (the first click may have landed).
+    resetRememberedTabSnapshotsForTests();
+    const midAction = setupReattachProxy({
+      snaps: [
+        {
+          targetId: "3",
+          url: "http://127.0.0.1:8174/tabs.html?tab=3",
+          snapshot: '- button "Approve" [ref=e20]',
+        },
+      ],
+      actErrors: [
+        {
+          code: "SIDEKICK_STALE_ELEMENT",
+          message:
+            "The page navigated or changed while Arc was working on it, so what the request was aimed at is gone.",
+        },
+      ],
+    });
+    await tool.execute?.("call-3", {
+      node: BROWSER,
+      action: "snapshot",
+      targetId: "3",
+      snapshotFormat: "ai",
+      refs: "aria",
+    });
+    await expect(
+      tool.execute?.("call-4", {
+        node: BROWSER,
+        action: "act",
+        targetId: "3",
+        request: { kind: "click", ref: "e20", targetId: "3" },
+      }),
+    ).rejects.toThrow(/navigated or changed/);
+    expect(midAction.snapshots()).toBe(1);
+    expect(midAction.actsSent).toHaveLength(1);
+
+    // Mid-batch re-attach refusal ("partway through the batch") is never retried even if thrown.
+    resetRememberedTabSnapshotsForTests();
+    const midBatch = setupReattachProxy({
+      snaps: [
+        {
+          targetId: "3",
+          url: "http://127.0.0.1:8174/tabs.html?tab=3",
+          snapshot: '- button "Approve" [ref=e20]',
+        },
+      ],
+      actErrors: [
+        {
+          code: "SIDEKICK_STALE_ELEMENT",
+          message:
+            "Arc let go of this tab, or attached to it again, partway through the batch, so the refs the rest of it was aimed with no longer point anywhere. Take a new snapshot and use its refs.",
+        },
+      ],
+    });
+    await tool.execute?.("call-mid-batch-1", {
+      node: BROWSER,
+      action: "snapshot",
+      targetId: "3",
+      snapshotFormat: "ai",
+      refs: "aria",
+    });
+    await expect(
+      tool.execute?.("call-mid-batch-2", {
+        node: BROWSER,
+        action: "act",
+        targetId: "3",
+        request: { kind: "click", ref: "e20", targetId: "3" },
+      }),
+    ).rejects.toThrow(/partway through the batch/);
+    expect(midBatch.snapshots()).toBe(1);
+    expect(midBatch.actsSent).toHaveLength(1);
+
+    // Retry fails a second time: stops after one retry.
+    resetRememberedTabSnapshotsForTests();
+    const twice = setupReattachProxy({
+      snaps: [
+        {
+          targetId: "3",
+          url: "http://127.0.0.1:8174/tabs.html?tab=3",
+          snapshot: '- button "Approve" [ref=e20]',
+        },
+        {
+          targetId: "3",
+          url: "http://127.0.0.1:8174/tabs.html?tab=3",
+          snapshot: '- button "Approve" [ref=e24]',
+        },
+      ],
+      actErrors: [REATTACH_STALE, REATTACH_STALE],
+    });
+    await tool.execute?.("call-5", {
+      node: BROWSER,
+      action: "snapshot",
+      targetId: "3",
+      snapshotFormat: "ai",
+      refs: "aria",
+    });
+    await expect(
+      tool.execute?.("call-6", {
+        node: BROWSER,
+        action: "act",
+        targetId: "3",
+        request: { kind: "click", ref: "e20", targetId: "3" },
+      }),
+    ).rejects.toThrow(/SIDEKICK_STALE_ELEMENT/);
+    expect(twice.snapshots()).toBe(2);
+    expect(twice.actsSent).toHaveLength(2);
+  });
+
+  it("never remaps refs on a headless node host", async () => {
+    const h = setupReattachProxy({
+      node: HEADLESS_NODE,
+      snaps: [
+        {
+          targetId: "3",
+          url: "http://127.0.0.1:8174/tabs.html?tab=3",
+          snapshot: '- button "Approve" [ref=e20]',
+        },
+        {
+          targetId: "3",
+          url: "http://127.0.0.1:8174/tabs.html?tab=3",
+          snapshot: '- button "Approve" [ref=e20]',
+        },
+      ],
+      actErrors: [REATTACH_STALE],
+    });
+    const tool = relayTool();
+    await tool.execute?.("call-1", {
+      node: HOST,
+      action: "snapshot",
+      targetId: "3",
+      snapshotFormat: "ai",
+      refs: "aria",
+    });
+    await expect(
+      tool.execute?.("call-2", {
+        node: HOST,
+        action: "act",
+        targetId: "3",
+        request: { kind: "click", ref: "e20", targetId: "3" },
+      }),
+    ).rejects.toThrow(/SIDEKICK_STALE_ELEMENT/);
+    expect(h.snapshots()).toBe(1);
+    expect(h.actsSent).toHaveLength(1);
   });
 });

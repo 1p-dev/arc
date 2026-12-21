@@ -193,7 +193,12 @@ export type HarnessesOverviewResponse = {
 
 // ── Item 4: harnesses.signIns.list / harnesses.signIns.reauth ───────────────
 
-export type MachineSignInStoreKind = "default" | "file" | "isolated-file" | "default-posix";
+export type MachineSignInStoreKind =
+  | "default"
+  | "file"
+  | "isolated-file"
+  | "default-posix"
+  | "desktop-shared";
 
 export type MachineSignInRecord = {
   id: string;

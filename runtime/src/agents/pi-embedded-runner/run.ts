@@ -73,8 +73,13 @@ import {
   resolveAuthProfileStoreIdentityForProfile,
 } from "../auth-profiles/store.js";
 import { describeUnavailableAccounts } from "../auth-profiles/unavailable-accounts.js";
+import { credentialExpiryOf } from "../auth-profiles/usage.js";
 import { getSoonestCooldownExpiry } from "../auth-profiles/usage.js";
-import { isVirtualAccountCredential, virtualProfilesNotServingModel } from "../auth-profiles/virtual-account-fields.js";
+import {
+  isProfileDisabledUpstream,
+  isVirtualAccountCredential,
+  virtualProfilesNotServingModel,
+} from "../auth-profiles/virtual-account-fields.js";
 import { MINIMUM_COMPACTION_SAVINGS_TOKENS } from "../compaction-boundaries.js";
 import { noteIdleTurnEnded, noteIdleTurnQueued } from "../compaction-idle-turns.js";
 import { isCompactionImpossibleFitReason, type CompactionImpossibleFitReason } from "../compaction-policy.js";
@@ -115,7 +120,7 @@ import {
   resolveAuthProfileOrder,
   type ResolvedProviderAuth,
 } from "../model-auth.js";
-import { noConnectedProviderFailure } from "../model-fallback-failure.js";
+import { modelUsageLimitTurnText, noConnectedProviderFailure } from "../model-fallback-failure.js";
 import { normalizeProviderIdForAuth, resolveRunModelRef } from "../model-selection.js";
 import { ensurePlayerOneModelsJson } from "../models-config.js";
 import {
@@ -653,7 +658,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
             // A `lock` `granted` turn may have waited on the session or global
             // lane while the claim was released, broken, or expired. Re-check
             // currentness after acquiring the lane before touching the session,
-            // transcript, or model (T-1210). If the DB read throws, let it fail
+            // transcript, or model. If the DB read throws, let it fail
             // closed so session-input retries rather than delivering unverified.
             const lockGrantEntries =
               params.inputSystemEntries ?? (params.inputSystemEntry ? [params.inputSystemEntry] : undefined);
@@ -1031,8 +1036,9 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
             const effectivePreferredProfileId =
               preferredProfileId &&
               (allowedProfileIds === undefined || allowedProfileIds.includes(preferredProfileId)) &&
-              // A chat's own account its switches keep from this turn is not used, pinned or not (T-1206).
+              // A chat's own account its switches or router pause keep from this turn is not used, pinned or not.
               accountUseRefusal(authStore, preferredProfileId, turnContext) === undefined &&
+              !isProfileDisabledUpstream(authStore, preferredProfileId) &&
               // Once a pool's list applies, Default's included (D-1207 review P2-5), a pick outside it is never used.
               ((!isPoolListFenced(activePoolId) && !poolFenced) || allProfileCandidates.includes(preferredProfileId))
                 ? preferredProfileId
@@ -1621,6 +1627,12 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   continue;
                 }
                 if (!hasTerminalOAuthRefreshEvidence(authStore.usageStats?.[id]?.oauthRefreshFailure)) {
+                  continue;
+                }
+                // Ruling 27 (amended 11 Sep): until the access token expires the account still serves
+                // with a reconnect warning, so it is not excluded yet. No known expiry reads as expired.
+                const expiresAt = credentialExpiryOf(authStore.profiles?.[id]);
+                if (typeof expiresAt === "number" && Number.isFinite(expiresAt) && expiresAt > Date.now()) {
                   continue;
                 }
                 announcedTerminalExclusions.add(id);
@@ -3577,6 +3589,21 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 // but only the account-failure reporter decides whether that account
                 // is benched or receives a deliberate usage cooldown.
                 const shouldFailover = (!aborted && failoverFailure) || (timedOut && !timedOutDuringCompaction);
+                // A usage limit on this model alone, just recorded as its cooldown (a router's per-model 429): when
+                // nothing else can serve this turn, it reads as the card does from the next turn on.
+                const modelLimitTurnText =
+                  shouldFailover &&
+                  assistantFailureVerdict &&
+                  !assistantFailureVerdict.rescued &&
+                  assistantFailureVerdict.failoverReason === "rate_limit" &&
+                  !assistantFailureVerdict.genuineRateLimit &&
+                  assistantFailureVerdict.cooldownUntil !== undefined
+                    ? modelUsageLimitTurnText({
+                        provider: activeErrorContext.provider,
+                        model: activeErrorContext.model,
+                        resetAtMs: assistantFailureVerdict.cooldownUntil,
+                      })
+                    : undefined;
 
                 if (shouldFailover) {
                   if (cloudCodeAssistFormatError && lastProfileId) {
@@ -3978,6 +4005,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                       inlineToolResultsAllowed: false,
                       didSendViaMessagingTool: attempt.didSendViaMessagingTool,
                       didSendDeterministicApprovalPrompt: attempt.didSendDeterministicApprovalPrompt,
+                      ...(modelLimitTurnText ? { failureText: modelLimitTurnText } : {}),
                     });
                 const malformedToolCall = detectMalformedToolCall(attempt.lastAssistant);
 

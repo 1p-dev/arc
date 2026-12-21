@@ -4,8 +4,9 @@ import {
   setDiscoveredModelMetadata,
 } from "../agents/providers/discovered-model-metadata.js";
 import type { AvailabilityVerdict } from "../canon/availability-verdict.js";
+import { curatedSuccessor } from "../catalog/curated-models.js";
 import type { SessionEntry } from "../config/sessions/types.js";
-import { reconcileSessionModelPinDetailed } from "./reconcile-model-pin.js";
+import { previewSessionModelPin, reconcileSessionModelPinDetailed } from "./reconcile-model-pin.js";
 
 function makeEntry(overrides: Partial<SessionEntry> = {}): SessionEntry {
   return {
@@ -480,5 +481,66 @@ describe("reconcileSessionModelPin", () => {
     expect(onlyPickedEntry.providerOverride).toBe("cliproxy");
     expect(onlyPickedEntry.modelOverride).toBe("claude-sonnet-5-5");
     expect(onlyPickedEntry.repinNotice?.newModel).toBe("cliproxy/claude-sonnet-5-5");
+  });
+});
+
+// Read from the catalogue, so a later move changes the map, not this file.
+const OLD_OPUS = "claude-opus-5";
+const NEW_OPUS = curatedSuccessor("anthropic", OLD_OPUS)!;
+
+describe("reconcileSessionModelPinDetailed's supersededFrom", () => {
+  it("names the pin as stored when it moved off a superseded model", () => {
+    const entry = makeEntry({ modelOverride: OLD_OPUS });
+    const result = reconcileSessionModelPinDetailed({ entry, cfg: {}, deps: { evaluate: () => makeVerdict({}) } });
+    expect(result.superseded).toBe(true);
+    expect(result.supersededFrom).toBe(`anthropic/${OLD_OPUS}`);
+    expect(entry.modelOverride).toBe(NEW_OPUS);
+  });
+
+  it("is absent when the pin is current", () => {
+    const result = reconcileSessionModelPinDetailed({
+      entry: makeEntry(),
+      cfg: {},
+      deps: { evaluate: () => makeVerdict({}) },
+    });
+    expect(result.superseded).toBe(false);
+    expect(result).not.toHaveProperty("supersededFrom");
+  });
+});
+
+describe("previewSessionModelPin", () => {
+  const store = { version: 1, profiles: {} } as never;
+
+  it("runs the superseded redirect on a copy and leaves the entry it was given alone", () => {
+    const entry = makeEntry({ modelOverride: OLD_OPUS });
+    const before = structuredClone(entry);
+    const preview = previewSessionModelPin({ entry, deps: { evaluateDeps: { store } } });
+    expect(preview).toMatchObject({ model: `anthropic/${NEW_OPUS}`, supersededFrom: `anthropic/${OLD_OPUS}` });
+    expect(preview?.entry).not.toBe(entry);
+    expect(entry).toEqual(before);
+  });
+
+  it("runs the migrated redirect first, as a turn does", () => {
+    const entry = makeEntry({ providerOverride: "cliproxy", modelOverride: OLD_OPUS });
+    const preview = previewSessionModelPin({
+      entry,
+      deps: {
+        evaluateDeps: { store },
+        resolveMigratedModelRef: (ref) => (ref === `cliproxy/${OLD_OPUS}` ? `anthropic/${OLD_OPUS}` : undefined),
+      },
+    });
+    expect(preview).toMatchObject({
+      model: `anthropic/${NEW_OPUS}`,
+      migratedFrom: `cliproxy/${OLD_OPUS}`,
+      supersededFrom: `anthropic/${OLD_OPUS}`,
+    });
+    expect(entry.providerOverride).toBe("cliproxy");
+  });
+
+  it("is undefined with no pin, and for a harness chat", () => {
+    expect(previewSessionModelPin({ entry: makeEntry({ modelOverride: undefined }) })).toBeUndefined();
+    expect(
+      previewSessionModelPin({ entry: makeEntry({ modelOverride: OLD_OPUS, acp: {} as SessionEntry["acp"] }) }),
+    ).toBeUndefined();
   });
 });

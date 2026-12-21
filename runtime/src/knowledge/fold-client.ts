@@ -130,6 +130,8 @@ export type FoldUnindexedFile = {
   reason: FoldUnindexedReason;
   /** Which stage failed, for a failed file. Null for a deliberate skip. */
   failure_stage: FoldFailureStage | null;
+  /** Stored error text (capped at 500 chars) for `index_failed` and `unreadable` rows; null for other skips. */
+  error?: string | null;
   /**
    * Fold retries this file on its own next pass.
    *
@@ -156,16 +158,17 @@ export type FoldUnindexedFile = {
  * The reason vocabulary, as of Fold 0.5.57 plus fold#43's final contract.
  *
  * Marker reasons (what the indexer writes): tiny_file, binary_file, no_chunks,
- * file_too_large, index_failed. Client-reported reasons add summary_failed,
- * embedding_failed and excluded_by_pattern. Both sets land in the same report,
- * so both live in one list here; `FOLD_REPORTABLE_SKIP_REASONS` below is the
- * narrower set `POST /projects/:id/files/skipped` accepts.
+ * file_too_large, unreadable, index_failed. Client-reported reasons add
+ * summary_failed, embedding_failed and excluded_by_pattern. Both sets land in
+ * the same report, so both live in one list here; `FOLD_REPORTABLE_SKIP_REASONS`
+ * below is the narrower set `POST /projects/:id/files/skipped` accepts.
  */
 export const FOLD_UNINDEXED_REASONS = [
   "file_too_large",
   "binary_file",
   "tiny_file",
   "no_chunks",
+  "unreadable",
   "index_failed",
   "summary_failed",
   "embedding_failed",
@@ -198,6 +201,7 @@ export const FOLD_REPORTABLE_SKIP_REASONS = [
   "binary_file",
   "no_chunks",
   "file_too_large",
+  "unreadable",
   "index_failed",
   "summary_failed",
   "embedding_failed",
@@ -362,6 +366,7 @@ function readFoldUnindexedFile(value: unknown): FoldUnindexedFile | null {
     size: healthNumber(row.size ?? row.size_bytes),
     reason: healthString(row.reason) ?? "unknown",
     failure_stage: healthString(row.failure_stage),
+    ...(row.error !== undefined ? { error: healthString(row.error) } : {}),
     // Absent reads as false: a server that does not say whether it will retry
     // has not promised to, and calling a file "retrying" on that basis would
     // hide it from the operator forever.

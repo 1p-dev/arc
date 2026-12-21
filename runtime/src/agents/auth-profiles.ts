@@ -6,14 +6,16 @@ export {
 export type { StoredAccountIdentity, StoredProviderAccount } from "./auth-profiles/accounts.js";
 export { CLAUDE_CLI_PROFILE_ID, CODEX_CLI_PROFILE_ID } from "./auth-profiles/constants.js";
 export type { AuthCredentialReasonCode, TokenExpiryState } from "./auth-profiles/credential-state.js";
-export type { AuthProfileEligibilityReasonCode } from "./auth-profiles/order.js";
+export type { AccountUnusableNowReason, AuthProfileEligibilityReasonCode } from "./auth-profiles/order.js";
 export { resolveAuthProfileDisplayLabel } from "./auth-profiles/display.js";
 export { formatAuthDoctorHint } from "./auth-profiles/doctor.js";
 export { apiKeySourceForProfile, resolveApiKeyForProfile, secretProviderForProfile } from "./auth-profiles/oauth.js";
 export {
+  accountUnusableNowReason,
   resolveAuthProfileEligibility,
   resolveAuthProfileOrder,
   resolveAuthProfileOrderForUse,
+  resolveUsableAuthProfileOrder,
 } from "./auth-profiles/order.js";
 export { resolveAuthStorePathForDisplay } from "./auth-profiles/paths.js";
 export type { AccountPreferenceSource, AccountSelection, SelectAuthProfileParams } from "./auth-profiles/select.js";

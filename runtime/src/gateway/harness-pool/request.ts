@@ -6,6 +6,7 @@
  */
 
 import { DEFAULT_ACCOUNT_POOL_ID, readAccountPool } from "../../agents/routing/pools-store.js";
+import { phraseCanBill } from "../../canon/billing-phrase.js";
 import { harnessDefinitionOf } from "../../canon/harnesses/index.js";
 import type {
   HarnessBindingRequestChange,
@@ -15,11 +16,13 @@ import { loadConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { PermissionRequestStaleError } from "../../permission-requests/registry.js";
 import { defaultHarnessPoolEditDeps, editHarnessPool, type HarnessPoolEditDeps } from "./edits.js";
+import { HARNESS_POOL_OTHER_PROJECT_CODE } from "./other-pools.js";
 import { writeHarnessBinding, type HarnessBoundPoolDeps } from "./pool-binding.js";
 
 const log = createSubsystemLogger("gateway/harness-pool");
 
 export function applyHarnessPoolRequest(change: HarnessPoolRequestChange, deps?: HarnessPoolEditDeps): void {
+  const isOtherProject = Boolean(change.otherProject || change.code === HARNESS_POOL_OTHER_PROJECT_CODE);
   const outcome = editHarnessPool({
     harness: change.harness,
     edit: {
@@ -27,8 +30,19 @@ export function applyHarnessPoolRequest(change: HarnessPoolRequestChange, deps?:
       profileId: change.profileId,
       ...(change.position !== undefined ? { position: change.position } : {}),
     },
-    // The card's account as it was shown: billing another way, or holding another key under the same id, it is asked again.
-    yes: { via: "card", phrase: change.phrase, fingerprint: change.fingerprint },
+    // The card's account as it was shown: billing another way, holding another key, or belonging to another project
+    // than shown on the card is asked again.
+    yes: {
+      via: "card",
+      phrase: change.phrase,
+      ...(phraseCanBill(change.phrase) || change.fingerprint !== undefined ? { fingerprint: change.fingerprint } : {}),
+      ...(isOtherProject
+        ? {
+            confirmOtherProject: true,
+            ...(change.otherProject ? { otherProject: change.otherProject } : {}),
+          }
+        : {}),
+    },
     deps: deps ?? defaultHarnessPoolEditDeps(loadConfig()),
   });
   if (!outcome.ok) {
@@ -36,11 +50,13 @@ export function applyHarnessPoolRequest(change: HarnessPoolRequestChange, deps?:
       outcome.code === "unknown_account"
         ? `Nothing was changed: the account ${change.label} is no longer connected.`
         : outcome.code === "changed"
-          ? `Nothing was changed: ${change.label} bills another way, or holds another key, since this was asked. Ask again.`
+          ? `Nothing was changed: ${change.label} bills another way, holds another key, or belongs to another project since this was asked. Ask again.`
           : `Nothing was changed: ${outcome.message}`,
     );
   }
-  log.info(`evt=harness-pool-edited harness=${change.harness} action=add profile=${change.profileId} by=card`);
+  log.info(
+    `evt=harness-pool-edited harness=${change.harness} action=add profile=${change.profileId} by=card${change.otherProject ? ` otherProject=${JSON.stringify(change.otherProject)}` : ""}`,
+  );
 }
 
 export type ApplyHarnessBindingDeps = Pick<HarnessBoundPoolDeps, "readRecord" | "writeRecord" | "readPool">;

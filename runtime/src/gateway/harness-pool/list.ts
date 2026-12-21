@@ -36,10 +36,17 @@ import { credentialIdentity } from "./credential-identity.js";
 import { normalizeQuotaHoldPercent } from "./machine-quota-store.js";
 
 /**
- * The operator's yes to an account that bills being in a harness's pool: when, from where, how it billed then, and the
- * credential it was given for (`credential-identity.ts`).
+ * The operator's yes to an account that bills or belongs to another project being in a harness's pool: when, from
+ * where, how it billed then, the credential it was given for (`credential-identity.ts`), and the other project
+ * confirmed when cross-project.
  */
-export type HarnessPoolYes = { at: number; via: "page" | "card"; phrase: BillingPhrase; fingerprint?: string };
+export type HarnessPoolYes = {
+  at: number;
+  via: "page" | "card";
+  phrase: BillingPhrase;
+  fingerprint?: string;
+  otherProject?: string;
+};
 
 export type HarnessPoolEntry = { profileId: string; yes?: HarnessPoolYes };
 
@@ -104,7 +111,15 @@ function readYes(raw: unknown): HarnessPoolYes | undefined {
     return undefined;
   }
   const fingerprint = typeof yes.fingerprint === "string" && yes.fingerprint ? yes.fingerprint : undefined;
-  return { at: yes.at, via: yes.via, phrase: yes.phrase, ...(fingerprint ? { fingerprint } : {}) };
+  const otherProject =
+    typeof yes.otherProject === "string" && yes.otherProject.trim() ? yes.otherProject.trim() : undefined;
+  return {
+    at: yes.at,
+    via: yes.via,
+    phrase: yes.phrase,
+    ...(fingerprint ? { fingerprint } : {}),
+    ...(otherProject ? { otherProject } : {}),
+  };
 }
 
 /** A stored list, read leniently: an entry that is not one is left out, never the whole list. */

@@ -52,7 +52,7 @@ import { executeNameAdapterAccounts as executeNameRouterAccounts } from "./provi
 import { executeRetarget } from "./providers-retarget.js";
 import { executeLinkRouterKey } from "./providers-router-key.js";
 import { connectWithRouterReplaceConfirm, RouterReplaceAnswer } from "./providers-router-replace.js";
-import { withoutAccountEmails } from "./providers-sandbox-emails.js";
+import { stripSandboxedAccountRow } from "./providers-sandbox-emails.js";
 import { executeSetBilling } from "./providers-set-billing.js";
 import { executeSignIn, executeSignInStatus } from "./providers-sign-in.js";
 import { executeUseFor } from "./providers-use-for.js";
@@ -625,9 +625,11 @@ export function createProvidersTool(ctx?: {
             return ok({
               ...result,
               accounts: result.accounts.map((account) => ({
-                // A sandboxed session reads no account email (S6, review P2-1), the sign-in line built without it.
+                // A sandboxed session reads no account emails, personal names or provider ids, the sign-in line built without them.
                 ...withMachineSignInLine(
-                  withBillingWords(withAccountKind(ctx?.sandboxed === true ? withoutAccountEmails(account) : account)),
+                  withBillingWords(
+                    withAccountKind(ctx?.sandboxed === true ? stripSandboxedAccountRow(account) : account),
+                  ),
                 ),
                 usage: usageOf(account),
               })),

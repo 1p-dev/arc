@@ -36,8 +36,18 @@ const engram = vi.hoisted(() => ({
 const foldManager = vi.hoisted(() => ({
   pendingFoldProjectForMemorySystem: vi.fn(),
   deleteFoldProjectForMemorySystem: vi.fn(),
+  getMemorySystemFoldStatus: vi.fn(),
 }));
-const foldRuntime = vi.hoisted(() => ({ runtimeForMemory: vi.fn(), pause: vi.fn(), usage: vi.fn(), reindex: vi.fn() }));
+const foldRuntime = vi.hoisted(() => ({
+  runtimeForMemory: vi.fn(),
+  health: vi.fn(),
+  pause: vi.fn(),
+  usage: vi.fn(),
+  reindex: vi.fn(),
+}));
+const firstModelReindex = vi.hoisted(() => ({
+  hasUsableChatModel: vi.fn(),
+}));
 const manage = vi.hoisted(() => ({ attachFoldToDiscoveredMemorySystems: vi.fn() }));
 
 vi.mock("../../runtime/src/knowledge/memory-systems.js", async (importOriginal) => ({
@@ -59,6 +69,9 @@ vi.mock("../../runtime/src/knowledge/fold-manager.js", async (importOriginal) =>
 vi.mock("../../runtime/src/knowledge/fold-runtime/service.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../runtime/src/knowledge/fold-runtime/service.js")>()),
   getFoldRuntimeService: () => foldRuntime,
+}));
+vi.mock("../../runtime/src/knowledge/fold-first-model-reindex.js", () => ({
+  hasUsableChatModel: firstModelReindex.hasUsableChatModel,
 }));
 vi.mock("../../runtime/src/knowledge/memory-system-manage.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../runtime/src/knowledge/memory-system-manage.js")>()),
@@ -134,6 +147,8 @@ beforeEach(() => {
   foldManager.deleteFoldProjectForMemorySystem
     .mockReset()
     .mockResolvedValue({ deleted: true, project: "fp-1" });
+  foldManager.getMemorySystemFoldStatus.mockReset();
+  firstModelReindex.hasUsableChatModel.mockReset().mockResolvedValue(true);
   emitMemorySystemsUpdated.mockReset();
   store.getMemorySystem.mockReturnValue(null);
   store.deleteMemorySystem.mockReturnValue(true);
@@ -379,5 +394,81 @@ describe("memory_systems writes announce themselves", () => {
     // The ROW's slug, not the caller's spelling.
     expect(engram.readCoordinatedMemorySettings).toHaveBeenCalledWith("canonical");
     expect(payload).toEqual({ settings: { sleep: { enabled: false } } });
+  });
+});
+
+describe("memory_systems.fold_status waiting_for_ai_account derivation", () => {
+  const liveStatus = {
+    slug: "team-notes",
+    configured: true,
+    health: "live",
+    fold_project: "team-notes",
+    fold_project_id: "proj-1",
+    shared_with_workspace: false,
+    project_slug: "team-notes",
+    root_path: "/workspaces/main/memory",
+    memory_count: 0,
+    expected_root: "/workspaces/main/memory",
+    source_files: 6,
+    last_indexed: null,
+  };
+
+  function pausedProviderUnavailableItem() {
+    return {
+      runtime_id: "rt-1",
+      ok: true,
+      project: { id: "proj-1", slug: "team-notes", name: "Team notes" },
+      health: { status: "waiting" },
+      last_job: {
+        id: "job-1",
+        status: "paused",
+        phase: "waiting",
+        waiting: true,
+        failed: false,
+        blockedReason: "provider_unavailable",
+        processedItems: 0,
+        totalItems: 6,
+        failedItems: 0,
+        progressPercent: 0,
+        description: "paused",
+      },
+    };
+  }
+
+  it("sets waiting_for_ai_account: true when paused with provider_unavailable and no chat model is connected", async () => {
+    foldManager.getMemorySystemFoldStatus.mockResolvedValue(liveStatus);
+    foldRuntime.runtimeForMemory.mockResolvedValue({ runtime_id: "rt-1" });
+    foldRuntime.health.mockResolvedValue({ items: [pausedProviderUnavailableItem()] });
+    firstModelReindex.hasUsableChatModel.mockResolvedValue(false);
+
+    const { ok, payload } = await call("memory_systems.fold_status", { slug: "team-notes" });
+    expect(ok).toBe(true);
+    expect(payload.waiting_for_ai_account).toBe(true);
+    expect(firstModelReindex.hasUsableChatModel).toHaveBeenCalledTimes(1);
+  });
+
+  it("omits waiting_for_ai_account when a chat model IS connected (embedding outage keeps today's copy)", async () => {
+    foldManager.getMemorySystemFoldStatus.mockResolvedValue(liveStatus);
+    foldRuntime.runtimeForMemory.mockResolvedValue({ runtime_id: "rt-1" });
+    foldRuntime.health.mockResolvedValue({ items: [pausedProviderUnavailableItem()] });
+    firstModelReindex.hasUsableChatModel.mockResolvedValue(true);
+
+    const { ok, payload } = await call("memory_systems.fold_status", { slug: "team-notes" });
+    expect(ok).toBe(true);
+    expect("waiting_for_ai_account" in payload).toBe(false);
+    expect(firstModelReindex.hasUsableChatModel).toHaveBeenCalledTimes(1);
+  });
+
+  it("skips chat model lookup and omits waiting_for_ai_account when the job is not paused for provider_unavailable", async () => {
+    foldManager.getMemorySystemFoldStatus.mockResolvedValue(liveStatus);
+    foldRuntime.runtimeForMemory.mockResolvedValue({ runtime_id: "rt-1" });
+    foldRuntime.health.mockResolvedValue({
+      items: [{ runtime_id: "rt-1", ok: true, health: { status: "ready" }, last_job: { status: "completed", blockedReason: null } }],
+    });
+
+    const { ok, payload } = await call("memory_systems.fold_status", { slug: "team-notes" });
+    expect(ok).toBe(true);
+    expect("waiting_for_ai_account" in payload).toBe(false);
+    expect(firstModelReindex.hasUsableChatModel).not.toHaveBeenCalled();
   });
 });

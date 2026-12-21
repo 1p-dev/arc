@@ -148,7 +148,7 @@ const MAX_COOLDOWN_WAIT_MS = 32 * 24 * 60 * 60 * 1000;
  * When every eligible candidate in a fallback walk failed or skipped purely due
  * to account/model rate-limit cooldown with a known future reset time, return
  * the earliest reset epoch ms so the session can enter `waiting` instead of
- * `failed` and resume at the reset (T-1210).
+ * `failed` and resume at the reset.
  *
  * Returns undefined for auth/billing/plan-used-up/model/unknown faults or when
  * no future reset timestamp is known.
@@ -325,14 +325,39 @@ function providerIssueForSingleProvider(params: {
     : undefined;
 }
 
-function availabilityHint(providers: readonly AvailableFallbackProvider[]): string | undefined {
-  const first = providers[0];
-  if (!first) {
+export type TerminalFailurePoolHint = {
+  /** True when the turn is fenced to a pool's account list (named pool or pooled Default Pool). */
+  fenced: boolean;
+  /** The pool's display name (never a raw pool id). Absent when the pool row could not be read. */
+  name?: string;
+  /** True for an outsider's turn: omit pool names and operator hints. */
+  outside?: boolean;
+};
+
+function availabilityHint(
+  providers: readonly AvailableFallbackProvider[],
+  pool?: TerminalFailurePoolHint,
+): string | undefined {
+  if (pool?.outside === true) {
     return undefined;
   }
+  const first = providers[0];
+  if (!first) {
+    if (!pool?.fenced) {
+      return undefined;
+    }
+    const poolLabel = pool.name?.trim() || "this chat's account pool";
+    return `No other account in ${poolLabel} can serve this; add one to the pool.`;
+  }
+  const inPool = pool?.fenced ? ` in ${pool.name?.trim() || "this chat's account pool"}` : "";
+  const extraCount = providers.length - 1;
   const additional =
-    providers.length > 1 ? ` ${providers.length - 1} other connected providers are also available.` : "";
-  return `${first.label} is connected but is not in this agent's model chain. Switch to it or add it under Admin → Routing & Models.${additional}`;
+    extraCount > 0
+      ? pool?.fenced
+        ? ` ${extraCount} other connected ${extraCount === 1 ? "provider" : "providers"}${inPool} ${extraCount === 1 ? "is" : "are"} also available.`
+        : ` ${extraCount} other connected ${extraCount === 1 ? "provider is" : "providers are"} also available.`
+      : "";
+  return `${first.label} is connected${inPool} but is not in this agent's model chain. Switch to it or add it under Admin → Routing & Models.${additional}`;
 }
 
 /**
@@ -370,6 +395,58 @@ function formatResetClockUtc(soonest: number, now: number): string {
 
 function appendHint(message: string, hint: string | undefined): string {
   return hint ? `${message} ${hint}` : message;
+}
+
+/**
+ * The words for one model that hit its own usage limit while the provider's other models can still serve: the title
+ * and the sentence the terminal card shows, and the first turn shows too, when no fallback is configured and the
+ * turn's own 429 is what ends it. `resetAt` is the clock text from `formatResetClockUtc`, e.g. "at 16:06 UTC".
+ */
+export function describeModelUsageLimit(params: {
+  provider: string;
+  model: string;
+  /** The account's label, when the reader may see accounts (never for an outside turn). */
+  accountLabel?: string;
+  resetAt?: string;
+}): { title: string; message: string } {
+  const modelRef = `${params.provider}/${params.model}`;
+  const providerLabel = providerDisplayName(params.provider);
+  const acct = params.accountLabel ? ` on ${providerLabel} (${params.accountLabel})` : ` on ${providerLabel}`;
+  return {
+    title: `Usage limit reached for ${modelRef}`,
+    message:
+      `${modelRef}${acct} hit its usage limit${params.resetAt ? ` and resets ${params.resetAt}` : ""}. ` +
+      `Other models on ${providerLabel} can still serve — pick another model, or wait for it to reset.`,
+  };
+}
+
+/**
+ * The first turn's words for a model-scoped usage limit: the same sentence the card gives from the next turn on,
+ * built from the cooldown the turn just recorded (`resetAtMs`). Undefined when that reset is no clock a reader could
+ * use (past, or beyond a year), so the caller keeps its generic wording.
+ */
+export function modelUsageLimitTurnText(params: {
+  provider: string;
+  model: string;
+  resetAtMs: number;
+  now?: number;
+}): string | undefined {
+  const now = params.now ?? Date.now();
+  const resetAtMs = params.resetAtMs;
+  if (
+    !Number.isFinite(resetAtMs) ||
+    resetAtMs <= now ||
+    resetAtMs - now > MAX_RESET_DISPLAY_SPAN_MS ||
+    Number.isNaN(new Date(resetAtMs).getTime())
+  ) {
+    return undefined;
+  }
+  const words = describeModelUsageLimit({
+    provider: params.provider,
+    model: params.model,
+    resetAt: formatResetClockUtc(resetAtMs, now),
+  });
+  return `⚠️ ${words.title}. ${words.message}`;
 }
 
 const LIMIT_CARD_REASONS = new Set<FailoverReason>(["billing", "rate_limit", "overloaded", "no_usable_account"]);
@@ -473,6 +550,8 @@ function presentTerminalModelFailureBase(params: {
    * switch Chat on for it in its Used for panel (routable model lists plan, phase 1).
    */
   keysThatCouldServe?: readonly KeyThatCouldServe[];
+  /** Pool boundary context for scoping availability hints (never exposes raw pool ids). */
+  poolHint?: TerminalFailurePoolHint;
   now?: number;
 }): TerminalModelFailurePresentation {
   // Present every attempt under the reason the card will explain, so the
@@ -501,7 +580,7 @@ function presentTerminalModelFailureBase(params: {
     provider: candidate,
     label: providerDisplayName(candidate),
   }));
-  const hint = availabilityHint(availableProviders);
+  const hint = availabilityHint(availableProviders, params.poolHint);
 
   if (AUTH_REASONS.has(reason)) {
     return {
@@ -576,18 +655,17 @@ function presentTerminalModelFailureBase(params: {
       const uniqueRefs = Array.from(new Set(modelScoped.map((attempt) => `${attempt.provider}/${attempt.model}`)));
       if (uniqueRefs.length === 1) {
         const only = modelScoped[0];
-        const modelRef = uniqueRefs[0];
-        const providerLabel = providerDisplayName(only.provider);
-        const acct = only.accountLabel ? ` on ${providerLabel} (${only.accountLabel})` : ` on ${providerLabel}`;
+        const words = describeModelUsageLimit({
+          provider: only.provider,
+          model: only.model,
+          accountLabel: only.accountLabel,
+          resetAt,
+        });
         return {
           reason,
           provider,
-          title: `Usage limit reached for ${modelRef}`,
-          message: appendHint(
-            `${modelRef}${acct} hit its usage limit${resetAt ? ` and resets ${resetAt}` : ""}. ` +
-              `Other models on ${providerLabel} can still serve — pick another model, or wait for it to reset.`,
-            hint,
-          ),
+          title: words.title,
+          message: appendHint(words.message, hint),
           ...(resetAtMs !== undefined ? { resetAt: resetAtMs } : {}),
           action: { label: "Review model routing", path: "/admin/models" },
           attempts,
@@ -937,6 +1015,8 @@ export function createModelFallbackFailureError(params: {
   reason?: FailoverReason;
   /** Keys that could answer now but are kept out of automatic use (see presentTerminalModelFailure). */
   keysThatCouldServe?: readonly KeyThatCouldServe[];
+  /** Pool boundary context for scoping availability hints (see presentTerminalModelFailure). */
+  poolHint?: TerminalFailurePoolHint;
   /**
    * Milliseconds until the soonest account cooldown behind this failure expires.
    * Callers pass it when they hold the auth store; it becomes the transport's
@@ -953,6 +1033,7 @@ export function createModelFallbackFailureError(params: {
     requestedRef: params.requestedRef,
     reason: params.reason,
     keysThatCouldServe: params.keysThatCouldServe,
+    poolHint: params.poolHint,
   });
   const profileId = isFailoverError(params.lastError) ? params.lastError.profileId : undefined;
   // A Player One AI plan whose allowance is used up ended the walk: its own card, with its two ways on (A3).

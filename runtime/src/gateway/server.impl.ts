@@ -31,6 +31,11 @@ import { initSubagentRegistry } from "../agents/subagent-registry.js";
 import { stopRegisteredHostAppsForGatewayShutdown } from "../agents/tools/host-app/shutdown-state.js";
 import { startHostAppsAutostartOnce } from "../agents/tools/host-site.js";
 import { registerChannelChatOwnerCheck } from "../agents/tools/policy/operator-devices.js";
+import {
+  seedTakeOnCardsDroppedOnRestart,
+  tellTakeOnCardsDroppedOnRestart,
+  type WaitingTakeOnCard,
+} from "../agents/tools/policy/take-on-card-restart.js";
 import { runtimeNoticeOriginForSession } from "../agents/turn-origin.js";
 import { getAppCredentialStore } from "../apps/app-credential.js";
 import { isArcConfigPath } from "../arc-live/pretend.js";
@@ -2695,6 +2700,29 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   }
 
   const execApprovalManager = new ExecApprovalManager();
+  const takeOnRestartAtMs = Date.now();
+  let droppedTakeOnCards: WaitingTakeOnCard[] = [];
+  try {
+    droppedTakeOnCards = await seedTakeOnCardsDroppedOnRestart({
+      now: () => takeOnRestartAtMs,
+      markExpired: (id, expiredAtMs) => execApprovalManager.rememberDroppedOnRestart(id, expiredAtMs),
+    });
+  } catch (error) {
+    log.warn(`failed to seed take-on cards dropped on restart: ${String(error)}`);
+  }
+  if (droppedTakeOnCards.length > 0) {
+    log.info(`take-on cards dropped on restart: count=${droppedTakeOnCards.length}`);
+    bootJobs.start("take-on-cards:restart-sweep", async (signal) => {
+      await sleepWithAbort(2_000, signal);
+      await tellTakeOnCardsDroppedOnRestart(droppedTakeOnCards, {
+        recordEntry: (entry) => appendSystemEntryInSessionLane(entry),
+        deliverNote: (note) => deliverSystemSessionInput(note),
+        recordNote: (note) => appendSystemEntryInSessionLane(note),
+        expiredAtMs: takeOnRestartAtMs,
+        signal,
+      });
+    });
+  }
   const execApprovalForwarder = createExecApprovalForwarder();
   const execApprovalHandlers = createExecApprovalHandlers(execApprovalManager, {
     forwarder: execApprovalForwarder,

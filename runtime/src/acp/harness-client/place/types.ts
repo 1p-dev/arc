@@ -131,6 +131,8 @@ export interface HarnessPlace extends AcpTransport {
     folder: string;
     files: Readonly<Record<string, string>>;
   }): Promise<string>;
+  /** Deletes one per-session folder inside Arc's endpoint root for `harness` there; answers whether it was removed. */
+  removeHarnessEndpointFolder(params: { harness: string; folder: string }): Promise<boolean>;
   /** Deletes the agent's own harness homes there; answers the harnesses whose home was there and went. */
   removeAgentHomes(agentId: string): Promise<string[]>;
   /** Where a session's key files go there, through its stream; none where the Vault's own launcher writes them. */

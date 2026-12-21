@@ -23,6 +23,7 @@ import {
   shouldPromoteFallback,
   formatFallbackAttemptReason,
 } from "./model-fallback.js";
+import { DEFAULT_ACCOUNT_POOL_ID, DEFAULT_ACCOUNT_POOL_NAME, writeAccountPool } from "./routing/pools-store.js";
 import { setModelSwitch } from "./routing/store.js";
 import {
   makeConnectedModelFallbackCfg,
@@ -508,6 +509,99 @@ describe("run-level fallback failure event", () => {
 
     expect(String(data?.error)).toMatch(/groq is connected/i);
     expect(data?.modelFailure).toMatchObject({ availableProviders: [{ provider: "groq" }] });
+  });
+
+  it("scopes the failure hint to the turn's pool and never suggests accounts outside it", async () => {
+    await withTempAuthStore(
+      {
+        version: AUTH_STORE_VERSION,
+        profiles: {
+          "t-route:default": { type: "api_key", provider: "t-route", key: "k-probe" }, // secret-scan-ok
+          "anthropic:default": { type: "api_key", provider: "anthropic", key: "k-claude" }, // secret-scan-ok
+          "openai:default": { type: "api_key", provider: "openai", key: "k-openai" }, // secret-scan-ok
+          "groq:default": { type: "api_key", provider: "groq", key: "k-groq" }, // secret-scan-ok
+        },
+      },
+      async (agentDir) => {
+        const cfg = makeCfg({
+          agents: { defaults: { model: { primary: "t-route/probe", fallbacks: [] } } },
+        });
+        writeAccountPool({
+          id: DEFAULT_ACCOUNT_POOL_ID,
+          name: DEFAULT_ACCOUNT_POOL_NAME,
+          isDefault: true,
+          accountOrder: ["anthropic:default", "openai:default", "groq:default"],
+          strategy: { kind: "inherit" },
+        });
+        writeAccountPool({
+          id: "route-test",
+          name: "Route test",
+          isDefault: false,
+          accountOrder: ["t-route:default"],
+          strategy: { kind: "inherit" },
+        });
+
+        const runPinnedFail = async (runId: string, turnContext: { outside: boolean; unattended: boolean }) => {
+          const events: AgentEventPayload[] = [];
+          const stop = onAgentEvent((event) => events.push(event));
+          try {
+            await expect(
+              runWithModelFallback({
+                cfg,
+                agentDir,
+                provider: "t-route",
+                model: "probe",
+                poolId: "route-test",
+                turnContext,
+                runId,
+                run: vi
+                  .fn()
+                  .mockRejectedValue(
+                    new FailoverError("endpoint down", { reason: "timeout", provider: "t-route", status: 504 }),
+                  ),
+              }),
+            ).rejects.toThrow("All models failed (1)");
+            return events.find(
+              (candidate) =>
+                candidate.runId === runId && candidate.stream === "lifecycle" && candidate.data?.phase === "error",
+            )?.data;
+          } finally {
+            stop();
+            resetAgentEventsForTest();
+          }
+        };
+
+        // 1. No other account in "Route test": never points to Claude/OpenAI/Groq outside the pool.
+        const emptyData = await runPinnedFail("run-pool-hint-empty", { outside: false, unattended: false });
+        const emptyFailure = emptyData?.modelFailure as { availableProviders?: unknown[] } | undefined;
+        expect(emptyFailure?.availableProviders).toEqual([]);
+        expect(String(emptyData?.error)).toContain(
+          "No other account in Route test can serve this; add one to the pool.",
+        );
+        expect(String(emptyData?.error)).not.toMatch(/Claude|OpenAI|Groq|route-test/i);
+
+        // 2. Add OpenAI to "Route test" (leaving Claude and Groq outside): names only OpenAI.
+        writeAccountPool({
+          id: "route-test",
+          name: "Route test",
+          isDefault: false,
+          accountOrder: ["t-route:default", "openai:default"],
+          strategy: { kind: "inherit" },
+        });
+        const inPoolData = await runPinnedFail("run-pool-hint-one", { outside: false, unattended: false });
+        expect(inPoolData?.modelFailure).toMatchObject({
+          availableProviders: [{ provider: "openai", label: "OpenAI" }],
+        });
+        expect(String(inPoolData?.error)).toContain("OpenAI is connected in Route test");
+        expect(String(inPoolData?.error)).not.toMatch(/Claude|Groq|other connected provider/i);
+
+        // 3. Outsider turn in "Route test": leaks neither the pool name nor other providers in it.
+        const outsiderData = await runPinnedFail("run-pool-hint-outsider", { outside: true, unattended: false });
+        const outsiderFailure = outsiderData?.modelFailure as { availableProviders?: unknown[] } | undefined;
+        expect(outsiderFailure?.availableProviders).toEqual([]);
+        expect(String(outsiderData?.error)).not.toMatch(/Route test|OpenAI|Claude|add one to the pool/i);
+      },
+    );
   });
 });
 

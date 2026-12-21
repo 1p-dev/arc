@@ -219,6 +219,14 @@ beforeEach(() => {
         }
         return target;
       },
+      removeFolder: async ({ harness, folder }) => {
+        const target = path.join(dir, "computer-home", ".player-one", "harnesses", harness, "arc-endpoint", folder);
+        if (!fs.existsSync(target)) {
+          return false;
+        }
+        fs.rmSync(target, { recursive: true, force: true });
+        return true;
+      },
       launchEnv: async () => computerLaunchEnv,
     },
     relayMcp: relay,
@@ -443,6 +451,168 @@ describe("a harness agent's session on its paired computer", () => {
     expect(launch?.env.P1_SEAT_KEY).toBe(ENDPOINT_KEY);
     // Nothing of this installation's state dir is named there.
     expect(JSON.stringify(launch?.env)).not.toContain(path.join(dir, "state"));
+  });
+
+  it("stages a >32 KiB Codex hand-over into a per-session CODEX_HOME on the computer instead of CODEX_CONFIG", async () => {
+    const sidekickEnvCap = 32 * 1024;
+    const largePromptA = `REVIEW_HEAD_A_${"x".repeat(sidekickEnvCap + 64)}_REVIEW_TAIL_A`;
+    const largePromptB = `REVIEW_HEAD_B_${"y".repeat(sidekickEnvCap + 64)}_REVIEW_TAIL_B`;
+    const sessionA = "agent:codex:acp:large-handover-computer-a";
+    const sessionB = "agent:codex:acp:large-handover-computer-b";
+    keyFor(sessionA, "codex");
+    keyFor(sessionB, "codex");
+    const handleA = await runtime.ensureSession({
+      sessionKey: sessionA,
+      agent: "codex",
+      mode: "persistent",
+      computer: { ...SAMS, reach: "computer" },
+      systemPrompt: largePromptA,
+    });
+    const handleB = await runtime.ensureSession({
+      sessionKey: sessionB,
+      agent: "codex",
+      mode: "persistent",
+      computer: { ...SAMS, reach: "computer" },
+      systemPrompt: largePromptB,
+    });
+    expect((await turn(handleA, "hello A")).at(-1)).toEqual({ type: "done", stopReason: "end_turn" });
+    expect((await turn(handleB, "hello B")).at(-1)).toEqual({ type: "done", stopReason: "end_turn" });
+    const computerLaunches = launches.filter((entry) => entry.where === "computer").map((entry) => entry.launch);
+    expect(computerLaunches).toHaveLength(2);
+    for (const launch of computerLaunches) {
+      expect(launch.env.CODEX_CONFIG).toBeUndefined();
+      for (const [name, value] of Object.entries(launch.env)) {
+        expect(Buffer.byteLength(value, "utf8"), `env ${name} exceeds Sidekick 32768-byte cap`).toBeLessThanOrEqual(
+          sidekickEnvCap,
+        );
+      }
+      expect(launch.env.P1_SEAT_KEY).toBe(ENDPOINT_KEY);
+      expect(JSON.stringify(launch.env)).not.toContain(path.join(dir, "state"));
+    }
+    const sharedHome = path.join(dir, "computer-home", ".player-one", "harnesses", "codex", "arc-endpoint");
+    const homeA = computerLaunches[0]?.env.CODEX_HOME ?? "";
+    const homeB = computerLaunches[1]?.env.CODEX_HOME ?? "";
+    expect(homeA).not.toBe(homeB);
+    expect(homeA.startsWith(`${sharedHome}${path.sep}session-`)).toBe(true);
+    expect(homeB.startsWith(`${sharedHome}${path.sep}session-`)).toBe(true);
+    const configA = fs.readFileSync(path.join(homeA, "config.toml"), "utf8");
+    const configB = fs.readFileSync(path.join(homeB, "config.toml"), "utf8");
+    expect(configA).toContain(`base_url = "${PUBLIC.openai}"`);
+    expect(configA).toContain("REVIEW_HEAD_A_");
+    expect(configA).toContain("_REVIEW_TAIL_A");
+    expect(configA).not.toContain("REVIEW_HEAD_B_");
+    expect(configA).not.toContain(ENDPOINT_KEY);
+    expect(configB).toContain("REVIEW_HEAD_B_");
+    expect(configB).toContain("_REVIEW_TAIL_B");
+    expect(configB).not.toContain("REVIEW_HEAD_A_");
+    expect(fs.statSync(path.join(homeA, "config.toml")).mode & 0o777).toBe(0o600);
+    expect(fs.statSync(homeA).mode & 0o777).toBe(0o700);
+    // Shared arc-endpoint home is never overwritten with developer_instructions.
+    expect(fs.existsSync(path.join(sharedHome, "config.toml"))).toBe(false);
+    // Closing session A removes only session A's home, leaving session B intact.
+    await runtime.close({ handle: handleA, reason: "test" });
+    expect(fs.existsSync(homeA)).toBe(false);
+    expect(fs.existsSync(homeB)).toBe(true);
+    await runtime.close({ handle: handleB, reason: "test" });
+    expect(fs.existsSync(homeB)).toBe(false);
+  });
+
+  it("keeps small Codex hand-overs in CODEX_CONFIG on the computer and removes per-session homes when a fresh start fails", async () => {
+    const smallKey = "agent:codex:acp:small-handover-computer";
+    keyFor(smallKey, "codex");
+    const smallHandle = await runtime.ensureSession({
+      sessionKey: smallKey,
+      agent: "codex",
+      mode: "persistent",
+      computer: { ...SAMS, reach: "computer" },
+      systemPrompt: "Small review instructions.",
+    });
+    expect((await turn(smallHandle, "hello")).at(-1)).toEqual({ type: "done", stopReason: "end_turn" });
+    const smallLaunch = launches.filter((entry) => entry.where === "computer").at(-1)?.launch;
+    expect(JSON.parse(smallLaunch?.env.CODEX_CONFIG ?? "{}")).toEqual({
+      developer_instructions: "Small review instructions.",
+    });
+    expect(smallLaunch?.env.CODEX_HOME).toBe(
+      path.join(dir, "computer-home", ".player-one", "harnesses", "codex", "arc-endpoint"),
+    );
+    await runtime.close({ handle: smallHandle, reason: "test" });
+    // Shared home is never deleted when a small-hand-over session closes.
+    expect(
+      fs.existsSync(
+        path.join(dir, "computer-home", ".player-one", "harnesses", "codex", "arc-endpoint", "config.toml"),
+      ),
+    ).toBe(true);
+
+    // When a fresh large-hand-over session dies during open, its per-session home is cleaned up immediately.
+    const dyingKey = "agent:codex:acp:dying-large-computer";
+    keyFor(dyingKey, "codex");
+    const sharedHome = path.join(dir, "computer-home", ".player-one", "harnesses", "codex", "arc-endpoint");
+    const dyingHandle = await runtime.ensureSession({
+      sessionKey: dyingKey,
+      agent: "codex",
+      mode: "persistent",
+      computer: { ...SAMS, reach: "computer" },
+      systemPrompt: `DYING_${"z".repeat(32 * 1024 + 64)}`,
+    });
+    // Simulate the computer rejecting launch after staging by dropping connection during open.
+    const beforeDirs = fs.readdirSync(sharedHome).filter((name) => name.startsWith("session-"));
+    expect(beforeDirs).toEqual([]);
+    const prevTransport = runtime;
+    void prevTransport;
+    // Trigger open with a failing fake command via a dedicated runtime whose computer adapter dies at startup.
+    const local = new LocalProcessTransport();
+    const dyingRuntime = new ArcHarnessRuntime({
+      definitionOf: (agent) =>
+        agent === "codex"
+          ? {
+              ...CODEX_HARNESS,
+              acp: { ...CODEX_HARNESS.acp, command: `${process.execPath} -e process.exit(2)` },
+            }
+          : undefined,
+      transport: recording("here", local),
+      sharedProcessCwd: () => dir,
+      computer: {
+        transport: () => recording("computer", local),
+        facts: () => facts,
+        publicEndpoints: () => PUBLIC,
+        ensureHome: async () => home,
+        writeFolder: async ({ harness, folder, files }) => {
+          const target = path.join(dir, "computer-home", ".player-one", "harnesses", harness, ...folder.split("/"));
+          fs.mkdirSync(target, { recursive: true, mode: 0o700 });
+          for (const [name, content] of Object.entries(files)) {
+            fs.writeFileSync(path.join(target, name), content, { mode: 0o600 });
+          }
+          return target;
+        },
+        removeFolder: async ({ harness, folder }) => {
+          const target = path.join(dir, "computer-home", ".player-one", "harnesses", harness, "arc-endpoint", folder);
+          if (!fs.existsSync(target)) {
+            return false;
+          }
+          fs.rmSync(target, { recursive: true, force: true });
+          return true;
+        },
+        launchEnv: async () => computerLaunchEnv,
+      },
+      relayMcp: relay,
+      relayDeps,
+    });
+    try {
+      const deadHandle = await dyingRuntime.ensureSession({
+        sessionKey: dyingKey,
+        agent: "codex",
+        mode: "persistent",
+        computer: { ...SAMS, reach: "computer" },
+        systemPrompt: `DYING_${"z".repeat(32 * 1024 + 64)}`,
+      });
+      await expect(
+        collect(dyingRuntime.runTurn({ handle: deadHandle, text: "hello", mode: "prompt", requestId: "r-dead" })),
+      ).rejects.toThrow();
+      expect(fs.readdirSync(sharedHome).filter((name) => name.startsWith("session-"))).toEqual([]);
+    } finally {
+      await dyingRuntime.stop();
+      await runtime.close({ handle: dyingHandle, reason: "test" });
+    }
   });
 
   // Security review of arc/ha-int 60122f12a3, H3: approve-all answered a folder session's way out of its folder.

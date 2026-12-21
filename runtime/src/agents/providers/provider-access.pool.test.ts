@@ -108,7 +108,7 @@ describe("the provider access seam follows the turn's account pool", () => {
     );
     expect(answer).toMatchObject({ ok: false, reason: "not-in-pool", profileId: "typesafe:default" });
     const message = (answer as { message?: string }).message ?? "";
-    expect(message).toContain("TypeSafe (default)");
+    expect(message).toContain("TypeSafe (API key)");
     expect(message).toContain("G1");
     expect(message).not.toMatch(/not connected/i);
     // A provider with no account at all is still not-connected, never not-in-pool.
@@ -242,7 +242,7 @@ describe("the provider access seam follows the turn's account pool", () => {
     // sentence names no pool: there is no row to name, and a raw id is never shown.
     const missing = ask("no-such-pool");
     expect(missing).toMatchObject({ ok: false, reason: "not-in-pool" });
-    expect((missing as { message?: string }).message).toBe("Brave Search (default) isn't in this chat's account pool.");
+    expect((missing as { message?: string }).message).toBe("Brave Search (API key) isn't in this chat's account pool.");
   });
 
   it("keeps Default's own rule when Default has no row yet: served, as before any pool existed", () => {
@@ -343,8 +343,8 @@ describe("the provider access seam follows the turn's account pool", () => {
     const held = {
       version: 1,
       profiles: {
-        "brave:placed": { type: "api_key", provider: "brave", key: DEFAULT_KEY },
-        "brave:picked": { type: "api_key", provider: "brave", key: G1_KEY },
+        "brave:placed": { type: "api_key", provider: "brave", key: DEFAULT_KEY, metadata: { displayName: "placed" } },
+        "brave:picked": { type: "api_key", provider: "brave", key: G1_KEY, metadata: { displayName: "picked" } },
       },
       accountKindPlaces: { "brave:picked": { places: { "web-search": "not_routable" } } },
     } as unknown as AuthProfileStore;
@@ -373,9 +373,24 @@ describe("the provider access seam follows the turn's account pool", () => {
     const held = {
       version: 1,
       profiles: {
-        "brave:default-placed": { type: "api_key", provider: "brave", key: DEFAULT_KEY },
-        "brave:g1-placed": { type: "api_key", provider: "brave", key: G1_KEY },
-        "brave:g1-picked": { type: "api_key", provider: "brave", key: G1_KEY },
+        "brave:default-placed": {
+          type: "api_key",
+          provider: "brave",
+          key: DEFAULT_KEY,
+          metadata: { displayName: "default-placed" },
+        },
+        "brave:g1-placed": {
+          type: "api_key",
+          provider: "brave",
+          key: G1_KEY,
+          metadata: { displayName: "g1-placed" },
+        },
+        "brave:g1-picked": {
+          type: "api_key",
+          provider: "brave",
+          key: G1_KEY,
+          metadata: { displayName: "g1-picked" },
+        },
       },
       arcUse: { "brave:g1-placed": { allowed: false, by: "operator", at: "2026-12-16T10:00:00.000Z" } },
       accountKindPlaces: { "brave:g1-picked": { places: { "web-search": "not_routable" } } },
@@ -399,8 +414,18 @@ describe("the provider access seam follows the turn's account pool", () => {
     const held = {
       version: 1,
       profiles: {
-        "xai:default-placed": { type: "oauth", provider: "xai", access: DEFAULT_KEY },
-        "xai:g1-picked": { type: "api_key", provider: "xai", key: G1_KEY },
+        "xai:default-placed": {
+          type: "oauth",
+          provider: "xai",
+          access: DEFAULT_KEY,
+          metadata: { displayName: "default-placed" },
+        },
+        "xai:g1-picked": {
+          type: "api_key",
+          provider: "xai",
+          key: G1_KEY,
+          metadata: { displayName: "g1-picked" },
+        },
       },
       accountPlace: { "xai:default-placed": "routable", "xai:g1-picked": "not_routable" },
     } as unknown as AuthProfileStore;

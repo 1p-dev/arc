@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { sessionAccountSource } from "../../agents/auth-profiles/place-session-account.js";
 import { clearBootstrapSnapshotOnSessionRollover } from "../../agents/bootstrap-cache.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import {
@@ -124,6 +125,16 @@ export function resolveCronSession(params: {
       lastThreadId: undefined,
       deliveryContext: undefined,
     }),
+    // A new session has no warm cache, so the account the placer chose for an earlier one (`auto`) is not carried
+    // over: the turn places it again by the pool's rule, as for any new session. An account named on purpose is kept.
+    ...(isNewSession &&
+      entry &&
+      sessionAccountSource(entry) === "auto" && {
+        authProfileOverride: undefined,
+        authProfileOverrideSource: undefined,
+        authProfileOverrideCompactionCount: undefined,
+        authProfileMove: undefined,
+      }),
   };
   const sessionEntry = isNewSession ? resetSessionConversationAccounting(resolvedEntry) : resolvedEntry;
   return { storePath, sessionEntry, systemSent, isNewSession };
