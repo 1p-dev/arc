@@ -17,7 +17,7 @@ const processMocks = vi.hoisted(() => ({
   isAlive: vi.fn(),
   groupHasLive: vi.fn(),
   readScopeUnit: vi.fn(),
-  stopScope: vi.fn(async () => true),
+  stopScope: vi.fn<(scopeUnit: string) => Promise<boolean>>(async () => true),
 }));
 
 vi.mock("./chrome-scope.js", async (importOriginal) => {

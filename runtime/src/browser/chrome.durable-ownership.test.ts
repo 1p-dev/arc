@@ -262,7 +262,7 @@ describe("stopping a durably owned Chromium without a websocket", () => {
   it("stops the durable owner's systemd scope only on SIGKILL escalation", async () => {
     const cleanDir = makeProfileDir("scope-clean");
     const escalatedDir = makeProfileDir("scope-escalated");
-    const stopScope = vi.fn(async () => true);
+    const stopScope = vi.fn<(scopeUnit: string) => Promise<boolean>>(async () => true);
 
     await withCdpHttpEndpoint(async ({ cdpUrl, stopServing }) => {
       let alive = true;

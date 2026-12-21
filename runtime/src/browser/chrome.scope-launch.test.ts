@@ -279,7 +279,7 @@ describe("launchPlayerOneChrome systemd scope integration and fail-open", () => 
   });
 
   it("warns once and clears scopeUnit without stopping when post-CDP cgroup check observes an escape", async () => {
-    let spawnedProc: FakeChildProcess | null = null;
+    let spawnedProc = null as FakeChildProcess | null;
     hoisted.verifyResult = {
       verified: false,
       reason: "escaped",
