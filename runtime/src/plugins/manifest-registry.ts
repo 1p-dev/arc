@@ -96,9 +96,22 @@ export type PluginManifestRegistry = {
 const registryCache = new Map<string, { expiresAt: number; registry: PluginManifestRegistry }>();
 const MANIFEST_REGISTRY_GENERATION_KEY = Symbol.for("player-one.plugins.manifest-registry-generation");
 
-function bumpManifestRegistryGeneration(): void {
-  const box = resolveGlobalSingleton<{ value: number }>(MANIFEST_REGISTRY_GENERATION_KEY, () => ({ value: 0 }));
+type ManifestRegistryGenerationBox = {
+  value: number;
+  expiresAt: number;
+};
+
+function manifestRegistryGenerationBox(): ManifestRegistryGenerationBox {
+  return resolveGlobalSingleton<ManifestRegistryGenerationBox>(MANIFEST_REGISTRY_GENERATION_KEY, () => ({
+    value: 0,
+    expiresAt: 0,
+  }));
+}
+
+function bumpManifestRegistryGeneration(expiresAt = 0): void {
+  const box = manifestRegistryGenerationBox();
   box.value += 1;
+  box.expiresAt = expiresAt;
 }
 
 // Freshness is owned by the explicit clears below (install/enable/disable
@@ -379,6 +392,7 @@ export function loadPluginManifestRegistry(
   if (cacheEnabled) {
     const cached = registryCache.get(cacheKey);
     if (cached && cached.expiresAt > Date.now()) {
+      manifestRegistryGenerationBox().expiresAt = cached.expiresAt;
       return cached.registry;
     }
   }
@@ -550,12 +564,14 @@ export function loadPluginManifestRegistry(
   }
 
   const registry = { plugins: records, diagnostics };
-  bumpManifestRegistryGeneration();
+  let expiresAt = 0;
   if (cacheEnabled) {
     const ttl = resolveManifestCacheMs(env);
     if (ttl > 0) {
-      registryCache.set(cacheKey, { expiresAt: Date.now() + ttl, registry });
+      expiresAt = Date.now() + ttl;
+      registryCache.set(cacheKey, { expiresAt, registry });
     }
   }
+  bumpManifestRegistryGeneration(expiresAt);
   return registry;
 }
