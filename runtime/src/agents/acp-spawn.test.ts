@@ -7,6 +7,7 @@ import { clearRuntimeConfigSnapshot, setRuntimeConfigSnapshot, type PlayerOneCon
 import * as sessionConfig from "../config/sessions.js";
 import * as sessionTranscript from "../config/sessions/transcript.js";
 import * as gatewayCall from "../gateway/call.js";
+import { changeMachine } from "../machines/store.js";
 import { closePlayerOneDb } from "../player-one-db/database.js";
 import * as projectsStore from "../projects/store.js";
 import * as acpSpawnCwd from "./acp-spawn-cwd.js";
@@ -862,8 +863,20 @@ describe("spawnAcpDirect", () => {
           scope: "per-sender",
         },
       });
+      await changeMachine("work-box", () => ({
+        write: {
+          name: "work-box",
+          kind: "sidekick",
+          nodeId: "node-work",
+          setup: [],
+          notes: "",
+          provenance: { createdBy: "test", createdAt: 1, updatedBy: "test", updatedAt: 1 },
+        },
+        result: undefined,
+      }));
       await setAgentHarness({
         ...defaultAgentHarnessRow("agy-local", "antigravity"),
+        machine: "work-box",
         model: "antigravity/claude-opus-5-5",
       });
       const readLiveModels = vi.fn(async () => ({

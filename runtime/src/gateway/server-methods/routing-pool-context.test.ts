@@ -217,7 +217,7 @@ describe("routing.test's project pool policy", () => {
     });
   });
 
-  it("is Default plus the project's own default pool when no list is set", () => {
+  it("is the project's own default pool alone when no list is set, or Default when neither is set", () => {
     const withDefault = describeRoutingTestPools(
       { route, context: { projectId: "proj-1" } },
       { readProject: () => ({ id: "proj-1", name: "Alpha", defaultPoolId: "g1" }) },
@@ -227,7 +227,7 @@ describe("routing.test's project pool policy", () => {
       projectName: "Alpha",
       defaultPoolId: "g1",
       allowedPools: [],
-      effectiveAllowedPools: ["default", "g1"],
+      effectiveAllowedPools: ["g1"],
     });
     const bare = describeRoutingTestPools(
       { route, context: { projectId: "proj-2" } },

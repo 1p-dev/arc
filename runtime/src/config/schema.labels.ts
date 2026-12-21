@@ -362,6 +362,7 @@ export const FIELD_LABELS: Record<string, string> = {
   "acp.stream.tagVisibility": "ACP Stream Tag Visibility",
   "acp.runtime.ttlMinutes": "ACP Runtime TTL (minutes)",
   "acp.runtime.processIdleMinutes": "ACP Harness Process Idle Timeout (minutes)",
+  "acp.runtime.doneProcessIdleSeconds": "ACP Done Harness Process Idle Timeout (seconds)",
   "acp.runtime.installCommand": "ACP Runtime Install Command",
   "acp.logins": "ACP Harness Sign-in Tokens (retired)",
   models: "Models",

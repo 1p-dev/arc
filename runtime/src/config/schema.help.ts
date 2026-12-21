@@ -203,6 +203,8 @@ export const FIELD_HELP: Record<string, string> = {
   "acp.runtime.ttlMinutes": "Idle runtime TTL in minutes for ACP session workers before eligible cleanup.",
   "acp.runtime.processIdleMinutes":
     "Minutes a per-session harness adapter process (such as Antigravity or Codex) may sit idle before Arc ends the process while keeping the session resumable. Default 20; set 0 to disable.",
+  "acp.runtime.doneProcessIdleSeconds":
+    "Seconds a per-session harness adapter process with a machine seat configured stays alive after a turn ends with no open wait before Arc ends the process while keeping the session resumable. Harnesses without a seat use processIdleMinutes. Default 30; set 0 to disable.",
   "acp.logins":
     "Retired and unread: harnesses that once signed in with a Vault token (GitHub Copilot CLI, Gemini CLI) now run through Arc's endpoint on an account from their list. Kept so an older config still loads.",
   "acp.runtime.installCommand":

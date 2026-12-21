@@ -155,6 +155,20 @@
       "hasChildren": true
     },
     {
+      "path": "acp.runtime.doneProcessIdleSeconds",
+      "kind": "core",
+      "type": "integer",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "ACP Done Harness Process Idle Timeout (seconds)",
+      "help": "Seconds a per-session harness adapter process with a machine seat configured stays alive after a turn ends with no open wait before Arc ends the process while keeping the session resumable. Harnesses without a seat use processIdleMinutes. Default 30; set 0 to disable.",
+      "hasChildren": false
+    },
+    {
       "path": "acp.runtime.installCommand",
       "kind": "core",
       "type": "string",

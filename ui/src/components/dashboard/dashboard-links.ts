@@ -4,6 +4,7 @@
 
 import { parseEntryIdParam } from "@/components/apps/app-frame-protocol";
 import { INBOX_PATH, INBOX_TAB_SEGMENTS, inboxPathFor } from "@/components/inbox-unified/inbox-entry-seam";
+import { isLiveArcDashboardView } from "@/components/pages/page-types";
 
 /** Live arc's own page. */
 export const LIVE_ARC_PAGE_ROUTE = "/apps/arc/arc-live";
@@ -43,6 +44,18 @@ export function inboxHrefForOldLink(search: string): string | null {
     return entryId && !reserved ? inboxPathFor({ entryId }) : INBOX_PATH;
   }
   return params.get("tab") === "inbox" ? INBOX_PATH : null;
+}
+
+/**
+ * Where a Live arc tab link (`?tab=activity|organization|tasks|decisions`, on `/apps/arc/arc-live` or `/dashboard`)
+ * goes now: the matching tab on the Dashboard page (`/dashboard/<view>`). Links naming a specific `?chat=` stay on
+ * Live arc's own page so that chat's arc opens.
+ */
+export function dashboardHrefForLiveArcTab(search: string): string | null {
+  const params = new URLSearchParams(search);
+  if (params.has("chat")) return null;
+  const tab = params.get("tab");
+  return isLiveArcDashboardView(tab) ? `/dashboard/${tab}` : null;
 }
 
 /**

@@ -12,11 +12,16 @@
  * Time-outs and the wakes themselves are the sweeper's (`sweeper.ts`).
  */
 
+import { registerHarnessSeatLockBackend } from "../acp/harness-seat.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveMachineSeatLimitForResource } from "../machines/seat-limit.js";
 import { boardOf, mergeLockRows, type LockBoardEntry } from "./board.js";
 import { admits, breakRow, queuePosition, releaseRow, settleResource } from "./decide.js";
-import { lockServiceState as state } from "./service-state.js";
+import {
+  lockServiceState as state,
+  registerLockNoticeSuppressor,
+  subscribeLockResourceChange,
+} from "./service-state.js";
 import { changeResource, listActiveLockRows } from "./store.js";
 import { afterLockChange, sweepDueLocks, type EndedHeldLockClaim } from "./sweeper.js";
 import type { LockHolder, LockRow } from "./types.js";
@@ -140,7 +145,7 @@ export async function claimLock(
       : { status: "queued", claim, position: queuePosition(after, id) ?? 1, board };
     return { write: { insert: [row], update: settled }, result: { outcome: result, endedHeld } };
   });
-  await afterLockChange(endedHeld);
+  await afterLockChange(endedHeld, [input.resource]);
   return outcome;
 }
 
@@ -183,7 +188,7 @@ export async function releaseLock(sessionKey: string, resource: string): Promise
       },
     };
   });
-  await afterLockChange(endedHeld);
+  await afterLockChange(endedHeld, [resource]);
   return outcome;
 }
 
@@ -294,7 +299,7 @@ async function endSessionClaims(sessionKey: string, states: ReadonlySet<LockRow[
   } finally {
     // A change that failed part way still committed the ones before it, and
     // the grants they owe go now, not at the next lock change or tick.
-    await afterLockChange(endedHeld);
+    await afterLockChange(endedHeld, ended);
   }
   return ended;
 }
@@ -341,8 +346,13 @@ export async function breakLock(params: {
   if (outcome.status === "broken") {
     log.info(`evt=lock-broken resource=${params.resource} count=${outcome.broken.length}`);
   }
-  await afterLockChange(endedHeld);
+  await afterLockChange(endedHeld, [params.resource]);
   return outcome;
+}
+
+/** Active lock rows (held and waiting) for one resource, or all resources when omitted. */
+export function listActiveLocksForResource(resource?: string): LockRow[] {
+  return listActiveLockRows(resource);
 }
 
 /**
@@ -362,7 +372,7 @@ export async function settleLockResource(resource: string): Promise<number> {
       result: { changed: settled.length, endedHeld: expiredHeldClaims(settled) },
     };
   });
-  await afterLockChange(endedHeld);
+  await afterLockChange(endedHeld, [resource]);
   return changed;
 }
 
@@ -376,3 +386,12 @@ export async function lockStatus(resource?: string): Promise<LockBoardEntry[]> {
   }
   return [...byResource.values()].flatMap(boardOf);
 }
+
+registerHarnessSeatLockBackend({
+  claimLock,
+  releaseLock,
+  listActiveLocksForResource,
+  sweepDueLocks,
+  registerLockNoticeSuppressor,
+  subscribeLockResourceChange,
+});

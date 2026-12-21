@@ -2,11 +2,12 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { scheduleA2aPendingExchangeSweep } from "../a2a/conversation/boot-sweep.js";
 import { getAcpSessionManager } from "../acp/control-plane/manager.js";
-import { resolveOwnProcessIdleMs } from "../acp/control-plane/manager.utils.js";
+import { resolveDoneProcessIdleMs, resolveOwnProcessIdleMs } from "../acp/control-plane/manager.utils.js";
 import { startArcHarnessBackend } from "../acp/harness-client/backend.js";
 import { ArcHarnessRuntime } from "../acp/harness-client/runtime.js";
 import { deliverHarnessNudge } from "../acp/harness-nudge/deliver.js";
 import { createCachedConnectedReposReader } from "../acp/harness-nudge/engine.js";
+import { reconcileStaleHarnessSeatsOnBoot, registerHarnessDoneIdleMarker } from "../acp/harness-seat.js";
 import { holdAcpBackendsForStartup } from "../acp/runtime/backend-startup.js";
 import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { registerExecWakeHandler } from "../agents/bash-tools.exec-wake.js";
@@ -2843,6 +2844,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
         new ArcHarnessRuntime({
           computer: harnessComputerDeps(nodeRegistry),
           ownProcessIdleMs: resolveOwnProcessIdleMs(cfgAtStart),
+          doneProcessIdleMs: resolveDoneProcessIdleMs(cfgAtStart),
           // A turn a harness starts on its own is written in its chat (`harness-own-turn.ts`).
           ownTurns: (params) => recordHarnessOwnTurn(params),
           // Its own subagents are helper sessions of its chat (`harness-subagent-session.ts`).
@@ -2858,6 +2860,10 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
           ),
         }),
       );
+  if (!minimalTestGateway) {
+    registerHarnessDoneIdleMarker((sessionKey) => getAcpSessionManager().markSessionDoneIdle(sessionKey));
+    await reconcileStaleHarnessSeatsOnBoot();
+  }
   const stopMachineQuotaMonitor = minimalTestGateway ? undefined : startMachineQuotaMonitor({ nodeRegistry });
   // harness_setup probes an agent's sign-in home through the live registry, so its account exists before a first chat.
   const unbindSignInProbe = minimalTestGateway ? undefined : bindSignInProbeNodeRegistry(nodeRegistry);
