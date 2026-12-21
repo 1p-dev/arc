@@ -63,6 +63,7 @@ export interface WhatDecidesTraceModel {
   poolRefused: boolean;
   poolRefusalReason: string | null;
   poolConfirmationNote: string | null;
+  poolSimulationNote: string | null;
   poolChatDisabled: boolean;
   winningModelLabel: string | null;
   winningEffort: string | null;
@@ -609,6 +610,11 @@ export function buildWhatDecidesTrace(params: {
     route,
     pools,
   });
+  const rawSimulationNote = route?.activePool?.simulationNote?.trim();
+  const poolSimulationNote =
+    rawSimulationNote && activePoolExists && !poolStoreUnavailableFenced && !poolRefused
+      ? sanitizeTraceText(rawSimulationNote, pools)
+      : null;
   const poolChatDisabled = pool?.disabledKinds?.chat === true;
   const poolCanRun = activePoolExists && !poolStoreUnavailableFenced && !poolChatDisabled && !poolRefused;
 
@@ -775,6 +781,7 @@ export function buildWhatDecidesTrace(params: {
     poolRefused,
     poolRefusalReason,
     poolConfirmationNote,
+    poolSimulationNote,
     poolChatDisabled,
     winningModelLabel,
     winningEffort,

@@ -123,6 +123,8 @@ describe("useRoutingApi().test pool context parsing", () => {
             needsConfirmation: true,
             confirmationNote:
               'Account pool "Outside Pool" is outside Studio Project\'s allowed pools (studio); picking it for a chat in Studio Project asks the operator to confirm first.',
+            simulationNote:
+              "Simulation only; picking this pool for a real chat checks project permissions again when applied.",
           },
           projectPoolPolicy: {
             projectId: "studio-project",
@@ -159,6 +161,9 @@ describe("useRoutingApi().test pool context parsing", () => {
     const confirmed = await api.test({ projectId: "studio-project", poolId: "outside-pool" });
     expect(confirmed.activePool?.needsConfirmation).toBe(true);
     expect(confirmed.activePool?.confirmationNote).toContain("Outside Pool");
+    expect(confirmed.activePool?.simulationNote).toBe(
+      "Simulation only; picking this pool for a real chat checks project permissions again when applied.",
+    );
     expect(confirmed.poolSource).toBe("session_explicit");
 
     const refused = await api.test({ projectId: "studio-project", poolId: "ghost-pool" });
@@ -497,6 +502,8 @@ describe("buildWhatDecidesTrace pool facts and safety", () => {
           needsConfirmation: true,
           confirmationNote:
             'Account pool "Outside Pool" is outside Studio Project\'s allowed pools (default, studio, 550e8400-e29b-41d4-a716-446655440000); picking it asks to confirm.',
+          simulationNote:
+            "Simulation only; picking this pool for a real chat checks project permissions again when applied.",
         },
         projectPoolPolicy: {
           projectId: "studio-project",
@@ -516,6 +523,9 @@ describe("buildWhatDecidesTrace pool facts and safety", () => {
     expect(trace.activePoolReason).toBe("Outside Pool is in force: picked by you.");
     expect(trace.poolConfirmationNote).toBe(
       "A real chat in Studio Project would ask you to confirm Outside Pool (allowed here: Default Pool, Studio Slug Pool, Studio Pool).",
+    );
+    expect(trace.poolSimulationNote).toBe(
+      "Simulation only; picking this pool for a real chat checks project permissions again when applied.",
     );
     expect(trace.poolConfirmationNote).not.toContain("550e8400-e29b-41d4-a716-446655440000");
     expect(trace.poolConfirmationNote).not.toMatch(/\bstudio\b/);
@@ -1339,6 +1349,8 @@ describe("SimulateBox live pool resolution, agent names, stale cue, and error re
           needsConfirmation: true,
           confirmationNote:
             'Account pool "Outside Pool" is outside Studio Project\'s allowed pools (550e8400-e29b-41d4-a716-446655440000); picking it asks to confirm.',
+          simulationNote:
+            "Simulation only; picking this pool for a real chat checks project permissions again when applied.",
         },
         projectPoolPolicy: {
           projectId: "studio-project",
@@ -1402,6 +1414,9 @@ describe("SimulateBox live pool resolution, agent names, stale cue, and error re
     expect(confirmation).toContain("Studio Pool");
     expect(confirmation).toMatch(/confirm/i);
     expect(confirmation).not.toContain("550e8400-e29b-41d4-a716-446655440000");
+    expect(container.querySelector("[data-what-decides-pool-simulation-note]")?.textContent).toBe(
+      "Simulation only; picking this pool for a real chat checks project permissions again when applied.",
+    );
     expect(screen.getByRole("link", { name: "Outside Pool" })).toHaveAttribute(
       "href",
       "/admin/accounts?pool=outside-pool",

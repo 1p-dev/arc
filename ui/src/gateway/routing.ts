@@ -118,6 +118,8 @@ export type SimulatedActivePoolInfo = ActivePoolInfo & {
   needsConfirmation?: true;
   /** Runtime confirmation sentence paired with `needsConfirmation`. */
   confirmationNote?: string;
+  /** Runtime note that a simulated picked pool checks project permissions again when applied to a real chat. */
+  simulationNote?: string;
 };
 
 export type ResolvedRoute = {
@@ -375,6 +377,7 @@ export function useRoutingApi() {
           storeUnavailableFenced?: boolean;
           needsConfirmation?: boolean;
           confirmationNote?: string;
+          simulationNote?: string;
         };
       };
       const poolContext = parsePoolContext(payload);
@@ -382,11 +385,16 @@ export function useRoutingApi() {
         typeof payload.activePool?.confirmationNote === "string" && payload.activePool.confirmationNote.trim()
           ? payload.activePool.confirmationNote.trim()
           : undefined;
+      const simulationNote =
+        typeof payload.activePool?.simulationNote === "string" && payload.activePool.simulationNote.trim()
+          ? payload.activePool.simulationNote.trim()
+          : undefined;
       const activePool: SimulatedActivePoolInfo | null = poolContext.activePool
         ? {
             ...poolContext.activePool,
             ...(payload.activePool?.needsConfirmation === true ? { needsConfirmation: true as const } : {}),
             ...(confirmationNote ? { confirmationNote } : {}),
+            ...(simulationNote ? { simulationNote } : {}),
           }
         : null;
       const storeUnavailableFenced =

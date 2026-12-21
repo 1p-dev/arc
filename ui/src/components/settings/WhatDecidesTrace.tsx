@@ -128,6 +128,14 @@ export function WhatDecidesTrace({
               <span className="min-w-0 break-words">{trace.poolConfirmationNote}</span>
             </p>
           ) : null}
+          {!failed && trace.poolSimulationNote ? (
+            <p
+              className="text-xs text-muted-foreground break-words"
+              data-what-decides-pool-simulation-note
+            >
+              {trace.poolSimulationNote}
+            </p>
+          ) : null}
           {stale && !loading && !failed ? (
             <p className="text-xs text-muted-foreground" data-what-decides-stale>
               Inputs changed — run simulation to refresh this trace.
