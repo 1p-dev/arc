@@ -45,14 +45,14 @@ function cleanLogDir(): void {
   }
 }
 
+// Every instant here is local wall-clock time (an ISO date-time without "Z" parses as local), because the
+// logger rolls at local midnight. Setting process.env.TZ inside a test does not reach the clock of a vitest
+// worker, so pinning a zone that way only held where the host already ran on UTC.
 describe("daily rolling file across midnight", () => {
   let consoleSnapshot: ConsoleSnapshot;
-  let originalTz: string | undefined;
 
   beforeEach(() => {
     consoleSnapshot = captureConsoleSnapshot();
-    originalTz = process.env.TZ;
-    process.env.TZ = "UTC";
     loggingState.consolePatched = false;
     loggingState.forceConsoleToStderr = false;
     loggingState.consoleTimestampPrefix = false;
@@ -70,11 +70,6 @@ describe("daily rolling file across midnight", () => {
     loggingState.forceConsoleToStderr = false;
     loggingState.consoleTimestampPrefix = false;
     loggingState.rawConsole = null;
-    if (originalTz === undefined) {
-      delete process.env.TZ;
-    } else {
-      process.env.TZ = originalTz;
-    }
     resetLogger();
     setLoggerOverride(null);
     cleanLogDir();
@@ -86,7 +81,7 @@ describe("daily rolling file across midnight", () => {
 
   it("rolls every writer (cached subsystems, service, child, console, bonjour, tools) at midnight", async () => {
     vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-01-15T23:59:50.000Z"));
+    vi.setSystemTime(new Date("2026-01-15T23:59:50.000"));
     console.log = vi.fn();
     console.warn = vi.fn();
     console.error = vi.fn();
@@ -112,7 +107,7 @@ describe("daily rolling file across midnight", () => {
     expect(fs.existsSync(day1File)).toBe(true);
     expect(fs.existsSync(day2File)).toBe(false);
 
-    vi.setSystemTime(new Date("2026-01-16T00:00:05.000Z"));
+    vi.setSystemTime(new Date("2026-01-16T00:00:05.000"));
 
     cachedSubsystem.info("after-midnight-subsystem");
     cachedService.info({ jobId: "j2" }, "after-midnight-service");
@@ -167,7 +162,7 @@ describe("daily rolling file across midnight", () => {
     expect(tailPayload.lines.join("\n")).toContain("after-midnight-bonjour");
 
     const recent = await readRecentLogLines({
-      sinceMs: Date.parse("2026-01-15T23:59:00.000Z"),
+      sinceMs: Date.parse("2026-01-15T23:59:00.000"),
     });
     const combined = recent.lines.map((entry) => entry.line).join("\n");
     expect(combined).toContain("before-midnight-subsystem");
@@ -177,7 +172,7 @@ describe("daily rolling file across midnight", () => {
 
   it("prunes closed-day rolling files once they exceed 24 hours on a later roll", () => {
     vi.useFakeTimers();
-    const day1Write = new Date("2026-01-15T23:59:50.000Z");
+    const day1Write = new Date("2026-01-15T23:59:50.000");
     vi.setSystemTime(day1Write);
     setLoggerOverride({ level: "info", consoleLevel: "silent" });
 
@@ -187,16 +182,16 @@ describe("daily rolling file across midnight", () => {
     const day1File = logPathForDay("2026-01-15");
     fs.utimesSync(day1File, day1Write, day1Write);
 
-    const day2Write = new Date("2026-01-16T00:00:05.000Z");
+    const day2Write = new Date("2026-01-16T00:00:05.000");
     vi.setSystemTime(day2Write);
     subsystem.info("day2-line");
 
     const day2File = logPathForDay("2026-01-16");
     expect(fs.existsSync(day1File)).toBe(true);
     expect(fs.existsSync(day2File)).toBe(true);
-    fs.utimesSync(day2File, new Date("2026-01-16T12:00:00.000Z"), new Date("2026-01-16T12:00:00.000Z"));
+    fs.utimesSync(day2File, new Date("2026-01-16T12:00:00.000"), new Date("2026-01-16T12:00:00.000"));
 
-    const day3Write = new Date("2026-01-17T00:00:05.000Z");
+    const day3Write = new Date("2026-01-17T00:00:05.000");
     vi.setSystemTime(day3Write);
     subsystem.info("day3-line");
 
@@ -208,7 +203,7 @@ describe("daily rolling file across midnight", () => {
 
   it("caches the day boundary so same-day writes add no stat/readdir/mkdir syscalls", () => {
     vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-01-15T12:00:00.000Z"));
+    vi.setSystemTime(new Date("2026-01-15T12:00:00.000"));
     setLoggerOverride({ level: "info", consoleLevel: "silent" });
 
     const subsystem = createSubsystemLogger("gateway");
@@ -219,7 +214,7 @@ describe("daily rolling file across midnight", () => {
     const statSpy = vi.spyOn(fs, "statSync");
 
     for (let i = 0; i < 20; i += 1) {
-      vi.setSystemTime(new Date(Date.parse("2026-01-15T12:00:01.000Z") + i * 1_000));
+      vi.setSystemTime(new Date(Date.parse("2026-01-15T12:00:01.000") + i * 1_000));
       subsystem.info(`same-day-subsystem-${i}`);
       logWarn(`bonjour: same-day-bonjour-${i}`);
     }
@@ -228,7 +223,7 @@ describe("daily rolling file across midnight", () => {
     expect(readdirSpy).not.toHaveBeenCalled();
     expect(statSpy).not.toHaveBeenCalled();
 
-    vi.setSystemTime(new Date("2026-01-16T00:00:01.000Z"));
+    vi.setSystemTime(new Date("2026-01-16T00:00:01.000"));
     subsystem.info("cross-midnight");
 
     expect(mkdirSpy).toHaveBeenCalledTimes(1);
@@ -240,7 +235,7 @@ describe("daily rolling file across midnight", () => {
     statSpy.mockClear();
 
     for (let i = 0; i < 10; i += 1) {
-      vi.setSystemTime(new Date(Date.parse("2026-01-16T00:00:02.000Z") + i * 1_000));
+      vi.setSystemTime(new Date(Date.parse("2026-01-16T00:00:02.000") + i * 1_000));
       subsystem.info(`day2-same-day-${i}`);
     }
 
@@ -251,7 +246,7 @@ describe("daily rolling file across midnight", () => {
 
   it("resets the maxFileBytes size-cap suppression when rolling to a new day", () => {
     vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-01-15T23:59:00.000Z"));
+    vi.setSystemTime(new Date("2026-01-15T23:59:00.000"));
     vi.spyOn(process.stderr, "write").mockImplementation(
       () => true as unknown as ReturnType<typeof process.stderr.write>,
     );
@@ -266,7 +261,7 @@ describe("daily rolling file across midnight", () => {
     subsystem.info("suppressed-on-day1");
     expect(fs.statSync(day1File).size).toBe(day1Size);
 
-    vi.setSystemTime(new Date("2026-01-16T00:00:05.000Z"));
+    vi.setSystemTime(new Date("2026-01-16T00:00:05.000"));
     subsystem.info("resumed-on-day2");
 
     const day2File = logPathForDay("2026-01-16");
