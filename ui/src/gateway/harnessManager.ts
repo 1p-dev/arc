@@ -781,6 +781,7 @@ export type MachinesViewData = {
   quotaByKey: Record<string, MachineQuotaSnapshot>;
   coderNames: Record<string, string>;
   endpointCodersByMachine: Record<string, Array<{ agentId: string; name: string }>>;
+  coders?: HarnessCoderOverviewRow[];
   antigravityPoolView: HarnessPoolView | null;
 };
 
@@ -885,6 +886,7 @@ export function useMachinesOverview(): {
           quotaByKey,
           coderNames,
           endpointCodersByMachine,
+          coders: overviewRes.supported ? overviewRes.data.coders : [],
           antigravityPoolView: agyView,
         });
         setError(null);
