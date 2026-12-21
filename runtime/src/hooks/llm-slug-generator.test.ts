@@ -85,7 +85,13 @@ describe("generateSlugViaLLM lifecycle", () => {
 
     await expect(generateSlugViaLLM({ sessionContent: "hello", cfg: {} })).resolves.toBe("vendor-pitch");
 
-    expect(mocks.resolveModelForJob).toHaveBeenCalledWith({ cfg: {}, agentId: "main", need: "cheap", attended: false });
+    expect(mocks.resolveModelForJob).toHaveBeenCalledWith({
+      cfg: {},
+      agentId: "main",
+      need: "cheap",
+      attended: false,
+      resolvedPool: { poolId: "default", source: "default" },
+    });
     expect(mocks.runEmbeddedPiAgent).toHaveBeenCalledWith(
       expect.objectContaining({ provider: model.provider, model: model.id, sessionKey: "temp:slug-generator" }),
     );
@@ -138,6 +144,9 @@ describe("generateSlugViaLLM lifecycle", () => {
         need: "cheap",
         attended: false,
         poolId: "pool-client-b",
+        // As resolved, with its source, so the job never judges the operator's pick again: in a project with no
+        // pool settings a bare pool other than Default Pool would be ignored there.
+        resolvedPool: { poolId: "pool-client-b", source: "session_explicit" },
       }),
     );
     expect(mocks.runEmbeddedPiAgent).toHaveBeenCalledWith(

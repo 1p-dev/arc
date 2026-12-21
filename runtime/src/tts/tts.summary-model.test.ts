@@ -13,6 +13,7 @@ import { providerAccountFailureTesting } from "../agents/cooldown/provider-accou
 const mocks = vi.hoisted(() => ({
   completeSimple: vi.fn(),
   resolveModelForJob: vi.fn(),
+  jobAccount: vi.fn(),
   ensureAuthProfileStore: vi.fn(),
 }));
 
@@ -37,10 +38,18 @@ vi.mock("../agents/auth-profiles.js", async (importOriginal) => ({
 }));
 
 vi.mock("../agents/pi-api-registry.js", () => ({ completeSimple: mocks.completeSimple, streamSimple: vi.fn() }));
-vi.mock("../agents/model-selection.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../agents/model-selection.js")>()),
-  resolveModelForJob: mocks.resolveModelForJob,
-}));
+vi.mock("../agents/model-selection.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../agents/model-selection.js")>();
+  return {
+    ...actual,
+    resolveModelForJob: mocks.resolveModelForJob,
+    // The real account read, watched for the pool it is handed.
+    jobAccount: (params: Parameters<typeof actual.jobAccount>[0]) => {
+      mocks.jobAccount(params);
+      return actual.jobAccount(params);
+    },
+  };
+});
 vi.mock("../agents/pi-embedded-runner/model.js", () => ({
   resolveModelAsync: vi.fn(async (provider: string, id: string) => ({
     model:
@@ -89,6 +98,7 @@ beforeEach(() => {
     ref: { provider: MINI.provider, model: MINI.id },
     thinking: "low",
   });
+  mocks.jobAccount.mockReset();
   mocks.ensureAuthProfileStore.mockReset().mockReturnValue(makeTwoAccountStore());
   markAuthProfileFailure.mockReset().mockResolvedValue(undefined);
   markProfileProbeFloor.mockReset().mockResolvedValue(undefined);
@@ -320,11 +330,16 @@ describe("the spoken-reply summariser's model", () => {
         poolAssignedBy: "operator",
       },
     });
+    // The pool goes on as resolved, with its source, so the job never judges the operator's pick again: in a
+    // project with no pool settings a bare pool other than Default Pool would be ignored there.
+    const resolvedPool = { poolId: "pool-client-b", source: "session_explicit" };
     expect(mocks.resolveModelForJob).toHaveBeenCalledWith(
       expect.objectContaining({
         poolId: "pool-client-b",
+        resolvedPool,
       }),
     );
+    expect(mocks.jobAccount).toHaveBeenCalledWith(expect.objectContaining({ resolvedPool }));
     const { getApiKeyForModel } = await import("../agents/model-auth.js");
     expect(getApiKeyForModel).toHaveBeenLastCalledWith(
       expect.objectContaining({

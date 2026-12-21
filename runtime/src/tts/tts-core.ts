@@ -23,7 +23,11 @@ import { resolveModelAsync } from "../agents/pi-embedded-runner/model.js";
 import { mapThinkingLevel } from "../agents/pi-embedded-runner/utils.js";
 import { withStreamRoutingKind } from "../agents/providers/outbound-transport.js";
 import { withStreamAuthProfileId } from "../agents/providers/served-model-capture.js";
-import { resolveActivePoolForContext, sessionRowPoolInput } from "../agents/routing/active-pool.js";
+import {
+  resolveActivePoolForContext,
+  sessionRowPoolInput,
+  type ResolvedPoolRef,
+} from "../agents/routing/active-pool.js";
 import { prepareModelForSimpleCompletion } from "../agents/simple-completion-transport.js";
 import type { TurnContextInput } from "../agents/turn-use-scope.js";
 import { speechVoiceSettingsToSend } from "../canon/voice-speech-models.js";
@@ -454,7 +458,9 @@ export type TtsSummarySession = {
   projectId?: string;
 };
 
-function resolveSummaryPoolScope(session?: TtsSummarySession): { poolId?: string; projectId?: string } {
+type SummaryPoolScope = { resolvedPool?: ResolvedPoolRef; poolId?: string; projectId?: string };
+
+function resolveSummaryPoolScope(session?: TtsSummarySession): SummaryPoolScope {
   if (!session) {
     return {};
   }
@@ -469,6 +475,8 @@ function resolveSummaryPoolScope(session?: TtsSummarySession): { poolId?: string
   });
   const poolId = resolved.source === "default" ? undefined : resolved.poolId;
   return {
+    // Handed on with its source so the summary's job never judges the pool again (an operator's pick holds).
+    resolvedPool: { poolId: resolved.poolId, source: resolved.source },
     ...(poolId ? { poolId } : {}),
     ...(projectId ? { projectId } : {}),
   };
@@ -478,7 +486,7 @@ function resolveSummaryModelRef(
   cfg: PlayerOneConfig,
   config: ResolvedTtsConfig,
   session?: TtsSummarySession,
-  poolScope?: { poolId?: string; projectId?: string },
+  poolScope?: SummaryPoolScope,
 ): SummaryModelSelection | undefined {
   const cheap = (): SummaryModelSelection | undefined => {
     // A reply being spoken: attended, as the chat it answers is, and on that
@@ -487,6 +495,7 @@ function resolveSummaryModelRef(
       cfg,
       ...(session?.agentId ? { agentId: session.agentId } : {}),
       ...(session ? { session } : {}),
+      ...(poolScope?.resolvedPool ? { resolvedPool: poolScope.resolvedPool } : {}),
       ...(poolScope?.poolId ? { poolId: poolScope.poolId } : {}),
       ...(poolScope?.projectId ? { projectId: poolScope.projectId } : {}),
     });
@@ -495,6 +504,7 @@ function resolveSummaryModelRef(
       ...(session?.agentId ? { agentId: session.agentId } : {}),
       need: "cheap",
       ...(job ? { account: job.account } : {}),
+      ...(poolScope?.resolvedPool ? { resolvedPool: poolScope.resolvedPool } : {}),
       ...(poolScope?.poolId ? { poolId: poolScope.poolId } : {}),
       ...(poolScope?.projectId ? { projectId: poolScope.projectId } : {}),
       attended: true,
