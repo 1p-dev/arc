@@ -1287,7 +1287,8 @@ function loadAuthProfileStoreForAgentDetailed(
     if (asStore.arcFormat === undefined) {
       const sidecar = readAuthStoreSidecar(authPath);
       if (sidecar) {
-        const result = healStrippedStoreFromSidecar(asStore, sidecar);
+        const rewrittenAt = readAuthStoreMtimeMs(authPath) ?? undefined;
+        const result = healStrippedStoreFromSidecar(asStore, sidecar, Date.now(), rewrittenAt);
         healed = result.healed;
         healedEvent = result.event;
         if (!forMutation && healed && noteReadOnlyStripDetected(sidecar.savedAt)) {

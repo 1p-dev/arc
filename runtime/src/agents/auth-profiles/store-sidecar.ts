@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import fsPromises from "node:fs/promises";
 import path from "node:path";
 import { credentialAccountIdentity, provenDifferentAccount } from "../../canon/profile-identity.js";
 import { saveJsonFileAtomic, saveJsonFileAtomicAsync } from "../../infra/json-file.js";
@@ -91,6 +92,8 @@ export type StoreHealEvent =
   | {
       kind: "restored";
       sidecarSavedAt: number;
+      /** Pre-heal mtimeMs of `auth-profiles.json` (when the legacy writer saved it), if readable. */
+      rewrittenAt?: number;
       healedAt: number;
       restored: StoreHealRestoredCounts;
     }
@@ -302,46 +305,65 @@ export function hasAuthStoreSidecar(authPath: string): boolean {
   return readAuthStoreSidecar(authPath) !== null;
 }
 
+export type WriteSidecarSyncFn = (sidecarPath: string, data: AuthStoreSidecar) => void;
+export type WriteSidecarAsyncFn = (sidecarPath: string, data: AuthStoreSidecar) => Promise<void>;
+
 /**
  * Shared synchronous stamp + atomic store save + atomic sidecar save.
+ * If writing the sidecar fails, removes any stale sidecar on disk so an
+ * outdated snapshot can never resurrect later cleared settings.
  * Used by `saveAuthProfileStore`.
  */
 export function writeAuthStoreWithSidecarSync(
   authPath: string,
   payload: AuthProfileStore,
   now: number = Date.now(),
+  writeSidecar: WriteSidecarSyncFn = saveJsonFileAtomic,
 ): AuthProfileStore {
   const stamped: AuthProfileStore = { ...payload, arcFormat: AUTH_STORE_ARC_FORMAT };
   saveJsonFileAtomic(authPath, stamped);
+  const sidecarPath = resolveAuthStoreSidecarPath(authPath);
   try {
-    const sidecarPath = resolveAuthStoreSidecarPath(authPath);
-    saveJsonFileAtomic(sidecarPath, buildAuthStoreSidecar(stamped, now));
+    writeSidecar(sidecarPath, buildAuthStoreSidecar(stamped, now));
   } catch (err) {
-    log.warn("failed to write auth store sidecar", {
+    log.warn("failed to write auth store sidecar; removing stale sidecar", {
       error: err instanceof Error ? err.message : String(err),
     });
+    try {
+      fs.rmSync(sidecarPath, { force: true });
+    } catch {
+      // Best-effort stale sidecar cleanup.
+    }
   }
   return stamped;
 }
 
 /**
  * Shared async stamp + atomic store save + atomic sidecar save.
+ * If writing the sidecar fails, removes any stale sidecar on disk so an
+ * outdated snapshot can never resurrect later cleared settings.
  * Used by both `saveAuthProfileStoreAsync` and `upsertAuthProfileWithLock`.
  */
 export async function writeAuthStoreWithSidecarAsync(
   authPath: string,
   payload: AuthProfileStore,
   now: number = Date.now(),
+  writeSidecar: WriteSidecarAsyncFn = saveJsonFileAtomicAsync,
 ): Promise<AuthProfileStore> {
   const stamped: AuthProfileStore = { ...payload, arcFormat: AUTH_STORE_ARC_FORMAT };
   await saveJsonFileAtomicAsync(authPath, stamped);
+  const sidecarPath = resolveAuthStoreSidecarPath(authPath);
   try {
-    const sidecarPath = resolveAuthStoreSidecarPath(authPath);
-    await saveJsonFileAtomicAsync(sidecarPath, buildAuthStoreSidecar(stamped, now));
+    await writeSidecar(sidecarPath, buildAuthStoreSidecar(stamped, now));
   } catch (err) {
-    log.warn("failed to write auth store sidecar", {
+    log.warn("failed to write auth store sidecar; removing stale sidecar", {
       error: err instanceof Error ? err.message : String(err),
     });
+    try {
+      await fsPromises.rm(sidecarPath, { force: true });
+    } catch {
+      // Best-effort stale sidecar cleanup.
+    }
   }
   return stamped;
 }
@@ -391,8 +413,13 @@ export function healStrippedStoreFromSidecar(
   store: AuthProfileStore,
   sidecar: AuthStoreSidecar,
   now: number = Date.now(),
+  rewrittenAt?: number,
 ): StoreHealResult {
   if (store.arcFormat !== undefined) {
+    return { healed: false };
+  }
+  // Never put old settings or machine sign-ins back onto an empty/reset store.
+  if (Object.keys(store.profiles ?? {}).length === 0) {
     return { healed: false };
   }
 
@@ -483,6 +510,7 @@ export function healStrippedStoreFromSidecar(
           event: {
             kind: "restored" as const,
             sidecarSavedAt: sidecar.savedAt,
+            ...(rewrittenAt !== undefined && Number.isFinite(rewrittenAt) ? { rewrittenAt } : {}),
             healedAt: now,
             restored,
           },
