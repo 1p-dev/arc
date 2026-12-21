@@ -119,7 +119,8 @@ import { toolRefusalResult } from "./registry/tool-result.js";
 import {
   BILLING_FLAGS,
   billingWords,
-  DECIDING_LEVEL_WORDS,
+  BY_HAND_ONLY_FLAG,
+  decidingLevelWords,
   decidingLevelFlag,
   instructionNotCountedNote,
   NEEDS_OK_FLAG,
@@ -190,6 +191,8 @@ interface CatalogModel {
   billing?: BillingPhrase;
   /** The level that decided the row's place, in the canon's order (off, allowed, account, blocked, nothing). */
   decidedBy?: DecidingLevel;
+  /** The catalogue marks the row (or the catalogue row a router row matches) by hand only: picked by name, never by Auto. */
+  manualOnly?: boolean;
 }
 
 interface SessionsPatchPayload {
@@ -362,6 +365,9 @@ function compactModelRow(m: CatalogModel, pid: string, routingReason?: RoutingUn
   } else if (m.notRoutable) {
     flags.push("not-routable");
   }
+  if (m.manualOnly === true && m.decidedBy !== "off") {
+    flags.push(BY_HAND_ONLY_FLAG);
+  }
   if (m.notRoutable?.level === "account" && m.notRoutable.needsOk) {
     flags.push(NEEDS_OK_FLAG);
   }
@@ -444,8 +450,9 @@ function fullModelEntry(m: CatalogModel, pid: string, routingReason?: RoutingUna
     // Kept out of automatic use, with the reason at its level; still selectable.
     ...(m.notRoutable ? { notRoutable: m.notRoutable } : {}),
     // The row's place, the level that decided it and how it bills, as the runtime answered them.
-    ...(m.decidedBy === "off" ? {} : { place: m.notRoutable ? "not_routable" : "routable" }),
-    ...(m.decidedBy ? { decidedBy: m.decidedBy, decided: DECIDING_LEVEL_WORDS[m.decidedBy] } : {}),
+    ...(m.decidedBy === "off" ? {} : { place: m.notRoutable || m.manualOnly === true ? "not_routable" : "routable" }),
+    ...(m.manualOnly === true ? { manualOnly: true } : {}),
+    ...(m.decidedBy ? { decidedBy: m.decidedBy, decided: decidingLevelWords(m.decidedBy, m.manualOnly) } : {}),
     ...(billingWords(m.billing) ? { billing: billingWords(m.billing) } : {}),
   };
 }

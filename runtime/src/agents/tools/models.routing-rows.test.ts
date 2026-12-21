@@ -191,6 +191,42 @@ describe("models tool: each row's place, level and phrase", () => {
   });
 });
 
+describe("models tool: a row the catalogue marks by hand only", () => {
+  const ROUTER_ROW = {
+    provider: PROVIDER,
+    id: "astra",
+    name: "Astra",
+    billing: "in_your_plan",
+    decidedBy: "nothing",
+    manualOnly: true,
+  };
+
+  it("is not called used automatically, on a compact or a full row", async () => {
+    state.catalog = [ROUTER_ROW, CHAT_ROWS[0] as Record<string, unknown>];
+    const compact = await run(MAIN, { action: "list", provider: PROVIDER });
+    const [group] = compact.providers as Array<{ models: string[] }>;
+    expect(group?.models[0]).toContain("by-hand-only");
+    expect(group?.models[1]).not.toContain("by-hand-only");
+    expect(String(compact.legend)).toContain("by-hand-only");
+
+    const full = await run(MAIN, { action: "list", provider: PROVIDER, format: "full" });
+    const [fullGroup] = full.providers as Array<{ models: Array<Record<string, unknown>> }>;
+    const [astra, alpha] = fullGroup?.models ?? [];
+    expect(astra).toMatchObject({ id: "astra", place: "not_routable", manualOnly: true });
+    expect(String(astra?.decided)).toContain("only when picked");
+    expect(String(astra?.decided)).not.toContain("used automatically");
+    expect(alpha).toMatchObject({ id: "alpha", place: "routable" });
+    expect(alpha?.decided).toBe("used automatically: it follows its account");
+  });
+
+  it("keeps a row the operator switched off as off, not by hand only", async () => {
+    state.catalog = [{ ...ROUTER_ROW, decidedBy: "off" }];
+    const compact = await run(MAIN, { action: "list", provider: PROVIDER });
+    const [group] = compact.providers as Array<{ models: string[] }>;
+    expect(group?.models[0]).not.toContain("by-hand-only");
+  });
+});
+
 describe("models tool: block, and no way up", () => {
   it("blocks a chat model for the main agent, by its catalogue row", async () => {
     const result = await run(MAIN, { action: "block", model: "alpha" });
