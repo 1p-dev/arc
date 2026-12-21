@@ -1,3 +1,4 @@
+import { describeChainEntryError } from "../../canon/chain-entry.js";
 import type {
   ModelRoutingConfig,
   RoutingDiagnostic,
@@ -49,6 +50,28 @@ function validateRole(params: {
   ];
 }
 
+function validateChainEntries(params: {
+  models: readonly string[];
+  label: string;
+  rule?: RoutingRule;
+  ruleIndex?: number;
+}): RoutingDiagnostic[] {
+  const base = params.rule ? { ruleId: params.rule.id, ruleIndex: params.ruleIndex } : {};
+  const found: RoutingDiagnostic[] = [];
+  for (const entry of params.models) {
+    const error = describeChainEntryError(entry);
+    if (error !== undefined) {
+      found.push({
+        severity: "error",
+        code: "invalid_chain_entry",
+        message: `${params.label}: ${error}`,
+        ...base,
+      });
+    }
+  }
+  return found;
+}
+
 function validateListRef(params: {
   table: ModelRoutingConfig;
   use: RoutingListRef;
@@ -78,17 +101,32 @@ function validateListRef(params: {
   // An Auto pick routes with no models listed: the routing below it serves
   // until the decision model picks (agents/auto-model).
   if ("auto" in params.use) {
-    return [];
+    return params.use.models?.length
+      ? validateChainEntries({
+          models: params.use.models,
+          label: params.label,
+          rule: params.rule,
+          ruleIndex: params.ruleIndex,
+        })
+      : [];
   }
-  if ("models" in params.use && params.use.models.length === 0) {
-    return [
-      {
-        severity: "warning",
-        code: "empty_model_chain",
-        message: `${params.label} has an empty inline model chain and cannot route requests until a model, a role or a need is added.`,
-        ...base,
-      },
-    ];
+  if ("models" in params.use) {
+    if (params.use.models.length === 0) {
+      return [
+        {
+          severity: "warning",
+          code: "empty_model_chain",
+          message: `${params.label} has an empty inline model chain and cannot route requests until a model, a role or a need is added.`,
+          ...base,
+        },
+      ];
+    }
+    return validateChainEntries({
+      models: params.use.models,
+      label: params.label,
+      rule: params.rule,
+      ruleIndex: params.ruleIndex,
+    });
   }
   return [];
 }
@@ -349,14 +387,15 @@ export function diagnoseRoutingTable(
   const seenRuleIds = new Map<string, number>();
 
   for (const [listId, list] of Object.entries(table.lists ?? {})) {
-    if (list.models.length > 0) {
+    if (list.models.length === 0) {
+      diagnostics.push({
+        severity: "warning",
+        code: "empty_model_chain",
+        message: `Named model list "${listId}" is empty and cannot route requests until a model is added.`,
+      });
       continue;
     }
-    diagnostics.push({
-      severity: "warning",
-      code: "empty_model_chain",
-      message: `Named model list "${listId}" is empty and cannot route requests until a model is added.`,
-    });
+    diagnostics.push(...validateChainEntries({ models: list.models, label: `Named model list "${listId}"` }));
   }
 
   if (table.default) {

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { SessionEntry } from "../../config/sessions.js";
 import { closePlayerOneDb, getPlayerOneDb } from "../../player-one-db/database.js";
+import { createSessionTarget } from "../../sessions/session-target.js";
 import { defaultAgentHarnessRow, setAgentHarness } from "../agent-harness/store.js";
 import { isAuthorizedAcpSession } from "./session.js";
 
@@ -79,5 +80,44 @@ describe("an ACP chat's key and its harness", () => {
     getPlayerOneDb().exec("DROP TABLE agent_harness");
     expect(isAuthorizedAcpSession("agent:robin:acp:4f1c", entry("claude"))).toBe(false);
     expect(isAuthorizedAcpSession("agent:claude:acp:4f1c", entry("claude"))).toBe(true);
+  });
+
+  it("authorizes a switched session from its runtime-recorded sessionTarget, while refusing mismatch, ordinary agents, and unreadable rows", async () => {
+    await setAgentHarness(defaultAgentHarnessRow("robin", "claude"));
+    const robinTarget = createSessionTarget({
+      sessionKey: "agent:robin:acp:4f1c",
+      kind: "harness",
+      harness: "codex",
+      place: { kind: "gateway" },
+      recordedAt: 1,
+    });
+    expect(robinTarget.ok).toBe(true);
+    if (!robinTarget.ok) {
+      return;
+    }
+    const switchedCodex: SessionEntry = {
+      ...entry("codex"),
+      sessionTarget: robinTarget.target,
+    };
+    expect(isAuthorizedAcpSession("agent:robin:acp:4f1c", switchedCodex)).toBe(true);
+    // Tampered acp.agent that disagrees with recorded sessionTarget is refused.
+    expect(isAuthorizedAcpSession("agent:robin:acp:4f1c", { ...switchedCodex, acp: entry("claude").acp })).toBe(false);
+    // An ordinary agent (no agent_harness row) is still refused even with its own harness sessionTarget.
+    const scoutTarget = createSessionTarget({
+      sessionKey: "agent:scout:acp:4f1c",
+      kind: "harness",
+      harness: "codex",
+      place: { kind: "gateway" },
+      recordedAt: 1,
+    });
+    expect(scoutTarget.ok).toBe(true);
+    if (scoutTarget.ok) {
+      expect(
+        isAuthorizedAcpSession("agent:scout:acp:4f1c", { ...entry("codex"), sessionTarget: scoutTarget.target }),
+      ).toBe(false);
+    }
+    // Unreadable agent_harness table refuses even with a recorded sessionTarget.
+    getPlayerOneDb().exec("DROP TABLE agent_harness");
+    expect(isAuthorizedAcpSession("agent:robin:acp:4f1c", switchedCodex)).toBe(false);
   });
 });

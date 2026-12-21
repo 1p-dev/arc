@@ -73,3 +73,40 @@ describe("the runtime grammar and the UI copy agree", () => {
     }
   });
 });
+
+// Harness preferences (`[harness=<id>]`, `[<level>,harness=<id>]`) landed in the runtime canon
+// first while the UI team updates `ui/src/lib/chainEntry.ts` separately. These cases pin the
+// current expected difference so nobody mistakes them for a regression; when the UI copy is
+// updated to parse and format `harness=<id>`, flip these assertions to equality with runtime.
+describe("harness preference (expected differences until ui/src/lib/chainEntry.ts is updated)", () => {
+  const HARNESS_CASES = [
+    {
+      raw: "anthropic/claude-opus-4-8[harness=claude]",
+      runtime: { ref: "anthropic/claude-opus-4-8", harness: "claude" },
+      uiToday: { ref: "anthropic/claude-opus-4-8", invalidThinking: "harness=claude" },
+    },
+    {
+      raw: "anthropic/claude-opus-4-8[high,harness=arc]",
+      runtime: { ref: "anthropic/claude-opus-4-8", thinking: "high", harness: "arc" },
+      uiToday: { ref: "anthropic/claude-opus-4-8", invalidThinking: "high,harness=arc" },
+    },
+    {
+      raw: "openai/gpt-5.5@work[harness=auto]",
+      runtime: { ref: "openai/gpt-5.5@work" },
+      uiToday: { ref: "openai/gpt-5.5@work", invalidThinking: "harness=auto" },
+    },
+  ] as const;
+
+  it.each(HARNESS_CASES)("documents current UI difference for $raw", ({ raw, runtime, uiToday }) => {
+    // Both still extract the exact same model ref, so the current UI resolves the model cleanly.
+    expect(splitTrailingThinkingLevel(raw)).toEqual(runtime);
+    expect(ui.splitTrailingThinkingLevel(raw)).toEqual(uiToday);
+    expect(ui.splitTrailingThinkingLevel(raw).ref).toBe(runtime.ref);
+  });
+
+  it("documents that current UI formatChainEntry drops harness when changing level", () => {
+    const raw = "anthropic/claude-opus-4-8[low,harness=claude]";
+    expect(formatChainEntry(raw, "high")).toBe("anthropic/claude-opus-4-8[high,harness=claude]");
+    expect(ui.formatChainEntry(raw, "high")).toBe("anthropic/claude-opus-4-8[high]");
+  });
+});

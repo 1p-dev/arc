@@ -2,11 +2,12 @@ import { formatChainEntry, splitTrailingThinkingLevel } from "../../canon/chain-
 
 /**
  * A chain as the agent wrote it, each entry normalised through the canon
- * grammar (`provider/model[level]`, canon/chain-entry.ts): `[default]` and
- * empty brackets drop away and a level's case is canonical, so the stored
- * table reads the way the editor writes it. An entry whose bracketed token is
- * not a level is kept as written: the write boundary refuses it with the
- * vocabulary in the message, which is the answer the agent should see.
+ * grammar (`provider/model[@profile][ [level][,harness=<id>] ]`,
+ * canon/chain-entry.ts): `[default]`, `[harness=auto]` and empty brackets drop
+ * away and case/order are canonical, so the stored table reads the way the
+ * editor writes it. An entry with a malformed or unknown token is kept as
+ * written: the write boundary refuses it with the vocabulary in the message,
+ * which is the answer the agent should see.
  */
 export function normalizeChainEntries(models: unknown[]): string[] {
   return models
@@ -14,7 +15,9 @@ export function normalizeChainEntries(models: unknown[]): string[] {
     .filter(Boolean)
     .map((raw) => {
       const entry = splitTrailingThinkingLevel(raw);
-      return entry.invalidThinking === undefined && entry.ref ? formatChainEntry(entry.ref, entry.thinking) : raw;
+      return entry.invalidThinking === undefined && entry.invalidHarness === undefined && entry.ref
+        ? formatChainEntry(entry.ref, entry.thinking, entry.harness ?? null)
+        : raw;
     });
 }
 

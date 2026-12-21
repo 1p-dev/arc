@@ -2,7 +2,12 @@ import { makeAbortReason } from "../../agents/abort-reason.js";
 import { resolveSessionAgentIds } from "../../agents/agent-scope.js";
 import { checkDiskSafeguardAdmission } from "../../agents/disk-safeguard.js";
 import { resolveAgentTimeoutMs } from "../../agents/timeout.js";
-import { HARNESS_EFFORT_CATEGORY, harnessKeyFileDelivery } from "../../canon/harnesses/index.js";
+import {
+  HARNESS_EFFORT_CATEGORY,
+  type HarnessId,
+  harnessKeyFileDelivery,
+  isHarnessId,
+} from "../../canon/harnesses/index.js";
 import { harnessModelIdFor } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { SessionStore } from "../../config/sessions.js";
@@ -931,6 +936,8 @@ export class AcpSessionManager {
           // The route is decided here, as the session starts, and kept for its life (`harness-endpoint.ts`).
           starting: true,
           ...(initialRuntimeOptions.model ? { pinnedModel: initialRuntimeOptions.model } : {}),
+          ...(input.machine ? { machine: input.machine } : {}),
+          ...(input.signInHome ? { signInHome: input.signInHome } : {}),
         });
       } catch (error) {
         // A harness agent on Arc's account that cannot go through Arc: nothing of the session is left behind.
@@ -945,7 +952,15 @@ export class AcpSessionManager {
       const delivered = runtime.deliversSystemPrompt?.({ agent }) === true;
       const isFreshStart = !initialEntry?.acp && !input.resumeSessionId?.trim();
       try {
-        start = await this.harnessSessionStart({ cfg: input.cfg, sessionKey, cwd: requestedCwd, entry: initialEntry });
+        start = await this.harnessSessionStart({
+          cfg: input.cfg,
+          sessionKey,
+          cwd: requestedCwd,
+          entry: initialEntry,
+          ...(isHarnessId(agent) ? { harness: agent } : {}),
+          ...(input.machine ? { machine: input.machine } : {}),
+          ...(input.signInHome ? { signInHome: input.signInHome } : {}),
+        });
         if (isFreshStart) {
           const builtTarget = buildHarnessSessionTargetForStart({
             sessionKey,
@@ -3186,9 +3201,18 @@ export class AcpSessionManager {
     entry?: SessionEntry;
     starting?: boolean;
     pinnedModel?: string;
+    machine?: string;
+    signInHome?: string;
   }): Promise<boolean> {
     try {
-      const agent = await this.harnessAgentRouting(params.sessionKey, params.cfg, params.entry);
+      const agent = await this.harnessAgentRouting(
+        params.sessionKey,
+        params.cfg,
+        params.entry,
+        isHarnessId(params.agent) ? params.agent : undefined,
+        params.signInHome,
+        params.machine,
+      );
       return await routeHarnessSession({
         ...params,
         ...(agent?.routingProfile ? { routingProfile: agent.routingProfile } : {}),
@@ -3317,6 +3341,9 @@ export class AcpSessionManager {
     sessionKey: string,
     cfg: PlayerOneConfig,
     entry?: SessionEntry,
+    harness?: HarnessId,
+    signInHome?: string,
+    machine?: string,
   ): Promise<HarnessAgentRouting | undefined> {
     if (this.deps.harnessAgentRouting) {
       return await this.deps.harnessAgentRouting(sessionKey);
@@ -3327,6 +3354,9 @@ export class AcpSessionManager {
     ).readHarnessAgentRouting(sessionKey, {
       cfg,
       entry: resolvedEntry,
+      ...(harness ? { harness } : {}),
+      ...(machine ? { machine } : {}),
+      ...(signInHome ? { signInHome } : {}),
     });
   }
 
@@ -3336,6 +3366,9 @@ export class AcpSessionManager {
     sessionKey: string;
     cwd: string | undefined;
     entry?: SessionEntry;
+    harness?: HarnessId;
+    machine?: string;
+    signInHome?: string;
   }): Promise<HarnessSessionStart> {
     if (this.deps.harnessSessionStart) {
       return await this.deps.harnessSessionStart(params);
