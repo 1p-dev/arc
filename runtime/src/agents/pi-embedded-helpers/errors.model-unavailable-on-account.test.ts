@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { realCatalogue } from "../../../test/helpers/models.js";
 import {
   classifyFailoverReason,
   classifyFailoverReasonFromHttpStatus,
@@ -103,5 +104,38 @@ describe("an account-scoped model refusal is model_unavailable_on_account", () =
       expect(isModelUnavailableOnAccountErrorMessage("Your plan includes this model.")).toBe(false);
       expect(isModelUnavailableOnAccountErrorMessage("")).toBe(false);
     });
+  });
+});
+
+/**
+ * Anthropic's refusal of a model newer than the client, as a live install met it. It is a 400,
+ * which would otherwise be `format` and rest the whole account over one model.
+ */
+describe("a client-version refusal is a refusal of the model", () => {
+  const refusal =
+    "Claude Code 2.1.75 does not support this model; version 2.1.251 or newer is required. Run 'claude update' to update.";
+  const raw = `400 {"type":"error","error":{"type":"invalid_request_error","message":"${refusal}"}}`;
+
+  it("classifies it from the text and over the 400 it comes with", () => {
+    expect(classifyFailoverReason(raw)).toBe("model_unavailable_on_account");
+    expect(classifyFailoverReasonFromHttpStatus(400, refusal)).toBe("model_unavailable_on_account");
+  });
+
+  it("leaves an ordinary invalid request a format error", () => {
+    expect(classifyFailoverReasonFromHttpStatus(400, "max_tokens: 1 is less than the minimum")).toBe("format");
+    expect(classifyFailoverReasonFromHttpStatus(400, "tools: this model does not support this tool version")).toBe(
+      "format",
+    );
+  });
+
+  it("tells the reader their connection lacks the model, not to update a client they don't run", () => {
+    const { provider, id, row } = realCatalogue.recommended("anthropic");
+    const text = formatAssistantErrorText(
+      { stopReason: "error", errorMessage: raw } as Parameters<typeof formatAssistantErrorText>[0],
+      { provider, model: id },
+    );
+    expect(text).toBe(
+      `Your Claude connection doesn't offer ${row.name} yet. Choose another model under Admin → Routing & Models.`,
+    );
   });
 });
