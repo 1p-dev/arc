@@ -2,7 +2,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { requireNodeSqlite } from "../../infra/node-sqlite.js";
 import { migratePlayerOneDb } from "../../player-one-db/schema.js";
 import type { InputProvenance } from "../../sessions/input-provenance.js";
-import { createSessionInputDeliveryService, type SessionInputSteerCallbacks, TURN_BATCH_MAX_ROWS } from "./service.js";
+import {
+  createSessionInputDeliveryService,
+  isTurnBatchRow,
+  type SessionInputSteerCallbacks,
+  TURN_BATCH_MAX_ROWS,
+} from "./service.js";
 import { createSessionInputQueueStore } from "./store.js";
 import type { DeliverSessionInputParams, QueuedSessionInput } from "./types.js";
 
@@ -122,6 +127,7 @@ function createHarness(runs: ReturnType<typeof fakeRuns>, overrides: Partial<Dep
   const service = createSessionInputDeliveryService(deps);
   harnesses.push({ stop: () => service.stop(), close: () => db.close() });
   return {
+    db,
     store,
     service,
     logger,
@@ -323,3 +329,137 @@ describe("rows queued for an idle session share the turn the first one starts", 
     expect(harness.store.countQueued(CHAT)).toBe(0);
   });
 });
+
+/**
+ * Each stamp that keeps a row on a turn of its own, as it would sit on a stored row. Some of them can never pass the
+ * stored-payload check on a teammate's interrupt row, so the delivery path refuses them anyway; the eligibility rule
+ * still names each one, and the table pins every line of it.
+ */
+const STAMPS: Array<{ name: string; payload?: Record<string, unknown>; input?: Record<string, unknown> }> = [
+  { name: "runAuthority", payload: { runAuthority: "owner" } },
+  { name: "ownerTurnAuthorized", payload: { ownerTurnAuthorized: true, runDispatchId: "dispatch-1" } },
+  { name: "modelOverrideAuthorized", payload: { modelOverrideAuthorized: true } },
+  { name: "poolOverrideAuthorized", payload: { poolOverrideAuthorized: true } },
+  { name: "steerProvenance", payload: { steerProvenance: { kind: "external_user", origin: "operator" } } },
+  { name: "origin", payload: { origin: { provider: "telegram", to: "chat-1" } } },
+  { name: "delivery", payload: { delivery: { deliver: true, channel: "telegram", to: "chat-1" } } },
+  { name: "consumeOnClaim", payload: { consumeOnClaim: true } },
+  { name: "sessionOverrides", input: { sessionOverrides: { thinkingLevel: "high" } } },
+  { name: "extraSystemPrompt", input: { extraSystemPrompt: "Answer in French." } },
+  { name: "uiResponse", input: { uiResponse: { cardId: "card-1", choice: "yes" } } },
+  { name: "isSlashCommand", input: { isSlashCommand: true } },
+  { name: "composerAttachments", input: { composerAttachments: [{ type: "image", name: "a.png" }] } },
+];
+
+function stampedRow(base: QueuedSessionInput, stamp: (typeof STAMPS)[number]): QueuedSessionInput {
+  return {
+    ...base,
+    payload: {
+      ...base.payload,
+      ...stamp.payload,
+      input: { ...base.payload.input, ...stamp.input } as QueuedSessionInput["payload"]["input"],
+    },
+  };
+}
+
+function plainBatchRow(): QueuedSessionInput {
+  const row = agentRow("plain");
+  return {
+    deliveryId: "delivery-plain",
+    sessionKey: CHAT,
+    idempotencyKey: row.idempotencyKey,
+    inputKind: "user",
+    payload: { version: 1, input: row.input, steerMode: "interrupt" },
+    attempts: 0,
+    availableAt: 0,
+    createdAt: 0,
+    updatedAt: 0,
+  };
+}
+
+describe("rows with a stamp of their own never share a turn", () => {
+  it("takes a plain teammate message and refuses each stamp, and a composer row", () => {
+    expect(isTurnBatchRow(plainBatchRow())).toBe(true);
+    for (const stamp of STAMPS) {
+      expect({ stamp: stamp.name, joins: isTurnBatchRow(stampedRow(plainBatchRow(), stamp)) }).toEqual({
+        stamp: stamp.name,
+        joins: false,
+      });
+    }
+    expect(isTurnBatchRow({ ...plainBatchRow(), composerItem: true, itemKind: "message" })).toBe(false);
+    expect(isTurnBatchRow({ ...plainBatchRow(), consumedOnClaim: true })).toBe(false);
+    // A present pool key, even with no value, keeps the row single: the rule reads the key, not its value.
+    const poolKeyOnly = plainBatchRow();
+    expect(
+      isTurnBatchRow({
+        ...poolKeyOnly,
+        payload: { ...poolKeyOnly.payload, poolOverrideAuthorized: undefined } as QueuedSessionInput["payload"],
+      }),
+    ).toBe(false);
+  });
+
+  for (const stamp of STAMPS) {
+    it(`keeps a ${stamp.name} row out of the turn before it and takes no follower into its own`, async () => {
+      const asFollower = fakeRuns();
+      const follower = createHarness(asFollower);
+      const [, middle] = follower.queue([agentRow("a1"), agentRow("stamped"), agentRow("a2")]);
+      stampStoredRow(follower, middle, stamp);
+      follower.service.start();
+      await follower.runUntilEmpty();
+      expect({ stamp: stamp.name, offers: [...asFollower.offers.values()].flat() }).toEqual({
+        stamp: stamp.name,
+        offers: [],
+      });
+
+      const asHead = fakeRuns();
+      const head = createHarness(asHead);
+      const [first] = head.queue([agentRow("stamped"), agentRow("a1")]);
+      stampStoredRow(head, first, stamp);
+      head.service.start();
+      await head.runUntilEmpty();
+      expect({ stamp: stamp.name, offers: [...asHead.offers.values()].flat() }).toEqual({
+        stamp: stamp.name,
+        offers: [],
+      });
+    });
+  }
+
+  it("reads no composer row behind a head, so the operator's own queue never joins a teammate's turn", () => {
+    const runs = fakeRuns();
+    const harness = createHarness(runs);
+    const [head, after] = harness.queue([agentRow("a1"), agentRow("a2")]);
+    const composer = harness.service.enqueueComposerMessage({
+      delivery: {
+        sessionKey: CHAT,
+        idempotencyKey: "composer-1",
+        input: {
+          kind: "user",
+          text: "Looks like a teammate's word",
+          inputProvenance: { kind: "inter_session", sourceSessionKey: "agent:main:subagent:x" },
+        },
+      },
+      steerMode: "interrupt",
+    });
+    expect(composer.status).toBe("queued");
+    expect(harness.store.get(composer.deliveryId)?.composerItem).toBe(true);
+    expect(
+      harness.store.listQueuedAfter({ sessionKey: CHAT, afterDeliveryId: head, limit: 9 }).map((row) => row.deliveryId),
+    ).toEqual([after]);
+  });
+});
+
+/** Write a stamp onto a queued row's stored payload, as a row queued with it would hold it. */
+function stampStoredRow(
+  harness: ReturnType<typeof createHarness>,
+  deliveryId: string | undefined,
+  stamp: (typeof STAMPS)[number],
+): void {
+  const row = deliveryId ? harness.store.get(deliveryId) : undefined;
+  if (!row || !deliveryId) {
+    throw new Error("stamped row was not queued");
+  }
+  const stamped = stampedRow(row, stamp);
+  harness.db
+    .prepare("UPDATE session_input_queue SET payload_json = ? WHERE delivery_id = ?")
+    .run(JSON.stringify(stamped.payload), deliveryId);
+}

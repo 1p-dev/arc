@@ -507,7 +507,7 @@ export const TURN_BATCH_MAX_CHARS = 32_000;
  * owners' messages, attachments, session overrides, channel origins or deliveries, owner, model or pool authority
  * stamps) keeps its own turn, as before.
  */
-function isTurnBatchRow(item: QueuedSessionInput): boolean {
+export function isTurnBatchRow(item: QueuedSessionInput): boolean {
   const payload = item.payload;
   const input = payload.input;
   return (
