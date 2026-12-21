@@ -1186,6 +1186,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
           loadGatewayModelCatalog,
         }),
         runComposerCommand: createComposerCommandRunner(),
+        streamGate: getAcpSessionManager().createSessionInputStreamGate(),
       });
   const connectionService = minimalTestGateway
     ? null

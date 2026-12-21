@@ -352,5 +352,14 @@ export interface AcpRuntime {
    */
   holdForTurn?(input: { handle: AcpRuntimeHandle }): () => void;
 
+  /** Whether `sessionKey` already holds a live open process stream (needs no new stream slot). */
+  hasLiveSessionStream?(input: { sessionKey: string }): boolean;
+
+  /** Whether paired computer `nodeId` is currently connected. */
+  isComputerConnected?(nodeId: string): boolean;
+
+  /** Per-computer Sidekick process stream cap used for FIFO queue admission (16 in production). */
+  streamLimitCap?(): number;
+
   close(input: { handle: AcpRuntimeHandle; reason: string }): Promise<void>;
 }

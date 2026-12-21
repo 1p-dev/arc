@@ -30,7 +30,7 @@ import { rememberOwnOfferedModels } from "../../agents/harness-chat-model/own-of
 import { harnessSignIn } from "../../agents/harnesses/sign-in.js";
 import { type HarnessDefinition, harnessOwnDefaultModel } from "../../canon/harnesses/index.js";
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
-import type { NodeProcessStreamHolder } from "../../infra/node-process-streams.js";
+import { notifyNodeProcessStreamSlotIdle, type NodeProcessStreamHolder } from "../../infra/node-process-streams.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { parseAgentSessionKey } from "../../routing/session-key.js";
 import { hasHarnessKeyFileSink } from "../../vault/harness-key-files-remote.js";
@@ -289,13 +289,14 @@ export class HarnessLiveSession {
     plan: HarnessSessionPlan;
     deps: LiveSessionDeps;
     resumeSessionId?: string;
+    signal?: AbortSignal;
   }): Promise<HarnessLiveSession> {
     const session = new HarnessLiveSession(params.plan, params.deps, params.resumeSessionId ?? "");
     if (params.resumeSessionId) {
       session.prompted = true;
       session.contextFill.openedFromStoredId();
       try {
-        await session.openOnConnection({ resume: true });
+        await session.openOnConnection({ resume: true, signal: params.signal });
       } catch (error) {
         await session.close().catch(() => {});
         throw error;
@@ -403,6 +404,14 @@ export class HarnessLiveSession {
       ended = true;
       this.uses = Math.max(0, this.uses - 1);
       this.lastUsedAt = this.now();
+      if (
+        this.plan.computer &&
+        harnessNeedsOwnProcess(this.plan.definition) &&
+        this.opened &&
+        this.idleSince() !== undefined
+      ) {
+        notifyNodeProcessStreamSlotIdle(this.plan.computer.nodeId);
+      }
     };
   }
 
@@ -843,6 +852,7 @@ export class HarnessLiveSession {
   private async connectPrepared(
     prepared: PreparedHarnessOpen,
     initialKeys?: readonly AcpLaunchKey[],
+    signal?: AbortSignal,
   ): Promise<{ prepared: PreparedHarnessOpen; connection: HarnessConnection }> {
     const withKeyCopies = (plan: PreparedHarnessOpen): PreparedHarnessOpen =>
       initialKeys && initialKeys.length > 0
@@ -855,18 +865,21 @@ export class HarnessLiveSession {
           }
         : plan;
     try {
-      return { prepared, connection: await this.connectFor(withKeyCopies(prepared)) };
+      return { prepared, connection: await this.connectFor(withKeyCopies(prepared), signal) };
     } catch (error) {
       if (!this.computerSide?.forgetCliAfter(error)) {
         throw error;
       }
       const again = await this.prepare();
-      return { prepared: again, connection: await this.connectFor(withKeyCopies(again)) };
+      return { prepared: again, connection: await this.connectFor(withKeyCopies(again), signal) };
     }
   }
 
   /** The connection a session opens on: one opened for its keys a moment ago, or a new one. */
-  private async connectFor(prepared: { poolKey: string | undefined; launch: AcpLaunch }): Promise<HarnessConnection> {
+  private async connectFor(
+    prepared: { poolKey: string | undefined; launch: AcpLaunch },
+    signal?: AbortSignal,
+  ): Promise<HarnessConnection> {
     try {
       const pending = this.pending;
       this.pending = undefined;
@@ -883,7 +896,11 @@ export class HarnessLiveSession {
       return await this.deps.connect({
         definition: this.plan.definition,
         poolKey: prepared.poolKey,
-        launch: { ...prepared.launch, holder: this.streamHolder(prepared.poolKey) },
+        launch: {
+          ...prepared.launch,
+          holder: this.streamHolder(prepared.poolKey),
+          ...(signal ? { signal } : {}),
+        },
         ...(this.computerSide ? { transport: this.computerSide.transport } : {}),
       });
     } finally {
@@ -1055,7 +1072,7 @@ export class HarnessLiveSession {
     let prepared: PreparedHarnessOpen;
     let connection: HarnessConnection;
     try {
-      ({ prepared, connection } = await this.connectPrepared(first));
+      ({ prepared, connection } = await this.connectPrepared(first, undefined, params.signal));
     } catch (error) {
       if (!this.opened) {
         await this.deps.releaseSeat?.(this.plan.sessionKey, "connect-failed", seatGen).catch(() => {});

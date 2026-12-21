@@ -5,10 +5,14 @@ const mocks = vi.hoisted(() => ({
   clearInstanceOverviewNodeWatcher: vi.fn(),
   announceSidekickConnectionChange: vi.fn(),
   failCdpRelayEndpointForNode: vi.fn(async () => {}),
+  notifyNodeProcessStreamNodeDisconnected: vi.fn(),
 }));
 
 vi.mock("../browser/cdp-relay/registry.js", () => ({
   failCdpRelayEndpointForNode: mocks.failCdpRelayEndpointForNode,
+}));
+vi.mock("../infra/node-process-streams.js", () => ({
+  notifyNodeProcessStreamNodeDisconnected: mocks.notifyNodeProcessStreamNodeDisconnected,
 }));
 vi.mock("../infra/skills-remote.js", () => ({ removeRemoteNodeInfo: mocks.removeRemoteNodeInfo }));
 vi.mock("./server/instance-overview-events.js", () => ({
@@ -49,6 +53,7 @@ describe("teardownNodeConnection", () => {
     // A CDP relay endpoint is a loopback socket onto a browser that has gone:
     // failed rather than detached, because there is nothing left to detach.
     expect(mocks.failCdpRelayEndpointForNode).toHaveBeenCalledWith("node-1", "the browser disconnected");
+    expect(mocks.notifyNodeProcessStreamNodeDisconnected).toHaveBeenCalledWith("node-1");
   });
 
   it("does nothing for a connection that had no node registered", () => {
@@ -64,6 +69,7 @@ describe("teardownNodeConnection", () => {
     expect(nodeUnsubscribeAll).not.toHaveBeenCalled();
     expect(mocks.clearInstanceOverviewNodeWatcher).not.toHaveBeenCalled();
     expect(mocks.failCdpRelayEndpointForNode).not.toHaveBeenCalled();
+    expect(mocks.notifyNodeProcessStreamNodeDisconnected).not.toHaveBeenCalled();
   });
 });
 

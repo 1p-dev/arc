@@ -986,6 +986,61 @@ describe("openNodeProcessStream", () => {
     expect(readOpenKeyPaths({ a: "/k/a" }, ["a"])).toEqual({ a: "/k/a" });
     expect(readOpenKeyPaths({ a: "/k/a" }, ["a", "b"])).toBeUndefined();
   });
+
+  it("aborts an in-flight open cleanly and kills the opened stream so no slot leaks", async () => {
+    const computer = fakeComputer();
+    const baseInvoke = computer.deps.invoke;
+    let releaseOpen: (() => void) | undefined;
+    const openStarted = new Promise<void>((resolve) => {
+      computer.deps.invoke = async (call) => {
+        if (call.command === "process.stream.open") {
+          resolve();
+          await new Promise<void>((done) => {
+            releaseOpen = done;
+          });
+        }
+        return baseInvoke(call);
+      };
+    });
+
+    const ac = new AbortController();
+    const opening = openNodeProcessStream(computer.deps, NODE, { ...launch, signal: ac.signal });
+    await openStarted;
+    ac.abort(new Error("caller aborted open"));
+    releaseOpen?.();
+
+    await expect(opening).rejects.toMatchObject({ code: "ABORTED", message: /process stream open aborted/i });
+    await vi.waitFor(() => expect(computer.calls.some((c) => c.command === "process.stream.kill")).toBe(true));
+    expect(nodeProcessStreamCount()).toBe(0);
+    expect(nodeProcessStreamCountForNode(NODE)).toBe(0);
+  });
+
+  it("aborts immediately during a SIDEKICK_STREAM_LIMIT slot wait when launch.signal fires", async () => {
+    const computer = fakeComputer();
+    computer.deps.streamLimitWaitMs = 10_000;
+    computer.deps.streamLimitPollMs = 5_000;
+    let openCalls = 0;
+    computer.deps.invoke = async (call) => {
+      if (call.command === "process.stream.open") {
+        openCalls += 1;
+        return {
+          ok: false,
+          error: {
+            code: SIDEKICK_STREAM_LIMIT,
+            message: "this connection already has 16 process streams, the most it may",
+          },
+        };
+      }
+      return { ok: true, payload: {} };
+    };
+
+    const ac = new AbortController();
+    const opening = openNodeProcessStream(computer.deps, NODE, { ...launch, signal: ac.signal });
+    await vi.waitFor(() => expect(openCalls).toBe(1));
+    ac.abort(new Error("wait cancelled"));
+    await expect(opening).rejects.toMatchObject({ code: "ABORTED", message: /process stream open aborted/i });
+    expect(nodeProcessStreamCount()).toBe(0);
+  });
 });
 
 describe("readRelayPath", () => {

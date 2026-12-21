@@ -1412,6 +1412,110 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
     },
 
     /**
+     * Peek the ready session heads that `claimReadyHeads` would claim next,
+     * without taking leases or consuming `consumeOnClaim` rows.
+     */
+    peekReadyHeads(params: {
+      now: number;
+      limit: number;
+      excludeSessionKeys?: readonly string[];
+      excludeDeliveryIds?: readonly string[];
+    }): Array<{
+      deliveryId: string;
+      sessionKey: string;
+      composerItem: boolean;
+      itemKind?: ComposerQueueItemKind;
+    }> {
+      if (params.limit <= 0) {
+        return [];
+      }
+      const excluded = [...new Set(params.excludeSessionKeys ?? [])];
+      const excludedIds = [...new Set(params.excludeDeliveryIds ?? [])];
+      const excludeSql =
+        excluded.length > 0 ? `AND current.session_key NOT IN (${excluded.map(() => "?").join(", ")})` : "";
+      const excludeIdSql =
+        excludedIds.length > 0 ? `AND current.delivery_id NOT IN (${excludedIds.map(() => "?").join(", ")})` : "";
+      const rows = db
+        .prepare(
+          `SELECT current.delivery_id, current.session_key, current.composer_item, current.item_kind
+             FROM session_input_queue current
+            WHERE current.available_at <= ?
+              AND (current.lease_expires_at IS NULL OR current.lease_expires_at <= ?)
+              ${excludeSql}
+              ${excludeIdSql}
+              AND NOT (
+                current.composer_item = 1
+                AND EXISTS (
+                  SELECT 1
+                    FROM session_composer_queue_state state
+                   WHERE state.session_key = current.session_key
+                     AND state.paused = 1
+                )
+              )
+              AND NOT (
+                current.composer_item = 1
+                AND current.item_kind = 'session-settings'
+                AND NOT EXISTS (
+                  SELECT 1
+                    FROM session_input_queue later
+                   WHERE later.session_key = current.session_key
+                     AND later.composer_item = 1
+                     AND later.item_kind = 'message'
+                     AND COALESCE(later.order_key, later.rowid) > COALESCE(current.order_key, current.rowid)
+                )
+              )
+              AND NOT EXISTS (
+                SELECT 1
+                  FROM session_input_queue earlier
+                 WHERE earlier.session_key = current.session_key
+                   AND ${earlierOrderSql("earlier", "current")}
+                   AND (current.composer_item = 1 OR earlier.composer_item = 0)
+                   AND NOT (
+                     ${ownerBypassSql("current")}
+                     AND NOT ${ownerBypassSql("earlier")}
+                     AND (earlier.lease_owner IS NULL OR earlier.lease_expires_at <= ?)
+                     AND (
+                       (earlier.cooldown_until IS NOT NULL AND earlier.available_at > ?)
+                       OR EXISTS (
+                         SELECT 1
+                           FROM session_input_queue parked
+                          WHERE parked.session_key = current.session_key
+                            AND parked.cooldown_until IS NOT NULL
+                            AND parked.available_at > ?
+                            AND (parked.lease_owner IS NULL OR parked.lease_expires_at <= ?)
+                            AND ${earlierOrderSql("parked", "earlier")}
+                       )
+                     )
+                   )
+              )
+            ORDER BY COALESCE(current.order_key, current.rowid) ASC, current.rowid ASC
+            LIMIT ?`,
+        )
+        .all(
+          params.now,
+          params.now,
+          ...excluded,
+          ...excludedIds,
+          params.now,
+          params.now,
+          params.now,
+          params.now,
+          params.limit,
+        ) as Array<{
+        delivery_id: string;
+        session_key: string;
+        composer_item: number | null;
+        item_kind: "message" | "session-settings" | null;
+      }>;
+      return rows.map((row) => ({
+        deliveryId: row.delivery_id,
+        sessionKey: row.session_key,
+        composerItem: row.composer_item === 1,
+        ...(row.item_kind ? { itemKind: row.item_kind } : {}),
+      }));
+    },
+
+    /**
      * How many session heads are ready to claim right now, excluding the given
      * sessions. Read-only: it claims nothing and takes no lease.
      *

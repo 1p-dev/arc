@@ -11,6 +11,7 @@ import {
 import { NodeProcessStreamInput } from "./node-process-stream-input.js";
 import { NodeProcessStreamRelay } from "./node-process-stream-relay.js";
 import {
+  describeSlotHolders,
   nodeProcessStreamCountForNode,
   nodeProcessStreamSlotGeneration,
   nodeProcessStreamSlotsFor,
@@ -107,6 +108,8 @@ export type NodeProcessLaunch = {
    * reclaimed, when idle, for an open that hit the cap. Never sent to the computer.
    */
   holder?: NodeProcessStreamHolder;
+  /** Optional abort signal cancelling a stream-cap wait or open cleanly without leaking a stream. Never sent to the computer. */
+  signal?: AbortSignal;
 };
 
 export type NodeProcessStream = {
@@ -157,9 +160,14 @@ const OUTPUT_HIGH_WATER_BYTES = 1024 * 1024;
 const OUTPUT_HARD_CAP_BYTES = 4 * 1024 * 1024;
 const STDERR_TAIL_BYTES = 8 * 1024;
 
-/** Wait until either a stream on `nodeId` ends past `seenGeneration`, or `delayMs` elapses. */
-async function waitForStreamSlot(nodeId: string, delayMs: number, seenGeneration: number): Promise<void> {
-  if (nodeProcessStreamSlotGeneration(nodeId) !== seenGeneration) {
+/** Wait until either a stream on `nodeId` ends past `seenGeneration`, `signal` aborts, or `delayMs` elapses. */
+async function waitForStreamSlot(
+  nodeId: string,
+  delayMs: number,
+  seenGeneration: number,
+  signal?: AbortSignal,
+): Promise<void> {
+  if (signal?.aborted || nodeProcessStreamSlotGeneration(nodeId) !== seenGeneration) {
     return;
   }
   await new Promise<void>((resolve) => {
@@ -171,10 +179,18 @@ async function waitForStreamSlot(nodeId: string, delayMs: number, seenGeneration
       settled = true;
       clearTimeout(timer);
       unsubscribe();
+      signal?.removeEventListener("abort", done);
       resolve();
     };
     const unsubscribe = onNodeProcessStreamSlotFreed(nodeId, done);
     const timer = setTimeout(done, delayMs);
+    if (signal) {
+      if (signal.aborted) {
+        done();
+        return;
+      }
+      signal.addEventListener("abort", done, { once: true });
+    }
     if (nodeProcessStreamSlotGeneration(nodeId) !== seenGeneration) {
       done();
     }
@@ -208,18 +224,7 @@ async function reclaimSlot(nodeId: string, forStreamId: string, forOwner: string
   return true;
 }
 
-const MAX_NAMED_HOLDERS = 16;
-
-/** The sentence a cap refusal ends with: who holds the computer's slots, as the gateway knows them. */
-export function describeSlotHolders(owners: readonly string[], unnamed: number): string {
-  if (owners.length === 0 && unnamed === 0) {
-    return "This gateway holds none of them, so they are another gateway's or still ending on the computer.";
-  }
-  const named = owners.slice(0, MAX_NAMED_HOLDERS);
-  const more = owners.length - named.length + unnamed;
-  const list = [...named, ...(more > 0 ? [`${more} more with no session named`] : [])].join(", ");
-  return `This gateway's streams there are held by: ${list}. Stop or end one of those sessions to free a slot.`;
-}
+export { describeSlotHolders };
 
 /** A stream as a log line names it: never its id, which is the handle that drives it. */
 export function processStreamLogTag(streamId: string): string {
@@ -380,15 +385,20 @@ export async function openNodeProcessStream(
     const limitGiveUpAt = Date.now() + limitWaitMs;
     let reclaimed = false;
     let pollMs = basePollMs;
+    if (launch.signal?.aborted) {
+      throw new NodeProcessStreamError("ABORTED", "process stream open aborted");
+    }
     let genBeforeOpen = nodeProcessStreamSlotGeneration(nodeId);
     opened = await call(SIDEKICK_PROCESS_STREAM_OPEN_VERB, openParams, OPEN_TIMEOUT_MS);
     // Only `process.stream.open` waits out Sidekick's per-connection stream cap (`SIDEKICK_STREAM_LIMIT`): after a roll
     // old streams drain and short-lived setup streams exit within seconds, so waiting for a slot lets resuming sessions
-    // proceed instead of failing immediately. Every other `SIDEKICK_*` refusal stays final, and a lost computer gives up.
+    // proceed instead of failing immediately. Every other `SIDEKICK_*` refusal stays final, and a lost computer or
+    // aborted caller gives up.
     while (
       !opened.ok &&
       opened.error.code === SIDEKICK_STREAM_LIMIT &&
       endReason === undefined &&
+      !launch.signal?.aborted &&
       deps.connected(nodeId) &&
       Date.now() < limitGiveUpAt
     ) {
@@ -404,6 +414,9 @@ export async function openNodeProcessStream(
       // waited for below, rather than letting go of every idle session in turn.
       if (!reclaimed && (await reclaimSlot(nodeId, streamId, launch.holder?.owner))) {
         reclaimed = true;
+        if (launch.signal?.aborted || !deps.connected(nodeId)) {
+          break;
+        }
         genBeforeOpen = nodeProcessStreamSlotGeneration(nodeId);
         opened = await call(SIDEKICK_PROCESS_STREAM_OPEN_VERB, openParams, OPEN_TIMEOUT_MS);
         continue;
@@ -414,10 +427,10 @@ export async function openNodeProcessStream(
           break;
         }
         const delayMs = Math.min(remaining, Math.max(1, Math.round(pollMs * (0.75 + Math.random() * 0.5))));
-        await waitForStreamSlot(nodeId, delayMs, genBeforeOpen);
+        await waitForStreamSlot(nodeId, delayMs, genBeforeOpen, launch.signal);
         pollMs = Math.min(Math.max(basePollMs, MAX_STREAM_LIMIT_POLL_MS), pollMs * 2);
       }
-      if (endReason !== undefined || !deps.connected(nodeId) || Date.now() >= limitGiveUpAt) {
+      if (endReason !== undefined || launch.signal?.aborted || !deps.connected(nodeId) || Date.now() >= limitGiveUpAt) {
         break;
       }
       genBeforeOpen = nodeProcessStreamSlotGeneration(nodeId);
@@ -430,6 +443,10 @@ export async function openNodeProcessStream(
     zeroOpenKeys();
   }
   if (!opened.ok) {
+    if (launch.signal?.aborted) {
+      finish("aborted", null, undefined, false, "ABORTED");
+      throw new NodeProcessStreamError("ABORTED", "process stream open aborted");
+    }
     finish("refused", null, undefined, false, opened.error.code);
     if (opened.error.code === SIDEKICK_STREAM_LIMIT) {
       const slots = nodeProcessStreamSlotsFor(nodeId);
@@ -445,6 +462,11 @@ export async function openNodeProcessStream(
     throw opened.error;
   }
   streamOpen = true;
+  if (launch.signal?.aborted) {
+    // Aborted while `process.stream.open` was already in flight: kill the stream on the computer immediately so no slot leaks.
+    finish("aborted", null, undefined, true, "ABORTED");
+    throw new NodeProcessStreamError("ABORTED", "process stream open aborted");
+  }
   if (endReason !== undefined) {
     // The stream exited on the computer before `process.stream.open` answered, so `finish` ran before `streamOpen`
     // was set and could not wake slot waiters yet.

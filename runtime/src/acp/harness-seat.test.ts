@@ -9,6 +9,15 @@ import { planHarnessUpdate } from "../agents/agent-harness/update.js";
 import { ANTIGRAVITY_HARNESS, CODEX_HARNESS, type HarnessDefinition } from "../canon/harnesses/index.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { maybeMarkHarnessDoneAtRunEnd } from "../gateway/harness-done-reap.js";
+import {
+  nodeProcessStreamCountForNode,
+  nodeProcessStreamQueueLength,
+  notifyNodeProcessStreamNodeDisconnected,
+  notifyNodeProcessStreamSlotFreed,
+  notifyNodeProcessStreamSlotIdle,
+  registerNodeProcessStream,
+  resetNodeProcessStreamsForTests,
+} from "../infra/node-process-streams.js";
 import { setLockServiceDepsForTests } from "../locks/service-state.js";
 import { claimLock, listActiveLocksForResource, lockStatus, releaseLock } from "../locks/service.js";
 import {
@@ -32,6 +41,7 @@ import {
   releaseHarnessSeat,
   resetHarnessSeatRegistryForTests,
   resolveAgentHarnessSeat,
+  setHarnessSessionStreamWaiting,
   sweepTrackedHarnessSeats,
 } from "./harness-seat.js";
 import { registerAcpRuntimeBackend, unregisterAcpRuntimeBackend } from "./runtime/registry.js";
@@ -109,6 +119,7 @@ beforeEach(() => {
   closePlayerOneDb();
   resetHarnessSeatRegistryForTests();
   resetHarnessSessionKeysForTests();
+  resetNodeProcessStreamsForTests();
   deliveredNotices = [];
   setLockServiceDepsForTests({
     deliver: async (params) => {
@@ -423,16 +434,17 @@ describe("harness machine seat claiming, queueing, refusing, death, and boot rec
           : null;
       },
       upsertSessionMeta: async ({ sessionKey, mutate, sessionTarget }) => {
-        const current = persisted.get(sessionKey) as { acp?: unknown } | undefined;
+        const current = persisted.get(sessionKey) as { acp?: unknown; sessionTarget?: unknown } | undefined;
         const nextAcp = mutate(current?.acp as never, current as never);
         if (nextAcp === undefined) {
           return current as never;
         }
+        const preservedTarget = sessionTarget ?? current?.sessionTarget;
         const row = {
           sessionId: `sid-${sessionKey}`,
           updatedAt: Date.now(),
           acp: nextAcp,
-          ...(sessionTarget ? { sessionTarget } : {}),
+          ...(preservedTarget ? { sessionTarget: preservedTarget } : {}),
         };
         persisted.set(sessionKey, row);
         return row as never;
@@ -961,16 +973,17 @@ describe("done-session fast own-process reaper (T-1213 Part 2)", () => {
           : null;
       },
       upsertSessionMeta: async ({ sessionKey, mutate, sessionTarget }) => {
-        const current = persisted.get(sessionKey) as { acp?: unknown } | undefined;
+        const current = persisted.get(sessionKey) as { acp?: unknown; sessionTarget?: unknown } | undefined;
         const nextAcp = mutate(current?.acp as never, current as never);
         if (nextAcp === undefined) {
           return current as never;
         }
+        const preservedTarget = sessionTarget ?? current?.sessionTarget;
         const row = {
           sessionId: `sid-${sessionKey}`,
           updatedAt: Date.now(),
           acp: nextAcp,
-          ...(sessionTarget ? { sessionTarget } : {}),
+          ...(preservedTarget ? { sessionTarget: preservedTarget } : {}),
         };
         persisted.set(sessionKey, row);
         return row as never;
@@ -1071,16 +1084,17 @@ describe("done-session fast own-process reaper (T-1213 Part 2)", () => {
           : null;
       },
       upsertSessionMeta: async ({ sessionKey, mutate, sessionTarget }) => {
-        const current = persisted.get(sessionKey) as { acp?: unknown } | undefined;
+        const current = persisted.get(sessionKey) as { acp?: unknown; sessionTarget?: unknown } | undefined;
         const nextAcp = mutate(current?.acp as never, current as never);
         if (nextAcp === undefined) {
           return current as never;
         }
+        const preservedTarget = sessionTarget ?? current?.sessionTarget;
         const row = {
           sessionId: `sid-${sessionKey}`,
           updatedAt: Date.now(),
           acp: nextAcp,
-          ...(sessionTarget ? { sessionTarget } : {}),
+          ...(preservedTarget ? { sessionTarget: preservedTarget } : {}),
         };
         persisted.set(sessionKey, row);
         return row as never;
@@ -1239,16 +1253,17 @@ describe("done-session fast own-process reaper (T-1213 Part 2)", () => {
           : null;
       },
       upsertSessionMeta: async ({ sessionKey, mutate, sessionTarget }) => {
-        const current = persisted.get(sessionKey) as { acp?: unknown } | undefined;
+        const current = persisted.get(sessionKey) as { acp?: unknown; sessionTarget?: unknown } | undefined;
         const nextAcp = mutate(current?.acp as never, current as never);
         if (nextAcp === undefined) {
           return current as never;
         }
+        const preservedTarget = sessionTarget ?? current?.sessionTarget;
         const row = {
           sessionId: `sid-${sessionKey}`,
           updatedAt: Date.now(),
           acp: nextAcp,
-          ...(sessionTarget ? { sessionTarget } : {}),
+          ...(preservedTarget ? { sessionTarget: preservedTarget } : {}),
         };
         persisted.set(sessionKey, row);
         return row as never;
@@ -1333,5 +1348,407 @@ describe("done-session fast own-process reaper (T-1213 Part 2)", () => {
     // Another session can claim the freed seat immediately.
     const nextClaim = await claimHarnessSeatForStart({ sessionKey: SESSION_1 });
     expect(nextClaim.status).toBe("held");
+  });
+
+  it("keeps a seated session held past the unstarted-seat grace while it waits in the stream-cap FIFO", async () => {
+    await setAgentHarness({
+      ...defaultAgentHarnessRow(AGENT_ID, "codex"),
+      seat: { resource: RESOURCE, seats: 2, onFull: "queue" },
+    });
+    let nowMs = 1_700_000_000_000;
+    await claimHarnessSeatForStart({ sessionKey: SESSION_1, now: () => nowMs });
+    setHarnessSessionStreamWaiting(SESSION_1, true);
+
+    // Past the 60 s unstarted grace: still held because it is waiting for a Sidekick stream slot.
+    nowMs += 65_000;
+    expect(
+      await sweepTrackedHarnessSeats({
+        sessionState: () => ({ alive: false, started: false, inUse: false }),
+        now: () => nowMs,
+      }),
+    ).toEqual({ renewed: 0, released: 0 });
+    expect((await lockStatus(RESOURCE)).map((r) => r.sessionKey)).toEqual([SESSION_1]);
+
+    // Past the renewal interval: seat TTL is renewed while stream-waiting.
+    nowMs += HARNESS_SEAT_RENEW_INTERVAL_MS + 1_000;
+    expect(
+      await sweepTrackedHarnessSeats({
+        sessionState: () => ({ alive: false, started: false, inUse: false }),
+        now: () => nowMs,
+      }),
+    ).toEqual({ renewed: 1, released: 0 });
+
+    // Once stream-waiting clears without a process starting, the unstarted grace sweeps it normally.
+    setHarnessSessionStreamWaiting(SESSION_1, false);
+    expect(
+      await sweepTrackedHarnessSeats({
+        sessionState: () => ({ alive: false, started: false, inUse: false }),
+        now: () => nowMs,
+      }),
+    ).toEqual({ renewed: 0, released: 1 });
+    expect(await lockStatus(RESOURCE)).toEqual([]);
+  });
+
+  it("queues starts and resumes in one per-computer FIFO across 1p and Local seat resources, and cleans up on disconnect, abort, and timeout", async () => {
+    const AGENT_1P = "agy-1p-seat";
+    const AGENT_LOCAL = "agy-local-seat";
+    const RES_1P = "machine:pc-1p-seats";
+    const RES_LOCAL = "machine:pc-local-seats";
+    const NODE_PC = "node-pc-shared";
+    const S_LOCAL = `agent:${AGENT_LOCAL}:acp:33333333-3333-4333-8333-333333333333`;
+    const S_1P = `agent:${AGENT_1P}:acp:44444444-4444-4444-8444-444444444444`;
+    const S_ABORT = `agent:${AGENT_1P}:acp:55555555-5555-4555-8555-555555555555`;
+    const S_DC = `agent:${AGENT_1P}:acp:66666666-6666-4666-8666-666666666666`;
+    const S_TIMEOUT = `agent:${AGENT_1P}:acp:77777777-7777-4777-8777-777777777777`;
+
+    await setAgentHarness({
+      ...defaultAgentHarnessRow(AGENT_1P, "codex"),
+      seat: { resource: RES_1P, seats: 2, onFull: "queue" },
+    });
+    await setAgentHarness({
+      ...defaultAgentHarnessRow(AGENT_LOCAL, "codex"),
+      seat: { resource: RES_LOCAL, seats: 2, onFull: "queue" },
+    });
+    for (const sk of [S_LOCAL, S_1P, S_ABORT, S_DC, S_TIMEOUT]) {
+      seedEndpoint(sk);
+    }
+
+    const logPath = path.join(dir, "acp-stream-fifo.jsonl");
+    const computerHome = path.join(dir, "computer-home");
+    const workdir = path.join(computerHome, ".player-one", "agents", "shared-pc");
+    fs.mkdirSync(workdir, { recursive: true });
+
+    let connected = true;
+    const computer = { name: "PC", nodeId: NODE_PC, reach: "computer" as const };
+    const localTransport = new LocalProcessTransport();
+    let streamSeq = 0;
+    const streamTrackingTransport: AcpTransport = {
+      async open(launch: AcpLaunch) {
+        streamSeq += 1;
+        const streamId = `test-stream-${streamSeq}`;
+        const ch = await localTransport.open(launch);
+        const release = registerNodeProcessStream(streamId, {
+          nodeId: NODE_PC,
+          onOutput: () => {},
+          onExit: () => {},
+          onBroken: () => {},
+          ...(launch.holder ? { holder: launch.holder } : {}),
+        });
+        let released = false;
+        const free = () => {
+          if (released) {
+            return;
+          }
+          released = true;
+          release();
+          notifyNodeProcessStreamSlotFreed(NODE_PC);
+        };
+        void ch.exited.finally(free);
+        const origStop = ch.stop.bind(ch);
+        return Object.assign(Object.create(Object.getPrototypeOf(ch)), ch, {
+          stop: async () => {
+            try {
+              await origStop();
+            } finally {
+              free();
+            }
+          },
+        }) as AcpChannel;
+      },
+    };
+    const activeRuntime = new ArcHarnessRuntime({
+      definitionOf: (agent) => (agent === "codex" ? fakeCodexDefinition(logPath) : undefined),
+      sharedProcessCwd: () => dir,
+      ownProcessIdleMs: 0,
+      doneProcessIdleMs: 0,
+      ownProcessIdleSweepMs: 60 * 60_000,
+      streamLimitCap: 1,
+      computer: {
+        transport: () => streamTrackingTransport,
+        facts: () => ({ connected, platform: "linux", displayName: computer.name, relay: true }),
+        publicEndpoints: () => ({
+          anthropic: "https://example.test/proxy/anthropic",
+          openai: "https://example.test/proxy/openai/v1",
+        }),
+        ensureHome: async () => workdir,
+        writeFolder: async ({ harness, folder, files }) => {
+          const target = path.join(computerHome, ".player-one", "harnesses", harness, ...folder.split("/"));
+          fs.mkdirSync(target, { recursive: true, mode: 0o700 });
+          for (const [name, content] of Object.entries(files)) {
+            fs.writeFileSync(path.join(target, name), content, { mode: 0o600 });
+          }
+          return target;
+        },
+      },
+    });
+    runtime = activeRuntime;
+    registerAcpRuntimeBackend({ id: "arc", runtime: activeRuntime });
+    const cfg: PlayerOneConfig = {
+      acp: { enabled: true, backend: "arc", dispatch: { enabled: true } },
+    };
+
+    const persisted = new Map<string, Record<string, unknown>>();
+    const manager = new AcpSessionManager({
+      ...DEFAULT_DEPS,
+      streamSlotWaitMs: 5_000,
+      streamSlotPollMs: 5_000,
+      readSessionEntry: ({ cfg: readCfg, sessionKey }) => {
+        const entry = persisted.get(sessionKey);
+        return entry
+          ? ({ cfg: readCfg, storePath: "", sessionKey, storeSessionKey: sessionKey, entry, acp: entry.acp } as never)
+          : null;
+      },
+      upsertSessionMeta: async ({ sessionKey, mutate, sessionTarget }) => {
+        const current = persisted.get(sessionKey) as { acp?: unknown; sessionTarget?: unknown } | undefined;
+        const nextAcp = mutate(current?.acp as never, current as never);
+        if (nextAcp === undefined) {
+          return current as never;
+        }
+        const preservedTarget = sessionTarget ?? current?.sessionTarget;
+        const row = {
+          sessionId: `sid-${sessionKey}`,
+          updatedAt: Date.now(),
+          acp: nextAcp,
+          ...(preservedTarget ? { sessionTarget: preservedTarget } : {}),
+        };
+        persisted.set(sessionKey, row);
+        return row as never;
+      },
+      listAcpSessions: async () => [],
+      requireRuntimeBackend: () => ({ id: "arc", runtime: activeRuntime }),
+      harnessEndpoint: {
+        ...DEFAULT_DEPS.harnessEndpoint,
+        routingAccount: async () => "routes",
+        wasRouted: async () => true,
+        servedModels: async () => ({ main: "gpt-5.4", served: [] }),
+        stopOf: async () => undefined,
+        ensureKey: async () => true,
+        endKey: async () => {},
+      },
+      harnessSessionStart: async ({ cwd }) => ({
+        cwd: cwd ?? workdir,
+        additionalDirectories: [],
+        readOnly: false,
+        computer,
+      }),
+      harnessAgentRouting: async () => ({ machine: "pc" }),
+    });
+
+    // Occupy the computer's sole stream slot with an active (non-reclaimable mid-turn) stream.
+    let holderBusy = true;
+    let holderReclaimed = false;
+    let releaseHolder: (() => void) | undefined;
+    releaseHolder = registerNodeProcessStream("stream-busy-holder", {
+      nodeId: NODE_PC,
+      onOutput: () => {},
+      onExit: () => {},
+      onBroken: () => {},
+      holder: {
+        owner: "agent:existing:busy",
+        idleSince: () => (holderBusy ? undefined : 1_000),
+        reclaim: async () => {
+          holderReclaimed = true;
+          releaseHolder?.();
+          notifyNodeProcessStreamSlotFreed(NODE_PC);
+        },
+      },
+    });
+
+    // 1. Both sides' seats are free, but the computer's stream cap is full: initializeSession reports stream wait.
+    const initLocal = await manager.initializeSession({
+      cfg,
+      sessionKey: S_LOCAL,
+      agent: "codex",
+      mode: "persistent",
+      cwd: workdir,
+    });
+    expect(initLocal.seatWait).toMatchObject({
+      resource: `stream:${NODE_PC}`,
+      seats: 1,
+      held: 1,
+      position: 1,
+      ahead: 0,
+    });
+    // Seat is held while waiting for the stream slot.
+    expect((await lockStatus(RES_LOCAL)).map((r) => r.sessionKey)).toEqual([S_LOCAL]);
+
+    const init1p = await manager.initializeSession({
+      cfg,
+      sessionKey: S_1P,
+      agent: "codex",
+      mode: "persistent",
+      cwd: workdir,
+    });
+    expect(init1p.seatWait).toMatchObject({ resource: `stream:${NODE_PC}`, seats: 1, held: 1 });
+    expect((await lockStatus(RES_1P)).map((r) => r.sessionKey)).toEqual([S_1P]);
+
+    // 2. Fairness: Local enters the shared per-computer FIFO first, 1p enters second; Local runs first once the holder goes idle.
+    const startOrder: string[] = [];
+    const localStatuses: string[] = [];
+    const onePStatuses: string[] = [];
+    const turnLocal = manager.runTurn({
+      cfg,
+      sessionKey: S_LOCAL,
+      text: "local-first",
+      mode: "prompt",
+      requestId: "req-local",
+      onEvent: (event) => {
+        if (event.type === "status") {
+          localStatuses.push(event.text);
+        }
+        if (event.type === "done") {
+          startOrder.push("local");
+        }
+      },
+    });
+    await vi.waitFor(() => expect(nodeProcessStreamQueueLength(NODE_PC)).toBe(1));
+    expect(localStatuses.some((line) => /stream/i.test(line))).toBe(true);
+
+    const turn1p = manager.runTurn({
+      cfg,
+      sessionKey: S_1P,
+      text: "1p-second",
+      mode: "prompt",
+      requestId: "req-1p",
+      onEvent: (event) => {
+        if (event.type === "status") {
+          onePStatuses.push(event.text);
+        }
+        if (event.type === "done") {
+          startOrder.push("1p");
+        }
+      },
+    });
+    await vi.waitFor(() => expect(nodeProcessStreamQueueLength(NODE_PC)).toBe(2));
+
+    // Mid-turn holder is never reclaimed while busy.
+    notifyNodeProcessStreamSlotIdle(NODE_PC);
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    expect(holderReclaimed).toBe(false);
+
+    // Once the holder finishes its turn and goes idle, FIFO head (Local) reclaims it and completes; then 1p runs.
+    holderBusy = false;
+    notifyNodeProcessStreamSlotIdle(NODE_PC);
+    await turnLocal;
+    await turn1p;
+    expect(holderReclaimed).toBe(true);
+    expect(startOrder).toEqual(["local", "1p"]);
+
+    // Close Local and 1p sessions so seats and processes are clean for the refusal tests.
+    await manager.closeSession({ cfg, sessionKey: S_LOCAL, reason: "done" });
+    await manager.closeSession({ cfg, sessionKey: S_1P, reason: "done" });
+
+    // 3. Re-occupy the sole stream slot and verify pre-claim streamGate detects full cap on resume.
+    const releaseBlocker = registerNodeProcessStream("stream-blocker-2", {
+      nodeId: NODE_PC,
+      onOutput: () => {},
+      onExit: () => {},
+      onBroken: () => {},
+      holder: { owner: "agent:blocker:busy" },
+    });
+    const streamGate = manager.createSessionInputStreamGate({ getConfig: () => cfg });
+    const resumeDecision = streamGate.check(S_1P);
+    expect(resumeDecision.kind).toBe("wait");
+
+    // 4. Abort while waiting in stream FIFO releases the held seat and empties the queue.
+    await manager.initializeSession({ cfg, sessionKey: S_ABORT, agent: "codex", mode: "persistent", cwd: workdir });
+    const abortAc = new AbortController();
+    const abortedTurn = manager.runTurn({
+      cfg,
+      sessionKey: S_ABORT,
+      text: "abort while waiting",
+      mode: "prompt",
+      requestId: "req-abort-stream",
+      signal: abortAc.signal,
+    });
+    await vi.waitFor(() => expect(nodeProcessStreamQueueLength(NODE_PC)).toBe(1));
+    abortAc.abort();
+    await expect(abortedTurn).rejects.toThrow(/cancelled|aborted/i);
+    expect(nodeProcessStreamQueueLength(NODE_PC)).toBe(0);
+    expect(await lockStatus(RES_1P)).toEqual([]);
+
+    // 5. Timeout while waiting in stream FIFO names holders, frees seat, and leaves queue empty.
+    const shortTimeoutManager = new AcpSessionManager({
+      ...DEFAULT_DEPS,
+      streamSlotWaitMs: 40,
+      streamSlotPollMs: 10,
+      readSessionEntry: ({ cfg: readCfg, sessionKey }) => {
+        const entry = persisted.get(sessionKey);
+        return entry
+          ? ({ cfg: readCfg, storePath: "", sessionKey, storeSessionKey: sessionKey, entry, acp: entry.acp } as never)
+          : null;
+      },
+      upsertSessionMeta: async ({ sessionKey, mutate, sessionTarget }) => {
+        const current = persisted.get(sessionKey) as { acp?: unknown; sessionTarget?: unknown } | undefined;
+        const nextAcp = mutate(current?.acp as never, current as never);
+        if (nextAcp === undefined) {
+          return current as never;
+        }
+        const preservedTarget = sessionTarget ?? current?.sessionTarget;
+        const row = {
+          sessionId: `sid-${sessionKey}`,
+          updatedAt: Date.now(),
+          acp: nextAcp,
+          ...(preservedTarget ? { sessionTarget: preservedTarget } : {}),
+        };
+        persisted.set(sessionKey, row);
+        return row as never;
+      },
+      listAcpSessions: async () => [],
+      requireRuntimeBackend: () => ({ id: "arc", runtime: activeRuntime }),
+      harnessEndpoint: {
+        ...DEFAULT_DEPS.harnessEndpoint,
+        routingAccount: async () => "routes",
+        wasRouted: async () => true,
+        servedModels: async () => ({ main: "gpt-5.4", served: [] }),
+        stopOf: async () => undefined,
+        ensureKey: async () => true,
+        endKey: async () => {},
+      },
+      harnessSessionStart: async ({ cwd }) => ({
+        cwd: cwd ?? workdir,
+        additionalDirectories: [],
+        readOnly: false,
+        computer,
+      }),
+      harnessAgentRouting: async () => ({ machine: "pc" }),
+    });
+    await shortTimeoutManager.initializeSession({
+      cfg,
+      sessionKey: S_TIMEOUT,
+      agent: "codex",
+      mode: "persistent",
+      cwd: workdir,
+    });
+    await expect(
+      shortTimeoutManager.runTurn({
+        cfg,
+        sessionKey: S_TIMEOUT,
+        text: "timeout while waiting",
+        mode: "prompt",
+        requestId: "req-timeout-stream",
+      }),
+    ).rejects.toThrow(/agent:blocker:busy/i);
+    expect(nodeProcessStreamQueueLength(NODE_PC)).toBe(0);
+    expect(await lockStatus(RES_1P)).toEqual([]);
+
+    // 6. Computer disconnect while waiting fails promptly, frees the seat, and empties the queue.
+    await manager.initializeSession({ cfg, sessionKey: S_DC, agent: "codex", mode: "persistent", cwd: workdir });
+    const dcTurn = manager.runTurn({
+      cfg,
+      sessionKey: S_DC,
+      text: "disconnect while waiting",
+      mode: "prompt",
+      requestId: "req-dc-stream",
+    });
+    await vi.waitFor(() => expect(nodeProcessStreamQueueLength(NODE_PC)).toBe(1));
+    connected = false;
+    notifyNodeProcessStreamNodeDisconnected(NODE_PC);
+    await expect(dcTurn).rejects.toThrow(/PC disconnected/i);
+    expect(nodeProcessStreamQueueLength(NODE_PC)).toBe(0);
+    expect(await lockStatus(RES_1P)).toEqual([]);
+
+    releaseBlocker();
+    expect(nodeProcessStreamCountForNode(NODE_PC)).toBe(0);
   });
 });

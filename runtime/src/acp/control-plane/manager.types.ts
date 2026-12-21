@@ -237,6 +237,10 @@ export type AcpSessionManagerDeps = {
    * (`manager.hand-over.ts`). Absent, the real one, loaded on a harness session's first route.
    */
   harnessAgentRouting?: (sessionKey: string) => Promise<HarnessAgentRouting | undefined>;
+  /** Optional fallback wait cap in ms for paired-computer stream-slot queueing when no `seat.waitMinutes` is set (tests). */
+  streamSlotWaitMs?: number;
+  /** Optional poll interval in ms for paired-computer stream-slot queueing (tests). */
+  streamSlotPollMs?: number;
 };
 
 export const DEFAULT_DEPS: AcpSessionManagerDeps = {

@@ -39,6 +39,8 @@ export type AcpLaunch = {
    * it. A transport with no cap ignores it.
    */
   holder?: NodeProcessStreamHolder;
+  /** Optional abort signal cancelling a stream-cap wait or open without leaking a stream. */
+  signal?: AbortSignal;
 };
 
 /** One pre-spawn Vault key file passed on `AcpLaunch.keys`. */

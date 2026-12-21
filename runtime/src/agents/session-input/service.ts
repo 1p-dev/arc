@@ -52,6 +52,7 @@ import type {
   SessionInputRunAuthority,
   SessionInputSteerMode,
   SessionInputSteerRetry,
+  SessionInputStreamGate,
   StoredSessionInputPayload,
 } from "./types.js";
 import type { PersistedUserMessage } from "./user-message-persisted.js";
@@ -224,6 +225,13 @@ export type SessionInputDeliveryDeps = {
    * pending in the queue). Errors are logged and never undo the drop.
    */
   onDroppedBeforeDelivery?: (item: QueuedSessionInput, reason: string) => Promise<void> | void;
+  /**
+   * Pre-claim stream-slot gate for paired-computer harnesses. When a session's
+   * computer is at its process-stream cap, returning `{ kind: "wait" }` leaves
+   * the row unconsumed in SQLite until a stream slot is granted so waking
+   * messages (including `consumeOnClaim` rows) survive a gateway restart.
+   */
+  streamGate?: SessionInputStreamGate;
   /**
    * Whether the gateway is draining for a stop or a restart. From then on the
    * service claims nothing, and a turn that fails before its input reaches the
@@ -694,6 +702,11 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
   const inFlight = new Map<string, Promise<void>>();
   const inFlightInterrupts = new Map<string, Promise<void>>();
   const inFlightReconciles = new Map<string, Promise<void>>();
+  const streamWaiting = new Map<
+    string,
+    { deliveryId: string; composerItem: boolean; controller: AbortController; task: Promise<void> }
+  >();
+  const streamWaitTerminalFailure = new Map<string, Error>();
   // In-process only, by design: a restart loses the budget and the item falls
   // back to the queued turn exactly as it did before old tracker #627.
   const steerRetries = new Map<string, SessionInputSteerRetry>();
@@ -1071,13 +1084,13 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
   const fail = async (
     item: QueuedSessionInput,
     error: unknown,
-    opts?: { confirmedUnpersisted?: boolean },
+    opts?: { confirmedUnpersisted?: boolean; forceTerminal?: boolean },
   ): Promise<void> => {
     if (stopped) {
       return;
     }
     if (item.consumedOnClaim) {
-      if (requeueConsumeOnClaimOnce(item, error, opts)) {
+      if (!opts?.forceTerminal && requeueConsumeOnClaimOnce(item, error, opts)) {
         return;
       }
       deps.logger.warn(
@@ -1166,7 +1179,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       return;
     }
     // No model could serve the turn, for a reason that passes: wait it out for minutes, not seconds (T-1206).
-    const outage = isModelOutageFailure(error);
+    const outage = opts?.forceTerminal ? false : isModelOutageFailure(error);
     const outageAt = outage
       ? outageRetryAt({
           attempts: nextAttempts,
@@ -1176,7 +1189,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
           policy: outagePolicy,
         })
       : null;
-    const terminal = outage ? outageAt === null : nextAttempts >= maxAttempts;
+    const terminal = opts?.forceTerminal === true ? true : outage ? outageAt === null : nextAttempts >= maxAttempts;
     const retryInMs = outageAt !== null ? Math.max(1, outageAt - failedAt) : Math.max(1, retryDelayMs(nextAttempts));
     const failure = errorText(error);
     const recordedAttempts = deps.store.recordFailure({
@@ -1376,6 +1389,10 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
   };
 
   const processOne = async (item: QueuedSessionInput): Promise<void> => {
+    const gateFailure = streamWaitTerminalFailure.get(item.sessionKey);
+    if (gateFailure) {
+      streamWaitTerminalFailure.delete(item.sessionKey);
+    }
     if (await discardedBeforeHalt(item)) {
       return;
     }
@@ -1527,6 +1544,15 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       }
       if (beforeSteer !== "keep") {
         await fail(item, beforeSteer.error);
+        return;
+      }
+
+      if (gateFailure) {
+        if (holdForNextProcess(item, "stream-wait-during-drain")) {
+          liveComposerStates.delete(item.deliveryId);
+          return;
+        }
+        await fail(item, gateFailure, { confirmedUnpersisted: true, forceTerminal: true });
         return;
       }
 
@@ -2195,6 +2221,15 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     }
   };
 
+  const abortStreamWait = (sessionKey: string): void => {
+    const entry = streamWaiting.get(sessionKey);
+    if (!entry) {
+      return;
+    }
+    streamWaiting.delete(sessionKey);
+    entry.controller.abort(new Error("session input stream wait cancelled"));
+  };
+
   // The queue logged nothing while an item waited, so a 13-minute starvation
   // left no trace in the journal (old tracker #595). This makes the wait
   // visible without spamming: at most one line per interval while blocked.
@@ -2204,7 +2239,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     try {
       waiting = deps.store.countReadyHeads({
         now: now(),
-        excludeSessionKeys: [...inFlightSessions],
+        excludeSessionKeys: [...inFlightSessions, ...streamWaiting.keys()],
       });
     } catch {
       return;
@@ -2333,23 +2368,118 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     // Once the gateway drains for a stop or a restart, anything claimed now
     // would only be refused (mai, 2026-11-10): what arrives waits in 1p.db, and
     // the next process delivers it when it starts the queue.
-    if (!started || stopped || draining || isGatewayDraining()) {
+    if (!started || stopped || draining) {
+      return;
+    }
+    if (isGatewayDraining()) {
+      for (const sessionKey of Array.from(streamWaiting.keys())) {
+        abortStreamWait(sessionKey);
+      }
       return;
     }
     draining = true;
     try {
+      const haltedSessions = heldByHalt();
+      if (haltedSessions.length > 0 && streamWaiting.size > 0) {
+        const haltedSet = new Set(haltedSessions.map((key) => key.toLowerCase()));
+        for (const sessionKey of Array.from(streamWaiting.keys())) {
+          if (haltedSet.has(sessionKey.toLowerCase())) {
+            abortStreamWait(sessionKey);
+          }
+        }
+      }
       // Capacity now bounds concurrent DISPATCH, not concurrent run-lifetime: a
       // slot is held only until its turn dispatches (see `capacityHeld`).
       const capacity = maxConcurrent() - capacityHeld.size;
       if (capacity <= 0) {
         logBlockedWaiters();
       } else {
+        if (deps.streamGate && typeof deps.store.peekReadyHeads === "function") {
+          const checkedProceed = new Set<string>();
+          for (;;) {
+            const needed = capacity - checkedProceed.size;
+            if (needed <= 0) {
+              break;
+            }
+            const readyHeads = deps.store.peekReadyHeads({
+              now: now(),
+              limit: needed,
+              excludeSessionKeys: [...inFlightSessions, ...haltedSessions, ...streamWaiting.keys(), ...checkedProceed],
+              excludeDeliveryIds: [...inFlightReconciles.keys()],
+            });
+            if (readyHeads.length === 0) {
+              break;
+            }
+            let gatedAny = false;
+            for (const head of readyHeads) {
+              if (
+                streamWaitTerminalFailure.has(head.sessionKey) ||
+                (head.composerItem && head.itemKind === "session-settings")
+              ) {
+                checkedProceed.add(head.sessionKey);
+                continue;
+              }
+              const decision = deps.streamGate.check(head.sessionKey);
+              if (decision.kind !== "wait") {
+                checkedProceed.add(head.sessionKey);
+                continue;
+              }
+              gatedAny = true;
+              const controller = new AbortController();
+              const task = withoutCallerScopes(() =>
+                decision
+                  .wait(controller.signal)
+                  .then((outcome) => {
+                    const current = streamWaiting.get(head.sessionKey);
+                    if (current?.controller === controller) {
+                      streamWaiting.delete(head.sessionKey);
+                    }
+                    if (outcome.outcome === "granted") {
+                      if (stopped || isGatewayDraining() || controller.signal.aborted) {
+                        outcome.release?.();
+                        return;
+                      }
+                      kick();
+                      return;
+                    }
+                    if (outcome.outcome === "aborted" || stopped || isGatewayDraining() || controller.signal.aborted) {
+                      return;
+                    }
+                    streamWaitTerminalFailure.set(head.sessionKey, outcome.error);
+                    kick();
+                  })
+                  .catch((error) => {
+                    const current = streamWaiting.get(head.sessionKey);
+                    if (current?.controller === controller) {
+                      streamWaiting.delete(head.sessionKey);
+                    }
+                    if (stopped || isGatewayDraining() || controller.signal.aborted) {
+                      return;
+                    }
+                    deps.logger.warn(
+                      `session input stream gate wait failed unexpectedly: sessionKey=${head.sessionKey} ${errorText(error)}`,
+                    );
+                    kick();
+                  }),
+              );
+              streamWaiting.set(head.sessionKey, {
+                deliveryId: head.deliveryId,
+                composerItem: head.composerItem,
+                controller,
+                task,
+              });
+            }
+            if (!gatedAny) {
+              break;
+            }
+          }
+        }
         const claimed = deps.store.claimReadyHeads({
           owner,
           now: now(),
           leaseMs,
           limit: capacity,
-          excludeSessionKeys: [...inFlightSessions, ...heldByHalt()],
+          excludeSessionKeys: [...inFlightSessions, ...haltedSessions, ...streamWaiting.keys()],
           excludeDeliveryIds: [...inFlightReconciles.keys()],
         });
         for (const item of claimed) {
@@ -2431,6 +2561,10 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         }
       }
       deliveryControllers.get(status.deliveryId)?.abort(new Error("session input delivery cancelled"));
+      if (streamWaiting.get(normalized.sessionKey)?.deliveryId === status.deliveryId) {
+        abortStreamWait(normalized.sessionKey);
+        kick();
+      }
       return deps.store.cancel(normalized, { now: now() });
     },
 
@@ -2537,6 +2671,10 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         controller.abort();
       }
       deliveryControllers.clear();
+      for (const sessionKey of Array.from(streamWaiting.keys())) {
+        abortStreamWait(sessionKey);
+      }
+      streamWaitTerminalFailure.clear();
       steerRetries.clear();
     },
 
@@ -2784,6 +2922,9 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         }
         liveComposerStates.delete(existing.deliveryId);
         deliveryControllers.get(existing.deliveryId)?.abort(new Error("composer queue item removed"));
+        if (streamWaiting.get(sessionKey)?.deliveryId === existing.deliveryId) {
+          abortStreamWait(sessionKey);
+        }
       }
       const removed = deps.store.removeComposerItem({ sessionKey, idempotencyKey, editor: params.editor, now: now() });
       if (!removed.cancelled) {
@@ -2887,6 +3028,9 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         });
       }
       const queue = publishComposerSnapshot(sessionKey);
+      if (streamWaiting.get(sessionKey)?.composerItem) {
+        abortStreamWait(sessionKey);
+      }
       return { ok: true, queue };
     },
 
@@ -2949,16 +3093,20 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         now: now(),
       });
       const queue = publishComposerSnapshot(sessionKey);
+      if (streamWaiting.get(sessionKey)?.composerItem) {
+        abortStreamWait(sessionKey);
+      }
       return { ok: true, queue };
     },
 
     async waitForIdle(): Promise<void> {
       while (true) {
-        if (inFlight.size > 0 || inFlightInterrupts.size > 0 || inFlightReconciles.size > 0) {
+        if (inFlight.size > 0 || inFlightInterrupts.size > 0 || inFlightReconciles.size > 0 || streamWaiting.size > 0) {
           await Promise.allSettled([
             ...inFlight.values(),
             ...inFlightInterrupts.values(),
             ...inFlightReconciles.values(),
+            ...[...streamWaiting.values()].map((entry) => entry.task),
           ]);
           continue;
         }

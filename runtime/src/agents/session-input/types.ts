@@ -657,3 +657,23 @@ export function toInputSystemEntry(input: SessionSystemInput, idempotencyKey: st
     ...(input.data ? { data: input.data } : {}),
   };
 }
+
+export type SessionInputStreamGateWaitOutcome =
+  | { outcome: "granted"; release?: () => void }
+  | { outcome: "aborted" }
+  | { outcome: "timeout" | "disconnected"; error: Error };
+
+/**
+ * Pre-claim gate consulted before `claimReadyHeads` claims a session's head row.
+ * When a paired computer's process-stream cap is full, returning `{ kind: "wait" }`
+ * keeps the row (including `consumeOnClaim` rows) unconsumed in SQLite while
+ * waiting in per-computer FIFO order so waking messages survive a gateway restart.
+ */
+export type SessionInputStreamGate = {
+  check: (sessionKey: string) =>
+    | { kind: "proceed" }
+    | {
+        kind: "wait";
+        wait: (signal: AbortSignal) => Promise<SessionInputStreamGateWaitOutcome>;
+      };
+};

@@ -1708,3 +1708,183 @@ describe("session input dispatch follows the one turn limit", () => {
     expect(order).toEqual(["agent:open:main:1", "agent:open:main:2", "agent:open:main:3"]);
   });
 });
+
+describe("pre-claim stream gate and restart durability", () => {
+  it("keeps a consumeOnClaim waking message unconsumed across a gateway restart while waiting for a stream slot, then delivers it once", async () => {
+    const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
+    migratePlayerOneDb(db);
+    const store = createSessionInputQueueStore(db);
+    let waitSignal: AbortSignal | undefined;
+    const waitEntered = deferred();
+    const runTurnBeforeRestart = vi.fn(async () => {});
+    const service1 = createSessionInputDeliveryService({
+      store,
+      hasPersisted: vi.fn(() => false),
+      trySteer: vi.fn(() => false),
+      runTurn: runTurnBeforeRestart,
+      appendFailureNotice: vi.fn(async () => {}),
+      logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn() },
+      pollMs: 60_000,
+      streamGate: {
+        check: (sessionKey) =>
+          sessionKey === "agent:coder:acp:restart-wake"
+            ? {
+                kind: "wait",
+                wait: (signal) => {
+                  waitSignal = signal;
+                  waitEntered.resolve();
+                  return new Promise((resolve) => {
+                    signal.addEventListener("abort", () => resolve({ outcome: "aborted" }), { once: true });
+                  });
+                },
+              }
+            : { kind: "proceed" },
+      },
+    });
+    service1.start();
+
+    const request = {
+      sessionKey: "agent:coder:acp:restart-wake",
+      idempotencyKey: "restart-wake-1",
+      consumeOnClaim: true as const,
+      input: {
+        kind: "system" as const,
+        type: "connection-status" as const,
+        text: "Resume after gateway restart",
+      },
+    };
+    expect(service1.deliver(request).status).toBe("queued");
+    await service1.drainNow();
+    await waitEntered.promise;
+
+    // While waiting on the stream cap, the row stays untouched in SQLite (not consumed, no processed receipt).
+    expect(runTurnBeforeRestart).not.toHaveBeenCalled();
+    expect(store.countQueued("agent:coder:acp:restart-wake")).toBe(1);
+    expect(service1.deliveryStatus(request).status).toBe("queued");
+
+    // Simulate a gateway restart: stop the old service (aborting the in-memory wait) and start a fresh one on the same DB.
+    service1.stop();
+    await service1.waitForIdle();
+    expect(waitSignal?.aborted).toBe(true);
+    expect(store.countQueued("agent:coder:acp:restart-wake")).toBe(1);
+    expect(store.deliveryStatus(request, { now: Date.now() }).status).toBe("queued");
+
+    const deliveredTexts: string[] = [];
+    const runTurnAfterRestart = vi.fn(async (item, _signal, onDispatchStart) => {
+      onDispatchStart();
+      deliveredTexts.push(item.payload.input.text);
+    });
+    const service2 = createSessionInputDeliveryService({
+      store,
+      hasPersisted: vi.fn(() => false),
+      trySteer: vi.fn(() => false),
+      runTurn: runTurnAfterRestart,
+      appendFailureNotice: vi.fn(async () => {}),
+      logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn() },
+      pollMs: 60_000,
+      streamGate: {
+        check: () => ({ kind: "proceed" }),
+      },
+    });
+    service2.start();
+    try {
+      await service2.drainNow();
+      await service2.waitForIdle();
+      expect(runTurnAfterRestart).toHaveBeenCalledTimes(1);
+      expect(deliveredTexts).toEqual(["Resume after gateway restart"]);
+      expect(store.countQueued("agent:coder:acp:restart-wake")).toBe(0);
+      expect(service2.deliveryStatus(request).status).toBe("processed");
+    } finally {
+      service2.stop();
+      db.close();
+    }
+  });
+
+  it("proceeds without blocking other sessions, cancels cleanly while waiting, and reports terminal wait failures", async () => {
+    let releaseWait: ((outcome: { outcome: "granted" } | { outcome: "timeout"; error: Error }) => void) | undefined;
+    let gateBlocked = true;
+    const ran: string[] = [];
+    const failureNotices: string[] = [];
+    const senderNotices: string[] = [];
+    const harness = createHarness({
+      maxConcurrent: 2,
+      runTurn: vi.fn(async (item, _signal, onDispatchStart) => {
+        onDispatchStart();
+        ran.push(`${item.sessionKey}:${item.idempotencyKey}`);
+      }),
+      appendFailureNotice: vi.fn(async (item) => {
+        failureNotices.push(item.idempotencyKey);
+      }),
+      notifySender: vi.fn(async (item) => {
+        senderNotices.push(item.idempotencyKey);
+      }),
+      streamGate: {
+        check: (sessionKey) => {
+          if (!gateBlocked || !sessionKey.includes(":acp:")) {
+            return { kind: "proceed" };
+          }
+          return {
+            kind: "wait",
+            wait: (signal) =>
+              new Promise((resolve) => {
+                releaseWait = (outcome) => resolve(outcome);
+                signal.addEventListener("abort", () => resolve({ outcome: "aborted" }), { once: true });
+              }),
+          };
+        },
+      },
+    });
+    harnesses.push(harness);
+
+    // Non-harness session proceeds immediately even while harness sessions are gated behind the stream cap.
+    const cancelTarget = {
+      sessionKey: "agent:coder:acp:cancel-me",
+      idempotencyKey: "wake-cancel",
+      input: { kind: "user" as const, text: "Cancel while waiting" },
+    };
+    harness.service.deliver(cancelTarget);
+    harness.service.deliver({
+      sessionKey: "agent:main:ordinary",
+      idempotencyKey: "ordinary-1",
+      input: { kind: "user" as const, text: "Runs immediately" },
+    });
+    await harness.service.drainNow();
+    await vi.waitFor(() => expect(ran).toEqual(["agent:main:ordinary:ordinary-1"]));
+    expect(harness.store.countQueued("agent:coder:acp:cancel-me")).toBe(1);
+
+    // Cancelling the waiting row aborts its stream wait and drops the row.
+    expect(harness.service.cancel(cancelTarget)).toMatchObject({ cancelled: true });
+    expect(harness.service.deliveryStatus(cancelTarget).status).toBe("dropped");
+
+    // A stream-wait timeout fails terminally without retrying the full wait budget again.
+    harness.service.deliver({
+      sessionKey: "agent:coder:acp:timeout-me",
+      idempotencyKey: "wake-timeout",
+      input: { kind: "user" as const, text: "Times out on full cap" },
+    });
+    await harness.service.drainNow();
+    await vi.waitFor(() => expect(releaseWait).toBeDefined());
+    releaseWait?.({
+      outcome: "timeout",
+      error: new NodeProcessStreamError(SIDEKICK_STREAM_LIMIT, "computer PC still has 16/16 streams"),
+    });
+    await harness.service.waitForIdle();
+    expect(failureNotices).toEqual(["wake-timeout"]);
+    expect(senderNotices).toEqual(["wake-timeout"]);
+    expect(
+      harness.service.deliveryStatus({ sessionKey: "agent:coder:acp:timeout-me", idempotencyKey: "wake-timeout" })
+        .status,
+    ).toBe("dropped");
+
+    // Once the gate opens, a new wake claims and delivers normally.
+    gateBlocked = false;
+    harness.service.deliver({
+      sessionKey: "agent:coder:acp:open-now",
+      idempotencyKey: "wake-open",
+      input: { kind: "user" as const, text: "Deliver now" },
+    });
+    await harness.service.drainNow();
+    await harness.service.waitForIdle();
+    expect(ran).toEqual(["agent:main:ordinary:ordinary-1", "agent:coder:acp:open-now:wake-open"]);
+  });
+});

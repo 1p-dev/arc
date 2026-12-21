@@ -77,6 +77,7 @@ export type HarnessSeatLockBackend = {
 type HarnessSeatRegistry = {
   held: Map<string, TrackedHeldSeat>;
   waiting: Map<string, { sessionKey: string; resource: string; generation: number }>;
+  streamWaiting: Set<string>;
   sessionGen: Map<string, number>;
   nextGen: number;
   suppressorInstalled: boolean;
@@ -89,11 +90,45 @@ const seatRegistry = resolveGlobalSingleton<HarnessSeatRegistry>(
   () => ({
     held: new Map(),
     waiting: new Map(),
+    streamWaiting: new Set(),
     sessionGen: new Map(),
     nextGen: 0,
     suppressorInstalled: false,
   }),
 );
+
+/**
+ * Marks whether `sessionKey` is actively waiting in a paired computer's FIFO stream-slot queue so
+ * `sweepTrackedHarnessSeats` keeps its held seat alive instead of reaping it at the 60 s unstarted-seat grace.
+ */
+export function setHarnessSessionStreamWaiting(sessionKey: string, waiting: boolean): void {
+  const key = normalizeKey(sessionKey);
+  if (!seatRegistry.streamWaiting) {
+    seatRegistry.streamWaiting = new Set();
+  }
+  if (waiting) {
+    seatRegistry.streamWaiting.add(key);
+  } else {
+    seatRegistry.streamWaiting.delete(key);
+  }
+}
+
+/** Whether `sessionKey` is currently waiting for a paired-computer process stream slot. */
+export function isHarnessSessionStreamWaiting(sessionKey: string): boolean {
+  return seatRegistry.streamWaiting?.has(normalizeKey(sessionKey)) === true;
+}
+
+/** Configured wait cap in ms for a harness session's seat/stream queue (defaults to `LOCK_LIMITS.defaultWaitMinutes`, 30 min). */
+export function resolveAgentHarnessSeatWaitMs(sessionKey: string, fallbackMs?: number): number {
+  const seat = resolveAgentHarnessSeat(sessionKey);
+  if (seat?.waitMinutes !== undefined) {
+    return Math.max(1_000, Math.round(seat.waitMinutes * 60_000));
+  }
+  if (fallbackMs !== undefined) {
+    return Math.max(1, Math.round(fallbackMs));
+  }
+  return LOCK_LIMITS.defaultWaitMinutes * 60_000;
+}
 
 /**
  * Registers the lock-pool backend for runtime-managed machine seats (`locks/service.ts` registers itself on load).
@@ -613,12 +648,13 @@ export async function sweepTrackedHarnessSeats(params: {
   let released = 0;
   for (const [key, entry] of Array.from(seatRegistry.held.entries())) {
     const state = params.sessionState(entry.sessionKey);
-    // A session held in use (mid-turn or reopening after a done/idle reap) is never treated as dead (F1).
-    // A fresh session that never opened past the grace window (for example after an init/pre-open failure) is reaped too.
+    const inUse = state?.inUse === true || seatRegistry.streamWaiting?.has(key) === true;
+    // A session held in use (mid-turn, reopening after a done/idle reap, or waiting for a paired-computer stream slot)
+    // is never treated as dead (F1). A fresh session that never opened past the grace window is reaped too.
     const dead = state
-      ? !state.inUse &&
+      ? !inUse &&
         ((state.started && !state.alive) || (!state.started && now - entry.claimedAt >= UNSTARTED_SEAT_GRACE_MS))
-      : now - entry.claimedAt >= UNSTARTED_SEAT_GRACE_MS;
+      : !inUse && now - entry.claimedAt >= UNSTARTED_SEAT_GRACE_MS;
     if (dead) {
       if (
         await releaseHarnessSeat({
@@ -632,7 +668,7 @@ export async function sweepTrackedHarnessSeats(params: {
       }
       continue;
     }
-    if ((state?.alive || state?.inUse) && now - entry.renewedAt >= HARNESS_SEAT_RENEW_INTERVAL_MS) {
+    if ((state?.alive || inUse) && now - entry.renewedAt >= HARNESS_SEAT_RENEW_INTERVAL_MS) {
       const seat = resolveAgentHarnessSeat(entry.sessionKey) ?? {
         resource: entry.resource,
         seats: entry.seats,
@@ -720,6 +756,7 @@ export async function reconcileStaleHarnessSeatsOnBoot(): Promise<number> {
 export function resetHarnessSeatRegistryForTests(): void {
   seatRegistry.held.clear();
   seatRegistry.waiting.clear();
+  seatRegistry.streamWaiting?.clear();
   seatRegistry.sessionGen.clear();
   seatRegistry.nextGen = 0;
   seatRegistry.doneIdleMarker = undefined;

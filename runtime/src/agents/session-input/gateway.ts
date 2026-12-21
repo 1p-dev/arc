@@ -90,6 +90,7 @@ import {
   type QueueSnapshot,
   type SessionInputRouting,
   type SessionInputSteerMode,
+  type SessionInputStreamGate,
   hasTrustedOwnerTurnAuthorization,
   hasTrustedSteerProvenance,
   resolveSessionInputRunDispatchId,
@@ -826,6 +827,8 @@ export function createGatewaySessionInputDeliveryService(params: {
   filterStillOpenWaits?: (entryIds: readonly number[]) => readonly number[];
   /** Test seam for clearing journal marks after a queued `open-wait` notice is dropped before delivery. */
   clearDroppedOpenWaitMarks?: (meta: OpenWaitNoticeMeta, stillOpenIds: readonly number[]) => Promise<void> | void;
+  /** Pre-claim stream-slot gate for paired-computer harnesses (`AcpSessionManager.createSessionInputStreamGate`). */
+  streamGate?: SessionInputStreamGate;
   /** Test seam for re-running open-wait checks after a superseded `open-wait` notice is dropped from the queue. */
   recheckOpenWaits?: (params: { sessionKey: string; row: SessionEndRow; runStartedAt?: number }) => Promise<void>;
 }) {
@@ -839,6 +842,7 @@ export function createGatewaySessionInputDeliveryService(params: {
     holdLoopForMethods(createSessionInputQueueStore(getPlayerOneDb()), "sqlite:session-input", [
       "enqueue",
       "claimReadyHeads",
+      "peekReadyHeads",
       "countReadyHeads",
       "claimExpiredLeases",
       "claimForInterrupt",
@@ -885,6 +889,7 @@ export function createGatewaySessionInputDeliveryService(params: {
     maxConcurrent: oneLimitWidth,
     isGatewayDraining,
     preHalt: createGatewayPreHaltGuard(),
+    ...(params.streamGate ? { streamGate: params.streamGate } : {}),
     ...(params.isComposerSessionBusy ? { isComposerSessionBusy: params.isComposerSessionBusy } : {}),
     ...(params.applyComposerSessionSettings
       ? { applyComposerSessionSettings: params.applyComposerSessionSettings }
