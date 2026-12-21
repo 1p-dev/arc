@@ -51,6 +51,8 @@
  *   and for `apps.session.context`, the no-op an app's host sends on a project switch.
  * - `apps/site-wide-rpc.ts`: `appConnectionOf`, so `apps.siteWide.confirm` refuses every app connection in addition to
  *   the method gate.
+ * - `apps/rpc.ts`: `appConnectionOf`, so a page tab at whole-site scope is set or kept only by the owner operator's own
+ *   connection (`apps.pages.create`, `update` and `reset`), never by an app's, as `apps.siteWide.confirm` refuses one.
  * - `gateway/app-connections.ts`: `appConnectionOf`, to close an ended credential's sockets.
  * - `gateway/server-methods/operator.ts`: `appAnswerer`, so an answer an app gives an operator request is recorded as
  *   the operator's from that app (`via: "arc-app"`, its key and title), never as the channel the params name.
