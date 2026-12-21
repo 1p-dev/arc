@@ -118,8 +118,10 @@ describe("pool allowedHarnesses enforced on native Arc routing", () => {
       context: { poolId: "claude-only", sessionPoolAssignedBy: "operator" },
     });
     expect(nativeRoute.source).toBe("none");
-    expect(nativeRoute.poolRefused).toBe(true);
-    expect(nativeRoute.reason).toMatch(/does not allow Arc/i);
+    if (nativeRoute.source === "none") {
+      expect(nativeRoute.poolRefused).toBe(true);
+      expect(nativeRoute.reason).toMatch(/does not allow Arc/i);
+    }
 
     const claudeRoute = resolveRoute({
       cfg: {},
@@ -145,8 +147,10 @@ describe("pool allowedHarnesses enforced on native Arc routing", () => {
         context: { poolId: "broken-pool", sessionPoolAssignedBy: "operator" },
       });
       expect(route.source).toBe("none");
-      expect(route.poolRefused).toBe(true);
-      expect(route.reason).toMatch(/invalid allowed harnesses/i);
+      if (route.source === "none") {
+        expect(route.poolRefused).toBe(true);
+        expect(route.reason).toMatch(/invalid allowed harnesses/i);
+      }
     }
   });
 
@@ -159,12 +163,12 @@ describe("pool allowedHarnesses enforced on native Arc routing", () => {
       strategy: { kind: "inherit" },
       allowedHarnesses: ["claude"],
     });
-    const order = autoProvidersInRoutingOrder({}, { poolId: "claude-only", sessionPoolAssignedBy: "operator" });
+    const order = autoProvidersInRoutingOrder({}, { poolId: "claude-only" });
     expect(order.providers).toEqual([]);
     expect(order.routable({ provider: "anthropic", model: "claude-sonnet-4-6" })).toBe(false);
 
     writeRawAllowedHarnesses("claude-only", "[]");
-    const brokenOrder = autoProvidersInRoutingOrder({}, { poolId: "claude-only", sessionPoolAssignedBy: "operator" });
+    const brokenOrder = autoProvidersInRoutingOrder({}, { poolId: "claude-only" });
     expect(brokenOrder.providers).toEqual([]);
     expect(brokenOrder.routable({ provider: "anthropic", model: "claude-sonnet-4-6" })).toBe(false);
   });
@@ -322,7 +326,7 @@ describe("pool allowedHarnesses enforced on ordinary start, existing native chat
     const routedCron = await resolveCronModelSelection({
       cfg: {},
       cfgWithAgentDefaults: {},
-      sessionEntry: { sessionId: "cron-1", updatedAt: Date.now() },
+      sessionEntry: {},
       routingContext: { agentId: "scout", projectId: project.id, scope: "cron" },
       payload: { kind: "agentTurn", message: "ping" },
       isGmailHook: false,
@@ -335,7 +339,7 @@ describe("pool allowedHarnesses enforced on ordinary start, existing native chat
     const pinnedCron = await resolveCronModelSelection({
       cfg: {},
       cfgWithAgentDefaults: {},
-      sessionEntry: { sessionId: "cron-2", updatedAt: Date.now() },
+      sessionEntry: {},
       routingContext: { agentId: "scout", projectId: project.id, scope: "cron" },
       payload: { kind: "agentTurn", message: "ping", model: "anthropic/claude-sonnet-4-6" },
       isGmailHook: false,
@@ -350,8 +354,6 @@ describe("pool allowedHarnesses enforced on ordinary start, existing native chat
       cfg: {},
       cfgWithAgentDefaults: {},
       sessionEntry: {
-        sessionId: "cron-3",
-        updatedAt: Date.now(),
         providerOverride: "anthropic",
         modelOverride: "claude-sonnet-4-6",
       },
