@@ -9,6 +9,8 @@
 
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import {
+  AlertCircle,
+  Ban,
   Brain,
   Check,
   ChevronDown,
@@ -91,7 +93,29 @@ function EntryLabel({ entry, className }: { entry: ProgressEntry; className?: st
 }
 const ROW_ICON = "mt-[3px] h-3 w-3 shrink-0";
 
-function StatusMark({ status }: { status: ProgressEntry["status"] }) {
+function StatusMark({ status, refusal }: { status: ProgressEntry["status"]; refusal?: ProgressEntry["refusal"] }) {
+  if (status === "failed" && refusal?.kind === "confirm_required") {
+    return (
+      <span
+        data-tool-status="confirm_required"
+        className="inline-flex shrink-0 items-center gap-1 text-[11px] text-amber-700 dark:text-amber-400"
+      >
+        <AlertCircle className="h-3 w-3" aria-hidden="true" />
+        needs confirmation
+      </span>
+    );
+  }
+  if (status === "failed" && refusal?.kind === "refused") {
+    return (
+      <span
+        data-tool-status="refused"
+        className="inline-flex shrink-0 items-center gap-1 text-[11px] text-amber-700 dark:text-amber-400"
+      >
+        <Ban className="h-3 w-3" aria-hidden="true" />
+        refused
+      </span>
+    );
+  }
   if (status === "failed") {
     return (
       <span className="inline-flex shrink-0 items-center gap-1 text-[11px] text-destructive">
@@ -137,11 +161,18 @@ function ThoughtRow({ entry }: { entry: ProgressEntry }) {
 /** A CLI console run: its panel is in the message body. */
 function ConsoleRow({ entry }: { entry: ProgressEntry }) {
   return (
-    <div className={cn(ROW, "text-foreground/80")}>
-      <Terminal className={cn(ROW_ICON, "text-muted-foreground/70")} aria-hidden="true" />
-      <EntryLabel entry={entry} className="min-w-0 truncate" />
-      <StatusMark status={entry.status} />
-      <span className="text-[11px] text-muted-foreground">shown above</span>
+    <div>
+      <div className={cn(ROW, "text-foreground/80")}>
+        <Terminal className={cn(ROW_ICON, "text-muted-foreground/70")} aria-hidden="true" />
+        <EntryLabel entry={entry} className="min-w-0 truncate" />
+        <StatusMark status={entry.status} refusal={entry.refusal} />
+        <span className="text-[11px] text-muted-foreground">shown above</span>
+      </div>
+      {entry.refusal?.reason && (
+        <p data-tool-refusal-reason className="ml-5 -mt-0.5 pb-1 text-xs leading-snug text-muted-foreground break-words">
+          {maskSecrets(entry.refusal.reason)}
+        </p>
+      )}
     </div>
   );
 }
@@ -255,8 +286,13 @@ function ToolRow({ entry }: { entry: ProgressEntry }) {
             result not displayed
           </span>
         )}
-        <StatusMark status={entry.status} />
+        <StatusMark status={entry.status} refusal={entry.refusal} />
       </button>
+      {entry.refusal?.reason && (
+        <p data-tool-refusal-reason className="ml-5 -mt-0.5 pb-1 text-xs leading-snug text-muted-foreground break-words">
+          {maskSecrets(entry.refusal.reason)}
+        </p>
+      )}
       {tool && everOpened && (
         <AnimatedCollapse open={slidOpen}>
           <div aria-hidden={!open} {...(open ? {} : { inert: "" })}>

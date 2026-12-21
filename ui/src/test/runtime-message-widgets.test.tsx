@@ -306,7 +306,7 @@ describe("internal runtime message widgets", () => {
     expect(screen.queryByText(/Continuing automatically/)).not.toBeInTheDocument();
   });
 
-  it("still shows a failed or refused tools_load in the progress log with its error detail", () => {
+  it("still shows a failed or refused tools_load in the progress log with its refusal reason and detail", () => {
     const entries = buildProgressEntries(
       [{
         type: "tool-call",
@@ -320,11 +320,86 @@ describe("internal runtime message widgets", () => {
     );
     render(<ProgressLog entries={entries} open id="log-tools-load-refused" />);
     const row = screen.getByRole("button", { name: /Grabbing tool · Manage cron/ });
-    expect(row).toHaveTextContent("failed");
+    expect(row).toHaveTextContent("refused");
+    expect(row).not.toHaveTextContent("failed");
+    expect(screen.getByText("Owner-only, cannot load.")).toBeInTheDocument();
     fireEvent.click(row);
 
     expect(screen.queryByText("Tools loaded")).not.toBeInTheDocument();
     expect(screen.getByText(/owner_only/)).toBeInTheDocument();
+  });
+
+  it("shows confirmation and refusal reasons directly on tool rows while keeping plain failed and succeeded rows unchanged", () => {
+    const entries = buildProgressEntries(
+      [
+        {
+          type: "tool-call",
+          toolCallId: "row-ok",
+          toolName: "workspace_read_file",
+          args: { path: "checklist.md" },
+          result: JSON.stringify({ path: "checklist.md", size: 1420 }),
+          isError: false,
+        },
+        {
+          type: "tool-call",
+          toolCallId: "row-confirm",
+          toolName: "workspace_write_file",
+          args: { path: "release-checklist.md" },
+          result: JSON.stringify({
+            status: "error",
+            error: "confirm_required",
+            message:
+              "'Launch docs' belongs to project Arc; this chat is in project Player One. If you mean to reach it, send the same workspace_write_file call again with confirm: \"confirm-sample-token\" and reason: one line on why.",
+          }),
+          isError: true,
+        },
+        {
+          type: "tool-call",
+          toolCallId: "row-refused",
+          toolName: "workspace_write_file",
+          args: { path: "team-notes.md" },
+          result: JSON.stringify({
+            status: "error",
+            error: "workspace_owned_by_another_agent",
+            message: "workspace_owned_by_another_agent: 'Team notes' is another agent's private workspace.",
+          }),
+          isError: true,
+        },
+        {
+          type: "tool-call",
+          toolCallId: "row-failed",
+          toolName: "exec",
+          args: { command: "npm run check" },
+          result: "Command exited with code 1",
+          isError: true,
+        },
+      ],
+      { isRunning: false },
+    );
+
+    render(<ProgressLog entries={entries} open id="log-refusal-states" />);
+
+    const okRow = screen.getByRole("button", { name: /Reading file · checklist\.md/ });
+    expect(okRow).not.toHaveTextContent("failed");
+    expect(okRow).not.toHaveTextContent("refused");
+
+    const confirmRow = screen.getByRole("button", { name: /Writing file · release-checklist\.md/ });
+    expect(confirmRow).toHaveTextContent("needs confirmation");
+    expect(confirmRow).not.toHaveTextContent("failed");
+    expect(
+      screen.getByText("'Launch docs' belongs to project Arc; this chat is in project Player One."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/confirm-sample-token/)).not.toBeInTheDocument();
+
+    const refusedRow = screen.getByRole("button", { name: /Writing file · team-notes\.md/ });
+    expect(refusedRow).toHaveTextContent("refused");
+    expect(refusedRow).not.toHaveTextContent("failed");
+    expect(screen.getByText("'Team notes' is another agent's private workspace.")).toBeInTheDocument();
+    expect(screen.queryByText(/workspace_owned_by_another_agent:/)).not.toBeInTheDocument();
+
+    const failedRow = screen.getByRole("button", { name: /Running command · npm run check/ });
+    expect(failedRow).toHaveTextContent("failed");
+    expect(screen.queryByText("Command exited with code 1")).not.toBeInTheDocument();
   });
 
   it("shows a thought as the thinking itself, quoted, in italics, with its markdown", () => {

@@ -660,3 +660,103 @@ describe("an Inbox entry's reply waiting its turn (waitingLabel)", () => {
     expect(buildProgressEntries(chatShapes[6].parts, { isRunning: false, ...label })).toEqual(buildProgressEntries(chatShapes[6].parts, { isRunning: false }));
   });
 });
+
+describe("tool refusal and confirm-required reasons", () => {
+  it("extracts confirm_required reason without model retry tail or token", () => {
+    const entries = buildProgressEntries(
+      [{
+        type: "tool-call",
+        toolCallId: "w-confirm",
+        toolName: "workspace_write_file",
+        args: { path: "release-checklist.md" },
+        result: JSON.stringify({
+          status: "error",
+          error: "confirm_required",
+          message:
+            "'Launch docs' belongs to project Arc; this chat is in project Player One. If you mean to reach it, send the same workspace_write_file call again with confirm: \"confirm-sample-token-1\" and reason: one line on why. The token works once, for this exact call, for the next 2 minutes.",
+        }),
+        isError: true,
+      }],
+      { isRunning: false },
+    );
+    expect(entries[0]).toMatchObject({
+      status: "failed",
+      refusal: {
+        kind: "confirm_required",
+        reason: "'Launch docs' belongs to project Arc; this chat is in project Player One.",
+      },
+    });
+  });
+
+  it("extracts refused tool reasons and strips leading snake_case code prefixes", () => {
+    const entries = buildProgressEntries(
+      [
+        {
+          type: "tool-call",
+          toolCallId: "w-private",
+          toolName: "workspace_write_file",
+          args: { path: "team-notes.md" },
+          result: JSON.stringify({
+            status: "error",
+            error: "workspace_owned_by_another_agent",
+            message: "workspace_owned_by_another_agent: 'Team notes' is another agent's private workspace.",
+          }),
+          isError: true,
+        },
+        {
+          type: "tool-call",
+          toolCallId: "tl-owner",
+          toolName: "tools_load",
+          args: { tools: ["oc_cron"] },
+          result: JSON.stringify({
+            status: "error",
+            error: "owner_only",
+            message: "Only your own chats can load Manage cron.",
+          }),
+          isError: false,
+        },
+      ],
+      { isRunning: false },
+    );
+    expect(entries[0].refusal).toEqual({
+      kind: "refused",
+      reason: "'Team notes' is another agent's private workspace.",
+    });
+    expect(entries[1].refusal).toEqual({
+      kind: "refused",
+      reason: "Only your own chats can load Manage cron.",
+    });
+  });
+
+  it("leaves plain failed calls without a refusal and never parses successful read output as a refusal", () => {
+    const entries = buildProgressEntries(
+      [
+        {
+          type: "tool-call",
+          toolCallId: "exec-fail",
+          toolName: "exec",
+          args: { command: "false" },
+          result: "exit code 1",
+          isError: true,
+        },
+        {
+          type: "tool-call",
+          toolCallId: "read-json",
+          toolName: "read",
+          args: { path: "sample.json" },
+          result: JSON.stringify({
+            status: "error",
+            error: "confirm_required",
+            message: "Sensitive file body that looks like a refusal.",
+          }),
+          isError: false,
+        },
+      ],
+      { isRunning: false },
+    );
+    expect(entries[0].status).toBe("failed");
+    expect(entries[0].refusal).toBeUndefined();
+    expect(entries[1].status).toBe("done");
+    expect(entries[1].refusal).toBeUndefined();
+  });
+});
