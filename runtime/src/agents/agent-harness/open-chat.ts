@@ -281,7 +281,7 @@ export async function openHarnessAgentChat(
       ...(poolScope ? { poolScope } : {}),
       ...(deps.store ? { store: deps.store } : {}),
     });
-    if (decision.kind === "none") {
+    if (decision.kind === "none" || decision.kind === "native") {
       return { kind: "none" };
     }
     if (decision.kind === "refused") {

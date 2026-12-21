@@ -1039,10 +1039,12 @@ export function eligibleHarnessesForEntry(
       ? settled
       : undefined;
   const pool =
-    activePool && !activePool.unreadable && activePool.source !== "legacy"
-      ? { id: activePool.pool.id, name: activePool.pool.name }
-      : undefined;
+    activePool && !activePool.unreadable ? { id: activePool.pool.id, name: activePool.pool.name } : undefined;
   const now = params.now ?? Date.now();
+  const store =
+    modelRef && activePool && !activePool.unreadable
+      ? (params.store ?? ensureAuthProfileStore(resolvePlayerOneCodingAgentDir()))
+      : undefined;
   let cachedFamilyReader = deps.familyHarnessesOf;
   const getFamilyReader = () => (cachedFamilyReader ??= pluginFamilyReader(params.cfg));
   const lookupMeta =
@@ -1083,7 +1085,7 @@ export function eligibleHarnessesForEntry(
       }
       const def = HARNESSES[harness];
       if (isMachineSignedInHarness(harness)) {
-        if (activePool && !activePool.unreadable && activePool.source !== "legacy") {
+        if (activePool && !activePool.unreadable) {
           if (activePool.pool.harnessSignInRefsError) {
             return {
               harness,
@@ -1117,8 +1119,7 @@ export function eligibleHarnessesForEntry(
             reason: `${def.displayName} cannot reach ${modelRef.bare} through Arc's endpoint.`,
           };
         }
-        if (activePool && !activePool.unreadable && activePool.source !== "legacy") {
-          const store = params.store ?? ensureAuthProfileStore(resolvePlayerOneCodingAgentDir());
+        if (activePool && !activePool.unreadable && store) {
           const familyHarnessesOf = getFamilyReader();
           const list = listedAccountsFromPool({
             pool: activePool.pool,

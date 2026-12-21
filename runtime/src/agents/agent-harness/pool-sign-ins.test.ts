@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import anthropicSubscriptionPlugin from "../../../extensions/anthropic-subscription/index.js";
 import anthropicPlugin from "../../../extensions/anthropic/index.js";
 import { useBundledProviderPlugins } from "../../../test/helpers/bundled-provider-plugins.js";
-import { routeHarnessSession } from "../../acp/control-plane/harness-endpoint.js";
+import { type HarnessEndpointDeps, routeHarnessSession } from "../../acp/control-plane/harness-endpoint.js";
 import { checkHarnessSessionPoolAllowed } from "../../acp/control-plane/harness-endpoint.runtime.js";
 import type { AcpRuntime } from "../../acp/runtime/types.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
@@ -21,7 +21,7 @@ import {
   setRoutingDbPathForTests,
   writeRoutingTable,
 } from "../routing/store.js";
-import { openHarnessAgentChat } from "./open-chat.js";
+import { type OpenHarnessChatDeps, openHarnessAgentChat } from "./open-chat.js";
 import {
   resolveSessionStartTarget as rawResolveSessionStartTarget,
   type SessionStartTargetDeps,
@@ -197,7 +197,7 @@ describe("Commit 4: pool harnessSignInRefs enforcement for Antigravity", () => {
       expect(namedOk.target.signInHome).toBe("agy2-home");
     }
 
-    const initialize = vi.fn(async () => {});
+    const initialize = vi.fn<OpenHarnessChatDeps["initialize"]>(async () => {});
     const opened = await openHarnessAgentChat(
       {
         cfg: {},
@@ -447,7 +447,7 @@ describe("Commit 4: pool harnessSignInRefs enforcement for Antigravity", () => {
     // Still allowed -> resumes cleanly.
     const ready = await openHarnessAgentChat(
       { cfg: {}, sessionKey, readEntry: () => existing, byPerson: true },
-      { initialize: vi.fn(async () => {}) },
+      { initialize: vi.fn<OpenHarnessChatDeps["initialize"]>(async () => {}) },
     );
     expect(ready).toEqual({ kind: "ready" });
 
@@ -463,7 +463,7 @@ describe("Commit 4: pool harnessSignInRefs enforcement for Antigravity", () => {
     });
     const signInRemoved = await openHarnessAgentChat(
       { cfg: {}, sessionKey, readEntry: () => existing, byPerson: true },
-      { initialize: vi.fn(async () => {}) },
+      { initialize: vi.fn<OpenHarnessChatDeps["initialize"]>(async () => {}) },
     );
     expect(signInRemoved.kind).toBe("refused");
     if (signInRemoved.kind === "refused") {
@@ -477,6 +477,14 @@ describe("Commit 4: pool harnessSignInRefs enforcement for Antigravity", () => {
 
     // Endpoint resume gate also refuses when sign-in removed.
     const runtime = { routesThroughEndpoint: () => false } as unknown as AcpRuntime;
+    const endpointDeps: HarnessEndpointDeps = {
+      routingAccount: async () => "routes",
+      wasRouted: async () => false,
+      servedModels: async () => ({ served: [] }),
+      ensureKey: async () => false,
+      endKey: async () => {},
+      poolAllowed: async (p) => await checkHarnessSessionPoolAllowed({ ...p, entry: existing }),
+    };
     await expect(
       routeHarnessSession({
         cfg: {},
@@ -485,14 +493,7 @@ describe("Commit 4: pool harnessSignInRefs enforcement for Antigravity", () => {
         machine: "dev-box",
         signInHome: "agy2-home",
         runtime,
-        deps: {
-          routingAccount: async () => "routes",
-          wasRouted: async () => false,
-          servedModels: async () => ({ served: [] }),
-          ensureKey: async () => false,
-          endKey: async () => {},
-          poolAllowed: async (p) => await checkHarnessSessionPoolAllowed({ ...p, entry: existing }),
-        },
+        deps: endpointDeps,
         starting: false,
       }),
     ).rejects.toThrow(/no longer holds/i);
@@ -509,7 +510,7 @@ describe("Commit 4: pool harnessSignInRefs enforcement for Antigravity", () => {
     });
     const harnessRemoved = await openHarnessAgentChat(
       { cfg: {}, sessionKey, readEntry: () => existing, byPerson: true },
-      { initialize: vi.fn(async () => {}) },
+      { initialize: vi.fn<OpenHarnessChatDeps["initialize"]>(async () => {}) },
     );
     expect(harnessRemoved.kind).toBe("refused");
     if (harnessRemoved.kind === "refused") {
@@ -524,14 +525,7 @@ describe("Commit 4: pool harnessSignInRefs enforcement for Antigravity", () => {
         machine: "dev-box",
         signInHome: "agy2-home",
         runtime,
-        deps: {
-          routingAccount: async () => "routes",
-          wasRouted: async () => false,
-          servedModels: async () => ({ served: [] }),
-          ensureKey: async () => false,
-          endKey: async () => {},
-          poolAllowed: async (p) => await checkHarnessSessionPoolAllowed({ ...p, entry: existing }),
-        },
+        deps: endpointDeps,
         starting: false,
       }),
     ).rejects.toThrow(/does not allow Antigravity/i);

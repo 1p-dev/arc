@@ -1190,7 +1190,11 @@ export function createAgentChatRuntime(
     });
   }
 
-  return (args: Record<string, unknown>, onUpdate?: AgentToolUpdateCallback<unknown>) => run(args, onUpdate);
+  return (
+    args: Record<string, unknown>,
+    onUpdate?: AgentToolUpdateCallback<unknown>,
+    internal?: { nativeSessionTarget?: true },
+  ) => run(args, onUpdate, undefined, internal);
 }
 
 /** The operator's yes on a take-on card, for one send: where it goes, and as what. */

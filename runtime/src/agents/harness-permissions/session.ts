@@ -97,7 +97,11 @@ export function isAuthorizedAcpSession(
     return false;
   }
   const target = readSessionTarget({ sessionKey, entry });
-  if (target.status === "invalid" || (target.status === "valid" && target.target.kind !== "harness")) {
+  if (target.status === "invalid") {
+    return false;
+  }
+  const validHarnessTarget = target.status === "valid" ? target.target : undefined;
+  if (validHarnessTarget && validHarnessTarget.kind !== "harness") {
     return false;
   }
   const parsed = parseAgentSessionKey(sessionKey);
@@ -110,8 +114,8 @@ export function isAuthorizedAcpSession(
     return false;
   }
   const harness = normalizeAgentId(metadataAgentId);
-  if (target.status === "valid") {
-    if (normalizeAgentId(target.target.harness) !== harness) {
+  if (validHarnessTarget) {
+    if (normalizeAgentId(validHarnessTarget.harness) !== harness) {
       return false;
     }
     if (agentId === harness || harnessOfAgent(agentId) !== undefined) {
@@ -119,8 +123,8 @@ export function isAuthorizedAcpSession(
     }
     return isOrdinaryAgentAuthorizedForHarnessTarget({
       agentId,
-      harness: target.target.harness,
-      placeKind: target.target.place.kind,
+      harness: validHarnessTarget.harness,
+      placeKind: validHarnessTarget.place.kind,
       ...(cfg ? { cfg } : {}),
     });
   }
