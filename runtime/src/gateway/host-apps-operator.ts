@@ -33,6 +33,7 @@ import { registerPlatformCallerCheckerFor } from "./platform-caller.js";
 import { isCliProxyProviderRecord, readRouterPanelMeta } from "./router-panel/config.js";
 import {
   disconnectGate,
+  leavesNoAccount,
   providerRemovalProfiles,
   removalLeavesEmpty,
   removalLeavesEmptyRefusal,
@@ -132,7 +133,14 @@ export async function disconnectRouterAsOperatorFor(
     };
   }
   const gateOf = deps.disconnectGate ?? disconnectGate;
-  let gate = await gateOf(provider, undefined);
+  let going: string[] = [];
+  try {
+    going = providerRemovalProfiles(provider);
+  } catch {
+    going = [];
+  }
+  const noAccountLeft = going.length > 0 && leavesNoAccount(going);
+  let gate = await gateOf(provider, undefined, { noAccountLeft });
   // While a routing rule, an agent, a harness list, a cron job or a setting still uses the router, it stays: the
   // extension cannot acknowledge that away, and its message names what to change first. Only chats pinned to
   // it are acknowledged here (each stops on its next turn and asks).
@@ -140,7 +148,7 @@ export async function disconnectRouterAsOperatorFor(
     return { ok: false, code: "unavailable", message: gate.payload.message };
   }
   if (!gate.go) {
-    gate = await gateOf(provider, gate.payload.check.fingerprint);
+    gate = await gateOf(provider, gate.payload.check.fingerprint, { noAccountLeft });
     if (!gate.go) {
       return {
         ok: false,

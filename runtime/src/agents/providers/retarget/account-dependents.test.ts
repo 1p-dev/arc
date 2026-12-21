@@ -256,6 +256,36 @@ describe("checkAccountDependents", () => {
     expect(check.counts.emptiedPools).toBe(1);
   });
 
+  it("lists chats placed on a pool it would leave empty, as it lists pinned chats", async () => {
+    const check = await checkAccountDependents(
+      storesWith({
+        sessions: {
+          "agent:main:aa:1": entry({ poolId: "spare" }),
+          "agent:local-dev:subagent:1": entry({
+            poolId: "spare",
+            spawnedBy: "agent:local-dev:main",
+            status: "running",
+          }),
+          "agent:local-dev:subagent:2": entry({ poolId: "spare", spawnedBy: "agent:local-dev:main", status: "done" }),
+          "agent:main:aa:2": entry({ poolId: "other" }),
+        },
+      }),
+      [X],
+      {
+        emptiedPools: () => ({
+          refusing: [],
+          informing: ["account pool Spare (left empty; no agent, project or key uses it)"],
+          informingPoolIds: ["spare"],
+        }),
+      },
+    );
+    expect(check.counts.chats).toBe(1);
+    expect(check.counts.spawnedChats).toBe(1);
+    expect(check.references.find((ref) => ref.sessionKey === "agent:main:aa:1")?.where).toBe(
+      "chat agent:main:aa:1 poolId",
+    );
+  });
+
   it("binds its fingerprint to the list", async () => {
     const stores = storesWith({
       sessions: { "agent:main:aa:1": entry({ authProfileOverride: X, authProfileOverrideSource: "user" }) },

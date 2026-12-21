@@ -37,6 +37,7 @@ const remove = vi.hoisted(() => ({
 const refs = vi.hoisted(() => ({
   lastAccountProvider: vi.fn((_profileId: string): string | undefined => undefined),
   disconnectGate: vi.fn(async (_from: string, _ack: unknown): Promise<unknown> => ({ go: true })),
+  leavesNoAccount: vi.fn((_going: Iterable<string>) => false),
   accountDependentsGate: vi.fn(async (_ids: readonly string[], _ack: unknown): Promise<unknown> => ({ go: true })),
 }));
 const authStoreMock = vi.hoisted(() => ({
@@ -175,7 +176,7 @@ describe("onboard.auth.remove and the disconnect check", () => {
     const {
       call: [ok, body],
     } = await removeAccount({ profileId: "cliproxy:default" });
-    expect(refs.disconnectGate).toHaveBeenCalledWith("cliproxy", undefined);
+    expect(refs.disconnectGate).toHaveBeenCalledWith("cliproxy", undefined, { noAccountLeft: false });
     expect(ok).toBe(false);
     expect(body).toEqual(payload);
     expect(remove.handleOnboardAuthRemove).not.toHaveBeenCalled();
@@ -186,7 +187,7 @@ describe("onboard.auth.remove and the disconnect check", () => {
     const {
       call: [ok],
     } = await removeAccount({ profileId: "cliproxy:default", acknowledgeReferences: "fp" });
-    expect(refs.disconnectGate).toHaveBeenCalledWith("cliproxy", "fp");
+    expect(refs.disconnectGate).toHaveBeenCalledWith("cliproxy", "fp", { noAccountLeft: false });
     expect(ok).toBe(true);
     expect(remove.handleOnboardAuthRemove).toHaveBeenCalledTimes(1);
   });

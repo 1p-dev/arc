@@ -73,7 +73,12 @@ import { isAuthoritativeRouterOperator } from "../router-panel/rpc.js";
 import { forgetRouterPanelSessions } from "../router-panel/signin.js";
 import { invalidateHelloOnboardingCache } from "../server/ws-connection/hello-onboarding-cache.js";
 import { isOwnerOperatorCaller } from "./agent-config-writer.js";
-import { accountDependentsGate, disconnectGate, lastAccountProvider } from "./disconnect-references.js";
+import {
+  accountDependentsGate,
+  disconnectGate,
+  lastAccountProvider,
+  leavesNoAccount,
+} from "./disconnect-references.js";
 import { withAccountUses } from "./onboard-account-use.js";
 import { withAgentUse } from "./onboard-agent-use.js";
 import { deviceSignInStarter, readProviderDeviceSignIn, startProviderDeviceSignIn } from "./onboard-device-sign-in.js";
@@ -396,8 +401,8 @@ export const onboardHandlers: GatewayRequestHandlers = {
         requestedProfileId && isPlayerOnePlanAccount(requestedProfileId) ? requestedProfileId : undefined;
       // What depends on this account (and the router accounts that go with it) is checked first, for every account:
       // anything but pinned chats refuses; pinned chats ask once (`disconnect-references.ts`).
+      let goingWith: string[] = [];
       if (requestedProfileId) {
-        let goingWith: string[] = [];
         try {
           goingWith = virtualAccountProfilesOf(
             loadAuthProfileStore({ mode: "canonical-no-external-sync" }),
@@ -419,7 +424,9 @@ export const onboardHandlers: GatewayRequestHandlers = {
       // anything left the answer lists it (`disconnect-references.ts`).
       const last = requestedProfileId ? lastAccountProvider(requestedProfileId) : undefined;
       if (last) {
-        const gate = await disconnectGate(last, input?.acknowledgeReferences);
+        const gate = await disconnectGate(last, input?.acknowledgeReferences, {
+          noAccountLeft: leavesNoAccount([requestedProfileId, ...goingWith]),
+        });
         if (!gate.go) {
           respond(false, gate.payload, undefined);
           return;

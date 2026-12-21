@@ -149,7 +149,7 @@ describe("onboard.auth.remove of one of several accounts", () => {
     expect(loadAuthProfileStore().profiles["anthropic:first"]).toBeDefined();
     expect(readRemovedAccounts().has("anthropic:first")).toBe(false);
 
-    const fingerprint = (asked?.check as { fingerprint: string }).fingerprint;
+    const fingerprint = (asked?.check as { fingerprint: string } | undefined)?.fingerprint ?? "";
     const [done] = await remove({ profileId: "anthropic:first", acknowledgeDependents: fingerprint });
     expect(done).toBe(true);
     clearRuntimeAuthProfileStoreSnapshots();
@@ -173,13 +173,61 @@ describe("onboard.auth.remove of one of several accounts", () => {
     expect(asked).toMatchObject({ error: "account_dependents_left", refuses: true, check: { counts: { routing: 1 } } });
     expect(String(asked?.message)).toContain("so it was not removed");
 
-    const fingerprint = (asked?.check as { fingerprint: string }).fingerprint;
+    const fingerprint = (asked?.check as { fingerprint: string } | undefined)?.fingerprint ?? "";
     const [again, answer] = await remove({ profileId: "anthropic:first", acknowledgeDependents: fingerprint });
     expect(again).toBe(false);
     expect(answer).toMatchObject({ refuses: true });
     clearRuntimeAuthProfileStoreSnapshots();
     expect(loadAuthProfileStore().profiles["anthropic:first"]).toBeDefined();
     expect(readRemovedAccounts().has("anthropic:first")).toBe(false);
+  });
+
+  it("lets the only account on the install go on the confirms even while a rule and the saved default name it", async () => {
+    fs.writeFileSync(
+      path.join(agentDir, "auth-profiles.json"),
+      JSON.stringify({
+        version: 1,
+        profiles: { "anthropic:only": { type: "api_key", provider: "anthropic", key: "k" } }, // secret-scan-ok -- inert test fixture
+      }),
+      "utf8",
+    );
+    clearRuntimeAuthProfileStoreSnapshots();
+    chats.rows = {};
+    writeRoutingTable({
+      default: { models: ["anthropic/claude-sonnet-5-5"] },
+      rules: [
+        {
+          id: "coder",
+          enabled: true,
+          when: [{ provider: "agent", value: "coder" }],
+          use: { models: ["anthropic/claude-opus-5-5@anthropic:only"] },
+        },
+      ],
+    } as never);
+
+    const [ok1, asked1] = await remove({ profileId: "anthropic:only" });
+    expect(ok1).toBe(false);
+    expect(asked1).toMatchObject({
+      error: "account_dependents_left",
+      refuses: false,
+      check: { counts: { routing: 1 } },
+    });
+    expect(String(asked1?.message)).toContain("no account is left after this");
+    const dependents = (asked1?.check as { fingerprint: string } | undefined)?.fingerprint ?? "";
+
+    const [ok2, asked2] = await remove({ profileId: "anthropic:only", acknowledgeDependents: dependents });
+    expect(ok2).toBe(false);
+    expect(asked2).toMatchObject({ error: "references_left", refuses: false });
+    const references = (asked2?.check as { fingerprint: string } | undefined)?.fingerprint ?? "";
+
+    const [done] = await remove({
+      profileId: "anthropic:only",
+      acknowledgeDependents: dependents,
+      acknowledgeReferences: references,
+    });
+    expect(done).toBe(true);
+    clearRuntimeAuthProfileStoreSnapshots();
+    expect(loadAuthProfileStore().profiles["anthropic:only"]).toBeUndefined();
   });
 
   it("removes an account nothing depends on at once", async () => {

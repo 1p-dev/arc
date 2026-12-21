@@ -24,6 +24,7 @@ const remove = vi.hoisted(() => ({
 const refs = vi.hoisted(() => ({
   lastAccountProvider: vi.fn((_profileId: string): string | undefined => undefined),
   disconnectGate: vi.fn(async (_from: string, _ack: unknown): Promise<unknown> => ({ go: true })),
+  leavesNoAccount: vi.fn((_going: Iterable<string>) => false),
   accountDependentsGate: vi.fn(async (_ids: readonly string[], _ack: unknown): Promise<unknown> => ({ go: true })),
 }));
 const plans = vi.hoisted(() => ({ recordRemovedPlayerOnePlan: vi.fn() }));

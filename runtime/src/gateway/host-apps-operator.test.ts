@@ -53,6 +53,7 @@ vi.mock("./server-methods/disconnect-references.js", () => ({
     return { go: true };
   },
   providerRemovalProfiles: () => [],
+  leavesNoAccount: () => false,
   removalLeavesEmpty: async () => ({ pools: [], authOrder: [], unread: [] }),
   removalLeavesEmptyRefusal: () => undefined,
 }));

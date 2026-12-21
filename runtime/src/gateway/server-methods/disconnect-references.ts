@@ -77,6 +77,8 @@ export type DisconnectGateDeps = {
   check?: typeof checkDisconnect;
   /** The accounts synced through this connection, stored under other providers (`viaAccountsOf` by default). */
   viaAccounts?: (from: string) => string[];
+  /** The removal leaves no account on the install (`leavesNoAccount`): what would refuse is only listed. */
+  noAccountLeft?: boolean;
 };
 
 /**
@@ -105,6 +107,11 @@ export function viaAccountsOf(from: string, store: ProfilesView = loadAuthProfil
     }
   }
   return out.toSorted();
+}
+
+/** The confirm when nothing could take their place: no account is left on the install after this removal. */
+function noAccountLeftMessage(counts: string, name: string): string {
+  return `${counts} still name ${name}, and no account is left after this, so nothing can take their place. Nothing is moved: each one stops when it is next used, until you connect an account and change it. Confirm to remove ${name}.`;
 }
 
 /** The answer's sentence: what still names it, and how to fix it. */
@@ -159,7 +166,7 @@ export async function disconnectGate(
   if (check.total === 0 && check.unread.length === 0) {
     return { go: true, check };
   }
-  const refuses = refusesDisconnect(check) || check.unread.length > 0;
+  const refuses = (refusesDisconnect(check) && deps.noAccountLeft !== true) || check.unread.length > 0;
   if (!refuses && typeof acknowledged === "string" && acknowledged.trim() === check.fingerprint) {
     log.info(
       `evt=disconnect_with_references provider=${from} total=${check.total} ${Object.entries(check.counts)
@@ -173,7 +180,10 @@ export async function disconnectGate(
     go: false,
     payload: {
       error: REFERENCES_LEFT,
-      message: referencesLeftMessage(check),
+      message:
+        deps.noAccountLeft === true && !refuses && refusesDisconnect(check)
+          ? noAccountLeftMessage(disconnectCountsLine(check), check.from)
+          : referencesLeftMessage(check),
       refuses,
       check: {
         ...rest,
@@ -185,6 +195,20 @@ export async function disconnectGate(
 }
 
 type ProfilesView = { profiles: Record<string, { provider?: unknown } | undefined> };
+
+/**
+ * True when removing `going` leaves the install with no stored account at all. Then nothing could take a dependant's
+ * place, so what would refuse is listed in the confirm instead: removing the only account is always possible.
+ */
+export function leavesNoAccount(going: Iterable<string>, store?: ProfilesView): boolean {
+  const set = new Set([...going].map((id) => id.trim()));
+  try {
+    return Object.keys((store ?? (loadAuthProfileStore() as ProfilesView)).profiles).every((id) => set.has(id));
+  } catch {
+    // A store that cannot be read never turns a refusal into a confirm.
+    return false;
+  }
+}
 
 function providerOfProfile(profileId: string, entry: { provider?: unknown } | undefined): string {
   const explicit = typeof entry?.provider === "string" ? entry.provider.trim() : "";
@@ -252,6 +276,8 @@ export type AccountDependentsGateDeps = {
   check?: typeof checkAccountDependents;
   emptiedPools?: AccountDependentsExtras["emptiedPools"];
   keepsOtherAccounts?: AccountDependentsExtras["keepsOtherAccounts"];
+  /** Whether the removal leaves no account on the install (`leavesNoAccount` by default). */
+  noAccountLeft?: (accounts: readonly string[]) => boolean;
 };
 
 /** Whether `provider` has a stored account outside `going` (read once per check). */
@@ -340,7 +366,13 @@ export async function accountDependentsGate(
   if (check.total === 0 && check.unread.length === 0) {
     return { go: true, check };
   }
-  const refuses = refusesAccountRemoval(check) || check.unread.length > 0;
+  let noAccountLeft = false;
+  try {
+    noAccountLeft = (deps.noAccountLeft ?? ((ids) => leavesNoAccount(ids)))(accounts);
+  } catch {
+    noAccountLeft = false;
+  }
+  const refuses = (refusesAccountRemoval(check) && !noAccountLeft) || check.unread.length > 0;
   if (!refuses && typeof acknowledged === "string" && acknowledged.trim() === check.fingerprint) {
     log.info(
       `evt=account_remove_with_pinned_chats accounts=${check.accounts.length} chats=${check.counts.chats} spawnedChats=${check.counts.spawnedChats}`,
@@ -362,7 +394,10 @@ export async function accountDependentsGate(
     go: false,
     payload: {
       error: ACCOUNT_DEPENDENTS_LEFT,
-      message: accountDependentsMessage(check),
+      message:
+        noAccountLeft && !refuses && refusesAccountRemoval(check)
+          ? noAccountLeftMessage(accountDependentsCountsLine(check), check.accounts.join(", "))
+          : accountDependentsMessage(check),
       refuses,
       check: {
         ...rest,
@@ -481,8 +516,8 @@ export type EmptiedPoolsDeps = {
 export function judgeEmptiedPools(
   going: ReadonlySet<string>,
   deps: EmptiedPoolsDeps = {},
-): { refusing: string[]; informing: string[] } {
-  const out = { refusing: [] as string[], informing: [] as string[] };
+): { refusing: string[]; informing: string[]; informingPoolIds: string[] } {
+  const out = { refusing: [] as string[], informing: [] as string[], informingPoolIds: [] as string[] };
   const emptied = (deps.pools ?? listAccountPools)().filter(
     (pool) => pool.accountOrder.length > 0 && pool.accountOrder.every((id) => going.has(id)),
   );
@@ -500,6 +535,7 @@ export function judgeEmptiedPools(
         out.refusing.push(`account pool ${pool.name} (every chat not bound to another pool runs on it)`);
       } else {
         out.informing.push(`account pool ${pool.name} (no AI is left until you connect an account)`);
+        out.informingPoolIds.push(pool.id);
       }
       continue;
     }
@@ -516,7 +552,8 @@ export function judgeEmptiedPools(
     if (bound.length > 0) {
       out.refusing.push(`account pool ${pool.name} (used by ${bound.join(", ")})`);
     } else {
-      out.informing.push(`account pool ${pool.name} (left empty; nothing uses it)`);
+      out.informing.push(`account pool ${pool.name} (left empty; no agent, project or key uses it)`);
+      out.informingPoolIds.push(pool.id);
     }
   }
   return out;

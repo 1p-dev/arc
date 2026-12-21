@@ -87,7 +87,7 @@ export function accountOnlyPlaceOf(ref: PlaceRef): ReferencePlace {
   }
   const match = ACCOUNT_POOL.exec(text);
   const name = match?.[1];
-  // The reason the runtime gives ("used by agent coder", "left empty; nothing uses it"); an old `(<id>)` is not one.
+  // The reason the runtime gives ("used by agent coder", "left empty; no agent, project or key uses it"); an old `(<id>)` is not one.
   const why = match?.[2] && /\s/u.test(match[2]) ? match[2] : undefined;
   return name ? { label: why ? `Account pool ${name}: ${why}` : `Account pool ${name}` } : { label: text };
 }

@@ -34,7 +34,7 @@ import {
   sameProvider,
   type RetargetIds,
 } from "./refs.js";
-import { retargetSessionEntry } from "./session-entry.js";
+import { isEndedSpawnedChat, retargetSessionEntry } from "./session-entry.js";
 import {
   planFingerprint,
   referenceKey,
@@ -594,7 +594,12 @@ export type AccountDependentsExtras = {
    * (a named pool something is bound to; Default while other accounts remain), `informing` ones go in the confirm (a
    * pool nothing uses; Default when no account remains at all). Each is a place line.
    */
-  emptiedPools?: (going: ReadonlySet<string>) => { refusing: string[]; informing: string[] };
+  emptiedPools?: (going: ReadonlySet<string>) => {
+    refusing: string[];
+    informing: string[];
+    /** The informing pools' ids: chats placed on them are listed as pinned chats are (they stop on their next turn). */
+    informingPoolIds?: string[];
+  };
   /**
    * Whether `provider` keeps a stored account outside the ones being removed. An `auth.order` list left empty only
    * matters then: with no account left the order goes with the provider, but with others left an empty list would let
@@ -710,6 +715,23 @@ export async function checkAccountDependents(
         }
         for (const where of judged.informing) {
           references.push({ group: "emptiedPools", where });
+        }
+        const emptiedIds = new Set(judged.informingPoolIds ?? []);
+        if (emptiedIds.size > 0) {
+          const listed = new Set(references.map((ref) => ref.sessionKey).filter(Boolean));
+          for (const { sessionKey, entry } of stores.sessions()) {
+            const poolId = entry.poolId?.trim();
+            if (!poolId || !emptiedIds.has(poolId) || listed.has(sessionKey) || isEndedSpawnedChat(entry)) {
+              continue;
+            }
+            const spawner = entry.spawnedBy?.trim();
+            const where = `chat ${sessionKey} poolId`;
+            references.push(
+              spawner
+                ? { group: "spawnedChats", where, sessionKey, spawnerAgentId: resolveAgentIdFromSessionKey(spawner) }
+                : { group: "chats", where, sessionKey },
+            );
+          }
         }
       } catch {
         found.blockers.push("the account pools cannot be read");

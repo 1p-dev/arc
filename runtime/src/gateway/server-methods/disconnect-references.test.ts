@@ -10,6 +10,7 @@ import {
   accountDependentsGate,
   DISCONNECT_REFERENCES_LISTED,
   judgeEmptiedPools,
+  leavesNoAccount,
   providerRemovalProfiles,
   removalLeavesEmpty,
   removalLeavesEmptyRefusal,
@@ -125,6 +126,25 @@ describe("disconnectGate", () => {
     expect((await disconnectGate("1p-provider", "fp-1", { ...deps, check: async () => chatsAndUnread })).go).toBe(
       false,
     );
+  });
+
+  it("lists instead of refusing when no account is left on the install, but still refuses on an unread store", async () => {
+    const withRule: DisconnectCheck = {
+      ...checkOf(0),
+      references: [{ group: "routing", where: "routing default" }],
+      counts: { harnessAgents: 0, cronJobs: 0, chats: 0, routing: 1, settings: 0 },
+      total: 1,
+    };
+    const deps = { stores: () => ({}) as never, check: async () => withRule, noAccountLeft: true };
+    const asked = await disconnectGate("anthropic", undefined, deps);
+    expect(asked.go).toBe(false);
+    if (!asked.go) {
+      expect(asked.payload.refuses).toBe(false);
+      expect(asked.payload.message).toContain("no account is left after this");
+    }
+    expect((await disconnectGate("anthropic", "fp-1", deps)).go).toBe(true);
+    const unread = { ...withRule, unread: ["the cron store cannot be read"] };
+    expect((await disconnectGate("anthropic", "fp-1", { ...deps, check: async () => unread })).go).toBe(false);
   });
 
   it("passes a router's synced accounts to the check", async () => {
@@ -321,6 +341,24 @@ describe("accountDependentsGate", () => {
     );
   });
 
+  it("lists what would refuse in the confirm when no account is left on the install", async () => {
+    const deps = {
+      stores,
+      check: async () => accountCheckOf({ pools: 1, chats: 1 }),
+      noAccountLeft: () => true,
+    };
+    const asked = await accountDependentsGate(["anthropic:work"], undefined, deps);
+    expect(asked.go).toBe(false);
+    if (!asked.go) {
+      expect(asked.payload.refuses).toBe(false);
+      expect(asked.payload.message).toContain("no account is left after this, so nothing can take their place");
+    }
+    expect((await accountDependentsGate(["anthropic:work"], "afp", deps)).go).toBe(true);
+    expect((await accountDependentsGate(["anthropic:work"], "afp", { ...deps, noAccountLeft: () => false })).go).toBe(
+      false,
+    );
+  });
+
   it("refuses when the check cannot run", async () => {
     const gate = await accountDependentsGate(["anthropic:work"], "afp", {
       stores,
@@ -405,7 +443,7 @@ describe("judgeEmptiedPools", () => {
       projects: () => [{ id: "p1", name: "Site", allowedPools: ["g2"] }],
       apiKeysByPool: () => new Map([["g3", 2]]),
     });
-    expect(judged.informing).toEqual(["account pool Spare (left empty; nothing uses it)"]);
+    expect(judged.informing).toEqual(["account pool Spare (left empty; no agent, project or key uses it)"]);
     expect(judged.refusing).toEqual([
       "account pool G1 (used by agent coder)",
       "account pool G2 (used by project Site)",
@@ -432,6 +470,7 @@ describe("judgeEmptiedPools", () => {
       expect(judged).toEqual({
         refusing: [],
         informing: ["account pool Default Pool (no AI is left until you connect an account)"],
+        informingPoolIds: ["default"],
       });
     }
   });
@@ -466,5 +505,13 @@ describe("providerRemovalProfiles", () => {
     expect(providerRemovalProfiles("cliproxy", store as never).toSorted()).toEqual(
       ["anthropic:via:cliproxy:a2", "cliproxy:config", "cliproxy:default"].toSorted(),
     );
+  });
+});
+
+describe("leavesNoAccount", () => {
+  it("is true only when every stored account goes", () => {
+    const store = { profiles: { "a:1": {}, "b:2": {} } };
+    expect(leavesNoAccount(["a:1", "b:2", "b:config"], store)).toBe(true);
+    expect(leavesNoAccount(["a:1"], store)).toBe(false);
   });
 });
