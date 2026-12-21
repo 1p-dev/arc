@@ -1819,12 +1819,12 @@ export function RoutingSection({
     subTab === "effort"
       ? {
           promptId: "review-effort-defaults",
-          text: "Ask Player One to review your effort defaults and recommend a balanced setup.",
+          text: "Ask Arc to review your effort defaults and recommend a balanced setup.",
           button: "Review Effort",
         }
       : {
           promptId: "make-routing-rule",
-          text: "Ask Player One to automatically configure routing for you.",
+          text: "Ask Arc to automatically configure routing for you.",
           button: "Configure Now",
         };
 
