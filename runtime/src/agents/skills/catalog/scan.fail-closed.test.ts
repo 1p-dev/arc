@@ -36,6 +36,7 @@ vi.mock("node:fs/promises", async (importOriginal) => {
     };
   const wrapped = {
     ...real,
+    stat: wrap("stat", real.stat as (...a: unknown[]) => Promise<unknown>),
     readdir: wrap("readdir", real.readdir as (...a: unknown[]) => Promise<unknown>),
     realpath: wrap("realpath", real.realpath as (...a: unknown[]) => Promise<unknown>),
     readFile: wrap("readFile", real.readFile as (...a: unknown[]) => Promise<unknown>),
@@ -223,5 +224,79 @@ describe("the body is read through its resolved real path", () => {
     const reads = probe.calls.filter((c) => c.op === "readFile").map((c) => c.path);
     expect(reads).not.toContain(link);
     expect(reads.filter((p) => p === realTarget)).toHaveLength(2);
+  });
+});
+
+describe("an unreadable source keeps what it had on every path", () => {
+  it("a sweep that changes another source still keeps the unreadable one's skills", async () => {
+    const { roots, register } = await threeSources();
+    const cat = new SkillCatalog({ snapshotPath: path.join(base, "catalog.json") });
+    register(cat);
+    await cat.loadSnapshotAndValidate();
+    // Another source changes in the same sweep, so the index is rebuilt: an
+    // unreadable source that dropped its entries would lose its skills here.
+    await writeSkill(roots[0], "skill-new");
+    probe.fault = (op, p) => (op === "readdir" && p === roots[1] ? errno("EMFILE") : null);
+
+    expect(await cat.sweep()).toEqual(["bundled"]);
+
+    expect(cat.resolve("skill-new", {})).not.toBeNull();
+    expect(cat.resolve("skill-1", {})?.description).toBe("skill-1 desc");
+    // The snapshot saved by that sweep keeps them too.
+    probe.fault = () => null;
+    const reloaded = new SkillCatalog({ snapshotPath: path.join(base, "catalog.json") });
+    register(reloaded);
+    await reloaded.loadSnapshotAndValidate();
+    expect(reloaded.resolve("skill-1", {})).not.toBeNull();
+  });
+
+  it("buildAll keeps a loaded source's skills while its root is unreadable", async () => {
+    const { roots, register } = await threeSources();
+    const cat = new SkillCatalog();
+    register(cat);
+    await cat.buildAll();
+    probe.fault = (op, p) => (op === "readdir" && p === roots[1] ? errno("EACCES") : null);
+
+    await cat.buildAll();
+
+    expect(cat.resolve("skill-1", {})?.description).toBe("skill-1 desc");
+    expect(warnings().filter((w) => w.includes("source custom could not be read"))).toHaveLength(1);
+    probe.fault = () => null;
+    expect(await cat.sweep({ dirtyOnly: true })).toEqual([]);
+    expect(cat.resolve("skill-1", {})).not.toBeNull();
+  });
+
+  it("a source that recovers and then fails again is warned about again", async () => {
+    const { roots, register } = await threeSources();
+    const cat = new SkillCatalog();
+    register(cat);
+    await cat.buildAll();
+    const failing = (op: string, p: string) => (op === "readdir" && p === roots[1] ? errno("EIO") : null);
+    const lines = () => warnings().filter((w) => w.includes("source custom could not be read"));
+
+    probe.fault = failing;
+    await cat.sweep();
+    expect(lines()).toHaveLength(1);
+    probe.fault = () => null;
+    await cat.sweep();
+    probe.fault = failing;
+    await cat.sweep();
+    expect(lines()).toHaveLength(2);
+  });
+
+  it("a dirty source whose root cannot be stat'ed is still read, not skipped as absent", async () => {
+    const root = path.join(base, "late");
+    const cat = new SkillCatalog();
+    cat.registerSource({ key: "custom", ref: { kind: "custom" }, rootDir: root });
+    await cat.loadSnapshotAndValidate();
+    // The root appears, but its stat fails, so it looks absent to the sweep.
+    await writeSkill(root, "late-skill");
+    probe.fault = (op, p) => (op === "stat" && p === root ? errno("EACCES") : null);
+
+    // Clean, it is skipped as still absent; marked dirty, it must be read.
+    expect(await cat.sweep({ dirtyOnly: true })).toEqual([]);
+    cat.markDirty("custom");
+    expect(await cat.sweep({ dirtyOnly: true })).toEqual(["custom"]);
+    expect(cat.resolve("late-skill", {})).not.toBeNull();
   });
 });
