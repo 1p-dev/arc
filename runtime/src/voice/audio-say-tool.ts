@@ -42,6 +42,7 @@ import { turnedOffRefusal } from "../agents/routing/kind-resolver.js";
 import { isTurnedOffForKind } from "../agents/routing/kind-sources.js";
 import { ELEVENLABS_STABILITY_PRESETS, speechVoiceSettingsToSend } from "../canon/voice-speech-models.js";
 import { loadConfig } from "../config/config.js";
+import { isGatewayStarting } from "../infra/boot-window.js";
 import { emitWorkspaceFilesUpdated } from "../infra/domain-events/publishers.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import type { WorkspaceRef } from "../orchestration/types.js";
@@ -63,8 +64,10 @@ import {
 import { classifyElevenLabsFailure, type ElevenLabsFailure, readElevenLabsFailure } from "./elevenlabs-api.js";
 import {
   type AudioSayProvider,
+  AUDIO_SAY_NOT_IN_POOL_CODE,
   AUDIO_SAY_TURN_REFUSAL_CODE,
   audioSayConnectionRefusalCode,
+  audioSayNotInPoolRefusal,
   audioSayVoiceModel,
   resolveAudioSay,
 } from "./resolver/audio-say.js";
@@ -400,7 +403,7 @@ export function createAudioSayTool(
     name: AUDIO_SAY_TOOL_NAME,
     label: "Speak Inline",
     description:
-      "Render text to speech and save it as an MP3 in the workspace: a spoken reply, a pronunciation, or a narration or voiceover file. Call this before emitting reply text so the tool activity and successful inline player appear first in webchat. The web UI renders the result automatically at this tool call's position. Do not construct or paste an `<audio>` tag, and never announce a workspace path before this tool succeeds. After success the chat shows the spoken words in a voice quote under the player; reply text is only for anything you add. The default model is the agent's fast reply model; pass `model: \"narration\"` when delivery matters (narration, voiceover, emphasis, emotion). It speaks on the ElevenLabs or OpenAI connection made on the Accounts page. On `error: provider_not_connected`, tell the operator what its message says (connect the provider on the Accounts page, or add an API key to it), or connect it with the providers tool, then retry. On `error: provider_refused_for_turn`, say its message as it is, and do not retry or connect anything. Never use `oc_tts` for inline webchat audio; that tool attaches audio for messaging channels and produces nothing in webchat.",
+      "Render text to speech and save it as an MP3 in the workspace: a spoken reply, a pronunciation, or a narration or voiceover file. Call this before emitting reply text so the tool activity and successful inline player appear first in webchat. The web UI renders the result automatically at this tool call's position. Do not construct or paste an `<audio>` tag, and never announce a workspace path before this tool succeeds. After success the chat shows the spoken words in a voice quote under the player; reply text is only for anything you add. The default model is the agent's fast reply model; pass `model: \"narration\"` when delivery matters (narration, voiceover, emphasis, emotion). It speaks on the ElevenLabs or OpenAI connection made on the Accounts page. On `error: provider_not_connected`, tell the operator what its message says (connect the provider on the Accounts page, or add an API key to it), or connect it with the providers tool, then retry. On `error: provider_refused_for_turn` or `error: provider_not_in_pool`, say its message as it is, and do not retry or connect anything. On `error: voice_starting`, retry once after a moment. Never use `oc_tts` for inline webchat audio; that tool attaches audio for messaging channels and produces nothing in webchat.",
     parameters: AudioSayInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const text = typeof params.text === "string" ? params.text.trim() : "";
@@ -489,6 +492,7 @@ export function createAudioSayTool(
           turnedOff: (provider) => isTurnedOffForKind("spoken-replies", provider),
           turnedOffMessage: (provider) => turnedOffRefusal("spoken-replies", provider),
           heldRefusal: (provider) => (provider === namedProvider ? namedRefusal : undefined),
+          starting: isGatewayStarting,
         },
       );
       if ("refusal" in route) {
@@ -534,6 +538,10 @@ export function createAudioSayTool(
               // provider for the operator.
               log.info(`audio_say refused for the turn: ${provider}: ${error.reason}`);
               return refuse(code, error.message, undefined, "its account is not used for this turn");
+            }
+            if (code === AUDIO_SAY_NOT_IN_POOL_CODE) {
+              const pool = audioSayNotInPoolRefusal(error.poolName);
+              return refuse(pool.code, pool.message, pool.details, "its account is not in this chat's pool");
             }
             return refuse(code, error.message, { provider, reason: error.reason }, "its connection cannot serve");
           }

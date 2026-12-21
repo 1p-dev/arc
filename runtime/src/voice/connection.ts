@@ -39,7 +39,14 @@ import { loadConfig } from "../config/config.js";
 export type VoiceConnectionStatus =
   | { provider: string; connected: true; liveCalls: true }
   | { provider: string; connected: true; liveCalls: false; liveCallsMessage: string }
-  | { provider: string; connected: false; reason: ProviderAccessReason; message: string };
+  | {
+      provider: string;
+      connected: false;
+      reason: ProviderAccessReason;
+      message: string;
+      /** `not-in-pool` only: the chat's pool name, as the seam sets it for the turn's own person (never an outsider). */
+      poolName?: string;
+    };
 
 /** What a connected voice provider gives a call: its key, the API root its paths start under, and the account chosen. */
 export type VoiceConnection = {
@@ -57,13 +64,18 @@ export class VoiceConnectionError extends Error {
   readonly reason: ProviderAccessReason;
   /** The account a turn refusal (`not-for-others`, `not-for-unattended`) names, as the seam gives it. */
   readonly profileId?: string;
-  constructor(provider: string, reason: ProviderAccessReason, message?: string, profileId?: string) {
+  /** `not-in-pool` only: the chat's pool name, as the seam sets it for the turn's own person (never an outsider). */
+  readonly poolName?: string;
+  constructor(provider: string, reason: ProviderAccessReason, message?: string, profileId?: string, poolName?: string) {
     super(message ?? describeConnectionUnavailable(provider, reason));
     this.name = "VoiceConnectionError";
     this.provider = provider;
     this.reason = reason;
     if (profileId) {
       this.profileId = profileId;
+    }
+    if (poolName) {
+      this.poolName = poolName;
     }
   }
 }
@@ -128,6 +140,7 @@ export function voiceConnectionStatus(
       connected: false,
       reason: status.reason,
       message: status.message ?? describeConnectionUnavailable(status.provider, status.reason),
+      ...(status.poolName ? { poolName: status.poolName } : {}),
     };
   }
   const refusal = liveCallEndpointRefusal(status.provider, providerEndpoint(status.provider, deps));
@@ -187,7 +200,7 @@ export async function resolveVoiceConnection(
     deps,
   );
   if (!access.ok) {
-    throw new VoiceConnectionError(access.provider, access.reason, access.message, access.profileId);
+    throw new VoiceConnectionError(access.provider, access.reason, access.message, access.profileId, access.poolName);
   }
   // Preserve `/v1` on proxied virtual-account transports instead of stripping it via `voiceApiRoot`.
   const baseUrl = access.fetch
