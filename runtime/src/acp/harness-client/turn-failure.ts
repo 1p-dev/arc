@@ -4,7 +4,9 @@
  * in a JSON-RPC frame or the stderr tail and the person read an exit code.
  */
 
+import { providerOfModelRef } from "../../canon/player-one-voice.js";
 import { redactSensitiveText } from "../../logging/redact.js";
+import { harnessSessionGoesThroughEndpoint, heldHarnessSessionKey } from "../../seat-keys/harness-session-registry.js";
 import { describeAdapterFetchFailure } from "./adapter-source.js";
 import { HarnessRequestError } from "./connection.js";
 
@@ -19,6 +21,12 @@ const AUTH_FAILURE_PATTERNS: RegExp[] = [
   /auth(?:entication|orization)? (?:required|expired|failed)/i,
   /oauth (?:token|login|session) (?:expired|invalid|missing)/i,
 ];
+
+/**
+ * The auth lines that are an upstream refusing a credential (an HTTP 401, a key or token it calls invalid), as opposed to
+ * the adapter saying it has no sign-in of its own (`Authentication required`, `not logged in`).
+ */
+const UPSTREAM_REFUSAL_PATTERNS: RegExp[] = [/\b401\b|\bunauthorized\b/i, /invalid (?:api key|credentials?|token)/i];
 
 const MAX_UNDERLYING_CHARS = 200;
 const MAX_USAGE_NOTICE_CHARS = 400;
@@ -38,22 +46,77 @@ function firstAuthLine(texts: readonly (string | undefined)[]): string | undefin
   return undefined;
 }
 
-function notAuthenticated(harness: string): string {
+/**
+ * A session Arc's endpoint routes to a provider account: its harness signs in to Arc with the session's key, and the
+ * model calls go on under the account the endpoint picked. `name` is the model it was given (`provider/model`), when
+ * known.
+ */
+export type HarnessFailureEndpoint = { name?: string };
+
+/**
+ * The endpoint route of `sessionKey` for a failure's words, or undefined for a session on its harness's own login.
+ * Read from the endpoint key registry: the manager's route for the session, or the key it holds now.
+ */
+export function harnessFailureEndpoint(sessionKey: string): HarnessFailureEndpoint | undefined {
+  const held = heldHarnessSessionKey(sessionKey);
+  if (!held && !harnessSessionGoesThroughEndpoint(sessionKey)) {
+    return undefined;
+  }
+  const models = held?.access?.models;
+  const main = models?.main?.trim();
+  const provider = models?.provider?.trim();
+  const name = main
+    ? provider && providerOfModelRef(main) !== provider
+      ? `${provider}/${main}`
+      : main
+    : provider || undefined;
+  return name ? { name } : {};
+}
+
+function isUpstreamRefusal(line: string): boolean {
+  return UPSTREAM_REFUSAL_PATTERNS.some((pattern) => pattern.test(line));
+}
+
+function notAuthenticated(harness: string, endpoint: HarnessFailureEndpoint | undefined): string {
+  if (endpoint) {
+    // harness_setup readies the harness's own sign-in, which a routed session does not use: the refusal is the
+    // provider's, of the account Arc's endpoint sent the call under.
+    const route = endpoint.name ? `Arc's endpoint (${endpoint.name})` : "Arc's endpoint";
+    return (
+      `${harness} reaches its model through ${route}, and the provider refused the credential of the account the ` +
+      `endpoint used. Check that account's key or sign-in in Arc's providers, then retry.`
+    );
+  }
   return `${harness} is not authenticated — run harness_setup and connect its account, then retry.`;
 }
 
 /**
- * A harness that is not signed in, said plainly with the line that showed it; undefined for any other failure. The
- * texts are the adapter's answer, never its own output (`describeHarnessFailure`).
+ * A harness that is not signed in, or whose endpoint's account was refused, said plainly with the line that showed it;
+ * undefined for any other failure. The texts are the adapter's answer, never its own output (`describeHarnessFailure`).
  */
 export function describeHarnessAuthFailure(params: {
   harness: string;
   texts: readonly (string | undefined)[];
+  /** The session's endpoint route (`harnessFailureEndpoint`); absent for a harness on its own login. */
+  endpoint?: HarnessFailureEndpoint;
 }): string | undefined {
   const underlying = firstAuthLine(params.texts);
-  return underlying
-    ? `${notAuthenticated(params.harness)} Underlying error: ${redactSensitiveText(underlying)}`
-    : undefined;
+  if (!underlying) {
+    return undefined;
+  }
+  // Only an upstream's refusal is the endpoint account's: an adapter with no sign-in keeps the harness_setup words.
+  const endpoint = isUpstreamRefusal(underlying) ? params.endpoint : undefined;
+  return `${notAuthenticated(params.harness, endpoint)} Underlying error: ${redactSensitiveText(underlying)}`;
+}
+
+/** The words for a sign-in failure only the adapter's own output showed, which is read and never quoted. */
+function authFromOutput(
+  harness: string,
+  stderr: string | undefined,
+  endpoint: HarnessFailureEndpoint | undefined,
+): string | undefined {
+  const line = firstAuthLine([stderr]);
+  return line ? notAuthenticated(harness, isUpstreamRefusal(line) ? endpoint : undefined) : undefined;
 }
 
 /** Codex's own usage notice (with its reset time), which it puts in the error's data; already meant for people. */
@@ -84,13 +147,19 @@ export function isHarnessControlRejection(error: unknown): boolean {
  * cannot be trusted to mask (security review of `arc/ha-int` 60122f12a3, L13; lane E's rule for a stream's stderr).
  * It stays on the error (`HarnessRequestError.stderr`) for a person's diagnosis.
  */
-export function describeHarnessFailure(params: { harness: string; command: string; error: unknown }): string {
+export function describeHarnessFailure(params: {
+  harness: string;
+  command: string;
+  error: unknown;
+  /** The session's endpoint route (`harnessFailureEndpoint`); absent for a harness on its own login. */
+  endpoint?: HarnessFailureEndpoint;
+}): string {
   const error = params.error;
   const message = error instanceof Error ? error.message : String(error);
   const stderr = error instanceof HarnessRequestError ? error.stderr : undefined;
   const auth =
-    describeHarnessAuthFailure({ harness: params.harness, texts: [message] }) ??
-    (firstAuthLine([stderr]) ? notAuthenticated(params.harness) : undefined);
+    describeHarnessAuthFailure({ harness: params.harness, texts: [message], endpoint: params.endpoint }) ??
+    authFromOutput(params.harness, stderr, params.endpoint);
   if (auth) {
     return auth;
   }

@@ -43,7 +43,10 @@ vi.mock("./protocol-proxy-inference.js", async (importOriginal) => ({
   runProtocolProxyModel: world.run,
 }));
 vi.mock("../agents/agent-paths.js", () => ({ resolvePlayerOneCodingAgentDir: () => "/test/agent" }));
-vi.mock("../agents/auth-profiles.js", () => ({ ensureAuthProfileStore: () => world.store }));
+vi.mock("../agents/auth-profiles.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../agents/auth-profiles.js")>()),
+  ensureAuthProfileStore: () => world.store,
+}));
 vi.mock("../agents/model-auth.js", () => ({
   resolveApiKeyForProvider: async (params: { profileId?: string }) => {
     if (!params.profileId) {
