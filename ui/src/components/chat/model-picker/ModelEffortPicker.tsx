@@ -47,12 +47,15 @@ function ModelEffortPickerImpl({
   onCompactRequest,
   harness,
   onOpen,
+  disableRunOn = false,
   runOnLabel: runOnLabelOverride,
 }: {
   currentSessionTokens?: number;
   onCompactRequest?: () => void;
   harness?: HarnessChatModels | null;
   onOpen?: () => void;
+  /** True when the chat cannot use start-time Run on (remote agent, hosted chat, or read-only). */
+  disableRunOn?: boolean;
   /** Optional explicit Run on label override; by default derived from the new chat's picked harness. */
   runOnLabel?: string | null;
 }) {
@@ -61,7 +64,7 @@ function ModelEffortPickerImpl({
   const runOnLabel =
     runOnLabelOverride !== undefined
       ? runOnLabelOverride
-      : state?.isNewChat && state.runOn
+      : !disableRunOn && state?.isNewChat && state.runOn
         ? runOnHarnessDisplayName(state.runOn)
         : null;
   const { mobile, sidekickPanel } = useSurface();
@@ -132,6 +135,7 @@ function ModelEffortPickerImpl({
       onCompactRequest={onCompactRequest}
       onClose={() => setOpen(false)}
       onMoreDetails={(model, accountKind) => setInfo({ model, accountKind })}
+      disableRunOn={disableRunOn}
       searchRef={searchRef}
       providersRef={providersRef}
       modelsRef={modelsRef}
@@ -245,7 +249,9 @@ function clipTrailingModelParts(el: HTMLElement): void {
 
   const overflows = () =>
     el.scrollWidth > el.clientWidth + 1 ||
-    (lead !== null && lead.clientWidth > 0 && lead.scrollWidth > lead.clientWidth + 1);
+    (lead !== null &&
+      lead.dataset.partClipped !== "true" &&
+      lead.scrollWidth > Math.max(0, lead.clientWidth) + 1);
 
   if (!overflows()) return;
 

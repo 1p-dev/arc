@@ -842,6 +842,7 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
     sessionKey: composerSessionKey,
     draftId: composerDraftId,
     agentName: composerAgentName,
+    runOnBlocked,
   } = useChatComposer();
   // The compaction dialog offers "New chat" as the other way to get the clean
   // break it talks about. Built here rather than in the gauge: the gauge is a
@@ -1999,7 +2000,11 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
                     harnessModels && (harnessModels.models.length > 0 || modelState?.effectiveModel) ? (
                       <ComposerModelControlsReveal ready={modelControlsReady}>
                         <div data-composer-model className="flex min-w-0 shrink items-center">
-                          <ModelEffortPicker harness={harnessModels} onOpen={refreshHarnessModels} />
+                          <ModelEffortPicker
+                            harness={harnessModels}
+                            onOpen={refreshHarnessModels}
+                            disableRunOn={runOnBlocked}
+                          />
                         </div>
                         {/* A harness chat runs on its effective account pool (chat -> project -> coder -> harness fallback): icon-only here, linking to Admin > Harnesses. */}
                         <div data-composer-pool className="flex shrink-0 items-center empty:hidden">
@@ -2016,6 +2021,7 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
                         <ModelEffortPicker
                           currentSessionTokens={currentSessionTokens /* secret-scan-ok: chat usage count, not a credential */}
                           onCompactRequest={() => setCompactConfirmOpen(true)}
+                          disableRunOn={runOnBlocked}
                         />
                       </div>
                       {/* The account pool chip beside the model picker: which pool's accounts run this chat. Pass a

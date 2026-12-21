@@ -1,4 +1,4 @@
-import { useRef, type KeyboardEvent } from "react";
+import { useId, useRef, type KeyboardEvent } from "react";
 import { AlertTriangle, Check, ChevronDown, Info, Sparkles } from "lucide-react";
 import { HarnessLogo } from "@/pages/admin/harnesses/HarnessVisualParts";
 import { Notice, NoticeText } from "@/components/ui/notice";
@@ -6,7 +6,6 @@ import { cn } from "@/lib/utils";
 import {
   CHIP_BASE,
   CHIP_NEUTRAL,
-  CHIP_TONE,
   FAINT_SCROLL,
   GROUP_LABEL,
   OK_TEXT,
@@ -14,7 +13,6 @@ import {
   ROW_CURRENT,
   ROW_HOVER,
   TEXT_11,
-  WARN_TEXT,
 } from "./pickerStyles";
 import {
   PICKER_RUN_ON_HARNESSES,
@@ -114,11 +112,15 @@ export function RunOnPickerSection({
   compact?: boolean;
 }) {
   const optionRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const listId = useId();
+  const radioFocusRing = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
+  const sectionClass =
+    "shrink-0 border-t border-input bg-popover px-3 py-2 [container-type:inline-size] [container-name:run-on-section]";
 
   // Failed read or missing pool: show the error / read's own reason, never a default list.
   if (error) {
     return (
-      <div data-run-on-section className="shrink-0 border-t border-input bg-popover px-3 py-2">
+      <div data-run-on-section className={sectionClass}>
         <div className="mb-1.5 flex items-center gap-2 px-1">
           <span className={cn(GROUP_LABEL, "p-0 uppercase tracking-[0.04em]")}>Run on</span>
         </div>
@@ -131,12 +133,13 @@ export function RunOnPickerSection({
 
   if (!data) {
     return (
-      <div data-run-on-section className="shrink-0 border-t border-input bg-popover px-3 py-2">
+      <div data-run-on-section className={sectionClass}>
         <div className="flex items-center justify-between gap-2 px-1">
           <button
             type="button"
             data-run-on-toggle
             aria-expanded={open}
+            aria-controls={listId}
             onClick={onToggleOpen}
             className="relative inline-flex min-h-8 flex-1 items-center justify-between gap-2 rounded-[9px] px-1.5 py-1 text-left text-xs transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-11"
           >
@@ -159,7 +162,11 @@ export function RunOnPickerSection({
           </button>
         </div>
         {open && loading ? (
-          <p data-run-on-loading className={cn("mt-1 px-2.5 py-1 text-muted-foreground", TEXT_11)}>
+          <p
+            id={listId}
+            data-run-on-loading
+            className={cn("mt-1 px-2.5 py-1 text-muted-foreground", TEXT_11)}
+          >
             Checking available harnesses…
           </p>
         ) : null}
@@ -199,7 +206,10 @@ export function RunOnPickerSection({
   }
 
   // Roving tab stop across selectable (eligible) options: Auto + eligible harnesses.
-  const selectableIds: RunOnChoice[] = ["auto", ...eligibleHarnesses.map((item) => item.harness)];
+  // While reloading after a model/pool change, keep only Auto selectable so stale rows cannot be picked.
+  const selectableIds: RunOnChoice[] = loading
+    ? ["auto"]
+    : ["auto", ...eligibleHarnesses.map((item) => item.harness)];
   const activeTabStop: RunOnChoice = selectableIds.includes(value) ? value : "auto";
 
   const handleRadioKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
@@ -222,24 +232,36 @@ export function RunOnPickerSection({
     optionRefs.current[nextIndex]?.focus();
   };
 
+  const hasFooterNotes = isExternalSelected;
+
   return (
-    <div data-run-on-section className="shrink-0 border-t border-input bg-popover px-3 py-2">
+    <div data-run-on-section className={sectionClass}>
       <div className="flex items-center justify-between gap-2 px-1">
         <button
           type="button"
           data-run-on-toggle
           aria-expanded={open}
+          aria-controls={listId}
           onClick={onToggleOpen}
           className="relative inline-flex min-h-8 flex-1 items-center justify-between gap-2 rounded-[9px] px-1.5 py-1 text-left text-xs transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-11"
         >
           <span className="flex min-w-0 items-center gap-2">
             <span className={cn(GROUP_LABEL, "p-0 uppercase tracking-[0.04em]")}>Run on</span>
             <span className="truncate text-sm font-medium text-foreground">{selectedLabel}</span>
-            <span className={cn("hidden truncate text-muted-foreground sm:inline", TEXT_11)}>
-              {selectedRow
-                ? selectedExtras?.detail ||
-                  (selectedRow.harness === "arc" ? "Chat, agents and tools in Arc" : data.pool.name)
-                : `This agent's usual place (${usualPlace})`}
+            <span
+              className={cn(
+                "hidden truncate text-muted-foreground [@container_run-on-section_(width>=460px)]:inline",
+                TEXT_11,
+              )}
+            >
+              {loading
+                ? "Checking…"
+                : selectedRow
+                  ? selectedExtras?.detail ||
+                    (selectedRow.harness === "arc"
+                      ? "Chat, agents and tools in Arc"
+                      : data.pool.name)
+                  : `This agent's usual place (${usualPlace})`}
             </span>
           </span>
           <span className="inline-flex shrink-0 items-center gap-1.5">
@@ -256,183 +278,192 @@ export function RunOnPickerSection({
       </div>
 
       {open ? (
-        <div
-          role="radiogroup"
-          aria-label="Run this chat on"
-          data-run-on-list
-          className={cn(
-            "mt-1.5 space-y-0.5 overflow-y-auto",
-            FAINT_SCROLL,
-            compact ? "max-h-[34vh]" : "max-h-[min(235px,30vh)]",
-          )}
-        >
-          {/* Auto */}
-          <button
-            ref={(node) => {
-              optionRefs.current[0] = node;
-            }}
-            type="button"
-            role="radio"
-            aria-checked={value === "auto"}
-            tabIndex={activeTabStop === "auto" ? 0 : -1}
-            data-run-on-option="auto"
-            onClick={() => onChange("auto")}
-            onKeyDown={(event) => handleRadioKeyDown(event, 0)}
+        <>
+          <div
+            id={listId}
+            role="radiogroup"
+            aria-label="Run this chat on"
+            aria-busy={loading || undefined}
+            data-run-on-list
             className={cn(
-              ROW_BASE,
-              "[@media(pointer:coarse)]:min-h-11",
-              value === "auto" ? ROW_CURRENT : ROW_HOVER,
+              "mt-1.5 space-y-0.5 overflow-y-auto",
+              FAINT_SCROLL,
+              compact
+                ? hasFooterNotes
+                  ? "max-h-[26vh]"
+                  : "max-h-[34vh]"
+                : hasFooterNotes
+                  ? "max-h-[min(196px,25vh)]"
+                  : "max-h-[min(240px,30vh)]",
             )}
           >
-            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-[hsl(var(--tile-chip))] text-foreground">
-              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-            </span>
-            <span className="flex min-w-0 flex-1 flex-col">
-              <span className="flex items-center gap-1.5">
-                <span className="font-medium text-foreground">Auto</span>
+            {/* Auto */}
+            <button
+              ref={(node) => {
+                optionRefs.current[0] = node;
+              }}
+              type="button"
+              role="radio"
+              aria-checked={value === "auto"}
+              tabIndex={activeTabStop === "auto" ? 0 : -1}
+              data-run-on-option="auto"
+              onClick={() => onChange("auto")}
+              onKeyDown={(event) => handleRadioKeyDown(event, 0)}
+              className={cn(
+                ROW_BASE,
+                radioFocusRing,
+                "[@media(pointer:coarse)]:min-h-11",
+                value === "auto" ? ROW_CURRENT : ROW_HOVER,
+              )}
+            >
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-[6px] bg-[hsl(var(--tile-chip))] text-foreground">
+                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
               </span>
-              <span className={cn("text-muted-foreground", TEXT_11)}>
-                This agent&apos;s usual place
-              </span>
-            </span>
-            {value === "auto" ? (
-              <Check
-                className={cn("h-4 w-4 shrink-0", OK_TEXT)}
-                strokeWidth={2}
-                aria-hidden="true"
-              />
-            ) : null}
-          </button>
-
-          {/* Eligible harnesses from routing.eligibleHarnesses (Arc first) */}
-          {eligibleHarnesses.map((item, idx) => {
-            const extras = extrasFor(item.harness);
-            const label = extras.label ?? runOnHarnessDisplayName(item.harness);
-            const selected = value === item.harness;
-            const selectableIndex = idx + 1;
-            return (
-              <button
-                key={item.harness}
-                ref={(node) => {
-                  optionRefs.current[selectableIndex] = node;
-                }}
-                type="button"
-                role="radio"
-                aria-checked={selected}
-                tabIndex={activeTabStop === item.harness ? 0 : -1}
-                data-run-on-option={item.harness}
-                onClick={() => onChange(item.harness)}
-                onKeyDown={(event) => handleRadioKeyDown(event, selectableIndex)}
-                className={cn(
-                  ROW_BASE,
-                  "items-start py-1.5 [@media(pointer:coarse)]:min-h-11",
-                  selected ? ROW_CURRENT : ROW_HOVER,
-                )}
-              >
-                <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-[hsl(var(--tile-chip))] text-foreground">
-                  {item.harness === "arc" ? (
-                    <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                  ) : (
-                    <HarnessLogo id={item.harness} name={label} className="h-3.5 w-3.5" />
-                  )}
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="flex items-center gap-1.5">
+                  <span className="font-medium text-foreground">Auto</span>
                 </span>
+                <span className={cn("text-muted-foreground", TEXT_11)}>
+                  This agent&apos;s usual place
+                </span>
+              </span>
+              {value === "auto" ? (
+                <Check
+                  className={cn("h-4 w-4 shrink-0", OK_TEXT)}
+                  strokeWidth={2}
+                  aria-hidden="true"
+                />
+              ) : null}
+            </button>
 
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="flex flex-wrap items-center gap-1.5">
-                    <span className="font-medium text-foreground">{label}</span>
+            {/* Eligible harnesses from routing.eligibleHarnesses (Arc first) */}
+            {eligibleHarnesses.map((item, idx) => {
+              const extras = extrasFor(item.harness);
+              const label = extras.label ?? runOnHarnessDisplayName(item.harness);
+              const selected = value === item.harness;
+              const selectableIndex = idx + 1;
+              return (
+                <button
+                  key={item.harness}
+                  ref={(node) => {
+                    optionRefs.current[selectableIndex] = node;
+                  }}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  aria-disabled={loading || undefined}
+                  disabled={loading}
+                  tabIndex={!loading && activeTabStop === item.harness ? 0 : -1}
+                  data-run-on-option={item.harness}
+                  onClick={() => {
+                    if (!loading) onChange(item.harness);
+                  }}
+                  onKeyDown={(event) => handleRadioKeyDown(event, selectableIndex)}
+                  className={cn(
+                    ROW_BASE,
+                    radioFocusRing,
+                    "items-start py-1.5 [@media(pointer:coarse)]:min-h-11",
+                    loading ? "cursor-wait opacity-60" : selected ? ROW_CURRENT : ROW_HOVER,
+                  )}
+                >
+                  <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-[6px] bg-[hsl(var(--tile-chip))] text-foreground">
                     {item.harness === "arc" ? (
-                      <span className={cn(CHIP_BASE, CHIP_NEUTRAL)}>Built-in</span>
+                      <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                    ) : (
+                      <HarnessLogo id={item.harness} name={label} className="h-3.5 w-3.5" />
+                    )}
+                  </span>
+
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-medium text-foreground">{label}</span>
+                      {item.harness === "arc" ? (
+                        <span className={cn(CHIP_BASE, CHIP_NEUTRAL)}>Built-in</span>
+                      ) : null}
+                    </span>
+
+                    {extras.detail ? (
+                      <span className={cn("mt-0.5 text-muted-foreground", TEXT_11)}>
+                        {extras.detail}
+                      </span>
                     ) : null}
                   </span>
 
-                  {extras.detail ? (
-                    <span className={cn("mt-0.5 text-muted-foreground", TEXT_11)}>
-                      {extras.detail}
-                    </span>
+                  {selected ? (
+                    <Check
+                      className={cn("mt-0.5 h-4 w-4 shrink-0", OK_TEXT)}
+                      strokeWidth={2}
+                      aria-hidden="true"
+                    />
                   ) : null}
-                </span>
+                </button>
+              );
+            })}
 
-                {selected ? (
-                  <Check
-                    className={cn("mt-0.5 h-4 w-4 shrink-0", OK_TEXT)}
-                    strokeWidth={2}
-                    aria-hidden="true"
-                  />
-                ) : null}
-              </button>
-            );
-          })}
-
-          {/* Refused harnesses: dimmed rows with no per-row sentence, followed by one quiet line per dimmed group */}
-          {dimmedGroups.map((group, groupIndex) => {
-            const reasonId = group.reason ? `run-on-refusal-${groupIndex}` : undefined;
-            return (
-              <div
-                key={group.reason ?? `dimmed-${groupIndex}`}
-                data-run-on-dimmed-group
-                className="space-y-0.5"
-              >
-                {group.items.map((item) => {
-                  const extras = extrasFor(item.harness);
-                  const label = extras.label ?? runOnHarnessDisplayName(item.harness);
-                  return (
-                    <button
-                      key={item.harness}
-                      type="button"
-                      role="radio"
-                      aria-checked={false}
-                      aria-disabled={true}
-                      aria-describedby={reasonId}
-                      disabled={true}
-                      tabIndex={-1}
-                      data-run-on-option={item.harness}
-                      className={cn(
-                        ROW_BASE,
-                        "cursor-not-allowed items-center py-1.5 text-muted-foreground [@media(pointer:coarse)]:min-h-11",
-                      )}
-                    >
-                      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-[hsl(var(--tile-chip))]/60 text-muted-foreground">
-                        {item.harness === "arc" ? (
-                          <Sparkles className="h-3.5 w-3.5 opacity-50" aria-hidden="true" />
-                        ) : (
-                          <HarnessLogo
-                            id={item.harness}
-                            name={label}
-                            className="h-3.5 w-3.5 opacity-50"
-                          />
+            {/* Refused harnesses: dimmed rows with no per-row sentence, followed by one quiet line per dimmed group */}
+            {dimmedGroups.map((group, groupIndex) => {
+              const reasonId = group.reason ? `run-on-refusal-${groupIndex}` : undefined;
+              return (
+                <div
+                  key={group.reason ?? `dimmed-${groupIndex}`}
+                  data-run-on-dimmed-group
+                  className="space-y-0.5"
+                >
+                  {group.items.map((item) => {
+                    const extras = extrasFor(item.harness);
+                    const label = extras.label ?? runOnHarnessDisplayName(item.harness);
+                    return (
+                      <button
+                        key={item.harness}
+                        type="button"
+                        role="radio"
+                        aria-checked={false}
+                        aria-disabled={true}
+                        aria-describedby={reasonId}
+                        disabled={true}
+                        tabIndex={-1}
+                        data-run-on-option={item.harness}
+                        className={cn(
+                          ROW_BASE,
+                          "cursor-not-allowed items-center py-1.5 text-muted-foreground [@media(pointer:coarse)]:min-h-11",
                         )}
-                      </span>
-                      <span className="min-w-0 flex-1 truncate font-medium text-muted-foreground">
-                        {label}
-                      </span>
-                    </button>
-                  );
-                })}
-                {group.reason ? (
-                  <p
-                    id={reasonId}
-                    data-run-on-refusal-note
-                    className="px-2 pb-1 pt-0.5 text-[11px] leading-[1.45] text-muted-foreground"
-                  >
-                    {group.reason}
-                  </p>
-                ) : null}
-              </div>
-            );
-          })}
+                      >
+                        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-[6px] bg-[hsl(var(--tile-chip))]/60 text-muted-foreground">
+                          {item.harness === "arc" ? (
+                            <Sparkles className="h-3.5 w-3.5 opacity-50" aria-hidden="true" />
+                          ) : (
+                            <HarnessLogo
+                              id={item.harness}
+                              name={label}
+                              className="h-3.5 w-3.5 opacity-50"
+                            />
+                          )}
+                        </span>
+                        <span className="min-w-0 flex-1 truncate font-medium text-muted-foreground">
+                          {label}
+                        </span>
+                      </button>
+                    );
+                  })}
+                  {group.reason ? (
+                    <p
+                      id={reasonId}
+                      data-run-on-refusal-note
+                      className="px-2 pb-1 pt-0.5 text-[11px] leading-[1.45] text-muted-foreground"
+                    >
+                      {group.reason}
+                    </p>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
 
           {isExternalSelected && selectedExtras?.hostWarning ? (
-            <p
-              data-run-on-host-warning
-              className={cn(
-                "mt-1.5 flex items-start gap-1.5 rounded-[9px] px-2.5 py-1.5 text-xs leading-snug",
-                CHIP_TONE,
-                WARN_TEXT,
-              )}
-            >
-              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>{selectedExtras.hostWarning}</span>
-            </p>
+            <Notice tone="warning" accent data-run-on-host-warning className="mt-1.5 py-2 text-xs">
+              <AlertTriangle aria-hidden="true" />
+              <NoticeText>{selectedExtras.hostWarning}</NoticeText>
+            </Notice>
           ) : null}
 
           {isExternalSelected ? (
@@ -446,7 +477,7 @@ export function RunOnPickerSection({
               </span>
             </p>
           ) : null}
-        </div>
+        </>
       ) : null}
     </div>
   );

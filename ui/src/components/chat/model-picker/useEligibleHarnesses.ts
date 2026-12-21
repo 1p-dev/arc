@@ -114,10 +114,62 @@ function parseEligibleHarnessesPayload(raw: unknown): ParsedEligibleHarnesses {
   };
 }
 
-function pickAntigravitySignInDetail(payload: unknown): string | undefined {
-  const signIns = (payload as Partial<HarnessesSignInsListResponse> | null | undefined)?.signIns;
+interface PoolHarnessSignInRefItem {
+  profileId?: string;
+  provider?: string;
+  nodeId?: string;
+  home?: string;
+  available?: boolean;
+}
+
+interface PoolListRowShape {
+  id?: string;
+  harnessSignInRefs?: string[];
+  harnessSignIns?: PoolHarnessSignInRefItem[];
+}
+
+function pickAntigravitySignInDetailForPool(
+  poolId: string,
+  poolsPayload: unknown,
+  signInsPayload: unknown,
+): string | undefined {
+  const pools = (poolsPayload as { pools?: PoolListRowShape[] } | null | undefined)?.pools;
+  if (!Array.isArray(pools)) return undefined;
+  const pool = pools.find((row) => row && typeof row.id === "string" && row.id === poolId);
+  if (!pool) return undefined;
+
+  const allowedProfileIds = new Set<string>();
+  const allowedNodeHomes = new Set<string>();
+  if (Array.isArray(pool.harnessSignInRefs)) {
+    for (const ref of pool.harnessSignInRefs) {
+      if (typeof ref === "string" && ref.trim()) allowedProfileIds.add(ref.trim());
+    }
+  }
+  if (Array.isArray(pool.harnessSignIns)) {
+    for (const item of pool.harnessSignIns) {
+      if (!item || item.available === false) continue;
+      if (typeof item.profileId === "string" && item.profileId.trim()) {
+        allowedProfileIds.add(item.profileId.trim());
+      }
+      if (typeof item.nodeId === "string" && item.nodeId.trim()) {
+        allowedNodeHomes.add(`${item.nodeId.trim()}\u0000${(item.home ?? "").trim()}`);
+      }
+    }
+  }
+  if (allowedProfileIds.size === 0 && allowedNodeHomes.size === 0) return undefined;
+
+  const signIns = (signInsPayload as Partial<HarnessesSignInsListResponse> | null | undefined)?.signIns;
   if (!Array.isArray(signIns) || signIns.length === 0) return undefined;
-  const active = signIns.find((row) => row && row.signedIn) ?? signIns[0];
+  const matching = signIns.filter((row) => {
+    if (!row) return false;
+    if (typeof row.profileId === "string" && allowedProfileIds.has(row.profileId)) return true;
+    if (typeof row.nodeId === "string") {
+      return allowedNodeHomes.has(`${row.nodeId.trim()}\u0000${(row.home ?? "").trim()}`);
+    }
+    return false;
+  });
+  if (matching.length === 0) return undefined;
+  const active = matching.find((row) => row.signedIn) ?? matching[0];
   if (!active || typeof active.machine !== "string" || !active.machine.trim()) return undefined;
   const name = active.customName?.trim() || active.label?.trim() || active.email?.trim();
   return name ? `${active.machine.trim()} · ${name}` : active.machine.trim();
@@ -197,13 +249,19 @@ export function useEligibleHarnesses({
           setAntigravityDetail(undefined);
           return;
         }
-        // Best-effort read of the paired computer and sign-in name for the Antigravity sub-line.
-        void gateway
-          .request("harnesses.signIns.list", { harness: "antigravity" })
-          .then((signInRes) => {
+        // Best-effort read of the paired computer and sign-in name scoped strictly to this chat's pool.
+        // Never fall back to a sign-in from another pool when `pools.list` fails or has no matching ref.
+        const activePoolId = parsed.data.pool.id;
+        void Promise.all([
+          gateway.request("pools.list", {}),
+          gateway.request("harnesses.signIns.list", { harness: "antigravity" }),
+        ])
+          .then(([poolsRes, signInRes]) => {
             if (cancelled || seqRef.current !== seq) return;
             setAntigravityDetail(
-              signInRes.ok ? pickAntigravitySignInDetail(signInRes.payload) : undefined,
+              poolsRes.ok && signInRes.ok
+                ? pickAntigravitySignInDetailForPool(activePoolId, poolsRes.payload, signInRes.payload)
+                : undefined,
             );
           })
           .catch(() => {

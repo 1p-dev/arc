@@ -156,6 +156,7 @@ export function ModelPickerPanel({
   onCompactRequest,
   onClose,
   onMoreDetails,
+  disableRunOn = false,
   runOnSlot,
   searchRef,
   providersRef,
@@ -169,6 +170,8 @@ export function ModelPickerPanel({
   onCompactRequest?: () => void;
   onClose: () => void;
   onMoreDetails: (model: ModelChoice, accountKind: AccountKind | undefined) => void;
+  /** True when the chat cannot use start-time Run on (remote agent, hosted chat, or read-only). */
+  disableRunOn?: boolean;
   /** Optional custom Run on slot override; defaults to the live new-chat Run on section when `state.isNewChat`. */
   runOnSlot?: ReactNode;
   searchRef: RefObject<HTMLInputElement>;
@@ -346,7 +349,7 @@ export function ModelPickerPanel({
     stagedRunOn = currentRunOn;
     setRunOnHighlight({ seed: currentRunOn, value: currentRunOn });
   }
-  const showLiveRunOn = Boolean(state.isNewChat) && runOnSlot === undefined;
+  const showLiveRunOn = Boolean(state.isNewChat) && !disableRunOn && runOnSlot === undefined;
   const eligibleEntry =
     draft.kind === "model" ? draft.ref : draft.kind === "routing" ? (routingModel ?? undefined) : undefined;
   const eligibleHarnesses = useEligibleHarnesses({
@@ -357,6 +360,10 @@ export function ModelPickerPanel({
     poolId: state.poolId ?? undefined,
   });
   const hasRunOnChange = showLiveRunOn && stagedRunOn !== currentRunOn;
+  const stagedRunOnPending =
+    showLiveRunOn &&
+    stagedRunOn !== "auto" &&
+    (eligibleHarnesses.loading || (!eligibleHarnesses.data && !eligibleHarnesses.error));
   const stagedRunOnRow =
     showLiveRunOn && stagedRunOn !== "auto"
       ? eligibleHarnesses.data?.harnesses.find((row) => row.harness === stagedRunOn) ?? null
@@ -364,6 +371,7 @@ export function ModelPickerPanel({
   const stagedRunOnRefused =
     showLiveRunOn &&
     stagedRunOn !== "auto" &&
+    !stagedRunOnPending &&
     Boolean(eligibleHarnesses.error || (eligibleHarnesses.data && (!stagedRunOnRow || !stagedRunOnRow.eligible)));
   const stagedRunOnRefusalReason =
     stagedRunOnRefused ? (eligibleHarnesses.error ?? stagedRunOnRow?.reason?.trim() ?? null) : null;
@@ -406,7 +414,7 @@ export function ModelPickerPanel({
   };
   /** Enter on a row, and the Use button: apply what is highlighted, then close. */
   const use = (choice: PickerChoice) => {
-    if (stagedRunOnRefused) return;
+    if (stagedRunOnRefused || stagedRunOnPending) return;
     const same = sameModelOrFoldedChoice(choice, current);
     const ref = effortRefOf(choice);
     const pendingEdit = ref && activeEffortEdit?.ref === ref ? activeEffortEdit : null;
@@ -1014,7 +1022,10 @@ export function ModelPickerPanel({
     </div>
   );
 
-  const canUse = !stagedRunOnRefused && (!draftIsCurrent || hasCurrentEffortChange || hasRunOnChange);
+  const canUse =
+    !stagedRunOnRefused &&
+    !stagedRunOnPending &&
+    (!draftIsCurrent || hasCurrentEffortChange || hasRunOnChange);
   const bar = (
     <ModelUseBar
       draft={draft}
@@ -1023,7 +1034,7 @@ export function ModelPickerPanel({
       autoUnavailable={autoChose ? undefined : autoUnavailable}
       description={barDescription}
       canUse={canUse}
-      inUse={!canUse && !stagedRunOnRefused && Boolean(effectiveModel || state.autoModel || harnessName)}
+      inUse={!canUse && !stagedRunOnRefused && !stagedRunOnPending && Boolean(effectiveModel || state.autoModel || harnessName)}
       onChoose={onBarChoose}
       onUse={() => use(draft)}
     />

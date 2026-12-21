@@ -503,6 +503,438 @@ describe("New-chat Run on picker inside ModelEffortPicker", () => {
     expect(within(runOnPart).getByText("Claude Code")).toBeTruthy();
   });
 
+  it("renders pool-scoped Antigravity sign-in only (never another pool's sign-in), uses 6px icon radii, Notice host warning, and keeps notes outside radiogroup", async () => {
+    state.gateway.request.mockImplementation(async (method: string) => {
+      if (method === "routing.test") return { ok: true, payload: DEFAULT_ROUTE };
+      if (method === "routing.eligibleHarnesses") {
+        return {
+          ok: true,
+          payload: {
+            pool: { id: "pool-claude", name: "Claude Code Pool" },
+            harnesses: [
+              { harness: "arc", eligible: true },
+              { harness: "claude", eligible: true },
+              { harness: "codex", eligible: true },
+              { harness: "antigravity", eligible: true },
+            ],
+          },
+        };
+      }
+      if (method === "pools.list") {
+        return {
+          ok: true,
+          payload: {
+            pools: [
+              {
+                id: "default",
+                name: "Default Pool",
+                isDefault: true,
+                accountOrder: [],
+                strategy: { kind: "inherit" },
+                accountCount: 0,
+                harnessSignInRefs: ["google-antigravity:other-node:d2-1p"],
+              },
+              {
+                id: "pool-claude",
+                name: "Claude Code Pool",
+                isDefault: false,
+                accountOrder: [],
+                strategy: { kind: "inherit" },
+                accountCount: 0,
+                harnessSignInRefs: ["google-antigravity:node-host.example.com-wsl:d1-1p"],
+              },
+            ],
+            defaultPoolId: "default",
+            agentPools: {},
+            unpooledProfileIds: [],
+          },
+        };
+      }
+      if (method === "harnesses.signIns.list") {
+        return {
+          ok: true,
+          payload: {
+            now: Date.now(),
+            harness: "antigravity",
+            signIns: [
+              {
+                id: "signin-d2-1p",
+                storeId: "home:d2-1p",
+                harness: "antigravity",
+                machine: "other-pc",
+                nodeId: "other-node",
+                home: "d2-1p",
+                profileId: "google-antigravity:other-node:d2-1p",
+                customName: "D2 1p",
+                signedIn: true,
+                email: null,
+                probeStatus: "ok",
+                agentIds: [],
+                limitHitsToday: 0,
+              },
+              {
+                id: "signin-d1-1p",
+                storeId: "home:d1-1p",
+                harness: "antigravity",
+                machine: "host.example.com-wsl",
+                nodeId: "node-host.example.com-wsl",
+                home: "d1-1p",
+                profileId: "google-antigravity:node-host.example.com-wsl:d1-1p",
+                customName: "D1 1p",
+                signedIn: true,
+                email: null,
+                probeStatus: "ok",
+                agentIds: [],
+                limitHitsToday: 0,
+              },
+            ],
+          },
+        };
+      }
+      return { ok: true, payload: {} };
+    });
+
+    renderNewChatPicker("assistant");
+    const dialog = await openPicker();
+    const toggle = await waitFor(() => dialog.querySelector<HTMLButtonElement>("[data-run-on-toggle]")!);
+    await act(async () => {
+      fireEvent.click(toggle);
+    });
+    await waitFor(() => {
+      expect(dialog.querySelector('[data-run-on-option="antigravity"]')?.textContent).toContain("D1 1p");
+    });
+
+    // Must show D1 1p (belongs to Claude Code Pool), never D2 1p (belongs to Default Pool).
+    const agyRow = dialog.querySelector<HTMLButtonElement>('[data-run-on-option="antigravity"]')!;
+    expect(agyRow.textContent).toContain("host.example.com-wsl · D1 1p");
+    expect(agyRow.textContent).not.toContain("D2 1p");
+
+    // Toggle carries aria-controls pointing to the radiogroup id.
+    const list = dialog.querySelector<HTMLElement>("[data-run-on-list]")!;
+    expect(toggle.getAttribute("aria-controls")).toBe(list.id);
+    expect(list.id).toBeTruthy();
+
+    // Radio rows have visible focus ring and 6px icon badge (never rounded-md / 14px).
+    const autoBtn = dialog.querySelector<HTMLButtonElement>('[data-run-on-option="auto"]')!;
+    expect(autoBtn.className).toContain("focus-visible:ring-2");
+    expect(autoBtn.className).toContain("focus-visible:ring-inset");
+    expect(agyRow.className).toContain("focus-visible:ring-2");
+    expect(agyRow.innerHTML).toContain("rounded-[6px]");
+    expect(agyRow.innerHTML).not.toContain("rounded-md");
+
+    // Pick Claude Code: host warning (Notice) and external note must sit OUTSIDE role="radiogroup".
+    await act(async () => {
+      fireEvent.click(dialog.querySelector<HTMLButtonElement>('[data-run-on-option="claude"]')!);
+    });
+    const hostWarning = dialog.querySelector<HTMLElement>("[data-run-on-host-warning]")!;
+    const externalNote = dialog.querySelector<HTMLElement>("[data-run-on-external-note]")!;
+    expect(list.contains(hostWarning)).toBe(false);
+    expect(list.contains(externalNote)).toBe(false);
+    expect(hostWarning.getAttribute("data-notice")).toBe("warning");
+  });
+
+  it("omits Antigravity sub-line when pools.list fails or pool holds no matching sign-in ref", async () => {
+    state.gateway.request.mockImplementation(async (method: string) => {
+      if (method === "routing.test") return { ok: true, payload: DEFAULT_ROUTE };
+      if (method === "routing.eligibleHarnesses") {
+        return {
+          ok: true,
+          payload: {
+            pool: { id: "pool-claude", name: "Claude Code Pool" },
+            harnesses: [
+              { harness: "arc", eligible: true },
+              { harness: "antigravity", eligible: true },
+            ],
+          },
+        };
+      }
+      if (method === "pools.list") return { ok: false, error: { message: "unavailable" } };
+      if (method === "harnesses.signIns.list") {
+        return {
+          ok: true,
+          payload: {
+            now: Date.now(),
+            harness: "antigravity",
+            signIns: [
+              {
+                id: "signin-other",
+                storeId: "home:d2-1p",
+                harness: "antigravity",
+                machine: "other-pc",
+                nodeId: "other-node",
+                home: "d2-1p",
+                profileId: "google-antigravity:other-node:d2-1p",
+                customName: "D2 1p",
+                signedIn: true,
+                email: null,
+                probeStatus: "ok",
+                agentIds: [],
+                limitHitsToday: 0,
+              },
+            ],
+          },
+        };
+      }
+      return { ok: true, payload: {} };
+    });
+
+    renderNewChatPicker("assistant");
+    const dialog = await openPicker();
+    await act(async () => {
+      fireEvent.click(await waitFor(() => dialog.querySelector<HTMLButtonElement>("[data-run-on-toggle]")!));
+    });
+    const agyRow = await waitFor(() => dialog.querySelector<HTMLButtonElement>('[data-run-on-option="antigravity"]')!);
+    expect(agyRow.textContent).not.toContain("D2 1p");
+    expect(agyRow.textContent).not.toContain("other-pc");
+  });
+
+  it("fails closed while reloading on model change and disables Use if newly highlighted model refuses picked harness", async () => {
+    const OTHER: ModelChoice = {
+      ...fixtureModel("api-mini"),
+      id: "gemini-3-pro",
+      provider: "google",
+      name: "Gemini 3 Pro",
+      connected: true,
+      effort: SPEC,
+    } as ModelChoice;
+    state.models = [SOL, OTHER];
+
+    let resolveReload: ((v: { ok: boolean; payload: unknown }) => void) | null = null;
+    setGatewayResponder(async (params) => {
+      if (params?.entry === "google/gemini-3-pro") {
+        return await new Promise((resolve) => {
+          resolveReload = resolve;
+        });
+      }
+      return {
+        ok: true,
+        payload: {
+          pool: { id: "default", name: "Default Pool" },
+          harnesses: [
+            { harness: "arc", eligible: true },
+            { harness: "claude", eligible: true },
+            { harness: "codex", eligible: true },
+          ],
+        },
+      };
+    });
+
+    renderNewChatPicker("assistant");
+    const dialog = await openPicker();
+    await act(async () => {
+      fireEvent.click(await waitFor(() => dialog.querySelector<HTMLButtonElement>("[data-run-on-toggle]")!));
+    });
+    await waitFor(() => expect(dialog.querySelector('[data-run-on-option="claude"]')).not.toBeNull());
+
+    // Pick Claude Code (Use becomes enabled).
+    await act(async () => {
+      fireEvent.click(dialog.querySelector<HTMLButtonElement>('[data-run-on-option="claude"]')!);
+    });
+    expect(dialog.querySelector<HTMLButtonElement>("[data-model-use]")!.disabled).toBe(false);
+
+    // Highlight Gemini 3 Pro: reload is now in flight -> Use MUST disable and stale harness rows must disable.
+    const googleTab = dialog.querySelector<HTMLButtonElement>('[data-provider="google"]')!;
+    await act(async () => {
+      fireEvent.click(googleTab);
+    });
+    const geminiRow = await waitFor(() => dialog.querySelector<HTMLElement>('[data-model-row="google/gemini-3-pro"]')!);
+    await act(async () => {
+      fireEvent.click(geminiRow.querySelector<HTMLButtonElement>("[data-picker-item]")!);
+    });
+
+    await waitFor(() => expect(resolveReload).not.toBeNull());
+    expect(dialog.querySelector<HTMLButtonElement>("[data-model-use]")!.disabled).toBe(true);
+    expect(dialog.querySelector<HTMLButtonElement>('[data-run-on-option="codex"]')!.disabled).toBe(true);
+
+    // Resolve reload with Claude Code refused for Gemini 3 Pro -> Use stays disabled, runtime sentence shown, harness not silently swapped.
+    await act(async () => {
+      resolveReload!({
+        ok: true,
+        payload: {
+          pool: { id: "default", name: "Default Pool" },
+          harnesses: [
+            { harness: "arc", eligible: true },
+            {
+              harness: "claude",
+              eligible: false,
+              code: "harness_model_wire_unsupported",
+              reason: "Claude Code cannot reach google/gemini-3-pro.",
+            },
+            { harness: "codex", eligible: true },
+          ],
+        },
+      });
+    });
+
+    await waitFor(() => {
+      expect(dialog.querySelector("[data-model-use-bar]")?.textContent).toContain(
+        "Claude Code cannot reach google/gemini-3-pro.",
+      );
+    });
+    expect(dialog.querySelector<HTMLButtonElement>("[data-model-use]")!.disabled).toBe(true);
+  });
+
+  it("supports keyboard navigation (ArrowDown, ArrowUp, Home, End) skipping refused rows", async () => {
+    setGatewayResponder(async () => ({
+      ok: true,
+      payload: {
+        pool: { id: "default", name: "Default Pool" },
+        harnesses: [
+          { harness: "arc", eligible: true },
+          { harness: "claude", eligible: false, code: "pool_harness_not_allowed", reason: "Not allowed." },
+          { harness: "codex", eligible: true },
+        ],
+      },
+    }));
+
+    renderNewChatPicker("assistant");
+    const dialog = await openPicker();
+    await act(async () => {
+      fireEvent.click(await waitFor(() => dialog.querySelector<HTMLButtonElement>("[data-run-on-toggle]")!));
+    });
+    const autoBtn = await waitFor(() => dialog.querySelector<HTMLButtonElement>('[data-run-on-option="auto"]')!);
+    const arcBtn = dialog.querySelector<HTMLButtonElement>('[data-run-on-option="arc"]')!;
+    const codexBtn = dialog.querySelector<HTMLButtonElement>('[data-run-on-option="codex"]')!;
+
+    autoBtn.focus();
+    await act(async () => {
+      fireEvent.keyDown(autoBtn, { key: "ArrowDown" });
+    });
+    expect(arcBtn.getAttribute("aria-checked")).toBe("true");
+    expect(document.activeElement).toBe(arcBtn);
+
+    // ArrowDown from Arc must skip refused Claude Code and land on Codex.
+    await act(async () => {
+      fireEvent.keyDown(arcBtn, { key: "ArrowDown" });
+    });
+    expect(codexBtn.getAttribute("aria-checked")).toBe("true");
+    expect(document.activeElement).toBe(codexBtn);
+
+    // Home returns to Auto; End jumps to Codex.
+    await act(async () => {
+      fireEvent.keyDown(codexBtn, { key: "Home" });
+    });
+    expect(autoBtn.getAttribute("aria-checked")).toBe("true");
+    await act(async () => {
+      fireEvent.keyDown(autoBtn, { key: "End" });
+    });
+    expect(codexBtn.getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("resets drafted runOn when switching agents before start, and clears runOn state on drain", async () => {
+    setGatewayResponder(async () => ({
+      ok: true,
+      payload: {
+        pool: { id: "default", name: "Default Pool" },
+        harnesses: [{ harness: "arc", eligible: true }, { harness: "claude", eligible: true }],
+      },
+    }));
+
+    const { rerender } = render(
+      <MemoryRouter>
+        <ChatModelProvider agentId="agent-a">
+          <Probe />
+          <div data-composer-model-controls>
+            <ModelEffortPicker />
+          </div>
+        </ChatModelProvider>
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(document.querySelector("[data-composer-model-trigger]")).not.toBeNull());
+
+    await act(async () => {
+      latest.chat.selectRunOn("claude");
+    });
+    expect(latest.chat.runOn).toBe("claude");
+
+    // Switching agents before start clears runOn and pendingRef.
+    rerender(
+      <MemoryRouter>
+        <ChatModelProvider agentId="agent-b">
+          <Probe />
+          <div data-composer-model-controls>
+            <ModelEffortPicker />
+          </div>
+        </ChatModelProvider>
+      </MemoryRouter>,
+    );
+    expect(latest.chat.runOn).toBeNull();
+    expect(latest.chat.consumePendingSessionSettings().runOn).toBeUndefined();
+
+    // Draining clears runOn state as well as pendingRef.
+    await act(async () => {
+      latest.chat.selectRunOn("codex");
+    });
+    expect(latest.chat.runOn).toBe("codex");
+    let drained: Record<string, unknown> = {};
+    await act(async () => {
+      drained = latest.chat.consumePendingSessionSettings();
+    });
+    expect(drained.runOn).toBe("codex");
+    expect(latest.chat.runOn).toBeNull();
+  });
+
+  it("hides Run on and skips routing.eligibleHarnesses when disableRunOn is set (remote, hosted, read-only)", async () => {
+    setGatewayResponder(async () => ({
+      ok: true,
+      payload: {
+        pool: { id: "default", name: "Default Pool" },
+        harnesses: [{ harness: "arc", eligible: true }, { harness: "claude", eligible: true }],
+      },
+    }));
+
+    render(
+      <MemoryRouter>
+        <ChatModelProvider agentId="assistant">
+          <Probe />
+          <div data-composer-model-controls>
+            <ModelEffortPicker disableRunOn />
+          </div>
+        </ChatModelProvider>
+      </MemoryRouter>,
+    );
+    const dialog = await openPicker();
+    expect(dialog.querySelector("[data-run-on-section]")).toBeNull();
+    expect(state.gateway.request.mock.calls.filter(([m]) => m === "routing.eligibleHarnesses")).toHaveLength(0);
+  });
+
+  it("hides stray leading dot when model lead shrinks to clientWidth 0 on phone chip", async () => {
+    setGatewayResponder(async () => ({
+      ok: true,
+      payload: {
+        pool: { id: "default", name: "Default Pool" },
+        harnesses: [{ harness: "arc", eligible: true }, { harness: "claude", eligible: true }],
+      },
+    }));
+
+    state.mobile = true;
+    renderNewChatPicker("assistant");
+    await waitFor(() => expect(document.querySelector("[data-composer-model-trigger]")).not.toBeNull());
+    await act(async () => {
+      latest.chat.selectRunOn("claude");
+    });
+
+    const textContainer = document.querySelector<HTMLElement>("[data-composer-model-text]")!;
+    const lead = textContainer.querySelector<HTMLElement>("[data-composer-model-lead]")!;
+    const runOnPart = textContainer.querySelector<HTMLElement>("[data-composer-run-on-part]")!;
+
+    // Simulate flex shrinking lead all the way to clientWidth === 0 while textContainer itself fits Claude Code.
+    Object.defineProperty(textContainer, "clientWidth", { configurable: true, value: 85 });
+    Object.defineProperty(textContainer, "scrollWidth", { configurable: true, value: 85 });
+    Object.defineProperty(lead, "clientWidth", { configurable: true, value: 0 });
+    Object.defineProperty(lead, "scrollWidth", { configurable: true, value: 70 });
+
+    await act(async () => {
+      latest.chat.selectRunOn("codex");
+    });
+    await act(async () => {
+      latest.chat.selectRunOn("claude");
+    });
+
+    expect(lead.dataset.partClipped).toBe("true");
+    expect(runOnPart.dataset.leadClipped).toBe("true");
+  });
+
   it("hides Run on once a chat has started and strips runOn from sessions.patch", async () => {
     setGatewayResponder(async () => ({
       ok: true,
