@@ -90,6 +90,10 @@ export interface PlayerOneSdk {
   context(): ContextSnapshot | null;
   /** Hear each change of the context (not the current one at subscribe). Returns an unsubscribe. */
   onContextChange(fn: (context: ContextSnapshot) => void): () => void;
+  /** Hear the host tell this shared app frame which declared view to show. Returns an unsubscribe. */
+  onShow(fn: (view: string) => void): () => void;
+  /** Report a non-negative integer count for one of this app's declared views to the host tab row. */
+  setCount(view: string, n: number): void;
 }
 
 declare global {

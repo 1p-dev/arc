@@ -59,7 +59,7 @@ A person chatting from the Sidekick app is in its side panel at the edge of thei
 
 ## Related
 
-- **A coding harness on one of these computers** (install, run or test Claude Code, Codex, Kimi Code or OpenCode there), and heavy work such as a full test suite or a build: `machines-sidekick`. The harness runs there as a harness agent whose machine the operator set to that computer, never as a command you start with `exec`.
+- **A coding harness on one of these computers** (install, run or test Claude Code, Codex, Kimi Code or OpenCode there), and heavy work such as a full test suite or a build: `machines-sidekick`. The harness runs there as a harness agent whose machine is that computer, never as a command you start with `exec`.
 - A managed browser of Arc's own, for work that runs unattended in a persistent profile, is `playwright` and `browser-login`.
 - Commands on this instance, the agent's own machine, are ordinary `exec` with no `host`.
 - A port on a paired computer that this instance or anyone else must reach over the network (a local model, SSH, a dev server) is `cloudflare-quick-tunnel`.

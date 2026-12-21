@@ -36,6 +36,28 @@
     "dataUse": "https://elevenlabs.io/docs/help-center/legal/is-my-data-used-to-improve-eleven-labs-ai-models",
     "modelsEndpoint": { "url": "https://api.elevenlabs.io/v1/models", "auth": "key" },
   },
+  // Read 2026-12-20: https://elevenlabs.io/docs/help-center/legal/is-my-data-used-to-improve-eleven-labs-ai-models,
+  // https://elevenlabs.io/elevenapi-terms (§4) and https://elevenlabs.io/privacy-policy. Non-Enterprise accounts train
+  // by default unless "Improve the models for everyone" is disabled in Terms and privacy > Data use; Enterprise
+  // accounts are opted out by default. `billingNote` keeps the block readable by older lenient runtimes
+  // (checkAccountReadableByLenientRuntimes).
+  "account": {
+    "billingNote": "Billed per character for speech and per hour of audio for transcription at ElevenLabs API rates.",
+    "termsCheckedAt": "2026-12",
+    "training": {
+      "apiKey": {
+        "trains": "if_on",
+        "setting": "ElevenLabs › Profile › Terms and privacy › Data use › Improve the models for everyone",
+        "steps": [
+          "Sign in at https://elevenlabs.io and click your profile icon in the top-right corner of any page.",
+          "Navigate to Terms and privacy, then Data use.",
+          "Disable the Improve the models for everyone toggle and click Update your choice.",
+          "Once disabled, new data you submit is not used to train ElevenLabs' models (Enterprise accounts are opted out by default).",
+        ],
+        "link": "https://elevenlabs.io/docs/help-center/legal/is-my-data-used-to-improve-eleven-labs-ai-models",
+      },
+    },
+  },
   "models": [],
   "superseded": {},
   "removed": [],

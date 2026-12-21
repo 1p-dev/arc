@@ -35,6 +35,12 @@ export type AcpRuntimeConfig = {
    * keeping the session resumable. Defaults to 20; set 0 to disable.
    */
   processIdleMinutes?: number;
+  /**
+   * Idle timeout in seconds before a per-session harness adapter process with a machine seat configured is ended after
+   * a turn finishes with no open wait, keeping the session resumable. Harnesses without a seat use
+   * `processIdleMinutes`. Defaults to 30; set 0 to disable everywhere.
+   */
+  doneProcessIdleSeconds?: number;
   /** Optional operator install/setup command shown by `/acp install` and `/acp doctor`. */
   installCommand?: string;
 };

@@ -3,6 +3,7 @@ import { ensureAuthProfileStore } from "../agents/auth-profiles.js";
 import { accountUseRefusal } from "../agents/auth-profiles/account-use-refusal.js";
 import { isProfileModelInCooldown } from "../agents/auth-profiles/model-cooldowns.js";
 import { isVirtualConnectionUnreachable, resolveAuthProfileOrder } from "../agents/auth-profiles/order.js";
+import { planOwnStopMatcher } from "../agents/auth-profiles/plan-own-stop.js";
 import { selectAuthProfile } from "../agents/auth-profiles/select.js";
 import type { AuthProfileStore } from "../agents/auth-profiles/types.js";
 import { isVirtualAccountCredential } from "../agents/auth-profiles/virtual-account-fields.js";
@@ -272,6 +273,8 @@ export function createAccountWalk(
         provider: params.provider,
         exclude,
         allowCooldownProbe: !probeSpent,
+        now: walkNow,
+        isPastPlanStop: planOwnStopMatcher({ store, provider: params.provider, cfg: params.cfg, now: walkNow }),
         ...(params.preferredProfile ? { preferredProfile: params.preferredProfile } : {}),
         ...(effectiveListed ? { listed: effectiveListed } : { routableFor: "chat" as const }),
       });
