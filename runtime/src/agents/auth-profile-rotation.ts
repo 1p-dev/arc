@@ -48,7 +48,6 @@ import {
   createProviderAccountFailureReporter,
 } from "./cooldown/provider-account-failure.js";
 import { describeFailoverError, FailoverError } from "./failover-error.js";
-import { fixtureProviderPassesPoolFence } from "./fixture-pool-fence.js";
 import { getApiKeyForModel } from "./model-auth.js";
 import { describeProviderNotInPool } from "./providers/provider-access-message.js";
 import { ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL } from "./routing/pool-fence-seen.js";
@@ -513,8 +512,7 @@ export async function runWithAuthProfileRotation<T>(params: AuthProfileRotationP
   if (lastError !== undefined) {
     throw lastError;
   }
-  // A fixture provider is passed over by the pool's fence (`fixture-pool-fence.ts`), as it is unfenced.
-  const poolFenced = isPoolListFenced(params.poolId) && !fixtureProviderPassesPoolFence(provider);
+  const poolFenced = isPoolListFenced(params.poolId);
   if (poolFenced || params.allowedProfiles !== undefined) {
     // Allow falling back to the caller's own binding only when that profile belongs to the active
     // pool (and allowed list, if any) and did not already refuse this model. That preserves
