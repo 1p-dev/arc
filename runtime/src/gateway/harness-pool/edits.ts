@@ -15,6 +15,7 @@ import { ensureAuthProfileStore } from "../../agents/auth-profiles.js";
 import { billingPhraseOfStoredProfile } from "../../agents/auth-profiles/routability.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { normalizeProviderId } from "../../agents/provider-id.js";
+import { DEFAULT_ACCOUNT_POOL_ID } from "../../agents/routing/pools-store.js";
 import { authProfileDisplayName } from "../../canon/account-name.js";
 import { type BillingPhrase, phraseCanBill } from "../../canon/billing-phrase.js";
 import { harnessDisplayName } from "../../canon/harnesses/index.js";
@@ -72,7 +73,17 @@ export type HarnessPoolEditRefusal = {
 };
 
 export type HarnessPoolEditOutcome =
-  | { ok: true; changed: boolean; list: HarnessListedAccount[]; confirmedOtherProject?: string }
+  | {
+      ok: true;
+      changed: boolean;
+      list: HarnessListedAccount[];
+      confirmedOtherProject?: string;
+      /**
+       * The added account belongs to another project: it is stored with the operator's yes, but a harness uses only
+       * accounts of its own pool (Default Pool's side when it is bound to none), so it may never be used.
+       */
+      inOtherProject?: true;
+    }
   | HarnessPoolEditRefusal;
 
 /**
@@ -86,6 +97,10 @@ export type HarnessPoolYesSource = {
   fingerprint?: string;
   confirmOtherProject?: boolean;
   otherProject?: string;
+  /** The pools the account belonged to instead when asked, by id (`OtherProjectAccountInfo.accountPoolIds`). */
+  otherPoolIds?: readonly string[];
+  /** The pool the harness was bound to when asked, by id (Default Pool's when none). */
+  harnessPoolId?: string;
 };
 
 export type HarnessPoolEditDeps = {
@@ -115,6 +130,30 @@ export function defaultHarnessPoolEditDeps(cfg?: PlayerOneConfig): HarnessPoolEd
     belongsElsewhere: readAccountsOfOtherPools,
     resolveOtherProject: resolveHarnessPoolAccountOtherProject,
   };
+}
+
+/** An account as a refusal or a card names it: its provider, its name on the Accounts page, how it bills and, when it can bill, which credential it holds (a fingerprint, never the key). */
+export function describeHarnessPoolAccount(
+  store: AuthProfileStore,
+  profileId: string,
+): { provider: string; label: string; phrase: BillingPhrase; canBill: boolean; fingerprint?: string } {
+  const cred = store.profiles[profileId];
+  const phrase = billingPhraseOfStoredProfile(store, profileId);
+  const canBill = phraseCanBill(phrase);
+  const fingerprint = canBill ? credentialIdentity(store, profileId) : undefined;
+  return {
+    provider: normalizeProviderId(cred?.provider ?? ""),
+    label: authProfileDisplayName(cred),
+    phrase,
+    canBill,
+    ...(fingerprint ? { fingerprint } : {}),
+  };
+}
+
+function samePoolIds(a: readonly string[], b: readonly string[]): boolean {
+  const left = [...new Set(a)].toSorted();
+  const right = [...new Set(b)].toSorted();
+  return left.length === right.length && left.every((id, index) => id === right[index]);
 }
 
 function refuse(code: HarnessPoolEditRefusal["code"], message: string, phrase?: BillingPhrase): HarnessPoolEditRefusal {
@@ -233,16 +272,12 @@ export function editHarnessPool(params: {
   const list = read(record);
   let yes: HarnessPoolYes | undefined;
   let confirmedOtherProject: string | undefined;
+  let inOtherProject = false;
   if (edit.action === "add") {
     if (!Object.hasOwn(store.profiles, edit.profileId)) {
       return refuse("unknown_account", `There is no account ${edit.profileId}.`);
     }
-    const cred = store.profiles[edit.profileId];
-    const provider = normalizeProviderId(cred?.provider ?? "");
-    const label = authProfileDisplayName(cred);
-    const phrase = billingPhraseOfStoredProfile(store, edit.profileId);
-    const canBill = phraseCanBill(phrase);
-    const fingerprint = canBill ? credentialIdentity(store, edit.profileId) : undefined;
+    const { provider, label, phrase, canBill, fingerprint } = describeHarnessPoolAccount(store, edit.profileId);
     // Check whether the account belongs to another project (failing closed if ownership cannot be resolved).
     let otherProject: OtherProjectAccountInfo | undefined;
     if (deps.resolveOtherProject) {
@@ -253,6 +288,7 @@ export function editHarnessPool(params: {
           accountProject: "an unresolved project",
           harnessProject: record?.poolId?.trim() || "Default Pool",
           unresolved: true,
+          accountPoolIds: [],
         };
       }
     }
@@ -264,7 +300,14 @@ export function editHarnessPool(params: {
     if (
       (params.yes?.phrase && params.yes.phrase !== phrase) ||
       (params.yes && "fingerprint" in params.yes && params.yes.fingerprint !== fingerprint) ||
-      (params.yes?.otherProject && otherProject && params.yes.otherProject !== otherProject.accountProject)
+      (params.yes?.otherProject && otherProject && params.yes.otherProject !== otherProject.accountProject) ||
+      // Asked for one harness binding and one owning pool: a harness bound elsewhere since, or an account moved to
+      // another pool (two projects can share a name), is asked again.
+      (params.yes?.harnessPoolId !== undefined &&
+        params.yes.harnessPoolId !== (record?.poolId?.trim().toLowerCase() || DEFAULT_ACCOUNT_POOL_ID)) ||
+      (params.yes?.otherPoolIds !== undefined &&
+        otherProject &&
+        !samePoolIds(params.yes.otherPoolIds, otherProject.accountPoolIds ?? []))
     ) {
       return refuse(
         "changed",
@@ -301,6 +344,7 @@ export function editHarnessPool(params: {
         ...(fingerprint ? { fingerprint } : {}),
       };
     }
+    inOtherProject = otherProject !== undefined;
     if (params.yes && (canBill || (otherProject && params.yes.confirmOtherProject))) {
       yes = {
         at: deps.now(),
@@ -340,5 +384,6 @@ export function editHarnessPool(params: {
     changed,
     list: read(changed ? kept : record),
     ...(confirmedOtherProject ? { confirmedOtherProject } : {}),
+    ...(edit.action === "add" && inOtherProject ? { inOtherProject: true as const } : {}),
   };
 }

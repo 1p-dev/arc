@@ -37,6 +37,10 @@ export type OtherProjectAccountInfo = {
   harnessProject: string;
   /** True when ownership could not be resolved and we failed closed. */
   unresolved?: true;
+  /** The Account Pools the account belongs to instead, by id and sorted (none when unresolved): names can repeat, ids cannot. */
+  accountPoolIds?: string[];
+  /** The pool the harness is bound to by id, Default Pool's when it is bound to none. */
+  harnessPoolId?: string;
 };
 
 export type HarnessPoolOtherProjectResolver = (
@@ -90,6 +94,7 @@ export function resolveHarnessPoolAccountOtherProject(
     return undefined;
   }
   const bound = boundPoolId?.trim().toLowerCase() || undefined;
+  const harnessPoolId = bound ?? DEFAULT_ACCOUNT_POOL_ID;
   const fallbackHarnessLabel = bound && bound !== DEFAULT_ACCOUNT_POOL_ID ? bound : DEFAULT_ACCOUNT_POOL_NAME;
   let pools: AccountPool[];
   try {
@@ -100,6 +105,8 @@ export function resolveHarnessPoolAccountOtherProject(
       accountProject: "an unresolved project",
       harnessProject: fallbackHarnessLabel,
       unresolved: true,
+      accountPoolIds: [],
+      harnessPoolId,
     };
   }
   if (pools.length === 0) {
@@ -107,6 +114,8 @@ export function resolveHarnessPoolAccountOtherProject(
       accountProject: "an unresolved project",
       harnessProject: fallbackHarnessLabel,
       unresolved: true,
+      accountPoolIds: [],
+      harnessPoolId,
     };
   }
   const boundPool = bound && bound !== DEFAULT_ACCOUNT_POOL_ID ? pools.find((pool) => pool.id === bound) : undefined;
@@ -115,6 +124,8 @@ export function resolveHarnessPoolAccountOtherProject(
       accountProject: "an unresolved project",
       harnessProject: bound,
       unresolved: true,
+      accountPoolIds: [],
+      harnessPoolId,
     };
   }
   const homePools = pools.filter(
@@ -139,10 +150,13 @@ export function resolveHarnessPoolAccountOtherProject(
       accountProject: "an unresolved project",
       harnessProject,
       unresolved: true,
+      accountPoolIds: [],
+      harnessPoolId,
     };
   }
   const accountProject = projectNamesForPools(ownerOtherPools, projects, false);
-  return { accountProject, harnessProject };
+  const accountPoolIds = [...new Set(ownerOtherPools.map((pool) => pool.id))].toSorted();
+  return { accountProject, harnessProject, accountPoolIds, harnessPoolId };
 }
 
 export function formatOtherProjectRefusalReason(params: {

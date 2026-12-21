@@ -105,13 +105,31 @@ describe("accounts of other pools", () => {
     expect(resolveHarnessPoolAccountOtherProject("claude-code-pool", "a2")).toEqual({
       accountProject: "Beta",
       harnessProject: "Alpha",
+      accountPoolIds: ["beta-pool"],
+      harnessPoolId: "claude-code-pool",
     });
     // Falls back to pool names when no project row references the pool.
     world.projects = [];
     expect(resolveHarnessPoolAccountOtherProject("claude-code-pool", "a2")).toEqual({
       accountProject: "Beta Pool",
       harnessProject: "Claude Code Pool",
+      accountPoolIds: ["beta-pool"],
+      harnessPoolId: "claude-code-pool",
     });
+  });
+
+  it("names the pools by id, so two projects of one name stay apart, and an unbound harness as Default Pool's", () => {
+    world.pools.push(pool("beta-pool-2", ["a7"], "Beta Pool"));
+    world.projects.push({ id: "proj-beta-2", name: "Beta", defaultPoolId: "beta-pool-2" });
+    const first = resolveHarnessPoolAccountOtherProject("CLAUDE-CODE-POOL", "a2");
+    const second = resolveHarnessPoolAccountOtherProject("claude-code-pool", "a7");
+    expect(first?.accountProject).toBe(second?.accountProject);
+    expect(first?.accountPoolIds).toEqual(["beta-pool"]);
+    expect(second?.accountPoolIds).toEqual(["beta-pool-2"]);
+    expect(first?.harnessPoolId).toBe("claude-code-pool");
+    expect(resolveHarnessPoolAccountOtherProject(undefined, "a2")?.harnessPoolId).toBe("default");
+    // Unresolved: no owning pool to name.
+    expect(resolveHarnessPoolAccountOtherProject("claude-code-pool", "a-unassigned")?.accountPoolIds).toEqual([]);
   });
 
   it("leaves adds unrestricted before pools fence", () => {
