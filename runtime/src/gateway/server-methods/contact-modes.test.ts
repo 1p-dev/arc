@@ -14,6 +14,7 @@ import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../play
 import { eventProjectScopeOf } from "../event-project-scope.js";
 import { projectScopeOf } from "../method-project-scope.js";
 import { ADMIN_SCOPE, authorizeOperatorScopesForMethod, READ_SCOPE, WRITE_SCOPE } from "../method-scopes.js";
+import { GATEWAY_CLIENT_IDS, type GatewayClientId } from "../protocol/client-info.js";
 import { createGatewayBroadcaster } from "../server-broadcast.js";
 import { GATEWAY_EVENTS, listGatewayMethods } from "../server-methods-list.js";
 import { coreGatewayHandlers } from "../server-methods.js";
@@ -51,7 +52,7 @@ async function invoke(
   return result!;
 }
 
-function makeWsClient(scopes: string[], clientId = "webchat-ui") {
+function makeWsClient(scopes: string[], clientId: GatewayClientId = GATEWAY_CLIENT_IDS.WEBCHAT_UI) {
   const frames: Array<{ event?: string; payload?: unknown }> = [];
   const client: GatewayWsClient = {
     socket: {
@@ -384,9 +385,9 @@ describe("contacts.modes.* gateway RPCs and contacts.modes.changed event (N-06)"
     // The owner's paths: the Control UI, the phone and the admin CLI (admin operator connections) and an app an owner
     // minted.
     const allowed: Array<[string, GatewayWsClient]> = [
-      ["Control UI", makeWsClient([ADMIN_SCOPE, WRITE_SCOPE], "player-one-control-ui").client],
-      ["phone", makeWsClient([ADMIN_SCOPE, WRITE_SCOPE], "player-one-ios").client],
-      ["admin CLI", makeWsClient([ADMIN_SCOPE], "cli").client],
+      ["Control UI", makeWsClient([ADMIN_SCOPE, WRITE_SCOPE], GATEWAY_CLIENT_IDS.CONTROL_UI).client],
+      ["phone", makeWsClient([ADMIN_SCOPE, WRITE_SCOPE], GATEWAY_CLIENT_IDS.IOS_APP).client],
+      ["admin CLI", makeWsClient([ADMIN_SCOPE], GATEWAY_CLIENT_IDS.CLI).client],
       ["owner-minted app", app(true)],
     ];
     for (const [who, client] of allowed) {
