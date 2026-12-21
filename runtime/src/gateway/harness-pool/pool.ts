@@ -29,7 +29,6 @@
  */
 
 import { readHarnessTurnOrigin } from "../../acp/control-plane/harness-turn-origin.js";
-import { getAgentHarness } from "../../agents/agent-harness/store.js";
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
 import { ensureAuthProfileStore } from "../../agents/auth-profiles.js";
 import { accountUseRefusal } from "../../agents/auth-profiles/account-use-refusal.js";
@@ -304,6 +303,7 @@ export function openHarnessPool(params: {
       };
       const resolvedBinding = readHarnessListedAndPool({
         harness: caller.harness,
+        ...(caller.ordinaryAgentHarnessSession ? { ordinaryAgentHarnessSession: true as const } : {}),
         scope,
         store,
         provider,
@@ -517,6 +517,7 @@ function harnessDeclaresConversation(harness: string | undefined): boolean {
  */
 function readHarnessListedAndPool(params: {
   harness: string;
+  ordinaryAgentHarnessSession?: true;
   scope?: HarnessPoolScope;
   store: AuthProfileStore;
   provider: string;
@@ -526,7 +527,8 @@ function readHarnessListedAndPool(params: {
   turnContext: TurnUseContext;
   pinnedAccounts: readonly string[] | undefined;
 }): { unreadable: true; poolId?: string } | { unreadable: false; listed: string[]; poolId?: string } {
-  const { harness, scope, store, provider, cfg, ownChat, turnContext, pinnedAccounts } = params;
+  const { harness, ordinaryAgentHarnessSession, scope, store, provider, cfg, ownChat, turnContext, pinnedAccounts } =
+    params;
   let offForTurn = 0;
   const servesTurn = (profileId: string): boolean => {
     if (accountUseRefusal(store, profileId, turnContext) === undefined) {
@@ -541,20 +543,9 @@ function readHarnessListedAndPool(params: {
     }
     return result;
   };
-  const poolHarness = (() => {
-    const agentId = scope?.agentId?.trim();
-    if (!agentId || isHarnessId(agentId)) {
-      return undefined;
-    }
-    try {
-      return getAgentHarness(agentId) === undefined ? "arc" : undefined;
-    } catch {
-      return undefined;
-    }
-  })();
   const effective = resolveEffectiveHarnessPool({
     harness,
-    ...(poolHarness ? { poolHarness } : {}),
+    ...(ordinaryAgentHarnessSession ? { poolHarness: "arc" } : {}),
     ...(scope ? { scope } : {}),
     store,
     ...(cfg ? { cfg } : {}),

@@ -84,6 +84,16 @@ vi.mock("../../runtime/src/knowledge/memory-systems.js", () => ({
       owner_agent_id: "travel-agent",
     };
   }),
+  readSettingsForSleepAsync: vi.fn(async () => {
+    if (mocks.settingsError) throw mocks.settingsError;
+    return {
+      sleep: { enabled: true, threshold_files: 12, threshold_minutes: 90 },
+      memory_write_skill: "memory-style-agent-history",
+      zones: mocks.zones,
+      space_kind: "agent",
+      owner_agent_id: "travel-agent",
+    };
+  }),
   resolveNestedMemorySystemRoots: vi.fn(() => {
     if (mocks.nestedRootsError) throw mocks.nestedRootsError;
     return ["nested-space"];
@@ -660,7 +670,7 @@ describe("Memory Space provider", () => {
     // settings.json says what its create asked for.
     mocks.row.sleep_enabled = false;
     try {
-      expect(createMemorySpaceProvider().listSpaces()).toEqual([
+      expect(await createMemorySpaceProvider().listSpaces()).toEqual([
         expect.objectContaining({
           slug: "travel-memory",
           legacySleep: expect.objectContaining({ enabled: true, faultReason: null }),
@@ -674,7 +684,7 @@ describe("Memory Space provider", () => {
   it("fails closed per space when strict legacy settings cannot be read", async () => {
     mocks.settingsError = new Error("engram_sleep_settings_unsafe");
 
-    expect(createMemorySpaceProvider().listSpaces()).toEqual([
+    expect(await createMemorySpaceProvider().listSpaces()).toEqual([
       expect.objectContaining({
         slug: "travel-memory",
         legacySleep: expect.objectContaining({

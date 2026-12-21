@@ -22,18 +22,47 @@ export const __setMaxChatHistoryMessagesBytesForTest = (value?: number) => {
   }
 };
 export const DEFAULT_HANDSHAKE_TIMEOUT_MS = 10_000;
+/**
+ * Longer handshake window granted only to direct loopback connections that present
+ * the gateway's own auth token on the WebSocket HTTP upgrade request. Outside
+ * clients and unauthenticated/wrong-token sockets keep DEFAULT_HANDSHAKE_TIMEOUT_MS.
+ */
+export const DEFAULT_LOOPBACK_HANDSHAKE_TIMEOUT_MS = 30_000;
+
+function parsePositiveTimeoutMs(raw: string | undefined): number | undefined {
+  if (!raw) {
+    return undefined;
+  }
+  const parsed = Number(raw);
+  if (Number.isFinite(parsed) && parsed > 0) {
+    return parsed;
+  }
+  return undefined;
+}
+
 export const getHandshakeTimeoutMs = () => {
   // User-facing env var (works in all environments); test-only var gated behind VITEST
   const envKey =
     process.env.PLAYER_ONE_HANDSHAKE_TIMEOUT_MS ||
-    (process.env.VITEST && process.env.PLAYER_ONE_TEST_HANDSHAKE_TIMEOUT_MS);
-  if (envKey) {
-    const parsed = Number(envKey);
-    if (Number.isFinite(parsed) && parsed > 0) {
-      return parsed;
-    }
+    (process.env.VITEST && process.env.PLAYER_ONE_TEST_HANDSHAKE_TIMEOUT_MS) ||
+    undefined;
+  return parsePositiveTimeoutMs(envKey) ?? DEFAULT_HANDSHAKE_TIMEOUT_MS;
+};
+
+export const getLoopbackHandshakeTimeoutMs = () => {
+  const loopbackOverride =
+    process.env.PLAYER_ONE_LOOPBACK_HANDSHAKE_TIMEOUT_MS ||
+    (process.env.VITEST && process.env.PLAYER_ONE_TEST_LOOPBACK_HANDSHAKE_TIMEOUT_MS) ||
+    undefined;
+  const parsedLoopback = parsePositiveTimeoutMs(loopbackOverride);
+  if (parsedLoopback !== undefined) {
+    return parsedLoopback;
   }
-  return DEFAULT_HANDSHAKE_TIMEOUT_MS;
+  const globalOverride =
+    process.env.PLAYER_ONE_HANDSHAKE_TIMEOUT_MS ||
+    (process.env.VITEST && process.env.PLAYER_ONE_TEST_HANDSHAKE_TIMEOUT_MS) ||
+    undefined;
+  return parsePositiveTimeoutMs(globalOverride) ?? DEFAULT_LOOPBACK_HANDSHAKE_TIMEOUT_MS;
 };
 // The gateway's maintenance jobs (health refresh, dedupe sweep, orphan index
 // sweep and the rest in `server-maintenance.ts`) run on one sequential scheduler,

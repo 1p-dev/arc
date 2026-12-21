@@ -212,6 +212,23 @@ describe("OAuth diagnostic log", () => {
     }
   });
 
+  it("writes the provider's explanation only through the sanitiser: bounded, and never a token-like string", () => {
+    const jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.c2lnbmF0dXJlLXZhbHVl"; // secret-scan-ok: inert fixture
+    writeOAuthDiagnosticEvent("refresh_FAILED", {
+      source: "reactive_refresh",
+      provider: "anthropic",
+      profileId: "anthropic:default",
+      code: "invalid_grant",
+      providerMessage: `Refresh expired ${jwt} refresh_token=abc ${"x ".repeat(300)}`,
+    });
+    const output = fs.readFileSync(path.join(stateDir, "oauth-debug.log"), "utf8");
+    const record = JSON.parse(output) as { providerMessage?: string };
+    expect(record.providerMessage).toContain("Refresh expired");
+    expect((record.providerMessage ?? "").length).toBeLessThanOrEqual(160);
+    expect(output).not.toContain(jwt);
+    expect(output).not.toContain("refresh_token=abc");
+  });
+
   it("keeps every sign-in outcome and failure code the connect path can produce", async () => {
     // The trail is what answers "did that sign-in reach the tenant, and how did
     // it end" after the pod that logged it is gone (2026-09-28). An outcome or

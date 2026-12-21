@@ -76,4 +76,42 @@ describe("calls to one browser node", () => {
     await refused;
     expect(sent).toBe(false);
   });
+
+  it("rejects a waiting caller promptly at maxWaitMs even while the head call is still running, and skips its task", async () => {
+    let releaseHead = (): void => {};
+    let headDone = false;
+    const head = runOnBrowserNode(
+      "brave-bounded",
+      () =>
+        new Promise<string>((done) => {
+          releaseHead = () => {
+            headDone = true;
+            done("head-ok");
+          };
+        }),
+      { now: Date.now, maxWaitMs: 5_000 },
+    );
+    await later(1);
+
+    let expiredRan = false;
+    const waiting = runOnBrowserNode(
+      "brave-bounded",
+      async () => {
+        expiredRan = true;
+        return "should-never-run";
+      },
+      { now: Date.now, maxWaitMs: 25 },
+    );
+
+    // Waiting caller fails at ~25 ms while the head is still stuck in flight.
+    await expect(waiting).rejects.toThrow(/so this call was not sent/);
+    expect(headDone).toBe(false);
+
+    // Once the head finally finishes, the expired task is skipped and a later call runs normally.
+    const next = runOnBrowserNode("brave-bounded", async () => "third-ok", { now: Date.now, maxWaitMs: 5_000 });
+    releaseHead();
+    await expect(head).resolves.toBe("head-ok");
+    await expect(next).resolves.toBe("third-ok");
+    expect(expiredRan).toBe(false);
+  });
 });

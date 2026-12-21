@@ -133,7 +133,7 @@ const refusal = (code: string) => ({ ok: true, payload: { ok: false, code, messa
  * `records` is the whole list the feed holds (paged and filtered as the feed does, `asFeed`); with `holdRecords` every
  * read waits until `release(answer)`, which answers each as the feed would.
  */
-function fakeGateway(opts: { records?: unknown; tasks?: unknown[]; holdRecords?: boolean } = {}) {
+function fakeGateway(opts: { records?: unknown; tasks?: unknown[]; holdRecords?: boolean; waiting?: unknown[] } = {}) {
   const events: Record<string, Array<(payload: unknown) => void>> = {};
   const ok = (payload: unknown) => ({ ok: true, payload });
   const entries = journal();
@@ -145,7 +145,7 @@ function fakeGateway(opts: { records?: unknown; tasks?: unknown[]; holdRecords?:
     if (method === "journal.query" && params.sessionKey) return ok({ ok: true, entries, nextCursor: null });
     if (method === "journal.query") return ok({ ok: true, entries: [{ arc: LEAD, rootKey: LEAD }] });
     if (method === "arc.tree") return ok(params.limit === 1 ? { ...TREE, sessions: TREE.sessions.slice(0, 1) } : TREE);
-    if (method === "arc.waiting") return ok({ ok: true, rootKey: LEAD, truncated: false, items: [] });
+    if (method === "arc.waiting") return ok({ ok: true, rootKey: LEAD, truncated: false, items: opts.waiting ?? [] });
     if (method === "arc.needs") return ok({ ok: true, rootKey: LEAD, truncated: false, items: [] });
     return { ok: false, error: { code: "INVALID_REQUEST", message: `unknown method: ${method}` } };
   });
@@ -173,8 +173,8 @@ function fakeGateway(opts: { records?: unknown; tasks?: unknown[]; holdRecords?:
 const OTHER_PAGES = ["org.js", "activity.js"];
 const scripts = () => arcLiveScripts().filter((name) => !name.startsWith("__ui/") && !OTHER_PAGES.includes(name));
 
-function start(gw = fakeGateway()) {
-  window.history.replaceState(null, "", `/?chat=${encodeURIComponent(LEAD)}`);
+function start(gw = fakeGateway(), search = `/?chat=${encodeURIComponent(LEAD)}`) {
+  window.history.replaceState(null, "", search);
   document.body.innerHTML = new DOMParser().parseFromString(arcLiveFile("index.html"), "text/html").body.innerHTML;
   (window as unknown as { PlayerOne: unknown }).PlayerOne = { connect: () => Promise.resolve(gw) };
   runArcLiveScripts(scripts());
@@ -244,11 +244,12 @@ describe("the Tasks tab", () => {
   // A-1126-23: never the thousand. The tasks the journal names and those filed waiting or blocked are read whole, Open
   // 24 at a time; Done is read only once unfolded.
   it("reads the filed tasks once its tab is shown, a page at a time, then at most once a minute", async () => {
-    const gw = start();
+    const gw = start(fakeGateway(), `/?chat=${encodeURIComponent(LEAD)}&tab=decisions`);
     await settle();
     expect(recordReads(gw, "task")).toBe(0);
+    const decisionsBefore = recordReads(gw, "decision");
     await openTab("tasks");
-    const reads = gw.request.mock.calls.filter(([method]) => method === "arc.records.list").map(([, params]) => params);
+    const reads = gw.request.mock.calls.filter(([method, params]) => method === "arc.records.list" && params.kind === "task").map(([, params]) => params);
     expect(reads.slice(0, 3)).toEqual([
       { sessionKey: LEAD, kind: "task", limit: 1000, ids: ["T-bbbb222222", "T-cccc333333"] },
       { sessionKey: LEAD, kind: "task", limit: 1000, section: ["waiting", "blocked"], order: "newest" },
@@ -263,7 +264,7 @@ describe("the Tasks tab", () => {
     vi.advanceTimersByTime(60_000);
     await changed(gw);
     expect(recordReads(gw, "task")).toBe(first + 3);
-    expect(recordReads(gw, "decision")).toBe(0);
+    expect(recordReads(gw, "decision")).toBe(decisionsBefore);
   });
 
   it("counts Open from the feed and reads its next 24 on each press; Done is read only once unfolded", async () => {
@@ -386,6 +387,61 @@ describe("the Tasks tab", () => {
     await changed(gw);
     expect(drawnUnderWayRows()).toBe(5);
     expect(lastReportedCount()).toBe(drawnUnderWayRows());
+  });
+
+  it("reports filed waiting and blocked tasks via PlayerOne.setCount('tasks', n) on first load in single=1 mode before Tasks is shown", async () => {
+    let showHandler: ((view: string) => void) | null = null;
+    const setCount = vi.fn();
+    const filedUnderWay = [
+      record("T-1111111111", "Wait on design review", "waiting", "designer", BRAND, "2026-11-20"),
+      record("T-2222222222", "Wait on domain transfer", "waiting", "Lead chat", OPS, "2026-11-19"),
+      record("T-3333333333", "Blocked on CI credentials", "blocked", null, OPS, "2026-11-18"),
+      record("T-4444444444", "Blocked on legal sign-off", "blocked", "Lead chat", BRAND, "2026-11-17"),
+      record("T-5555555555", "Blocked on staging deploy", "blocked", null, OPS, "2026-11-16"),
+      record("T-6666666666", "Open backlog item", "open", "copywriter", BRAND, "2026-11-15"),
+      record("T-7777777777", "Finished setup", "done", "designer", BRAND, "2026-11-10"),
+    ];
+    const gw = fakeGateway({ tasks: filedUnderWay });
+    // No active/waiting/blocked journal entries in the last hour: all 5 under-way tasks come from filed records.
+    gw.journal.length = 0;
+
+    window.history.replaceState(null, "", `/?chat=${encodeURIComponent(LEAD)}&tab=activity&single=1`);
+    document.body.innerHTML = new DOMParser().parseFromString(arcLiveFile("index.html"), "text/html").body.innerHTML;
+    (window as unknown as { PlayerOne: unknown }).PlayerOne = {
+      connect: () => Promise.resolve(gw),
+      onShow: (fn: (view: string) => void) => {
+        showHandler = fn;
+        return () => {};
+      },
+      setCount,
+    };
+    // Load activity.js too (scripts() omits it) so ?tab=activity&single=1 actually mounts Activity as the active tab
+    // and keeps Tasks hidden, matching Dashboard's hidden shared Live arc frame after Now's removal.
+    runArcLiveScripts(arcLiveScripts().filter((name) => !name.startsWith("__ui/") && name !== "org.js"));
+    await settle();
+
+    // Still on Activity (Tasks panel hidden), yet the host already received the 5 filed waiting/blocked tasks.
+    expect((document.getElementById("panel-activity") as HTMLElement).hidden).toBe(false);
+    expect(panel().hidden).toBe(true);
+    const taskCounts = setCount.mock.calls.filter(([view]) => view === "tasks").map(([, n]) => n);
+    expect(taskCounts.at(-1)).toBe(5);
+    // Open and Done sections are still deferred until the Tasks tab is actually shown.
+    const readsBeforeShow = gw.request.mock.calls
+      .filter(([method, params]) => method === "arc.records.list" && (params as { kind?: string }).kind === "task")
+      .map(([, params]) => params as { section?: string[] });
+    expect(readsBeforeShow.some((p) => JSON.stringify(p.section) === '["waiting","blocked"]')).toBe(true);
+    expect(readsBeforeShow.some((p) => JSON.stringify(p.section) === '["open"]')).toBe(false);
+    expect(readsBeforeShow.some((p) => JSON.stringify(p.section) === '["done"]')).toBe(false);
+
+    // Opening Tasks loads the open section and keeps the reported count at 5.
+    showHandler?.("tasks");
+    await settle();
+    expect(panel().hidden).toBe(false);
+    const readsAfterShow = gw.request.mock.calls
+      .filter(([method, params]) => method === "arc.records.list" && (params as { kind?: string }).kind === "task")
+      .map(([, params]) => params as { section?: string[] });
+    expect(readsAfterShow.some((p) => JSON.stringify(p.section) === '["open"]')).toBe(true);
+    expect(setCount.mock.calls.filter(([view]) => view === "tasks").at(-1)?.[1]).toBe(5);
   });
 
   it("merges the journal's live state into a record: its latest entry says where it stands and who holds it", async () => {
@@ -634,11 +690,48 @@ describe("the Tasks tab", () => {
     gw.journal.unshift(entry(20, 0, LEAD, "active", "Writing the press note.", { taskId: "press" }));
     await changed(gw);
     expect(titlesIn(panel())).not.toContain("Writing the press note.");
-    const pill = panel().querySelector(".held-pill") as HTMLButtonElement;
+    const pill = panel().querySelector(".rc-held > .held-pill") as HTMLButtonElement;
     expect([pill.hidden, pill.textContent]).toEqual([false, "1 new"]);
     more.blur();
     vi.advanceTimersByTime(400);
     expect(sectionTitles("running")).toEqual(["Writing the press note.", `${MARKUP} sketching.`]);
     expect(pill.hidden).toBe(true);
+  });
+
+  it("shows Running now and Blocked and on hold at the top of Tasks, above the task filters", async () => {
+    const gw = start(
+      fakeGateway({
+        waiting: [
+          {
+            id: 40,
+            sessionKey: WORKER,
+            label: "designer",
+            divisionId: BRAND,
+            divisionName: "Brand",
+            status: "blocked",
+            kind: "event",
+            scale: "task",
+            urgency: "routine",
+            taskId: "T-cccc333333",
+            headline: "Waiting for registrar",
+            note: "Waiting for the registrar to answer.",
+            since: NOW - 15 * MIN,
+          },
+        ],
+      }),
+    );
+    await settle();
+    await openTab("tasks");
+    const runningWrap = panel().querySelector(".tk-running") as HTMLElement;
+    const holdsWrap = panel().querySelector(".tk-holds") as HTMLElement;
+    const tools = panel().querySelector(".rc-tools") as HTMLElement;
+    expect(runningWrap.hidden).toBe(false);
+    expect(holdsWrap.hidden).toBe(false);
+    expect(runningWrap.compareDocumentPosition(holdsWrap) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(holdsWrap.compareDocumentPosition(tools) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect([...runningWrap.querySelectorAll(".rr h3")].map((h) => h.textContent)).toEqual(["Lead chat", "designer"]);
+    expect(holdsWrap.querySelector(".xr-title")?.textContent).toBe("Waiting for registrar");
+    (runningWrap.querySelector(".rr h3 .title-link") as HTMLButtonElement).click();
+    expect(gw.openChat).toHaveBeenCalledWith(LEAD);
   });
 });

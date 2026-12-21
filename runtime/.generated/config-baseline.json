@@ -7458,6 +7458,62 @@
       "hasChildren": false
     },
     {
+      "path": "browser.scope",
+      "kind": "core",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Browser Systemd Scope",
+      "help": "Isolates managed Chromium in its own Linux systemd user scope with absolute memory caps so browser growth cannot push the gateway unit to its memory limit or OOM-kill it. Ignored on Windows, macOS, Docker, and non-systemd hosts.",
+      "hasChildren": true
+    },
+    {
+      "path": "browser.scope.enabled",
+      "kind": "core",
+      "type": "boolean",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Browser Systemd Scope Enabled",
+      "help": "Enables Linux systemd user scope isolation for managed Chromium (default true). Fails open to plain spawn if systemd-run cannot create a scope at runtime.",
+      "hasChildren": false
+    },
+    {
+      "path": "browser.scope.memoryHigh",
+      "kind": "core",
+      "type": "string",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "Browser Scope MemoryHigh",
+      "help": "Soft memory throttle limit (systemd MemoryHigh) for the managed browser scope as an absolute size such as \"3G\" or \"2560M\" (default \"3G\"). Percentages of host RAM are not allowed.",
+      "hasChildren": false
+    },
+    {
+      "path": "browser.scope.memoryMax",
+      "kind": "core",
+      "type": "string",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "performance"
+      ],
+      "label": "Browser Scope MemoryMax",
+      "help": "Hard memory cap (systemd MemoryMax) for the managed browser scope as an absolute size such as \"4G\" or \"3072M\" (default \"4G\"). Percentages of host RAM are not allowed.",
+      "hasChildren": false
+    },
+    {
       "path": "browser.snapshotDefaults",
       "kind": "core",
       "type": "object",

@@ -44,7 +44,7 @@ import { wrapExternalContent } from "../../security/external-content.js";
 import { executeActAction } from "./browser-tool.actions.js";
 import type { Dismissal, DismissalPlace } from "./browser-tool.locate.cover.js";
 import type { CutOffRetry } from "./browser-tool.locate.cutoff.js";
-import { isCutOff } from "./browser-tool.refusal.js";
+import { isCutOff, isPreActionReattachStaleError, isStaleElementError } from "./browser-tool.refusal.js";
 import { ToolInputError } from "./common.js";
 import { isSidekickStaleElementRefusal } from "./nodes-control.js";
 
@@ -133,6 +133,9 @@ async function runDismissal(input: {
 
 /** A step the browser cut off is run again once, and once more, before the agent is told. */
 export const LOCATE_CUT_OFF_RETRIES = 2;
+
+/** Pause before a second re-locate when the extension re-attached twice (e.g. right after navigate). */
+export const LOCATE_REATTACH_SETTLE_MS = 200;
 
 /** Run a step again after a cut-off (browser-tool.locate.cutoff.ts), loaded only when one happened. */
 async function runCutOffRetry(
@@ -664,13 +667,15 @@ export async function executeLocateAct(params: LocateActParams): Promise<AgentTo
       const before: string[] = [];
       /** Why a dismissal or a second run did nothing, or what it did, said after the step's own line. */
       const notes: string[] = [];
-      // One fresh look when Sidekick says its refs went stale: it checks the ref
+      // Fresh look when Sidekick says its refs went stale: it checks the ref
       // before it acts, so nothing happened, and the extension re-attaching to
-      // the tab mid-sequence is what makes them stale (live, 2026-11-02). A ref
-      // the agent gave cannot be found again, so that one is its to renew.
+      // the tab mid-sequence (or right after a navigate) is what makes them
+      // stale (live, 2026-11-02; baseline, 2026-12-20). Re-attach refusals get
+      // up to two fresh looks (with a brief settle pause before the second);
+      // other stale refusals get one.
       // And one dismissal when a click was covered (a password manager's prompt, a banner), then the click
       // once more: never a second dismissal for a step.
-      let retriedStale = false;
+      let staleRetries = 0;
       let triedDismissal = false;
       let cutOffRuns = 0;
       /** The page this step was located against: a press is run again after a cut-off only if it is unchanged. */
@@ -689,9 +694,16 @@ export async function executeLocateAct(params: LocateActParams): Promise<AgentTo
           const rawFailure = error instanceof Error ? error.message : String(error);
           failure = step.text ? scrubTypedText(rawFailure, [step.text]) : rawFailure;
           // After a cut-off the page is not the one the step was located on, and a plain look would bypass the gates.
-          if (!hasRef(step) && !retriedStale && cutOffRuns === 0 && isSidekickStaleElementRefusal(failure)) {
-            retriedStale = true;
+          const isReattachStale = isPreActionReattachStaleError(error);
+          const isStale = isReattachStale || isStaleElementError(error) || isSidekickStaleElementRefusal(failure);
+          const maxStaleRetries = isReattachStale ? 2 : 1;
+          if (!hasRef(step) && staleRetries < maxStaleRetries && cutOffRuns === 0 && isStale) {
+            staleRetries += 1;
+            if (isReattachStale && staleRetries > 1) {
+              await deps.pause(LOCATE_REATTACH_SETTLE_MS);
+            }
             current = await locate(index);
+            locatedFor = locatedNow();
             decision = current.outcome?.decisions[0];
             continue;
           }

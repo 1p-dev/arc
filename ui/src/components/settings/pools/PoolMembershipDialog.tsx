@@ -118,8 +118,11 @@ export function PoolMembershipDialog({
 
   return (
     <AlertDialog open onOpenChange={(open) => !busy && onOpenChange(open)}>
-      <AlertDialogContent data-pool-membership-dialog={ask.kind}>
-        <AlertDialogHeader>
+      <AlertDialogContent
+        className="w-[calc(100vw-2rem)] rounded-2xl"
+        data-pool-membership-dialog={ask.kind}
+      >
+        <AlertDialogHeader className="text-left">
           <AlertDialogTitle>{title}</AlertDialogTitle>
           <AlertDialogDescription asChild>
             <div className="space-y-2 text-sm text-muted-foreground">
@@ -128,7 +131,10 @@ export function PoolMembershipDialog({
                 <div className="space-y-1.5" data-also-remove>
                   <p className="text-xs font-medium text-foreground">Also remove it from those</p>
                   {ask.otherPools.map((pool) => (
-                    <label key={pool.id} className="flex cursor-pointer items-center gap-2 text-sm text-foreground">
+                    <label
+                      key={pool.id}
+                      className="flex cursor-pointer items-center gap-2 text-sm text-foreground [@media(pointer:coarse)]:min-h-11"
+                    >
                       <Checkbox
                         checked={alsoFrom.includes(pool.id)}
                         disabled={busy}
@@ -161,9 +167,17 @@ export function PoolMembershipDialog({
         </AlertDialogHeader>
         {/* Three buttons on a delete: wrap rather than run past the dialog's edge. */}
         <AlertDialogFooter className="flex-wrap gap-y-2">
-          <AlertDialogCancel disabled={busy}>{primary || secondary ? "Cancel" : "Close"}</AlertDialogCancel>
+          <AlertDialogCancel disabled={busy} className="[@media(pointer:coarse)]:min-h-11">
+            {primary || secondary ? "Cancel" : "Close"}
+          </AlertDialogCancel>
           {secondary ? (
-            <Button type="button" variant="secondary" disabled={busy} onClick={secondary.run}>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={busy}
+              onClick={secondary.run}
+              className="[@media(pointer:coarse)]:min-h-11"
+            >
               {secondary.label}
             </Button>
           ) : null}
@@ -174,6 +188,7 @@ export function PoolMembershipDialog({
               disabled={busy}
               onClick={primary.run}
               data-pool-membership-confirm
+              className="[@media(pointer:coarse)]:min-h-11"
             >
               {primary.label}
             </Button>

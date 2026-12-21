@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
+import type { IncomingMessage } from "node:http";
 import type { WebSocket, WebSocketServer } from "ws";
+import { loadConfig } from "../../config/config.js";
 import { resolveCanvasHostUrl } from "../../infra/canvas-host-url.js";
 import { markDevicePairingDisconnected } from "../../infra/device-pairing.js";
 import { retirePlatformDeviceToken } from "../../infra/platform-device-binding.js";
@@ -12,15 +14,16 @@ import {
   recordWsSend,
 } from "../../infra/ws-metrics.js";
 import type { createSubsystemLogger } from "../../logging/subsystem.js";
+import { safeEqualSecret } from "../../security/secret-equal.js";
 import { truncateUtf16Safe } from "../../utils.js";
 import { isWebchatClient } from "../../utils/message-channel.js";
 import { closeDictationSessionsForConn } from "../../voice/dictation/sessions.js";
 import type { AuthRateLimiter } from "../auth-rate-limit.js";
-import type { ResolvedGatewayAuth } from "../auth.js";
+import { isLocalDirectRequest, type ResolvedGatewayAuth } from "../auth.js";
 import { isLoopbackAddress } from "../net.js";
 import { teardownNodeConnection } from "../node-connection-teardown.js";
 import { closeRetiresPlatformDeviceToken } from "../platform-token-connection.js";
-import { getHandshakeTimeoutMs } from "../server-constants.js";
+import { getHandshakeTimeoutMs, getLoopbackHandshakeTimeoutMs } from "../server-constants.js";
 import type { GatewayRequestContext, GatewayRequestHandlers } from "../server-methods/types.js";
 import { formatError } from "../server-utils.js";
 import { logWs } from "../ws-log.js";
@@ -91,6 +94,39 @@ export type AttachGatewayWsConnectionHandlerParams = GatewayWsSharedHandlerParam
   ) => void;
   buildRequestContext: () => GatewayRequestContext;
 };
+
+/**
+ * Whether an incoming WebSocket HTTP upgrade qualifies for the longer loopback
+ * handshake window: a direct loopback connection presenting the gateway's own
+ * auth token in `Authorization: Bearer <token>`.
+ *
+ * The header is never logged and NEVER grants access — `connect` frame auth in
+ * `ws-connection/message-handler.ts` still decides authorization.
+ */
+export function isLoopbackGatewayTokenUpgrade(params: {
+  upgradeReq: IncomingMessage;
+  resolvedAuth: ResolvedGatewayAuth;
+  trustedProxies?: string[];
+  allowRealIpFallback?: boolean;
+}): boolean {
+  if (params.resolvedAuth.mode !== "token" || !params.resolvedAuth.token) {
+    return false;
+  }
+  if (!isLocalDirectRequest(params.upgradeReq, params.trustedProxies, params.allowRealIpFallback)) {
+    return false;
+  }
+  const rawAuth = params.upgradeReq.headers.authorization;
+  const authHeader = Array.isArray(rawAuth) ? rawAuth[0] : rawAuth;
+  if (typeof authHeader !== "string") {
+    return false;
+  }
+  const match = /^bearer\s+(.+)$/i.exec(authHeader.trim());
+  const presentedToken = match?.[1]?.trim(); // secret-scan-ok: parses incoming upgrade header, not a literal
+  if (!presentedToken) {
+    return false;
+  }
+  return safeEqualSecret(presentedToken, params.resolvedAuth.token);
+}
 
 export function attachGatewayWsConnectionHandler(params: AttachGatewayWsConnectionHandlerParams) {
   const {
@@ -321,7 +357,15 @@ export function attachGatewayWsConnectionHandler(params: AttachGatewayWsConnecti
       close();
     });
 
-    const handshakeTimeoutMs = getHandshakeTimeoutMs();
+    const gatewayCfg = loadConfig().gateway;
+    const handshakeTimeoutMs = isLoopbackGatewayTokenUpgrade({
+      upgradeReq,
+      resolvedAuth,
+      trustedProxies: gatewayCfg?.trustedProxies,
+      allowRealIpFallback: gatewayCfg?.allowRealIpFallback === true,
+    })
+      ? getLoopbackHandshakeTimeoutMs()
+      : getHandshakeTimeoutMs();
     const handshakeTimer = setTimeout(() => {
       if (!client) {
         handshakeState = "failed";
