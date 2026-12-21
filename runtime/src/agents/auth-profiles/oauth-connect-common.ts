@@ -90,6 +90,21 @@ export function newRowMetadataForConnect(originProfileId: string | undefined): R
  * never touched: signing into a different account from a working row's button
  * must not delete the working row.
  */
+/** How many places depend on `origin` (0 when none), or "unread" when the check could not read every store. */
+async function originDependents(origin: string): Promise<number | "unread"> {
+  try {
+    const [{ checkAccountDependents }, { liveRetargetStores }, { listAccountPools }] = await Promise.all([
+      import("../providers/retarget/retarget.js"),
+      import("../providers/retarget/stores.js"),
+      import("../routing/pools-store.js"),
+    ]);
+    const check = await checkAccountDependents(liveRetargetStores(), [origin], { pools: listAccountPools });
+    return check.unread.length > 0 ? "unread" : check.total;
+  } catch {
+    return "unread";
+  }
+}
+
 export async function retireSupersededDeadOriginProfile(params: {
   originProfileId: string | undefined;
   chosenProfileId: string;
@@ -115,6 +130,16 @@ export async function retireSupersededDeadOriginProfile(params: {
     const stats = store.usageStats?.[origin] as OAuthRefreshFailureKindCarrier | undefined;
     if (stats?.oauthRefreshFailure?.kind !== "terminal") {
       params.log.info(`[oauth-reconnect] origin ${origin} is live; keeping it alongside ${params.chosenProfileId}`);
+      return;
+    }
+    // Nobody asked for this removal, so it never strips or moves what still names the old account: while anything
+    // depends on it (a pinned chat, a rule, an agent's model, a pool it would leave empty), it stays, dead and unused,
+    // for the owner to repoint and remove by hand. A check that cannot run keeps it too.
+    const dependents = await originDependents(origin);
+    if (dependents !== 0) {
+      params.log.info(
+        `[oauth-reconnect] kept superseded dead profile ${origin}: ${dependents === "unread" ? "what uses it could not be read" : `${dependents} place(s) still use it`}; reconnect landed on ${params.chosenProfileId}`,
+      );
       return;
     }
     const removed = await deleteAuthProfile({ profileId: origin, agentDir, removedBy: "reconnect-retired" });

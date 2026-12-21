@@ -34,7 +34,10 @@ const authProfiles = vi.hoisted(() => ({
 const gate = vi.hoisted(() => ({
   disconnectGate: vi.fn(async (_from: string, _ack: unknown): Promise<unknown> => ({ go: true })),
 }));
-vi.mock("./disconnect-references.js", () => gate);
+vi.mock("./disconnect-references.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./disconnect-references.js")>()),
+  ...gate,
+}));
 const vaultCleanup = vi.hoisted(() => ({
   calls: [] as Array<{ provider: string; labels: string[]; profileIds: string[] }>,
 }));

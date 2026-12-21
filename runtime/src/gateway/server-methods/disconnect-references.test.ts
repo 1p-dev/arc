@@ -9,6 +9,9 @@ import { setRoutingDbPathForTests } from "../../agents/routing/store.js";
 import {
   accountDependentsGate,
   DISCONNECT_REFERENCES_LISTED,
+  providerRemovalProfiles,
+  removalLeavesEmpty,
+  removalLeavesEmptyRefusal,
   disconnectGate,
   lastAccountProvider,
   viaAccountsOf,
@@ -106,6 +109,21 @@ describe("disconnectGate", () => {
       );
     }
     expect((await disconnectGate("1p-provider", "fp-1", deps)).go).toBe(false);
+  });
+
+  it("refuses when a store could not be read, even with nothing found and the fingerprint", async () => {
+    const unread = { ...checkOf(0), unread: ["the routing store cannot be opened"] };
+    const deps = { stores: () => ({}) as never, check: async () => unread };
+    const gate = await disconnectGate("1p-provider", "fp-1", deps);
+    expect(gate.go).toBe(false);
+    if (!gate.go) {
+      expect(gate.payload.refuses).toBe(true);
+      expect(gate.payload.message).toContain("could not all be read (the routing store cannot be opened)");
+    }
+    const chatsAndUnread = { ...checkOf(2), unread: ["the cron store cannot be read"] };
+    expect((await disconnectGate("1p-provider", "fp-1", { ...deps, check: async () => chatsAndUnread })).go).toBe(
+      false,
+    );
   });
 
   it("passes a router's synced accounts to the check", async () => {
@@ -278,6 +296,19 @@ describe("accountDependentsGate", () => {
     }
   });
 
+  it("refuses when a store could not be read, even with only chats and the fingerprint", async () => {
+    const check = { ...accountCheckOf({ chats: 1 }), unread: ["the account pools cannot be read"] };
+    const gate = await accountDependentsGate(["anthropic:work"], "afp", { stores, check: async () => check });
+    expect(gate.go).toBe(false);
+    if (!gate.go) {
+      expect(gate.payload.refuses).toBe(true);
+    }
+    const none = { ...accountCheckOf({}), unread: ["the account pools cannot be read"] };
+    expect((await accountDependentsGate(["anthropic:work"], undefined, { stores, check: async () => none })).go).toBe(
+      false,
+    );
+  });
+
   it("refuses when the check cannot run", async () => {
     const gate = await accountDependentsGate(["anthropic:work"], "afp", {
       stores,
@@ -289,5 +320,66 @@ describe("accountDependentsGate", () => {
     if (!gate.go) {
       expect(gate.payload.refuses).toBe(true);
     }
+  });
+});
+
+describe("removalLeavesEmpty", () => {
+  const pools = () => [
+    { id: "g1", name: "G1", accountOrder: ["cliproxy:default", "anthropic:via:cliproxy:a2"] },
+    { id: "default", name: "Default Pool", accountOrder: ["cliproxy:default", "openai:a"] },
+    { id: "empty", name: "Empty", accountOrder: [] },
+  ];
+
+  it("names a pool holding only what goes, a synced router account included, and refuses", async () => {
+    const found = await removalLeavesEmpty(["cliproxy:default", "anthropic:via:cliproxy:a2", "cliproxy:config"], {
+      pools,
+      readConfig: async () => ({}),
+    });
+    expect(found.pools).toEqual([{ id: "g1", name: "G1" }]);
+    const refusal = removalLeavesEmptyRefusal("cliproxy", found);
+    expect(refusal?.code).toBe("removal_leaves_empty");
+    expect(refusal?.message).toBe(
+      "Removing cliproxy would leave account pool G1 with no account, so it was not removed. Add another account there (or move what uses it to another pool) first, then remove it.",
+    );
+  });
+
+  it("names an account order a synced router account would leave empty while its provider keeps others", async () => {
+    const found = await removalLeavesEmpty(["cliproxy:default", "anthropic:via:cliproxy:a2"], {
+      pools: () => [],
+      readConfig: async () => ({ auth: { order: { anthropic: ["anthropic:via:cliproxy:a2"] } } }),
+      keepsOtherAccounts: (provider) => provider === "anthropic",
+    });
+    expect(found.authOrder).toEqual(["1p.json auth.order[anthropic]"]);
+  });
+
+  it("refuses when the pools cannot be read, and leaves nothing to refuse when nothing empties", async () => {
+    const unread = await removalLeavesEmpty(["x:a"], {
+      pools: () => {
+        throw new Error("locked");
+      },
+      readConfig: async () => ({}),
+    });
+    expect(removalLeavesEmptyRefusal("x", unread)?.message).toContain("could not be read");
+    const nothing = await removalLeavesEmpty(["x:a"], { pools: () => [], readConfig: async () => ({}) });
+    expect(removalLeavesEmptyRefusal("x", nothing)).toBeUndefined();
+  });
+});
+
+describe("providerRemovalProfiles", () => {
+  it("takes the connection's own accounts, its synced accounts and its config row", () => {
+    const store = {
+      profiles: {
+        "cliproxy:default": { provider: "cliproxy" },
+        "anthropic:via:cliproxy:a2": {
+          provider: "anthropic",
+          type: "api_key",
+          via: { adapter: "cliproxy", connectionProfileId: "cliproxy:default", prefix: "cp", ref: "a2", label: "A2" },
+        },
+        "anthropic:direct": { provider: "anthropic" },
+      },
+    };
+    expect(providerRemovalProfiles("cliproxy", store as never).toSorted()).toEqual(
+      ["anthropic:via:cliproxy:a2", "cliproxy:config", "cliproxy:default"].toSorted(),
+    );
   });
 });

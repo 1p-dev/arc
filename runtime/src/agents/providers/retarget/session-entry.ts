@@ -109,13 +109,8 @@ export function isOwnerAccountPin(entry: SessionEntry): boolean {
   if (!entry.authProfileOverride?.trim()) {
     return false;
   }
-  // `spawn` (a spawned chat's inherited pin, being added beside `user`) counts as named on purpose, like `user`.
-  const source: string | undefined = entry.authProfileOverrideSource;
-  return (
-    source === "user" ||
-    source === "spawn" ||
-    (source === undefined && typeof entry.authProfileOverrideCompactionCount !== "number")
-  );
+  const source = entry.authProfileOverrideSource;
+  return source === "user" || (source === undefined && typeof entry.authProfileOverrideCompactionCount !== "number");
 }
 
 /**

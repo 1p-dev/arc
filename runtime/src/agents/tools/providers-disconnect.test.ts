@@ -106,6 +106,18 @@ describe("providers action=disconnect", () => {
     expect(gw.deletes()).toHaveLength(1);
   });
 
+  it("reads an answer without the refuses flag (an older gateway) as refusing", async () => {
+    const older = refusal("fp-1", 3);
+    delete (older.details as { refuses?: boolean }).refuses;
+    const gw = gateway(() => older);
+    const answer = (await executeDisconnect({ action: "disconnect", provider: "cliproxy" }, CTX, gw.client)) as Record<
+      string,
+      unknown
+    >;
+    expect(answer.error).toBe("references_left");
+    expect(record.recordConfirmedCall).not.toHaveBeenCalled();
+  });
+
   it("asks again when the list changed between the ask and the yes", async () => {
     let fingerprint = "fp-1";
     const gw = gateway((params) =>

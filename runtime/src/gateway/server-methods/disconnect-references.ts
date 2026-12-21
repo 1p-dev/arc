@@ -25,6 +25,7 @@ import {
   type AccountDependentsCheck,
   type AccountDependentsExtras,
   accountDependentsCountsLine,
+  authOrderLeftEmpty,
   checkAccountDependents,
   checkDisconnect,
   type DisconnectCheck,
@@ -107,6 +108,9 @@ export function viaAccountsOf(from: string, store: ProfilesView = loadAuthProfil
 /** The answer's sentence: what still names it, and how to fix it. */
 export function referencesLeftMessage(check: Pick<DisconnectCheck, "from" | "counts" | "unread">): string {
   const unread = check.unread.length > 0 ? ` (not all read: ${check.unread.join("; ")})` : "";
+  if (check.unread.length > 0 && !refusesDisconnect(check)) {
+    return `What still names ${check.from} could not all be read (${check.unread.join("; ")}), so it was not disconnected. Try again; if it keeps failing, the gateway log says why.`;
+  }
   if (refusesDisconnect(check)) {
     return `${disconnectCountsLine(check)} still name ${check.from}${unread}, so it was not disconnected. Change each one listed to another connection first (or retarget them all onto one), then disconnect it.`;
   }
@@ -149,10 +153,11 @@ export async function disconnectGate(
     log.warn(`evt=disconnect_check_failed provider=${from} error=${err instanceof Error ? err.message : String(err)}`);
     return { go: false, payload: checkFailedPayload(from) };
   }
-  if (check.total === 0) {
+  // A store the check could not read may hide something that depends on it: refuse, naming what was not read.
+  if (check.total === 0 && check.unread.length === 0) {
     return { go: true, check };
   }
-  const refuses = refusesDisconnect(check);
+  const refuses = refusesDisconnect(check) || check.unread.length > 0;
   if (!refuses && typeof acknowledged === "string" && acknowledged.trim() === check.fingerprint) {
     log.info(
       `evt=disconnect_with_references provider=${from} total=${check.total} ${Object.entries(check.counts)
@@ -275,6 +280,9 @@ export function accountDependentsMessage(
 ): string {
   const names = check.accounts.join(", ");
   const unread = check.unread.length > 0 ? ` (not all read: ${check.unread.join("; ")})` : "";
+  if (check.unread.length > 0 && !refusesAccountRemoval(check)) {
+    return `What still uses ${names} could not all be read (${check.unread.join("; ")}), so it was not removed. Try again; if it keeps failing, the gateway log says why.`;
+  }
   if (refusesAccountRemoval(check)) {
     return `${names} is still used by ${accountDependentsCountsLine(check)}${unread}, so it was not removed. Removing it would leave them on an account that no longer exists. Change each one listed to another account first, then remove it.`;
   }
@@ -327,10 +335,10 @@ export async function accountDependentsGate(
     );
     return { go: false, payload: accountCheckFailedPayload(accounts) };
   }
-  if (check.total === 0) {
+  if (check.total === 0 && check.unread.length === 0) {
     return { go: true, check };
   }
-  const refuses = refusesAccountRemoval(check);
+  const refuses = refusesAccountRemoval(check) || check.unread.length > 0;
   if (!refuses && typeof acknowledged === "string" && acknowledged.trim() === check.fingerprint) {
     log.info(
       `evt=account_remove_with_pinned_chats accounts=${check.accounts.length} chats=${check.counts.chats} spawnedChats=${check.counts.spawnedChats}`,
@@ -364,4 +372,87 @@ export async function accountDependentsGate(
       },
     },
   };
+}
+
+export const REMOVAL_LEAVES_EMPTY = "removal_leaves_empty";
+
+export type RemovalLeavesEmpty = {
+  /** Account pools the removal would leave with no account. */
+  pools: Array<{ id: string; name: string }>;
+  /** `1p.json auth.order[...]` lists it would leave empty while their provider keeps other accounts. */
+  authOrder: string[];
+  /** A store that could not be read, so the answer may be short. */
+  unread: string[];
+};
+
+export type RemovalLeavesEmptyDeps = {
+  pools?: () => ReadonlyArray<{ id: string; name: string; accountOrder: readonly string[] }>;
+  readConfig?: () => Promise<Record<string, unknown>>;
+  keepsOtherAccounts?: (provider: string) => boolean;
+};
+
+/**
+ * What a removal of `profileIds` would leave empty: account pools with no account, and account orders that would let
+ * every other account of their provider in. Used where a whole connection goes (`providers.delete`, an extension
+ * removing its router), with every account the removal takes, synced router accounts included.
+ */
+export async function removalLeavesEmpty(
+  profileIds: readonly string[],
+  deps: RemovalLeavesEmptyDeps = {},
+): Promise<RemovalLeavesEmpty> {
+  const going = new Set(profileIds.map((id) => id.trim()).filter(Boolean));
+  const out: RemovalLeavesEmpty = { pools: [], authOrder: [], unread: [] };
+  if (going.size === 0) {
+    return out;
+  }
+  try {
+    for (const pool of (deps.pools ?? listAccountPools)()) {
+      if (pool.accountOrder.some((id) => going.has(id)) && pool.accountOrder.every((id) => going.has(id))) {
+        out.pools.push({ id: pool.id, name: pool.name });
+      }
+    }
+  } catch {
+    out.unread.push("the account pools cannot be read");
+  }
+  try {
+    const config = await (deps.readConfig ?? (() => liveRetargetStores().readConfig()))();
+    out.authOrder = authOrderLeftEmpty(config, going, deps.keepsOtherAccounts ?? keepsOtherAccountsIn(going));
+  } catch {
+    out.unread.push("1p.json cannot be read");
+  }
+  return out;
+}
+
+/** The refusal for a removal that would leave something empty, or undefined when it leaves nothing empty. */
+export function removalLeavesEmptyRefusal(
+  name: string,
+  found: RemovalLeavesEmpty,
+): { code: typeof REMOVAL_LEAVES_EMPTY; message: string; details: RemovalLeavesEmpty } | undefined {
+  if (found.pools.length === 0 && found.authOrder.length === 0 && found.unread.length === 0) {
+    return undefined;
+  }
+  const parts = [
+    ...found.pools.map((pool) => `account pool ${pool.name}`),
+    ...found.authOrder.map((where) => where.replace(/^1p\.json /u, "")),
+  ];
+  const message =
+    parts.length > 0
+      ? `Removing ${name} would leave ${parts.join(", ")} with no account, so it was not removed. Add another account there (or move what uses it to another pool) first, then remove it.`
+      : `What removing ${name} would leave empty could not be read (${found.unread.join("; ")}), so it was not removed. Try again; if it keeps failing, the gateway log says why.`;
+  return { code: REMOVAL_LEAVES_EMPTY, message, details: found };
+}
+
+/** Every account removing connection `from` takes: its own, its synced router accounts, and its keyless config row. */
+export function providerRemovalProfiles(
+  from: string,
+  store: ProfilesView = loadAuthProfileStore() as ProfilesView,
+): string[] {
+  const provider = from.trim().toLowerCase();
+  if (!provider) {
+    return [];
+  }
+  const own = Object.entries(store.profiles)
+    .filter(([id, entry]) => entry && providerOfProfile(id, entry) === provider)
+    .map(([id]) => id);
+  return [...new Set([...own, ...viaAccountsOf(from, store), `${from.trim()}:config`])];
 }

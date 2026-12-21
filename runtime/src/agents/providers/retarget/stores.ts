@@ -12,6 +12,7 @@ import type { SessionEntry } from "../../../config/sessions/types.js";
 import { loadCronStore, resolveCronStorePath } from "../../../cron/store.js";
 import { loadGatewayModelCatalog } from "../../../gateway/server-model-catalog.js";
 import { resolveLineageBackfillStorePaths } from "../../../sessions/session-lineage-backfill.js";
+import { parseJsonWithJson5Fallback } from "../../../utils/parse-json-compat.js";
 import { listAgentHarnesses } from "../../agent-harness/store.js";
 import { listProfilesForProvider } from "../../auth-profiles/profiles.js";
 import { billingPhraseOfStoredProfile, isPlaceStepOpen, readAccountPlace } from "../../auth-profiles/routability.js";
@@ -33,7 +34,8 @@ async function readRawConfig(): Promise<Record<string, unknown>> {
     }
     throw err;
   }
-  return composeAgentsIntoConfig(JSON.parse(raw) as Record<string, unknown>);
+  // Read as config io reads it: 1p.json may be JSON5 (comments, trailing commas).
+  return composeAgentsIntoConfig(parseJsonWithJson5Fallback(raw) as Record<string, unknown>);
 }
 
 function configProviders(): string[] {
@@ -114,8 +116,12 @@ export function liveRetargetStores(): RetargetStores {
               : {}),
           };
         });
-      } catch {
-        return [];
+      } catch (err) {
+        // A cron store that cannot be read is not "no cron jobs": the check would pass a job that names what goes.
+        // A missing store already reads as empty in `loadCronStore`.
+        throw new Error(`the cron store cannot be read: ${err instanceof Error ? err.message : String(err)}`, {
+          cause: err,
+        });
       }
     },
   };

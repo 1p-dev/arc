@@ -232,8 +232,15 @@ async function collectPasses(stores: RetargetStores, ids: RetargetIds, found: Co
     }
   }
 
-  // Cron jobs are the cron service's to write: listed, never written here.
-  for (const job of await stores.cronJobs()) {
+  // Cron jobs are the cron service's to write: listed, never written here. A store that cannot be read is named as
+  // unread, never taken as "no cron jobs".
+  let jobs: RetargetCronJob[] = [];
+  try {
+    jobs = await stores.cronJobs();
+  } catch {
+    found.blockers.push("the cron store cannot be read");
+  }
+  for (const job of jobs) {
     const named = [job.model, ...(job.fallbacks ?? [])].filter(
       (ref): ref is string => typeof ref === "string" && namesProviderRef(ids, ref),
     );
@@ -602,7 +609,7 @@ const ACCOUNT_GROUP_OF: Partial<Record<RetargetReference["kind"], AccountDepende
   "config-model-key": "settings",
 };
 
-function authOrderLeftEmpty(
+export function authOrderLeftEmpty(
   config: Record<string, unknown>,
   accounts: ReadonlySet<string>,
   keepsOtherAccounts: (provider: string) => boolean,

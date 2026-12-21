@@ -138,6 +138,26 @@ describe("onboard.auth.remove and the disconnect check", () => {
     expect(remove.handleOnboardAuthRemove).not.toHaveBeenCalled();
   });
 
+  it("checks a router account together with the synced accounts that go with it", async () => {
+    authStoreMock.store = {
+      version: 1,
+      profiles: {
+        "cliproxy:default": { type: "api_key", provider: "cliproxy", key: "k" }, // secret-scan-ok -- inert test fixture
+        "anthropic:via:cliproxy:a2": {
+          type: "api_key",
+          provider: "anthropic",
+          keyRef: { source: "vault", provider: "player-one", id: "item" },
+          via: { adapter: "cliproxy", connectionProfileId: "cliproxy:default", prefix: "a2", ref: "r", label: "A2" },
+        },
+      },
+    } as unknown as AuthProfileStore;
+    await removeAccount({ profileId: "cliproxy:default" });
+    expect(refs.accountDependentsGate).toHaveBeenCalledWith(
+      ["cliproxy:default", "anthropic:via:cliproxy:a2"],
+      undefined,
+    );
+  });
+
   it("checks what depends on one of several accounts, and not the provider", async () => {
     const {
       call: [ok],

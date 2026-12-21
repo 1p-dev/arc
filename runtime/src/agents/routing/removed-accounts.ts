@@ -2,7 +2,8 @@
  * The record of accounts that were really removed (`removed_accounts` in `routing.db`).
  *
  * A row is written in the same step that deletes an account's credential: the operator removing it, a provider
- * disconnect taking all of its accounts, a reconnect retiring the old id, or the router no longer listing it. It is
+ * disconnect taking all of its accounts, or a reconnect retiring the old id. The cause `router-dropped` stands for an
+ * account its router no longer lists. A row is
  * the only signal the run-time reads as "this account was removed". A credential that is merely missing from the store
  * (an older CLI rewrote the store, a per-agent store, an unseeded test store), a failed call or an account that is
  * cooling or at its limit is never read as removed: without a row, everything behaves as it did before this record.

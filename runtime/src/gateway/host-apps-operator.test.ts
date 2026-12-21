@@ -52,6 +52,9 @@ vi.mock("./server-methods/disconnect-references.js", () => ({
     calls.list.push("gate");
     return { go: true };
   },
+  providerRemovalProfiles: () => [],
+  removalLeavesEmpty: async () => ({ pools: [], authOrder: [], unread: [] }),
+  removalLeavesEmptyRefusal: () => undefined,
 }));
 vi.mock("../agents/providers/store.js", () => ({
   getProvider: (id: string) => {
@@ -310,6 +313,27 @@ describe("disconnectRouterAsOperator", () => {
         removeProvider,
       }),
     ).toMatchObject({ ok: false, code: "not_router" });
+    expect(removeProvider).not.toHaveBeenCalled();
+  });
+
+  it("never removes a router whose accounts are the only ones left in a pool", async () => {
+    const removeProvider = vi.fn();
+    const answer = await disconnectRouterAsOperatorFor("player-one-cloud", undefined, {
+      getProvider: () => ROW,
+      ownsItem,
+      disconnectGate: async () => ({ go: true }),
+      leavesEmpty: async () => ({
+        code: "removal_leaves_empty" as const,
+        message: "Removing cliproxy would leave account pool G1 with no account, so it was not removed.",
+        details: { pools: [{ id: "g1", name: "G1" }], authOrder: [], unread: [] },
+      }),
+      removeProvider,
+    });
+    expect(answer).toEqual({
+      ok: false,
+      code: "unavailable",
+      message: "Removing cliproxy would leave account pool G1 with no account, so it was not removed.",
+    });
     expect(removeProvider).not.toHaveBeenCalled();
   });
 

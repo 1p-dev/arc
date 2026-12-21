@@ -214,6 +214,22 @@ describe("checkAccountDependents", () => {
     expect(check.references.find((ref) => ref.group === "authOrder")?.where).toContain("auth.order[anthropic]");
   });
 
+  it("leaves an emptied account order alone when its provider keeps no other account", async () => {
+    const check = await checkAccountDependents(storesWith({ config: { auth: { order: { anthropic: [X] } } } }), [X], {
+      keepsOtherAccounts: () => false,
+    });
+    expect(check.counts.authOrder).toBe(0);
+  });
+
+  it("names a cron store it cannot read as unread, never as no cron jobs", async () => {
+    const stores = storesWith({});
+    stores.cronJobs = async () => {
+      throw new Error("cron store locked");
+    };
+    const check = await checkAccountDependents(stores, [X]);
+    expect(check.unread).toContain("the cron store cannot be read");
+  });
+
   it("counts a pool it would leave with no account", async () => {
     const check = await checkAccountDependents(storesWith({}), [X], {
       pools: () => [

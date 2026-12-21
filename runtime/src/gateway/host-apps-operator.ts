@@ -31,7 +31,12 @@ import { operatorExtensionCallerId } from "../plugins/operator-callers.js";
 import { deleteOperatorSecret, generateOperatorSecret, isOperatorSecretOwnedBy } from "../vault/operator-secrets.js";
 import { registerPlatformCallerCheckerFor } from "./platform-caller.js";
 import { isCliProxyProviderRecord, readRouterPanelMeta } from "./router-panel/config.js";
-import { disconnectGate } from "./server-methods/disconnect-references.js";
+import {
+  disconnectGate,
+  providerRemovalProfiles,
+  removalLeavesEmpty,
+  removalLeavesEmptyRefusal,
+} from "./server-methods/disconnect-references.js";
 import { removeProviderAfterGates } from "./server-methods/providers.js";
 
 const log = createSubsystemLogger("gateway/host-apps-operator");
@@ -43,7 +48,13 @@ export type HostAppsOperatorDeps = {
   removeProvider?: typeof removeProviderAfterGates;
   getProvider?: typeof getProvider;
   ownsItem?: (pluginId: string, itemId: string) => Promise<boolean | "unavailable">;
+  /** What removing the provider would leave empty (pools, account orders); the real check by default. */
+  leavesEmpty?: (provider: string) => Promise<ReturnType<typeof removalLeavesEmptyRefusal>>;
 };
+
+async function liveLeavesEmpty(provider: string): Promise<ReturnType<typeof removalLeavesEmptyRefusal>> {
+  return removalLeavesEmptyRefusal(provider, await removalLeavesEmpty(providerRemovalProfiles(provider)));
+}
 
 function operatorOnly(): HostAppOperatorRefusal<"operator_only"> {
   return { ok: false, code: "operator_only", message: OPERATOR_ONLY_MESSAGE };
@@ -126,6 +137,11 @@ export async function disconnectRouterAsOperatorFor(
         message: `What names ${provider} changed while it was being disconnected; nothing was removed. Try again.`,
       };
     }
+  }
+  // A pool or account order the removal would leave empty stays, as it does for the operator's own removal.
+  const leavesEmpty = await (deps.leavesEmpty ?? liveLeavesEmpty)(provider);
+  if (leavesEmpty) {
+    return { ok: false, code: "unavailable", message: leavesEmpty.message };
   }
   const removal = await (deps.removeProvider ?? removeProviderAfterGates)(provider, {
     isPlanProvider: false,
