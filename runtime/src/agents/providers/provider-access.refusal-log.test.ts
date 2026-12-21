@@ -47,7 +47,7 @@ describe("provider_access_refused_for_turn log", () => {
   });
 
   it("logs one info line naming the account, refusal, reason code, kind and turn, never the key", () => {
-    expect(providerAccessStatus({ provider: "brave", kind: "web", turnContext: OUTSIDER }, deps)).toMatchObject({
+    expect(providerAccessStatus({ provider: "brave", kind: "web-search", turnContext: OUTSIDER }, deps)).toMatchObject({
       ok: false,
       reason: "not-for-others",
     });
