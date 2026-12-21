@@ -23,6 +23,20 @@ import { SECTION_LIST_CLASS } from "@/components/SectionHeader";
 import { SegmentedFilter } from "@/components/SegmentedFilter";
 import { PlanTag } from "@/components/provider-detail/PlanTag";
 import { AccountRowName } from "@/components/settings/AccountRowName";
+import {
+  SignInConfirmButton,
+  SignInConfirmError,
+  SignInIdentityDetails,
+  SignInIdentityTag,
+} from "@/components/settings/machine-sign-in/SignInIdentityState";
+import {
+  confirmIdentityParamsOf,
+  findExistingSignInForSeenEmail,
+  signInIdentityKindOf,
+  type SignInConfirmRefusal,
+  type SignInUsageInfo,
+} from "@/components/settings/machine-sign-in/sign-in-identity-helpers";
+import { findSignInUsageSnapshot } from "@/components/settings/machine-sign-in/sign-in-helpers";
 import { ADMIN_ACTION_BUTTON_CLASS } from "@/components/settings/AdminSettingRow";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -37,7 +51,8 @@ import {
 } from "@/gateway/harnessManager";
 import { inlineChain, type HarnessOnLimit, type HarnessPoolView } from "@/gateway/harnessPool";
 import { useGateway } from "@/gateway/hooks";
-import { invalidateProviderUsage } from "@/gateway/providerUsage";
+import { useProviderUsage } from "@/gateway/jobsApi";
+import { invalidateProviderUsage, type ProviderUsageSnapshot } from "@/gateway/providerUsage";
 import { saveRoutingProfile } from "@/gateway/routingProfiles";
 import { availabilityToneClasses, UNAVAILABLE_CONFIG_ROW_CLASSES } from "@/lib/modelAvailability";
 import { PLAYER_ONE_MARK_DATA_URI } from "@/lib/player-one-mark";
@@ -158,13 +173,19 @@ function HarnessInventoryRow({
   machinesError,
   quotaByKey,
   quotaSupported,
+  usageSnapshots,
   now,
   savingLimit,
   reauthingId,
+  confirmingId,
+  refreshingId,
+  confirmErrors,
   onChangeLimit,
   onOpenSetup,
   onRenameSignIn,
   onSignInAgain,
+  onConfirmSignInIdentity,
+  onRefreshSignIn,
   onRetryMachines,
 }: {
   id: string;
@@ -175,13 +196,19 @@ function HarnessInventoryRow({
   machinesError: string | null;
   quotaByKey: Readonly<Record<string, NonNullable<MachinesViewData["quotaByKey"][string]>>>;
   quotaSupported: boolean;
+  usageSnapshots: readonly ProviderUsageSnapshot[];
   now: number;
   savingLimit: boolean;
   reauthingId: string | null;
+  confirmingId: string | null;
+  refreshingId: string | null;
+  confirmErrors: Readonly<Record<string, SignInConfirmRefusal>>;
   onChangeLimit: (next: HarnessOnLimit) => void;
   onOpenSetup: (target: HarnessSetupTarget) => void;
   onRenameSignIn: (profileId: string, nextName: string) => Promise<void>;
   onSignInAgain: (signIn: MachineSignInRecord) => Promise<void>;
+  onConfirmSignInIdentity: (signIn: MachineSignInRecord, usageSignIn?: SignInUsageInfo) => Promise<void>;
+  onRefreshSignIn: (signIn: MachineSignInRecord, usageSignIn?: SignInUsageInfo) => Promise<void>;
   onRetryMachines?: () => void;
 }) {
   const [open, setOpen] = useState(id === "antigravity" || id === "claude");
@@ -532,6 +559,13 @@ function HarnessInventoryRow({
                               const quota = quotaSupported ? lookupSignInQuota(quotaByKey, signIn) : null;
                               const quotaLine = formatSignInQuotaLine(signIn, quota, quotaSupported, now);
                               const isReauthing = signIn.reauthInProgress === true || reauthingId === signIn.id;
+                              const isConfirming = confirmingId === signIn.id;
+                              const isRefreshing = refreshingId === signIn.id;
+                              const confirmError = confirmErrors[signIn.id];
+                              const usage = findSignInUsageSnapshot(usageSnapshots, signIn);
+                              const usageSignIn = usage?.signIn;
+                              const identityKind = signInIdentityKindOf(usageSignIn);
+                              const existingSignInLabel = findExistingSignInForSeenEmail(usageSnapshots, usage);
                               const reauthCheck = canReauthSignInRow(inst, signIn);
                               const reauthDisabled = isReauthing || !reauthCheck.allowed;
 
@@ -539,7 +573,7 @@ function HarnessInventoryRow({
                                 <div
                                   key={signIn.id}
                                   data-harness-instance-signin={signIn.id}
-                                  className="group space-y-0.5 py-1 text-xs"
+                                  className="group space-y-1 py-1 text-xs"
                                 >
                                   <div className="flex flex-wrap items-center justify-between gap-2">
                                     <div className="flex min-w-0 flex-wrap items-center gap-1.5">
@@ -566,16 +600,27 @@ function HarnessInventoryRow({
                                           {displayName}
                                         </span>
                                       )}
+                                      <SignInIdentityTag usageSignIn={usageSignIn} />
                                       {displayName !== homeLabel ? (
                                         <span className="text-muted-foreground">· {homeLabel}</span>
                                       ) : null}
-                                      {signIn.email && displayName !== signIn.email ? (
+                                      {identityKind !== "drift" && signIn.email && displayName !== signIn.email ? (
                                         <span className="truncate text-muted-foreground">· {signIn.email}</span>
                                       ) : null}
                                       <PlanTag plan={signIn.plan} className="[corner-shape:round]" />
                                     </div>
 
-                                    <div className="flex shrink-0 items-center gap-2">
+                                    <div className="flex shrink-0 flex-wrap items-center gap-2">
+                                      <SignInConfirmButton
+                                        signInId={signIn.id}
+                                        usageSignIn={usageSignIn}
+                                        existingSignInLabel={existingSignInLabel}
+                                        displayName={displayName}
+                                        busy={isConfirming}
+                                        disabled={isReauthing || isRefreshing}
+                                        compact
+                                        onConfirm={() => onConfirmSignInIdentity(signIn, usageSignIn)}
+                                      />
                                       <span
                                         className={cn(
                                           "text-xs",
@@ -592,7 +637,7 @@ function HarnessInventoryRow({
                                       </span>
                                       <Button
                                         type="button"
-                                        variant={signIn.signedIn ? "ghost" : "outline"}
+                                        variant={signIn.signedIn && !existingSignInLabel ? "ghost" : "outline"}
                                         size="sm"
                                         disabled={reauthDisabled}
                                         aria-label={`Sign in again for ${displayName}`}
@@ -601,7 +646,7 @@ function HarnessInventoryRow({
                                         data-harness-instance-signin-reauth={signIn.id}
                                         className={cn(
                                           "h-7 gap-1 rounded-full [corner-shape:round] px-2.5 text-xs [@media(pointer:coarse)]:min-h-11",
-                                          signIn.signedIn && "text-muted-foreground hover:text-foreground",
+                                          signIn.signedIn && !existingSignInLabel && "text-muted-foreground hover:text-foreground",
                                         )}
                                       >
                                         <LogIn className="h-3 w-3 shrink-0" aria-hidden="true" />
@@ -609,6 +654,23 @@ function HarnessInventoryRow({
                                       </Button>
                                     </div>
                                   </div>
+
+                                  {identityKind ? (
+                                    <SignInIdentityDetails
+                                      usageSignIn={usageSignIn}
+                                      existingSignInLabel={existingSignInLabel}
+                                    />
+                                  ) : null}
+
+                                  {confirmError ? (
+                                    <SignInConfirmError
+                                      signInId={signIn.id}
+                                      refusal={confirmError}
+                                      compact
+                                      refreshing={isRefreshing}
+                                      onRefresh={() => onRefreshSignIn(signIn, usageSignIn)}
+                                    />
+                                  ) : null}
 
                                   {quotaLine ? (
                                     <p
@@ -765,10 +827,14 @@ export function HarnessesOverviewTab({
 }) {
   const gw = useGateway();
   const source = useHarnessManagerSource();
+  const { data: providerUsage } = useProviderUsage();
   const siteAssist = useOptionalSiteAssist();
   const assistAvailable = typeof siteAssist?.openWithPrompt === "function";
   const [savingLimitId, setSavingLimitId] = useState<string | null>(null);
   const [reauthingId, setReauthingId] = useState<string | null>(null);
+  const [confirmingId, setConfirmingId] = useState<string | null>(null);
+  const [refreshingId, setRefreshingId] = useState<string | null>(null);
+  const [confirmErrors, setConfirmErrors] = useState<Record<string, SignInConfirmRefusal>>({});
   const [setupTarget, setSetupTarget] = useState<HarnessSetupTarget | null>(null);
 
   const handleLimitChange = async (harnessId: string, next: HarnessOnLimit) => {
@@ -839,6 +905,60 @@ export function HarnessesOverviewTab({
       });
     } finally {
       setReauthingId(null);
+    }
+  };
+
+  const handleConfirmSignInIdentity = async (signIn: MachineSignInRecord, usageSignIn?: SignInUsageInfo) => {
+    if (!source.confirmIdentity) return;
+    setConfirmingId(signIn.id);
+    setConfirmErrors((prev) => {
+      if (!(signIn.id in prev)) return prev;
+      const next = { ...prev };
+      delete next[signIn.id];
+      return next;
+    });
+    try {
+      const res = await source.confirmIdentity(confirmIdentityParamsOf(usageSignIn, signIn));
+      if (!res.ok) {
+        setConfirmErrors((prev) => ({
+          ...prev,
+          [signIn.id]: { ...(res.code ? { code: res.code } : {}), message: res.message },
+        }));
+        return;
+      }
+      invalidateProviderUsage();
+      if (reloadMachines) await reloadMachines();
+      else await reload();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Could not confirm this account.";
+      setConfirmErrors((prev) => ({ ...prev, [signIn.id]: { message } }));
+    } finally {
+      setConfirmingId(null);
+    }
+  };
+
+  const handleRefreshSignIn = async (signIn: MachineSignInRecord, usageSignIn?: SignInUsageInfo) => {
+    setRefreshingId(signIn.id);
+    try {
+      const params = confirmIdentityParamsOf(usageSignIn, signIn);
+      await source.refreshSignIns({
+        harness: params.harness,
+        machine: params.machine,
+        storeId: params.storeId,
+      });
+      setConfirmErrors((prev) => {
+        if (!(signIn.id in prev)) return prev;
+        const next = { ...prev };
+        delete next[signIn.id];
+        return next;
+      });
+      invalidateProviderUsage();
+      if (reloadMachines) await reloadMachines();
+      else await reload();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not refresh sign-in status.");
+    } finally {
+      setRefreshingId(null);
     }
   };
 
@@ -995,13 +1115,19 @@ export function HarnessesOverviewTab({
               machinesError={machinesError}
               quotaByKey={quotaByKey}
               quotaSupported={quotaSupported}
+              usageSnapshots={providerUsage?.providers ?? []}
               now={now}
               savingLimit={savingLimitId === id}
               reauthingId={reauthingId}
+              confirmingId={confirmingId}
+              refreshingId={refreshingId}
+              confirmErrors={confirmErrors}
               onChangeLimit={(next) => void handleLimitChange(id, next)}
               onOpenSetup={setSetupTarget}
               onRenameSignIn={handleRenameSignIn}
               onSignInAgain={handleSignInAgain}
+              onConfirmSignInIdentity={handleConfirmSignInIdentity}
+              onRefreshSignIn={handleRefreshSignIn}
               onRetryMachines={reloadMachines ? () => void reloadMachines() : undefined}
             />
           );

@@ -190,6 +190,12 @@ import {
   MachineWeekLeftBar,
 } from "@/components/settings/machine-sign-in/MachineSignInRowParts";
 import { HarnessSignInsSection } from "@/components/settings/machine-sign-in/HarnessSignInsSection";
+import {
+  confirmIdentityParamsOf,
+  type SignInConfirmRefusal,
+  type SignInIdentityActionTarget,
+  type SignInUsageInfo,
+} from "@/components/settings/machine-sign-in/sign-in-identity-helpers";
 import { signInDefaultName, signInPlaceLabel } from "@/components/settings/machine-sign-in/sign-in-helpers";
 import {
   useHarnessManagerSource,
@@ -631,6 +637,9 @@ export function ProvidersSection({
   const [harnessSignIns, setHarnessSignIns] = useState<MachineSignInRecord[]>([]);
   const [harnessQuotaByKey, setHarnessQuotaByKey] = useState<Record<string, MachineQuotaSnapshot>>({});
   const [reauthingSignInId, setReauthingSignInId] = useState<string | null>(null);
+  const [confirmingSignInId, setConfirmingSignInId] = useState<string | null>(null);
+  const [refreshingSignInId, setRefreshingSignInId] = useState<string | null>(null);
+  const [confirmSignInErrors, setConfirmSignInErrors] = useState<Record<string, SignInConfirmRefusal>>({});
   const [harnessPoolUsages, setHarnessPoolUsages] = useState<PoolUsedByHarnessRef[]>([]);
   const [harnessPoolUsagesState, setHarnessPoolUsagesState] = useState<
     "idle" | "loading" | "loaded" | "error"
@@ -1806,6 +1815,64 @@ export function ProvidersSection({
         );
       } finally {
         setReauthingSignInId(null);
+      }
+    },
+    [harnessManagerSource, loadProviders],
+  );
+
+  const handleConfirmSignInIdentity = useCallback(
+    async (signIn: SignInIdentityActionTarget, usageSignIn?: SignInUsageInfo) => {
+      if (!harnessManagerSource.confirmIdentity) return;
+      setConfirmingSignInId(signIn.id);
+      setConfirmSignInErrors((prev) => {
+        if (!(signIn.id in prev)) return prev;
+        const next = { ...prev };
+        delete next[signIn.id];
+        return next;
+      });
+      try {
+        const res = await harnessManagerSource.confirmIdentity(confirmIdentityParamsOf(usageSignIn, signIn));
+        if (!res.ok) {
+          setConfirmSignInErrors((prev) => ({
+            ...prev,
+            [signIn.id]: { ...(res.code ? { code: res.code } : {}), message: res.message },
+          }));
+          return;
+        }
+        invalidateProviderUsage();
+        void loadProviders();
+      } catch (err) {
+        const message = err instanceof Error ? err.message : "Could not confirm this account.";
+        setConfirmSignInErrors((prev) => ({ ...prev, [signIn.id]: { message } }));
+      } finally {
+        setConfirmingSignInId(null);
+      }
+    },
+    [harnessManagerSource, loadProviders],
+  );
+
+  const handleRefreshSignIn = useCallback(
+    async (signIn: SignInIdentityActionTarget, usageSignIn?: SignInUsageInfo) => {
+      setRefreshingSignInId(signIn.id);
+      try {
+        const params = confirmIdentityParamsOf(usageSignIn, signIn);
+        await harnessManagerSource.refreshSignIns({
+          harness: params.harness,
+          machine: params.machine,
+          storeId: params.storeId,
+        });
+        setConfirmSignInErrors((prev) => {
+          if (!(signIn.id in prev)) return prev;
+          const next = { ...prev };
+          delete next[signIn.id];
+          return next;
+        });
+        invalidateProviderUsage();
+        void loadProviders();
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Could not refresh sign-in status.");
+      } finally {
+        setRefreshingSignInId(null);
       }
     },
     [harnessManagerSource, loadProviders],
@@ -3882,7 +3949,12 @@ export function ProvidersSection({
                 inRouter={inRouter}
                 onRename={handleRenameAccount}
                 onSignInAgain={handleReauthSignIn}
+                onConfirmIdentity={handleConfirmSignInIdentity}
+                onRefreshSignIn={handleRefreshSignIn}
                 reauthingId={reauthingSignInId}
+                confirmingId={confirmingSignInId}
+                refreshingId={refreshingSignInId}
+                confirmErrors={confirmSignInErrors}
                 refsError={activePool?.harnessSignInRefsError}
               />
             ) : (
@@ -3943,7 +4015,12 @@ export function ProvidersSection({
                   inRouter={inRouter}
                   onRename={handleRenameAccount}
                   onSignInAgain={handleReauthSignIn}
+                  onConfirmIdentity={handleConfirmSignInIdentity}
+                  onRefreshSignIn={handleRefreshSignIn}
                   reauthingId={reauthingSignInId}
+                  confirmingId={confirmingSignInId}
+                  refreshingId={refreshingSignInId}
+                  confirmErrors={confirmSignInErrors}
                   refsError={activePool?.harnessSignInRefsError}
                 />
               ) : (
@@ -3973,10 +4050,15 @@ export function ProvidersSection({
           harnessQuotaByKey={harnessQuotaByKey}
           usageSnapshots={providerUsage?.providers ?? []}
           reauthingSignInId={reauthingSignInId}
+          confirmingSignInId={confirmingSignInId}
+          refreshingSignInId={refreshingSignInId}
+          confirmSignInErrors={confirmSignInErrors}
           onAddSignInToPool={handleAddSignInToPool}
           onRemoveSignInFromPool={handleRemoveSignInFromPool}
           onRenameSignIn={handleRenameAccount}
           onSignInAgain={handleReauthSignIn}
+          onConfirmSignInIdentity={handleConfirmSignInIdentity}
+          onRefreshSignIn={handleRefreshSignIn}
           onChangeAllowedHarnesses={handleChangeAllowedHarnesses}
           projects={projectCtx?.projects ?? []}
           harnesses={harnessPoolUsages}

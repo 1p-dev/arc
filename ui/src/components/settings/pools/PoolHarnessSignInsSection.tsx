@@ -14,6 +14,19 @@ import {
   signInHomeOf,
   signInPlaceContext,
 } from "@/components/settings/machine-sign-in/sign-in-helpers";
+import {
+  SignInConfirmButton,
+  SignInConfirmError,
+  SignInIdentityDetails,
+  SignInIdentityTag,
+} from "@/components/settings/machine-sign-in/SignInIdentityState";
+import {
+  findExistingSignInForSeenEmail,
+  signInIdentityKindOf,
+  type SignInConfirmRefusal,
+  type SignInIdentityActionTarget,
+  type SignInUsageInfo,
+} from "@/components/settings/machine-sign-in/sign-in-identity-helpers";
 import { Button } from "@/components/ui/button";
 import { Notice, NoticeText, NoticeTitle } from "@/components/ui/notice";
 import { ResponsivePopover } from "@/components/ui/responsive-popover";
@@ -92,10 +105,15 @@ export function PoolHarnessSignInsSection({
   usageSnapshots,
   busy = false,
   reauthingId = null,
+  confirmingId = null,
+  refreshingId = null,
+  confirmErrors,
   onAddSignIn,
   onRemoveSignIn,
   onRenameSignIn,
   onSignInAgain,
+  onConfirmIdentity,
+  onRefreshSignIn,
 }: {
   pool: AccountPool;
   allSignIns: readonly MachineSignInRecord[];
@@ -103,10 +121,15 @@ export function PoolHarnessSignInsSection({
   usageSnapshots: readonly ProviderUsageSnapshot[];
   busy?: boolean;
   reauthingId?: string | null;
+  confirmingId?: string | null;
+  refreshingId?: string | null;
+  confirmErrors?: Readonly<Record<string, SignInConfirmRefusal>>;
   onAddSignIn: (profileId: string) => Promise<void> | void;
   onRemoveSignIn: (profileId: string) => Promise<void> | void;
   onRenameSignIn: (profileId: string, name: string) => Promise<void>;
   onSignInAgain?: (signIn: MachineSignInRecord) => Promise<void> | void;
+  onConfirmIdentity?: (signIn: SignInIdentityActionTarget, usageSignIn?: SignInUsageInfo) => Promise<void> | void;
+  onRefreshSignIn?: (signIn: SignInIdentityActionTarget, usageSignIn?: SignInUsageInfo) => Promise<void> | void;
 }) {
   const inRouter = useInRouterContext();
   const [addOpen, setAddOpen] = useState(false);
@@ -276,6 +299,29 @@ export function PoolHarnessSignInsSection({
             const showReauth = Boolean(onSignInAgain) && canReauthMachineSignIn(record);
             const isReauthing = Boolean(record) && (record!.reauthInProgress === true || reauthingId === record!.id);
             const canRename = Boolean(record || ref.status !== "unavailable");
+            const usageSignIn = usage?.signIn;
+            const identityKind = signInIdentityKindOf(usageSignIn);
+            const existingSignInLabel = findExistingSignInForSeenEmail(usageSnapshots, usage);
+            const showSubtitleEmail = Boolean(email) && identityKind !== "drift";
+            const actionTarget: SignInIdentityActionTarget | undefined = record
+              ? record
+              : usageSignIn
+                ? {
+                    id: ref.profileId,
+                    harness: usageSignIn.harness,
+                    machine: usageSignIn.computerName,
+                    home: usageSignIn.home ?? ref.home,
+                    storeId: usageSignIn.home
+                      ? `home:${usageSignIn.home}`
+                      : ref.home
+                        ? `home:${ref.home}`
+                        : "default",
+                  }
+                : undefined;
+            const rowActionId = actionTarget?.id ?? ref.profileId;
+            const isConfirming = confirmingId === rowActionId;
+            const isRefreshing = refreshingId === rowActionId;
+            const confirmError = confirmErrors?.[rowActionId];
 
             return (
               <li
@@ -297,30 +343,41 @@ export function PoolHarnessSignInsSection({
                   />
 
                   <div className="min-w-0 flex-1">
-                    <AccountRowName
-                      name={displayName}
-                      customName={customName}
-                      defaultName={defaultName}
-                      editing={editingId === ref.profileId}
-                      onEditingChange={(open) => setEditingId(open ? ref.profileId : null)}
-                      onRename={canRename ? (nextName) => onRenameSignIn(ref.profileId, nextName) : undefined}
-                    />
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <AccountRowName
+                        name={displayName}
+                        customName={customName}
+                        defaultName={defaultName}
+                        editing={editingId === ref.profileId}
+                        onEditingChange={(open) => setEditingId(open ? ref.profileId : null)}
+                        onRename={canRename ? (nextName) => onRenameSignIn(ref.profileId, nextName) : undefined}
+                      />
+                      <SignInIdentityTag usageSignIn={usageSignIn} />
+                    </div>
                     <div className="mt-0.5 flex flex-col gap-0.5 text-xs text-muted-foreground">
                       <span className="truncate">
                         {harnessName} · {computerName} · {homeLabel}
                       </span>
-                      {email || plan ? (
+                      {showSubtitleEmail || plan ? (
                         <span className="flex flex-wrap items-center gap-1.5">
-                          {email ? <span className="truncate">{email}</span> : null}
+                          {showSubtitleEmail ? <span className="truncate">{email}</span> : null}
                           <PlanTag plan={plan} />
                         </span>
                       ) : null}
                     </div>
                   </div>
 
+                  {identityKind ? (
+                    <SignInIdentityDetails
+                      usageSignIn={usageSignIn}
+                      existingSignInLabel={existingSignInLabel}
+                      className="order-2 basis-full sm:order-3 sm:pl-12"
+                    />
+                  ) : null}
+
                   <div
                     data-pool-signin-actions
-                    className="flex min-w-0 max-w-full basis-full flex-wrap items-center justify-start gap-1.5 sm:ml-auto sm:basis-auto sm:justify-end"
+                    className="order-3 flex min-w-0 max-w-full basis-full flex-wrap items-center justify-start gap-1.5 sm:order-2 sm:ml-auto sm:basis-auto sm:justify-end"
                   >
                     {/* Availability tags come first (ui-design) */}
                     {disallowed ? (
@@ -394,17 +451,29 @@ export function PoolHarnessSignInsSection({
                       </>
                     ) : null}
 
+                    {actionTarget ? (
+                      <SignInConfirmButton
+                        signInId={rowActionId}
+                        usageSignIn={usageSignIn}
+                        existingSignInLabel={existingSignInLabel}
+                        displayName={displayName}
+                        busy={isConfirming}
+                        disabled={isReauthing || isRefreshing || busy}
+                        onConfirm={onConfirmIdentity ? () => onConfirmIdentity(actionTarget, usageSignIn) : undefined}
+                      />
+                    ) : null}
+
                     {showReauth && record ? (
                       <Button
                         type="button"
-                        variant={record.signedIn ? "ghost" : "outline"}
+                        variant={record.signedIn && !existingSignInLabel ? "ghost" : "outline"}
                         size="sm"
                         disabled={isReauthing || busy}
                         onClick={() => void onSignInAgain?.(record)}
                         data-pool-signin-reauth={ref.profileId}
                         className={cn(
                           "h-8 shrink-0 gap-1 rounded-full px-2.5 text-xs font-medium [corner-shape:round] [@media(pointer:coarse)]:min-h-11",
-                          record.signedIn && "text-muted-foreground hover:text-foreground",
+                          record.signedIn && !existingSignInLabel && "text-muted-foreground hover:text-foreground",
                         )}
                       >
                         <LogIn className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -425,6 +494,18 @@ export function PoolHarnessSignInsSection({
                       Remove from pool
                     </Button>
                   </div>
+
+                  {confirmError ? (
+                    <SignInConfirmError
+                      signInId={rowActionId}
+                      refusal={confirmError}
+                      refreshing={isRefreshing}
+                      onRefresh={
+                        onRefreshSignIn && actionTarget ? () => onRefreshSignIn(actionTarget, usageSignIn) : undefined
+                      }
+                      className="order-4 basis-full sm:pl-12"
+                    />
+                  ) : null}
                 </div>
               </li>
             );
