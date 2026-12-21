@@ -23,6 +23,8 @@ import {
  * override bag and its validation; `chat-append/inline-user-turn.ts` holds the
  * 30 KiB rejection envelope and its reader.
  */
+import { readComposerRowAuthorship } from "../../agents/session-input/store.js";
+import { composerRowTouchableBy } from "../../agents/session-input/types.js";
 import { checkChatAppendUserPromptAnswer } from "../../agents/tools/user-prompt-answer-check.js";
 import { runInTurnUseScope } from "../../agents/turn-use-scope.js";
 import { appHostedChatRefusal, appSenderFields } from "../../apps/permissions/index.js";
@@ -30,6 +32,7 @@ import { sessionIndexOnMessage, sessionIndexOnStart } from "../../chat-catalog/s
 import { loadConfig } from "../../config/config.js";
 import { emitSessionIndexUpdated } from "../../infra/domain-events/publishers.js";
 import { RECORDING_TRANSCRIPTION_FAILED } from "../../media-understanding/recording-transcription-messages.js";
+import { getPlayerOneDb } from "../../player-one-db/database.js";
 import { createPluginRuntime } from "../../plugins/runtime/index.js";
 import {
   appendAttachmentManifestToText,
@@ -66,6 +69,7 @@ import {
   respondInlineUserTurnRejection,
 } from "./chat-append/inline-user-turn.js";
 import { parseChatSessionOverrides } from "./chat-append/session-overrides.js";
+import { COMPOSER_QUEUE_NOT_AUTHOR_REASON, composerRowEditor } from "./chat-queue.js";
 import { withdrawChatSendMessage } from "./chat-withdraw.js";
 import { resolveChatAbortRequester } from "./chat.js";
 import {
@@ -124,6 +128,16 @@ export const chatAppendHandlers: GatewayRequestHandlers = {
       return;
     }
     try {
+      // A waiting composer row is removed here only by whoever may remove it from the composer queue itself
+      // (`chat.queue.remove`): the operator, or the kind of connection that queued it.
+      const composerRow = readComposerRowAuthorship(getPlayerOneDb(), sessionKey, idempotencyKey);
+      if (composerRow && !composerRowTouchableBy(composerRow, composerRowEditor(client, sessionKey).editor)) {
+        respond(false, {
+          error: COMPOSER_QUEUE_NOT_AUTHOR_REASON,
+          message: "Only the operator or the kind of connection that queued this message may remove it",
+        });
+        return;
+      }
       const result = await sessionInput.cancel({
         sessionKey,
         idempotencyKey,

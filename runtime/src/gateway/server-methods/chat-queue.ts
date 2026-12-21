@@ -395,7 +395,7 @@ function composerStatedProvenance(
  * connections stay outside the owner arm here as in the stamp (`composerSteerProvenance`): that leaves out the operator's
  * phone on a platform-token sign-in and the loopback CLI, which keep editing only their own kind of row.
  */
-function composerRowEditor(
+export function composerRowEditor(
   client: GatewayRequestHandlerOptions["client"],
   canonicalKey: string,
 ): { editor: ComposerRowEditor; steerProvenance: InputProvenance | undefined } {
