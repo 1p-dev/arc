@@ -19,6 +19,8 @@ const WRITERS: Record<string, string> = {
   "src/agents/auth-profiles/agent-use.ts": "the agents switch's writer itself (setAccountAgentUse)",
   "src/agents/auth-profiles/account-use-upgrade.ts":
     "the one-time upgrade at boot, by: upgrade: records the defaults; turns on only Unattended work or Other people's use where the default was off, never Use in Arc or agent use",
+  "src/agents/auth-profiles/store-heal.ts":
+    "the boot heal of a stripped store with no sidecar, by: upgrade: settles the defaults as the upgrade would; turns on only Unattended work or Other people's use on a non-billing account whose default was off, never Use in Arc or agent use",
   "src/agents/tools/providers-account-use.ts":
     "the agent tool: turning on hands its writer to askOperatorToTurnOn, which calls it only on the card's yes",
   "src/agents/tools/providers-agent-use.ts":
@@ -43,6 +45,10 @@ const MAP_WRITERS: Record<string, string> = {
   "src/agents/auth-profiles/integrity.ts": "store plumbing: prunes removed accounts and empty maps",
   "src/agents/auth-profiles/migrate-virtual-accounts.ts":
     "store plumbing: carries an account's own values to its new id",
+  "src/agents/auth-profiles/store-heal.ts":
+    "the boot heal: drops upgrade-stamped Unattended work on billing accounts; its writes go through setAccountUse",
+  "src/agents/auth-profiles/store-sidecar.ts":
+    "store plumbing: names the maps in the store keys and restores entries a legacy rewrite stripped from the sidecar, never new values",
   "src/agents/auth-profiles/store.ts": "store plumbing: load, merge and save carry the maps as they are",
   "src/agents/harnesses/machine-sign-in-account.ts":
     "the machine sign-in writer: a sign-in home's new account starts with the computer's own agents setting as the operator left it, copied once when the account is made, never a new value",
