@@ -2211,7 +2211,7 @@ describe("done-session fast own-process reaper (T-1213 Part 2)", () => {
           sessionId: current?.sessionId ?? `sid-${sessionKey}`,
           updatedAt: Date.now(),
           ...current,
-          acp: nextAcp,
+          acp: nextAcp ?? undefined,
         }))) as never;
       },
       listAcpSessions: async () => [],
