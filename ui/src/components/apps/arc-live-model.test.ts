@@ -15,7 +15,7 @@ type Mark = { id: number; lane: string; kind: string; major: boolean; who: strin
 type Row = { key: string; sessionKey: string; title: string; note: string; who: string; division: string };
 type Model = {
   TOP: string;
-  nameOf: (session?: Session | null, entry?: { who?: string } | null, divisionNames?: Map<string, string>) => string;
+  nameOf: (session?: Session | null, entry?: { who?: string; sessionKey?: string | null } | null, divisionNames?: Map<string, string>) => string;
   shownName: (text: unknown) => string;
   divisionNamesOf: (tree: unknown) => Map<string, string>;
   lanesOf: (tree: unknown, waiting?: unknown[]) => Lane[];
@@ -351,8 +351,8 @@ describe("the lists", () => {
     // A chat the tree does not hold: its entry's `who`, else the agent from `entry.sessionKey`, never a raw key.
     expect(model.nameOf(null, { who: "Release helper" })).toBe("Release helper");
     expect(model.nameOf(null, { who: "agent:main:gone" })).toBe("Unnamed chat");
-    expect(model.nameOf(null, { who: "agent:arc-coder:acp:30754128-01cc-49a1-a6fa-58dd4c14cb1e", sessionKey: "agent:arc-coder:acp:30754128-01cc-49a1-a6fa-58dd4c14cb1e" } as { who?: string })).toBe("arc-coder");
-    expect(model.nameOf(null, { who: "team-chat-ops-manager-89d554ad", sessionKey: "agent:daedalus:subagent:a2a-d93f5874-7eca-46cf-a22a-057828e07d80" } as { who?: string })).toBe("daedalus");
+    expect(model.nameOf(null, { who: "agent:arc-coder:acp:30754128-01cc-49a1-a6fa-58dd4c14cb1e", sessionKey: "agent:arc-coder:acp:30754128-01cc-49a1-a6fa-58dd4c14cb1e" })).toBe("arc-coder");
+    expect(model.nameOf(null, { who: "team-chat-ops-manager-89d554ad", sessionKey: "agent:daedalus:subagent:a2a-d93f5874-7eca-46cf-a22a-057828e07d80" })).toBe("daedalus");
   });
 
   it("name each journal entry's writer and division, keep the chat it opens, and keep to the length asked", () => {

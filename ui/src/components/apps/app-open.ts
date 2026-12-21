@@ -250,8 +250,9 @@ export function waitForFrameFocus(
   maxWaitMs = APP_OPEN_FOCUS_SETTLE_MS,
   signal?: AbortSignal,
 ): Promise<boolean> {
+  if (signal?.aborted) return Promise.resolve(false);
   if (inFrame()) return Promise.resolve(true);
-  if (signal?.aborted || typeof window === "undefined") return Promise.resolve(false);
+  if (typeof window === "undefined") return Promise.resolve(false);
   return new Promise<boolean>((resolve) => {
     let done = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
