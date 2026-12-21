@@ -170,6 +170,11 @@ const CENSUS: Record<string, { branches: number; machine: string }> = {
     branches: 2,
     machine: "keys and tokens only: a sign-in on a computer holds no Vault item, so binds none (itemEndpointsVia)",
   },
+  "src/gateway/server-methods/usage.ts": {
+    branches: 2,
+    machine:
+      "display-only usage.status enrichment reads credentialExpiresAt for oauth/token only; a machine sign-in has no stored expiry so passes undefined and nothing is routed or refused on it",
+  },
   "src/infra/provider-usage.auth.ts": {
     branches: 7,
     machine: "keys, tokens and OAuth only; the per-key usage reads list keys and tokens only (B-5b)",

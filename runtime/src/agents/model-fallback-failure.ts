@@ -37,6 +37,8 @@ export type TerminalModelFailurePresentation = {
   provider?: string;
   title: string;
   message: string;
+  /** Soonest known rate-limit reset epoch ms, so UI surfaces can render the reset in the operator's local time while `message` retains a UTC clock for plain-text readers. */
+  resetAt?: number;
   action: TerminalModelFailureAction;
   /**
    * Further ways on beside `action`, each an https page outside Arc or an Arc path. Only the Player One AI used-up
@@ -218,7 +220,16 @@ export function resolveCooldownWaitResetAt(
  */
 function attemptReason(attempt: FallbackAttempt): FailoverReason {
   const reason = attempt.reason ?? "unknown";
-  if (reason === "rate_limit" && attempt.dispatched && isTransientProviderLimitMessage(attempt.error)) {
+  // A candidate whose attempt already carries a recorded usage-cooldown reason
+  // from the auth store (e.g. "rate-limit-burst", "5h-limit") is a genuine
+  // account cooldown, never a bare provider throttle. Decide from that source
+  // record rather than matching the prose.
+  if (
+    reason === "rate_limit" &&
+    attempt.dispatched &&
+    !attempt.cooldownReason &&
+    isTransientProviderLimitMessage(attempt.error)
+  ) {
     return "overloaded";
   }
   return reason;
@@ -359,22 +370,24 @@ function availabilityHint(
  */
 const MAX_RESET_DISPLAY_SPAN_MS = 366 * 24 * 60 * 60 * 1_000;
 
-function formatSoonestLimitReset(attempts: readonly FallbackAttempt[], now: number): string | undefined {
-  const soonest = attempts
-    .map((attempt) => (attempt.reason === "rate_limit" ? attempt.until : undefined))
-    // A value no clock can show (Infinity, past the Date range, or a multi-year sentinel
-    // such as a 285-year one-off trial window) is not a real reset clock.
-    .filter(
-      (until): until is number =>
-        typeof until === "number" &&
-        until > now &&
-        until - now <= MAX_RESET_DISPLAY_SPAN_MS &&
-        !Number.isNaN(new Date(until).getTime()),
-    )
-    .reduce<number | undefined>((best, until) => (best === undefined || until < best ? until : best), undefined);
-  if (soonest === undefined) {
-    return undefined;
-  }
+function findSoonestLimitReset(attempts: readonly FallbackAttempt[], now: number): number | undefined {
+  return (
+    attempts
+      .map((attempt) => (attempt.reason === "rate_limit" ? attempt.until : undefined))
+      // A value no clock can show (Infinity, past the Date range, or a multi-year sentinel
+      // such as a 285-year one-off trial window) is not a real reset clock.
+      .filter(
+        (until): until is number =>
+          typeof until === "number" &&
+          until > now &&
+          until - now <= MAX_RESET_DISPLAY_SPAN_MS &&
+          !Number.isNaN(new Date(until).getTime()),
+      )
+      .reduce<number | undefined>((best, until) => (best === undefined || until < best ? until : best), undefined)
+  );
+}
+
+function formatResetClockUtc(soonest: number, now: number): string {
   const iso = new Date(soonest).toISOString();
   const clock = `at ${iso.slice(11, 16)} UTC`;
   return iso.slice(0, 10) === new Date(now).toISOString().slice(0, 10) ? clock : `on ${iso.slice(0, 10)} ${clock}`;
@@ -582,7 +595,9 @@ function presentTerminalModelFailureBase(params: {
   }
 
   if (reason === "rate_limit") {
-    const resetAt = formatSoonestLimitReset(attempts, params.now ?? Date.now());
+    const now = params.now ?? Date.now();
+    const resetAtMs = findSoonestLimitReset(attempts, now);
+    const resetAt = resetAtMs !== undefined ? formatResetClockUtc(resetAtMs, now) : undefined;
     const modelScoped = attempts.filter((attempt) => attempt.limitScope === "model");
     if (modelScoped.length > 0 && modelScoped.length === attempts.length) {
       const uniqueRefs = Array.from(new Set(modelScoped.map((attempt) => `${attempt.provider}/${attempt.model}`)));
@@ -600,6 +615,7 @@ function presentTerminalModelFailureBase(params: {
               `Other models on ${providerLabel} can still serve — pick another model, or wait for it to reset.`,
             hint,
           ),
+          ...(resetAtMs !== undefined ? { resetAt: resetAtMs } : {}),
           action: { label: "Review model routing", path: "/admin/models" },
           attempts,
           availableProviders,
@@ -619,6 +635,7 @@ function presentTerminalModelFailureBase(params: {
             `Other models on the same connection may still serve — pick another model, or wait for a reset.`,
           hint,
         ),
+        ...(resetAtMs !== undefined ? { resetAt: resetAtMs } : {}),
         action: { label: "Review model routing", path: "/admin/models" },
         attempts,
         availableProviders,
@@ -639,6 +656,7 @@ function presentTerminalModelFailureBase(params: {
         }, or switch to another connected provider.`,
         hint,
       ),
+      ...(resetAtMs !== undefined ? { resetAt: resetAtMs } : {}),
       action: { label: "Review providers", path: "/admin/accounts" },
       attempts,
       availableProviders,
@@ -874,7 +892,9 @@ function presentTerminalModelFailureBase(params: {
     const leading = leadingCauseReason(errors);
     const causes = errors.filter((error) => error.cause);
     if (everyAttemptClassified && leading && causes.length > 0) {
-      const resetAt = formatSoonestLimitReset(attempts, params.now ?? Date.now());
+      const now = params.now ?? Date.now();
+      const resetAtMs = findSoonestLimitReset(attempts, now);
+      const resetAt = resetAtMs !== undefined ? formatResetClockUtc(resetAtMs, now) : undefined;
       const resetSentence = resetAt ? ` Next reset ${resetAt}.` : "";
       return {
         reason: leading,
@@ -884,6 +904,7 @@ function presentTerminalModelFailureBase(params: {
           `${causes.map((cause) => cause.text).join("; ")}.${resetSentence} Review this agent's model chain under Admin → Routing & Models.`,
           hint,
         ),
+        ...(resetAtMs !== undefined ? { resetAt: resetAtMs } : {}),
         action: { label: "Review model routing", path: "/admin/models" },
         attempts,
         availableProviders,

@@ -145,6 +145,9 @@ export function sessionTreeState(input: {
   pauseReason?: TurnPauseReason;
 }): SessionTreeState {
   if (input.acpState) {
+    if (input.acpState === "idle" && input.status === "waiting") {
+      return "waiting";
+    }
     return input.acpState;
   }
   if (input.runActive) {

@@ -58,7 +58,7 @@ import { AccountKeptOutError, type OnlyWhenPickedRefusal, onlyWhenPickedMessage 
 import { withAuthProfileStoreReadScope } from "./auth-profiles/store.js";
 import type { AuthProfileStore } from "./auth-profiles/types.js";
 import { describeUnavailableAccounts } from "./auth-profiles/unavailable-accounts.js";
-import { usageAccountLabel } from "./auth-profiles/usage.js";
+import { isProfileInUsageCooldown, usageAccountLabel } from "./auth-profiles/usage.js";
 import { resolveContextTokensForModel } from "./context.js";
 import { createProviderAccountFailureReporter } from "./cooldown/provider-account-failure.js";
 import {
@@ -1178,20 +1178,36 @@ function rateLimitAttemptMeta(params: {
   modelId: string;
   now: number;
   turnContext?: TurnUseContext;
-}): { limitScope?: "model" | "account"; accountLabel?: string } {
+}): { limitScope?: "model" | "account"; accountLabel?: string; cooldownReason?: string } {
   const { authStore, profileIds, modelId, now } = params;
   if (!authStore || profileIds.length === 0) {
     return {};
+  }
+  const allUsageCooled = profileIds.every((id) => isProfileInUsageCooldown(authStore, id, now));
+  let cooldownReason: string | undefined;
+  if (allUsageCooled) {
+    let soonestId = profileIds[0];
+    let soonestUsageUntil = authStore.usageStats?.[soonestId]?.usageCooldownUntil ?? Number.POSITIVE_INFINITY;
+    for (let idx = 1; idx < profileIds.length; idx += 1) {
+      const candidateId = profileIds[idx];
+      const until = authStore.usageStats?.[candidateId]?.usageCooldownUntil ?? Number.POSITIVE_INFINITY;
+      if (until < soonestUsageUntil) {
+        soonestUsageUntil = until;
+        soonestId = candidateId;
+      }
+    }
+    const recorded = authStore.usageStats?.[soonestId]?.usageCooldownReason?.trim();
+    cooldownReason = recorded || "usage_cooldown";
   }
   const allModelScopedOnly = profileIds.every(
     (id) => isProfileModelInCooldown(authStore, id, modelId, now) && !isProfileInCooldown(authStore, id, now),
   );
   if (!allModelScopedOnly) {
-    return {};
+    return cooldownReason ? { cooldownReason } : {};
   }
   const showAccount = !effectiveTurnUseContext(params.turnContext).outside;
   if (!showAccount) {
-    return { limitScope: "model" };
+    return { limitScope: "model", ...(cooldownReason ? { cooldownReason } : {}) };
   }
   let soonestProfileId = profileIds[0];
   let soonestUntil = getSoonestCooldownExpiry(authStore, [soonestProfileId], modelId, now) ?? Number.POSITIVE_INFINITY;
@@ -1207,6 +1223,7 @@ function rateLimitAttemptMeta(params: {
   return {
     limitScope: "model",
     ...(label ? { accountLabel: label } : {}),
+    ...(cooldownReason ? { cooldownReason } : {}),
   };
 }
 

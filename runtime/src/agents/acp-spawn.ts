@@ -26,6 +26,7 @@ import {
 } from "../acp/control-plane/manager.runtime-controls.js";
 import { validateRuntimeCwdInput } from "../acp/control-plane/runtime-options.js";
 import { cleanupFailedAcpSpawn, type AcpSpawnRuntimeCloseHandle } from "../acp/control-plane/spawn.js";
+import type { HarnessSeatWaitInfo } from "../acp/harness-seat.js";
 import { resolveAcpSessionCwd } from "../acp/runtime/session-identifiers.js";
 import { loadConfig } from "../config/config.js";
 import type { PlayerOneConfig } from "../config/config.js";
@@ -125,6 +126,7 @@ export type SpawnAcpResult = {
   childSessionKey?: string;
   runId?: string;
   note?: string;
+  waiting?: HarnessSeatWaitInfo;
   error?: string;
 };
 
@@ -440,6 +442,7 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
   let sessionCreated = false;
   let initializedRuntime: AcpSpawnRuntimeCloseHandle | undefined;
   let modelNotice: string | undefined;
+  let seatWait: HarnessSeatWaitInfo | undefined;
   const inheritedPoolId = resolveInheritedPoolIdForChild({
     parentSessionPoolId: requesterEntry?.poolId,
     parentSessionPoolAssignedBy: requesterEntry?.poolAssignedBy,
@@ -521,7 +524,10 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
       ...(params.effortFromAgentDefault ? { effortFromAgentDefault: true as const } : {}),
     });
     initializedRuntime = initializedSession.runtimeCloseHandle;
-    if (explicitModel) {
+    seatWait = initializedSession.initialized.seatWait;
+    // Skip eager live-model verification while queued for a machine seat so `teammate start` returns `waiting`
+    // immediately; `applyManagerRuntimeControls` enforces `verifyOwnSignInPinnedModel` once the first turn claims its seat.
+    if (explicitModel && !seatWait) {
       await verifyOwnSignInPinnedModel({
         ...initializedSession.initialized,
         sessionKey,
@@ -612,10 +618,14 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
     parentRelay.dispose();
     startParentRelay(childRunId);
   }
+  const baseNote = seatWait
+    ? `${seatWait.message}. ${ACP_SPAWN_SESSION_ACCEPTED_NOTE}`
+    : ACP_SPAWN_SESSION_ACCEPTED_NOTE;
   return {
     status: "accepted",
     childSessionKey: sessionKey,
     runId: childRunId,
-    note: withModelNotice(ACP_SPAWN_SESSION_ACCEPTED_NOTE, modelNotice),
+    note: withModelNotice(baseNote, modelNotice),
+    ...(seatWait ? { waiting: seatWait } : {}),
   };
 }

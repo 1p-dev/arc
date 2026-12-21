@@ -15,6 +15,7 @@ import {
   useChatModel,
   useChatModelChatStartedRef,
   useChatModelSessionKeyRef,
+  useChatModelSessionSettingsAppliedRef,
   useChatModelSessionSettingsQueueRef,
 } from "@/contexts/ChatModelContext";
 import { useChatSync } from "@/hooks/useChatSync";
@@ -177,8 +178,11 @@ class CooldownWaitMockGateway {
             lineage: "lin-1",
           },
         };
-      case "sessions.patch":
-        this.waiting = null;
+      case "sessions.patch": {
+        const keepWaiting = params.model === "openai-codex/gpt-6.3-mini";
+        if (!keepWaiting) {
+          this.waiting = null;
+        }
         return {
           ok: true,
           payload: {
@@ -186,15 +190,22 @@ class CooldownWaitMockGateway {
             key: SESSION_KEY,
             entry: {
               sessionId: "sess-cooldown-ui",
-              providerOverride: "anthropic",
-              modelOverride: "claude-fable-5-2",
+              providerOverride: keepWaiting ? "openai-codex" : "anthropic",
+              modelOverride: keepWaiting ? "gpt-6.3-mini" : "claude-fable-5-2",
+              ...(keepWaiting
+                ? {
+                    status: "waiting",
+                    waiting: { until: Date.parse(RESET_AT_ISO), account: "Frank Work ChatGPT" },
+                  }
+                : {}),
             },
             resolved: {
-              modelProvider: "anthropic",
-              model: "claude-fable-5-2",
+              modelProvider: keepWaiting ? "openai-codex" : "anthropic",
+              model: keepWaiting ? "gpt-6.3-mini" : "claude-fable-5-2",
             },
           },
         };
+      }
       case "chat.abort":
         this.waiting = null;
         return { ok: true, payload: { ok: true, aborted: true, runIds: [] } };
@@ -222,12 +233,23 @@ describe("useChatSync cooldown wait state", () => {
         const sessionKeyRef = useChatModelSessionKeyRef();
         const chatStartedRef = useChatModelChatStartedRef();
         const sessionSettingsQueueRef = useChatModelSessionSettingsQueueRef();
+        const sessionSettingsAppliedRef = useChatModelSessionSettingsAppliedRef();
         useEffect(() => {
           sessionKeyRef.current = SESSION_KEY;
           chatStartedRef.current = true;
           sessionSettingsQueueRef.current = sync.enqueueSessionSettingsChange;
+          sessionSettingsAppliedRef.current = sync.notifyDirectSessionSettingsApplied;
           model.notifyRunState(sync.isRunning);
-        }, [sessionKeyRef, chatStartedRef, sessionSettingsQueueRef, model, sync.isRunning, sync.enqueueSessionSettingsChange]);
+        }, [
+          sessionKeyRef,
+          chatStartedRef,
+          sessionSettingsQueueRef,
+          sessionSettingsAppliedRef,
+          model,
+          sync.isRunning,
+          sync.enqueueSessionSettingsChange,
+          sync.notifyDirectSessionSettingsApplied,
+        ]);
         return { sync, model };
       },
       { wrapper },
@@ -245,7 +267,7 @@ describe("useChatSync cooldown wait state", () => {
       queuedCount: 2,
     });
 
-    // Picking a model while waiting goes straight to sessions.patch instead of chat.queue.enqueue.
+    // Picking a healthy model while waiting goes straight to sessions.patch and clears the waiting line immediately.
     await act(async () => {
       result.current.model.selectModel("anthropic/claude-fable-5-2");
     });
@@ -256,5 +278,85 @@ describe("useChatSync cooldown wait state", () => {
     expect(
       gw.requests.some((r) => r.method === "chat.queue.enqueue" && r.params.kind === "session-settings"),
     ).toBe(false);
+    await waitFor(() => {
+      expect(result.current.sync.cooldownWait).toBeNull();
+    });
+  });
+
+  it("clears cooldownWait via refreshSessionSettings when sessions.changed(patch) reflects a released wait", async () => {
+    const gw = new CooldownWaitMockGateway();
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <GatewayContext.Provider value={gw as never}>
+        <ChatModelProvider>{children}</ChatModelProvider>
+      </GatewayContext.Provider>
+    );
+
+    const { result } = renderHook(() => useChatSync(SESSION_KEY), { wrapper });
+
+    await waitFor(() => {
+      expect(result.current.cooldownWait).toEqual({
+        until: RESET_AT_ISO,
+        account: "Frank Work ChatGPT",
+        queuedCount: 2,
+      });
+    });
+
+    // Another tab or agent switches the model, clearing the server cooldown wait
+    // and emitting sessions.changed(reason: "patch").
+    gw.waiting = null;
+    await act(async () => {
+      gw.emit("sessions.changed", {
+        sessionKey: SESSION_KEY,
+        reason: "patch",
+      });
+    });
+
+    await waitFor(() => {
+      expect(result.current.cooldownWait).toBeNull();
+    });
+  });
+
+  it("keeps cooldownWait visible when sessions.patch switches to another still-cooling model", async () => {
+    const gw = new CooldownWaitMockGateway();
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <GatewayContext.Provider value={gw as never}>
+        <ChatModelProvider>{children}</ChatModelProvider>
+      </GatewayContext.Provider>
+    );
+
+    const { result } = renderHook(
+      () => {
+        const sync = useChatSync(SESSION_KEY);
+        const model = useChatModel();
+        const sessionKeyRef = useChatModelSessionKeyRef();
+        const chatStartedRef = useChatModelChatStartedRef();
+        const sessionSettingsAppliedRef = useChatModelSessionSettingsAppliedRef();
+        useEffect(() => {
+          sessionKeyRef.current = SESSION_KEY;
+          chatStartedRef.current = true;
+          sessionSettingsAppliedRef.current = sync.notifyDirectSessionSettingsApplied;
+          model.notifyRunState(sync.isRunning);
+        }, [sessionKeyRef, chatStartedRef, sessionSettingsAppliedRef, model, sync.isRunning, sync.notifyDirectSessionSettingsApplied]);
+        return { sync, model };
+      },
+      { wrapper },
+    );
+
+    await waitFor(() => {
+      expect(result.current.sync.cooldownWait).not.toBeNull();
+    });
+
+    await act(async () => {
+      result.current.model.selectModel("openai-codex/gpt-6.3-mini");
+    });
+
+    await waitFor(() => {
+      expect(gw.requests.some((r) => r.method === "sessions.patch")).toBe(true);
+    });
+    expect(result.current.sync.cooldownWait).toEqual({
+      until: RESET_AT_ISO,
+      account: "Frank Work ChatGPT",
+      queuedCount: 2,
+    });
   });
 });
