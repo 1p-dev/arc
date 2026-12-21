@@ -56,8 +56,8 @@ export function useRegisterProviderAddTrigger(open: (() => void) | null) {
 }
 
 /**
- * Registers the header "+ New pool" action when only Default Pool exists,
- * keeping zero pool tab clutter for ordinary single-pool users.
+ * Registers the header "New pool" action when multiple pools exist (hidden in
+ * Default Pool only so a new person sees zero pool words).
  */
 export function useRegisterNewPoolTrigger(open: (() => void) | null) {
   const ctx = useContext(ProviderAddTriggerContext);
@@ -98,7 +98,7 @@ export function ProviderAddButton() {
           type="button"
           onClick={ctx.openNewPool}
           data-header-new-pool
-          className="flex items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-sm font-medium text-foreground transition-colors hover:bg-accent whitespace-nowrap"
+          className="flex items-center gap-1.5 rounded-full bg-card px-3 py-1.5 text-sm font-medium text-foreground shadow-surface transition-colors hover:bg-accent whitespace-nowrap [@media(pointer:coarse)]:min-h-11"
         >
           <Layers className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           New pool
@@ -108,10 +108,10 @@ export function ProviderAddButton() {
         <button
           type="button"
           onClick={ctx.open}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors whitespace-nowrap"
+          className="flex items-center gap-1.5 rounded-full bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 whitespace-nowrap [@media(pointer:coarse)]:min-h-11"
         >
           <Plus className="w-3.5 h-3.5 shrink-0" />
-          Add an account
+          Add account
         </button>
       ) : null}
     </div>

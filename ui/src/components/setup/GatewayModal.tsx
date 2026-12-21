@@ -2,7 +2,13 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { PlayerOneLoader } from "@/components/PlayerOneLoader";
 import { PlayerOneInlineMark } from "@/components/PlayerOneInlineMark";
-import { ErrorInfoBox, getErrorInfo, INSTANCE_UNAVAILABLE } from "./setupErrors";
+import { isSelfHostedInstall } from "@/lib/self-hosted";
+import {
+  ErrorInfoBox,
+  getErrorInfo,
+  resolveInstanceUnavailable,
+  SELF_HOSTED_INSTANCE_UNAVAILABLE,
+} from "./setupErrors";
 
 // ---------------------------------------------------------------------------
 // Phases — the single set of connection states the manager animates between.
@@ -23,7 +29,7 @@ const PHASE_COPY: Record<ConnectionPhase, PhaseCopy> = {
   connecting: { title: "Connecting", subtitle: "Establishing connection…" },
   reconnecting: { title: "Reconnecting", subtitle: "This will happen automatically." },
   verifying: { title: "Checking runtime", subtitle: "Verifying connection…" },
-  error: { title: "Establishing Connection", subtitle: "This is done automatically." },
+  error: { title: "Establishing connection", subtitle: "This is done automatically." },
 };
 
 // ---------------------------------------------------------------------------
@@ -88,6 +94,8 @@ interface GatewayModalProps {
   /** Hide the blocking card while leaving the current page available to read. */
   onDismiss?: () => void;
   escapeLabel?: string;
+  /** Override pre-connection self-hosted detection (defaults to `isSelfHostedInstall()`). */
+  selfHosted?: boolean;
 }
 
 export function GatewayModal({
@@ -97,10 +105,12 @@ export function GatewayModal({
   onEscape,
   onDismiss,
   escapeLabel = "Sign in again",
+  selfHosted,
 }: GatewayModalProps) {
   const stage = useElapsedStage(phase);
   const copy = PHASE_COPY[phase];
   const isError = phase === "error";
+  const resolvedSelfHosted = selfHosted ?? isSelfHostedInstall();
 
   // Escape appears a few seconds in (the reconnect "Login again" behaviour,
   // generalised into an escalation reveal). The slow-connect detail box only
@@ -111,11 +121,17 @@ export function GatewayModal({
 
   // The single contextual detail box (error detail, or the "this can take a
   // while" note once we've been waiting). Null collapses the Reveal to 0 height.
-  const detail = isError ? (
-    <ErrorInfoBox info={getErrorInfo(error)} />
-  ) : showSlowNote ? (
-    <ErrorInfoBox info={INSTANCE_UNAVAILABLE} tone="info" />
+  const detailInfo = isError
+    ? getErrorInfo(error, { selfHosted: resolvedSelfHosted })
+    : showSlowNote
+      ? resolveInstanceUnavailable(resolvedSelfHosted)
+      : null;
+  const detail = detailInfo ? (
+    <ErrorInfoBox info={detailInfo} tone={isError ? "error" : "info"} />
   ) : null;
+  // While the self-hosted "Can't reach Arc's server" notice shows, drop the
+  // "This is done automatically." subtitle so the notice carries the full story.
+  const showSubtitle = detailInfo !== SELF_HOSTED_INSTANCE_UNAVAILABLE;
 
   // The card mounts ONCE per connection episode and stays put while the
   // underlying state churns (a reconnect loop flaps statuses every couple of
@@ -149,7 +165,9 @@ export function GatewayModal({
           {/* Title + subtitle -- updated in place; no remount, no blink */}
           <div>
             <h2 className="text-lg font-semibold tracking-tight text-foreground">{copy.title}</h2>
-            <p className="text-sm text-muted-foreground mt-1">{copy.subtitle}</p>
+            {showSubtitle && (
+              <p className="text-sm text-muted-foreground mt-1">{copy.subtitle}</p>
+            )}
           </div>
 
           {/* Body */}

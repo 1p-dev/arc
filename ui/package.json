@@ -7,7 +7,7 @@
     "dev": "vite",
     "typecheck": "node ./node_modules/@typescript/native/bin/tsc -b",
     "build": "npm run typecheck && eslint . && vite build",
-    "build:apps-ui": "vite build --config vite.apps-ui.config.ts && vite build --config vite.apps-ui-chat-thread.config.ts",
+    "build:apps-ui": "vite build --config vite.apps-ui.config.ts",
     "build:dev": "npm run typecheck && vite build --mode development",
     "lint": "eslint .",
     "preview": "vite preview",
