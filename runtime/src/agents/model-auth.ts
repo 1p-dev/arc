@@ -57,6 +57,7 @@ import { resolveHostCloudCredential } from "./host-cloud-credentials.js";
 import { CUSTOM_LOCAL_AUTH_MARKER, isNonSecretApiKeyMarker, OLLAMA_LOCAL_AUTH_MARKER } from "./model-auth-markers.js";
 import { normalizeProviderId, normalizeProviderIdForAuth } from "./model-selection.js";
 import { mayServePlanRow } from "./providers/player-one-plan-in-use.js";
+import { describeProviderNotInPool } from "./providers/provider-access-message.js";
 import { accountListsModel } from "./providers/router-account-lists.js";
 import { assertSignInDestination } from "./providers/sign-in-destination.js";
 import { ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL } from "./routing/pool-fence-seen.js";
@@ -639,7 +640,12 @@ export async function resolveApiKeyForProvider(params: {
       poolId === UNREADABLE_ACCOUNT_POOL_ID
         ? ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL
         : hasHardPoolFence || poolFenced
-          ? `No eligible auth profile in pool "${poolId ?? "default"}" for provider "${provider}".`
+          ? describeProviderNotInPool({
+              provider,
+              poolId,
+              routableFor: params.routableFor,
+              outside: turnContext.outside,
+            })
           : `No eligible allowed auth profile found for provider "${provider}".`,
       {
         reason: "auth",
