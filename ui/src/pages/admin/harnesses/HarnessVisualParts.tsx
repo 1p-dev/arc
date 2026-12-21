@@ -8,6 +8,13 @@ import { harnessPath } from "./model";
 export const HARNESS_PILL_BASE =
   "inline-flex h-5 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-1.5 text-xs font-medium";
 
+/**
+ * Centred 44px minimum hit area on coarse pointers via ::before, keeping compact
+ * links, pills and segmented options unchanged at a fine pointer.
+ */
+export const COARSE_TOUCH_REACH =
+  "relative [@media(pointer:coarse)]:before:content-[''] [@media(pointer:coarse)]:before:absolute [@media(pointer:coarse)]:before:left-1/2 [@media(pointer:coarse)]:before:top-1/2 [@media(pointer:coarse)]:before:h-11 [@media(pointer:coarse)]:before:w-[max(100%,44px)] [@media(pointer:coarse)]:before:-translate-x-1/2 [@media(pointer:coarse)]:before:-translate-y-1/2";
+
 export const HARNESS_STATUS_OK_CLASS =
   "bg-[color-mix(in_srgb,hsl(var(--tone-success))_12%,hsl(var(--card)))] text-[hsl(var(--tone-success-fg))]";
 
@@ -36,7 +43,7 @@ export function HarnessLogo({ id, name, className }: { id: string; name: string;
     <span
       aria-hidden="true"
       className={cn(
-        "inline-flex h-4 w-4 shrink-0 items-center justify-center rounded bg-muted text-[10px] font-semibold text-foreground",
+        "inline-flex h-4 w-4 shrink-0 items-center justify-center rounded bg-[hsl(var(--tile-chip))] text-[10px] font-semibold text-foreground",
         className,
       )}
     >
@@ -85,7 +92,8 @@ export function RunningChatsLink({
       to={to}
       aria-label={`Open ${count} running ${label}`}
       className={cn(
-        "inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-full px-2.5 text-xs font-medium tabular-nums transition-opacity hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [corner-shape:round] [@media(pointer:coarse)]:min-h-11",
+        COARSE_TOUCH_REACH,
+        "inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-full px-2.5 text-xs font-medium tabular-nums transition-opacity hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [corner-shape:round]",
         HARNESS_STATUS_WORKING_CLASS,
       )}
     >

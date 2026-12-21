@@ -9,16 +9,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Notice, NoticeText } from "@/components/ui/notice";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
   FALLBACK_QUOTA_HOLD_PERCENT,
   MAX_QUOTA_HOLD_PERCENT,
-  setHarnessDefaultMachine,
   setHarnessQuotaHold,
   type HarnessPoolView,
   type HarnessSignedInMachine,
@@ -28,7 +20,6 @@ import { UNAVAILABLE_CONFIG_ROW_CLASSES } from "@/lib/modelAvailability";
 import { cn } from "@/lib/utils";
 import { harnessLabel, plural } from "./model";
 import {
-  computerName,
   quotaWords,
   signedInRowName,
   splitSignedInComputers,
@@ -175,7 +166,7 @@ function QuotaHoldRow({
             max={MAX_QUOTA_HOLD_PERCENT}
             step={1}
             aria-labelledby={titleId}
-            className="h-9 w-20 text-sm"
+            className="h-9 w-20 text-sm [@media(pointer:coarse)]:min-h-11"
             value={draft}
             disabled={saving}
             onChange={(event) => setDraft(event.target.value)}
@@ -194,8 +185,8 @@ function QuotaHoldRow({
  * Mode 2 (Machine-signed-in) harness configuration (Antigravity).
  *
  * Shows paired Sidekick machines, each machine's online and sign-in status,
- * quota state, active vs stale session counts, and the default machine picker
- * for new sessions. Credentials stay on each machine and are never copied.
+ * quota state, active vs stale session counts, and the optional quota hold.
+ * Credentials stay on each machine and are never copied.
  */
 export function HarnessMachinesSection({
   view,
@@ -204,35 +195,14 @@ export function HarnessMachinesSection({
   view: HarnessPoolView;
   reload: () => Promise<boolean>;
 }) {
-  const gw = useGateway();
   const name = harnessLabel(view.harness);
   const machines: readonly HarnessSignedInMachine[] = view.machines ?? [];
-  // A machine is a default-machine choice once, by its own row: the rows of sign-in homes on it are the same machine.
-  const machineChoices = machines.filter((machine) => !machine.home);
-  const defaultMachineId = view.defaultMachineId ?? "";
-  const [savingMachine, setSavingMachine] = useState(false);
 
   const onlineCount = new Set(machines.filter((m) => m.online).map((m) => m.nodeId)).size;
   const runningCount = machines.reduce((sum, m) => sum + (m.activeSessions || 0), 0);
   const { shown, folded } = splitSignedInComputers(machines);
   const [showFolded, setShowFolded] = useState(false);
   const totalStale = machines.reduce((sum, m) => sum + (m.staleSessions || 0), 0);
-
-  const handleDefaultMachineChange = async (nodeId: string) => {
-    if (nodeId === defaultMachineId) return;
-    setSavingMachine(true);
-    try {
-      await setHarnessDefaultMachine(gw, view.harness, nodeId);
-      await reload();
-      const chosenMachine = machineChoices.find((m) => m.nodeId === nodeId);
-      const chosen = chosenMachine ? computerName(chosenMachine) : "machine";
-      toast.success(`New ${name} sessions will start on ${chosen}.`);
-    } catch (err) {
-      toast.error(`Couldn't change default machine: ${err instanceof Error ? err.message : String(err)}`);
-    } finally {
-      setSavingMachine(false);
-    }
-  };
 
   return (
     <section aria-labelledby="harness-machines-heading" data-harness-machines className="space-y-4">
@@ -265,39 +235,9 @@ export function HarnessMachinesSection({
         </Notice>
       ) : null}
 
-      {machines.length > 0 || view.quotaHold ? (
+      {view.quotaHold ? (
         <div className={SECTION_LIST_CLASS}>
-          {machineChoices.length > 0 ? (
-            <AdminSettingRow
-              title="Default machine for new sessions"
-              help={`Which paired machine new ${name} sessions start on when no specific machine is named.`}
-              data-harness-default-machine-row
-              control={() => (
-                <Select
-                  value={defaultMachineId || machineChoices[0]?.nodeId || ""}
-                  disabled={savingMachine}
-                  onValueChange={(value) => void handleDefaultMachineChange(value)}
-                >
-                  <SelectTrigger
-                    aria-label={`Default machine for ${name}`}
-                    className="h-9 w-56 text-sm"
-                    data-harness-default-machine-select
-                  >
-                    <SelectValue placeholder="Choose a machine" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {machineChoices.map((machine) => (
-                      <SelectItem key={machine.nodeId} value={machine.nodeId}>
-                        {computerName(machine)}
-                        {!machine.online ? " (Offline)" : ""}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              )}
-            />
-          ) : null}
-          {view.quotaHold ? <QuotaHoldRow view={view} hold={view.quotaHold} reload={reload} /> : null}
+          <QuotaHoldRow view={view} hold={view.quotaHold} reload={reload} />
         </div>
       ) : null}
 
@@ -316,7 +256,6 @@ export function HarnessMachinesSection({
         ) : (
           <ul aria-label={`${name} paired machines`} className="divide-y divide-border">
             {shown.map(({ machine, homes }) => {
-              const isDefault = machine.nodeId === defaultMachineId && !machine.home;
               const extensionMissing = machine.extensionStatus === "extension_not_installed";
               return (
                 <li
@@ -327,7 +266,7 @@ export function HarnessMachinesSection({
                 >
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex min-w-0 items-center gap-3">
-                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-muted text-foreground">
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[hsl(var(--tile-chip))] text-foreground">
                         <Laptop className="h-4 w-4" aria-hidden="true" />
                       </div>
                       <div className="min-w-0">
@@ -335,7 +274,6 @@ export function HarnessMachinesSection({
                           <span className="truncate text-sm font-medium text-foreground" title={machine.displayName}>
                             {signedInRowName(machine)}
                           </span>
-                          {isDefault ? <span className="text-xs text-muted-foreground">Default</span> : null}
                         </div>
                         <p className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
                           <span
@@ -391,7 +329,7 @@ export function HarnessMachinesSection({
                   </button>
                   <Link
                     to="/admin/devices"
-                    className="text-xs font-medium text-muted-foreground underline-offset-2 hover:text-foreground hover:underline [@media(pointer:coarse)]:min-h-11"
+                    className="inline-flex items-center text-xs font-medium text-muted-foreground underline-offset-2 hover:text-foreground hover:underline [@media(pointer:coarse)]:min-h-11"
                   >
                     Remove in Devices
                   </Link>

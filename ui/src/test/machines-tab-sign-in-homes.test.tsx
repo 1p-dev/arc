@@ -263,7 +263,7 @@ describe("Machines tab with two Antigravity sign-in homes on one computer", () =
 });
 
 describe("Machines tab fallback (no machines.list) with two sign-in homes on one computer", () => {
-  it("draws a row per home, marks only the machine's own row default, and counts and offers the machine once", async () => {
+  it("draws a row per home, renders no default-machine tag or picker, and counts the machine once", async () => {
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
       renderMachines(QUOTA, { machinesList: false });
@@ -274,8 +274,9 @@ describe("Machines tab fallback (no machines.list) with two sign-in homes on one
       });
       const own = rows.find((row) => !row.hasAttribute("data-harness-machine-home"));
       const home = rows.find((row) => row.getAttribute("data-harness-machine-home") === "agy2-home");
-      expect(own?.textContent).toContain("Default");
+      expect(own?.textContent).not.toContain("Default");
       expect(home?.textContent).not.toContain("Default");
+      expect(document.querySelector("[data-harness-default-machine-row]")).toBeNull();
       expect(home?.textContent).toContain("Sign-in home ~/agy2-home");
       expect(home?.textContent).toContain("2 running");
       // The home is drawn under its computer, as part of that computer's row.

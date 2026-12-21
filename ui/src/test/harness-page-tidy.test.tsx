@@ -115,7 +115,7 @@ const AGY_VIEW: HarnessPoolView = {
 };
 
 describe("Antigravity computers on the harness page", () => {
-  it("goes by the machines list's name in rows and the default picker, and says status in words", () => {
+  it("goes by the machines list's name in rows, says status in words, and renders no default-machine picker or tag", () => {
     render(
       <MemoryRouter>
         <GatewayContext.Provider value={gateway(() => ({})) as never}>
@@ -126,13 +126,14 @@ describe("Antigravity computers on the harness page", () => {
     const wsl = document.querySelector(`[data-harness-machine="${WSL}"]`) as HTMLElement;
     expect(within(wsl).getByText("studio-wsl")).toHaveAttribute("title", "studio (2)");
     expect(wsl.textContent).not.toContain("studio (2)");
-    expect(wsl.textContent).toContain("Default");
+    expect(wsl.textContent).not.toContain("Default");
     expect(wsl.textContent).toContain("1 running");
     const win = document.querySelector(`[data-harness-machine="${WIN}"]`) as HTMLElement;
     expect(win.textContent).toContain("Nothing running");
     expect(within(win).getByText("Quota exhausted").className).toContain("text-destructive");
     expect(within(win).getByText("Quota exhausted").className).not.toMatch(/\bbg-/);
-    expect(screen.getByRole("combobox", { name: /Default machine/ }).textContent).toContain("studio-wsl");
+    expect(screen.queryByRole("combobox", { name: /Default machine/ })).toBeNull();
+    expect(document.querySelector("[data-harness-default-machine-row]")).toBeNull();
     expect(screen.getByTestId("harness-machines-header").textContent).toContain("2 online, 1 running");
     // The offline computer is folded, so its name is out of view until opened.
     expect(document.querySelector(`[data-harness-machine="${MAC}"]`)).toBeNull();
@@ -280,14 +281,15 @@ function renderMachinesTab(machines: MachinesListResponse) {
 }
 
 describe("Machines tab: one place per setting, stale computers folded", () => {
-  it("tags the default computer's row and has no default picker of its own", async () => {
+  it("renders no default-machine tag or picker on computer rows", async () => {
     renderMachinesTab(MACHINES);
     const wsl = await waitFor(() => {
       const row = document.querySelector('[data-machine-row="studio-wsl"]') as HTMLElement | null;
       expect(row).toBeTruthy();
       return row as HTMLElement;
     });
-    expect(within(wsl).getByText("Default")).toBeInTheDocument();
+    expect(within(wsl).queryByText("Default")).toBeNull();
+    expect(document.querySelector("[data-machine-default]")).toBeNull();
     expect(document.querySelector('[data-machine-row="studio"]')?.textContent).not.toContain("Default");
     expect(screen.queryByText(/Default machine for new Antigravity sessions/)).toBeNull();
     expect(screen.queryByRole("combobox")).toBeNull();
