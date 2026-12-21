@@ -149,4 +149,6 @@ export type ReplyPayload = {
   isCompactionNotice?: boolean;
   /** Channel-specific payload data (per-channel envelope). */
   channelData?: Record<string, unknown>;
+  /** Internal: run by the reply dispatcher once this payload was delivered; skipped when the send fails. */
+  onDelivered?: () => void | Promise<void>;
 };

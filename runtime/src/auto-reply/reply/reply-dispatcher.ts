@@ -160,6 +160,8 @@ export function createReplyDispatcher(options: ReplyDispatcherOptions): ReplyDis
         // Safe: deliver is called inside an async .then() callback, so even a synchronous
         // throw becomes a rejection that flows through .catch()/.finally(), ensuring cleanup.
         await options.deliver(normalized, { kind });
+        // Only a send that did not throw gets here; a failed one reaches onError below.
+        await normalized.onDelivered?.();
       })
       .catch((err) => {
         options.onError?.(err, { kind });

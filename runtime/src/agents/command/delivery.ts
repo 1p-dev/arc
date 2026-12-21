@@ -14,6 +14,7 @@ import {
 } from "../../infra/outbound/payloads.js";
 import type { OutboundSessionContext } from "../../infra/outbound/session-context.js";
 import type { RuntimeEnv } from "../../runtime.js";
+import { buildRepinNoticePayload } from "../../sessions/repin-notice-delivery.js";
 import { isInternalMessageChannel } from "../../utils/message-channel.js";
 import type { AgentCommandOpts } from "./types.js";
 
@@ -28,8 +29,22 @@ export async function deliverAgentCommandResult(params: {
   sessionEntry: SessionEntry | undefined;
   result: RunResult;
   payloads: RunResult["payloads"];
+  /** With `sessionKey`, lets a repin notice be marked as shown once the reply carrying it was sent. */
+  storePath?: string;
+  sessionKey?: string;
 }) {
-  const { cfg, deps, runtime, opts, outboundSession, sessionEntry, payloads, result } = params;
+  const { cfg, deps, runtime, opts, outboundSession, sessionEntry, result } = params;
+  // A repinned chat says so once, ahead of its next reply (`sessions/repin-notice-delivery.ts`).
+  const repinNotice =
+    params.payloads && params.payloads.length > 0
+      ? buildRepinNoticePayload({
+          entry: sessionEntry,
+          storePath: params.storePath,
+          sessionKey: params.sessionKey,
+        })
+      : undefined;
+  const payloads = repinNotice ? [{ text: repinNotice.text }, ...(params.payloads ?? [])] : params.payloads;
+  let repinNoticeSent = false;
   const effectiveSessionKey = outboundSession?.key ?? opts.sessionKey;
   const deliver = opts.deliver === true;
   const bestEffortDeliver = opts.bestEffortDeliver === true;
@@ -147,6 +162,7 @@ export async function deliverAgentCommandResult(params: {
       ),
     );
     if (!deliver) {
+      await repinNotice?.onDelivered();
       return { payloads: normalizedPayloads, meta: result.meta };
     }
   }
@@ -173,8 +189,10 @@ export async function deliverAgentCommandResult(params: {
       logPayload(payload);
     }
   }
+  let deliveryFailed = false;
   if (deliver && deliveryChannel && !isInternalMessageChannel(deliveryChannel)) {
     if (deliveryTarget) {
+      repinNoticeSent = true;
       await deliverOutboundPayloads({
         cfg,
         channel: deliveryChannel,
@@ -185,12 +203,19 @@ export async function deliverAgentCommandResult(params: {
         replyToId: resolvedReplyToId ?? null,
         threadId: resolvedThreadTarget ?? null,
         bestEffort: bestEffortDeliver,
-        onError: (err) => logDeliveryError(err),
+        onError: (err) => {
+          deliveryFailed = true;
+          logDeliveryError(err);
+        },
         onPayload: logPayload,
         deps: createOutboundSendDeps(deps),
       });
     }
   }
 
+  // Returned to the caller without a send (no `deliver`), or sent without a failed payload.
+  if (repinNotice && (!deliver || (repinNoticeSent && !deliveryFailed))) {
+    await repinNotice.onDelivered();
+  }
   return { payloads: normalizedPayloads, meta: result.meta };
 }

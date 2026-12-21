@@ -762,6 +762,11 @@ export type SessionEntry = {
     reason: string;
     at: number;
   };
+  /**
+   * `repinNotice.at` of the last notice a channel or API reply carried (`sessions/repin-notice-delivery.ts`).
+   * `repinNotice` itself stays, so the web UI still reads it; a notice is pending while its `at` is newer than this.
+   */
+  repinNoticeSentAt?: number;
   contextTokens?: number;
   compactionCount?: number;
   /** Next turn-boundary time at which a conversation-memory reminder is due. */
