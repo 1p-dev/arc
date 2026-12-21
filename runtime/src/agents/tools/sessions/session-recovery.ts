@@ -66,6 +66,7 @@ import {
   resolveGatewaySessionStoreTarget,
   resolveSessionTranscriptCandidates,
 } from "../../../gateway/session-utils.js";
+import { createSubsystemLogger } from "../../../logging/subsystem.js";
 import { DEFAULT_PROJECT_ID } from "../../../projects/types.js";
 import {
   isAcpSessionKey,
@@ -76,12 +77,15 @@ import {
 import { emitSessionLifecycleEvent } from "../../../sessions/session-lifecycle-events.js";
 import { leadKeyOf } from "../../../sessions/session-lineage.js";
 import { adoptChatSession, type RestoreChatLineage } from "../../../sessions/session-restore.js";
+import { readSessionTarget } from "../../../sessions/session-target.js";
 import { isTypedSystemEntry } from "../../../sessions/system-entry-reader.js";
 import { openTranscriptSync } from "../../../sessions/transcript-file.js";
 import { readTranscript } from "../../../sessions/transcript-read.js";
 import { textFromUnknown } from "../../../shared/unknown-text.js";
 import { getTrashItem } from "../../../trash/store.js";
 import { resolveDefaultAgentId } from "../../agent-scope.js";
+
+const recoveryLog = createSubsystemLogger("sessions/recovery");
 import { isAuthorizedSessionAgent } from "../../session-agent-authority.js";
 import { runDeleteOp, runRestoreFromTrashOp, sessionDeleteMode, type SessionDeleteMode } from "./trash-ops.js";
 import { trashTurnRefusal, type TrashTurnContext } from "./trash-turn-gate.js";
@@ -322,6 +326,18 @@ async function adoptSession(params: {
   const buildNextEntry = (lockedExisting: SessionEntry | undefined, now: number): SessionEntry => {
     const base = lockedExisting ?? existingEntry;
     const lockedChanged = !base || base.sessionId !== sessionId || transcriptIdentityChanged;
+    if (base?.sessionTarget !== undefined) {
+      const targetState = readSessionTarget({ sessionKey: canonicalKey, entry: base });
+      if (targetState.status === "invalid") {
+        recoveryLog.warn(`evt=session_repoint_target_invalid session=${canonicalKey} error=${targetState.error}`);
+        throw new Error("This chat's recorded run place can't be read; open a new chat.");
+      }
+      if (lockedChanged && targetState.status === "valid" && targetState.target.kind === "harness") {
+        throw new Error(
+          "sessions.repoint cannot repoint a harness-bound session to a different transcript; adopt the transcript under a new session key instead.",
+        );
+      }
+    }
     const transcriptUsage = !lockedChanged
       ? {}
       : createConservativeSessionTokenUsage(base ?? {}, targetTranscriptBytes);

@@ -7,8 +7,10 @@ const good = { credential: "appcred_" + "e".repeat(32), instanceId: ID, src: `/_
 const res = (payload: unknown, ok = true): ResponseFrame => ({ type: "res", id: "1", ok, payload });
 
 describe("an app session as the runtime mints it", () => {
-  it("reads the contract's answer, and an expiry given as a timestamp (control)", () => {
+  it("reads the contract's answer, optional siteWide flag, and an expiry given as a timestamp (control)", () => {
     expect(readAppSession(good)).toEqual(good);
+    expect(readAppSession({ ...good, siteWide: true })).toEqual({ ...good, siteWide: true });
+    expect(readAppSession({ ...good, siteWide: false })).toEqual(good);
     expect(readAppSession({ ...good, expiresAt: new Date(good.expiresAt).toISOString() })).toEqual(good);
     expect(readAppSession({ ...good, instanceId: `app_${ID}` })).toEqual({ ...good, instanceId: `app_${ID}` });
   });
@@ -50,6 +52,48 @@ describe("an app session as the runtime mints it", () => {
     await expect(mintAppSession(refused, { source: "arc", name: "nope" })).rejects.toMatchObject({ code: "not_found", message: "There is no such app." });
     const bad = vi.fn(async () => res({ ...good, src: "https://evil.example.com/" }));
     await expect(mintAppSession(bad, { source: "arc", name: "arc-live" })).rejects.toMatchObject({ code: "bad_answer" });
+  });
+
+  it("forwards optional pageId and itemId on mint and preserves refusal reason for site_wide_not_confirmed", async () => {
+    const uiRequest = vi.fn(async () => res({ ...good, siteWide: true }));
+    await expect(
+      mintAppSession(uiRequest, {
+        source: "project",
+        projectId: "5c1f2a8e-3b4d-4e6f-8a9b-0c1d2e3f4a5b",
+        name: "spend",
+        pageId: "dashboard",
+        itemId: "spend",
+      }),
+    ).resolves.toEqual({ ...good, siteWide: true });
+    expect(uiRequest).toHaveBeenCalledWith(APPS_SESSION_MINT, {
+      source: "project",
+      projectId: "5c1f2a8e-3b4d-4e6f-8a9b-0c1d2e3f4a5b",
+      name: "spend",
+      pageId: "dashboard",
+      itemId: "spend",
+    });
+
+    const unconfirmed = vi.fn(async () =>
+      res({
+        ok: false,
+        code: "site_wide_not_confirmed",
+        reason: "pretend_project",
+        message: "Whole-site access requires confirmation.",
+      }),
+    );
+    await expect(
+      mintAppSession(unconfirmed, {
+        source: "project",
+        projectId: "8f4a5dbc-6e7a-4b9c-9d2e-3f4a5b6c7d8e",
+        name: "probe",
+        pageId: "dashboard",
+        itemId: "probe",
+      }),
+    ).rejects.toMatchObject({
+      code: "site_wide_not_confirmed",
+      reason: "pretend_project",
+      message: "Whole-site access requires confirmation.",
+    });
   });
 });
 

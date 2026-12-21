@@ -36,6 +36,7 @@ import { parseAgentSessionKey } from "../../routing/session-key.js";
 import { hasHarnessKeyFileSink } from "../../vault/harness-key-files-remote.js";
 import { type HarnessNudgeDeliver, HarnessNudges } from "../harness-nudge/engine.js";
 import { tellLeadOfRefusedPermission } from "../harness-permission-refused-notice.js";
+import { currentHarnessSeatGeneration, resolveAgentHarnessSeat } from "../harness-seat.js";
 import { AcpRuntimeError } from "../runtime/errors.js";
 import { resumeHeldError } from "../runtime/resume-held.js";
 import type {
@@ -135,6 +136,10 @@ export type LiveSessionDeps = {
   reporting?: (harness: HarnessDefinition["id"]) => { reporting: boolean; connectors: boolean };
   /** Clock for idle tracking and process-ended notices; `Date.now` when absent. */
   now?: () => number;
+  /** Acquires or renews the session's configured machine seat right before spawning a process. */
+  acquireSeat?: (sessionKey: string, signal?: AbortSignal) => Promise<number | undefined> | Promise<void>;
+  /** Releases the session's configured machine seat when its process ends, closes, or exits. */
+  releaseSeat?: (sessionKey: string, why: string, expectedGeneration?: number) => Promise<void>;
   /** Re-ensures Vault key files onto a freshly reopened remote stream (`open-keys` pre-spawn staging). */
   ensureKeyFiles?: (input: { sessionKey: string; harness: string; workdir: string }) => Promise<unknown>;
 };
@@ -151,6 +156,7 @@ type Opened = {
   poolKey: string | undefined;
   signature: string;
   unlisten: () => void;
+  seatGeneration?: number;
 };
 
 export class HarnessLiveSession {
@@ -212,8 +218,10 @@ export class HarnessLiveSession {
   private uses = 0;
   /** When it was last let go by a use, or made: how long it has been idle, for a reclaim or idle release. */
   private lastUsedAt: number;
+  /** When its last turn ended with no open wait, for fast done-session reaping (`acp.runtime.doneProcessIdleSeconds`). */
+  private doneIdleSince: number | undefined;
   /** Why and when Arc last ended its idle process between turns, until its next turn is told (`takeProcessEndedNotice`). */
-  private processEndedNotice: { at: number; reason: "reclaimed" | "idle" } | undefined;
+  private processEndedNotice: { at: number; reason: "reclaimed" | "idle" | "done" } | undefined;
 
   private constructor(
     readonly plan: HarnessSessionPlan,
@@ -340,8 +348,8 @@ export class HarnessLiveSession {
    * Opens it again after its adapter answered that it holds no such session (its CLI died while the adapter lived on):
    * resumed from its stored session, or held (`acp/runtime/resume-held.ts`): never started fresh in its place.
    */
-  async reopenGone(): Promise<void> {
-    await this.reopen("session-gone");
+  async reopenGone(signal?: AbortSignal): Promise<void> {
+    await this.reopen("session-gone", signal);
   }
 
   get acpSessionId(): string {
@@ -388,6 +396,7 @@ export class HarnessLiveSession {
    */
   beginUse(): () => void {
     this.uses += 1;
+    this.doneIdleSince = undefined;
     let ended = false;
     return () => {
       if (ended) {
@@ -397,6 +406,44 @@ export class HarnessLiveSession {
       this.uses = Math.max(0, this.uses - 1);
       this.lastUsedAt = this.now();
     };
+  }
+
+  /**
+   * Marks an idle own-process session done (turn ended with no wait set) for fast process reaping.
+   * Applies only to harness agents with a machine `seat` configured; unseated harnesses stay on `processIdleMinutes`.
+   */
+  markDoneIdle(): boolean {
+    if (
+      !this.opened ||
+      !harnessNeedsOwnProcess(this.plan.definition) ||
+      this.idleSince() === undefined ||
+      resolveAgentHarnessSeat(this.plan.sessionKey) === null
+    ) {
+      return false;
+    }
+    if (this.doneIdleSince === undefined) {
+      this.doneIdleSince = this.now();
+    }
+    return true;
+  }
+
+  /** Epoch ms since the session entered done-idle, or undefined when busy or not marked done. */
+  doneIdleAt(): number | undefined {
+    if (this.idleSince() === undefined) {
+      return undefined;
+    }
+    return this.doneIdleSince;
+  }
+
+  /** Ends a done own-process session's adapter process while keeping the session resumable. */
+  async releaseDone(): Promise<boolean> {
+    if (!this.opened || !harnessNeedsOwnProcess(this.plan.definition) || this.doneIdleAt() === undefined) {
+      return false;
+    }
+    this.doneIdleSince = undefined;
+    this.processEndedNotice = { at: this.now(), reason: "done" };
+    await this.endProcesses("done");
+    return true;
   }
 
   /**
@@ -476,6 +523,12 @@ export class HarnessLiveSession {
       );
     }
     const place = this.plan.computer ? ` on ${this.plan.computer.name}` : "";
+    if (ended.reason === "done") {
+      return (
+        `Arc: at ${at} Arc ended your process${place} after your last turn finished, and has resumed your ` +
+        "conversation in a new one. Any command you left running there has ended; start it again if you still need it."
+      );
+    }
     return (
       `Arc: at ${at} Arc ended your idle process${place}, and has resumed your conversation in a new one. ` +
       "Any command you left running there has ended; start it again if you still need it."
@@ -511,25 +564,26 @@ export class HarnessLiveSession {
   }
 
   /** Before a turn: opens it the first time, again on a new adapter when it went, or with new facts when they changed. */
-  async ensureCurrent(): Promise<void> {
+  async ensureCurrent(signal?: AbortSignal): Promise<void> {
     if (!this.started) {
-      await this.openOnConnection({ resume: false });
+      await this.openOnConnection({ resume: false, signal });
       return;
     }
     if (!this.alive) {
       // Not open: its adapter went, or an earlier reopen failed and left it closed.
-      await this.reopen(this.opened ? "adapter-gone" : "not-open");
+      await this.reopen(this.opened ? "adapter-gone" : "not-open", signal);
       return;
     }
     const next = await this.prepare();
     if (next.signature !== this.opened?.signature) {
-      await this.reopen("facts-changed");
+      await this.reopen("facts-changed", signal);
     }
   }
 
   /** Points what the session hears during a turn at `sink`; undefined between turns. Arc's turn ends one of its own. */
   setSink(sink: TurnSink | undefined): void {
     if (sink) {
+      this.doneIdleSince = undefined;
       this.ownTurns.end("prompt");
       this.nudges?.jobStarted();
     }
@@ -588,10 +642,16 @@ export class HarnessLiveSession {
    * process, or its ACP session and its tagged processes on a shared one. Never throws.
    */
   async endProcesses(why: string): Promise<void> {
+    this.doneIdleSince = undefined;
     this.ownTurns.end("closed");
     this.subagents.closed();
     const opened = this.opened;
+    // Capture the active seat generation BEFORE detaching or awaiting stop() so a slow stop cannot drop a newer turn's seat (F2).
+    const seatGen = currentHarnessSeatGeneration(this.plan.sessionKey) ?? opened?.seatGeneration;
     if (!opened) {
+      if (this.idleSince() !== undefined) {
+        await this.deps.releaseSeat?.(this.plan.sessionKey, why, seatGen).catch(() => {});
+      }
       return;
     }
     const ownProcess = harnessNeedsOwnProcess(this.plan.definition);
@@ -613,8 +673,10 @@ export class HarnessLiveSession {
       log.warn(
         `evt=harness-session-end-failed session=${this.plan.sessionKey} harness=${this.plan.definition.id} why=${why} error=${JSON.stringify(String(error))}`,
       );
+      await this.deps.releaseSeat?.(this.plan.sessionKey, why, seatGen).catch(() => {});
       return;
     }
+    await this.deps.releaseSeat?.(this.plan.sessionKey, why, seatGen).catch(() => {});
     log.info(
       `evt=harness-session-processes-ended session=${this.plan.sessionKey} harness=${this.plan.definition.id} why=${why} tagged=${ended}`,
     );
@@ -622,6 +684,8 @@ export class HarnessLiveSession {
 
   /** Closes the session for good: its ACP session, and its own adapter process when it has one. */
   async close(): Promise<void> {
+    this.doneIdleSince = undefined;
+    const seatGen = currentHarnessSeatGeneration(this.plan.sessionKey) ?? this.opened?.seatGeneration;
     this.ownTurns.end("closed");
     this.subagents.closed();
     this.releaseOnClose();
@@ -650,6 +714,7 @@ export class HarnessLiveSession {
         this.detach(opened);
       }
     }
+    await this.deps.releaseSeat?.(this.plan.sessionKey, "closed", seatGen).catch(() => {});
     await this.removeSessionHome("closed");
   }
 
@@ -894,7 +959,7 @@ export class HarnessLiveSession {
     return `Arc: your key files on this computer: ${files.map(([name, file]) => `${name} is ${file}`).join("; ")}. Read a key from its file; never print it.`;
   }
 
-  private async reopen(why: string): Promise<void> {
+  private async reopen(why: string, signal?: AbortSignal): Promise<void> {
     const previous = this.opened;
     // Only a session that has been prompted is resumed: an adapter keeps no session it was never prompted in.
     const resume = this.sessionId !== "" && this.prompted;
@@ -943,7 +1008,7 @@ export class HarnessLiveSession {
       }
     }
     try {
-      await this.openOnConnection({ resume });
+      await this.openOnConnection({ resume, signal });
     } catch (error) {
       if (!resume) {
         throw error;
@@ -974,7 +1039,7 @@ export class HarnessLiveSession {
     });
   }
 
-  private async openOnConnection(params: { resume: boolean }): Promise<void> {
+  private async openOnConnection(params: { resume: boolean; signal?: AbortSignal }): Promise<void> {
     this.opening = true;
     try {
       await this.openOnConnectionNow(params);
@@ -983,7 +1048,8 @@ export class HarnessLiveSession {
     }
   }
 
-  private async openOnConnectionNow(params: { resume: boolean }): Promise<void> {
+  private async openOnConnectionNow(params: { resume: boolean; signal?: AbortSignal }): Promise<void> {
+    this.doneIdleSince = undefined;
     if (
       this.pending?.openedConnId !== undefined &&
       this.computerSide &&
@@ -1027,11 +1093,24 @@ export class HarnessLiveSession {
     } else if (first.cleanupSessionHome) {
       this.cleanupSessionHome = first.cleanupSessionHome;
     }
+    let seatGen: number | undefined;
+    try {
+      const acquired = await this.deps.acquireSeat?.(this.plan.sessionKey, params.signal);
+      seatGen = typeof acquired === "number" ? acquired : currentHarnessSeatGeneration(this.plan.sessionKey);
+    } catch (error) {
+      if (!params.resume) {
+        await this.removeSessionHome("seat-failed");
+      }
+      throw error;
+    }
     let prepared: PreparedHarnessOpen;
     let connection: HarnessConnection;
     try {
       ({ prepared, connection } = await this.connectPrepared(first));
     } catch (error) {
+      if (!this.opened) {
+        await this.deps.releaseSeat?.(this.plan.sessionKey, "connect-failed", seatGen).catch(() => {});
+      }
       if (!params.resume) {
         await this.removeSessionHome("connect-failed");
       }
@@ -1068,6 +1147,9 @@ export class HarnessLiveSession {
       if (!prepared.poolKey) {
         await connection.stop().catch(() => {});
       }
+      if (!this.opened) {
+        await this.deps.releaseSeat?.(this.plan.sessionKey, "open-failed", seatGen).catch(() => {});
+      }
       if (!params.resume) {
         await this.removeSessionHome("init-failed");
       }
@@ -1082,7 +1164,13 @@ export class HarnessLiveSession {
     this.state = sessionStateFromAnswer(answer);
     this.rememberPlanName(answer);
     this.lostReason = undefined;
-    this.opened = { connection, poolKey: prepared.poolKey, signature: prepared.signature, unlisten };
+    this.opened = {
+      connection,
+      poolKey: prepared.poolKey,
+      signature: prepared.signature,
+      unlisten,
+      ...(seatGen !== undefined ? { seatGeneration: seatGen } : {}),
+    };
     await this.applyModes({
       fresh: !params.resume,
       readOnlyMode: prepared.readOnlyMode,
@@ -1144,6 +1232,7 @@ export class HarnessLiveSession {
         } else if (!this.opening) {
           this.ownTurns.heard(update);
           if (this.ownTurns.running) {
+            this.doneIdleSince = undefined;
             this.lastUsedAt = this.now();
           }
         }
@@ -1162,12 +1251,18 @@ export class HarnessLiveSession {
         });
       },
       lost: (reason) => {
+        if (this.opened && this.opened.connection !== connection) {
+          return;
+        }
+        const seatGen = currentHarnessSeatGeneration(this.plan.sessionKey) ?? this.opened?.seatGeneration;
         this.lostReason = reason;
+        this.doneIdleSince = undefined;
         this.leaveConnection(connection, {
           streamEnded: harnessNeedsOwnProcess(this.plan.definition) || !connection.alive,
         });
         this.ownTurns.end("closed");
         this.subagents.closed();
+        void this.deps.releaseSeat?.(this.plan.sessionKey, "process-lost", seatGen).catch(() => {});
         if (!this.prompted) {
           void this.removeSessionHome("lost");
         }

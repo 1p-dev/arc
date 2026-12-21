@@ -7,6 +7,7 @@ import { curatedContextWindow } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { upsertSessionStoreEntry } from "../../config/sessions/store.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
+import { releaseSessionCooldownWaitIfModelRoutable } from "../../gateway/session-cooldown-release.js";
 import { appendModelFitRefusalSystemEntry } from "../../gateway/system-entry.js";
 import { enqueueSystemEvent } from "../../infra/system-events.js";
 import { applyVerboseOverride } from "../../sessions/level-overrides.js";
@@ -76,6 +77,7 @@ export async function persistInlineDirectives(params: {
     let elevatedChanged =
       directives.hasElevatedDirective && directives.elevatedLevel !== undefined && elevatedEnabled && elevatedAllowed;
     let reasoningChanged = directives.hasReasoningDirective && directives.reasoningLevel !== undefined;
+    let modelPinChanged = false;
     let updated = false;
 
     if (directives.hasThinkDirective && directives.thinkLevel) {
@@ -197,6 +199,7 @@ export async function persistInlineDirectives(params: {
             });
           }
           updated = updated || modelUpdated;
+          modelPinChanged = modelPinChanged || modelUpdated;
         }
       }
     }
@@ -218,6 +221,15 @@ export async function persistInlineDirectives(params: {
           entry: sessionEntry,
           preserveLoadState: true,
         });
+      }
+      if (modelPinChanged) {
+        await releaseSessionCooldownWaitIfModelRoutable({
+          cfg,
+          sessionKey,
+          entry: sessionEntry,
+          provider,
+          model,
+        }).catch(() => false);
       }
       enqueueModeSwitchEvents({
         enqueueSystemEvent,
