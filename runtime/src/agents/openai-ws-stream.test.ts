@@ -1146,9 +1146,8 @@ describe("createOpenAIWebSocketStreamFn", () => {
 
   it("does not send another model's encrypted reasoning in a whole request", async () => {
     const streamFn = createOpenAIWebSocketStreamFn("sk-test", "sess-other-model-reasoning");
-    const fromOther = {
-      ...assistantMsg(["Earlier answer."]),
-      model: OTHER_MODEL.id,
+    const fromOther: FakeMessage = {
+      role: "assistant",
       content: [
         {
           type: "thinking",
@@ -1162,6 +1161,12 @@ describe("createOpenAIWebSocketStreamFn", () => {
         },
         { type: "text", text: "Earlier answer." },
       ],
+      stopReason: "stop",
+      api: "openai-responses",
+      provider: "openai",
+      model: OTHER_MODEL.id,
+      usage: {},
+      timestamp: 0,
     };
     const context = {
       systemPrompt: "You are helpful.",
@@ -1238,10 +1243,7 @@ describe("createOpenAIWebSocketStreamFn", () => {
 
       /** The first request's reply as the transcript keeps it, with its encrypted reasoning. */
       const reasoningReply = (model: typeof modelStub): FakeMessage => ({
-        ...assistantMsg(["Thought."]),
-        api: model.api,
-        provider: model.provider,
-        model: model.id,
+        role: "assistant",
         content: [
           {
             type: "thinking",
@@ -1255,6 +1257,12 @@ describe("createOpenAIWebSocketStreamFn", () => {
           },
           { type: "text", text: "Thought." },
         ],
+        stopReason: "stop",
+        api: model.api,
+        provider: model.provider,
+        model: model.id,
+        usage: {},
+        timestamp: 0,
       });
       const other = { ...modelStub, id: OTHER_MODEL.id, name: OTHER_MODEL.row.name };
 
