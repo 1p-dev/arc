@@ -70,6 +70,76 @@ function groupMultiGroupWindows(windows: readonly UsageWindow[]): Map<string, Us
   return groups.size >= 2 ? groups : null;
 }
 
+function isWindowExpired(window: Pick<UsageWindow, "resetAt" | "retryAt">, now: number): boolean {
+  if (typeof window.resetAt === "number" && Number.isFinite(window.resetAt)) {
+    return window.resetAt <= now;
+  }
+  if (typeof window.retryAt === "number" && Number.isFinite(window.retryAt)) {
+    return window.retryAt <= now;
+  }
+  return false;
+}
+
+function isWindowBlockingAt(window: UsageWindow, now: number): boolean {
+  return !isWindowExpired(window, now) && (window.usedPercent >= FULL_UTILIZATION || window.blocked === true);
+}
+
+/**
+ * Whether a fresh usage reading's own windows or account-wide `limitsReached` block the account at `now`.
+ * Stale readings, readings retained behind a `refreshIssue`, expired windows (`resetAt <= now`, or `retryAt <= now`
+ * when `resetAt` is absent), supplemental `accountWide: false` windows, and accounts with `extraUsage.canServe` never
+ * trip a block. Multi-group readings (Antigravity, `>= 2` `" · "`-separated groups) block only when every group has an
+ * active blocking window, sharing `groupMultiGroupWindows` with the cooldown strategy so the two cannot drift.
+ */
+export function isUsageSnapshotBlockedByWindows(
+  snapshot: Pick<
+    ProviderUsageSnapshot,
+    "displayName" | "windows" | "extraUsage" | "limitsReached" | "stale" | "refreshIssue"
+  >,
+  now: number,
+): boolean {
+  if (snapshot.stale === true || snapshot.refreshIssue !== undefined || snapshot.extraUsage?.canServe === true) {
+    return false;
+  }
+  if (snapshot.windows.some((window) => window.accountWide !== false && isWindowBlockingAt(window, now))) {
+    return true;
+  }
+  if (snapshot.limitsReached && snapshot.limitsReached.length > 0) {
+    const providerLabel = snapshot.displayName?.trim().toLowerCase();
+    const accountWideLabels = new Set(
+      snapshot.windows
+        .filter((window) => window.accountWide !== false)
+        .map((window) => window.label.trim().toLowerCase()),
+    );
+    const hasAccountWideLimit = snapshot.limitsReached.some((limit) => {
+      if (typeof limit.resetAt === "number" && Number.isFinite(limit.resetAt) && limit.resetAt <= now) {
+        return false;
+      }
+      const label = limit.label.trim().toLowerCase();
+      if (!label) {
+        return false;
+      }
+      const matchesSupplemental = snapshot.windows.some(
+        (window) =>
+          window.accountWide === false &&
+          (window.label.trim().toLowerCase() === label || window.label.trim().toLowerCase().startsWith(`${label} · `)),
+      );
+      if (matchesSupplemental) {
+        return false;
+      }
+      return (providerLabel !== undefined && label === providerLabel) || accountWideLabels.has(label);
+    });
+    if (hasAccountWideLimit) {
+      return true;
+    }
+  }
+  const groups = groupMultiGroupWindows(snapshot.windows);
+  if (!groups) {
+    return false;
+  }
+  return [...groups.values()].every((groupWindows) => groupWindows.some((window) => isWindowBlockingAt(window, now)));
+}
+
 /** A multi-group meter read as the model groups that serve now and the ones that are spent. */
 export interface ServingModelGroups {
   serving: readonly string[];
