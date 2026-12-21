@@ -484,7 +484,7 @@ describe("Commit 8: per-chat explicit runOn harness pick at start (no mid-chat m
       {
         resolveAgentProjectScope: () => ({ projectId: "default", agentIds: new Set(["main", "planner"]) }),
         deliverSessionInput: async () => ({ ok: true, delivered: true, queued: false, runId: "r-1" }) as never,
-        applySessionHandOver: async () => undefined,
+        applySessionHandOver: async () => ({ ok: true as const }),
         stampHelperOwnerAuthority: async () => false,
       },
     );
