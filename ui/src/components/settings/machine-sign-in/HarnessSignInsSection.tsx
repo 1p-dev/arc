@@ -7,7 +7,6 @@ import { PlanTag } from "@/components/provider-detail/PlanTag";
 import { AccountRowName } from "@/components/settings/AccountRowName";
 import { Button } from "@/components/ui/button";
 import { Notice, NoticeText, NoticeTitle } from "@/components/ui/notice";
-import { usageBarColor } from "@/components/UsageBar";
 import type { MachineQuotaSnapshot, MachineSignInRecord } from "@/gateway/harnessManager";
 import type { ProviderUsageSnapshot } from "@/gateway/providerUsage";
 import { acpHarnessDisplayName } from "@/lib/acp-harness";
@@ -15,9 +14,11 @@ import { cn } from "@/lib/utils";
 import {
   canReauthMachineSignIn,
   findSignInUsageSnapshot,
-  geminiWeekUsedPercent,
+  geminiWeekRemainingQuota,
   signInDefaultName,
   signInPlaceContext,
+  signInQuotaMeterBarClass,
+  signInQuotaTextClass,
 } from "./sign-in-helpers";
 import {
   SignInConfirmButton,
@@ -110,7 +111,7 @@ export function HarnessSignInsSection({
             const placeContext = signInPlaceContext(signIn);
             const email = signIn.email?.trim() || usage?.signIn?.email?.trim() || undefined;
             const plan = signIn.plan?.trim() || usage?.plan?.trim() || undefined;
-            const geminiUsed = geminiWeekUsedPercent(signIn, quotaByKey, usage);
+            const geminiWeek = geminiWeekRemainingQuota(signIn, quotaByKey, usage);
             const providerLogoId = signIn.harness === "antigravity" ? "google-antigravity" : signIn.harness;
             const showReauth = Boolean(onSignInAgain) && canReauthMachineSignIn(signIn);
             const isReauthing = signIn.reauthInProgress === true || reauthingId === signIn.id;
@@ -188,35 +189,53 @@ export function HarnessSignInsSection({
                     data-harness-sign-in-actions
                     className="order-3 flex min-w-0 max-w-full basis-full flex-wrap items-center justify-start gap-1.5 sm:order-2 sm:ml-auto sm:basis-auto sm:justify-end"
                   >
-                    {geminiUsed !== null ? (
+                    {geminiWeek !== null ? (
                       <>
                         <span
                           data-harness-sign-in-meter-phone
-                          className="inline-flex whitespace-nowrap text-xs tabular-nums text-muted-foreground sm:hidden"
+                          data-quota-tone={geminiWeek.tone}
+                          className="inline-flex items-center gap-1 whitespace-nowrap text-xs tabular-nums text-muted-foreground sm:hidden"
                         >
-                          Gemini {geminiUsed}% wk
+                          <span>Gemini · week ·</span>
+                          <span className={signInQuotaTextClass(geminiWeek.tone)}>
+                            {geminiWeek.remainingPercent}% left
+                          </span>
                         </span>
                         <span
                           data-harness-sign-in-meter
+                          data-quota-tone={geminiWeek.tone}
                           className="hidden shrink-0 items-center justify-end gap-2 sm:inline-flex"
-                          title={`Gemini · week: ${geminiUsed}% used`}
+                          title={`Gemini · week: ${geminiWeek.remainingPercent}% left`}
                         >
                           <span className="whitespace-nowrap text-xs text-muted-foreground">Gemini · week</span>
                           <span
-                            className="h-1.5 w-14 shrink-0 overflow-hidden rounded-full bg-muted [corner-shape:round] dark:bg-input"
+                            className={cn(
+                              "h-1.5 w-14 shrink-0 overflow-hidden rounded-full [corner-shape:round]",
+                              geminiWeek.tone === "alert" && geminiWeek.remainingPercent === 0
+                                ? "bg-destructive/20"
+                                : "bg-muted dark:bg-input",
+                            )}
                             role="meter"
-                            aria-label={`Gemini week usage: ${geminiUsed}% used`}
-                            aria-valuenow={geminiUsed}
+                            aria-label={`Gemini week quota: ${geminiWeek.remainingPercent}% left`}
+                            aria-valuenow={geminiWeek.remainingPercent}
                             aria-valuemin={0}
                             aria-valuemax={100}
                           >
                             <span
-                              className={`block h-full rounded-full [corner-shape:round] ${usageBarColor(geminiUsed)}`}
-                              style={{ width: `${geminiUsed}%` }}
+                              className={cn(
+                                "block h-full rounded-full [corner-shape:round]",
+                                signInQuotaMeterBarClass(geminiWeek.tone),
+                              )}
+                              style={{ width: `${geminiWeek.remainingPercent}%` }}
                             />
                           </span>
-                          <span className="w-8 text-right text-xs tabular-nums text-muted-foreground">
-                            {geminiUsed}%
+                          <span
+                            className={cn(
+                              "min-w-[3.75rem] whitespace-nowrap text-right text-xs tabular-nums",
+                              signInQuotaTextClass(geminiWeek.tone),
+                            )}
+                          >
+                            {geminiWeek.remainingPercent}% left
                           </span>
                         </span>
                       </>

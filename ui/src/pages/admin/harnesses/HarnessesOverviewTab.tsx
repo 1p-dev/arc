@@ -675,10 +675,18 @@ function HarnessInventoryRow({
 
                                   {quotaLine ? (
                                     <p
-                                      className={cn("text-xs tabular-nums", QUOTA_LINE_TONE[quotaLine.tone])}
+                                      className="text-xs tabular-nums text-muted-foreground"
                                       data-harness-signin-quota={signIn.id}
                                     >
-                                      {quotaLine.text}
+                                      {quotaLine.segments.map((segment, index) => (
+                                        <span
+                                          key={index}
+                                          className={segment.tone === "quiet" ? undefined : QUOTA_LINE_TONE[segment.tone]}
+                                          data-quota-tone={segment.tone}
+                                        >
+                                          {segment.text}
+                                        </span>
+                                      ))}
                                     </p>
                                   ) : null}
                                 </div>
