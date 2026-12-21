@@ -129,20 +129,29 @@ export function readProjectDefaultPoolId(projectId: string): string | undefined 
 }
 
 /**
- * Read a session's explicit row from `session_projects`, preserving an explicit
- * `DEFAULT_PROJECT_ID` assignment while returning `undefined` when no row exists.
+ * Strict read of a session's explicit row from `session_projects`, preserving an
+ * explicit `DEFAULT_PROJECT_ID` assignment, returning `undefined` when no row
+ * exists, and propagating DB read errors so callers can fail closed.
  */
-export function readSessionProjectId(sessionKeyValue: string): string | undefined {
+export function readSessionProjectIdStrict(sessionKeyValue: string): string | undefined {
   const sessionKey = sessionKeyValue.trim();
   if (!sessionKey) {
     return undefined;
   }
+  const row = getPlayerOneDb()
+    .prepare("SELECT project_id FROM session_projects WHERE session_key = ?")
+    .get(sessionKey) as { project_id: string } | undefined;
+  const id = row?.project_id?.trim();
+  return id || undefined;
+}
+
+/**
+ * Read a session's explicit row from `session_projects`, preserving an explicit
+ * `DEFAULT_PROJECT_ID` assignment while returning `undefined` when no row exists.
+ */
+export function readSessionProjectId(sessionKeyValue: string): string | undefined {
   try {
-    const row = getPlayerOneDb()
-      .prepare("SELECT project_id FROM session_projects WHERE session_key = ?")
-      .get(sessionKey) as { project_id: string } | undefined;
-    const id = row?.project_id?.trim();
-    return id || undefined;
+    return readSessionProjectIdStrict(sessionKeyValue);
   } catch {
     return undefined;
   }

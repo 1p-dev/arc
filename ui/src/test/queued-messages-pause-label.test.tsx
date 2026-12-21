@@ -1,14 +1,25 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { toast } from "sonner";
 import { QueuedMessagesPanel } from "@/components/assistant-ui/thread/queued-messages";
 import type { QueuedChatMessagePreview } from "@/hooks/useChatSync";
 import { describeSteerRejection, type QueuePauseReason } from "@/lib/server-composer-queue";
+
+vi.mock("sonner", () => ({
+  toast: Object.assign(vi.fn(() => "toast-discard"), {
+    error: vi.fn(),
+    success: vi.fn(),
+    dismiss: vi.fn(),
+  }),
+}));
 
 const mocks = vi.hoisted(() => ({
   queuedMessages: [] as QueuedChatMessagePreview[],
   isQueuePaused: false,
   queuePauseReason: null as QueuePauseReason | null,
   isQueueReconnecting: false,
+  resumeQueue: vi.fn(),
+  clearQueuedMessages: vi.fn(),
 }));
 
 vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({
@@ -16,12 +27,12 @@ vi.mock("@/components/assistant-ui/AgentRuntimeProvider", () => ({
     queuedMessages: mocks.queuedMessages,
     removeQueuedMessage: vi.fn(),
     moveQueuedMessage: vi.fn(),
-    clearQueuedMessages: vi.fn(),
+    clearQueuedMessages: mocks.clearQueuedMessages,
     isQueuePaused: mocks.isQueuePaused,
     queuePauseReason: mocks.queuePauseReason,
     isQueueReconnecting: mocks.isQueueReconnecting,
     pauseQueue: vi.fn(),
-    resumeQueue: vi.fn(),
+    resumeQueue: mocks.resumeQueue,
     editingQueuedId: null,
     startEditingQueued: vi.fn(),
   }),
@@ -56,23 +67,51 @@ describe("the queue panel's hold label", () => {
     mocks.isQueuePaused = false;
     mocks.queuePauseReason = null;
     mocks.isQueueReconnecting = false;
+    mocks.resumeQueue.mockClear();
+    mocks.clearQueuedMessages.mockClear();
+    vi.mocked(toast).mockClear();
   });
 
-  it("reads Reconnecting, not Paused, while the connection is down", () => {
+  it("reads Reconnecting, not Paused, while the connection is down, and shows the reconnecting icon when both paused and reconnecting", () => {
     mocks.isQueueReconnecting = true;
-    render(<QueuedMessagesPanel />);
+    mocks.isQueuePaused = true;
+    const { container } = render(<QueuedMessagesPanel />);
 
     expect(screen.getByText("Reconnecting")).toBeInTheDocument();
     expect(screen.queryByText("Paused")).not.toBeInTheDocument();
+    expect(container.querySelector(".lucide-refresh-cw")).not.toBeNull();
+    expect(container.querySelector(".lucide-pause")).toBeNull();
   });
 
-  it.each(["user", "error"] as const)("reads Paused while the server holds the queue (%s)", (reason) => {
+  it.each(["user", "error"] as const)("reads Paused while the server holds the queue (%s) and Discard clears at once with no toast", (reason) => {
     mocks.isQueuePaused = true;
     mocks.queuePauseReason = reason;
     render(<QueuedMessagesPanel />);
 
     expect(screen.getByText("Paused")).toBeInTheDocument();
     expect(screen.queryByText("Reconnecting")).not.toBeInTheDocument();
+
+    const runNow = screen.getByRole("button", { name: "Run now" });
+    const discard = screen.getByRole("button", { name: "Discard" });
+    expect(runNow).toBeEnabled();
+    expect(discard).toBeEnabled();
+
+    fireEvent.click(runNow);
+    expect(mocks.resumeQueue).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(discard);
+    expect(mocks.clearQueuedMessages).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(toast)).not.toHaveBeenCalled();
+  });
+
+  it("disables Discard on a paused queue when no rows can be cleared", () => {
+    mocks.isQueuePaused = true;
+    mocks.queuePauseReason = "user";
+    mocks.queuedMessages = [message("delivering-row", "already going", { status: "delivering", editable: false })];
+    render(<QueuedMessagesPanel />);
+
+    expect(screen.getByRole("button", { name: "Run now" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Discard" })).toBeDisabled();
   });
 
   it("shows a row waiting for the next turn like any queued row: a grey Next turn, said once", () => {

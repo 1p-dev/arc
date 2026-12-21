@@ -7,9 +7,11 @@ import { clearRuntimeAuthProfileStoreSnapshots, saveAuthProfileStore } from "../
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import type { ModelCatalogEntry } from "../../agents/model-catalog.js";
 import { closeProvidersStore, setProvidersDbPathForTests, upsertProvider } from "../../agents/providers/store.js";
+import { resetRoutingDbDegradedWarnForTests } from "../../agents/routing/pool-fence-seen.js";
 import { writeAccountPool } from "../../agents/routing/pools-store.js";
 import { closeRoutingStore, setModelSwitch, setRoutingDbPathForTests } from "../../agents/routing/store.js";
 import { clearConfigCache } from "../../config/config.js";
+import { closePlayerOneDb } from "../../player-one-db/database.js";
 import { clearModelsListCacheForTests, modelsHandlers } from "./models.js";
 import type { GatewayRequestContext } from "./types.js";
 
@@ -43,6 +45,8 @@ beforeEach(() => {
   process.env.PLAYER_ONE_AGENT_DIR = tempDir;
   clearConfigCache();
   clearRuntimeAuthProfileStoreSnapshots();
+  closePlayerOneDb();
+  resetRoutingDbDegradedWarnForTests();
   setRoutingDbPathForTests(path.join(tempDir, "routing.db"));
   setProvidersDbPathForTests(path.join(tempDir, "providers.db"));
   clearModelsListCacheForTests();
@@ -55,6 +59,8 @@ afterEach(() => {
   setRoutingDbPathForTests(null);
   closeProvidersStore();
   setProvidersDbPathForTests(null);
+  closePlayerOneDb();
+  resetRoutingDbDegradedWarnForTests();
   clearConfigCache();
   if (prevAgentDir === undefined) {
     delete process.env.PLAYER_ONE_AGENT_DIR;
@@ -430,5 +436,110 @@ describe("T-1207: models.list and models.get name the serving account from the #
     expect(modelOff.servedBy).toBeUndefined();
     expect(modelOff.servingRefusal).toBeUndefined();
     expect(modelOff.off).toBe(true);
+  });
+
+  it("scopes servingRefusal wording to the requested pool across two pools", async () => {
+    upsertProvider({ id: "xai", type: "xai", enabled: true, discovery: false }, "operator");
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "xai:default-sub": {
+          type: "oauth",
+          provider: "xai",
+          access: "tok-default-sub", // secret-scan-ok
+          refresh: "ref-default-sub", // secret-scan-ok
+          expires: Date.now() + HOUR,
+          metadata: { displayName: "Default SuperGrok" },
+        },
+        "xai:g1-sub": {
+          type: "oauth",
+          provider: "xai",
+          access: "tok-g1-sub", // secret-scan-ok
+          refresh: "ref-g1-sub", // secret-scan-ok
+          expires: Date.now() + HOUR,
+          metadata: { displayName: "G1 SuperGrok" },
+        },
+        "xai:g1-key": {
+          type: "api_key",
+          provider: "xai",
+          key: "xai-g1-key", // secret-scan-ok
+          metadata: { displayName: "G1 Billing Key" },
+        },
+      },
+      accountPlace: {
+        "xai:default-sub": "routable",
+        "xai:g1-sub": "routable",
+        "xai:g1-key": "not_routable",
+      },
+      usageStats: {},
+    };
+    saveAuthProfileStore(store, tempDir);
+    writeAccountPool({
+      id: "default",
+      name: "Default Pool",
+      isDefault: true,
+      accountOrder: ["xai:default-sub"],
+      strategy: { kind: "inherit" },
+    });
+    writeAccountPool({
+      id: "g1",
+      name: "G1",
+      isDefault: false,
+      accountOrder: ["xai:g1-key"],
+      strategy: { kind: "inherit" },
+    });
+    clearModelsListCacheForTests();
+
+    // Case 1: G1 holds only a kept-out key while Default holds a placed sign-in.
+    // G1's refusal names only G1's key, never Default's sign-in.
+    const [g1ListRow] = await listModels(GROK_CATALOG, { poolId: "g1" });
+    expect(g1ListRow.servedBy).toBeUndefined();
+    expect(g1ListRow.servingRefusal).toEqual({
+      code: "only_when_picked",
+      message: "xAI (G1 Billing Key) is used for chat only when you pick it.",
+      keptOutLabel: "xAI (G1 Billing Key)",
+    });
+    expect(g1ListRow.servingRefusal?.message).not.toContain("Default SuperGrok");
+
+    const g1GetRow = await getModel(GROK_CATALOG, { provider: "xai", id: "grok-4.7", poolId: "g1" });
+    expect(g1GetRow?.servingRefusal).toEqual(g1ListRow.servingRefusal);
+
+    // Case 2: G1 also has its own disabled placed sign-in beside its kept-out key.
+    // G1's refusal names G1's sign-in and G1's key, never Default's sign-in.
+    writeAccountPool({
+      id: "g1",
+      name: "G1",
+      isDefault: false,
+      accountOrder: ["xai:g1-sub", "xai:g1-key"],
+      strategy: { kind: "inherit" },
+    });
+    saveAuthProfileStore(
+      {
+        ...store,
+        operatorDisabled: {
+          "xai:g1-sub": { setAt: Date.now() },
+        },
+      },
+      tempDir,
+    );
+    clearModelsListCacheForTests();
+    const [g1DisabledRow] = await listModels(GROK_CATALOG, { poolId: "g1" });
+    expect(g1DisabledRow.servedBy).toBeUndefined();
+    expect(g1DisabledRow.servingRefusal).toEqual({
+      code: "only_when_picked",
+      message:
+        "xAI (G1 SuperGrok) can't serve this right now. xAI (G1 Billing Key) is used for chat only when you pick it.",
+      placedLabel: "xAI (G1 SuperGrok)",
+      keptOutLabel: "xAI (G1 Billing Key)",
+    });
+    expect(g1DisabledRow.servingRefusal?.message).not.toContain("Default SuperGrok");
+
+    // Default still serves via Default SuperGrok.
+    const [defaultRow] = await listModels(GROK_CATALOG, { poolId: "default" });
+    expect(defaultRow.servedBy).toEqual({
+      profileId: "xai:default-sub",
+      label: "xAI (Default SuperGrok)",
+      billing: "in_your_plan",
+    });
   });
 });

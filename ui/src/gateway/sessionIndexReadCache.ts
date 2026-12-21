@@ -87,10 +87,23 @@ function notify(record: SessionIndexEntryRecord): void {
   for (const listener of record.listeners) listener();
 }
 
+/**
+ * Synthetic UI scope keys (such as `inbox-entry:<id>`, or `inbox-entry:` while an entry is loading or read-only)
+ * and keys with empty colon segments are not gateway sessions; never ask `session_index.get` for them.
+ */
+export function isIndexableSessionKey(sessionKey: string | null | undefined): sessionKey is string {
+  if (typeof sessionKey !== "string") return false;
+  const trimmed = sessionKey.trim();
+  if (!trimmed) return false;
+  if (trimmed.toLowerCase().startsWith("inbox-entry:")) return false;
+  return trimmed.split(":").every((segment) => segment.trim().length > 0);
+}
+
 export function getCachedSessionIndexEntry(
   gateway: GatewayClient,
   sessionKey: string,
 ): SessionIndexRow | null {
+  if (!isIndexableSessionKey(sessionKey)) return null;
   return recordFor(gateway, sessionKey).value;
 }
 
@@ -99,6 +112,7 @@ export async function loadSessionIndexEntry(
   sessionKey: string,
   options: { force?: boolean } = {},
 ): Promise<SessionIndexRow | null> {
+  if (!isIndexableSessionKey(sessionKey)) return null;
   const record = recordFor(gateway, sessionKey);
   if (gateway.status !== "connected") return record.value;
 
@@ -176,36 +190,37 @@ export function useSessionIndexEntry(
   const gateway = useGateway();
   const { status } = useGatewayStatus();
   const previousStatusRef = useRef(status);
+  const indexableKey = isIndexableSessionKey(sessionKey) ? sessionKey : null;
 
   const subscribeToEntry = useCallback(
-    (listener: () => void) => subscribe(gateway, sessionKey, listener),
-    [gateway, sessionKey],
+    (listener: () => void) => subscribe(gateway, indexableKey, listener),
+    [gateway, indexableKey],
   );
   const getSnapshot = useCallback(
-    () => sessionKey ? getCachedSessionIndexEntry(gateway, sessionKey) : null,
-    [gateway, sessionKey],
+    () => (indexableKey ? getCachedSessionIndexEntry(gateway, indexableKey) : null),
+    [gateway, indexableKey],
   );
   const entry = useSyncExternalStore(subscribeToEntry, getSnapshot, getSnapshot);
 
   useEffect(() => {
     const previousStatus = previousStatusRef.current;
     previousStatusRef.current = status;
-    if (!sessionKey || status !== "connected") return;
-    void loadSessionIndexEntry(gateway, sessionKey, {
+    if (!indexableKey || status !== "connected") return;
+    void loadSessionIndexEntry(gateway, indexableKey, {
       force: previousStatus !== "connected",
     }).catch(() => {});
-  }, [gateway, sessionKey, status]);
+  }, [gateway, indexableKey, status]);
 
   useOrchestrationEvents(useCallback((event) => {
-    if (!sessionKey || event.entityId !== sessionKey) return;
+    if (!indexableKey || event.entityId !== indexableKey) return;
     if (
       event.type !== "session_index.updated"
       && event.type !== "session_index.read"
     ) {
       return;
     }
-    void loadSessionIndexEntry(gateway, sessionKey, { force: true }).catch(() => {});
-  }, [gateway, sessionKey]));
+    void loadSessionIndexEntry(gateway, indexableKey, { force: true }).catch(() => {});
+  }, [gateway, indexableKey]));
 
   return entry;
 }
