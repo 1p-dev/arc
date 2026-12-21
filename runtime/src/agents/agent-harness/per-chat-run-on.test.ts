@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { resolveStorePath, SessionStore } from "../../config/sessions.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
+import type { CallGatewayOptions } from "../../gateway/call.js";
 import { validateAgentParams, validateChatSendParams } from "../../gateway/protocol/index.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { createProject, setSessionProjectId, updateProject } from "../../projects/store.js";
@@ -472,12 +473,12 @@ describe("Commit 8: per-chat explicit runOn harness pick at start (no mid-chat m
       {
         agentSessionKey: "agent:main:main",
         config: cfg,
-        callGateway: async ({ method, params }) => {
-          if (method === "sessions.patch") {
-            const key = String((params as { key?: string })?.key ?? createdKey);
+        callGateway: async <T = Record<string, unknown>>(opts: CallGatewayOptions): Promise<T> => {
+          if (opts.method === "sessions.patch") {
+            const key = String((opts.params as { key?: string } | undefined)?.key ?? createdKey);
             await SessionStore.upsert(plannerStorePath, key, { sessionId: "sid-forged", updatedAt: Date.now() });
           }
-          return { ok: true };
+          return { ok: true } as T;
         },
       },
       {
