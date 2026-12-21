@@ -323,7 +323,7 @@ describe("the harness block", () => {
     expect(await plan({ name: "codex", machine: "runner-host" })).toMatchObject({
       ok: false,
       error: "harness_machine_operator",
-      message: expect.stringContaining("Only the operator sets the computer"),
+      message: expect.stringContaining("confirming its own call"),
     });
   });
 
