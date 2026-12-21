@@ -7,6 +7,7 @@ import type { PlayerOneConfig } from "../config/config.js";
 // The guard is against mistakes, not a security boundary: every plugin shares the gateway's process (Arc lead, 7 Dec).
 
 const calls = vi.hoisted(() => ({ list: [] as string[] }));
+const going = vi.hoisted(() => ({ profiles: [] as string[], noAccountLeft: false }));
 // host-site's registry answers in its own terms; a test sets what it answers next (default: done).
 const hostSite = vi.hoisted(() => ({
   ensure: undefined as object | undefined,
@@ -52,8 +53,8 @@ vi.mock("./server-methods/disconnect-references.js", () => ({
     calls.list.push("gate");
     return { go: true };
   },
-  providerRemovalProfiles: () => [],
-  leavesNoAccount: () => false,
+  providerRemovalProfiles: () => going.profiles,
+  leavesNoAccount: () => going.noAccountLeft,
   removalLeavesEmpty: async () => ({ pools: [], authOrder: [], unread: [] }),
   removalLeavesEmptyRefusal: () => undefined,
 }));
@@ -315,6 +316,33 @@ describe("disconnectRouterAsOperator", () => {
       }),
     ).toMatchObject({ ok: false, code: "not_router" });
     expect(removeProvider).not.toHaveBeenCalled();
+  });
+
+  it("tells the gate when the router's removal leaves no account on the install", async () => {
+    going.profiles = ["cliproxy:default", "anthropic:via:cliproxy:a2"];
+    going.noAccountLeft = true;
+    const seen: unknown[] = [];
+    try {
+      await disconnectRouterAsOperatorFor("player-one-cloud", undefined, {
+        getProvider: () => ROW,
+        ownsItem,
+        disconnectGate: async (_from, _ack, deps) => {
+          seen.push(deps);
+          return { go: true };
+        },
+        leavesEmpty: async () => undefined,
+        removeProvider: async () => ({
+          ok: true,
+          removedProfiles: [],
+          removedVaultItems: [],
+          vaultCleanupPending: false,
+        }),
+      });
+    } finally {
+      going.profiles = [];
+      going.noAccountLeft = false;
+    }
+    expect(seen).toEqual([{ noAccountLeft: true }]);
   });
 
   it("never removes a router whose accounts are the only ones left in a pool", async () => {

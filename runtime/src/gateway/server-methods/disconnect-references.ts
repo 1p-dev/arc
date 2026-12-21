@@ -16,6 +16,7 @@
  */
 
 import { virtualAccountConnectionOf } from "../../agents/auth-profiles/adapter-sync.js";
+import { isManagedInfrastructureCredential } from "../../agents/auth-profiles/credential-state.js";
 import { loadAuthProfileStore } from "../../agents/auth-profiles/store.js";
 import type { AuthProfileCredential } from "../../agents/auth-profiles/types.js";
 import {
@@ -197,13 +198,24 @@ export async function disconnectGate(
 type ProfilesView = { profiles: Record<string, { provider?: unknown } | undefined> };
 
 /**
+ * The accounts that count as "an account left on the install": every stored profile except a platform-owned
+ * infrastructure key (the managed Groq key a hosted install stores from its environment), which serves no chat. A
+ * Player One AI plan account counts: it is real AI.
+ */
+export function installAccounts(store: ProfilesView = loadAuthProfileStore() as ProfilesView): string[] {
+  return Object.entries(store.profiles)
+    .filter(([, entry]) => entry && !isManagedInfrastructureCredential(entry as AuthProfileCredential))
+    .map(([id]) => id);
+}
+
+/**
  * True when removing `going` leaves the install with no stored account at all. Then nothing could take a dependant's
  * place, so what would refuse is listed in the confirm instead: removing the only account is always possible.
  */
 export function leavesNoAccount(going: Iterable<string>, store?: ProfilesView): boolean {
   const set = new Set([...going].map((id) => id.trim()));
   try {
-    return Object.keys((store ?? (loadAuthProfileStore() as ProfilesView)).profiles).every((id) => set.has(id));
+    return installAccounts(store).every((id) => set.has(id));
   } catch {
     // A store that cannot be read never turns a refusal into a confirm.
     return false;
@@ -524,7 +536,7 @@ export function judgeEmptiedPools(
   if (emptied.length === 0) {
     return out;
   }
-  const stored = (deps.storedAccounts ?? (() => Object.keys(loadAuthProfileStore().profiles)))();
+  const stored = (deps.storedAccounts ?? (() => installAccounts()))();
   const othersRemain = stored.some((id) => !going.has(id));
   const agentPools = Object.entries((deps.agentPools ?? listAgentPools)());
   const projects = (deps.projects ?? listProjects)();

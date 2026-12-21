@@ -239,6 +239,50 @@ describe("operator disconnects trigger provider routing cleanup (T-1209 item 4)"
     expect(readAccountPool("g1")?.accountOrder).toEqual(["anthropic:via:cliproxy:a2"]);
   });
 
+  it("providers.delete of a router that takes every account on the install confirms instead of refusing", async () => {
+    upsertProvider(
+      {
+        id: "cliproxy",
+        type: "cliproxy",
+        baseUrl: "https://router.example.test/v1",
+        api: "openai-completions",
+        enabled: true,
+        discovery: true,
+      },
+      "operator",
+    );
+    writeAuthProfiles({
+      "cliproxy:default": { type: "api_key", provider: "cliproxy", key: "k" }, // secret-scan-ok
+      "anthropic:via:cliproxy:a2": {
+        type: "api_key",
+        provider: "anthropic",
+        key: "k", // secret-scan-ok
+        via: { adapter: "cliproxy", connectionProfileId: "cliproxy:default", prefix: "a2", ref: "r", label: "A2" },
+      },
+    });
+    writeAccountPool({
+      id: DEFAULT_ACCOUNT_POOL_ID,
+      name: "Default Pool",
+      isDefault: true,
+      accountOrder: ["anthropic:via:cliproxy:a2"],
+      strategy: { kind: "inherit" },
+    });
+    vi.mocked(disconnectGate).mockClear();
+
+    const respond = vi.fn();
+    await providersHandlers["providers.delete"]({
+      params: { id: "cliproxy", confirmPoolIds: [DEFAULT_ACCOUNT_POOL_ID] },
+      respond: respond as never,
+      context: {} as never,
+      client: makeOperatorClient(),
+      req: { type: "req", id: "1", method: "providers.delete" },
+      isWebchatConnect: () => false,
+    });
+    expect(vi.mocked(disconnectGate)).toHaveBeenCalledWith("cliproxy", undefined, { noAccountLeft: true });
+    expect(respond.mock.calls[0]?.[2]).toBeUndefined();
+    expect(respond.mock.calls[0]?.[0]).toBe(true);
+  });
+
   it("last-account onboard.auth.remove cleans player-one-provider row 1 even while its providers.db marker row stays", async () => {
     upsertProvider(
       {

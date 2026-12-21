@@ -9,6 +9,7 @@ import { setRoutingDbPathForTests } from "../../agents/routing/store.js";
 import {
   accountDependentsGate,
   DISCONNECT_REFERENCES_LISTED,
+  installAccounts,
   judgeEmptiedPools,
   leavesNoAccount,
   providerRemovalProfiles,
@@ -528,6 +529,32 @@ describe("providerRemovalProfiles", () => {
 });
 
 describe("leavesNoAccount", () => {
+  const managedGroq = { provider: "groq", type: "api_key", metadata: { vaultManaged: "managed-infrastructure-groq" } };
+
+  it("leaves a platform-owned infrastructure key out, but counts a Player One AI plan account", () => {
+    expect(
+      leavesNoAccount(["anthropic:mine"], { profiles: { "anthropic:mine": {}, "groq:managed": managedGroq } } as never),
+    ).toBe(true);
+    expect(
+      leavesNoAccount(["anthropic:mine"], {
+        profiles: { "anthropic:mine": {}, "player-one-trial:plan-1": {} },
+      } as never),
+    ).toBe(false);
+    expect(installAccounts({ profiles: { "anthropic:mine": {}, "groq:managed": managedGroq } } as never)).toEqual([
+      "anthropic:mine",
+    ]);
+  });
+
+  it("never reads an unreadable store as no account left", () => {
+    expect(
+      leavesNoAccount(["a:1"], {
+        get profiles(): never {
+          throw new Error("store locked");
+        },
+      } as never),
+    ).toBe(false);
+  });
+
   it("is true only when every stored account goes", () => {
     const store = { profiles: { "a:1": {}, "b:2": {} } };
     expect(leavesNoAccount(["a:1", "b:2", "b:config"], store)).toBe(true);
