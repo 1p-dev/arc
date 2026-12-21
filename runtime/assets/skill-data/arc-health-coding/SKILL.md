@@ -7,7 +7,7 @@ tags: [arc, coding, pace, health, efficiency, runners, queue, merge, release, co
 
 # Pace in an arc that writes code
 
-The pace check in `arc-operator-chat` for code, measured against "Time comes first" in `arc-coding`, with the queue read from whoever owns the shared runners (usually Ops).
+The pace check in `arc-operator-chat` for code, measured against "Time comes first" in `arc-coding`, with the queue read from whoever owns the shared machines, where the arc has them.
 
 - [ ] Changes run one by one or in small pools where one combined run would do, or held behind a release
 - [ ] A combined run whose quick checks ran late, or the coder of a failing change told only when the run ended

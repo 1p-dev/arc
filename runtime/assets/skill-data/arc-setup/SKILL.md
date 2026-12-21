@@ -41,7 +41,7 @@ The layout, confirmed before anything is built
 - [ ] The project it belongs in
 
 Building
-- [ ] When the work is code, get each repo ready first (`arc-coding-setup`); no coding division until each repo is ready.
+- [ ] When the work is code, agree where it is checked (`arc-coding`) and get each repo ready first (`arc-coding-setup`); no coding division until each repo is ready.
 - [ ] Each arc-repo made, with a README and an instructions file at its root for anyone who opens it from outside
 - [ ] Each arc-repo cloned into the project's own workspace and connected to the project as a repository memory space, so Live arc can read its tasks and decisions
 - [ ] A folder per division in it: goal (half a page), list and decisions
