@@ -183,26 +183,100 @@ export function useActiveAgentConversations(): {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [stoppingSessionKey, setStoppingSessionKey] = useState<string | null>(null);
-  const requestSequence = useRef(0);
+  const inFlightRef = useRef(false);
+  const rerunPendingRef = useRef(false);
+  const hasLoadedRef = useRef(false);
+  const mountedRef = useRef(true);
+  const activeKeysRef = useRef<Set<string>>(new Set());
+  const enrichInFlightRef = useRef(false);
+  const enrichPendingKeysRef = useRef<string[] | null>(null);
   const runsRef = useRef<ActiveAgentRun[]>([]);
   const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const frameRef = useRef<number | null>(null);
   const pendingLiveRef = useRef<Record<string, LiveLine>>({});
 
   useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
     runsRef.current = runs;
   }, [runs]);
 
-  const refresh = useCallback(async () => {
-    if (status !== "connected") {
-      setLoading(false);
-      setError("Waiting for the runtime connection.");
+  const enrichSessions = useCallback(async (sessionKeys: string[]) => {
+    if (sessionKeys.length === 0) {
+      enrichPendingKeysRef.current = null;
+      setRowsByKey({});
+      setPreviewsByKey({});
       return;
     }
-    const sequence = ++requestSequence.current;
+    if (enrichInFlightRef.current) {
+      enrichPendingKeysRef.current = sessionKeys;
+      return;
+    }
+    enrichInFlightRef.current = true;
+    enrichPendingKeysRef.current = null;
+    try {
+      const [rowsResult, previewsResult] = await Promise.allSettled([
+        fetchSessionRows(gateway, sessionKeys),
+        fetchSessionPreviews(gateway, sessionKeys),
+      ]);
+      if (!mountedRef.current) return;
+      const activeSet = activeKeysRef.current;
+      if (rowsResult.status === "fulfilled") {
+        setRowsByKey((current) => {
+          const next: Record<string, SessionIndexRow> = {};
+          for (const [key, row] of Object.entries(current)) {
+            if (activeSet.has(key)) next[key] = row;
+          }
+          for (const [key, row] of Object.entries(rowsResult.value)) {
+            if (activeSet.has(key)) next[key] = row;
+          }
+          return next;
+        });
+      }
+      if (previewsResult.status === "fulfilled") {
+        setPreviewsByKey((current) => {
+          const next: Record<string, ActiveConversationLine[]> = {};
+          for (const [key, items] of Object.entries(current)) {
+            if (activeSet.has(key)) next[key] = items;
+          }
+          for (const [key, items] of Object.entries(previewsResult.value)) {
+            if (activeSet.has(key)) next[key] = items;
+          }
+          return next;
+        });
+      }
+    } finally {
+      enrichInFlightRef.current = false;
+      const pending = enrichPendingKeysRef.current;
+      enrichPendingKeysRef.current = null;
+      if (mountedRef.current && pending && pending.length > 0) {
+        void enrichSessions(pending);
+      }
+    }
+  }, [gateway]);
+
+  const refresh = useCallback(async () => {
+    if (status !== "connected") {
+      if (hasLoadedRef.current) {
+        setError("Waiting for the runtime connection.");
+      }
+      return;
+    }
+    if (inFlightRef.current) {
+      rerunPendingRef.current = true;
+      return;
+    }
+    inFlightRef.current = true;
+    rerunPendingRef.current = false;
     setError(null);
     try {
       const response = await gateway.request("sessions.active", {});
+      if (!mountedRef.current) return;
       if (!response.ok || !response.payload) {
         throw new Error(response.error?.message ?? "Active conversations are unavailable.");
       }
@@ -216,31 +290,56 @@ export function useActiveAgentConversations(): {
       const nextResources =
         payload.resources && typeof payload.resources === "object" ? payload.resources : null;
       const sessionKeys = [...new Set(nextRuns.map((run) => run.sessionKey).filter(Boolean))];
-      const [rowsResult, previewsResult] = await Promise.allSettled([
-        fetchSessionRows(gateway, sessionKeys),
-        fetchSessionPreviews(gateway, sessionKeys),
-      ]);
-      if (sequence !== requestSequence.current) return;
+      const activeKeys = new Set(sessionKeys);
+      activeKeysRef.current = activeKeys;
+
+      // Commit the authoritative active-run list immediately so slow index or
+      // transcript-preview reads never block or starve Running now.
+      hasLoadedRef.current = true;
       setRuns(nextRuns);
       setQueue(nextQueue);
       setResources(nextResources);
-      setRowsByKey(rowsResult.status === "fulfilled" ? rowsResult.value : {});
-      setPreviewsByKey(previewsResult.status === "fulfilled" ? previewsResult.value : {});
-      setLiveByKey((current) => {
-        const activeKeys = new Set(sessionKeys);
-        return Object.fromEntries(
+      setLoading(false);
+      setLiveByKey((current) =>
+        Object.fromEntries(
           Object.entries(current).filter(([sessionKey]) => activeKeys.has(sessionKey)),
-        );
-      });
+        ),
+      );
+      setRowsByKey((current) =>
+        Object.fromEntries(
+          Object.entries(current).filter(([sessionKey]) => activeKeys.has(sessionKey)),
+        ),
+      );
+      setPreviewsByKey((current) =>
+        Object.fromEntries(
+          Object.entries(current).filter(([sessionKey]) => activeKeys.has(sessionKey)),
+        ),
+      );
+
+      void enrichSessions(sessionKeys);
     } catch (caught) {
-      if (sequence !== requestSequence.current) return;
+      if (!mountedRef.current) return;
       setError(caught instanceof Error ? caught.message : "Could not load active conversations.");
+      setLoading(false);
     } finally {
-      if (sequence === requestSequence.current) setLoading(false);
+      inFlightRef.current = false;
+      if (mountedRef.current && rerunPendingRef.current) {
+        rerunPendingRef.current = false;
+        if (!refreshTimerRef.current) {
+          refreshTimerRef.current = setTimeout(() => {
+            refreshTimerRef.current = null;
+            void refresh();
+          }, 250);
+        }
+      }
     }
-  }, [gateway, status]);
+  }, [enrichSessions, gateway, status]);
 
   const queueRefresh = useCallback((delay = 120) => {
+    if (inFlightRef.current) {
+      rerunPendingRef.current = true;
+      return;
+    }
     if (refreshTimerRef.current) clearTimeout(refreshTimerRef.current);
     refreshTimerRef.current = setTimeout(() => {
       refreshTimerRef.current = null;

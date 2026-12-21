@@ -187,4 +187,113 @@ describe("useActiveAgentConversations", () => {
     expect(third.result.current.conversations[0]?.latestLine).toBeNull();
     third.unmount();
   });
+
+  it("commits active runs without waiting on slow enrichment and does not starve under sessions.changed churn", async () => {
+    let resolveIndex: (() => void) | null = null;
+    let resolvePreview: (() => void) | null = null;
+    const gateway = new MockGatewayClient();
+    gateway.request = vi.fn(async (method: string) => {
+      if (method === "sessions.active") {
+        return {
+          ok: true,
+          payload: {
+            runs: [{
+              sessionKey: "agent:writer:acp:abc-1",
+              sessionId: "s-1",
+              runId: "r-1",
+              agentId: "writer",
+              projectId: "project-one",
+              startedAt: Date.now() - 5_000,
+              origin: "agent",
+            }],
+          },
+        };
+      }
+      if (method === "session_index.list") {
+        await new Promise<void>((resolve) => { resolveIndex = resolve; });
+        return {
+          ok: true,
+          payload: {
+            sessions: [{
+              sessionKey: "agent:writer:acp:abc-1",
+              sessionId: "s-1",
+              agentId: "writer",
+              projectId: "project-one",
+              title: "Ops check desk",
+              createdAt: new Date(Date.now() - 5_000).toISOString(),
+              updatedAt: new Date().toISOString(),
+            }],
+          },
+        };
+      }
+      if (method === "sessions.preview") {
+        await new Promise<void>((resolve) => { resolvePreview = resolve; });
+        return {
+          ok: true,
+          payload: {
+            previews: [{ key: "agent:writer:acp:abc-1", items: [{ role: "assistant", text: "Running checks" }] }],
+          },
+        };
+      }
+      return { ok: true, payload: {} };
+    });
+
+    const { result, unmount } = renderHook(() => useActiveAgentConversations(), {
+      wrapper: wrapperFor(gateway),
+    });
+
+    // Even while session_index.list and sessions.preview are still pending,
+    // sessions.active has answered so conversations should already be populated.
+    await waitFor(() => expect(result.current.conversations).toHaveLength(1));
+    expect(result.current.loading).toBe(false);
+
+    // Rapid sessions.changed churn and another sessions.active refresh during
+    // slow enrichment must neither starve nor drop the in-flight titles/previews.
+    act(() => {
+      gateway.emit("sessions.changed", { sessionKey: "agent:writer:acp:abc-1" });
+    });
+    await act(async () => {
+      await result.current.refresh();
+    });
+    await act(async () => {
+      resolveIndex?.();
+      resolvePreview?.();
+    });
+    await waitFor(() => expect(result.current.conversations[0]?.session?.title).toBe("Ops check desk"));
+    expect(result.current.conversations[0]?.latestLine?.text).toBe("Running checks");
+    unmount();
+  });
+
+  it("keeps loading true while connecting and preserves the last good list on a refresh error", async () => {
+    let statusHandler: ((status: string) => void) | null = null;
+    const gateway = new MockGatewayClient();
+    gateway.status = "connecting";
+    gateway.onStatus = (handler: (status: string) => void) => {
+      statusHandler = handler;
+      return () => { statusHandler = null; };
+    };
+
+    const { result, unmount } = renderHook(() => useActiveAgentConversations(), {
+      wrapper: wrapperFor(gateway),
+    });
+
+    // Never report settled empty while still waiting on the first connection.
+    expect(result.current.loading).toBe(true);
+
+    act(() => {
+      gateway.status = "connected";
+      statusHandler?.("connected");
+    });
+    await waitFor(() => expect(result.current.conversations).toHaveLength(1));
+    expect(result.current.loading).toBe(false);
+
+    // A later transient failure keeps the last good conversations visible.
+    gateway.request.mockResolvedValueOnce({ ok: false, error: { message: "Temporary timeout" } });
+    await act(async () => {
+      await result.current.refresh();
+    });
+    expect(result.current.conversations).toHaveLength(1);
+    expect(result.current.error).toBe("Temporary timeout");
+    unmount();
+  });
 });
