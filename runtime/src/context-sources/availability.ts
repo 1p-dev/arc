@@ -20,6 +20,7 @@ import { sleepWithAbort } from "../infra/backoff.js";
 import { foldEndpointKey } from "../knowledge/fold-instance-endpoints.js";
 import { sourceBackendKind } from "./source-backend.js";
 import {
+  listFoldSources,
   listMissingFoldSources,
   removeStaleMissingFoldSources,
   setFoldSourceAvailability,
@@ -310,6 +311,40 @@ export function describeFoldSourceAvailabilitySweep(sweep: FoldSourceAvailabilit
     parts.push(`removed ${sweep.removed.length} stale (${sweep.removed.join(", ")})`);
   }
   return parts.join("; ");
+}
+
+/**
+ * Fold answered "Project not found" (404) for `projectId` on the endpoint at
+ * `endpointUrl`, outside a sweep (the workspace watcher's catch-up reindex):
+ * mark the sources for that project on that endpoint `missing`, so the state
+ * is shown at once rather than at the next sweep. Rows on another endpoint, a
+ * Fold Space and a row searched with its own credential are left alone, by the
+ * same rules as `classifyFoldSourceAvailability`: this answer is not evidence
+ * about them. The next sweep re-reads the project list and corrects the row
+ * either way. Returns the ids whose state changed.
+ */
+export function markFoldProjectSourcesMissing(
+  projectId: string,
+  endpointUrl: string,
+  now: Date = new Date(),
+): string[] {
+  const endpointKey = foldEndpointKey(endpointUrl);
+  if (!projectId || !endpointKey) {
+    return [];
+  }
+  const updates: FoldSourceAvailabilityUpdate[] = [];
+  for (const source of listFoldSources()) {
+    if (
+      sourceRefs(source).id !== projectId ||
+      foldSourceEndpointKey(source, endpointKey) !== endpointKey ||
+      sourceBackendKind(source) === "fold-spaces" ||
+      typeof (source.config as { credentialRef?: unknown }).credentialRef === "string"
+    ) {
+      continue;
+    }
+    updates.push({ id: source.id, availability: "missing", reason: `${projectId} was not found on its Fold (404)` });
+  }
+  return setFoldSourceAvailability(updates, now).changed;
 }
 
 /** Every row an operator-facing removal would delete right now. */
