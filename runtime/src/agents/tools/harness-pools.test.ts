@@ -233,9 +233,9 @@ describe("the harness_pools tool", () => {
     const tool = createHarnessPoolsTool({
       agentId: "main",
       sessionKey: "agent:main:main",
-      resolveOtherProject: (_harness, profileId) =>
+      resolveOtherProject: (_harness: string, profileId: string) =>
         profileId === "openai:beta-key" ? { accountProject: "Orion", harnessProject: "Alpha" } : undefined,
-    } as Record<string, unknown>);
+    });
     const result = (await tool.execute("call-1", {
       action: "add",
       harness: "claude",
@@ -332,9 +332,9 @@ describe("the harness_pools tool", () => {
     const tool = createHarnessPoolsTool({
       agentId: "main",
       sessionKey: "agent:main:main",
-      resolveOtherProject: (_harness, profileId) =>
+      resolveOtherProject: (_harness: string, profileId: string) =>
         profileId === "anthropic:beta" ? { accountProject: "Orion", harnessProject: "Alpha" } : undefined,
-    } as Record<string, unknown>);
+    });
     const result = (await tool.execute("call-1", {
       action: "add",
       harness: "claude",
@@ -400,7 +400,7 @@ describe("the harness_pools tool", () => {
         harnessProject: "Alpha",
         unresolved: true,
       }),
-    } as Record<string, unknown>);
+    });
     const result = (await tool.execute("call-1", {
       action: "add",
       harness: "claude",
