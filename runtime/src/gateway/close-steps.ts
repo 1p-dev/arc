@@ -14,10 +14,25 @@ export const CLOSE_STEP_BUDGET_MS = 3_000;
 /** The browser stops kill a child process, so they get a little longer. */
 export const CLOSE_BROWSER_STEP_BUDGET_MS = 4_000;
 /**
- * How long each paired computer's process stream has to be killed before the node connections close, all of them at
- * once: Sidekick's kill grace is 2 s. Inside `stepBudgetMs`, which bounds the step as a whole.
+ * The paired computers' process streams step, as a whole: what is left of the harnesses' own graceful `session/close`
+ * (`CLOSE_HARNESS_SESSION_CLOSE_WAIT_MS`), then every stream's kill at once (`CLOSE_PROCESS_STREAM_STOP_BUDGET_MS`),
+ * with a little room so each inner bound logs before this one cuts in.
+ *
+ * Mind the stop budget before adding to close: mai's gateway unit has systemd `TimeoutStopUSec=30s` (KillMode=mixed,
+ * SIGKILL after), and a stop with turns in flight measured about 20 s on 21 Dec (the 15 s drain, then close). Close
+ * steps share the ~10 s left; check that budget before any new step or a longer bound.
  */
-export const CLOSE_PROCESS_STREAM_STOP_BUDGET_MS = 2_500;
+export const CLOSE_PROCESS_STREAMS_STEP_BUDGET_MS = 5_000;
+/**
+ * How long the streams step waits for the harnesses' own stop (`session/close`, with its 2 s grace before a kill) to
+ * finish before it kills what is left. It started earlier in close, so usually nothing is left to wait for.
+ */
+export const CLOSE_HARNESS_SESSION_CLOSE_WAIT_MS = 2_400;
+/**
+ * How long each paired computer's process stream has to be killed before the node connections close, all of them at
+ * once: Sidekick's kill grace is 2 s.
+ */
+export const CLOSE_PROCESS_STREAM_STOP_BUDGET_MS = 2_400;
 /** After the close frames, how long a WebSocket peer has to answer before its socket is ended. */
 export const CLOSE_WS_GRACE_MS = 1_500;
 /** After the idle ones are closed, how long a request in flight has before its socket is ended. */
@@ -25,6 +40,8 @@ export const CLOSE_HTTP_GRACE_MS = 2_000;
 
 export type CloseTiming = {
   stepBudgetMs: number;
+  processStreamsStepBudgetMs: number;
+  harnessSessionCloseWaitMs: number;
   processStreamStopBudgetMs: number;
   browserStepBudgetMs: number;
   wsGraceMs: number;
