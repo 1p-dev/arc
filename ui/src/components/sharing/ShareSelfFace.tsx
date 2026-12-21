@@ -13,7 +13,7 @@ export function ShareSelfFace({ className }: { className?: string }) {
   return (
     <OperatorAvatar
       data-share-self-face
-      className={cn(AVATAR_STACK_FACE_CLASS, className)}
+      className={cn(AVATAR_STACK_FACE_CLASS, "bg-primary text-primary-foreground [corner-shape:round]", className)}
       imageClassName="rounded-full [corner-shape:round]"
       initialsClassName="text-[11px]"
     />

@@ -68,6 +68,7 @@ vi.mock("@/components/chat/SubagentInline", () => ({
   SubagentInlineTranscript: () => null,
 }));
 
+import { ShareSelfFace } from "@/components/sharing/ShareSelfFace";
 import { UserMessage } from "@/components/assistant-ui/thread/UserMessage";
 
 function renderUserMessage(operator: Partial<OperatorIdentity> = {}) {
@@ -157,5 +158,33 @@ describe("UserMessage operator avatar fallback chain", () => {
     const nextImg = container.querySelector("img");
     expect(nextImg).not.toBeNull();
     expect(nextImg!.getAttribute("src")).toBe("/__avatars__/fixed-v2.png");
+  });
+});
+
+describe("ShareSelfFace with shared OperatorAvatar", () => {
+  it("keeps bg-primary instead of AVATAR_STACK_FACE_CLASS's bg-muted and falls back to initials", () => {
+    const { container } = render(
+      <MockOperatorContext.Provider
+        value={{
+          displayName: "Ada Example",
+          initials: "AE",
+          cardPath: "/manage/contacts",
+          avatarUrl: "/__avatars__/missing.png",
+          ready: true,
+        }}
+      >
+        <ShareSelfFace />
+      </MockOperatorContext.Provider>,
+    );
+
+    const face = container.querySelector<HTMLElement>("[data-share-self-face]");
+    expect(face).not.toBeNull();
+    expect(face!.className).toContain("bg-primary");
+    expect(face!.className).not.toContain("bg-muted");
+    expect(face!.className).toContain("text-primary-foreground");
+
+    fireEvent.error(face!.querySelector("img")!);
+    expect(face!.querySelector("img")).toBeNull();
+    expect(face!.textContent).toBe("AE");
   });
 });
