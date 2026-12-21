@@ -17,7 +17,7 @@ import type {
   SessionInputAttachmentReference,
   SessionInputSteerMode,
 } from "../../agents/session-input/types.js";
-import { resolveSessionOwnerAuthority } from "../../agents/session-owner-authority.js";
+import { connectionCarriesOwnerAuthority, resolveSessionOwnerAuthority } from "../../agents/session-owner-authority.js";
 import { appHostedChatRefusal, appSenderFields } from "../../apps/permissions/index.js";
 import { resolveTextCommand } from "../../auto-reply/commands-registry.js";
 import { stampSteerProvenance } from "../../auto-reply/reply/steer-origin.js";
@@ -561,9 +561,18 @@ export async function enqueueComposerQueueMessage(params: {
   const statedProvenance = composerStatedProvenance(params.client, canonicalKey);
   const { editor, steerProvenance: editorSteerProvenance } = composerRowEditor(params.client, canonicalKey);
   const steerProvenance = hostedOwner ? undefined : editorSteerProvenance;
+  // The owner's authority for the turn a hosted-chat row starts follows the connection's owner flag, as at
+  // `chat.appendMessage`'s door (`deliverA2aHostedOwnerSessionInput`): a write-only connection's row is queued under
+  // the hosted owner's provenance, without the stamp, and edits only rows of its own kind.
+  const hostedOwnerTurn =
+    hostedOwner &&
+    connectionCarriesOwnerAuthority({
+      scopes: params.client?.connect?.scopes,
+      ...appSender.ownerConnection,
+    });
   const composerAuthor = {
     ...editor,
-    ownerAuthority: editor.ownerAuthority || hostedOwner,
+    ownerAuthority: editor.ownerAuthority || hostedOwnerTurn,
   };
 
   const service = resolveComposerQueueService();
@@ -590,7 +599,7 @@ export async function enqueueComposerQueueMessage(params: {
     ...(rawAttachments && rawAttachments.length > 0 ? { attachments: rawAttachments } : {}),
     steerMode,
     ...(hasModelOverride ? { modelOverrideAuthorized: true as const } : {}),
-    ...(hostedOwner ? { ownerTurnAuthorized: true as const } : {}),
+    ...(hostedOwnerTurn ? { ownerTurnAuthorized: true as const } : {}),
     ...(steerProvenance ? { steerProvenance } : {}),
     composerAuthor,
   });
