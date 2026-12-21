@@ -5,7 +5,7 @@ import { writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ProviderPlugin } from "../../src/plugins/types.js";
+import type { ProviderPlugin } from "player-one/plugin-sdk/provider-models";
 
 const resolveCopilotApiBaseMock = vi.hoisted(() =>
   vi.fn(async ({ githubToken }: { githubToken: string }) => ({
