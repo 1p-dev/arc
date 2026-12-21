@@ -52,7 +52,7 @@ export function isAuthorizedAcpSession(
   sessionKey: string | undefined | null,
   entry: SessionEntry | undefined,
 ): boolean {
-  if (!entry?.sessionId?.trim() || !entry.acp || !isAcpSessionKey(sessionKey)) {
+  if (!sessionKey || !entry?.sessionId?.trim() || !entry.acp || !isAcpSessionKey(sessionKey)) {
     return false;
   }
   const target = readSessionTarget({ sessionKey, entry });

@@ -2810,7 +2810,7 @@ async function agentCommandInternalAdmitted(
       // post-prompt fallback continues the stored turn; a pre-prompt fallback
       // still has to start the original task.
       let fallbackAttemptIndex = 0;
-      const effectiveRunPoolId = effectiveTurnPoolId ?? sessionEntryForRun?.poolId?.trim() ?? undefined;
+      const effectiveRunPoolId = effectiveTurnPoolId;
       let liveRunPoolId = effectiveRunPoolId;
       // A fallback continues only after Pi confirms the actionable input is in
       // SessionManager. Error classes cannot reveal whether prompt submission

@@ -39,6 +39,7 @@ import { resetHarnessSessionCredentialsForTests } from "../mcp-server/harness-se
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { resetHarnessKeyFilesForTests } from "../vault/harness-key-file-registry.js";
 import { settleOffPathEntryWrites } from "./off-path-entry-writes.js";
+import { buildHarnessSessionTargetForStart, resolveSessionTargetForRowUpdate } from "./session-target-start.js";
 import { readStoredSessionTarget, writeSessionTarget } from "./session-target-store.js";
 import { createSessionTarget, readSessionTarget } from "./session-target.js";
 
@@ -909,7 +910,7 @@ describe("drift refusal after recording target at start", () => {
     expect(computerDrift).toEqual({
       kind: "refused",
       message:
-        'This chat is bound to paired computer "work-box" and cannot run on another machine or the gateway. Open a new chat instead.',
+        'This chat is bound to paired computer "work-box" and cannot run on another machine or this installation. Open a new chat instead.',
     });
 
     // The stored target itself stayed intact on its original binding.
@@ -991,6 +992,52 @@ describe("caller-supplied sessionTarget is refused or ignored across gateway met
     expect(res.ok).toBe(true);
     expect(store[key]?.sessionTarget).toBeUndefined();
     expect(readSessionTarget({ sessionKey: key, entry: store[key] })).toEqual({ status: "absent" });
+  });
+
+  it("redacts raw node and profile ids when resolveSessionTargetForRowUpdate encounters a damaged stored target", () => {
+    const key = "agent:agy-one:acp:damaged-start-target";
+    const rawNodeId = "node-secret-77";
+    const rawOtherNodeId = "node-other-66";
+    const rawProfileId = `sidekick:${rawOtherNodeId}:google-antigravity`;
+    const candidate = buildHarnessSessionTargetForStart({
+      sessionKey: key,
+      harness: "antigravity",
+      computer: { name: "work-box", nodeId: rawNodeId },
+      recordedAt: 500,
+    });
+    expect(candidate.kind).toBe("ok");
+    if (candidate.kind !== "ok") {
+      return;
+    }
+    const damagedRow: SessionEntry = {
+      sessionId: "s-damaged-start",
+      updatedAt: 400,
+      sessionTarget: {
+        version: 1,
+        kind: "harness",
+        sessionKey: key,
+        agentId: "agy-one",
+        harness: "antigravity",
+        place: { kind: "sidekick", name: "work-box", nodeId: rawNodeId },
+        signIn: { provider: "google-antigravity", profileId: rawProfileId },
+        recordedAt: 400,
+      } as never,
+    };
+    const res = resolveSessionTargetForRowUpdate({
+      sessionKey: key,
+      candidateTarget: candidate.target,
+      currentEntry: damagedRow,
+      nextEntry: damagedRow,
+    });
+    expect(res).toEqual({
+      ok: false,
+      code: "existing_target_invalid",
+      error: "This chat's recorded run place can't be read; open a new chat.",
+    });
+    if (!res.ok) {
+      expect(res.error).not.toContain(rawNodeId);
+      expect(res.error).not.toContain(rawOtherNodeId);
+    }
   });
 });
 

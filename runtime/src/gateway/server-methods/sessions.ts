@@ -116,6 +116,7 @@ import {
   validateSessionsSendParams,
 } from "../protocol/index.js";
 import { addChildBacklink, removeChildBacklink } from "../session-child-backlinks.js";
+import { releaseSessionCooldownWaitIfModelRoutable } from "../session-cooldown-release.js";
 import { sessionExistsRefusal } from "../session-create-only.js";
 import { ensureAndBindSessionGeneration, resolveSessionGenerationIdentity } from "../session-generation-identity.js";
 import {
@@ -1815,6 +1816,26 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         }
       }
     }
+    if (
+      !applied.modelRefused &&
+      (p.model !== undefined || applied.changes?.model !== undefined) &&
+      resolved.provider &&
+      resolved.model
+    ) {
+      const releasedCooldown = await releaseSessionCooldownWaitIfModelRoutable({
+        cfg,
+        sessionKey: target.canonicalKey,
+        entry: applied.entry,
+        provider: resolved.provider,
+        model: resolved.model,
+      }).catch(() => false);
+      if (releasedCooldown) {
+        const refreshed = loadSessionEntry(target.canonicalKey).entry;
+        if (refreshed) {
+          result.entry = omitRawSessionTarget(refreshed);
+        }
+      }
+    }
     respond(true, result, undefined);
     // The operator's own picker change moves a turn that is running now, as
     // the agent's own switch does (agents/pi-embedded-runner/run/model-switch-seam.ts):
@@ -2034,11 +2055,14 @@ export const sessionsHandlers: GatewayRequestHandlers = {
         if (existing?.sessionTarget !== undefined) {
           const targetState = readSessionTarget({ sessionKey: primaryKey, entry: existing });
           if (targetState.status === "invalid") {
+            sessionDeleteLog.warn(
+              `evt=sessions_repoint_target_invalid session=${primaryKey} error=${targetState.error}`,
+            );
             return {
               ok: false,
               error: errorShape(
                 ErrorCodes.INVALID_REQUEST,
-                `sessions.repoint refused because stored session target is invalid: ${targetState.error}`,
+                "This chat's recorded run place can't be read; open a new chat.",
               ),
             } as const;
           }

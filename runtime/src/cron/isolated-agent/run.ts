@@ -70,7 +70,11 @@ import {
   registerAgentRunContext,
 } from "../../infra/agent-events.js";
 import { logInfo, logWarn } from "../../logger.js";
-import { CommandLaneWithdrawnError } from "../../process/command-queue.js";
+import {
+  CANCELLED_TURN_MESSAGE,
+  CommandLaneWithdrawnError,
+  isCommandLaneCancelled,
+} from "../../process/command-queue.js";
 import { readSessionProjectId } from "../../projects/pool-read.js";
 import { isValidAgentId, normalizeAgentId } from "../../routing/session-key.js";
 import {
@@ -720,7 +724,11 @@ export async function runCronIsolatedAgentTurn(params: {
         data: {
           phase: "error",
           endedAt: Date.now(),
-          error: error instanceof Error ? error.message : String(error),
+          error: isCommandLaneCancelled(error)
+            ? CANCELLED_TURN_MESSAGE
+            : error instanceof Error
+              ? error.message
+              : String(error),
         },
       });
     }

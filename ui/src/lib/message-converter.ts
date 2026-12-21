@@ -5,6 +5,7 @@
  */
 
 import { readUiResponseStamp } from "@/components/ui-cards/chat/uiResponseEntry";
+import type { AccountKind } from "@/lib/accountKind";
 import { readModelInitiatedBy, type ModelInitiatedBy } from "@/lib/modelInitiatedBy";
 import { wrapSayBlock } from "@/components/assistant-ui/thread/parsing";
 import { quoteSpokenParagraphs } from "./audio-say-quote";
@@ -259,6 +260,7 @@ export type RawChatMessage = {
     provider?: string;
     modelId?: string;
     credentialType?: string;
+    accountKind?: AccountKind;
     /** Set only when the agent (#331) or Auto chose the model, never the operator. */
     initiatedBy?: ModelInitiatedBy;
     thinkingLevel?: string;
@@ -573,6 +575,7 @@ export interface SeedMessageMeta {
     provider?: string;
     modelId?: string;
     credentialType?: string;
+    accountKind?: AccountKind;
     /** Set only when the agent (#331) or Auto chose the model, never the operator. */
     initiatedBy?: ModelInitiatedBy;
     thinkingLevel?: string;
@@ -590,6 +593,10 @@ export interface SeedMessageMeta {
  * `msg-seq-*` -- remounting the whole list and popping the footer in (the
  * open-time "jitter"). Shared by every seed builder so they can't diverge.
  */
+function readAccountKind(value: unknown): AccountKind | undefined {
+  return value === "api" || value === "subscription" || value === "included" ? value : undefined;
+}
+
 export function extractSeedMeta(msg: Record<string, unknown>): SeedMessageMeta {
   const meta: SeedMessageMeta = {};
   const oc = msg.__playerOne as
@@ -602,6 +609,7 @@ export function extractSeedMeta(msg: Record<string, unknown>): SeedMessageMeta {
         provider?: string;
         modelId?: string;
         credentialType?: string;
+        accountKind?: unknown;
         initiatedBy?: string;
         thinkingLevel?: string;
         clientMessageId?: string;
@@ -633,6 +641,7 @@ export function extractSeedMeta(msg: Record<string, unknown>): SeedMessageMeta {
       provider: typeof oc.provider === "string" ? oc.provider : undefined,
       modelId: typeof oc.modelId === "string" ? oc.modelId : undefined,
       credentialType: typeof oc.credentialType === "string" ? oc.credentialType : undefined,
+      accountKind: readAccountKind(oc.accountKind),
       initiatedBy: readModelInitiatedBy(oc.initiatedBy),
       thinkingLevel: typeof oc.thinkingLevel === "string" ? oc.thinkingLevel : undefined,
     };
@@ -798,6 +807,7 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
           provider?: string;
           modelId?: string;
           credentialType?: string;
+          accountKind?: unknown;
           initiatedBy?: string;
           thinkingLevel?: string;
           usageLedger?: unknown;
@@ -974,6 +984,7 @@ export function mapRawChatMessages(raw: Record<string, unknown>[]): RawChatMessa
         modelId: typeof ocMeta.modelId === "string" ? ocMeta.modelId : undefined,
         credentialType:
           typeof ocMeta.credentialType === "string" ? ocMeta.credentialType : undefined,
+        accountKind: readAccountKind(ocMeta.accountKind),
         initiatedBy: readModelInitiatedBy(ocMeta.initiatedBy),
         thinkingLevel: typeof ocMeta.thinkingLevel === "string" ? ocMeta.thinkingLevel : undefined,
       };
@@ -2112,7 +2123,7 @@ function fingerprint(
   const systemSig = msg.compaction
     ? `compaction:${msg.compaction.id ?? ts}:${msg.compaction.episodeKey ?? ""}:${JSON.stringify(msg.compaction.completion ?? {})}`
     : msg.modelChange
-      ? `model:${msg.modelChange.provider ?? ""}/${msg.modelChange.modelId ?? ""}:${msg.modelChange.credentialType ?? ""}:${msg.modelChange.thinkingLevel ?? ""}`
+      ? `model:${msg.modelChange.provider ?? ""}/${msg.modelChange.modelId ?? ""}:${msg.modelChange.credentialType ?? ""}:${msg.modelChange.accountKind ?? ""}:${msg.modelChange.thinkingLevel ?? ""}`
       : msg.thinkingChange
         ? `effort:${msg.thinkingChange.level ?? ""}`
         : msg.system

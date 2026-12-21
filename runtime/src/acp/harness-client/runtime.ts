@@ -26,7 +26,16 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { readHarnessSessionEndpointAccess } from "../../seat-keys/harness-session-registry.js";
 import { ensureHarnessKeyFiles } from "../../vault/harness-key-files.js";
-import { DEFAULT_ACP_PROCESS_IDLE_MINUTES } from "../control-plane/manager.utils.js";
+import {
+  DEFAULT_ACP_DONE_PROCESS_IDLE_SECONDS,
+  DEFAULT_ACP_PROCESS_IDLE_MINUTES,
+} from "../control-plane/manager.utils.js";
+import {
+  acquireHarnessSeatForProcess,
+  releaseAllTrackedHarnessSeats,
+  releaseHarnessSeat,
+  sweepTrackedHarnessSeats,
+} from "../harness-seat.js";
 import { arcMcpMissingError } from "../runtime/arc-mcp-missing.js";
 import { acpComputerStartupWaitMs } from "../runtime/backend-startup.js";
 import { AcpRuntimeError } from "../runtime/errors.js";
@@ -65,7 +74,7 @@ import {
   usesSessionPromptSteering,
 } from "./steering.js";
 import type { AcpTransport } from "./transport.js";
-import { describeHarnessFailure, isHarnessControlRejection } from "./turn-failure.js";
+import { describeHarnessFailure, harnessFailureEndpoint, isHarnessControlRejection } from "./turn-failure.js";
 import { runHarnessTurn } from "./turn.js";
 
 const log = createSubsystemLogger("harness-client");
@@ -79,6 +88,8 @@ const STEER_TURN_START_WAIT_MS = 10_000;
 const DEFAULT_MCP_ATTACH_WAIT_MS = 1_500;
 /** Default idle timeout before an own-process harness adapter is ended while keeping the session resumable. */
 export const DEFAULT_OWN_PROCESS_IDLE_MS = DEFAULT_ACP_PROCESS_IDLE_MINUTES * 60_000;
+/** Default timeout before a done own-process harness adapter (no wait set) is ended while keeping the session resumable. */
+export const DEFAULT_DONE_PROCESS_IDLE_MS = DEFAULT_ACP_DONE_PROCESS_IDLE_SECONDS * 1_000;
 /** Maximum interval between idle-process sweeps. */
 const DEFAULT_OWN_PROCESS_IDLE_SWEEP_MS = 60_000;
 
@@ -119,8 +130,23 @@ export type ArcHarnessRuntimeDeps = {
    * the session resumable (`DEFAULT_OWN_PROCESS_IDLE_MS`). Set `0` to disable idle reaping.
    */
   ownProcessIdleMs?: number;
-  /** How often the idle-process reaper scans open sessions; defaults to a fraction of `ownProcessIdleMs` (max 60 s). */
+  /**
+   * Idle timeout in ms before a done own-process harness adapter (turn ended with no wait set) is ended while keeping
+   * the session resumable (`DEFAULT_DONE_PROCESS_IDLE_MS`). Set `0` to disable done-session fast reaping.
+   */
+  doneProcessIdleMs?: number;
+  /** How often the idle-process reaper scans open sessions; defaults to a fraction of the shortest timeout (max 60 s). */
   ownProcessIdleSweepMs?: number;
+  /** Machine-seat lifecycle hooks; defaults to `acp/harness-seat.ts` over the installation lock pool. */
+  seat?: {
+    acquire?: (sessionKey: string, signal?: AbortSignal) => Promise<number | undefined> | Promise<void>;
+    release?: (sessionKey: string, why: string, expectedGeneration?: number) => Promise<void>;
+    sweep?: (
+      sessionState: (sessionKey: string) => { alive: boolean; started: boolean; inUse?: boolean } | undefined,
+      now: () => number,
+    ) => Promise<unknown>;
+    releaseAll?: (why: string) => Promise<unknown>;
+  };
   /** Clock for idle reaping and process-ended notices; `Date.now` when absent. */
   now?: () => number;
   /** Re-ensures Vault key files onto a freshly reopened remote stream; `ensureHarnessKeyFiles` when absent. */
@@ -169,7 +195,17 @@ export class ArcHarnessRuntime implements AcpRuntime {
   /** This installation as a place (`place/gateway-place.ts`). */
   private readonly gateway: GatewayPlace;
   private readonly ownProcessIdleMs: number;
+  private readonly doneProcessIdleMs: number;
   private readonly ownProcessIdleSweepMs: number;
+  private readonly seatHooks: {
+    acquire: (sessionKey: string, signal?: AbortSignal) => Promise<number | undefined>;
+    release: (sessionKey: string, why: string, expectedGeneration?: number) => Promise<void>;
+    sweep: (
+      sessionState: (sessionKey: string) => { alive: boolean; started: boolean; inUse?: boolean } | undefined,
+      now: () => number,
+    ) => Promise<unknown>;
+    releaseAll: (why: string) => Promise<unknown>;
+  };
   private readonly now: () => number;
   private readonly ensureKeyFiles: (input: {
     sessionKey: string;
@@ -189,12 +225,47 @@ export class ArcHarnessRuntime implements AcpRuntime {
       typeof rawOwnProcessIdleMs === "number" && Number.isFinite(rawOwnProcessIdleMs) && rawOwnProcessIdleMs > 0
         ? Math.round(rawOwnProcessIdleMs)
         : 0;
+    const rawDoneProcessIdleMs = deps.doneProcessIdleMs ?? DEFAULT_DONE_PROCESS_IDLE_MS;
+    this.doneProcessIdleMs =
+      typeof rawDoneProcessIdleMs === "number" && Number.isFinite(rawDoneProcessIdleMs) && rawDoneProcessIdleMs > 0
+        ? Math.round(rawDoneProcessIdleMs)
+        : 0;
+    const positiveTimeouts = [this.ownProcessIdleMs, this.doneProcessIdleMs].filter((ms) => ms > 0);
+    const shortestTimeout =
+      positiveTimeouts.length > 0 ? Math.min(...positiveTimeouts) : DEFAULT_OWN_PROCESS_IDLE_SWEEP_MS;
     this.ownProcessIdleSweepMs =
       deps.ownProcessIdleSweepMs !== undefined &&
       Number.isFinite(deps.ownProcessIdleSweepMs) &&
       deps.ownProcessIdleSweepMs > 0
         ? Math.round(deps.ownProcessIdleSweepMs)
-        : Math.min(DEFAULT_OWN_PROCESS_IDLE_SWEEP_MS, Math.max(10, Math.floor(this.ownProcessIdleMs / 4)));
+        : Math.min(DEFAULT_OWN_PROCESS_IDLE_SWEEP_MS, Math.max(10, Math.floor(shortestTimeout / 4)));
+    const customAcquire = deps.seat?.acquire;
+    this.seatHooks = {
+      acquire: customAcquire
+        ? async (sessionKey, signal) => {
+            const res = await customAcquire(sessionKey, signal);
+            return typeof res === "number" ? res : undefined;
+          }
+        : async (sessionKey, signal) => {
+            const res = await acquireHarnessSeatForProcess({ sessionKey, signal, now: this.now });
+            return res.generation;
+          },
+      release:
+        deps.seat?.release ??
+        (async (sessionKey, why, expectedGeneration) => {
+          await releaseHarnessSeat({ sessionKey, why, expectedGeneration });
+        }),
+      sweep:
+        deps.seat?.sweep ??
+        (async (sessionState, now) => {
+          await sweepTrackedHarnessSeats({ sessionState, now });
+        }),
+      releaseAll:
+        deps.seat?.releaseAll ??
+        (async (why) => {
+          await releaseAllTrackedHarnessSeats(why);
+        }),
+    };
     this.pool = new HarnessConnectionPool({
       // This installation as a place (`place/gateway-place.ts`): the local transport, or the one a test gives.
       transport: this.gateway,
@@ -230,6 +301,8 @@ export class ArcHarnessRuntime implements AcpRuntime {
       sessionOfProcess: (pid, startedBy) => this.sessionOfProcess(pid, startedBy),
       reporting: deps.reporting ?? ((harness) => readHarnessSessionReporting(harness)),
       now: this.now,
+      acquireSeat: (sessionKey, signal) => this.seatHooks.acquire(sessionKey, signal),
+      releaseSeat: (sessionKey, why, expectedGeneration) => this.seatHooks.release(sessionKey, why, expectedGeneration),
       ensureKeyFiles: this.ensureKeyFiles,
     };
   }
@@ -366,7 +439,7 @@ export class ArcHarnessRuntime implements AcpRuntime {
     this.sessions.set(sessionKey, session);
     this.signInWatches.delete(sessionKey);
     this.signInWatch(plan);
-    if (harnessNeedsOwnProcess(plan.definition)) {
+    if (harnessNeedsOwnProcess(plan.definition) || this.sessions.size > 0) {
       this.startIdleSweepIfNeeded();
     }
     return this.handleOf(session);
@@ -446,12 +519,12 @@ export class ArcHarnessRuntime implements AcpRuntime {
     }
     const signInWatch = this.signInWatch(session.plan);
     try {
-      await session.ensureCurrent();
+      await session.ensureCurrent(input.signal);
     } catch (error) {
       signInWatch?.openFailed(error);
       throw error;
     }
-    await this.ensureArcMcpAttached(session, signInWatch);
+    await this.ensureArcMcpAttached(session, signInWatch, input.signal);
     await this.reprovisionRemoteKeyFilesIfNeeded(session);
     const image =
       (session.connection?.capabilities.promptCapabilities as { image?: unknown } | undefined)?.image === true;
@@ -525,8 +598,8 @@ export class ArcHarnessRuntime implements AcpRuntime {
         `evt=harness-session-gone session=${session.plan.sessionKey} harness=${session.plan.definition.id} action=reopen`,
       );
       this.mcp.relays.get(session.plan.sessionKey)?.closeAll();
-      await session.reopenGone();
-      await this.ensureArcMcpAttached(session, signInWatch);
+      await session.reopenGone(input.signal);
+      await this.ensureArcMcpAttached(session, signInWatch, input.signal);
       await this.reprovisionRemoteKeyFilesIfNeeded(session);
       // Replace the earlier key-file notice so the retried prompt names only the new stream's paths, not removed ones.
       keyFilesNotice = session.takeKeyFileNotice();
@@ -567,6 +640,7 @@ export class ArcHarnessRuntime implements AcpRuntime {
   private async ensureArcMcpAttached(
     session: HarnessLiveSession,
     signInWatch: HarnessSignInWatch | undefined,
+    signal?: AbortSignal,
   ): Promise<void> {
     const { definition, sessionKey, computer } = session.plan;
     if (
@@ -588,7 +662,7 @@ export class ArcHarnessRuntime implements AcpRuntime {
     await session.endProcesses("arc-mcp-missing");
     relay?.closeAll();
     try {
-      await session.ensureCurrent();
+      await session.ensureCurrent(signal);
     } catch (error) {
       signInWatch?.openFailed(error);
       throw error;
@@ -903,6 +977,22 @@ export class ArcHarnessRuntime implements AcpRuntime {
     return true;
   }
 
+  /** Marks an idle own-process session as done so its process is reaped after `doneProcessIdleMs`. */
+  markSessionDoneIdle(input: { handle: AcpRuntimeHandle }): boolean {
+    if (this.doneProcessIdleMs <= 0) {
+      return false;
+    }
+    const session = this.sessions.get(input.handle.sessionKey);
+    if (!session) {
+      return false;
+    }
+    const marked = session.markDoneIdle();
+    if (marked) {
+      this.startIdleSweepIfNeeded();
+    }
+    return marked;
+  }
+
   /** The manager's turn holds the session in use from its start, before `runTurn` (`AcpRuntime.holdForTurn`). */
   holdForTurn(input: { handle: AcpRuntimeHandle }): () => void {
     return this.sessions.get(input.handle.sessionKey)?.beginUse() ?? (() => {});
@@ -912,19 +1002,24 @@ export class ArcHarnessRuntime implements AcpRuntime {
     const session = this.sessions.get(input.handle.sessionKey);
     this.sessions.delete(input.handle.sessionKey);
     this.signInWatches.delete(input.handle.sessionKey);
-    if (!this.hasOwnProcessSession()) {
+    if (this.sessions.size === 0) {
       this.stopIdleSweep();
     }
-    await session?.close();
+    if (session) {
+      await session.close();
+    } else {
+      await this.seatHooks.release(input.handle.sessionKey, input.reason || "closed").catch(() => {});
+    }
     await closeArcMcpRelay(this.mcp, input.handle.sessionKey);
   }
 
   /**
-   * Ends adapter processes of own-process harness sessions that have been idle for at least `ownProcessIdleMs`,
-   * keeping each session resumable at its next turn. Never touches a session in use (`idleSince() === undefined`).
+   * Ends adapter processes of own-process harness sessions that have been done-idle past `doneProcessIdleMs` or
+   * idle past `ownProcessIdleMs`, keeping each session resumable at its next turn. Also renews live machine seats
+   * and frees seats whose process died. Never touches a session in use (`idleSince() === undefined`).
    */
   async sweepIdleOwnProcesses(): Promise<number> {
-    if (this.idleSweepRunning || this.ownProcessIdleMs <= 0) {
+    if (this.idleSweepRunning) {
       return 0;
     }
     this.idleSweepRunning = true;
@@ -935,6 +1030,16 @@ export class ArcHarnessRuntime implements AcpRuntime {
         if (!harnessNeedsOwnProcess(session.plan.definition) || !session.connection) {
           continue;
         }
+        const doneAt = session.doneIdleAt();
+        if (this.doneProcessIdleMs > 0 && doneAt !== undefined && now - doneAt >= this.doneProcessIdleMs) {
+          if (await session.releaseDone()) {
+            released += 1;
+          }
+          continue;
+        }
+        if (this.ownProcessIdleMs <= 0) {
+          continue;
+        }
         const idleSince = session.idleSince();
         if (idleSince === undefined || now - idleSince < this.ownProcessIdleMs) {
           continue;
@@ -943,27 +1048,26 @@ export class ArcHarnessRuntime implements AcpRuntime {
           released += 1;
         }
       }
+      await this.seatHooks
+        .sweep((sessionKey) => {
+          const session = this.sessions.get(sessionKey);
+          return session
+            ? { alive: session.alive, started: session.started, inUse: session.idleSince() === undefined }
+            : undefined;
+        }, this.now)
+        .catch(() => {});
       return released;
     } finally {
       this.idleSweepRunning = false;
     }
   }
 
-  private hasOwnProcessSession(): boolean {
-    for (const session of this.sessions.values()) {
-      if (harnessNeedsOwnProcess(session.plan.definition)) {
-        return true;
-      }
-    }
-    return false;
-  }
-
   private startIdleSweepIfNeeded(): void {
-    if (this.ownProcessIdleMs <= 0 || this.idleSweepTimer) {
+    if (this.idleSweepTimer) {
       return;
     }
     this.idleSweepTimer = setInterval(() => {
-      if (!this.hasOwnProcessSession()) {
+      if (this.sessions.size === 0) {
         this.stopIdleSweep();
         return;
       }
@@ -997,6 +1101,7 @@ export class ArcHarnessRuntime implements AcpRuntime {
     }
     this.sessions.clear();
     await this.pool.stopAll();
+    await this.seatHooks.releaseAll("runtime-stop").catch(() => {});
     for (const relay of this.mcp.relays.values()) {
       relay.closeAll();
     }
@@ -1107,7 +1212,14 @@ export class ArcHarnessRuntime implements AcpRuntime {
       }
       throw new AcpRuntimeError(
         "ACP_TURN_FAILED",
-        scrub(describeHarnessFailure({ harness: definition.id, command: definition.acp.command, error })),
+        scrub(
+          describeHarnessFailure({
+            harness: definition.id,
+            command: definition.acp.command,
+            error,
+            endpoint: harnessFailureEndpoint(sessionKey),
+          }),
+        ),
         { cause: error },
       );
     }

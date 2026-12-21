@@ -3,7 +3,7 @@ import { loadConfig } from "../config/config.js";
 import { resolveStorePath, SessionStore } from "../config/sessions.js";
 import { loadSessionEntry } from "../gateway/session-utils.lookup.js";
 import { parseAgentSessionKey } from "../routing/session-key.js";
-import { readArcTeamPlace, type ArcStartPlacement, type ArcTeamEntryReader, type ArcTeamPlace } from "./arc-team.js";
+import { readArcTeamPlace, type ArcStartPlacement, type ArcTeamFields, type ArcTeamPlace } from "./arc-team.js";
 import { lineageFromEntry } from "./session-lineage.js";
 import { MANAGER_ROLE } from "./session-role.js";
 import { listEverySessionBelow, MAX_SUBTREE_DEPTH } from "./session-subtree.js";
@@ -19,7 +19,9 @@ import { listEverySessionBelow, MAX_SUBTREE_DEPTH } from "./session-subtree.js";
  */
 
 /** One row, by point query (the per-turn lookup the journal already uses). */
-export const readArcTeamEntryFromStore: ArcTeamEntryReader = (sessionKey) => loadSessionEntry(sessionKey).entry;
+export function readArcTeamEntryFromStore(sessionKey: string): ArcTeamFields | null | undefined {
+  return loadSessionEntry(sessionKey).entry;
+}
 
 /** A session's place among the teams, from the store. */
 export function readArcTeamPlaceFromStore(sessionKey: string): ArcTeamPlace | null {

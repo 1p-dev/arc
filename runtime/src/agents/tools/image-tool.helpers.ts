@@ -1,9 +1,10 @@
-import type { AssistantMessage } from "@earendil-works/pi-ai";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { mediaKindOrder } from "../../media-understanding/media-kind.js";
-import { extractAssistantText } from "../pi-embedded-utils.js";
 import { ToolInputError } from "./common.js";
+import { coerceImageAssistantText } from "./image-assistant-text.js";
 import { type ToolModelConfig } from "./model-config.helpers.js";
+
+export { coerceImageAssistantText };
 
 export type ImageModelConfig = ToolModelConfig;
 
@@ -27,30 +28,6 @@ export function decodeDataUrl(dataUrl: string): {
     throw new ToolInputError("Invalid data URL: empty payload.");
   }
   return { buffer, mimeType, kind: "image" };
-}
-
-export function coerceImageAssistantText(params: {
-  message: AssistantMessage;
-  provider: string;
-  model: string;
-}): string {
-  const stop = params.message.stopReason;
-  const errorMessage = params.message.errorMessage?.trim();
-  if (stop === "error" || stop === "aborted") {
-    throw new Error(
-      errorMessage
-        ? `Image model failed (${params.provider}/${params.model}): ${errorMessage}`
-        : `Image model failed (${params.provider}/${params.model})`,
-    );
-  }
-  if (errorMessage) {
-    throw new Error(`Image model failed (${params.provider}/${params.model}): ${errorMessage}`);
-  }
-  const text = extractAssistantText(params.message);
-  if (text.trim()) {
-    return text.trim();
-  }
-  throw new Error(`Image model returned no text (${params.provider}/${params.model}).`);
 }
 
 /**

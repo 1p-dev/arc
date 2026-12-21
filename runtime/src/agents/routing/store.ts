@@ -316,6 +316,8 @@ function migrate(db: DatabaseSync): void {
       disabled_kinds_json TEXT,
       strategy_json TEXT NOT NULL,
       placement TEXT,
+      harness_sign_in_refs_json TEXT,
+      allowed_harnesses_json TEXT,
       position INTEGER NOT NULL DEFAULT 0,
       created_at INTEGER NOT NULL,
       updated_at INTEGER NOT NULL
@@ -342,6 +344,10 @@ function migrate(db: DatabaseSync): void {
   addColumnIfMissing(db, "routing_lists", "on_limit", "TEXT");
   // Per-pool account placement override ("spread" | "fill" | "reserve"; NULL = inherit install-wide): added after the table; the previous image ignores it.
   addColumnIfMissing(db, "account_pools", "placement", "TEXT");
+  // Ordered machine sign-in account ids referenced by this pool (NULL = none): added after the table; the previous image ignores it.
+  addColumnIfMissing(db, "account_pools", "harness_sign_in_refs_json", "TEXT");
+  // Optional exact list of permitted harness ids ("arc" | HarnessId; NULL = all compatible): added after the table; the previous image ignores it.
+  addColumnIfMissing(db, "account_pools", "allowed_harnesses_json", "TEXT");
   // Any switch but "off" clears off_from, whichever build writes it: the previous image after a rollback updates the
   // switch without knowing the column, and a value kept from an earlier off must never stand for a later one.
   db.exec(`

@@ -205,7 +205,7 @@ describe("Admin Harnesses two-mode UI & LLM Endpoints tab", () => {
     expect(container.querySelector("[data-routing-grip]")).toBeNull();
   });
 
-  it("renders Mode 2 Machine-signed-in Antigravity with paired Sidekick machines, quota state, active vs stale sessions, and default machine picker", async () => {
+  it("renders Mode 2 Machine-signed-in Antigravity with paired Sidekick machines, quota state, active vs stale sessions, and no default machine picker", async () => {
     const { container } = render(
       <MemoryRouter initialEntries={["/admin/harnesses/antigravity"]}>
         <AdminHarnesses />
@@ -215,6 +215,7 @@ describe("Admin Harnesses two-mode UI & LLM Endpoints tab", () => {
     await screen.findAllByText("workstation-1-wsl");
     expect(container.querySelector('[data-harness-mode="machine-signed-in"]')).not.toBeNull();
     expect(container.querySelector("[data-harness-machines]")).not.toBeNull();
+    expect(container.querySelector("[data-harness-default-machine-row]")).toBeNull();
     expect(container.querySelector("[data-harness-pool-binding]")).toBeNull();
     expect(container.querySelector("[data-stale-sessions-notice]")?.textContent).toContain("1 stale session");
     const pcRow = container.querySelector('[data-harness-machine="node-pc-1"]') as HTMLElement;

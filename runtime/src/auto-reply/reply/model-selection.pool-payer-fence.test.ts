@@ -306,6 +306,25 @@ describe("channel turn pool payer fence", () => {
       // Under pool-project (anthropic only), openai/gpt-5 is not in pool so reconciliation repins it to anthropic;
       // if pool-outside (openai only) had leaked, openai/gpt-5 would stay pinned!
       expect(stored?.provider).toBe("anthropic");
+
+      // Case 4: an untyped resolvedPool passed through the public plugin-SDK resolveStoredModelOverride
+      // is stripped at the boundary and still resolves under pool-project, never pool-outside.
+      const untypedEntry: SessionEntry = {
+        sessionId: "inh-override-untyped",
+        updatedAt: Date.now(),
+        poolId: "pool-outside",
+        poolAssignedBy: "inherited",
+        providerOverride: "openai",
+        modelOverride: "gpt-5",
+      };
+      const untypedParams = {
+        sessionEntry: untypedEntry,
+        sessionKey: inheritedKey,
+        cfg,
+        resolvedPool: { poolId: "pool-outside", source: "session_explicit" },
+      };
+      const storedWithUntypedPool = resolveStoredModelOverride(untypedParams);
+      expect(storedWithUntypedPool?.provider).toBe("anthropic");
     } finally {
       if (prevAgentDir === undefined) {
         delete process.env.PLAYER_ONE_AGENT_DIR;

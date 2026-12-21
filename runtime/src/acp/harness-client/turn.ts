@@ -10,6 +10,11 @@
 
 import { harnessSignIn } from "../../agents/harnesses/sign-in.js";
 import type { HarnessDefinition } from "../../canon/harnesses/index.js";
+import {
+  failedTurnProxyCallMessage,
+  harnessTurnEndpointCalls,
+  type HarnessTurnEndpointCalls,
+} from "../../commands/acp-turn-endpoint-usage.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { HarnessTurnUsage } from "../../sessions/harness-turn-usage.js";
 import type { AcpRuntimeEvent, AcpSteerOutcome } from "../runtime/types.js";
@@ -19,7 +24,7 @@ import type { HarnessLiveSession } from "./live-session.js";
 import { harnessNoticeText, readHarnessFailureNotice, readHarnessUpdateNotice } from "./notices.js";
 import { withoutHarnessSessionSecrets } from "./session-facts.js";
 import { usesSessionPromptSteering } from "./steering.js";
-import { describeHarnessFailure } from "./turn-failure.js";
+import { describeHarnessFailure, harnessFailureEndpoint } from "./turn-failure.js";
 
 const log = createSubsystemLogger("harness-client");
 
@@ -116,9 +121,15 @@ export async function* runHarnessTurn(params: {
   cancelGraceMs?: number;
   /** The prompt failed (not stopped): its error as the adapter gave it, for a reader of its record. Never throws. */
   onFailure?: (error: unknown) => void;
+  /** Clock override for tests. */
+  now?: () => number;
+  /** Endpoint proxy-call outcome reader for the active turn; defaults to `harnessTurnEndpointCalls`. */
+  readEndpointCalls?: (query: { sessionKey: string; sinceMs: number }) => HarnessTurnEndpointCalls | undefined;
 }): AsyncGenerator<AcpRuntimeEvent> {
   const { session } = params;
   const { definition } = session.plan;
+  const now = params.now ?? Date.now;
+  const turnStartedAt = now();
   const events = new TurnEvents();
   let stopped = false;
   let failed = false;
@@ -128,6 +139,7 @@ export async function* runHarnessTurn(params: {
   let nextPromptId = 2;
   let accumulatedUsage: HarnessTurnUsage | undefined;
   let lastTextChunk: string | undefined;
+  let lastOutputAt: number | undefined;
   let handoff:
     | {
         fromId: number;
@@ -152,6 +164,15 @@ export async function* runHarnessTurn(params: {
       const terminalError = matchTerminalErrorChunk(lastTextChunk, definition.acp.terminalErrorChunks);
       if (terminalError) {
         finishWithError(new Error(terminalError));
+        return;
+      }
+      const readCalls = params.readEndpointCalls ?? harnessTurnEndpointCalls;
+      const proxyFailure = failedTurnProxyCallMessage(
+        readCalls({ sessionKey: session.plan.sessionKey, sinceMs: turnStartedAt }),
+        lastOutputAt,
+      );
+      if (proxyFailure) {
+        finishWithError(new Error(proxyFailure));
         return;
       }
     }
@@ -201,6 +222,7 @@ export async function* runHarnessTurn(params: {
                 harness: definition.id,
                 command: definition.acp.command,
                 error,
+                endpoint: harnessFailureEndpoint(session.plan.sessionKey),
               }),
             ),
           },
@@ -302,8 +324,10 @@ export async function* runHarnessTurn(params: {
       if (event) {
         if (event.type === "text_delta" && event.text.trim()) {
           lastTextChunk = event.text;
+          lastOutputAt = now();
         } else if (event.type === "tool_call") {
           lastTextChunk = undefined;
+          lastOutputAt = now();
         }
         events.push(event);
       }

@@ -198,7 +198,9 @@ describe("routing simulate: the deciding level", () => {
         sessionPoolInheritedFromOperator: true,
       });
       expect(res.status).toBe("ok");
-      const sentContext = (mockSimulateAnswer.lastRoutingTestParams as { context?: Record<string, unknown> })?.context;
+      const sentContext = (
+        mockSimulateAnswer.lastRoutingTestParams as { context?: Record<string, unknown> } | undefined
+      )?.context;
       expect(sentContext).toBeDefined();
       expect(sentContext?.poolId).toBeUndefined();
       expect(sentContext?.resolvedPool).toBeUndefined();

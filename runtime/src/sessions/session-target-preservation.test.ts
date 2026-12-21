@@ -514,7 +514,7 @@ describe("ACP resolve, handover, and chat-open compatibility", () => {
     };
 
     const legacyManager = new AcpSessionManager({
-      ...({} as never),
+      ...DEFAULT_DEPS,
       readSessionEntry: () => ({
         cfg: BASE_CFG,
         storePath,
@@ -530,7 +530,7 @@ describe("ACP resolve, handover, and chat-open compatibility", () => {
     });
 
     const corruptManager = new AcpSessionManager({
-      ...({} as never),
+      ...DEFAULT_DEPS,
       readSessionEntry: () => ({
         cfg: BASE_CFG,
         storePath,
@@ -624,11 +624,11 @@ describe("ACP resolve, handover, and chat-open compatibility", () => {
       sessionTarget: { version: 1, kind: "harness", harness: "claude" } as never,
     };
     await expect(readHarnessAgentRouting(AGY_ACP_KEY, { cfg: BASE_CFG, entry: corruptEntry })).rejects.toThrow(
-      /stored session target.*is invalid/i,
+      /recorded run place can't be read/i,
     );
     await expect(
       readHarnessSessionStart({ cfg: BASE_CFG, sessionKey: AGY_ACP_KEY, cwd: undefined, entry: corruptEntry }),
-    ).rejects.toThrow(/stored session target.*is invalid/i);
+    ).rejects.toThrow(/recorded run place can't be read/i);
     expect(
       await openHarnessAgentChat({
         cfg: BASE_CFG,
@@ -699,7 +699,7 @@ describe("ACP resolve, handover, and chat-open compatibility", () => {
         runtimeSessionName: `${input.sessionKey}:${input.mode}:runtime`,
       }),
     );
-    const runTurn = vi.fn(async function* () {
+    const runTurn = vi.fn<AcpRuntime["runTurn"]>(async function* () {
       yield { type: "done" as const };
     });
     const cancel = vi.fn(async () => {});
@@ -899,7 +899,7 @@ describe("ACP resolve, handover, and chat-open compatibility", () => {
       }),
     ).rejects.toMatchObject({
       code: "ACP_SESSION_INIT_FAILED",
-      message: expect.stringMatching(/stored session target.*is invalid/i),
+      message: expect.stringMatching(/recorded run place can't be read/i),
     });
     await settleMicrotasks();
 
@@ -949,7 +949,7 @@ describe("ACP resolve, handover, and chat-open compatibility", () => {
     entries.set(SEEDED_CLAUDE_KEY, restoredEntry);
     let enteredTurn = false;
     let turnAborted = false;
-    runTurn.mockImplementationOnce(async function* (input: { signal?: AbortSignal }) {
+    runTurn.mockImplementationOnce(async function* (input) {
       enteredTurn = true;
       await new Promise<void>((resolve) => {
         if (input.signal?.aborted) {
@@ -1105,7 +1105,7 @@ describe("ACP resolve, handover, and chat-open compatibility", () => {
           ...current,
           sessionTarget: { version: 99, kind: "harness" } as never,
         }),
-        pattern: /stored session target.*is invalid/i,
+        pattern: /recorded run place can't be read/i,
       },
       {
         label: "native",
@@ -1182,6 +1182,81 @@ describe("ACP resolve, handover, and chat-open compatibility", () => {
         reason: "test-cleanup",
         requireAcpSession: false,
       });
+    }
+  });
+
+  it("redacts raw node and sign-in profile ids from caller-facing errors on a damaged stored target", async () => {
+    await setAgentHarness({
+      ...defaultAgentHarnessRow("agy-two", "antigravity"),
+      machine: "work-box",
+      signInHome: "agy-d1",
+    });
+    const rawNodeId = "node-secret-99";
+    const rawOtherNodeId = "node-other-88";
+    const rawProfileId = `sidekick:${rawOtherNodeId}:google-antigravity`;
+    const damagedEntry: SessionEntry = {
+      sessionId: "s-damaged-ids",
+      updatedAt: 200,
+      acp: {
+        backend: "acpx",
+        agent: "antigravity",
+        runtimeSessionName: "rt-damaged",
+        mode: "persistent",
+        state: "idle",
+        lastActivityAt: 200,
+      },
+      sessionTarget: {
+        version: 1,
+        kind: "harness",
+        sessionKey: AGY_ACP_KEY,
+        agentId: "agy-two",
+        harness: "antigravity",
+        place: { kind: "sidekick", name: "work-box", nodeId: rawNodeId },
+        signIn: { provider: "google-antigravity", profileId: rawProfileId },
+        recordedAt: 200,
+      } as never,
+    };
+
+    const expected = "This chat's recorded run place can't be read; open a new chat.";
+
+    const openRes = await openHarnessAgentChat({
+      cfg: BASE_CFG,
+      sessionKey: AGY_ACP_KEY,
+      readEntry: () => damagedEntry,
+      byPerson: true,
+    });
+    expect(openRes).toEqual({ kind: "refused", message: expected });
+    expect(openRes.kind === "refused" ? openRes.message : "").not.toContain(rawNodeId);
+    expect(openRes.kind === "refused" ? openRes.message : "").not.toContain(rawOtherNodeId);
+
+    const mgr = new AcpSessionManager({
+      ...DEFAULT_DEPS,
+      readSessionEntry: () => ({
+        storePath,
+        cfg: BASE_CFG,
+        sessionKey: AGY_ACP_KEY,
+        storeSessionKey: AGY_ACP_KEY,
+        entry: damagedEntry,
+        acp: damagedEntry.acp,
+      }),
+    });
+    const resolved = mgr.resolveSession({ cfg: BASE_CFG, sessionKey: AGY_ACP_KEY });
+    expect(resolved.kind).toBe("stale");
+    if (resolved.kind === "stale") {
+      expect(resolved.error.message).toBe(expected);
+      expect(resolved.error.message).not.toContain(rawNodeId);
+      expect(resolved.error.message).not.toContain(rawOtherNodeId);
+    }
+
+    await expect(readHarnessAgentRouting(AGY_ACP_KEY, { cfg: BASE_CFG, entry: damagedEntry })).rejects.toThrow(
+      expected,
+    );
+    try {
+      await readHarnessAgentRouting(AGY_ACP_KEY, { cfg: BASE_CFG, entry: damagedEntry });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      expect(msg).not.toContain(rawNodeId);
+      expect(msg).not.toContain(rawOtherNodeId);
     }
   });
 });

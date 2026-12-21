@@ -564,7 +564,11 @@ describe("session target preservation across reset and repoint", () => {
     const adoptTool = createSessionsAdoptTool({
       agentId: "main",
       sessionKey: "agent:main:main",
-      operatorDeviceTurn: { sessionKey: "agent:main:main", agentId: "main", origin: { origin: "operator" } },
+      operatorDeviceTurn: {
+        sessionKey: "agent:main:main",
+        agentId: "main",
+        origin: { origin: "operator", passedOn: false },
+      },
     });
 
     // Native target + genuinely different transcript file on disk (`transcriptIdentityChanged === true`) succeeds and keeps target.

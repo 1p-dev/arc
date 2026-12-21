@@ -22,7 +22,7 @@ import {
 } from "../../agents/auth-profiles/routability.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { harnessProviderOf } from "../../agents/harness-model.js";
-import { emptyFailClosedPool } from "../../agents/routing/active-pool.js";
+import { emptyFailClosedPool, resolveInheritedPoolIdForChild } from "../../agents/routing/active-pool.js";
 import { isPoolFenceSeen, isRoutingStoreAvailable } from "../../agents/routing/pool-fence-seen.js";
 import {
   type AccountPool,
@@ -31,7 +31,7 @@ import {
   readAccountPool,
   readAgentPoolStrict,
 } from "../../agents/routing/pools-store.js";
-import { resolveSessionPoolChoice } from "../../agents/routing/session-pool-rule.js";
+import { normalizePoolRuleRef, resolveSessionPoolChoice } from "../../agents/routing/session-pool-rule.js";
 import { phraseCanBill } from "../../canon/billing-phrase.js";
 import { harnessDefinitionOf, isEndpointRoutedHarness } from "../../canon/harnesses/index.js";
 import type { PlayerOneConfig } from "../../config/config.js";
@@ -43,6 +43,7 @@ import {
   type ProjectPoolReadResult,
   readProjectPoolPolicyStrict,
   readSessionProjectId,
+  readSessionProjectIdStrict,
 } from "../../projects/pool-read.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { loadSessionEntry } from "../session-utils.lookup.js";
@@ -243,6 +244,7 @@ export function resolveEffectiveHarnessPool(
         ...(scope?.sessionPoolInheritedFromOperator ? { sessionPoolInheritedFromOperator: true as const } : {}),
         ...(scope?.agentId ? { agentId: scope.agentId } : {}),
         ...(projectId ? { projectId } : {}),
+        fenceUnconfiguredProjectSessionPool: true,
       },
       {
         readProjectPoolPolicyStrict: readProjectPolicy,
@@ -373,6 +375,74 @@ export function resolveHarnessScopeForSession(params: {
     ...(sessionPoolAssignedBy ? { sessionPoolAssignedBy } : {}),
     ...(sessionPoolInheritedFromOperator ? { sessionPoolInheritedFromOperator: true as const } : {}),
     ...(projectId ? { projectId } : {}),
+    ...(agentId ? { agentId } : {}),
+  };
+}
+
+/**
+ * Derive `HarnessPoolScope` for a harness teammate start before the child
+ * session exists, mirroring the pool inheritance applied at spawn time
+ * (`resolveInheritedPoolIdForChild`) and the server-side operator-covering mark
+ * stamped by `sessions.patch`.
+ */
+export function resolveHarnessScopeForStart(
+  params: {
+    starterSessionKey: string;
+    agentId: string;
+    projectId?: string;
+  },
+  deps: {
+    loadSessionEntry?: typeof loadSessionEntry;
+  } = {},
+): HarnessPoolScope {
+  const rawStarterKey = params.starterSessionKey.trim();
+  const agentId = params.agentId.trim();
+  let canonicalStarterKey = rawStarterKey;
+  let starterEntry:
+    | {
+        poolId?: string;
+        poolAssignedBy?: SessionPoolAssignedBy;
+        poolInheritedFromOperator?: true;
+        poolCoversChildren?: boolean;
+      }
+    | undefined;
+  if (rawStarterKey) {
+    const loaded = (deps.loadSessionEntry ?? loadSessionEntry)(rawStarterKey);
+    starterEntry = loaded.entry;
+    if (loaded.canonicalKey?.trim()) {
+      canonicalStarterKey = loaded.canonicalKey.trim();
+    }
+  }
+  const explicitProjectId = params.projectId?.trim() || undefined;
+  const startProjectId =
+    explicitProjectId ??
+    (canonicalStarterKey ? readSessionProjectIdStrict(canonicalStarterKey) : undefined) ??
+    DEFAULT_PROJECT_ID;
+  const parentAgentId = canonicalStarterKey ? resolveAgentIdFromSessionKey(canonicalStarterKey) : undefined;
+  const inheritedPoolId = resolveInheritedPoolIdForChild({
+    parentSessionPoolId: starterEntry?.poolId,
+    parentSessionPoolAssignedBy: starterEntry?.poolAssignedBy,
+    parentSessionPoolInheritedFromOperator: starterEntry?.poolInheritedFromOperator,
+    parentSessionPoolCoversChildren: starterEntry?.poolCoversChildren,
+    parentAgentId,
+    parentProjectId: startProjectId,
+  });
+  const normalizedInherited = normalizePoolRuleRef(inheritedPoolId);
+  const normalizedParentPool = normalizePoolRuleRef(starterEntry?.poolId);
+  const inheritedFromOperator =
+    Boolean(normalizedInherited) &&
+    normalizedParentPool === normalizedInherited &&
+    (starterEntry?.poolAssignedBy === "operator" || starterEntry?.poolInheritedFromOperator === true) &&
+    starterEntry?.poolCoversChildren !== false;
+  return {
+    ...(normalizedInherited
+      ? {
+          sessionPoolId: normalizedInherited,
+          sessionPoolAssignedBy: "inherited" as const,
+          ...(inheritedFromOperator ? { sessionPoolInheritedFromOperator: true as const } : {}),
+        }
+      : {}),
+    projectId: startProjectId,
     ...(agentId ? { agentId } : {}),
   };
 }
