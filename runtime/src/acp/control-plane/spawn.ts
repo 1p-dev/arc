@@ -11,6 +11,18 @@ import { getAcpSessionManager } from "./manager.js";
 
 const log = createSubsystemLogger("acp/spawn");
 const CLEANUP_DELETE_TIMEOUT_MS = 30_000;
+/**
+ * How long after a timed-out sessions.patch the cleanup looks once more for
+ * its row: the client gave up, but the server's queued write can still land.
+ */
+export const LATE_ORPHAN_RECHECK_MS = 30_000;
+
+type LateOrphanRecheck = {
+  timer: NodeJS.Timeout;
+  run: () => Promise<void>;
+};
+
+const pendingLateOrphanRechecks = new Set<LateOrphanRecheck>();
 
 export type AcpSpawnRuntimeCloseHandle = {
   runtime: {
@@ -156,6 +168,17 @@ export async function cleanupFailedAcpSpawn(params: {
     // holds an uninitialized row created by this start so a refused failIfExists or label clash
     // never deletes an unrelated row.
     const existing = SessionStore.get(storePath, params.sessionKey);
+    if (!existing) {
+      // Nothing yet, but a timed-out patch may still be queued on the server:
+      // look once more later, or its row lands afterwards with no owner.
+      scheduleLateOrphanRecheck({
+        storePath,
+        agentId,
+        sessionKey: params.sessionKey,
+        expectedSpawnedBy: params.expectedSpawnedBy,
+      });
+      return;
+    }
     if (
       !canDeleteOrphanRow({
         entry: existing,
@@ -191,7 +214,7 @@ export async function cleanupFailedAcpSpawn(params: {
       sessionKey: params.sessionKey,
       sessionCreated,
       expectedSpawnedBy: params.expectedSpawnedBy,
-      deleteError,
+      why: `sessions.delete failed: ${String(deleteError)}`,
     });
     if (!removedLocally) {
       await releaseFailedSpawnLabelBestEffort(params);
@@ -210,7 +233,10 @@ async function deleteFailedSpawnRowInProcessFallback(params: {
   sessionKey: string;
   sessionCreated: boolean;
   expectedSpawnedBy?: string;
-  deleteError: unknown;
+  /** Why the gateway path was skipped, for the log line. */
+  why: string;
+  /** Only the locked compare-and-delete on the row's sessionId; never a plain delete. */
+  requireSessionId?: boolean;
 }): Promise<boolean> {
   try {
     const survivor = SessionStore.get(params.storePath, params.sessionKey);
@@ -225,12 +251,21 @@ async function deleteFailedSpawnRowInProcessFallback(params: {
     ) {
       return false;
     }
-    const deleted = survivor.sessionId?.trim()
-      ? (await SessionStore.deleteIfSessionId(params.storePath, params.sessionKey, survivor.sessionId)).deleted
+    // The stored value, untrimmed: the compare-and-delete matches it exactly.
+    const sessionId = survivor.sessionId?.trim() ? survivor.sessionId : undefined;
+    if (!sessionId && params.requireSessionId) {
+      return false;
+    }
+    const deleted = sessionId
+      ? (await SessionStore.deleteIfSessionId(params.storePath, params.sessionKey, sessionId)).deleted
       : (await SessionStore.delete(params.storePath, [params.sessionKey])) > 0;
     if (deleted) {
+      // The store delete removes only the row: unlike sessions.delete it leaves
+      // the transcript file and, once the start had created the session, the
+      // requester's child-index entry.
       log.warn(
-        `acp-spawn: sessions.delete failed for ${params.sessionKey}; removed orphan session row via SessionStore fallback: ${String(params.deleteError)}`,
+        `acp-spawn: removed orphan session row ${params.sessionKey} via SessionStore fallback (${params.why}); ` +
+          `left in place: transcript file${params.sessionCreated ? ", requester child-index entry" : ""}`,
       );
       return true;
     }
@@ -250,6 +285,56 @@ async function deleteFailedSpawnRowInProcessFallback(params: {
  * label field; the store row check avoids re-creating a row that a slow
  * server-side delete removed after the client call timed out.
  */
+function scheduleLateOrphanRecheck(params: {
+  storePath: string;
+  agentId: string | undefined;
+  sessionKey: string;
+  expectedSpawnedBy?: string;
+}): void {
+  const recheck: LateOrphanRecheck = {
+    timer: undefined as unknown as NodeJS.Timeout,
+    run: async () => {
+      clearTimeout(recheck.timer);
+      if (!pendingLateOrphanRechecks.delete(recheck)) {
+        return;
+      }
+      // Same guard as the first look (spawnedBy match, no entry.acp, no
+      // assistant reply), then only the locked compare-and-delete.
+      await deleteFailedSpawnRowInProcessFallback({
+        storePath: params.storePath,
+        agentId: params.agentId,
+        sessionKey: params.sessionKey,
+        sessionCreated: false,
+        expectedSpawnedBy: params.expectedSpawnedBy,
+        why: `row landed after a timed-out sessions.patch`,
+        requireSessionId: true,
+      });
+    },
+  };
+  // unref: one pending look must never hold the gateway open at shutdown.
+  recheck.timer = setTimeout(() => void recheck.run(), LATE_ORPHAN_RECHECK_MS);
+  recheck.timer.unref?.();
+  pendingLateOrphanRechecks.add(recheck);
+}
+
+/** Run every pending late orphan re-check now, in place of its timer. */
+export async function runLateOrphanRechecksForTests(): Promise<void> {
+  await Promise.all([...pendingLateOrphanRechecks].map((recheck) => recheck.run()));
+}
+
+/** Drop every pending late orphan re-check without running it. */
+export function clearLateOrphanRechecksForTests(): void {
+  for (const recheck of pendingLateOrphanRechecks) {
+    clearTimeout(recheck.timer);
+  }
+  pendingLateOrphanRechecks.clear();
+}
+
+/** Pending late orphan re-checks, for tests. */
+export function pendingLateOrphanRecheckTimersForTests(): NodeJS.Timeout[] {
+  return [...pendingLateOrphanRechecks].map((recheck) => recheck.timer);
+}
+
 async function releaseFailedSpawnLabelBestEffort(params: { cfg: PlayerOneConfig; sessionKey: string }): Promise<void> {
   try {
     const agentId = parseAgentSessionKey(params.sessionKey)?.agentId;

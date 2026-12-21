@@ -82,6 +82,8 @@ const ensureSessionTranscriptHeaderSpy = vi.spyOn(sessionTranscript, "ensureSess
 const chooseSessionHarnessModelSpy = vi.spyOn(acpRuntimeControls, "chooseSessionHarnessModel");
 
 const { ACP_SPAWN_SESSION_ACCEPTED_NOTE, spawnAcpDirect } = await import("./acp-spawn.js");
+const { clearLateOrphanRechecksForTests, pendingLateOrphanRecheckTimersForTests, runLateOrphanRechecksForTests } =
+  await import("../acp/control-plane/spawn.js");
 type SpawnRequest = Parameters<typeof spawnAcpDirect>[0];
 type SpawnContext = Parameters<typeof spawnAcpDirect>[1];
 
@@ -247,6 +249,7 @@ describe("spawnAcpDirect", () => {
   });
 
   afterEach(() => {
+    clearLateOrphanRechecksForTests();
     clearRuntimeConfigSnapshot();
     closePlayerOneDb();
   });
@@ -1019,6 +1022,70 @@ describe("spawnAcpDirect", () => {
         expect(
           gatewayRequests().some((request) => request.method === "sessions.patch" && request.params?.label === null),
         ).toBe(false);
+      } finally {
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+      }
+    });
+
+    it("removes a row that lands after the first check once the delayed re-check runs", async () => {
+      const os = await import("node:os");
+      const fs = await import("node:fs");
+      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "acp-spawn-late-row-"));
+      const storePath = path.join(tmpDir, "sessions.json");
+      resolveStorePathSpy.mockReturnValue(storePath);
+      isLabelTakenSpy.mockRestore();
+
+      const patchedKeys: string[] = [];
+      hoisted.callGatewayMock.mockImplementation(async (argsUnknown: unknown) => {
+        const args = argsUnknown as { method?: string; params?: Record<string, unknown> };
+        if (args.method === "sessions.patch" && args.params?.failIfExists) {
+          // The client gives up; the server's write is still queued.
+          patchedKeys.push(String(args.params?.key ?? ""));
+          throw new Error("gateway timeout after 10000ms");
+        }
+        if (args.method === "sessions.delete") {
+          throw new Error("unexpected sessions.delete");
+        }
+        return {};
+      });
+
+      try {
+        const ours = await spawnAcpDirect(createSpawnRequest({ label: "late-ours" }), createRequesterContext());
+        const theirs = await spawnAcpDirect(createSpawnRequest({ label: "late-theirs" }), createRequesterContext());
+        expect(ours.status).toBe("error");
+        expect(theirs.status).toBe("error");
+        const [oursKey, theirsKey] = patchedKeys;
+        // The first look found nothing, so nothing was deleted yet.
+        expect(gatewayRequests().some((request) => request.method === "sessions.delete")).toBe(false);
+        const timers = pendingLateOrphanRecheckTimersForTests();
+        expect(timers).toHaveLength(2);
+        // One pending look never holds the process open.
+        expect(timers.every((timer) => !timer.hasRef())).toBe(true);
+
+        // The queued writes land after the first look: one is this start's
+        // row, the other has since been taken by another starter.
+        await sessionConfig.SessionStore.upsert(storePath, oursKey, {
+          sessionId: "sess-late-ours",
+          updatedAt: Date.now(),
+          spawnedBy: STARTER,
+          label: "late-ours",
+        });
+        await sessionConfig.SessionStore.upsert(storePath, theirsKey, {
+          sessionId: "sess-late-theirs",
+          updatedAt: Date.now(),
+          spawnedBy: "agent:other:main",
+          label: "late-theirs",
+        });
+        expect(realSessionStoreGet(storePath, oursKey)).toBeDefined();
+
+        await runLateOrphanRechecksForTests();
+
+        expect(realSessionStoreGet(storePath, oursKey)).toBeUndefined();
+        expect(sessionConfig.SessionStore.isLabelTaken(storePath, "late-ours")).toBe(false);
+        expect(realSessionStoreGet(storePath, theirsKey)?.sessionId).toBe("sess-late-theirs");
+        expect(pendingLateOrphanRecheckTimersForTests()).toHaveLength(0);
+        // Still the store path only: sessions.delete was never called.
+        expect(gatewayRequests().some((request) => request.method === "sessions.delete")).toBe(false);
       } finally {
         fs.rmSync(tmpDir, { recursive: true, force: true });
       }
