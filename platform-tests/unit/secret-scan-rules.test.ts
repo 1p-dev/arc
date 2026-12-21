@@ -142,4 +142,101 @@ describe("secret-scan generic-secret and allowedEmailDomains", () => {
       expect(res.out, c.label).toContain("hardcoded secret assignment");
     }
   });
+
+  it("catches secrets on lines longer than 5,000 characters, including built bundles and window boundaries", () => {
+    const pad = (len: number) => "a".repeat(len);
+    const awsKey = ["AKIA", "IOSFODNN7", "EXAMPLE"].join("");
+    const ghToken = ["ghp_", "1234567890", "abcdefghij", "KLMNOPQRST", "uvwxyz"].join("");
+    const email = ["person", "1p.dev"].join("@");
+
+    // 1. Secret past 5,000 chars in a tracked bundle path (runtime/assets/apps/chat-thread.js).
+    const bundleRel = "runtime/assets/apps/chat-thread.js";
+    fs.mkdirSync(path.join(repo, path.dirname(bundleRel)), { recursive: true });
+    const bundleLine = `${pad(6000)};var k="${awsKey}";${pad(1500)}\n`;
+    fs.writeFileSync(path.join(repo, bundleRel), bundleLine);
+    git("add", bundleRel);
+    try {
+      const res = spawnSync(process.execPath, [SCRIPT], { cwd: repo, encoding: "utf8" });
+      const out = `${res.stdout}${res.stderr}`;
+      expect(res.status, out).toBe(1);
+      expect(out).toContain("AWS access key id");
+      expect(out).toContain("1 finding(s)");
+    } finally {
+      git("reset", "-q", "HEAD", "--", bundleRel);
+      fs.rmSync(path.join(repo, bundleRel), { force: true });
+    }
+
+    // 2. Secret straddling the 4,096-character window boundary is caught once (not missed or duplicated).
+    const boundaryLine = `${pad(4080)};"${ghToken}";${pad(2000)}\n`;
+    const boundaryRes = scanStaged(boundaryLine, "js");
+    expect(boundaryRes.status, boundaryRes.out).toBe(1);
+    expect(boundaryRes.out).toContain("GitHub token");
+    expect(boundaryRes.out).toContain("1 finding(s)");
+
+    // 3. Secret inside the 256-character overlap region is deduplicated to a single finding.
+    const overlapLine = `${pad(3900)};"${awsKey}";${pad(2000)}\n`;
+    const overlapRes = scanStaged(overlapLine, "js");
+    expect(overlapRes.status, overlapRes.out).toBe(1);
+    expect(overlapRes.out).toContain("AWS access key id");
+    expect(overlapRes.out).toContain("1 finding(s)");
+
+    // 4. Email past 5,000 chars is caught, while secret-scan-ok pragma on a long line still suppresses.
+    const emailLine = `${pad(5500)};"${email}";${pad(500)}\n`;
+    const emailRes = scanStaged(emailLine, "js");
+    expect(emailRes.status, emailRes.out).toBe(1);
+    expect(emailRes.out).toContain("email address (PII)");
+
+    const pragmaLine = `${pad(5500)};"${awsKey}"; // secret-scan-ok\n`;
+    const pragmaRes = scanStaged(pragmaLine, "js");
+    expect(pragmaRes.status, pragmaRes.out).toBe(0);
+
+    // 5. Minified JS code expressions and hyphenated identifiers on long lines do not false-positive,
+    //    while a real OpenAI key on a long line is still caught.
+    const minifiedClean = `${pad(5500)};var o={password:!0,range:!0,search:!0,accessKey:xt,action:null};var id="erilog-sk-prompt-state-selector";\n`;
+    const minifiedRes = scanStaged(minifiedClean, "js");
+    expect(minifiedRes.status, minifiedRes.out).toBe(0);
+
+    const openaiKey = ["sk-", "proj-", "AbCdEfGhIjKlMnOpQrStUvWxYz123456"].join("");
+    const openaiLongLine = `${pad(5500)};var k="${openaiKey}";\n`;
+    const openaiRes = scanStaged(openaiLongLine, "js");
+    expect(openaiRes.status, openaiRes.out).toBe(1);
+    expect(openaiRes.out).toContain("OpenAI API key");
+
+    // 6. Unquoted passwords/tokens with punctuation (`,`, `;`, `(`, `)`, `}`, `!`) in `.env` and `.yaml`
+    //    must still fail (no regression vs base), even without `#` or extra symbols.
+    const bangPw = ["Xk9!", "pQ4#mZ2", "@rT8vN"].join("");
+    const semiPw = ["hT7;", "Lm9nK4", "xQ2pR8vW"].join("");
+    const commaPw = ["Xk9mQ2,", "vL7pR4tZ8", "wN3sB6"].join("");
+    const summerPw = ["Summer(", "9xQ2vL7pR4", "tZ8wN3s)"].join("");
+    const bracePw = ["a8Kd}", "Zq9Lm4Pq8", "Rt6Vw2Zx"].join("");
+    const parenTok = ["Qw8(", "eR3)vN6", "#tY5mK"].join("");
+    for (const [label, ext, line] of [
+      ["env bang password", "env", ["DB_PASSWORD=", bangPw, "\n"].join("")],
+      ["yaml semicolon password", "yaml", ["password: ", semiPw, "\n"].join("")],
+      ["env semicolon password", "env", ["DB_PASSWORD=", semiPw, "\n"].join("")],
+      ["env comma password", "env", ["DB_PASSWORD=", commaPw, "\n"].join("")],
+      ["yaml comma password", "yaml", ["password: ", commaPw, "\n"].join("")],
+      ["env summer paren password", "env", ["DB_PASSWORD=", summerPw, "\n"].join("")],
+      ["yaml summer paren password", "yaml", ["password: ", summerPw, "\n"].join("")],
+      ["env brace password", "env", ["DB_PASSWORD=", bracePw, "\n"].join("")],
+      ["yaml brace password", "yaml", ["password: ", bracePw, "\n"].join("")],
+      ["env paren token", "env", ["API_TOKEN=", parenTok, "\n"].join("")],
+    ] as const) {
+      const res = scanStaged(line, ext);
+      expect(res.status, `${label}: ${res.out}`).toBe(1);
+      expect(res.out, label).toContain("hardcoded secret assignment");
+    }
+
+    // 7. A ~900-char JWT crossing the 4,096-char window boundary (starting at ~3,800) must still be caught.
+    const jwtHeader = ["eyJ", "hbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9"].join("");
+    const jwtPayload = ["eyJ", "sub_".repeat(190), "end"].join("");
+    const jwtSig = "SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c".repeat(3);
+    const longJwt = `${jwtHeader}.${jwtPayload}.${jwtSig}`;
+    expect(longJwt.length).toBeGreaterThan(850);
+    const jwtLine = `${pad(3800)};var t="${longJwt}";${pad(500)}\n`;
+    const jwtRes = scanStaged(jwtLine, "js");
+    expect(jwtRes.status, jwtRes.out).toBe(1);
+    expect(jwtRes.out).toContain("JSON web token");
+    expect(jwtRes.out).toContain("1 finding(s)");
+  });
 });
