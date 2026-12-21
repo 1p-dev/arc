@@ -19,6 +19,7 @@ import {
 import { VERSION } from "../version.js";
 import { buildDeviceAuthPayloadV3 } from "./device-auth.js";
 import { isLoopbackGatewayUrl } from "./handshake-retry.js";
+import { readInProcessGatewayUpgradeToken } from "./in-process-credential.js";
 import { isLoopbackHost, isSecureWebSocketUrl } from "./net.js";
 import {
   ConnectErrorDetailCodes,
@@ -195,8 +196,14 @@ export class GatewayClient {
     const wsOptions: ClientOptions = {
       maxPayload: 25 * 1024 * 1024,
     };
-    const upgradeToken = this.opts.token?.trim(); // secret-scan-ok: reads caller option, not a literal
-    if (upgradeToken && isLoopbackGatewayUrl(url)) {
+    // Inside the gateway process, connecting back to this same gateway, the
+    // header carries the token the gateway resolved at boot: the value its
+    // upgrade check compares against, whatever this client resolved for its
+    // `connect` frame. Otherwise the caller's own token, on loopback only.
+    const upgradeToken = isLoopbackGatewayUrl(url) // secret-scan-ok: reads stored values, not a literal
+      ? (readInProcessGatewayUpgradeToken(url) ?? this.opts.token?.trim())
+      : undefined;
+    if (upgradeToken) {
       // Sent strictly on loopback so the gateway can grant the 30 s loopback
       // handshake window under event-loop load; `connect` frame auth still decides access.
       wsOptions.headers = {

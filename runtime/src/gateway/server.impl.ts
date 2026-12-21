@@ -1361,7 +1361,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
 
   // Clients inside this process (a channel's exec-approval client) connect
   // back with exactly this credential rather than resolving the config again.
-  publishInProcessGatewayCredential(resolvedAuth);
+  publishInProcessGatewayCredential(resolvedAuth, port);
 
   // A bare-metal host shell's CLI cannot resolve a vault-held token (#786), so
   // under systemd the gateway leaves it a copy only the service user can read.
