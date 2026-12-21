@@ -151,6 +151,10 @@ const OPEN_TIMEOUT_MS = 30_000;
 const STOP_WAIT_MS = 15_000;
 const KILL_GRACE_MS = 2_000;
 const DEFAULT_RECONNECT_WINDOW_MS = 60_000;
+/** An open waits for no computer: nothing runs there yet, and a harness resume has its own wait for Sidekick. */
+const OPEN_CALL = { waitForComputer: false } as const;
+/** A stop never waits on a reconnect: a session's stop and the gateway's close are answered at once. */
+const STOP_CALL = { waitForComputer: false } as const;
 const DEFAULT_STREAM_LIMIT_WAIT_MS = 60_000;
 const DEFAULT_STREAM_LIMIT_POLL_MS = 250;
 const MAX_STREAM_LIMIT_POLL_MS = 1_500;
@@ -295,7 +299,7 @@ export async function openNodeProcessStream(
     }
     relay?.end();
     if (tellComputer && streamOpen) {
-      void call(SIDEKICK_PROCESS_STREAM_KILL_VERB, { streamId, graceMs: 0 }, STOP_WAIT_MS);
+      void call(SIDEKICK_PROCESS_STREAM_KILL_VERB, { streamId, graceMs: 0 }, STOP_WAIT_MS, STOP_CALL);
     }
     input?.end();
     try {
@@ -403,7 +407,7 @@ export async function openNodeProcessStream(
       }
     };
     let genBeforeOpen = nodeProcessStreamSlotGeneration(nodeId);
-    opened = await call(SIDEKICK_PROCESS_STREAM_OPEN_VERB, openParams, OPEN_TIMEOUT_MS);
+    opened = await call(SIDEKICK_PROCESS_STREAM_OPEN_VERB, openParams, OPEN_TIMEOUT_MS, OPEN_CALL);
     noteStreamLimitRefusal(opened);
     // Only `process.stream.open` waits out Sidekick's per-connection stream cap (`SIDEKICK_STREAM_LIMIT`): after a roll
     // old streams drain and short-lived setup streams exit within seconds, so waiting for a slot lets resuming sessions
@@ -433,7 +437,7 @@ export async function openNodeProcessStream(
           break;
         }
         genBeforeOpen = nodeProcessStreamSlotGeneration(nodeId);
-        opened = await call(SIDEKICK_PROCESS_STREAM_OPEN_VERB, openParams, OPEN_TIMEOUT_MS);
+        opened = await call(SIDEKICK_PROCESS_STREAM_OPEN_VERB, openParams, OPEN_TIMEOUT_MS, OPEN_CALL);
         noteStreamLimitRefusal(opened);
         continue;
       }
@@ -450,7 +454,7 @@ export async function openNodeProcessStream(
         break;
       }
       genBeforeOpen = nodeProcessStreamSlotGeneration(nodeId);
-      opened = await call(SIDEKICK_PROCESS_STREAM_OPEN_VERB, openParams, OPEN_TIMEOUT_MS);
+      opened = await call(SIDEKICK_PROCESS_STREAM_OPEN_VERB, openParams, OPEN_TIMEOUT_MS, OPEN_CALL);
       noteStreamLimitRefusal(opened);
     }
   } catch (error) {
@@ -507,11 +511,19 @@ export async function openNodeProcessStream(
     if (endReason !== undefined) {
       return;
     }
-    const asked = await call(SIDEKICK_PROCESS_STREAM_KILL_VERB, { streamId, graceMs: KILL_GRACE_MS }, STOP_WAIT_MS);
+    const asked = await call(
+      SIDEKICK_PROCESS_STREAM_KILL_VERB,
+      { streamId, graceMs: KILL_GRACE_MS },
+      STOP_WAIT_MS,
+      STOP_CALL,
+    );
     if (!asked.ok && asked.error.code !== SIDEKICK_STREAM_UNKNOWN) {
       log.warn(`process stream kill not confirmed node=${nodeId} stream=${tag} code=${asked.error.code}`);
     }
-    await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, STOP_WAIT_MS))]);
+    // A kill that never left (the computer is away) has no exit to wait for: Sidekick's lease ends the process there.
+    if (asked.ok || deps.connected(nodeId)) {
+      await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, STOP_WAIT_MS))]);
+    }
     finish("killed", null);
   };
 

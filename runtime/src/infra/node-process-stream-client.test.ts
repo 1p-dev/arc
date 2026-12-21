@@ -9,7 +9,11 @@ vi.mock("../logging/subsystem.js", () => {
   return { createSubsystemLogger: () => logger };
 });
 
-import { isSidekickStreamLimitError, NodeProcessStreamError } from "./node-process-stream-call.js";
+import {
+  isSidekickStreamLimitError,
+  nodeProcessStreamCaller,
+  NodeProcessStreamError,
+} from "./node-process-stream-call.js";
 import {
   openNodeProcessStream,
   processStreamLogTag,
@@ -221,6 +225,103 @@ describe("openNodeProcessStream", () => {
     await vi.waitFor(() => expect(computer.input()).toBe("through the drop"), { timeout: 4_000 });
     expect(stream.endReason()).toBeUndefined();
     await stream.stop();
+  });
+
+  // The gateway's own policy check answers "node not connected" while the node is away
+  // (`gateway/sidekick-transport-deps.ts`): the fakes above leave it out, production does not.
+  const withProductionPolicy = (computer: ReturnType<typeof fakeComputer>) => {
+    computer.deps.allowed = () =>
+      computer.state.connected ? { ok: true } : { ok: false, reason: "node not connected" };
+    return computer;
+  };
+
+  it("waits out a short drop with the production policy check wired in, and goes on", async () => {
+    const computer = withProductionPolicy(fakeComputer());
+    const stream = await openNodeProcessStream(computer.deps, NODE, launch);
+    computer.state.connected = false;
+    const writer = stream.stdin.getWriter();
+    const writing = writer.write(Buffer.from("through the drop"));
+    setTimeout(() => {
+      computer.state.connected = true;
+    }, 600);
+    await writing;
+    await vi.waitFor(() => expect(computer.input()).toBe("through the drop"), { timeout: 4_000 });
+    expect(stream.endReason()).toBeUndefined();
+    await stream.stop();
+  });
+
+  it("keeps an idle stream through a drop that spans a lease renewal", async () => {
+    const computer = withProductionPolicy(fakeComputer());
+    const stream = await openNodeProcessStream(computer.deps, NODE, launch);
+    computer.state.connected = false;
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(stream.endReason()).toBeUndefined();
+    computer.state.connected = true;
+    await vi.waitFor(() =>
+      expect(computer.calls.filter((c) => c.command === "process.stream.write").length).toBeGreaterThan(0),
+    );
+    expect(stream.endReason()).toBeUndefined();
+    await stream.stop();
+  });
+
+  it("gives the stream up as lost when the computer stays away past the window, with the policy wired in", async () => {
+    const computer = withProductionPolicy(fakeComputer());
+    const stream = await openNodeProcessStream(computer.deps, NODE, launch);
+    computer.state.connected = false;
+    const startedAt = Date.now();
+    expect(await stream.exited).toBeNull();
+    expect(stream.endReason()).toBe("lost");
+    expect(Date.now() - startedAt).toBeLessThan(5_000);
+    expect(nodeProcessStreamCount()).toBe(0);
+  }, 10_000);
+
+  it("stops at once while the computer is away: nothing waits for it to come back", async () => {
+    const computer = withProductionPolicy(fakeComputer());
+    const stream = await openNodeProcessStream(computer.deps, NODE, launch);
+    computer.state.connected = false;
+    const writing = stream.stdin
+      .getWriter()
+      .write(Buffer.from("held by the drop"))
+      .catch(() => {});
+    const callsBefore = computer.calls.length;
+    const startedAt = Date.now();
+    await stream.stop();
+    expect(Date.now() - startedAt).toBeLessThan(1_000);
+    expect(stream.endReason()).toBe("killed");
+    // The write held by the drop lets go with the stream, not at the end of the window.
+    await writing;
+    expect(Date.now() - startedAt).toBeLessThan(1_500);
+    expect(computer.calls.length).toBe(callsBefore);
+  });
+
+  it("lets a call waiting for the computer go as soon as its stream ends, and never sends it", async () => {
+    let ended = false;
+    const invoke = vi.fn(async () => ({ ok: true }));
+    const call = nodeProcessStreamCaller({
+      invoke,
+      connected: () => false,
+      allowed: () => ({ ok: false, reason: "node not connected" }),
+      nodeId: NODE,
+      reconnectWindowMs: 60_000,
+      ended: () => ended,
+    });
+    const startedAt = Date.now();
+    const answer = call("process.stream.write", { streamId: "s1", offset: 0, data: "" }, 1_000);
+    setTimeout(() => {
+      ended = true;
+    }, 100);
+    expect(await answer).toMatchObject({ ok: false, error: { code: "UNAVAILABLE" } });
+    expect(Date.now() - startedAt).toBeLessThan(1_500);
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it("still refuses an open at once when the computer is not connected", async () => {
+    const computer = withProductionPolicy(fakeComputer());
+    computer.state.connected = false;
+    const startedAt = Date.now();
+    await expect(openNodeProcessStream(computer.deps, NODE, launch)).rejects.toThrow(/not connected/);
+    expect(Date.now() - startedAt).toBeLessThan(1_000);
+    expect(computer.calls).toEqual([]);
   });
 
   it("gives the stream up when the computer does not come back in the window", async () => {

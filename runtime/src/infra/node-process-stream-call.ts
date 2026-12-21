@@ -51,10 +51,20 @@ export type NodeProcessStreamAllowed = (
 /** The policy said no: as final as the computer's own refusal. */
 export const NODE_COMMAND_NOT_ALLOWED = "NODE_COMMAND_NOT_ALLOWED";
 
+export type NodeProcessStreamCallOptions = {
+  /**
+   * Whether a call made while the computer is away waits for it to come back, inside the reconnect window. Yes by
+   * default, since Sidekick keeps a stream through a short drop. An open (nothing is running there yet) and a stop (it
+   * must never wait on a reconnect, at a gateway's close above all) pass false, and are answered at once.
+   */
+  waitForComputer?: boolean;
+};
+
 export type NodeProcessStreamCall = (
   command: string,
   params: Record<string, unknown>,
   timeoutMs: number,
+  options?: NodeProcessStreamCallOptions,
 ) => Promise<NodeProcessStreamAnswer>;
 
 const RECONNECT_POLL_MS = 500;
@@ -101,7 +111,23 @@ export function nodeProcessStreamCaller(params: {
   ended: () => boolean;
 }): NodeProcessStreamCall {
   const { invoke, connected, allowed, nodeId, reconnectWindowMs, ended } = params;
-  return async (command, callParams, timeoutMs) => {
+  return async (command, callParams, timeoutMs, options) => {
+    const giveUpAt = Date.now() + reconnectWindowMs;
+    if (options?.waitForComputer !== false && !connected(nodeId)) {
+      // A short drop: Sidekick keeps the stream for its lease, so wait for the
+      // computer as a call that lost its answer does, within the same window,
+      // rather than let the policy's "not connected" end the stream. A stream
+      // that ends meanwhile (a stop, a session's abort) stops the wait.
+      while (!connected(nodeId) && Date.now() < giveUpAt && !ended()) {
+        await new Promise((resolve) => setTimeout(resolve, RECONNECT_POLL_MS));
+      }
+      if (!connected(nodeId)) {
+        return {
+          ok: false,
+          error: new NodeProcessStreamError("UNAVAILABLE", "the computer did not come back in time"),
+        };
+      }
+    }
     // The policy is read on every call, so an operator's deny takes effect
     // on a stream already open.
     const verdict = allowed?.(nodeId, command);
@@ -111,7 +137,6 @@ export function nodeProcessStreamCaller(params: {
         error: new NodeProcessStreamError(NODE_COMMAND_NOT_ALLOWED, `node command not allowed: ${verdict.reason}`),
       };
     }
-    const giveUpAt = Date.now() + reconnectWindowMs;
     for (;;) {
       let error: NodeProcessStreamError;
       try {
