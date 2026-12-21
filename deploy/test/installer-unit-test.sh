@@ -1760,7 +1760,7 @@ for script_name in install.sh upgrade.sh restore.sh; do
     "DQ_PLAIN|dq-val" \
     "DQ_COMMENT|dq-val" \
     "DQ_INNER_HASH|dq # kept" \
-    'DQ_ESCAPED|a"b$c\d' \
+    "DQ_ESCAPED|a\"b\$c\\d" \
     "SQ_PLAIN|sq-val" \
     "SQ_COMMENT|sq-val" \
     "SQ_INNER_HASH|sq # kept" \
@@ -1878,8 +1878,11 @@ assert_contains "$out" ".env.pre-upgrade." "8j: forced tar apply failure prints 
 
 # 8k. Clear-text .env.pre-upgrade.* cleanup on success, 0600 creation on failure,
 #     set_env_value mktemp inside TMP_WORK_DIR (not loose in /tmp), and restore.sh .env.pre-restore.* 0600.
+# shellcheck disable=SC2016  # literal source text checks
 assert_not_contains "$(cat "${DEPLOY_DIR}/upgrade.sh")" 'cp -p "$env_file" "$pre_upgrade_candidate"' "8k: upgrade.sh never uses cp -p for .env.pre-upgrade"
+# shellcheck disable=SC2016
 assert_contains "$(cat "${DEPLOY_DIR}/upgrade.sh")" 'install -m 600 "$env_file" "$pre_upgrade_candidate"' "8k: upgrade.sh creates .env.pre-upgrade with install -m 600"
+# shellcheck disable=SC2016
 assert_contains "$(cat "${DEPLOY_DIR}/restore.sh")" 'install -m 600 "${install_dir}/.env" "$prev_env_copy"' "8k: restore.sh creates .env.pre-restore with install -m 600"
 
 # Passing upgrade with smoke-check removes .env.pre-upgrade.*

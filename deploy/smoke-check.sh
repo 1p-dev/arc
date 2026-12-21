@@ -38,7 +38,7 @@ parse_env_value() {
       if [[ "$ch" == "\\" && $((i + 1)) -lt len ]]; then
         next="${val_trimmed:i+1:1}"
         case "$next" in
-          '"'|'$'|'\') out+="$next" ;;
+          '"'|'$'|"\\") out+="$next" ;;
           *) out+="\\$next" ;;
         esac
         i=$((i + 2))
