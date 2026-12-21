@@ -1,6 +1,7 @@
 /**
- * Forget a sign-in home (`home:<name>`) Arc keeps on a paired computer: its account (`<provider>:<nodeId>~<home>`) and
- * the operator's switches for it leave the store, so the home is no longer listed, probed or read for quota. It is
+ * Forget a sign-in home (`home:<name>`) Arc keeps on a paired computer: its account (`<provider>:<nodeId>~<home>`)
+ * leaves the store through `deleteAuthProfile`, and the store's own reconcile drops its switches, rest and parking with
+ * it, so a home added again starts on its defaults. It is no longer listed, probed or read for quota. It is
  * refused while anything still uses the home, and each user is named: an agent whose row runs in it, a pool that lists
  * it among its sign-ins (`harnessSignInRefs`, or a pool whose list cannot be read), or a session open on it now.
  *
@@ -11,7 +12,7 @@
 import { listAgentHarnesses, type AgentHarnessRow } from "../../agents/agent-harness/store.js";
 import { isMachineSignInCredential } from "../../agents/auth-profiles/machine-sign-in-credential.js";
 import { deleteAuthProfile } from "../../agents/auth-profiles/profiles.js";
-import { loadAuthProfileStore, updateAuthProfileStoreWithLock } from "../../agents/auth-profiles/store.js";
+import { loadAuthProfileStore } from "../../agents/auth-profiles/store.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { listAccountPools, type AccountPool } from "../../agents/routing/pools-store.js";
 import { ownSignInProviderOf } from "../../canon/harnesses/index.js";
@@ -50,34 +51,7 @@ export type ForgetSignInHomeDeps = {
   liveSessionsOn: (target: { nodeId: string; home: string }) => string[];
   store?: () => Pick<AuthProfileStore, "profiles">;
   deleteProfile?: (profileId: string) => Promise<{ status: string }>;
-  clearSwitches?: (profileId: string) => Promise<void>;
 };
-
-/** The per-account intent kept beside a credential, keyed by its id: a home added again later starts with none. */
-const SWITCH_KEYS = [
-  "agentUse",
-  "arcUse",
-  "unattendedUse",
-  "othersUse",
-  "operatorDisabled",
-  "usageStats",
-] as const satisfies ReadonlyArray<keyof AuthProfileStore>;
-
-async function clearSwitchesLive(profileId: string): Promise<void> {
-  await updateAuthProfileStoreWithLock({
-    updater: (store) => {
-      let changed = false;
-      for (const key of SWITCH_KEYS) {
-        const map = store[key] as Record<string, unknown> | undefined;
-        if (map && Object.hasOwn(map, profileId)) {
-          delete map[profileId];
-          changed = true;
-        }
-      }
-      return changed;
-    },
-  });
-}
 
 export async function forgetSignInHome(
   params: { harness: string; machine: string; home: string },
@@ -161,13 +135,6 @@ export async function forgetSignInHome(
       code: "store_unavailable",
       message: `The account store could not be written; ${where} was kept.`,
     };
-  }
-  try {
-    await (deps.clearSwitches ?? clearSwitchesLive)(profileId);
-  } catch {
-    // The account is gone but its switches stayed: said in the log, since a home added again under the same id
-    // would start with them.
-    log.warn(`evt=sign-in-home-switches-uncleared profile=${profileId}`);
   }
   log.info(`evt=sign-in-home-forgotten profile=${profileId}`);
   return { ok: true, profileId };

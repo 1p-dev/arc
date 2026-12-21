@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POSIX_PATHS } from "../../acp/harness-client/place/posix.js";
 import type { AcpChannel, AcpLaunch } from "../../acp/harness-client/transport.js";
 import type { AgentHarnessRow } from "../../agents/agent-harness/store.js";
+import { reconcileAuthProfileStoreReferences } from "../../agents/auth-profiles/integrity.js";
 import type { AuthProfileStore, MachineSignInCredential } from "../../agents/auth-profiles/types.js";
 import type { MachineRecord } from "../../machines/types.js";
 import type { NodeListNode } from "../../shared/node-list-types.js";
@@ -261,7 +262,6 @@ describe("signing a home in again, or for the first time", () => {
 describe("forgetting a sign-in home", () => {
   function deps(overrides: Partial<ForgetSignInHomeDeps> = {}): ForgetSignInHomeDeps & {
     deleteProfile: ReturnType<typeof vi.fn>;
-    clearSwitches: ReturnType<typeof vi.fn>;
   } {
     return {
       readMachine: (name) => MACHINES.find((m) => m.name === name),
@@ -270,20 +270,33 @@ describe("forgetting a sign-in home", () => {
       liveSessionsOn: () => [],
       store: () => storeWith({ [HOME_ID]: account("node-wsl", HOME) }),
       deleteProfile: vi.fn(async () => ({ status: "deleted" })),
-      clearSwitches: vi.fn(async () => undefined),
       ...overrides,
     } as ForgetSignInHomeDeps & {
       deleteProfile: ReturnType<typeof vi.fn>;
-      clearSwitches: ReturnType<typeof vi.fn>;
     };
   }
 
-  it("drops the home's account and its switches when nothing uses it", async () => {
+  it("drops the home's account when nothing uses it", async () => {
     const d = deps();
     const result = await forgetSignInHome({ harness: "antigravity", machine: "dev-wsl", home: HOME }, d);
     expect(result).toEqual({ ok: true, profileId: HOME_ID });
     expect(d.deleteProfile).toHaveBeenCalledWith(HOME_ID);
-    expect(d.clearSwitches).toHaveBeenCalledWith(HOME_ID);
+  });
+
+  it("takes the home's switches, rest and parking with its account, so a home added again starts on its defaults", () => {
+    // What deleteAuthProfile's locked write runs on every save: a removed account's switches go with it.
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: { [HOME_ID]: account("node-wsl", HOME) },
+      agentUse: { [HOME_ID]: { allowed: true, by: "operator", at: "2026-12-21T18:00:00.000Z" } },
+      usageStats: { [HOME_ID]: { usageCooldownUntil: NOW + 1 } },
+      operatorDisabled: { [HOME_ID]: { at: NOW } } as AuthProfileStore["operatorDisabled"],
+    };
+    delete store.profiles[HOME_ID];
+    reconcileAuthProfileStoreReferences(store);
+    expect(store.agentUse?.[HOME_ID]).toBeUndefined();
+    expect(store.usageStats?.[HOME_ID]).toBeUndefined();
+    expect(store.operatorDisabled?.[HOME_ID]).toBeUndefined();
   });
 
   it("refuses while an agent runs in it, a pool lists it or a session is open on it, naming each", async () => {
