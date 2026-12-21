@@ -21,6 +21,18 @@ import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 
 const log = createSubsystemLogger("mcp");
 
+type SkillRuntimeModule = typeof import("../../search/hydrate/skill.runtime.js");
+
+let skillRuntimePromise: Promise<SkillRuntimeModule> | null = null;
+
+function loadSkillRuntime(): Promise<SkillRuntimeModule> {
+  skillRuntimePromise ??= import("../../search/hydrate/skill.runtime.js").catch((err: unknown) => {
+    skillRuntimePromise = null;
+    throw err;
+  });
+  return skillRuntimePromise;
+}
+
 export const ARC_WORKER_SKILL = "arc-worker";
 export const ARC_CODING_SKILL = "arc-coding";
 export const ARC_CODING_WORKER_HEADING = "For the worker";
@@ -59,7 +71,7 @@ export async function loadArcHarnessSkill(sessionKey: string, skillName: string)
   const failedEvt = skillName === ARC_WORKER_SKILL ? "arc_worker_skill_failed" : "arc_skill_failed";
   const skillField = skillName === ARC_WORKER_SKILL ? "" : ` skill=${skillName}`;
   try {
-    const { loadSkillBody } = await import("../../search/hydrate/skill.runtime.js");
+    const { loadSkillBody } = await loadSkillRuntime();
     const agentId = resolveAgentIdFromSessionKey(sessionKey);
     const loaded = await loadSkillBody(
       { agentId, sessionKey, workspaceDir: resolveAgentWorkspaceDir(loadConfig(), agentId) },

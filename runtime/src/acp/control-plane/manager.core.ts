@@ -161,6 +161,28 @@ import { SessionActorQueue } from "./session-actor-queue.js";
 
 const log = createSubsystemLogger("acp");
 
+type ManagerHandOverModule = typeof import("./manager.hand-over.js");
+type HarnessEffortsRuntimeModule = typeof import("./harness-efforts.runtime.js");
+
+let managerHandOverPromise: Promise<ManagerHandOverModule> | null = null;
+let harnessEffortsRuntimePromise: Promise<HarnessEffortsRuntimeModule> | null = null;
+
+function loadManagerHandOver(): Promise<ManagerHandOverModule> {
+  managerHandOverPromise ??= import("./manager.hand-over.js").catch((err: unknown) => {
+    managerHandOverPromise = null;
+    throw err;
+  });
+  return managerHandOverPromise;
+}
+
+function loadHarnessEffortsRuntime(): Promise<HarnessEffortsRuntimeModule> {
+  harnessEffortsRuntimePromise ??= import("./harness-efforts.runtime.js").catch((err: unknown) => {
+    harnessEffortsRuntimePromise = null;
+    throw err;
+  });
+  return harnessEffortsRuntimePromise;
+}
+
 const ACP_TURN_TIMEOUT_GRACE_MS = 1_000;
 const ACP_TURN_TIMEOUT_CLEANUP_GRACE_MS = 2_000;
 const ACP_TURN_TIMEOUT_REASON = "turn-timeout";
@@ -3072,7 +3094,7 @@ export class AcpSessionManager {
       getCachedRuntimeState: (sessionKey) => this.getCachedRuntimeState(sessionKey),
       offeredEfforts: async () =>
         await (
-          await import("./harness-efforts.runtime.js")
+          await loadHarnessEffortsRuntime()
         ).harnessTurnEffortLevels({
           cfg: params.cfg,
           sessionKey: params.sessionKey,
@@ -3508,7 +3530,7 @@ export class AcpSessionManager {
     }
     const resolvedEntry = entry !== undefined ? entry : this.deps.readSessionEntry({ cfg, sessionKey })?.entry;
     return await (
-      await import("./manager.hand-over.js")
+      await loadManagerHandOver()
     ).readHarnessAgentRouting(sessionKey, {
       cfg,
       entry: resolvedEntry,
@@ -3535,7 +3557,7 @@ export class AcpSessionManager {
       params.entry !== undefined
         ? params.entry
         : this.deps.readSessionEntry({ cfg: params.cfg, sessionKey: params.sessionKey })?.entry;
-    return await (await import("./manager.hand-over.js")).readHarnessSessionStart({ ...params, entry: resolvedEntry });
+    return await (await loadManagerHandOver()).readHarnessSessionStart({ ...params, entry: resolvedEntry });
   }
 
   /** One structured line per hand-over delivery so operators and logs can see what reached the harness. */

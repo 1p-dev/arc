@@ -247,14 +247,36 @@ export type AcpSessionManagerDeps = {
   streamSlotPollMs?: number;
 };
 
+type ArcTreeRuntimeModule = typeof import("./arc-tree.runtime.js");
+type ArcWorkerSkillModule = typeof import("./arc-worker-skill.js");
+
+let arcTreeRuntimePromise: Promise<ArcTreeRuntimeModule> | null = null;
+let arcWorkerSkillPromise: Promise<ArcWorkerSkillModule> | null = null;
+
+function loadArcTreeRuntime(): Promise<ArcTreeRuntimeModule> {
+  arcTreeRuntimePromise ??= import("./arc-tree.runtime.js").catch((err: unknown) => {
+    arcTreeRuntimePromise = null;
+    throw err;
+  });
+  return arcTreeRuntimePromise;
+}
+
+function loadArcWorkerSkillModule(): Promise<ArcWorkerSkillModule> {
+  arcWorkerSkillPromise ??= import("./arc-worker-skill.js").catch((err: unknown) => {
+    arcWorkerSkillPromise = null;
+    throw err;
+  });
+  return arcWorkerSkillPromise;
+}
+
 export const DEFAULT_DEPS: AcpSessionManagerDeps = {
   listAcpSessions: listAcpSessionEntries,
   readSessionEntry: readAcpSessionEntry,
   upsertSessionMeta: upsertAcpSessionMetaAndKind,
   requireRuntimeBackend: requireAcpRuntimeBackend,
   // Loaded on a harness's first prompt only: it reads the session tree, which no later turn needs.
-  isInArc: async (sessionKey) => (await import("./arc-tree.runtime.js")).isHarnessInArc(sessionKey),
-  loadArcWorkerSkill: async (sessionKey) => (await import("./arc-worker-skill.js")).loadArcWorkerSkill(sessionKey),
+  isInArc: async (sessionKey) => (await loadArcTreeRuntime()).isHarnessInArc(sessionKey),
+  loadArcWorkerSkill: async (sessionKey) => (await loadArcWorkerSkillModule()).loadArcWorkerSkill(sessionKey),
   harnessEndpoint: DEFAULT_HARNESS_ENDPOINT_DEPS,
 };
 

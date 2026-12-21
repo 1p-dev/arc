@@ -93,7 +93,17 @@ export type HarnessEndpointDeps = {
   now?: () => number;
 };
 
-const loadRuntime = async () => await import("./harness-endpoint.runtime.js");
+type HarnessEndpointRuntimeModule = typeof import("./harness-endpoint.runtime.js");
+
+let runtimePromise: Promise<HarnessEndpointRuntimeModule> | null = null;
+
+const loadRuntime = (): Promise<HarnessEndpointRuntimeModule> => {
+  runtimePromise ??= import("./harness-endpoint.runtime.js").catch((err: unknown) => {
+    runtimePromise = null;
+    throw err;
+  });
+  return runtimePromise;
+};
 
 export const DEFAULT_HARNESS_ENDPOINT_DEPS: HarnessEndpointDeps = {
   routingAccount: async (params) => (await loadRuntime()).harnessPoolRoutingAccount(params),
