@@ -19,7 +19,11 @@ import {
   FLOWDOWN_ACCEPTANCE_AGENT_FIXTURES_ENV,
   FLOWDOWN_ACCEPTANCE_REQUIRE_AGENT_FIXTURES_ENV,
 } from "../../../flowdown/builds/acceptance.js";
-import { readFlowRunMakerOrigin, readFlowRunStarterOrigin } from "../../../flowdown/builds/maker-origin.js";
+import {
+  isOperatorBuildlessFlowRun,
+  readFlowRunMakerOrigin,
+  readFlowRunStarterOrigin,
+} from "../../../flowdown/builds/maker-origin.js";
 import { getLatestSuccessfulFlowBuild } from "../../../flowdown/builds/registry.js";
 import type { FlowShape } from "../../../flowdown/lib/types.js";
 import { startArtifactRun } from "../../../flowdown/runtime/artifact-runner.js";
@@ -412,11 +416,13 @@ async function startSubFlow(params: {
     : {};
   // Carry any non-owner restriction from the parent run onto the child run so an
   // outside-made, unknown-maker, or non-owner-started parent cannot reach agents
-  // or earn the operator maker stamp through an owner-made child flow.
+  // or earn the operator maker stamp through an owner-made child flow. A buildless run the runtime stamped the
+  // operator's (an owner's explicit-artifact `flow.runs.start`, a legacy smoke run) has no build maker to read, and is
+  // the operator's as a run grants read it (`flowdown/runtime/grants.ts`).
   const parentEffectiveOrigin = readFlowRunMakerOrigin(params.parentRunId);
   const parentStarterOrigin = readFlowRunStarterOrigin(params.parentRunId);
   const inheritedStarterOrigin: MessageOrigin | null =
-    parentEffectiveOrigin === "operator"
+    parentEffectiveOrigin === "operator" || isOperatorBuildlessFlowRun(params.parentRunId)
       ? null
       : (parentEffectiveOrigin ??
         (parentStarterOrigin && parentStarterOrigin !== "operator" ? parentStarterOrigin : "api"));

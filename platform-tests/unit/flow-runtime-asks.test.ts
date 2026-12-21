@@ -4,6 +4,7 @@ const mocks = vi.hoisted(() => ({
   createAsk: vi.fn(),
   getLatestSuccessfulFlowBuild: vi.fn(),
   getRun: vi.fn(),
+  isOperatorBuildlessFlowRun: vi.fn(),
   markCompleted: vi.fn(),
   markFailed: vi.fn(),
   publishEvent: vi.fn(),
@@ -29,7 +30,7 @@ vi.mock("../../runtime/src/flowdown/builds/registry.js", () => ({
 }));
 
 vi.mock("../../runtime/src/flowdown/builds/maker-origin.js", () => ({
-  isOperatorBuildlessFlowRun: vi.fn(() => false),
+  isOperatorBuildlessFlowRun: mocks.isOperatorBuildlessFlowRun,
   readFlowRunMakerOrigin: mocks.readFlowRunMakerOrigin,
   readFlowRunStarterOrigin: mocks.readFlowRunStarterOrigin,
 }));
@@ -130,6 +131,7 @@ beforeEach(() => {
   mocks.validateJsonSchema.mockReturnValue({ valid: true, errors: [] });
   mocks.readFlowRunMakerOrigin.mockReturnValue("operator");
   mocks.readFlowRunStarterOrigin.mockReturnValue(undefined);
+  mocks.isOperatorBuildlessFlowRun.mockReturnValue(false);
   mocks.createAsk.mockImplementation((params: Record<string, unknown>) => params);
   mocks.getLatestSuccessfulFlowBuild.mockReturnValue({
     id: "child-build",
@@ -369,6 +371,52 @@ describe("Flowdown ask_flow acceptance isolation", () => {
       expect.objectContaining({ parentRunId: "parent-run", starterOrigin: null }),
     );
   });
+
+  it("an owner's buildless parent run (no build maker, stamped the operator's) leaves its child uncapped", async () => {
+    mocks.getRun.mockImplementation((runId: string) =>
+      runId === "parent-run"
+        ? { id: "parent-run", status: "running", workspaceId: "workspace" }
+        : { id: runId, status: "completed", output: { ok: true } },
+    );
+    mocks.readFlowRunMakerOrigin.mockReturnValue(undefined);
+    mocks.readFlowRunStarterOrigin.mockReturnValue("operator");
+    mocks.isOperatorBuildlessFlowRun.mockImplementation((runId: string) => runId === "parent-run");
+    await askFlow(api, {
+      runId: "parent-run",
+      flowName: "quote-child",
+      input: {},
+      schema: resultSchema,
+      idempotencyKey: "cor-buildless-owner",
+    });
+    await Promise.resolve();
+    expect(mocks.startArtifactRun).toHaveBeenLastCalledWith(
+      expect.objectContaining({ parentRunId: "parent-run", starterOrigin: null }),
+    );
+  });
+
+  for (const starter of ["api", "contact"] as const) {
+    it(`a buildless parent run a non-operator started (${starter}) still caps its child at that origin`, async () => {
+      mocks.getRun.mockImplementation((runId: string) =>
+        runId === "parent-run"
+          ? { id: "parent-run", status: "running", workspaceId: "workspace" }
+          : { id: runId, status: "completed", output: { ok: true } },
+      );
+      mocks.readFlowRunMakerOrigin.mockReturnValue(undefined);
+      mocks.readFlowRunStarterOrigin.mockReturnValue(starter);
+      mocks.isOperatorBuildlessFlowRun.mockReturnValue(false);
+      await askFlow(api, {
+        runId: "parent-run",
+        flowName: "quote-child",
+        input: {},
+        schema: resultSchema,
+        idempotencyKey: `cor-buildless-${starter}`,
+      });
+      await Promise.resolve();
+      expect(mocks.startArtifactRun).toHaveBeenLastCalledWith(
+        expect.objectContaining({ parentRunId: "parent-run", starterOrigin: starter }),
+      );
+    });
+  }
 });
 
 // Fixture delivery waits for the parent to suspend on the ask. The parent has
