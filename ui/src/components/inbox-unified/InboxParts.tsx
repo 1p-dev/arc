@@ -459,6 +459,7 @@ export function InboxTopBar({
   tabs,
   onBack,
   controls,
+  wrapControls = false,
   onOpenPage,
   onClose,
 }: {
@@ -466,11 +467,19 @@ export function InboxTopBar({
   tabs?: ReactNode;
   onBack?: () => void;
   controls?: ReactNode;
+  /** On the phone page, let the controls wrap under the title so the title keeps its own row. */
+  wrapControls?: boolean;
   onOpenPage?: () => void;
   onClose?: () => void;
 }) {
   return (
-    <div className="flex h-14 shrink-0 items-center gap-2 px-3">
+    <div
+      data-inbox-top-bar-row={wrapControls ? "wrap" : "single"}
+      className={cn(
+        "flex shrink-0 items-center gap-2 px-3",
+        wrapControls ? "min-h-14 flex-wrap py-2 sm:h-14 sm:flex-nowrap sm:py-0" : "h-14",
+      )}
+    >
       {onBack ? (
         <button type="button" className={ROUND_BUTTON} aria-label="Back to the Inbox" onClick={onBack}>
           <ChevronLeft className="h-4 w-4" aria-hidden="true" />
@@ -479,11 +488,25 @@ export function InboxTopBar({
       {tabs ? (
         <div className="mr-auto min-w-0 flex-1">{tabs}</div>
       ) : (
-        <h2 className={cn("mr-auto min-w-0 truncate text-[15px] font-semibold tracking-[-0.01em] text-foreground", !onBack && "pl-1")}>
+        <h2
+          className={cn(
+            "mr-auto min-w-0 truncate text-[15px] font-semibold tracking-[-0.01em] text-foreground",
+            !onBack && "pl-1",
+            wrapControls && "flex-1 sm:flex-initial",
+          )}
+        >
           {title}
         </h2>
       )}
-      {controls}
+      {controls ? (
+        wrapControls ? (
+          <div data-inbox-top-bar-controls="" className="flex w-full items-center sm:w-auto">
+            {controls}
+          </div>
+        ) : (
+          controls
+        )
+      ) : null}
       {onOpenPage ? (
         <button type="button" className={ROUND_BUTTON} aria-label="Open the Inbox page" onClick={onOpenPage}>
           <Maximize2 className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />

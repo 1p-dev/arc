@@ -1,4 +1,5 @@
 import { useRef } from "react";
+import { useInboxPanelState } from "@/lib/inbox/inbox-open";
 import { cn } from "@/lib/utils";
 import { CHAT_DOCK_HEIGHT_VAR, COMPOSER_FOOT, READ_ONLY_NOTE_FOOT, useChatControlsDockHeight, type ChatControlsPlacement } from "./chat-controls-placement";
 
@@ -25,12 +26,13 @@ export function ChatControlsDock({
   onTarget: (element: HTMLDivElement | null) => void;
 }) {
   const dockRef = useRef<HTMLDivElement>(null);
+  const { open: inboxModalOpen } = useInboxPanelState();
   useChatControlsDockHeight(dockRef, readOnly);
   return (
     <div
       ref={dockRef}
       data-chat-controls-dock={placement}
-      className={cn("pointer-events-none absolute inset-x-0 z-30", columnClass, placement === "menu" && "hidden")}
+      className={cn("pointer-events-none absolute inset-x-0 z-30", columnClass, (placement === "menu" || inboxModalOpen) && "hidden")}
       style={{ bottom: readOnly ? READ_ONLY_NOTE_FOOT : COMPOSER_FOOT, height: `var(${CHAT_DOCK_HEIGHT_VAR}, 0px)` }}
     >
       {/* The input's own box: the column less its inset. The strip stands just outside its right edge. */}

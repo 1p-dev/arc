@@ -143,55 +143,51 @@ describe("the control: a picture in an ordinary chat", () => {
   });
 });
 
-describe("the entry's card and its reply box as one sheet", () => {
-  it("the view asks the Thread for the entry's sheet", async () => {
+describe("the entry sits flat on the surface, with no card frame or phone inset", () => {
+  it("the view asks the Thread for the entry's column without vertical centring", async () => {
     mount();
     await screen.findByTestId("inbox-entry-card");
     expect(state.threadProps?.entrySheet).toBe(true);
+    expect(state.threadProps?.centerOnEmpty).toBeUndefined();
   });
 
-  it("joins the card to its box before any reply, on the panel and the page", async () => {
-    for (const form of ["panel", "page"] as const) {
-      mount(form);
-      const card = await screen.findByTestId("inbox-entry-card");
-      expect(card).toHaveAttribute("data-joined");
-      expect(classes(card)).toContain("rounded-b-none");
-      cleanup();
-    }
+  it("left-aligns on the desktop page and centres in the modal, with no card frame", async () => {
+    mount("page");
+    const pageCard = await screen.findByTestId("inbox-entry-card");
+    expect(pageCard).toHaveAttribute("data-align", "left");
+    expect(classes(pageCard)).not.toContain("mx-auto");
+    expect(classes(pageCard)).not.toContain("bg-card");
+    expect(classes(pageCard)).not.toContain("shadow-surface");
+    expect(classes(pageCard)).not.toContain("rounded-2xl");
+    expect(state.threadProps?.entryAlign).toBe("left");
+    cleanup();
+
+    mount("panel");
+    const panelCard = await screen.findByTestId("inbox-entry-card");
+    expect(panelCard).toHaveAttribute("data-align", "center");
+    expect(classes(panelCard)).toContain("mx-auto");
+    expect(classes(panelCard)).not.toContain("bg-card");
+    expect(classes(panelCard)).not.toContain("shadow-surface");
+    expect(state.threadProps?.entryAlign).toBe("center");
   });
 
-  it("splits once there is a conversation", async () => {
-    state.thread = threadOf({ messages: [REPLY] });
-    mount();
-    await waitFor(() => expect((state.inboxEntry?.messages ?? []).length).toBe(1));
-    const card = screen.getByTestId("inbox-entry-card");
-    expect(card).not.toHaveAttribute("data-joined");
-    expect(classes(card)).not.toContain("rounded-b-none");
-  });
-
-  it("does not join a read-only entry, which has no box", async () => {
-    mount("panel", "others");
-    const card = await screen.findByTestId("inbox-entry-card");
-    expect(card).not.toHaveAttribute("data-joined");
-  });
-
-  it("on a phone keeps today's card before a reply, and runs it edge to edge with a conversation", async () => {
+  it("drops the phone -mx-[10px] inset with and without a conversation", async () => {
     state.phone = true;
     mount("page");
     const before = await screen.findByTestId("inbox-entry-card");
-    expect(before).not.toHaveAttribute("data-joined");
+    expect(classes(before)).not.toContain("bg-card");
     expect(classes(screen.getByTestId("inbox-entry-leading"))).toContain("pb-4");
+    expect(classes(before.parentElement)).not.toContain("-mx-[10px]");
     cleanup();
 
     state.thread = threadOf({ messages: [REPLY] });
     mount("page");
     await waitFor(() => expect((state.inboxEntry?.messages ?? []).length).toBe(1));
     const card = screen.getByTestId("inbox-entry-card");
-    // Out of the thread's 10px on each side, as the box: 390 at 390, not 370.
-    expect(classes(card.parentElement)).toContain("-mx-[10px]");
+    expect(classes(card.parentElement)).not.toContain("-mx-[10px]");
   });
 
-  it("on the desktop with a conversation, the card stays in the thread's column", async () => {
+  it("on the desktop with a conversation, the entry stays flat in the thread's column", async () => {
     state.thread = threadOf({ messages: [REPLY] });
     mount();
     await waitFor(() => expect((state.inboxEntry?.messages ?? []).length).toBe(1));

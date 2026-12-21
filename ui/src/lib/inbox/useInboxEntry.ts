@@ -63,6 +63,21 @@ function isRereadChange(change: unknown): boolean {
   return c.reason === "question" || c.what === "session";
 }
 
+function entryChatSessionKey(request: unknown): string {
+  if (!request || typeof request !== "object") return "";
+  const req = request as { replyTo?: unknown; source?: { sessionKey?: unknown } };
+  const replyTo = typeof req.replyTo === "string" ? req.replyTo.trim() : "";
+  if (replyTo) return replyTo.toLowerCase();
+  const src = typeof req.source?.sessionKey === "string" ? req.source.sessionKey.trim() : "";
+  return src.toLowerCase();
+}
+
+function chatEventSessionKey(event: unknown): string {
+  if (!event || typeof event !== "object") return "";
+  const key = (event as { sessionKey?: unknown }).sessionKey;
+  return typeof key === "string" ? key.trim().toLowerCase() : "";
+}
+
 /** How many recently ended run ids are remembered, so a reply whose run ended before its accept came back shows nothing. */
 const ENDED_RUNS_KEPT = 50;
 
@@ -116,6 +131,12 @@ export function useInboxEntryFrom(
   // The entry in view, so a read that comes back after another entry opened changes nothing.
   const keyRef = useRef(key);
   keyRef.current = key;
+  // While "Explain more" is pending, re-read when the asking chat finishes a turn even if `arc.changed` was dropped.
+  const explainPendingRef = useRef(false);
+  const entrySessionRef = useRef("");
+  const currentReq = current.thread?.request as { explainRequestedAt?: unknown } | null | undefined;
+  explainPendingRef.current = Boolean(currentReq?.explainRequestedAt);
+  entrySessionRef.current = entryChatSessionKey(current.thread?.request);
 
   const updateRuns = useCallback(
     (change: (runs: ReplyRuns) => ReplyRuns) => {
@@ -211,7 +232,11 @@ export function useInboxEntryFrom(
         // A run the sign shows, taken from the server after a reload, brings its reply as one sent from here does.
         const shown = runsRef.current.has(runId);
         updateRuns((prior) => markReplyRunEnded(prior, runId, nowRef.current()));
-        if (replyRuns.current.delete(runId) || shown) reread();
+        const explainTurnEnded =
+          explainPendingRef.current &&
+          entrySessionRef.current !== "" &&
+          chatEventSessionKey(event) === entrySessionRef.current;
+        if (replyRuns.current.delete(runId) || shown || explainTurnEnded) reread();
         return;
       }
       const active = chatActiveRunId(event);

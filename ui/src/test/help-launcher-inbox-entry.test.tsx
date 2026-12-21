@@ -6,8 +6,9 @@
  * keep it.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
+import { closeInbox, openInbox, resetInboxPanelForTests } from "@/lib/inbox/inbox-open";
 
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
 vi.mock("@/site-assist/SiteAssistContext", () => ({
@@ -30,7 +31,10 @@ function launcherAt(path: string) {
   return screen.queryByRole("button", { name: /^Open Help/ });
 }
 
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  resetInboxPanelForTests();
+});
 
 describe("the Help launcher on the Inbox", () => {
   it("is not drawn over an open entry's page, whose reply box it covered", () => {
@@ -43,6 +47,24 @@ describe("the Help launcher on the Inbox", () => {
       expect(launcherAt(path)).not.toBeNull();
       cleanup();
     }
+  });
+
+  it("hides while the Inbox modal is open (list or entry) at every route and returns on close", () => {
+    render(
+      <MemoryRouter initialEntries={["/dashboard"]}>
+        <SiteAssistButton />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByRole("button", { name: /^Open Help/ })).not.toBeNull();
+
+    act(() => openInbox());
+    expect(screen.queryByRole("button", { name: /^Open Help/ })).toBeNull();
+
+    act(() => openInbox("op_123"));
+    expect(screen.queryByRole("button", { name: /^Open Help/ })).toBeNull();
+
+    act(() => closeInbox());
+    expect(screen.queryByRole("button", { name: /^Open Help/ })).not.toBeNull();
   });
 
   it("the control: stays on other pages", () => {

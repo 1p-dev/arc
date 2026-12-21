@@ -96,7 +96,7 @@ import { useAgentList, splitModelRef } from "@/monitors/hooks";
 import { useSessionIndexEntry } from "@/gateway/sessionIndexReadCache";
 import { useStartAgentChat } from "@/hooks/useStartAgentChat";
 import { parseAgentIdFromKey } from "@/contexts/SessionContext";
-import { CompactLayoutContext, ComposerSheetContext, ENTRY_SHEET_COLUMN_CLASS, HomeQuickActionsSlotContext } from "./contexts";
+import { CompactLayoutContext, ComposerSheetContext, ENTRY_SHEET_COLUMN_CLASS, ENTRY_SHEET_PAGE_COLUMN_CLASS, HomeQuickActionsSlotContext } from "./contexts";
 import { useSidebarCollapse } from "@/contexts/SidebarCollapseContext";
 import {
   ClipboardPreviewDialog,
@@ -835,7 +835,10 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
   // site's rounded composer under its greeting, as it did before (operator,
   // 2026-09-13: "the new chat page should use the same rounded input as it
   // used to").
-  const flat = sidebarHidden || squeezed || isMobile || (inSidekickPanel && !!started);
+  // An Inbox entry's reply box stays in the entry's column on desktop even when preview tabs hide the sidebar behind
+  // the Inbox modal; on a phone it keeps the flat edge-to-edge top hairline bar.
+  const flat = sheet ? isMobile : sidebarHidden || squeezed || isMobile || (inSidekickPanel && !!started);
+  const sheetColumnClass = sheet === "left" ? ENTRY_SHEET_PAGE_COLUMN_CLASS : ENTRY_SHEET_COLUMN_CLASS;
   const composerRef = useRef<HTMLFormElement>(null);
   const {
     queuedCount,
@@ -1705,7 +1708,7 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
   // (private-repo/1p/plans/panels/ B7). Animated over 300 ms, it changed the transcript's height on every frame as a chat with tabs
   // opened, so the reveal's settle never saw three quiet frames and waited out its 450 ms cap (46b9349d at 1440).
   return (
-    <div className={cn("relative z-30", flat ? "px-0 w-full" : compact ? "px-1 w-full" : sheet ? ENTRY_SHEET_COLUMN_CLASS : "px-3 w-full max-w-[795px] mx-auto")} style={{ paddingBottom: isMobile && keyboardOpen ? "0px" : sidebarHidden ? "0px" : flat ? "0px" : compact ? "0px" : "2rem", ...(voiceMode ? { pointerEvents: "none" as const } : undefined) }}>
+    <div className={cn("relative z-30", flat ? "px-0 w-full" : compact ? "px-1 w-full" : sheet ? sheetColumnClass : "px-3 w-full max-w-[795px] mx-auto")} style={{ paddingBottom: isMobile && keyboardOpen ? "0px" : (!sheet && sidebarHidden) ? "0px" : flat ? "0px" : compact ? "0px" : sheet ? "1.5rem" : "2rem", ...(voiceMode ? { pointerEvents: "none" as const } : undefined) }}>
       {/* The hidden file inputs, mounted here and nowhere else: they must
           outlive every button that opens them, because the operating system
           keeps the page alive but not necessarily this subtree while the
@@ -1760,8 +1763,10 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
         data-composer-active-frame={!flat && queuedCount > 0 ? "true" : undefined}
         className={cn(
           !flat && queuedCount > 0 && cn(
-            "relative z-[60] overflow-hidden rounded-t-2xl border border-transparent bg-card",
-            sheet ? "rounded-b-2xl shadow-surface" : "rounded-b-[40px] shadow-raised",
+            "relative z-[60] overflow-hidden",
+            sheet
+              ? "rounded-xl border border-border bg-transparent shadow-none"
+              : "rounded-t-2xl rounded-b-[40px] border border-transparent bg-card shadow-raised",
             COMPOSER_FRAME_HANDOFF_CLASS,
           ),
         )}
@@ -1780,13 +1785,26 @@ export const Composer = ({ extra, footnote, placeholder, compact, minRows = 1, s
         ref={composerRef}
         data-composer-active-frame={!flat && queuedCount === 0 ? "true" : undefined}
         onSubmit={handleComposerSubmit}
-        className={composerRootClassName({
-          flat,
-          queuedCount,
-          recorderOpen,
-          handoffClass: COMPOSER_FRAME_HANDOFF_CLASS,
-          sheet,
-        })}
+        className={
+          sheet
+            ? cn(
+                "composer-root flex bg-transparent",
+                !flat && "relative z-[60]",
+                COMPOSER_FRAME_HANDOFF_CLASS,
+                recorderOpen && "overflow-hidden",
+                flat
+                  ? "border-t border-border"
+                  : queuedCount > 0
+                    ? "rounded-none border-0 shadow-none"
+                    : "rounded-xl border border-border shadow-none",
+              )
+            : composerRootClassName({
+                flat,
+                queuedCount,
+                recorderOpen,
+                handoffClass: COMPOSER_FRAME_HANDOFF_CLASS,
+              })
+        }
       >
         <div className="flex flex-col flex-1 min-w-0">
           <ComposerDraftPersister

@@ -37,6 +37,7 @@ import { CompactLayoutContext, HiddenSystemNoticesContext, HomeNoticesSlotContex
   CurrentReplyContext,
   ComposerSheetContext,
   ENTRY_SHEET_COLUMN_CLASS,
+  ENTRY_SHEET_PAGE_COLUMN_CLASS,
   OutboardAvatarsContext,
   hasOutboardAvatarRoom,
   offeredTranscriptActions,
@@ -403,10 +404,12 @@ interface ThreadProps {
   /** Open at the top instead of the newest message (an Inbox entry: its card leads, and is what is read first). The
    *  newest rows are followed only once the reader is at the end. */
   openAtTop?: boolean;
-  /** An Inbox entry (its card in `emptyNotice` and `leading`): the reply box takes the card's column and shape, and
-   *  is the card's foot while nothing is said yet (ComposerSheetContext); the avatars stay in their rows, inside the
-   *  card's column. Absent, every chat's composer and avatars are as they were. */
+  /** An Inbox entry (its content in `emptyNotice` and `leading`): the reply box takes the entry's column as a plain
+   *  field (ComposerSheetContext); the avatars stay in their rows, inside the entry's column. Absent, every chat's
+   *  composer and avatars are as they were. */
   entrySheet?: boolean;
+  /** Alignment of the entry's column on desktop: left-aligned in the page pane, or centred in the modal. */
+  entryAlign?: "left" | "center";
 }
 
 // Auto-loading sentinel -- triggers loadOlder when visible for 100ms, or at
@@ -742,6 +745,7 @@ const Thread = ({
   leading,
   openAtTop = false,
   entrySheet = false,
+  entryAlign = "center",
 }: ThreadProps) => {
   const { overrideHidden: sidebarHidden, hidden: sidebarOff } = useSidebarCollapse();
   const isMobile = useIsMobile();
@@ -1629,13 +1633,13 @@ const Thread = ({
   const floatingCorners = !isMobile && !sidekickPanel && !centered && !squeezedBand && (topLeft != null || topRight != null);
   const topLeftClearsSidebarIcon = !isMobile && !sidekickPanel && (sidebarOff || sidebarHidden);
   // The composer's column, by composer.tsx's own rule: edge to edge (flat) on a phone, beside tabs, in the sidebar-
-  // hidden embed and in the side panel once its chat has started; otherwise the centred 795px column. The agent strip
-  // above the composer and the chat's controls beside it stand in it, so they line up with the input.
-  const composerFlat = sidebarHidden || !!squeezed || isMobile || (sidekickPanel && messageCount > 0);
-  const composerColumnClass = composerFlat ? "px-0 w-full" : compact ? "px-1 w-full" : entrySheet ? ENTRY_SHEET_COLUMN_CLASS : "px-3 w-full max-w-[795px] mx-auto";
-  // An entry's reply box: the card's foot while the thread is empty, a card of its own once there is a conversation.
-  // A read-only entry has no box, so nothing joins its card.
-  const composerSheet = entrySheet && !readOnly ? (messageCount === 0 ? "joined" : "apart") : null;
+  // hidden embed and in the side panel once its chat has started; otherwise the centred 795px column. An Inbox entry
+  // stays in its own column on desktop even when preview tabs hide the sidebar behind the Inbox modal.
+  const composerFlat = entrySheet ? isMobile : sidebarHidden || !!squeezed || isMobile || (sidekickPanel && messageCount > 0);
+  const entryColumnClass = entryAlign === "left" ? ENTRY_SHEET_PAGE_COLUMN_CLASS : ENTRY_SHEET_COLUMN_CLASS;
+  const composerColumnClass = composerFlat ? "px-0 w-full" : compact ? "px-1 w-full" : entrySheet ? entryColumnClass : "px-3 w-full max-w-[795px] mx-auto";
+  // An entry's reply box: a plain hairline-bordered field in the entry's column. A read-only entry has no box.
+  const composerSheet = entrySheet && !readOnly ? entryAlign : null;
   // Share and the Chat settings gear (ChatControlsDock): in the strip beside the centred input where the thread is
   // wide enough for it on both sides (CHAT_STRIP_MIN_THREAD_PX), in the top-left ⋮'s menu wherever the input is edge
   // to edge or the thread is narrower. A read-only chat's note stands in the same column as the input would. The
@@ -1663,7 +1667,7 @@ const Thread = ({
     <NowProvider>
     <TeamChatRunsProvider sessionKey={runtimeSessionKey} agentId={composerAgentId || agentName}>
     <ThreadPrimitive.Root className="flex flex-col h-full">
-    <ComposerPrimitive.AttachmentDropzone className="dropzone-mesh flex flex-col flex-1 min-h-0 relative justify-center">
+    <ComposerPrimitive.AttachmentDropzone className={cn("dropzone-mesh flex flex-col flex-1 min-h-0 relative", entrySheet ? "justify-start" : "justify-center")}>
       {centered && !readOnly ? (
         <div
           ref={setHomeNoticesSlot}
@@ -1830,7 +1834,9 @@ const Thread = ({
                 ? cn("overflow-x-hidden px-3 pt-4", THREAD_PILL_ROOM_CLASS)
                 : compact
                   ? "px-3 py-4"
-                  : "p-4",
+                  : entrySheet && entryAlign === "left"
+                    ? "pl-10 pr-6 py-4"
+                    : "p-4",
             // The clear band under the floating corners (see floatingCorners).
             floatingCorners && "pt-16",
             // While an opened chat settles, nothing in the transcript shows:
@@ -1881,7 +1887,7 @@ const Thread = ({
         {/* Empty until older rows come in; then never a pixel (prepend-anchor.tsx). Its auto top margin takes the
             free space above the rows of a chat with older history (endAligned). */}
         <div ref={topRoomRef} data-thread-top-room aria-hidden className={cn("shrink-0", endAligned && "mt-auto")} />
-        <div ref={contentRef} className={cn("space-y-4 w-full min-w-0", (compact || squeezed) ? "" : "max-w-[720px] mx-auto", centered ? "hidden" : (threadRevealed ? "chat-thread-reveal" : "invisible opacity-0"))}>
+        <div ref={contentRef} className={cn("space-y-4 w-full min-w-0", (compact || squeezed) ? "" : entrySheet && entryAlign === "left" ? "max-w-[720px]" : "max-w-[720px] mx-auto", centered ? "hidden" : (threadRevealed ? "chat-thread-reveal" : "invisible opacity-0"))}>
 
         {/* Only above rows: an empty thread draws its empty content instead, so nothing shows twice. */}
         {messageCount > 0 ? leading : null}
@@ -1931,7 +1937,7 @@ const Thread = ({
           hand-tuned offset and no keyboard transform: it is positioned by the
           composer and follows it. */}
       {!isMobile && <ThreadRibbonBand active={ribbonsActive} placement="thread-bottom" />}
-      <div ref={composerAreaRef} data-thread-composer-area className="relative">
+      <div ref={composerAreaRef} data-thread-composer-area className="relative shrink-0">
         <ThreadNavigationPills
           viewportRef={viewportRef}
           contentRef={contentRef}
@@ -1986,9 +1992,11 @@ const Thread = ({
           />
         ) : null}
         {readOnly ? (
-          <div className="mx-auto w-full max-w-[795px] px-3 pb-3 text-center text-xs text-muted-foreground" role="note">
-            {readOnlyNotice ?? "This Engram sleep session is read-only."}
-          </div>
+          readOnlyNotice === null ? null : (
+            <div className="mx-auto w-full max-w-[795px] px-3 pb-3 text-center text-xs text-muted-foreground" role="note">
+              {readOnlyNotice ?? "This Engram sleep session is read-only."}
+            </div>
+          )
         ) : (
           // The wrapper hugs the composer and is what the phone's ribbon band is
           // positioned against: `bottom: calc(100% - 64px)` there reads as "the

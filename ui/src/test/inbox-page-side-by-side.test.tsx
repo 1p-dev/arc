@@ -65,7 +65,11 @@ vi.mock("@/components/inbox-unified/InboxEntryView", () => ({
 
 import OperatorInbox from "@/components/OperatorInbox";
 import { InboxSourcesProvider } from "@/components/inbox-unified/InboxSources";
-import { InboxPanelHost } from "@/components/inbox-unified/InboxSurfaces";
+import {
+  INBOX_SPLIT_LIST_PX,
+  INBOX_SPLIT_MIN_PX,
+  InboxPanelHost,
+} from "@/components/inbox-unified/InboxSurfaces";
 import { oldestAsk, pickOneSummary } from "@/components/inbox-unified/inbox-items";
 import { resetInboxPanelForTests } from "@/lib/inbox/inbox-open";
 import InboxRoute from "@/pages/Inbox";
@@ -248,6 +252,46 @@ describe("the Inbox page side by side", () => {
     press(row("newer")!);
     await waitFor(() => expect(entry()).not.toBeNull());
     expect(row("older")).toBeNull();
+  });
+
+  it("uses the wider list column clamp(400px, 36%, 560px) and splits from 1160px so the entry keeps its 720px column", () => {
+    expect(INBOX_SPLIT_LIST_PX).toBe("clamp(400px, 36%, 560px)");
+    expect(INBOX_SPLIT_MIN_PX).toBe(1160);
+
+    view.width = 1100;
+    const narrow = render(<App path="/inbox" />);
+    expect(page()).toHaveAttribute("data-inbox-page", "single");
+    narrow.unmount();
+
+    view.width = 1160;
+    render(<App path="/inbox" />);
+    expect(page()).toHaveAttribute("data-inbox-page", "split");
+    expect(document.querySelector("[data-inbox-list-pane]")).not.toBeNull();
+  });
+
+  it("wraps Sound and Desk/Sleep under the title on the phone page header, not in the panel", async () => {
+    view.phone = true;
+    const phonePage = render(<App path="/inbox/newer" />);
+    await waitFor(() => expect(entry()).not.toBeNull());
+    const rowEl = document.querySelector("[data-inbox-top-bar-row]");
+    expect(rowEl).toHaveAttribute("data-inbox-top-bar-row", "wrap");
+    expect(rowEl).toHaveClass("flex-wrap");
+    expect(document.querySelector("[data-inbox-top-bar-controls]")).toHaveClass("w-full");
+    phonePage.unmount();
+
+    view.phone = false;
+    render(<App path="/somewhere" />);
+    press(document.querySelector<HTMLElement>("[data-inbox-tray]")!);
+    const panel = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>("[data-inbox-panel]");
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    press(row("newer", panel)!);
+    await waitFor(() => expect(entry()).not.toBeNull());
+    const panelRow = panel.querySelector("[data-inbox-top-bar-row]");
+    expect(panelRow).toHaveAttribute("data-inbox-top-bar-row", "single");
+    expect(panelRow).not.toHaveClass("flex-wrap");
   });
 
   it("the panel stays one column on a wide page", async () => {

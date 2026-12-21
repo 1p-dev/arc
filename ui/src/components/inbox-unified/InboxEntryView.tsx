@@ -79,12 +79,32 @@ function isoMs(value: unknown): number | null {
   return Number.isFinite(ms) ? ms : null;
 }
 
+function revisionOf(req: InboxRequest | null | undefined): number {
+  return typeof req?.revision === "number" && Number.isFinite(req.revision) ? req.revision : 0;
+}
+
+function isRowAheadOfThread(rowReq: InboxRequest | null, threadReq: InboxRequest | null, threadRev?: number): boolean {
+  if (!rowReq || !threadReq) return false;
+  const rRev = revisionOf(rowReq);
+  const tRev = Math.max(revisionOf(threadReq), typeof threadRev === "number" && Number.isFinite(threadRev) ? threadRev : 0);
+  if (rRev > tRev) return true;
+  if (rRev === tRev) {
+    const rUp = isoMs(rowReq.updatedAt);
+    const tUp = isoMs(threadReq.updatedAt);
+    if (rUp !== null && tUp !== null && rUp > tUp) return true;
+  }
+  return false;
+}
+
 export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, onChanged, onTitle, onSettled }: InboxEntryViewProps) {
   const gateway = useGateway();
   const api = useInboxApi();
   const entry = useInboxEntry({ entryId, allProjects });
   const thread = entry.thread;
-  const request = ((thread?.request ?? row?.raw) ?? null) as InboxRequest | null;
+  const threadRequest = (thread?.request ?? null) as InboxRequest | null;
+  const rowRequest = (row?.raw ?? null) as InboxRequest | null;
+  const rowAhead = isRowAheadOfThread(rowRequest, threadRequest, thread?.revision);
+  const request = (rowAhead ? rowRequest : (threadRequest ?? rowRequest)) as InboxRequest | null;
   const offer = entryOfferOf(thread, request);
   const { waiting, history } = entryRowOf(thread, row);
   const [busy, setBusy] = useState(false);
@@ -149,6 +169,15 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
     [optionDetails, optionFromCard],
   );
   const { noteReplyRun, refresh } = entry;
+  // If the list row already carries a newer revision than the open entry's thread read (e.g. an update arrived while
+  // the entry's own event was dropped or still debouncing), refresh the thread once so it catches up.
+  const refreshedRowVersion = useRef("");
+  const rowVersionKey = rowAhead ? `${revisionOf(rowRequest)}:${String(rowRequest?.updatedAt ?? "")}` : "";
+  useEffect(() => {
+    if (!rowAhead || !rowVersionKey || refreshedRowVersion.current === rowVersionKey) return;
+    refreshedRowVersion.current = rowVersionKey;
+    void refresh();
+  }, [refresh, rowAhead, rowVersionKey]);
   // The chat's working sign while the agent works on a reply sent here. A settled or read-only entry shows none: its
   // conversation is closed to new replies.
   const working = readOnly || offer.settled ? null : entry.replyWork;
@@ -258,13 +287,12 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
   const decides = (offer.showBar || Boolean(action)) && from !== "others";
 
   const compact = form === "phone";
-  // The phone (its /inbox/<id> page and the tray's sheet) keeps its own reply box, flat and edge to edge.
+  // The phone (its /inbox/<id> page and the tray's sheet) keeps its own reply box, flat with a top hairline.
   const phone = useIsMobile();
-  // Before any reply, on a page or the panel, the card and the reply box are one sheet, the box its foot. A read-only
-  // entry has no box to join.
-  const joined = !readOnly && !phone;
+  // On the desktop page the entry sits left-aligned beside the list; in the modal (and on a phone) it centres.
+  const entryAlign: "left" | "center" = form === "page" && !phone ? "left" : "center";
   const now = Date.now();
-  const cardNode = (cardJoined: boolean) => (
+  const cardNode = (
     <InboxEntryCard
       card={card}
       who={{ name: agentName, avatarUrl: getAgentAvatarUrl(agent ?? { id: agentId, name: agentName }), project: (waiting ?? history)?.project ?? "" }}
@@ -297,28 +325,26 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
       onDismiss={() => void dismiss()}
       onMarkUnread={() => void markUnread()}
       compact={compact}
-      joined={cardJoined}
+      phone={phone}
+      align={entryAlign}
     />
   );
-  // Before anything is said: the card alone, with the composer right under it. After: the card, then the
-  // conversation's line, then the replies (Thread shows one or the other by whether it has rows).
+  // Before anything is said: the entry alone at the top, with the composer in the same column below. After: the entry,
+  // then the conversation's line, then the replies (Thread shows one or the other by whether it has rows).
   const beforeReply = (
     <InboxEntryLeading
       conversation={folded ? "folded" : "none"}
       messages={allMessages.length}
       onToggle={() => setConversationOpen(true)}
       compact={compact}
-      joined={joined}
-      phone={phone}
+      align={entryAlign}
     >
-      {cardNode(joined)}
+      {cardNode}
     </InboxEntryLeading>
   );
-  // Once there is a conversation the sheet splits: the card stays its own area, the reply box a card of the same width
-  // under the conversation (D-1217: the conversation never goes inside the card).
   const withReplies = (
-    <InboxEntryLeading conversation="open" messages={allMessages.length} compact={compact} phone={phone}>
-      {cardNode(false)}
+    <InboxEntryLeading conversation="open" messages={allMessages.length} compact={compact} align={entryAlign}>
+      {cardNode}
     </InboxEntryLeading>
   );
 
@@ -344,9 +370,8 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
               compact={compact}
               agentName={agentId}
               placeholder={`Ask ${agentName} about this...`}
-              centerOnEmpty
-              // An entry is not a chat session: none of the chat's empty texts ever shows in it. With nothing said yet,
-              // its empty thread is the card, and the composer sits right under it.
+              // An entry is not a chat session: none of the chat's empty texts ever shows in it, and it always starts
+              // at the top rather than floating vertically centred.
               emptyNotice={beforeReply}
               leading={withReplies}
               readOnly={readOnly}
@@ -354,12 +379,8 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
                 offer.settled && unsent.trim() ? (
                   <UnsentWords notice="This entry was closed while you were writing." words={unsent} />
                 ) : offer.settled ? (
-                  // An information entry is stored settled as it is written: it was never there to answer.
-                  offer.isInfo ? (
-                    "Nothing to answer here."
-                  ) : (
-                    "This entry is settled."
-                  )
+                  // An information entry already says "Information · Nothing to answer" in its outcome row: no extra footer line.
+                  offer.isInfo ? null : "This entry is settled."
                 ) : from === "others" ? (
                   "Waiting on someone else. Nothing to answer here."
                 ) : decides ? (
@@ -372,9 +393,10 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
               hideVoiceCall
               hideSpeakBack
               hideQuickActions
-              // The card is what is read first: an entry with replies opens on it, not scrolled down to its last reply.
+              // The entry is what is read first: an entry with replies opens on it, not scrolled down to its last reply.
               openAtTop
               entrySheet
+              entryAlign={entryAlign}
             />
             </PictureFrameContext.Provider>
           </HiddenCardActionsContext.Provider>

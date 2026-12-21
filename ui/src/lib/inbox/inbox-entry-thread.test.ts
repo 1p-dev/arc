@@ -95,6 +95,15 @@ describe("entryCardOf", () => {
     expect(card.body).toEqual({ markdown: "**Read it here.**", uiIds: ["ui_abc"] });
   });
 
+  it("prefers the newer request's body when a stale thread read is at an older revision", () => {
+    const rev1 = { ...pending, revision: 1 };
+    const rev2 = { ...pending, revision: 2, body: { markdown: "## Full explanation\nDetails added in revision 2." } };
+    const staleThread = thread({ revision: 1, request: rev1, body: { markdown: "Old rev 1 body." } });
+    const card = entryCardOf(staleThread, rev2);
+    expect(card.body.markdown).toBe("## Full explanation\nDetails added in revision 2.");
+    expect(card.revision).toBe(2);
+  });
+
   it("shows an edit as an edit, from revisions, with the earlier wording", () => {
     const edited = {
       ...pending,

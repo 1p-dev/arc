@@ -159,12 +159,13 @@ describe("the Inbox entry view", () => {
     expect(screen.getByRole("button", { name: "Recommended: Merge" })).toBeTruthy();
   });
 
-  it("before any reply: no conversation, the card as the empty thread, the composer right under it", async () => {
+  it("before any reply: no conversation, the entry at the top (not centred), the composer under it", async () => {
     state.thread = threadOf(OPEN);
     mount();
-    await waitFor(() => expect(screen.getByTestId("inbox-entry-card")).toBeTruthy());
+    await waitFor(() => expect(state.threadProps?.readOnly).toBe(false));
     expect(state.inboxEntry?.messages).toEqual([]);
-    expect(state.threadProps).toMatchObject({ centerOnEmpty: true, readOnly: false, hideModelControls: true, hideSpeakBack: true, hideQuickActions: true, placeholder: "Ask Lumi about this..." });
+    expect(state.threadProps).toMatchObject({ readOnly: false, hideModelControls: true, hideSpeakBack: true, hideQuickActions: true, placeholder: "Ask Lumi about this..." });
+    expect(state.threadProps?.centerOnEmpty).toBeUndefined();
     expect(screen.queryByTestId("inbox-entry-conversation")).toBeNull();
     expect(screen.getByTestId("composer")).toBeTruthy();
   });
@@ -430,9 +431,47 @@ describe("an Inbox entry with no body", () => {
     expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
     expect(state.inboxEntry?.messages).toEqual([]);
     expect(state.threadProps?.readOnly).toBe(true);
-    // Under the card it says so too: never "settled", which reads as something that was answered.
-    expect(state.threadProps?.readOnlyNotice).toBe("Nothing to answer here.");
+    // The card's own outcome line already says "Information · Nothing to answer": no extra footer notice.
+    expect(state.threadProps?.readOnlyNotice).toBeNull();
+    expect(screen.queryByText("Nothing to answer here.")).toBeNull();
     expect(screen.queryByText("This entry is settled.")).toBeNull();
+  });
+
+  it("shows revision 2's body at once and refreshes the thread when the list row is ahead of a stale thread read", async () => {
+    // Thread read returned revision 1 (no body, Explain more pressed).
+    const rev1 = { ...OPEN, revision: 1, context: "Short context line.", explainRequestedAt: "2026-12-21T11:40:29.000Z" };
+    const rev2 = {
+      ...OPEN,
+      revision: 2,
+      context: "Short context line.",
+      body: { markdown: "## What happened\nThe code check used 4.4 GB on the NAS." },
+      revisions: [{ revision: 1, updatedAt: "2026-12-21T11:19:00.000Z", question: OPEN.question, context: "Short context line." }],
+      updatedAt: "2026-12-21T11:40:41.000Z",
+    };
+    state.thread = threadOf(rev1, { revision: 1, body: null });
+    const baseProps = {
+      entryId: "req-1",
+      allProjects: false,
+      from: "waiting" as const,
+      form: "panel" as const,
+      onBack: vi.fn(),
+      onChanged: vi.fn(),
+      onTitle: vi.fn(),
+    };
+    const { rerender } = render(<InboxEntryView {...baseProps} row={null} />);
+    await waitFor(() => expect(screen.getByText("Asked to explain")).toBeTruthy());
+    expect(screen.queryByTestId("inbox-entry-body")).toBeNull();
+    const readsBefore = sent("operator.inboxThread").length;
+
+    // The server now holds revision 2, and the list row delivers revision 2 before the entry's own subscription fires.
+    state.thread = threadOf(rev2, { revision: 2, body: rev2.body });
+    rerender(<InboxEntryView {...baseProps} row={{ id: "req-1", raw: rev2 } as never} />);
+
+    // The newest body shows immediately, "Asked to explain" resets, and the view refreshes its thread read.
+    await waitFor(() => expect(screen.getByTestId("inbox-entry-body").textContent).toContain("4.4 GB on the NAS"));
+    expect(screen.queryByText("Asked to explain")).toBeNull();
+    expect(screen.getByRole("button", { name: "Explain more" })).toBeTruthy();
+    await waitFor(() => expect(sent("operator.inboxThread").length).toBeGreaterThan(readsBefore));
   });
 
   it("a settled entry with no body shows its card and outcome", async () => {

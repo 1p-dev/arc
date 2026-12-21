@@ -1,6 +1,6 @@
 /**
  * The Inbox's forms, all drawing the one `InboxView`:
- * - the panel: 90% of the window's width and 88% of its height, a dialog on the floating tier over the page column, opened by `openInbox()`;
+ * - the panel: 760px × fit-content (max 88vh) for the list and 816px × 88vh with an entry open, a dialog on the floating tier over the page column, opened by `openInbox()`;
  * - the phone's sheet: the corner's sheet (`BellSheet`), the Inbox above the corner's readouts;
  * - the page, from its sidebar row (`/inbox`, `/inbox/history`, `/inbox/others`, `/inbox/<entry>`).
  */
@@ -15,6 +15,7 @@ import { isToastPress } from "@/components/ui/sonner";
 import PageShell from "@/components/PageShell";
 import { PageHeader } from "@/components/PageHeader";
 import { BellSheet, type BellStatus } from "@/mobile/BellSheet";
+import { cn } from "@/lib/utils";
 import { closeInbox, openInbox, useInboxPanelState } from "@/lib/inbox/inbox-open";
 import type { InboxView as InboxTab } from "@/lib/inbox/useInboxList";
 import { inboxPathFor } from "./inbox-entry-seam";
@@ -122,6 +123,7 @@ function InboxPanel() {
           <DialogPrimitive.Content
             ref={contentRef}
             data-inbox-panel=""
+            data-inbox-panel-mode={entry ? "entry" : "list"}
             aria-describedby={undefined}
             onOpenAutoFocus={(event) => {
               event.preventDefault();
@@ -144,9 +146,16 @@ function InboxPanel() {
             onPointerDownOutside={(event) => {
               if (isToastPress(event.target)) event.preventDefault();
             }}
-            className="pointer-events-auto fixed left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[24px] bg-background shadow-floating outline-none"
-            // 90% by 88% (Frank, 18 Dec 2026, "make the inbox width a bit bigger"); the entry's column stays 720.
-            style={{ width: INBOX_PANEL_WIDTH, height: INBOX_PANEL_HEIGHT }}
+            className={cn(
+              "pointer-events-auto fixed left-1/2 top-1/2 flex max-h-[88vh] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-[24px] bg-background shadow-floating outline-none",
+              entry ? "h-[88vh]" : "h-fit",
+            )}
+            // Sized to its mode: 760 × fit-content (max 88vh) for the list; 816 (720 reading column + 48 each side) × 88vh with an entry open.
+            style={{
+              width: entry ? INBOX_PANEL_ENTRY_WIDTH : INBOX_PANEL_LIST_WIDTH,
+              height: entry ? INBOX_PANEL_ENTRY_HEIGHT : INBOX_PANEL_LIST_HEIGHT,
+              maxHeight: INBOX_PANEL_MAX_HEIGHT,
+            }}
           >
             <DialogTitle className="sr-only">Inbox</DialogTitle>
             <DialogDescription className="sr-only">What needs you, and what happened.</DialogDescription>
@@ -204,17 +213,21 @@ export function InboxPhoneSheet({ trigger, status }: { trigger: ReactElement; st
   );
 }
 
-/** The panel's size over the page. */
-export const INBOX_PANEL_WIDTH = "min(90vw, calc(100vw - 64px))";
-export const INBOX_PANEL_HEIGHT = "88vh";
+/** The panel's size over the page: content-sized for the list, reading-column wide for an open entry. */
+export const INBOX_PANEL_LIST_WIDTH = "min(760px, calc(100vw - 64px))";
+export const INBOX_PANEL_LIST_HEIGHT = "fit-content";
+export const INBOX_PANEL_ENTRY_WIDTH = "min(816px, calc(100vw - 64px))";
+export const INBOX_PANEL_ENTRY_HEIGHT = "88vh";
+export const INBOX_PANEL_MAX_HEIGHT = "88vh";
 
 /**
- * From this width of the page's own box the list and the open entry sit side by side: a 420px list leaves the entry
- * its 720px reading column with room around it. Below it, and on a phone, the page is the list, then the entry.
+ * From this width of the page's own box the list and the open entry sit side by side: the wider list column
+ * (`clamp(400px, 36%, 560px)`) still leaves the entry its 720px reading column with margins. Below it, and on a
+ * phone, the page is the list, then the entry.
  */
-export const INBOX_SPLIT_MIN_PX = 1100;
-/** The list's width beside an open entry: its rows take their narrow form (below 30rem). */
-export const INBOX_SPLIT_LIST_PX = 420;
+export const INBOX_SPLIT_MIN_PX = 1160;
+/** The list's width beside an open entry: 461px at 1280, 560px at 1600. */
+export const INBOX_SPLIT_LIST_PX = "clamp(400px, 36%, 560px)";
 
 /** Whether an element is at least `min` pixels wide, kept current as it resizes. False until measured. */
 function useWideBox(ref: RefObject<HTMLElement | null>, min: number): boolean {
@@ -247,7 +260,7 @@ export function InboxPage({ tab, entryId }: { tab: InboxTab; entryId: string | n
   // An entry keeps the tab its list was on, so the list under it is not swapped for another while it is open.
   const listTab = entryId ? pageEntryFromOf(location.state) ?? "waiting" : tab;
   return (
-    <div ref={boxRef} className="h-full min-h-0" data-inbox-page={split ? "split" : "single"}>
+    <div ref={boxRef} className="flex h-full min-h-0 flex-col" data-inbox-page={split ? "split" : "single"}>
       <InboxView
         form="page"
         split={split}

@@ -59,9 +59,10 @@ export type InboxEntryCardProps = {
   onDismiss: () => void;
   onMarkUnread: () => void;
   compact?: boolean;
-  /** The reply box stands right under the card as its foot (before any reply): the card's bottom is square, so the
-   *  two read as one sheet. */
-  joined?: boolean;
+  /** On a phone: small side inset inside the thread's 10px padding; desktop has no side padding. */
+  phone?: boolean;
+  /** Left-aligned in the page pane, or centred inside the modal. */
+  align?: "left" | "center";
 };
 
 type Explaining = { phase: "idle" } | { phase: "asking" } | { phase: "asked" } | { phase: "error"; message: string };
@@ -77,10 +78,13 @@ function cut(label: string): { shown: string; cut: boolean } {
 /** The card's choices: each its own row, its effect beside the button (under it on a phone); Explain more last. */
 function Choices({ card, decide, compact }: { card: EntryCard; decide: InboxEntryCardDecide; compact: boolean }) {
   const askedAt = decide.explain?.askedAt ?? null;
+  const revision = card.revision ?? null;
   const [explaining, setExplaining] = useState<Explaining>({ phase: "idle" });
   const [seenAskedAt, setSeenAskedAt] = useState(askedAt);
-  if (seenAskedAt !== askedAt) {
+  const [seenRevision, setSeenRevision] = useState(revision);
+  if (seenAskedAt !== askedAt || seenRevision !== revision) {
     setSeenAskedAt(askedAt);
+    setSeenRevision(revision);
     setExplaining({ phase: "idle" });
   }
   const asked = askedAt !== null || explaining.phase === "asked";
@@ -192,7 +196,8 @@ export function InboxEntryCard({
   onDismiss,
   onMarkUnread,
   compact = false,
-  joined = false,
+  phone = false,
+  align = "center",
 }: InboxEntryCardProps) {
   const [showEarlier, setShowEarlier] = useState(false);
   const busy = decide?.busy === true;
@@ -200,9 +205,9 @@ export function InboxEntryCard({
     <PictureFrameContext.Provider value={ENTRY_BODY_PICTURES}>
     <section
       data-testid="inbox-entry-card"
-      data-joined={joined ? "" : undefined}
+      data-align={align}
       aria-label="The entry"
-      className={cn("mx-auto w-full max-w-[720px] rounded-2xl bg-card text-left shadow-surface", joined && "rounded-b-none", compact ? "p-4" : "p-5")}
+      className={cn("w-full max-w-[720px] text-left", align === "center" && "mx-auto", compact || phone ? "px-1.5 py-2" : "py-2")}
     >
       {/* Wraps rather than cuts: on a phone the project and the due date go to a second line, never to "…". */}
       <header className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
@@ -319,8 +324,7 @@ export function InboxEntryLeading({
   messages,
   onToggle,
   compact = false,
-  joined = false,
-  phone = false,
+  align = "center",
 }: {
   children: ReactNode;
   /** "none" before any reply (no line at all), "open" with replies, "folded" once settled. */
@@ -328,20 +332,17 @@ export function InboxEntryLeading({
   messages: number;
   onToggle?: () => void;
   compact?: boolean;
-  /** The card and the reply box are one sheet (before any reply, on a page or the panel): no gap between them, and
-   *  the card takes the box's column, `min(720, pane - 32)`. A phone keeps its own (the box is already its foot). */
-  joined?: boolean;
-  /** On a phone the card runs edge to edge like the reply box, with a conversation too (out of the thread's 10px). */
-  phone?: boolean;
+  /** Left-aligned in the page pane, or centred inside the modal. */
+  align?: "left" | "center";
 }) {
   return (
     <div
       data-testid="inbox-entry-leading"
-      className={cn("w-full", compact ? "pt-1" : "pt-2", conversation === "none" && !joined && "pb-4", joined && "px-4")}
+      className={cn("w-full shrink-0", compact ? "pt-1" : "pt-2", conversation === "none" && "pb-4")}
     >
-      {phone && conversation === "open" ? <div className="-mx-[10px]">{children}</div> : children}
+      {children}
       {conversation === "none" ? null : (
-        <div className="mx-auto mt-6 w-full max-w-[720px]">
+        <div className={cn("mt-6 w-full max-w-[720px]", align === "center" && "mx-auto")}>
           {conversation === "folded" ? (
             <button
               type="button"
