@@ -126,6 +126,7 @@ describe("loopback handshake window with a loopback reverse proxy in trustedProx
       { forwarded: "for=127.0.0.1" },
       { "x-forwarded-host": "gateway.example.com" },
       { "x-forwarded-proto": "https" },
+      { via: "1.1 proxy" },
     ];
     try {
       for (const extra of proxied) {
@@ -140,8 +141,9 @@ describe("loopback handshake window with a loopback reverse proxy in trustedProx
 
   it("still refuses at connect a socket that had the long window but sends a wrong or missing token", async () => {
     const harness = await startHarness();
+    const wrongConnectAuth = { token: "wrong-connect-fixture" }; // secret-scan-ok: test fixture
     try {
-      for (const auth of [{ token: "wrong-connect-fixture" }, undefined]) { // secret-scan-ok: test fixture
+      for (const auth of [wrongConnectAuth, undefined]) {
         const ws = await harness.openWs({ authorization: `Bearer ${GATEWAY_TOKEN}` });
         await readConnectChallengeNonce(ws);
         const closed = waitClose(ws, Date.now());

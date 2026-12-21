@@ -547,7 +547,15 @@ describe("isDirectLoopbackRequest", () => {
   });
 
   it("refuses any forwarding header, a non-loopback socket or a non-loopback Host", () => {
-    for (const name of ["forwarded", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "x-real-ip"]) {
+    for (const name of [
+      "forwarded",
+      "via",
+      "x-forwarded-for",
+      "x-forwarded-host",
+      "x-forwarded-proto",
+      "x-forwarded-port",
+      "x-real-ip",
+    ]) {
       expect(isDirectLoopbackRequest(req("127.0.0.1", { host: "127.0.0.1:18789", [name]: "127.0.0.1" })), name).toBe(
         false,
       );

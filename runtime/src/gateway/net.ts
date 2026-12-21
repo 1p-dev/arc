@@ -355,7 +355,12 @@ export function isLocalishHost(hostHeader?: string): boolean {
   return isLoopbackHost(host) || host.endsWith(".ts.net");
 }
 
-const FORWARDING_HEADERS = ["forwarded", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "x-real-ip"];
+/** Whether a request carries any header a proxy adds when it relays one: `Forwarded`, `Via`, `X-Real-IP` or any `X-Forwarded-*`. */
+export function hasForwardingHeaders(req: IncomingMessage): boolean {
+  return Object.keys(req.headers ?? {}).some(
+    (name) => name === "forwarded" || name === "via" || name === "x-real-ip" || name.startsWith("x-forwarded-"),
+  );
+}
 
 /**
  * A request opened straight to this process from this host: a loopback peer
@@ -373,7 +378,7 @@ export function isDirectLoopbackRequest(req?: IncomingMessage): boolean {
   if (!req || !isLoopbackAddress(req.socket?.remoteAddress)) {
     return false;
   }
-  if (FORWARDING_HEADERS.some((name) => req.headers?.[name] !== undefined)) {
+  if (hasForwardingHeaders(req)) {
     return false;
   }
   const host = resolveHostName(req.headers?.host);
