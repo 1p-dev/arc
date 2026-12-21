@@ -84,7 +84,7 @@ export function harnessSettingRefusal(
         ? null
         : refuse(
             "harness_machine_operator",
-            "Only the operator sets the computer a harness agent runs on, on the agent's page. Leave machine out and ask the operator.",
+            "The operator sets the computer a harness agent runs on (on the agent's page), or an agent sets it by confirming its own call. This call cannot confirm; leave machine out or ask the operator.",
           );
     case "signInHome":
       return change.after === change.before ||

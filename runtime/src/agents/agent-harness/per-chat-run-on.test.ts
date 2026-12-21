@@ -8,7 +8,8 @@ import type { SessionEntry } from "../../config/sessions/types.js";
 import type { CallGatewayOptions } from "../../gateway/call.js";
 import { validateAgentParams, validateChatSendParams } from "../../gateway/protocol/index.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
-import { createProject, setSessionProjectId, updateProject } from "../../projects/store.js";
+import { clearGatewaySessionInputRuntime, setGatewaySessionInputRuntime } from "../../plugins/runtime/index.js";
+import { createProject, linkEntity, setSessionProjectId, updateProject } from "../../projects/store.js";
 import { createSessionTarget, readSessionTarget } from "../../sessions/session-target.js";
 import type { SpawnAcpParams, SpawnAcpResult } from "../acp-spawn.js";
 import { saveAuthProfileStore } from "../auth-profiles/store.js";
@@ -21,6 +22,7 @@ import type { DeliverSessionInputResult } from "../session-input/types.js";
 import type { TeamChatRuntimeDeps } from "../team-chat/runtime-thread.js";
 import { createAgentChatRuntime } from "../team-chat/runtime.js";
 import { type StartHarnessDeps, startHarnessTeammate } from "../team-chat/start-harness.js";
+import { setTeamChatDbPathForTests } from "../team-chat/thread-store.js";
 import { __clearAllowlistCache } from "../tools/policy/allowlist.js";
 import { createTeammateTool } from "../tools/teammate-tool.js";
 import { __resetGatewayUnfencedWarningsForTest } from "./gateway-unfenced-warning.js";
@@ -64,6 +66,7 @@ beforeEach(async () => {
   process.env.PLAYER_ONE_STATE_DIR = stateDir;
   setPlayerOneDbPathForTests(path.join(stateDir, "1p.db"));
   setRoutingDbPathForTests(path.join(stateDir, "routing.db"));
+  setTeamChatDbPathForTests(path.join(stateDir, "team-chat.db"));
   flushRouterCaches();
 
   const plannerWs = path.join(stateDir, "workspaces", "planner");
@@ -84,6 +87,8 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  clearGatewaySessionInputRuntime();
+  setTeamChatDbPathForTests(null);
   closeRoutingStore();
   setRoutingDbPathForTests(null);
   closePlayerOneDb();
@@ -523,5 +528,86 @@ describe("Commit 8: per-chat explicit runOn harness pick at start (no mid-chat m
     expect(internalDetails.sessionKey).toBeTruthy();
     const internalSaved = SessionStore.get(plannerStorePath, internalDetails.sessionKey as string);
     expect(internalSaved?.sessionTarget).toMatchObject({ kind: "native", harness: "arc" });
+  });
+
+  it("drives the teammate tool end to end to stamp a native Arc sessionTarget for a harness agent with runOn='arc'", async () => {
+    const store = makeStore({
+      "anthropic:sub": { type: "oauth", provider: "anthropic", access: "tok", expires: Date.now() + 3600_000 },
+    });
+    saveAuthProfileStore(store);
+
+    const project = createProject({ name: "Native Teammate E2E" });
+    writeAccountPool({
+      id: "native-e2e-pool",
+      name: "Native E2E Pool",
+      isDefault: false,
+      strategy: { kind: "inherit" },
+      accountOrder: ["anthropic:sub"],
+      allowedHarnesses: ["arc", "claude"],
+    });
+    updateProject(project.id, { defaultPoolId: "native-e2e-pool", allowedPools: ["native-e2e-pool"] });
+    linkEntity("agent", "coder-a", project.id);
+
+    const delivered: Array<{ sessionKey: string }> = [];
+    const unused = async () => {
+      throw new Error("unused");
+    };
+    setGatewaySessionInputRuntime({
+      deliver: async (params): Promise<DeliverSessionInputResult> => {
+        delivered.push({ sessionKey: params.sessionKey });
+        return { deliveryId: "del-native-e2e", status: "queued" };
+      },
+      ensureTarget: unused,
+      deliveryStatus: unused,
+      cancel: unused,
+    });
+
+    const coderStorePath = resolveStorePath(cfg.session?.store, { agentId: "coder-a" });
+    const tool = createTeammateTool({
+      agentSessionKey: "agent:main:main",
+      config: cfg,
+      callGateway: async <T = Record<string, unknown>>(opts: CallGatewayOptions): Promise<T> => {
+        if (opts.method === "sessions.patch") {
+          const key = String((opts.params as { key?: string } | undefined)?.key ?? "");
+          await SessionStore.upsert(coderStorePath, key, { sessionId: "sid-native-e2e", updatedAt: Date.now() });
+        }
+        return { ok: true } as T;
+      },
+    });
+
+    const res = await tool.execute("tc-native-e2e", {
+      action: "start",
+      agentId: "coder-a",
+      title: "Native Arc start",
+      message: "Run this chat natively on Arc",
+      project: project.id,
+      runOn: "arc",
+    });
+    const details = res.details as { status?: string; sessionKey?: string; error?: string };
+    expect(details.status, details.error).toBe("accepted");
+    expect(details.sessionKey).toBeTruthy();
+    expect(delivered).toEqual([{ sessionKey: details.sessionKey }]);
+
+    const saved = SessionStore.get(coderStorePath, details.sessionKey as string);
+    expect(readSessionTarget({ sessionKey: details.sessionKey as string, entry: saved })).toMatchObject({
+      status: "valid",
+      target: { kind: "native", harness: "arc" },
+    });
+
+    // Forged caller args without the runtime-only internal flag still fail closed on a harness agent.
+    const rawRun = createAgentChatRuntime({
+      agentSessionKey: "agent:main:main",
+      config: cfg,
+      callGateway: async <T = Record<string, unknown>>(): Promise<T> => ({ ok: true }) as T,
+    });
+    const forged = await rawRun({
+      action: "start",
+      agentId: "coder-a",
+      title: "Forged native start",
+      message: "Should be refused",
+      project: project.id,
+      __nativeSessionTarget: true,
+    });
+    expect((forged.details as { status?: string }).status).toBe("error");
   });
 });

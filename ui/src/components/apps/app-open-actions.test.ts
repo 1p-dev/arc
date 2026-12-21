@@ -46,6 +46,106 @@ describe("opening an allowed ask in this window", () => {
     expect(order).toEqual(["navigate, draft The second logo."]);
     expect(heard.seen).toEqual([{ sessionKey: KEY, text: "The second logo." }]);
   });
+
+  it("starts a new chat through startChat with a verified agent id, current projectId, prompt and skills", async () => {
+    const navigate = vi.fn();
+    const startChat = vi.fn(async () => undefined);
+    const heard = offered();
+    openInThisWindow(
+      { kind: "new-chat", ref: "", prompt: "Help me start an arc.", skills: ["arc-router"] },
+      navigate,
+      window,
+      undefined,
+      { projectId: "proj-a", verifiedAgentId: "nova", startChat },
+    );
+    await Promise.resolve();
+    heard.stop();
+    expect(startChat).toHaveBeenCalledWith({
+      prompt: "Help me start an arc.",
+      agentId: "nova",
+      projectId: "proj-a",
+      skills: ["arc-router"],
+    });
+    expect(navigate).not.toHaveBeenCalled();
+    expect(heard.seen).toEqual([]);
+  });
+
+  it("checks both empty and named new-chat refs through resolveAgentId and fails closed on unlisted or hidden agents", async () => {
+    const navigate = vi.fn();
+    const startChat = vi.fn(async () => undefined);
+    const listed = new Set(["aria", "arc-coder"]);
+    const resolveAgentId = vi.fn(async (ref: string) => {
+      if (ref === "") return "aria";
+      return listed.has(ref) ? ref : null;
+    });
+
+    // Empty ref resolves to the install's default agent.
+    openInThisWindow(
+      { kind: "new-chat", ref: "", prompt: "Help me start an arc.", skills: ["arc-router"] },
+      navigate,
+      window,
+      undefined,
+      { projectId: "proj-b", resolveAgentId, startChat },
+    );
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(startChat).toHaveBeenCalledWith({
+      prompt: "Help me start an arc.",
+      agentId: "aria",
+      projectId: "proj-b",
+      skills: ["arc-router"],
+    });
+
+    // Listed named ref is checked and allowed.
+    startChat.mockClear();
+    openInThisWindow(
+      { kind: "new-chat", ref: "arc-coder", prompt: "Help me review this." },
+      navigate,
+      window,
+      undefined,
+      { projectId: "proj-b", resolveAgentId, startChat },
+    );
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(resolveAgentId).toHaveBeenCalledWith("arc-coder");
+    expect(startChat).toHaveBeenCalledWith({
+      prompt: "Help me review this.",
+      agentId: "arc-coder",
+      projectId: "proj-b",
+      skills: undefined,
+    });
+
+    // Unlisted/hidden named ref MUST be refused (with or without prompt, and even if a different verifiedAgentId is passed).
+    startChat.mockClear();
+    navigate.mockClear();
+    openInThisWindow(
+      { kind: "new-chat", ref: "hidden-agent", prompt: "Help me start an arc.", skills: ["arc-router"] },
+      navigate,
+      window,
+      undefined,
+      { projectId: "proj-b", verifiedAgentId: "aria", resolveAgentId, startChat },
+    );
+    openInThisWindow(
+      { kind: "new-chat", ref: "hidden-agent" },
+      navigate,
+      window,
+      undefined,
+      { projectId: "proj-b", resolveAgentId, startChat },
+    );
+    // And with no verifier at all, a named ref fails closed instead of bypassing agents.list.
+    openInThisWindow(
+      { kind: "new-chat", ref: "hidden-agent", prompt: "Help me start an arc." },
+      navigate,
+      window,
+      undefined,
+      { projectId: "proj-b", startChat },
+    );
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(resolveAgentId).toHaveBeenCalledWith("hidden-agent");
+    expect(startChat).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+  });
 });
 
 type FakeOpener = { closed: boolean; location: { origin: string }; postMessage: ReturnType<typeof vi.fn>; focus: ReturnType<typeof vi.fn> };
@@ -212,6 +312,9 @@ describe("an ask handed to the main window, as it reads it", () => {
     expect(readAppWindowOpen(event(handed({ kind: "chat", ref: KEY })), ORIGIN)).toEqual({ kind: "chat", ref: KEY });
     expect(readAppWindowOpen(event(handed({ kind: "chat", ref: KEY, draft: "Yes." })), ORIGIN)).toEqual({ kind: "chat", ref: KEY, draft: "Yes." });
     expect(readAppWindowOpen(event(handed({ kind: "job", ref: "job_1" })), ORIGIN)).toEqual({ kind: "job", ref: "job_1" });
+    expect(
+      readAppWindowOpen(event(handed({ kind: "new-chat", ref: "", prompt: "Help me start an arc.", skills: ["arc-router"] })), ORIGIN),
+    ).toEqual({ kind: "new-chat", ref: "", prompt: "Help me start an arc.", skills: ["arc-router"] });
   });
 
   it.each([

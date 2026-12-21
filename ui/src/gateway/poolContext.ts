@@ -26,6 +26,8 @@ export type ActivePoolInfo = {
   source: ActivePoolSource;
   /** False when the stored pool id no longer exists: the chat is fenced, never quietly on the Default Pool. */
   exists: boolean;
+  /** True when a store was unreadable on a fenced install and the runtime returned an empty Default Pool fence. */
+  storeUnavailableFenced?: boolean;
   /** Who pays, in the runtime's words; the same line the agent's pool card shows. */
   payerSummary: string | null;
   /** Present when the chat has a pool of its own: what clearing it would fall back to. */
@@ -97,6 +99,7 @@ function parseActivePool(raw: unknown): ActivePoolInfo | null {
     name: readString(raw.name) ?? id,
     source,
     exists: raw.exists !== false,
+    ...(raw.storeUnavailableFenced === true ? { storeUnavailableFenced: true } : {}),
     payerSummary: readString(raw.payerSummary),
     inheritedFallback: parseFallback(raw.inheritedFallback),
   };

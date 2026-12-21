@@ -44,8 +44,9 @@ import { accountKindForCredential } from "../account-plan-predicate.js";
 import { isNonSecretApiKeyMarker } from "../model-auth-markers.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { describeConnectionUnavailable } from "../providers/provider-access-message.js";
+import { isRouterParentProvider } from "../providers/router-parent.js";
 import { type TurnContextInput, effectiveTurnUseContext } from "../turn-use-scope.js";
-import { accountUseRefusal, accountUseSubject } from "./account-use-refusal.js";
+import { accountUseRefusal, accountUseSubject, isRouterConnectionAccount } from "./account-use-refusal.js";
 import { writeYesInStore, yesRecord, type YesSource } from "./account-yes.js";
 import { evaluateStoredCredentialEligibility, isManagedInfrastructureCredential } from "./credential-state.js";
 import { isCredentialExtensionInstalled } from "./extension-ready.js";
@@ -180,10 +181,27 @@ export function servedKindsOfStoredProfile(store: AuthProfileStore, profileId: s
     return [...credential.servedKinds];
   }
   const signIn = credential.type === "oauth" || credential.type === "token";
-  return kindsServedByAccount({
+  const kinds = kindsServedByAccount({
     provider: credential.provider,
     signIn,
   });
+  // A router connection never makes images itself: they go out on its copies (each with its own served kinds), and
+  // the image dispatcher skips the connection (`isRouterParentProvider`). Its card and placement say the same.
+  return kinds.includes("image-generation") && isRouterConnectionProfile(store, profileId)
+    ? kinds.filter((kind) => kind !== "image-generation")
+    : kinds;
+}
+
+/**
+ * Whether this stored account is a router connection: a copy names it (`via.connectionProfileId`), or its provider is
+ * a router parent (`isRouterParentProvider`, which also answers before the router's first sync, with no copies yet).
+ */
+function isRouterConnectionProfile(store: AuthProfileStore, profileId: string): boolean {
+  const credential = store.profiles?.[profileId]; // secret-scan-ok -- typed runtime value, not a literal secret
+  if (!credential || isVirtualAccountCredential(credential)) {
+    return false;
+  }
+  return isRouterConnectionAccount(store, profileId) || isRouterParentProvider(credential.provider);
 }
 
 /** The accounts a provider has in the store, in store order. */
@@ -613,6 +631,7 @@ export function providerRoutability(params: {
   const verdicts = resolveProviderAccountRoutability(params);
   // An account serves a call's own lists as its Live calls use (canon `accountUseOf`).
   const use = accountUseOf(params.kind);
+  let droppedRouterConnection = false;
   for (const profileId of verdicts.keys()) {
     const entry = params.store.profiles?.[profileId];
     const servesKind = servedKindsOfStoredProfile(params.store, profileId).includes(use);
@@ -623,12 +642,16 @@ export function providerRoutability(params: {
     // serving a kind (e.g. an Antigravity twin that previously had a stale
     // image-generation place), its hidden stored place must not keep the provider
     // routable for that kind.
+    // A router connection skips it too: a routable image place stored on it before it stopped serving images is
+    // kept, but no longer counts.
     const hasExplicitRoutablePlace =
       entry?.type !== "machine" &&
       !isVirtualAccountCredential(entry) &&
-      storedAccountPlace(params.store, profileId, use) === "routable";
+      storedAccountPlace(params.store, profileId, use) === "routable" &&
+      !isRouterConnectionProfile(params.store, profileId);
     if (!servesKind && !hasExplicitRoutablePlace) {
       verdicts.delete(profileId);
+      droppedRouterConnection ||= use === "image-generation" && isRouterConnectionProfile(params.store, profileId);
     }
   }
   if (params.modelId && verdicts.size > 0) {
@@ -664,6 +687,11 @@ export function providerRoutability(params: {
           isProfileDisabledUpstream(params.store, profileId),
       )
     ) {
+      return { routable: false, reason: "placed_not_routable", keptOut: [], canBill: true };
+    }
+    // A router connection asked for making images (its copies make them, never the connection) is no keyless endpoint
+    // with nothing to judge: it fails closed, whatever place is still stored on it. Other kinds keep main's answer.
+    if (droppedRouterConnection) {
       return { routable: false, reason: "placed_not_routable", keptOut: [], canBill: true };
     }
     return { routable: true };
