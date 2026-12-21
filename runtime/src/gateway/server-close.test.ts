@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { createServer, type Server as NodeHttpServer } from "node:http";
 import net from "node:net";
 import { describe, expect, it, vi } from "vitest";
@@ -110,6 +111,20 @@ describe("createGatewayCloseHandler", () => {
       resetNodeProcessStreamsForTests();
     }
     expect(order).toEqual(["stream stop", "socket close", "wss close"]);
+  });
+
+  // Close can wait for the harnesses' own session/close only if the gateway
+  // hands it the backend's stop: a `void` there quietly undoes that wait.
+  it("is handed the harness backend's stop by the gateway's session input stop", () => {
+    const source = readFileSync(new URL("./server.impl.ts", import.meta.url), "utf8");
+    const start = source.indexOf("    sessionInputStop: () => {");
+    expect(start).toBeGreaterThanOrEqual(0);
+    const end = source.indexOf("\n    },\n", start);
+    expect(end).toBeGreaterThan(start);
+    const body = source.slice(start, end);
+    expect(body).toContain("const harnessBackendStopped = stopArcHarnessBackend?.();");
+    expect(body).not.toMatch(/void\s+stopArcHarnessBackend/);
+    expect(body.trimEnd().endsWith("return harnessBackendStopped;")).toBe(true);
   });
 
   it("lets a harness finish its own session/close before it kills the streams", async () => {
