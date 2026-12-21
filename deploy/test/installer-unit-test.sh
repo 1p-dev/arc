@@ -372,6 +372,50 @@ set -e
 assert_eq "$rc" "1" "install.sh preflight refuses < 15 GB disk"
 assert_contains "$out" "Disk space check failed" "disk failure message"
 
+set +e
+out="$(ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=0 \
+  "${DEPLOY_DIR}/install.sh" --dry-run --os linux --version v4.1.0 --non-interactive --dir "${WORK_ROOT}/zero-disk" "${PROV[@]}" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "install.sh preflight refuses 0 GB free disk (under 1 GiB)"
+assert_contains "$out" "Disk space check failed: found 0 GB free" "0 GB disk failure message"
+
+DF_ZERO_BIN="${WORK_ROOT}/df-zero-bin"
+mkdir -p "$DF_ZERO_BIN"
+cat > "${DF_ZERO_BIN}/df" <<'STUBDF'
+#!/usr/bin/env bash
+printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sda1 10485760 9973760 512000 96%% /\n'
+STUBDF
+chmod +x "${DF_ZERO_BIN}/df"
+set +e
+out="$(PATH="${DF_ZERO_BIN}:$PATH" ARC_INSTALL_MEM_MIB_OVERRIDE=16384 \
+  "${DEPLOY_DIR}/install.sh" --dry-run --os linux --version v4.1.0 --non-interactive --dir "${WORK_ROOT}/sub1g-disk" "${PROV[@]}" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "install.sh preflight refuses df < 1 GiB (truncates to 0 GiB)"
+assert_contains "$out" "Disk space check failed: found 0 GB free" "df < 1 GiB reports 0 GB free"
+
+set +e
+out="$(ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=-1 \
+  "${DEPLOY_DIR}/install.sh" --dry-run --os linux --version v4.1.0 --install-docker --non-interactive --dir "${WORK_ROOT}/unknown-disk" "${PROV[@]}" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "install.sh preflight skips disk check on -1 sentinel"
+
+DF_FAIL_BIN="${WORK_ROOT}/df-fail-bin"
+mkdir -p "$DF_FAIL_BIN"
+cat > "${DF_FAIL_BIN}/df" <<'STUBDF'
+#!/usr/bin/env bash
+exit 1
+STUBDF
+chmod +x "${DF_FAIL_BIN}/df"
+set +e
+out="$(PATH="${DF_FAIL_BIN}:$PATH" ARC_INSTALL_MEM_MIB_OVERRIDE=16384 \
+  "${DEPLOY_DIR}/install.sh" --dry-run --os linux --version v4.1.0 --install-docker --non-interactive --dir "${WORK_ROOT}/df-fail-disk" "${PROV[@]}" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "install.sh preflight carries on when df cannot measure free space (-1 sentinel)"
+
 # macOS arm64 dry-run (Homebrew missing, 8 GB Mac warning, telemetry opt-out)
 out="$(ARC_INSTALL_ARCH_OVERRIDE=arm64 ARC_INSTALL_MEM_MIB_OVERRIDE=8192 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
   "${DEPLOY_DIR}/install.sh" --dry-run --os macos --version v4.1.0 --install-docker --non-interactive --dir "${WORK_ROOT}/mac-dry" "${PROV[@]}" 2>&1)"
