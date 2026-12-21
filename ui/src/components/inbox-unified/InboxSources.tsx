@@ -30,12 +30,14 @@ import {
   entryNeedsYou,
   itemFromApproval,
   itemFromEntry,
+  itemFromHeldQueue,
   itemFromHistory,
   itemFromMail,
   itemFromReplyAlert,
   itemFromShareRequest,
   replyAlertDetails,
   splitSections,
+  type HeldQueueAlert,
   type InboxListItem,
   type ReplyAlert,
 } from "./inbox-items";
@@ -56,8 +58,57 @@ import { playAlertSound, readSoundPreference, writeSoundPreference, type AlertTo
  */
 
 const WEB_UI_ALERT_EVENT = "notification.web.alert";
+const HELD_QUEUE_CHANGED_EVENT = "chat.queue.held.changed";
 const MAX_REPLY_ALERTS = 20;
 const SESSION_KEY_REGEX = /\bagent:[^\s)\],;]+/;
+
+function parseHeldQueueAlerts(raw: unknown): HeldQueueAlert[] {
+  if (!raw || typeof raw !== "object") return [];
+  const list = (raw as { items?: unknown }).items;
+  if (!Array.isArray(list)) return [];
+  const out: HeldQueueAlert[] = [];
+  for (const entry of list) {
+    if (!entry || typeof entry !== "object") continue;
+    const rec = entry as Record<string, unknown>;
+    const sessionKey = typeof rec.sessionKey === "string" ? rec.sessionKey.trim() : "";
+    const deliveryIssue = typeof rec.deliveryIssue === "string" ? rec.deliveryIssue.trim() : "";
+    if (!sessionKey || !deliveryIssue) continue;
+    out.push({
+      sessionKey,
+      ...(typeof rec.agentId === "string" && rec.agentId.trim() ? { agentId: rec.agentId.trim() } : {}),
+      ...(typeof rec.chatTitle === "string" && rec.chatTitle.trim() ? { chatTitle: rec.chatTitle.trim() } : {}),
+      ...(typeof rec.projectId === "string" && rec.projectId.trim() ? { projectId: rec.projectId.trim() } : {}),
+      ...(typeof rec.projectName === "string" && rec.projectName.trim() ? { projectName: rec.projectName.trim() } : {}),
+      heldCount: typeof rec.heldCount === "number" && Number.isFinite(rec.heldCount) ? rec.heldCount : 1,
+      deliveryIssue,
+      hasAttachments: rec.hasAttachments === true,
+      updatedAt: typeof rec.updatedAt === "number" && Number.isFinite(rec.updatedAt) ? rec.updatedAt : Date.now(),
+    });
+  }
+  return out;
+}
+
+function sameHeldQueueAlerts(a: readonly HeldQueueAlert[], b: readonly HeldQueueAlert[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    const x = a[i];
+    const y = b[i];
+    if (
+      x.sessionKey !== y.sessionKey ||
+      x.agentId !== y.agentId ||
+      x.chatTitle !== y.chatTitle ||
+      x.projectId !== y.projectId ||
+      x.projectName !== y.projectName ||
+      x.heldCount !== y.heldCount ||
+      x.deliveryIssue !== y.deliveryIssue ||
+      x.hasAttachments !== y.hasAttachments ||
+      x.updatedAt !== y.updatedAt
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
 
 const runPriority: Record<Run["status"], number> = {
   active: 5,
@@ -173,6 +224,8 @@ export function InboxSourcesProvider({ children }: { children: ReactNode }) {
 
   // --- Routed reply alerts: chat pointers, never stored; opening the chat clears its alert ---
   const [replyAlerts, setReplyAlerts] = useState<ReplyAlert[]>([]);
+  // --- Server-held failed composer queue alerts: read from SQLite via `chat.queue.held`, auto-cleared on retry/discard ---
+  const [heldQueueAlerts, setHeldQueueAlerts] = useState<HeldQueueAlert[]>([]);
   const soundRef = useRef(true);
   const lookingRef = useRef(looking);
   lookingRef.current = looking;
@@ -217,6 +270,35 @@ export function InboxSourcesProvider({ children }: { children: ReactNode }) {
     });
   }, [location.pathname]);
 
+  useEffect(() => {
+    if (typeof gateway?.request !== "function") return;
+    let active = true;
+    const refreshHeld = () => {
+      const reqParams = !scope.allProjects && scope.projectId ? { projectId: scope.projectId } : {};
+      void gateway
+        .request("chat.queue.held", reqParams)
+        .then((res) => {
+          if (!active || !res.ok) return;
+          const next = parseHeldQueueAlerts(res.payload);
+          setHeldQueueAlerts((current) => (sameHeldQueueAlerts(current, next) ? current : next));
+        })
+        .catch(() => {});
+    };
+    refreshHeld();
+    const unsubEvent = typeof gateway.on === "function" ? gateway.on(HELD_QUEUE_CHANGED_EVENT, refreshHeld) : undefined;
+    const unsubStatus =
+      typeof gateway.onStatus === "function"
+        ? gateway.onStatus((status) => {
+            if (status === "connected") refreshHeld();
+          })
+        : undefined;
+    return () => {
+      active = false;
+      unsubEvent?.();
+      unsubStatus?.();
+    };
+  }, [gateway, scope.allProjects, scope.projectId]);
+
   // --- Sound switch (per browser, on unless turned off) ---
   const [sound, setSoundState] = useState<boolean>(() => readSoundPreference());
   soundRef.current = sound;
@@ -243,8 +325,9 @@ export function InboxSourcesProvider({ children }: { children: ReactNode }) {
       items.push(itemFromMail(message, agentNameOf, now, { jobTitle: jobTitles[message.jobId], projectName: projectNameOf(message.projectId) }));
     }
     for (const alert of replyAlerts) items.push(itemFromReplyAlert(alert, agentNameOf, now, avatarOf));
+    for (const held of heldQueueAlerts) items.push(itemFromHeldQueue(held, agentNameOf, now, avatarOf, projectNameOf));
     return splitSections(items);
-  }, [agentNameOf, approvals.expired, approvals.overdue, avatarOf, jobTitles, list.waitingRows, now, projectNameOf, replyAlerts, shareJoinRequests, unreadMail]);
+  }, [agentNameOf, approvals.expired, approvals.overdue, avatarOf, heldQueueAlerts, jobTitles, list.waitingRows, now, projectNameOf, replyAlerts, shareJoinRequests, unreadMail]);
   useEffect(() => {
     for (const message of unreadMail) {
       const jobId = message.jobId;

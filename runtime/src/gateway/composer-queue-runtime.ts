@@ -1,6 +1,7 @@
 import {
   clearSessionCooldownWaitOnStop,
   hasComposerQueueItemsOrPaused,
+  listHeldFailedComposerQueues,
   readComposerQueueSnapshot,
   releaseSessionCooldownWait,
   type ClearCooldownWaitOnStopResult,
@@ -11,6 +12,7 @@ import type {
   ComposerRowAuthor,
   ComposerRowEditor,
   DeliverSessionInputParams,
+  HeldFailedComposerQueueRow,
   QueueSnapshot,
   ServerComposerQueueItem,
   SessionInputSteerMode,
@@ -139,6 +141,14 @@ export function readComposerQueueSnapshotForSession(sessionKey: string): QueueSn
     return readComposerQueueSnapshot(getPlayerOneDb(), sessionKey);
   } catch {
     return emptyComposerQueueSnapshot(sessionKey);
+  }
+}
+
+export function listHeldFailedComposerQueuesForGateway(): HeldFailedComposerQueueRow[] {
+  try {
+    return listHeldFailedComposerQueues(getPlayerOneDb());
+  } catch {
+    return [];
   }
 }
 

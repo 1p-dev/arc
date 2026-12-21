@@ -809,6 +809,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         deliveryId: item.deliveryId,
         sessionKey: item.sessionKey,
         owner,
+        deliveryIssue: null,
         payload: nextPayload,
         displayText: nextDisplayText,
         ...(preprocessed.attachments !== undefined ? { attachments: preprocessed.attachments } : {}),

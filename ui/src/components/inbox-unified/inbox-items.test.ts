@@ -7,6 +7,7 @@ import {
   entryAction,
   itemFromApproval,
   itemFromEntry,
+  itemFromHeldQueue,
   itemFromHistory,
   itemFromMail,
   itemFromReplyAlert,
@@ -243,6 +244,40 @@ describe("Inbox rows", () => {
     const mail: MailboxAlert = { id: "m9", jobId: "job-9", fromAgentId: "moss", subject: "Three tenants are ready", bodyPreview: "", sentAt: new Date(NOW).toISOString(), readBy: [], inputNeeded: true };
     expect(itemFromMail(mail, names, NOW, { jobTitle: "Weekly tenant roll", projectName: "Ops" })).toMatchObject({ from: "Weekly tenant roll", project: "Ops", kind: "job" });
     expect(itemFromMail(mail, names, NOW).from).toBe("Moss");
+  });
+
+  it("places a held failed queue item under Updates with the real chat title and no em dashes", () => {
+    const held = itemFromHeldQueue(
+      {
+        sessionKey: "agent:main:aa:arc-1p",
+        agentId: "main",
+        chatTitle: "Arc 1p",
+        projectId: "proj-1p",
+        projectName: "Player One",
+        heldCount: 1,
+        deliveryIssue: "Workspace attachment is not valid audio",
+        hasAttachments: true,
+        updatedAt: NOW - 2 * MIN,
+      },
+      (id) => (id === "main" ? "Mai" : undefined),
+      NOW,
+    );
+    expect(held).toMatchObject({
+      id: "held:agent:main:aa:arc-1p",
+      kind: "held",
+      kindWord: "Held",
+      stateMark: "held",
+      from: "Mai",
+      project: "Player One",
+      title: "Message held in Arc 1p",
+      preview: "Couldn’t send: the audio file couldn’t be read",
+      ago: 2,
+      unread: true,
+    });
+    expect(held.preview).not.toContain("—");
+    const { needsYou, updates } = splitSections([held]);
+    expect(needsYou).toEqual([]);
+    expect(updates.map((i) => i.id)).toEqual(["held:agent:main:aa:arc-1p"]);
   });
 });
 

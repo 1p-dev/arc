@@ -2181,12 +2181,14 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
         broadcastToConnIds: (event, payload, connIds) => broadcastToConnIds(event, payload, connIds),
       });
 
-  // Server-held composer queue snapshots: to the chat's own subscribers (T-1214).
+  // Server-held composer queue snapshots to the chat's own subscribers, plus
+  // read-scoped error-hold change notifications so the Inbox sees held items outside their chat.
   const composerQueueUnsub = minimalTestGateway
     ? null
     : wireComposerQueueEvents({
         subscribersOf: (sessionKey) => sessionMessageSubscribers.get(sessionKey),
         broadcastToConnIds: (event, payload, connIds) => broadcastToConnIds(event, payload, connIds),
+        broadcastHeldChanged: (payload) => broadcast("chat.queue.held.changed", payload, { dropIfSlow: true }),
       });
 
   const lifecycleUnsub = minimalTestGateway

@@ -137,6 +137,7 @@ const ADVERTISED = [
   "chat.queue.clear",
   "chat.queue.edit",
   "chat.queue.enqueue",
+  "chat.queue.held",
   "chat.queue.list",
   "chat.queue.pause",
   "chat.queue.remove",
@@ -812,6 +813,7 @@ describe("the gateway hello frame", () => {
   it("advertises the composer queue RPCs beside the chat.queue event", () => {
     expect(listGatewayMethods()).toEqual(
       expect.arrayContaining([
+        "chat.queue.held",
         "chat.queue.list",
         "chat.queue.enqueue",
         "chat.queue.edit",

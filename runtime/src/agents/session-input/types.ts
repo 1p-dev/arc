@@ -434,6 +434,14 @@ export type QueueSnapshot = {
   items: ServerComposerQueueItem[];
 };
 
+export type HeldFailedComposerQueueRow = {
+  sessionKey: string;
+  heldCount: number;
+  deliveryIssue: string;
+  hasAttachments: boolean;
+  updatedAt: number;
+};
+
 export type ComposerQueueStateRow = {
   sessionKey: string;
   paused: boolean;

@@ -241,6 +241,7 @@ export type DeviceTokenRevokeParams = SchemaType<"DeviceTokenRevokeParams">;
 export type ChatDeliveryStatusParams = SchemaType<"ChatDeliveryStatusParams">;
 export type ChatDeliveryStatusResult = SchemaType<"ChatDeliveryStatusResult">;
 export type ChatAbortParams = SchemaType<"ChatAbortParams">;
+export type ChatQueueHeldParams = SchemaType<"ChatQueueHeldParams">;
 export type ChatQueueListParams = SchemaType<"ChatQueueListParams">;
 export type ChatQueueEnqueueParams = SchemaType<"ChatQueueEnqueueParams">;
 export type ChatQueueEditParams = SchemaType<"ChatQueueEditParams">;

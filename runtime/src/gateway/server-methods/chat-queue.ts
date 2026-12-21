@@ -21,8 +21,11 @@ import { resolveSessionOwnerAuthority } from "../../agents/session-owner-authori
 import { appHostedChatRefusal, appSenderFields } from "../../apps/permissions/index.js";
 import { resolveTextCommand } from "../../auto-reply/commands-registry.js";
 import { stampSteerProvenance } from "../../auto-reply/reply/steer-origin.js";
+import { sessionIndexGet } from "../../chat-catalog/session-index.js";
 import { loadConfig } from "../../config/config.js";
 import { getPlayerOneDb } from "../../player-one-db/database.js";
+import { getSessionProjectIds, listProjects } from "../../projects/store.js";
+import { parseAgentSessionKey } from "../../routing/session-key.js";
 import {
   ensureAppendableSession,
   extractAttachmentManifestFromText,
@@ -40,6 +43,7 @@ import { isChatUiClient } from "../../utils/message-channel.js";
 import { isChatStopCommandText } from "../chat-abort.js";
 import {
   getGatewayComposerQueueService,
+  listHeldFailedComposerQueuesForGateway,
   readComposerQueueSnapshotForSession,
   type GatewayComposerQueueService,
 } from "../composer-queue-runtime.js";
@@ -52,6 +56,7 @@ import {
   validateChatQueueClearParams,
   validateChatQueueEditParams,
   validateChatQueueEnqueueParams,
+  validateChatQueueHeldParams,
   validateChatQueueListParams,
   validateChatQueuePauseParams,
   validateChatQueueRemoveParams,
@@ -601,7 +606,90 @@ export async function enqueueComposerQueueMessage(params: {
   return { ok: true, item: enqueued.item, queue: enqueued.queue };
 }
 
+function resolveHeldChatTitle(
+  sessionKey: string,
+  indexed?: { title?: string | null; pinLabel?: string | null } | null,
+): string | undefined {
+  const candidates = [indexed?.pinLabel, indexed?.title];
+  for (const raw of candidates) {
+    const trimmed = typeof raw === "string" ? raw.trim() : "";
+    if (trimmed && trimmed.toLowerCase() !== "new chat") {
+      return trimmed;
+    }
+  }
+  const entry = loadSessionEntry(sessionKey).entry;
+  for (const raw of [entry?.title, entry?.displayName, entry?.label]) {
+    const trimmed = typeof raw === "string" ? raw.trim() : "";
+    if (trimmed && trimmed.toLowerCase() !== "new chat") {
+      return trimmed;
+    }
+  }
+  return undefined;
+}
+
 export const chatQueueHandlers: GatewayRequestHandlers = {
+  "chat.queue.held": ({ params, respond }) => {
+    const candidate = params === undefined ? {} : params;
+    if (!validateChatQueueHeldParams(candidate)) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          `invalid chat.queue.held params: ${formatValidationErrors(validateChatQueueHeldParams.errors)}`,
+        ),
+      );
+      return;
+    }
+    const filterProjectId = candidate.projectId?.trim() || undefined;
+    const heldRows = listHeldFailedComposerQueuesForGateway();
+    if (heldRows.length === 0) {
+      respond(true, { items: [] }, undefined);
+      return;
+    }
+    let projectIdsByKey = new Map<string, string>();
+    let projectNamesById = new Map<string, string>();
+    try {
+      projectIdsByKey = getSessionProjectIds(heldRows.map((row) => row.sessionKey));
+      projectNamesById = new Map(listProjects().map((project) => [project.id, project.name]));
+    } catch {
+      // Isolated tests without project store keep held rows without project metadata.
+    }
+    const items = [];
+    for (const row of heldRows) {
+      let indexed: {
+        title?: string | null;
+        pinLabel?: string | null;
+        projectId?: string | null;
+        agentId?: string | null;
+      } | null = null;
+      try {
+        indexed = sessionIndexGet(row.sessionKey);
+      } catch {
+        indexed = null;
+      }
+      const projectId = projectIdsByKey.get(row.sessionKey) ?? indexed?.projectId ?? undefined;
+      if (filterProjectId && projectId !== filterProjectId) {
+        continue;
+      }
+      const projectName = projectId ? projectNamesById.get(projectId) : undefined;
+      const agentId = indexed?.agentId?.trim() || parseAgentSessionKey(row.sessionKey)?.agentId || undefined;
+      const chatTitle = resolveHeldChatTitle(row.sessionKey, indexed);
+      items.push({
+        sessionKey: row.sessionKey,
+        ...(agentId ? { agentId } : {}),
+        ...(chatTitle ? { chatTitle } : {}),
+        ...(projectId ? { projectId } : {}),
+        ...(projectName ? { projectName } : {}),
+        heldCount: row.heldCount,
+        deliveryIssue: row.deliveryIssue,
+        hasAttachments: row.hasAttachments,
+        updatedAt: row.updatedAt,
+      });
+    }
+    respond(true, { items }, undefined);
+  },
+
   "chat.queue.list": ({ params, respond }) => {
     if (!validateChatQueueListParams(params)) {
       respond(

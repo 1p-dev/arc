@@ -190,6 +190,7 @@ export function InboxView({
       else if (s.type === "share") setDetail({ kind: "share", itemId: id });
       else if (s.type === "mail") void sources.openMail(s.message);
       else if (s.type === "reply") sources.openReply(s.alert);
+      else if (s.type === "held") sources.openChat(s.alert.sessionKey, s.alert.projectId);
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- listScroller reads refs only
     [onOpenEntry, sources, split, tab, tabItems],

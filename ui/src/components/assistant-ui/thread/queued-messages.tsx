@@ -31,6 +31,7 @@ import { useChatModel } from "@/contexts/ChatModelContext";
 import type { ChatContentBlock, RawChatMessage } from "@/lib/message-converter";
 import { hasVirtualKeyboard } from "@/lib/virtual-keyboard";
 import { WAITING_ITS_TURN } from "@/lib/queue-wait-words";
+import { formatQueueDeliveryIssue } from "@/lib/queue-delivery-issue";
 
 /**
  * After a send, put the on-screen keyboard away -- and only then. With a real
@@ -134,6 +135,7 @@ export const QueuedMessagesPanel = ({
     moveQueuedMessage,
     clearQueuedMessages,
     isQueuePaused,
+    queuePauseReason,
     isQueueReconnecting,
     pauseQueue,
     resumeQueue,
@@ -155,8 +157,21 @@ export const QueuedMessagesPanel = ({
   const hasClearableMessages = queuedMessages.some(
     (queued) =>
       queued.kind === "message" &&
-      (queued.editable !== undefined ? queued.editable : queued.status !== "delivering"),
+      queued.status !== "delivering" &&
+      queued.agentRead !== true &&
+      queued.cancellable !== false &&
+      queued.pending !== true,
   );
+  const isErrorHeld =
+    isQueuePaused &&
+    !reconnecting &&
+    (queuePauseReason === "error" ||
+      queuedMessages.some((q) => q.kind === "message" && q.state === "failed" && Boolean(q.deliveryIssue)));
+  const hasFailedAttachment =
+    isErrorHeld &&
+    queuedMessages.some(
+      (q) => q.kind === "message" && Boolean(q.deliveryIssue) && countQueuedPreviewAttachments(q.preview) > 0,
+    );
 
   const doEdit = useCallback((id: string) => {
     const queued = queuedMessages.find((q) => q.id === id);
@@ -205,19 +220,29 @@ export const QueuedMessagesPanel = ({
         ? "border-b border-border/50"
         : "rounded-t-2xl border border-b-0 border-border",
     )}>
-      {/* Header row -- paused queue shows explicit Run now and Discard actions; active queue keeps the compact grid */}
+      {/* Header row -- paused queue shows explicit Run now and Discard actions; error-held queue highlights the hold */}
       {isQueuePaused && !reconnecting ? (
         <div
           data-paused-queue-header="true"
-          className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground"
+          data-error-held-queue-header={isErrorHeld ? "true" : undefined}
+          className={cn(
+            "flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-border px-3 py-2 text-xs text-muted-foreground",
+            isErrorHeld ? "bg-amber-500/10" : "bg-muted/40",
+          )}
         >
           <div className="flex min-w-0 items-center gap-1.5">
-            <Pause className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            {isErrorHeld ? (
+              <TriangleAlert className="h-3.5 w-3.5 shrink-0 text-amber-700 dark:text-amber-300" aria-hidden="true" />
+            ) : (
+              <Pause className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            )}
             <span className="whitespace-nowrap font-medium text-foreground tabular-nums">
-              {queuedMessages.length} queued
+              {queuedMessages.length} {isErrorHeld ? "held" : "queued"}
             </span>
             <span aria-hidden="true">·</span>
-            <span className="whitespace-nowrap">Paused</span>
+            <span className={cn("whitespace-nowrap", isErrorHeld && "font-medium text-amber-700 dark:text-amber-300")}>
+              {isErrorHeld ? "Couldn’t send" : "Paused"}
+            </span>
             <span
               className="hidden whitespace-nowrap text-[11px] text-muted-foreground/75 sm:inline"
               title="Your queued messages are kept on the server: they go out in order even if you close this page."
@@ -226,23 +251,47 @@ export const QueuedMessagesPanel = ({
             </span>
           </div>
           <div className="flex items-center gap-1.5 max-sm:w-full">
-            <Button
-              type="button"
-              variant="default"
-              onClick={resumeQueue}
-              className="h-11 px-4 text-xs sm:h-8 sm:px-3 max-sm:flex-1"
-            >
-              Run now
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={handleClearQueue}
-              disabled={!hasClearableMessages}
-              className="h-11 px-4 text-xs hover:text-destructive sm:h-8 sm:px-3 max-sm:flex-1"
-            >
-              Discard
-            </Button>
+            {hasFailedAttachment ? (
+              <>
+                <Button
+                  type="button"
+                  variant="default"
+                  onClick={handleClearQueue}
+                  disabled={!hasClearableMessages}
+                  className="h-11 px-4 text-xs sm:h-8 sm:px-3 max-sm:flex-1"
+                >
+                  Discard
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={resumeQueue}
+                  className="h-11 px-4 text-xs sm:h-8 sm:px-3 max-sm:flex-1"
+                >
+                  Try again
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button
+                  type="button"
+                  variant="default"
+                  onClick={resumeQueue}
+                  className="h-11 px-4 text-xs sm:h-8 sm:px-3 max-sm:flex-1"
+                >
+                  {isErrorHeld ? "Try again" : "Run now"}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={handleClearQueue}
+                  disabled={!hasClearableMessages}
+                  className="h-11 px-4 text-xs hover:text-destructive sm:h-8 sm:px-3 max-sm:flex-1"
+                >
+                  Discard
+                </Button>
+              </>
+            )}
           </div>
         </div>
       ) : (
@@ -321,6 +370,9 @@ export const QueuedMessagesPanel = ({
             ? text.split(/\r?\n/, 1)[0]?.trim() || text
             : "Attachment-only message";
         const deliveryIssue = queued.kind === "message" ? queued.deliveryIssue : undefined;
+        const formattedDeliveryIssue = deliveryIssue
+          ? formatQueueDeliveryIssue(deliveryIssue, attachments > 0)
+          : undefined;
         // Waiting for the next turn is the normal path, not a problem: the row
         // looks like any other queued row, never the amber warning a real
         // delivery issue gets.
@@ -401,10 +453,10 @@ export const QueuedMessagesPanel = ({
               position: "relative",
             }}
             className={cn(
-              "grid w-full grid-cols-[1rem,minmax(0,1fr),auto,1.5rem,1.5rem] items-center gap-1 px-2 py-0.5",
+              "grid w-full grid-cols-[1rem,minmax(0,1fr),auto,1.5rem,1.5rem] items-center gap-1 px-2",
+              deliveryIssue ? "py-1.5 bg-amber-500/5" : "py-0.5",
               index > 0 && "border-t border-border/50",
               editingQueuedId === queued.id && "bg-primary/10 ring-1 ring-inset ring-primary/30",
-              deliveryIssue && "bg-amber-500/5",
               isDragging && "bg-accent/60 shadow-sm rounded",
             )}
           >
@@ -413,12 +465,12 @@ export const QueuedMessagesPanel = ({
                 "flex items-center justify-center text-muted-foreground/50 cursor-grab active:cursor-grabbing touch-none",
                 isDragging && "cursor-grabbing",
                 (!isEditable || isSettingsChange) && "pointer-events-none cursor-default",
-                !isEditable && !isSettingsChange && "opacity-30",
+                !isEditable && !isSettingsChange && !deliveryIssue && "opacity-30",
               )}
               title={isSettingsChange
                 ? "Applies at the next turn boundary"
-                : deliveryIssue
-                  ? deliveryIssue
+                : formattedDeliveryIssue
+                  ? formattedDeliveryIssue
                 : isPending
                   ? "Sending…"
                 : !isEditable
@@ -434,7 +486,7 @@ export const QueuedMessagesPanel = ({
               {isSettingsChange
                 ? <Settings2 className="h-3 w-3 text-primary/70" />
                 : deliveryIssue
-                  ? <TriangleAlert className="h-3 w-3 text-amber-600 dark:text-amber-400" />
+                  ? <TriangleAlert className="h-3.5 w-3.5 text-amber-700 dark:text-amber-300" />
                 : <GripVertical className="h-3 w-3" />}
             </div>
             <div className="min-w-0 py-0.5">
@@ -442,12 +494,12 @@ export const QueuedMessagesPanel = ({
                 "truncate text-xs text-foreground/80",
                 isSettingsChange && "font-medium text-primary/90",
               )}>{summary}</p>
-              {deliveryIssue && (
+              {formattedDeliveryIssue && (
                 <p
-                  className="text-[10px] leading-tight text-amber-700 dark:text-amber-300"
+                  className="mt-0.5 text-[11px] leading-snug text-amber-700 dark:text-amber-300"
                   role="status"
                 >
-                  {deliveryIssue}
+                  {formattedDeliveryIssue}
                 </p>
               )}
               {/* Said once: the grey "Next turn" label shows it, so the note is
@@ -461,7 +513,7 @@ export const QueuedMessagesPanel = ({
                 "text-right text-[10px] text-muted-foreground",
                 deliveryIssue && "font-medium text-amber-700 dark:text-amber-300",
               )}
-              title={deliveryIssue ?? waitNote ?? pauseNote ?? turnNote}
+              title={formattedDeliveryIssue ?? waitNote ?? pauseNote ?? turnNote}
               role={isProcessingAudio ? "status" : undefined}
               aria-live={isProcessingAudio ? "polite" : undefined}
             >
@@ -472,7 +524,7 @@ export const QueuedMessagesPanel = ({
                   : isNextTurn
                     ? "Next turn"
                     : deliveryIssue
-                      ? queued.status === "delivering" ? "Next turn" : "Paused"
+                      ? queued.status === "delivering" ? "Next turn" : "Held"
                       : joinsAtPause
                         ? "Joins at next pause"
                       : waitingItsTurn
@@ -541,7 +593,9 @@ export const QueuedMessagesPanel = ({
                     ? "Sending…"
                     : !isEditable
                     ? deliveryIssue
-                      ? "Already queued on the server for the next turn"
+                      ? attachments > 0
+                        ? "Discard to send again with a different file"
+                        : "Couldn’t be edited while held"
                       : "Already delivering into the current run"
                     : "Edit"}
                 >

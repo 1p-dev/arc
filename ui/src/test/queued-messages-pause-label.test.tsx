@@ -83,9 +83,9 @@ describe("the queue panel's hold label", () => {
     expect(container.querySelector(".lucide-pause")).toBeNull();
   });
 
-  it.each(["user", "error"] as const)("reads Paused while the server holds the queue (%s) and Discard clears at once with no toast", (reason) => {
+  it("reads Paused while the server holds the queue by user pause and Discard clears at once with no toast", () => {
     mocks.isQueuePaused = true;
-    mocks.queuePauseReason = reason;
+    mocks.queuePauseReason = "user";
     render(<QueuedMessagesPanel />);
 
     expect(screen.getByText("Paused")).toBeInTheDocument();
@@ -102,6 +102,34 @@ describe("the queue panel's hold label", () => {
     fireEvent.click(discard);
     expect(mocks.clearQueuedMessages).toHaveBeenCalledTimes(1);
     expect(vi.mocked(toast)).not.toHaveBeenCalled();
+  });
+
+  it("reads Held and Couldn’t send on a non-attachment error hold with Try again primary and Discard enabled", () => {
+    mocks.isQueuePaused = true;
+    mocks.queuePauseReason = "error";
+    mocks.queuedMessages = [
+      message("failed-text-row", "send me later", {
+        state: "failed",
+        editable: false,
+        cancellable: true,
+        deliveryIssue: "Rate limit reached",
+      }),
+    ];
+    render(<QueuedMessagesPanel />);
+
+    expect(screen.getByText("1 held")).toBeInTheDocument();
+    expect(screen.getByText("Couldn’t send")).toBeInTheDocument();
+    expect(screen.queryByText("Paused")).not.toBeInTheDocument();
+
+    const tryAgain = screen.getByRole("button", { name: "Try again" });
+    const discard = screen.getByRole("button", { name: "Discard" });
+    expect(tryAgain).toBeEnabled();
+    expect(discard).toBeEnabled();
+
+    fireEvent.click(tryAgain);
+    expect(mocks.resumeQueue).toHaveBeenCalledTimes(1);
+    fireEvent.click(discard);
+    expect(mocks.clearQueuedMessages).toHaveBeenCalledTimes(1);
   });
 
   it("disables Discard on a paused queue when no rows can be cleared", () => {
@@ -161,6 +189,48 @@ describe("the queue panel's hold label", () => {
     expect(screen.getByRole("status").className).toMatch(/amber/);
     expect(screen.queryByText("Sent next, after this reply")).not.toBeInTheDocument();
     expect(container.querySelector(".lucide-triangle-alert")).not.toBeNull();
+  });
+
+  it("enables Discard as primary on an attachment failure, uses colons with no em dashes, and lets Try again retry", () => {
+    mocks.isQueuePaused = true;
+    mocks.queuePauseReason = "error";
+    mocks.queuedMessages = [
+      {
+        kind: "message",
+        id: "failed-audio-row",
+        state: "failed",
+        editable: false,
+        cancellable: true,
+        deliveryIssue: "Workspace attachment is not valid audio",
+        preview: {
+          role: "user",
+          content: [
+            { type: "text", text: "Walk through the launch checklist notes" },
+            { type: "audio", fileName: "launch-notes.webm", mimeType: "audio/webm" },
+          ],
+        },
+      },
+    ];
+    render(<QueuedMessagesPanel />);
+
+    expect(screen.getByText("1 held")).toBeInTheDocument();
+    expect(screen.getByText("Couldn’t send")).toBeInTheDocument();
+    const warning = screen.getByRole("status");
+    expect(warning).toHaveTextContent(
+      "Couldn’t send this attachment: the audio file couldn’t be read. Discard it to send again with another file.",
+    );
+    expect(warning.textContent).not.toContain("—");
+
+    const discard = screen.getByRole("button", { name: "Discard" });
+    const tryAgain = screen.getByRole("button", { name: "Try again" });
+    expect(discard).toBeEnabled();
+    expect(tryAgain).toBeEnabled();
+    expect(screen.getByText("Held")).toBeInTheDocument();
+
+    fireEvent.click(discard);
+    expect(mocks.clearQueuedMessages).toHaveBeenCalledTimes(1);
+    fireEvent.click(tryAgain);
+    expect(mocks.resumeQueue).toHaveBeenCalledTimes(1);
   });
 });
 

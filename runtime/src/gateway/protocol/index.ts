@@ -82,6 +82,8 @@ import {
   ChatQueueEditParamsSchema,
   type ChatQueueEnqueueParams,
   ChatQueueEnqueueParamsSchema,
+  type ChatQueueHeldParams,
+  ChatQueueHeldParamsSchema,
   type ChatQueueListParams,
   ChatQueueListParamsSchema,
   type ChatQueuePauseParams,
@@ -668,6 +670,7 @@ export type {
   ChatQueueClearParams,
   ChatQueueEditParams,
   ChatQueueEnqueueParams,
+  ChatQueueHeldParams,
   ChatQueueListParams,
   ChatQueuePauseParams,
   ChatQueueRemoveParams,
@@ -676,6 +679,7 @@ export type {
 };
 
 export const validateChatAbortParams = compileLazily<ChatAbortParams>(ChatAbortParamsSchema);
+export const validateChatQueueHeldParams = compileLazily<ChatQueueHeldParams>(ChatQueueHeldParamsSchema);
 export const validateChatQueueListParams = compileLazily<ChatQueueListParams>(ChatQueueListParamsSchema);
 export const validateChatQueueEnqueueParams = compileLazily<ChatQueueEnqueueParams>(ChatQueueEnqueueParamsSchema);
 export const validateChatQueueEditParams = compileLazily<ChatQueueEditParams>(ChatQueueEditParamsSchema);

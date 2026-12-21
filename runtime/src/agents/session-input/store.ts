@@ -25,6 +25,7 @@ import type {
   ComposerRowEditor,
   DeliverSessionInputParams,
   DeliverSessionInputResult,
+  HeldFailedComposerQueueRow,
   QueuedSessionInput,
   QueueSnapshot,
   ServerComposerQueueItem,
@@ -578,6 +579,59 @@ export function listComposerQueueItems(db: DatabaseSync, sessionKey: string): Qu
     )
     .all(sessionKey) as QueueRow[];
   return rows.map(fromRow);
+}
+
+function rowHasAttachments(row: QueuedSessionInput): boolean {
+  if (Array.isArray(row.attachmentsJson) && row.attachmentsJson.length > 0) {
+    return true;
+  }
+  if (row.payload.input.kind === "user") {
+    if (Array.isArray(row.payload.input.attachments) && row.payload.input.attachments.length > 0) {
+      return true;
+    }
+    if (Array.isArray(row.payload.input.composerAttachments) && row.payload.input.composerAttachments.length > 0) {
+      return true;
+    }
+    if (typeof row.payload.input.text === "string" && row.payload.input.text.includes("<chat-attachments>")) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * List sessions whose server-held composer queue is paused on an error with at
+ * least one failed message row still waiting, newest update first.
+ */
+export function listHeldFailedComposerQueues(db: DatabaseSync): HeldFailedComposerQueueRow[] {
+  const pausedSessions = db
+    .prepare(
+      `SELECT session_key, updated_at
+         FROM session_composer_queue_state
+        WHERE paused = 1 AND pause_reason = 'error'
+        ORDER BY updated_at DESC`,
+    )
+    .all() as Array<{ session_key: string; updated_at: number }>;
+  const out: HeldFailedComposerQueueRow[] = [];
+  for (const stateRow of pausedSessions) {
+    const items = listComposerQueueItems(db, stateRow.session_key);
+    if (items.length === 0) {
+      continue;
+    }
+    const failed = items.find((item) => typeof item.deliveryIssue === "string" && item.deliveryIssue.trim().length > 0);
+    if (!failed || !failed.deliveryIssue) {
+      continue;
+    }
+    const latestUpdatedAt = items.reduce((max, item) => Math.max(max, item.updatedAt), stateRow.updated_at);
+    out.push({
+      sessionKey: stateRow.session_key,
+      heldCount: items.length,
+      deliveryIssue: failed.deliveryIssue.trim(),
+      hasAttachments: rowHasAttachments(failed),
+      updatedAt: latestUpdatedAt,
+    });
+  }
+  return out;
 }
 
 export function hasComposerQueueItemsOrPaused(db: DatabaseSync, sessionKey: string): boolean {
@@ -2286,6 +2340,14 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
       try {
         const reason = params.paused ? (params.pauseReason ?? "user") : null;
         setComposerPauseStmt.run(params.sessionKey, params.paused ? 1 : 0, reason, now);
+        if (!params.paused) {
+          db.prepare(
+            `UPDATE session_input_queue
+                SET delivery_issue = NULL,
+                    updated_at = ?
+              WHERE session_key = ? AND composer_item = 1 AND delivery_issue IS NOT NULL`,
+          ).run(now, params.sessionKey);
+        }
         const state = readComposerQueueState(db, params.sessionKey);
         db.exec("COMMIT");
         return state;

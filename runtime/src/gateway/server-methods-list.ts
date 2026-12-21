@@ -319,6 +319,7 @@ export const GATEWAY_EVENTS = [
   "agent",
   "chat",
   "chat.queue",
+  "chat.queue.held.changed",
   "session.message",
   // Who is in a chat changed; to that chat's own subscribers, the key only.
   "session.participants.changed",
