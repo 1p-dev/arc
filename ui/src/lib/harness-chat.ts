@@ -19,11 +19,13 @@ export function isHarnessChat(facts: {
 
 /** `isHarnessChat` for a chat by its session key, from its catalogue row and the roster. */
 export function useIsHarnessChat(sessionKey: string | null | undefined): boolean {
-  // The runtime keys every ACP chat `agent:<id>:acp:<uuid>`, so only such a chat can have a harness mode to read: the
-  // row is fetched for those alone, and the roster answers for the rest.
-  const row = useSessionIndexEntry(isAcpHarnessSession(sessionKey) ? sessionKey : null);
+  // The runtime keys every ACP chat `agent:<id>:acp:<uuid>`. A harness agent
+  // starting or running on a regular `:aa:` key (e.g. `runOn: "arc"`) runs
+  // natively in Arc, so non-`:acp:` keys are never treated as harness chats.
+  const acpSession = isAcpHarnessSession(sessionKey);
+  const row = useSessionIndexEntry(acpSession ? sessionKey : null);
   const agents = useAgentList();
-  const agentId = sessionKey ? parseAgentIdFromKey(sessionKey) : undefined;
+  const agentId = acpSession && sessionKey ? parseAgentIdFromKey(sessionKey) : undefined;
   const agent = agentId ? agents.find((entry) => entry.id === agentId) : undefined;
-  return isHarnessChat({ harnessMode: row?.harnessMode ?? null, agent });
+  return acpSession && isHarnessChat({ harnessMode: row?.harnessMode ?? null, agent });
 }
