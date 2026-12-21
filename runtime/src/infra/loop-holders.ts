@@ -86,14 +86,26 @@ export function recordLoopHolderAround<T>(name: (result: T) => string, run: () =
  * an unbounded accumulation.
  */
 export function takeBusiestLoopHolderSinceLastRead(): LoopHolderActivity | null {
+  return takeLoopHoldersSinceLastRead().busiest;
+}
+
+/**
+ * The busiest holder AND the sum over every holder since the previous call, and
+ * reset. The sum is what the monitor sets against the block: a 2,231 ms block
+ * whose busiest section held 28 ms read as that section's block when only the
+ * busiest was printed, and the sum is what says how much of it nobody tracked.
+ */
+export function takeLoopHoldersSinceLastRead(): { busiest: LoopHolderActivity | null; totalMs: number } {
   let best: LoopHolderActivity | null = null;
+  let totalMs = 0;
   for (const [name, activity] of state.holders) {
+    totalMs += activity.ms;
     if (!best || activity.ms > best.ms) {
       best = { name, holds: activity.holds, ms: activity.ms };
     }
   }
   state.holders.clear();
-  return best;
+  return { busiest: best, totalMs };
 }
 
 /**
