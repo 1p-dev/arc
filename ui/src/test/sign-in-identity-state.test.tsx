@@ -185,9 +185,9 @@ const POOL_WITH_SIGN_INS: AccountPool = {
   id: "pool-team",
   name: "Team Pool",
   isDefault: false,
-  strategy: "priority",
+  strategy: { kind: "inherit" },
   accountOrder: [],
-  allowedHarnessesPolicy: { mode: "all" },
+  allowedHarnessesPolicy: { mode: "all-compatible" },
   harnessSignIns: [
     {
       profileId: SIGN_IN_HOME.profileId!,
@@ -195,7 +195,7 @@ const POOL_WITH_SIGN_INS: AccountPool = {
       nodeId: SIGN_IN_HOME.nodeId,
       home: SIGN_IN_HOME.home,
       available: true,
-      status: "ok",
+      status: "signed-in",
     },
   ],
 };

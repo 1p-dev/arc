@@ -44,6 +44,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { Notice, NoticeEnd, NoticeText } from "@/components/ui/notice";
 import { DEFAULT_POOL_ID, DEFAULT_POOL_NAME } from "@/gateway/accountPools";
 import {
+  isConfirmSignInIdentityRefused,
   lookupSignInQuota,
   useHarnessManagerSource,
   type MachineSignInRecord,
@@ -919,7 +920,7 @@ export function HarnessesOverviewTab({
     });
     try {
       const res = await source.confirmIdentity(confirmIdentityParamsOf(usageSignIn, signIn));
-      if (!res.ok) {
+      if (isConfirmSignInIdentityRefused(res)) {
         setConfirmErrors((prev) => ({
           ...prev,
           [signIn.id]: { ...(res.code ? { code: res.code } : {}), message: res.message },

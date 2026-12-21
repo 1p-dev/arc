@@ -198,6 +198,7 @@ import {
 } from "@/components/settings/machine-sign-in/sign-in-identity-helpers";
 import { signInDefaultName, signInPlaceLabel } from "@/components/settings/machine-sign-in/sign-in-helpers";
 import {
+  isConfirmSignInIdentityRefused,
   useHarnessManagerSource,
   type HarnessesQuotaResponse,
   type HarnessesSignInsListResponse,
@@ -1832,7 +1833,7 @@ export function ProvidersSection({
       });
       try {
         const res = await harnessManagerSource.confirmIdentity(confirmIdentityParamsOf(usageSignIn, signIn));
-        if (!res.ok) {
+        if (isConfirmSignInIdentityRefused(res)) {
           setConfirmSignInErrors((prev) => ({
             ...prev,
             [signIn.id]: { ...(res.code ? { code: res.code } : {}), message: res.message },

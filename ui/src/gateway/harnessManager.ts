@@ -240,9 +240,16 @@ export type SignInReauthResponse = {
   message?: string;
 };
 
-export type ConfirmSignInIdentityResponse =
-  | { ok: true }
-  | { ok: false; code?: string; message: string };
+export type ConfirmSignInIdentityRefused = { ok: false; code?: string; message: string };
+
+export type ConfirmSignInIdentityResponse = { ok: true } | ConfirmSignInIdentityRefused;
+
+/** Narrows a confirm response to its refusal (the UI builds without strictNullChecks, so `!res.ok` alone doesn't). */
+export function isConfirmSignInIdentityRefused(
+  res: ConfirmSignInIdentityResponse,
+): res is ConfirmSignInIdentityRefused {
+  return res.ok === false;
+}
 
 // ── Item 5: harnesses.quota.get / harnesses.quota.refresh (plan.md) ─────────
 
