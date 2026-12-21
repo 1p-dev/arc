@@ -210,7 +210,7 @@ describe("runMemoryReminderIfNeeded", () => {
     const reminders = await readReminderMessages(fixture.transcriptPath);
     expect(reminders).toHaveLength(1);
     expect(reminders[0]?.message?.content).toBe(
-      `[system] ${MEMORY_REMINDER_TEXT}\nPinned over 16 KB: arc/WORKING.md (20 KB). Trim it in this turn: keep live state, move older material to an archive file beside it, or unpin it and search for it instead.`,
+      `[system] ${MEMORY_REMINDER_TEXT}\nPinned over 16 KB: arc/WORKING.md (20 KB). If it is yours, trim it in this turn: keep live state, move older material to an archive file beside it, or unpin it and search for it instead. If someone else owns it, tell them.`,
     );
     expect(await fs.readFile(bigPath, "utf-8")).toBe(bigBody);
   });
@@ -244,7 +244,7 @@ describe("runMemoryReminderIfNeeded", () => {
     const reminders = await readReminderMessages(fixture.transcriptPath);
     expect(reminders).toHaveLength(1);
     expect(reminders[0]?.message?.content).toBe(
-      `[system] ${MEMORY_REMINDER_TEXT}\nPinned over 16 KB: text:22222222 (37 KB), arc/WORKING.md (36 KB). Trim them in this turn: keep live state, move older material to an archive file beside each, or unpin them and search for them instead.`,
+      `[system] ${MEMORY_REMINDER_TEXT}\nPinned over 16 KB: text:22222222 (37 KB), arc/WORKING.md (36 KB). If they are yours, trim them in this turn: keep live state, move older material to an archive file beside each, or unpin them and search for them instead. If someone else owns them, tell their owners.`,
     );
   });
 

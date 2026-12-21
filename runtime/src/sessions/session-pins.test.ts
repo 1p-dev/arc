@@ -148,7 +148,7 @@ describe("the size check when a pin is added", () => {
     ).toBeUndefined();
 
     expect(formatOversizedPinsTrimPrompt([{ label: "arc/working-note.md", bytes: 20 * 1024 }])).toBe(
-      "Pinned over 16 KB: arc/working-note.md (20 KB). Trim it in this turn: keep live state, move older material to an archive file beside it, or unpin it and search for it instead.",
+      "Pinned over 16 KB: arc/working-note.md (20 KB). If it is yours, trim it in this turn: keep live state, move older material to an archive file beside it, or unpin it and search for it instead. If someone else owns it, tell them.",
     );
 
     expect(
@@ -158,7 +158,7 @@ describe("the size check when a pin is added", () => {
         { label: "arc/small.md", bytes: 4 * 1024 },
       ]),
     ).toBe(
-      "Pinned over 16 KB: arc/rules.md (37 KB), arc/working-note.md (36 KB). Trim them in this turn: keep live state, move older material to an archive file beside each, or unpin them and search for them instead.",
+      "Pinned over 16 KB: arc/rules.md (37 KB), arc/working-note.md (36 KB). If they are yours, trim them in this turn: keep live state, move older material to an archive file beside each, or unpin them and search for them instead. If someone else owns them, tell their owners.",
     );
   });
 

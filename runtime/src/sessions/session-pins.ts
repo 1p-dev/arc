@@ -333,9 +333,11 @@ export function formatOversizedPinsTrimPrompt(items: ReadonlyArray<PinSizeItem>)
   }
   const named = oversized.map((item) => `${item.label} (${kilobytes(item.bytes, true)})`).join(", ");
   const plural = oversized.length > 1;
+  const subject = plural ? "they are" : "it is";
   const target = plural ? "them" : "it";
   const beside = plural ? "each" : "it";
-  return `Pinned over ${kilobytes(PIN_FILE_WARNING_BYTES)}: ${named}. Trim ${target} in this turn: keep live state, move older material to an archive file beside ${beside}, or unpin ${target} and search for ${target} instead.`;
+  const owner = plural ? "their owners" : "them";
+  return `Pinned over ${kilobytes(PIN_FILE_WARNING_BYTES)}: ${named}. If ${subject} yours, trim ${target} in this turn: keep live state, move older material to an archive file beside ${beside}, or unpin ${target} and search for ${target} instead. If someone else owns ${target}, tell ${owner}.`;
 }
 
 /**

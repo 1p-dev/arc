@@ -199,7 +199,7 @@ describe("memory reminder", () => {
     expect(buildMemoryReminderText()).toBe(MEMORY_REMINDER_TEXT);
     expect(buildMemoryReminderText([{ label: "arc/small.md", bytes: 4 * 1024 }])).toBe(MEMORY_REMINDER_TEXT);
     expect(buildMemoryReminderText([{ label: "arc/note.md", bytes: 20 * 1024 }])).toBe(
-      `${MEMORY_REMINDER_TEXT}\nPinned over 16 KB: arc/note.md (20 KB). Trim it in this turn: keep live state, move older material to an archive file beside it, or unpin it and search for it instead.`,
+      `${MEMORY_REMINDER_TEXT}\nPinned over 16 KB: arc/note.md (20 KB). If it is yours, trim it in this turn: keep live state, move older material to an archive file beside it, or unpin it and search for it instead. If someone else owns it, tell them.`,
     );
   });
 
