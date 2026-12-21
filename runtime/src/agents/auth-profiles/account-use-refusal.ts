@@ -181,6 +181,45 @@ export function routerPoolReachesRefusedAccount(
 }
 
 /**
+ * Synced virtual accounts behind `connectionProfileId` that belong to `poolAccountOrder`
+ * (returned in pool order) and serve `modelId` (matching `servedModels`, `wireModelIds`
+ * keys, or `wireModelIds` values, excluding `display.status === "not_serving"`).
+ * Returns `[]` when `modelId` is absent or empty.
+ */
+export function routerConnectionCopiesServingModelInPool(
+  store: AccountUseStore,
+  connectionProfileId: string,
+  poolAccountOrder: readonly string[],
+  modelId: string | undefined,
+): string[] {
+  const target = modelId?.trim().toLowerCase();
+  if (!target) {
+    return [];
+  }
+  const out: string[] = [];
+  for (const id of poolAccountOrder) {
+    const entry = store.profiles[id];
+    if (!entry || !isVirtualAccountCredential(entry) || entry.via.connectionProfileId !== connectionProfileId) {
+      continue;
+    }
+    if (entry.display?.status === "not_serving") {
+      continue;
+    }
+    const matchesServed = entry.servedModels.some((model) => model.trim().toLowerCase() === target);
+    const matchesWire =
+      !matchesServed &&
+      entry.wireModelIds !== undefined &&
+      Object.entries(entry.wireModelIds).some(
+        ([k, v]) => k.trim().toLowerCase() === target || (typeof v === "string" && v.trim().toLowerCase() === target),
+      );
+    if (matchesServed || matchesWire) {
+      out.push(id);
+    }
+  }
+  return out;
+}
+
+/**
  * Whether Arc may use this account at all: what its "Use in Arc" switch says, and yes for an account with no switch (a
  * sign-in held on a computer, which Arc never sends a call with anyway, or one not in the store).
  */

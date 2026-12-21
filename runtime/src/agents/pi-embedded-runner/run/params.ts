@@ -88,6 +88,12 @@ export type RunEmbeddedPiAgentParams = {
    */
   isFallbackRetry?: boolean;
   /**
+   * True when this attempt is the turn's explicitly picked model (e.g. an
+   * explicit `<router>/<model>` pick admitted on the plain router connection
+   * when no synced account serves it). Never set on automatic routes or fallbacks.
+   */
+  pickedModel?: boolean;
+  /**
    * Continue the already-persisted user turn through the core Agent loop instead
    * of appending another user message. Used when a provider fails after
    * session.prompt() has recorded the original turn.

@@ -471,7 +471,9 @@ export async function resolveApiKeyForProvider(params: {
         ? { listed: params.listed }
         : { poolId: effectivePoolId || DEFAULT_ACCOUNT_POOL_ID }),
       ...(params.allowedProfiles !== undefined ? { allowedProfiles: params.allowedProfiles } : {}),
-      ...(params.routableFor ? { routableFor: params.routableFor, named: [profileId] } : {}),
+      ...(params.routableFor ? { routableFor: params.routableFor } : {}),
+      ...(params.use ? { use: params.use } : {}),
+      ...(params.use !== "automatic" && params.use !== "allowed" ? { named: [profileId] } : {}),
       turnContext,
       ...(excludeManagedInfrastructure ? { excludeManagedInfrastructure: true } : {}),
     });
@@ -525,7 +527,8 @@ export async function resolveApiKeyForProvider(params: {
         ? preferredProfile
         : undefined,
     ...(params.allowedProfiles !== undefined ? { allowedProfiles: params.allowedProfiles } : {}),
-    ...(params.routableFor ? { routableFor: params.routableFor, ...(use ? { use } : {}) } : {}),
+    ...(params.routableFor ? { routableFor: params.routableFor } : {}),
+    ...(use ? { use } : {}),
     ...(params.apiKeyOnly ? { apiKeyOnly: true } : {}),
     turnContext,
     ...(excludeManagedInfrastructure ? { excludeManagedInfrastructure: true } : {}),

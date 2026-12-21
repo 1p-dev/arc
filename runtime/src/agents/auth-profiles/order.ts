@@ -16,6 +16,7 @@ import {
 import {
   accountUseRefusal,
   isRouterConnectionAccount,
+  routerConnectionCopiesServingModelInPool,
   routerPoolReachesAccountOutsideMembers,
   routerPoolReachesRefusedAccount,
 } from "./account-use-refusal.js";
@@ -371,7 +372,13 @@ function resolveFullAuthProfileOrderWithFence(params: AuthProfileOrderParams): {
   const requestedPoolId = params.poolId?.trim().toLowerCase() || DEFAULT_ACCOUNT_POOL_ID;
   const isNonDefaultPool = isHardPoolFenceId(requestedPoolId);
   const poolInfo:
-    | { order: string[]; hardFence: boolean; storeUnavailableFenced?: boolean; memberIds?: ReadonlySet<string> }
+    | {
+        order: string[];
+        hardFence: boolean;
+        storeUnavailableFenced?: boolean;
+        memberIds?: ReadonlySet<string>;
+        redirectedViaIds?: ReadonlySet<string>;
+      }
     | undefined = (() => {
     if (params.listed) {
       return undefined;
@@ -407,41 +414,64 @@ function resolveFullAuthProfileOrderWithFence(params: AuthProfileOrderParams): {
       return { order: [], hardFence: true, memberIds: new Set(pool.accountOrder) };
     }
     const poolMemberSet = new Set(pool.accountOrder);
+    const routerConnections: string[] = [];
+    for (const [id, cred] of Object.entries(store.profiles ?? {})) {
+      if (
+        cred &&
+        normalizeProviderIdForAuth(cred.provider) === providerAuthKey &&
+        isRouterConnectionAccount(store, id)
+      ) {
+        routerConnections.push(id);
+      }
+    }
+    const routerConnectionSet = new Set(routerConnections);
     const inPool = pool.accountOrder.filter((id) => {
       const cred = store.profiles?.[id];
       if (!cred || normalizeProviderIdForAuth(cred.provider) !== providerAuthKey) {
         return false;
       }
-      // A router connection left in a pool row cannot serve if its router reaches an account outside this pool or
-      // refused for this turn (Use in Arc, Unattended work, Other people's use).
-      if (
-        isRouterConnectionAccount(store, id) &&
-        (routerPoolReachesAccountOutsideMembers(store, id, poolMemberSet) ||
-          routerPoolReachesRefusedAccount(store, id, params.turnContext))
-      ) {
+      // Once synced accounts exist behind a router connection (D-1203 §6), the plain connection is never kept
+      // via stale pool membership rows; explicit `<router>/<model>` turns are resolved below.
+      if (routerConnectionSet.has(id)) {
         return false;
       }
       return true;
     });
-    // A router connection is never placed in a pool once its copies exist (`pool-members.ts`), but when every virtual
-    // account behind it belongs to this pool and is allowed for this turn (e.g. a single-pool install where Default
-    // holds every router copy), an unprefixed call cannot cross pools or bypass copy switches, so admit it here.
+    // D-1203 §6: once individual accounts sync behind a router, its plain connection is NEVER admitted in
+    // automatic order or failover. Only an explicit `<router>/<model>` pick (`use === "on-purpose"`, or
+    // `named` naming the connection with a `modelId`) may resolve it:
+    // - If any synced account behind that router in this pool serves `modelId`, route through those via
+    //   accounts in pool order instead of the plain connection.
+    // - Only when NO synced account behind that router in this pool serves `modelId` — and every copy behind
+    //   the router belongs to this pool and is allowed for this turn — admit the plain connection.
+    const hasExplicitModel = Boolean(params.modelId?.trim());
     const inPoolSet = new Set(inPool);
-    for (const [id, cred] of Object.entries(store.profiles ?? {})) {
-      if (
-        inPoolSet.has(id) ||
-        !cred ||
-        normalizeProviderIdForAuth(cred.provider) !== providerAuthKey ||
-        !isRouterConnectionAccount(store, id)
-      ) {
+    const redirectedViaIds = new Set<string>();
+    for (const connId of routerConnections) {
+      const isExplicitRouterModelPick =
+        hasExplicitModel && (params.use === "on-purpose" || Boolean(params.named?.includes(connId)));
+      if (!isExplicitRouterModelPick) {
+        continue;
+      }
+      const servingCopies = routerConnectionCopiesServingModelInPool(store, connId, pool.accountOrder, params.modelId);
+      if (servingCopies.length > 0) {
+        for (const copyId of servingCopies) {
+          if (!inPoolSet.has(copyId)) {
+            inPool.push(copyId);
+            inPoolSet.add(copyId);
+            redirectedViaIds.add(copyId);
+          }
+        }
         continue;
       }
       if (
-        !routerPoolReachesRefusedAccount(store, id, params.turnContext) &&
-        !routerPoolReachesAccountOutsideMembers(store, id, poolMemberSet)
+        !routerPoolReachesRefusedAccount(store, connId, params.turnContext) &&
+        !routerPoolReachesAccountOutsideMembers(store, connId, poolMemberSet)
       ) {
-        inPool.push(id);
-        inPoolSet.add(id);
+        if (!inPoolSet.has(connId)) {
+          inPool.push(connId);
+          inPoolSet.add(connId);
+        }
       }
     }
     // Every pool, Default included, offers only its own accounts (D-1207: Default is an ordinary pool; D-1205: no
@@ -449,11 +479,17 @@ function resolveFullAuthProfileOrderWithFence(params: AuthProfileOrderParams): {
     // payer fallback policy differs: when `allowedProfiles` is omitted, Default keeps managed-infrastructure and env
     // fallbacks (`isHardPoolFenceId`), which reach providers with no stored profile and never a stored account outside
     // its list.
-    return { order: inPool, hardFence: isNonDefaultPool, memberIds: poolMemberSet };
+    return {
+      order: inPool,
+      hardFence: isNonDefaultPool,
+      memberIds: poolMemberSet,
+      ...(redirectedViaIds.size > 0 ? { redirectedViaIds } : {}),
+    };
   })();
   const hardPoolFence = poolInfo?.hardFence === true;
   const storeUnavailableFenced = poolInfo?.storeUnavailableFenced === true;
   const poolMemberIds = poolInfo?.memberIds;
+  const redirectedViaIds = poolInfo?.redirectedViaIds;
   const poolOrderForProvider = poolInfo?.order;
   const storedOrder = findNormalizedProviderValue(store.order, providerKey);
   const configuredOrder = findNormalizedProviderValue(cfg?.auth?.order, providerKey);
@@ -501,14 +537,18 @@ function resolveFullAuthProfileOrderWithFence(params: AuthProfileOrderParams): {
     };
   }
 
-  const isValidProfile = (profileId: string): boolean =>
-    resolveAuthProfileEligibility({
+  const isValidProfile = (profileId: string): boolean => {
+    const cred = store.profiles?.[profileId];
+    const effectiveProvider =
+      redirectedViaIds?.has(profileId) && cred ? normalizeProviderIdForAuth(cred.provider) : providerAuthKey;
+    return resolveAuthProfileEligibility({
       cfg,
       store,
-      provider: providerAuthKey,
+      provider: effectiveProvider,
       profileId,
       now,
     }).eligible;
+  };
   let filtered = baseOrder.filter(isValidProfile);
 
   // Repair config/store profile-id drift from older setup flows:
@@ -552,7 +592,9 @@ function resolveFullAuthProfileOrderWithFence(params: AuthProfileOrderParams): {
   // real model id, which another plan's key may not hold (trust review of #782, P3-1), and is priced at $0, which an
   // operator's own key of the provider is not. Every other account of the provider leaves the order.
   const modelServed = params.modelId
-    ? filtered.filter((profileId) => virtualProfileServesModel(store, profileId, params.modelId))
+    ? filtered.filter(
+        (profileId) => redirectedViaIds?.has(profileId) || virtualProfileServesModel(store, profileId, params.modelId),
+      )
     : filtered;
   const deduped = planRowAccounts(provider, dedupeProfileIds(modelServed));
 

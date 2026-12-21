@@ -570,6 +570,7 @@ async function runAgentTurnWithFallbackUnchecked(
                         : {}),
                     }
                   : {}),
+                ...(runOptions?.pickedModel ? { pickedModel: true } : {}),
                 // The effort an agent's mid-turn switch set, over the turn's own.
                 ...(runOptions?.thinkLevel ? { thinkLevel: runOptions.thinkLevel } : {}),
                 prompt: attemptPrompt,

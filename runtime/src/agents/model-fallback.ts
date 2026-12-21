@@ -42,6 +42,7 @@ import {
   accountUseRefusalMessage,
   everyAccountOffInArc,
   firstTurnRefusalOf,
+  isRouterConnectionAccount,
 } from "./auth-profiles/account-use-refusal.js";
 import {
   evaluateStoredCredentialEligibility,
@@ -59,6 +60,7 @@ import { withAuthProfileStoreReadScope } from "./auth-profiles/store.js";
 import type { AuthProfileStore } from "./auth-profiles/types.js";
 import { describeUnavailableAccounts } from "./auth-profiles/unavailable-accounts.js";
 import { isProfileInUsageCooldown, usageAccountLabel } from "./auth-profiles/usage.js";
+import { isVirtualAccountCredential } from "./auth-profiles/virtual-account-fields.js";
 import { resolveContextTokensForModel } from "./context.js";
 import { createProviderAccountFailureReporter } from "./cooldown/provider-account-failure.js";
 import {
@@ -89,6 +91,7 @@ import {
   buildModelAliasIndex,
   modelKey,
   normalizeProviderId,
+  normalizeProviderIdForAuth,
   normalizeModelRef,
   resolveConfiguredModelRef,
   resolveModelRefFromString,
@@ -256,6 +259,12 @@ export type ModelFallbackRunOptions = {
    * `ModelSwitchRequest`; callers forward it over their turn-start snapshot.
    */
   poolId?: string;
+  /**
+   * True when this attempt is the turn's explicitly picked model (e.g. an explicit
+   * `<router>/<model>` pick admitted on the plain router connection when no synced
+   * account serves it). Never set on automatic routes or fallback hops.
+   */
+  pickedModel?: boolean;
 };
 
 export type BeforeUndersizedCandidateParams = {
@@ -1694,9 +1703,11 @@ export async function runWithModelFallback<T>(params: {
     }
 
     let runOptions: ModelFallbackRunOptions | undefined;
+    let dispatchProvider = candidate.provider;
     let attemptedDuringCooldown = false;
     let transientProbeProviderForAttempt: string | null = null;
     let activeCandidateProfileIds: string[] = [];
+    const explicitModelUse = isPrimary && params.pickedModel === true ? ("on-purpose" as const) : undefined;
     const candidateAllowedProfiles =
       candidate.allowedProfileIds && candidate.allowedProfileIds.length > 0
         ? authStore
@@ -1737,6 +1748,7 @@ export async function runWithModelFallback<T>(params: {
           ...(activePoolId ? { poolId: activePoolId } : {}),
           ...(candidateAllowedProfiles !== undefined ? { allowedProfiles: candidateAllowedProfiles } : {}),
           routableFor: "chat",
+          ...(explicitModelUse ? { use: explicitModelUse } : {}),
           ...(namedProfile ? { named: namedProfile } : {}),
           ...(params.turnContext ? { turnContext: params.turnContext } : {}),
         });
@@ -1752,6 +1764,7 @@ export async function runWithModelFallback<T>(params: {
           ...(activePoolId ? { poolId: activePoolId } : {}),
           ...(candidateAllowedProfiles !== undefined ? { allowedProfiles: candidateAllowedProfiles } : {}),
           routableFor: "chat",
+          ...(explicitModelUse ? { use: explicitModelUse } : {}),
           ...(namedProfile ? { named: namedProfile } : {}),
           ...(params.turnContext ? { turnContext: params.turnContext } : {}),
         });
@@ -1765,6 +1778,7 @@ export async function runWithModelFallback<T>(params: {
             ...(activePoolId ? { poolId: activePoolId } : {}),
             ...(candidateAllowedProfiles !== undefined ? { allowedProfiles: candidateAllowedProfiles } : {}),
             routableFor: "chat",
+            ...(explicitModelUse ? { use: explicitModelUse } : {}),
             ...(namedProfile ? { named: namedProfile } : {}),
             ...(params.turnContext ? { turnContext: params.turnContext } : {}),
           });
@@ -1848,10 +1862,20 @@ export async function runWithModelFallback<T>(params: {
           ...(activePoolId ? { poolId: activePoolId } : {}),
           ...(candidateAllowedProfiles !== undefined ? { allowedProfiles: candidateAllowedProfiles } : {}),
           routableFor: "chat",
+          ...(explicitModelUse ? { use: explicitModelUse } : {}),
           ...(namedProfile ? { named: namedProfile } : {}),
         }).length > 0;
+      const candidateProviderProfiles =
+        profileIds.length === 0 ? listProfilesForProvider(authStore, candidate.provider) : [];
+      const routerConnectionOnlyProvider =
+        candidateProviderProfiles.length > 0 &&
+        candidateProviderProfiles.every((id) => isRouterConnectionAccount(authStore, id));
       if (
-        (candidateAllowedProfiles !== undefined || hasHardPoolFence || poolFenced || offForTurn) &&
+        (candidateAllowedProfiles !== undefined ||
+          hasHardPoolFence ||
+          poolFenced ||
+          offForTurn ||
+          routerConnectionOnlyProvider) &&
         profileIds.length === 0
       ) {
         // Refused for this kind of turn (T-1207): one switch named, on the account it refuses, and classed as no account
@@ -1898,6 +1922,32 @@ export async function runWithModelFallback<T>(params: {
         continue;
       }
       activeCandidateProfileIds = [...profileIds];
+      if (explicitModelUse && profileIds.length > 0) {
+        const firstCred = authStore.profiles?.[profileIds[0]];
+        const candidateAuthKey = normalizeProviderIdForAuth(candidate.provider);
+        if (
+          firstCred &&
+          isVirtualAccountCredential(firstCred) &&
+          normalizeProviderIdForAuth(firstCred.provider) !== candidateAuthKey
+        ) {
+          // Explicit `<router>/<model>` served by synced via account(s): dispatch on the via accounts'
+          // canonical service, pinned strictly to those serving via accounts in pool order.
+          dispatchProvider = normalizeProviderIdForAuth(firstCred.provider);
+          const viaProfiles = profileIds.filter((id) => {
+            const cred = authStore.profiles?.[id];
+            return Boolean(
+              cred &&
+              isVirtualAccountCredential(cred) &&
+              normalizeProviderIdForAuth(cred.provider) === dispatchProvider,
+            );
+          });
+          runOptions = { ...runOptions, allowedProfileIds: viaProfiles };
+        } else if (profileIds.some((id) => isRouterConnectionAccount(authStore, id))) {
+          // Explicit `<router>/<model>` served by no synced copy: carry `pickedModel` into the runner so
+          // its own auth-order check admits the plain connection for this explicit turn.
+          runOptions = { ...runOptions, pickedModel: true };
+        }
+      }
       consideredCandidates.push({ model: candidate.model, profileIds: [...profileIds] });
       const isAnyProfileAvailable = profileIds.some(
         (id) =>
@@ -2210,7 +2260,8 @@ export async function runWithModelFallback<T>(params: {
     lastDispatchedCandidate = candidate;
     const attemptRun = await runFallbackAttempt({
       run: params.run,
-      ...candidate,
+      provider: dispatchProvider,
+      model: candidate.model,
       attempts,
       options: runOptions,
     });

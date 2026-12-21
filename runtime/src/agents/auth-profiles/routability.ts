@@ -355,7 +355,20 @@ export function partitionRoutableProfiles(params: {
   // An account off in Arc serves nothing, named or not (Use in Arc, T-1206): it leaves the order before any place.
   const order = params.order.filter((profileId) => !accountUseRefusal(params.store, profileId));
   for (const profileId of order) {
-    const verdict = verdicts.get(profileId);
+    let verdict = verdicts.get(profileId);
+    if (!verdict) {
+      const cred = params.store.profiles?.[profileId];
+      if (
+        cred &&
+        isCredentialExtensionInstalled(cred) &&
+        evaluateStoredCredentialEligibility({ credential: cred, now: params.now }).eligible
+      ) {
+        verdict = resolveAccountRoutability({
+          kind: params.kind,
+          place: readAccountPlace(params.store, profileId, params.kind, params.modelId),
+        });
+      }
+    }
     if (!verdict || verdict.routable || named.has(profileId)) {
       routable.push(profileId);
     } else {
