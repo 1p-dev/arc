@@ -23,6 +23,52 @@ const BrowserSnapshotDefaultsSchema = z
   .strict()
   .optional();
 
+const BROWSER_SCOPE_MEMORY_SIZE_RE = /^[1-9]\d*[KMGT]$/;
+const DEFAULT_BROWSER_SCOPE_MEMORY_MAX_BYTES = 4 * 1024 ** 3;
+const BROWSER_SCOPE_UNIT_BYTES: Record<string, number> = {
+  K: 1024,
+  M: 1024 ** 2,
+  G: 1024 ** 3,
+  T: 1024 ** 4,
+};
+
+function parseBrowserScopeMemoryBytes(raw: string): number {
+  const unit = raw.slice(-1);
+  return Number.parseInt(raw.slice(0, -1), 10) * (BROWSER_SCOPE_UNIT_BYTES[unit] ?? 0);
+}
+
+const BrowserScopeMemorySizeSchema = z
+  .string()
+  .regex(
+    BROWSER_SCOPE_MEMORY_SIZE_RE,
+    'Must be an absolute systemd memory size with a K, M, G, or T suffix (for example "3G" or "4096M"); percentages are not supported.',
+  );
+
+const BrowserScopeSchema = z
+  .object({
+    enabled: z.boolean().optional(),
+    memoryHigh: BrowserScopeMemorySizeSchema.optional(),
+    memoryMax: BrowserScopeMemorySizeSchema.optional(),
+  })
+  .strict()
+  .refine(
+    (value) => {
+      if (!value.memoryHigh) {
+        return true;
+      }
+      const highBytes = parseBrowserScopeMemoryBytes(value.memoryHigh);
+      const maxBytes = value.memoryMax
+        ? parseBrowserScopeMemoryBytes(value.memoryMax)
+        : DEFAULT_BROWSER_SCOPE_MEMORY_MAX_BYTES;
+      return highBytes <= maxBytes;
+    },
+    {
+      message: "browser.scope.memoryHigh must not exceed browser.scope.memoryMax (default 4G)",
+      path: ["memoryHigh"],
+    },
+  )
+  .optional();
+
 const NodeHostSchema = z
   .object({
     browserProxy: z
@@ -339,6 +385,7 @@ export const PlayerOneSchema = z
           })
           .strict()
           .optional(),
+        scope: BrowserScopeSchema,
         profiles: z
           .record(
             z.string().regex(/^[a-z0-9-]+$/, "Profile names must be alphanumeric with hyphens only"),

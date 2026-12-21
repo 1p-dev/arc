@@ -5,6 +5,11 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { registerAgentRunContext, resetAgentRunContextForTest } from "../../infra/agent-events.js";
 import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
+import {
+  buildHarnessSessionRemoteAuthor,
+  MCP_HARNESS_CHANNEL,
+  MCP_HARNESS_SOURCE_TOOL,
+} from "../../sessions/remote-author.js";
 import { createSessionInputQueueStore } from "../session-input/store.js";
 import { canSeeTargetQueueSummary, runTeammateQueue } from "./teammate-queue.js";
 import { closeTeamChatThreadStore, openTeamChatThread, setTeamChatDbPathForTests } from "./thread-store.js";
@@ -13,6 +18,7 @@ const MAI = "agent:main:aa:2fc3bbe1-d0af-4d1f-a577-9d9ebdaf2a96";
 const OPS_LEAD = "agent:ops-manager:subagent:a2a-f4b40d95-8b98-4e10-b26d-cc39f65dc59f";
 const ARC_LEAD = "agent:arc-manager:subagent:a2a-c43eb3df-9336-42fe-a2a1-3f20d7cf560e";
 const ROLLER = "agent:daedalus:subagent:a2a-d92f021b-78d5-4116-b0fe-cba0a6d05934";
+const HARNESS_CODER = "agent:agy-pc-d2:acp:cc36245e-1111-4222-8333-444455556666";
 const UNRELATED = "agent:other:subagent:a2a-99999999-9999-4999-8999-999999999999";
 const HOSTED = "agent:main:a2a:peer-1:chat-1";
 
@@ -30,6 +36,7 @@ const cfg = {
       { id: "ops-manager" },
       { id: "arc-manager" },
       { id: "daedalus" },
+      { id: "agy-pc-d2" },
       { id: "other" },
     ],
   },
@@ -40,6 +47,7 @@ const entries = new Map<string, Record<string, unknown>>([
   [OPS_LEAD, { sessionId: "s-ops", spawnedBy: MAI, reportsTo: MAI }],
   [ARC_LEAD, { sessionId: "s-arc", spawnedBy: MAI, reportsTo: MAI }],
   [ROLLER, { sessionId: "s-roller", spawnedBy: OPS_LEAD, reportsTo: OPS_LEAD, label: "ops-roller" }],
+  [HARNESS_CODER, { sessionId: "s-harness", spawnedBy: ROLLER, reportsTo: ROLLER, acp: { agent: "agy-pc-d2" } }],
   [UNRELATED, { sessionId: "s-other", spawnedBy: MAI, reportsTo: MAI }],
 ]);
 
@@ -328,5 +336,57 @@ describe("teammate action=queue authorization and scoping", () => {
     expect(canSeeTargetQueueSummary(ARC_LEAD, { sandboxed: false })).toBe(false);
     expect(canSeeTargetQueueSummary(ARC_LEAD, { sandboxed: false, runId: RUN_REMOTE_PEER })).toBe(false);
     expect(canSeeTargetQueueSummary(HOSTED, { sandboxed: false, runId: RUN_ORDINARY })).toBe(false);
+  });
+
+  it("shows a harness session caller as sender only its own remote_peer report when other senders are queued", async () => {
+    const store = createSessionInputQueueStore(getPlayerOneDb());
+    store.enqueue(
+      {
+        sessionKey: ROLLER,
+        idempotencyKey: "mcp:harness-report-1",
+        steerMode: "interrupt",
+        input: {
+          kind: "user",
+          text: "HARNESS SECRET REPORT",
+          inputProvenance: {
+            kind: "remote_peer",
+            sourceChannel: MCP_HARNESS_CHANNEL,
+            sourceTool: MCP_HARNESS_SOURCE_TOOL,
+            remoteAuthor: buildHarnessSessionRemoteAuthor({
+              sessionKey: HARNESS_CODER,
+              displayName: "Antigravity",
+            }),
+            origin: "operator",
+          },
+        },
+      },
+      { now: SENT_1400 + 2_000, deliveryId: "del-harness-report" },
+    );
+
+    const result = await runTeammateQueue(
+      { sessionKey: ROLLER },
+      { agentSessionKey: HARNESS_CODER, sandboxed: false, runId: RUN_ORDINARY, config: cfg, loadSessionEntry },
+      { now: () => NOW_1404, readLineage },
+    );
+    expect(result).toMatchObject({
+      status: "ok",
+      action: "queue",
+      viewerRole: "sender",
+      sessionKey: ROLLER,
+      count: 3,
+      waitingCount: 3,
+      otherCount: 2,
+      origins: { agent: 3 },
+    });
+    expect("items" in result && result.items).toHaveLength(1);
+    expect("items" in result && result.items[0]).toMatchObject({
+      deliveryId: "del-harness-report",
+      origin: "agent",
+      fromSessionKey: HARNESS_CODER,
+    });
+    const serialized = JSON.stringify(result);
+    expect(serialized).not.toContain(OPS_LEAD);
+    expect(serialized).not.toContain(ARC_LEAD);
+    expect(serialized).not.toContain("SECRET");
   });
 });

@@ -13,7 +13,7 @@
 import { createNodeCallQueue, type NodeQueueClock } from "./node-call-queue.js";
 
 /** The longest a call waits behind other calls to the same browser. */
-export const BROWSER_NODE_MAX_WAIT_MS = 30_000;
+export const BROWSER_NODE_MAX_WAIT_MS = 60_000;
 
 const runOnNode = createNodeCallQueue(
   (seconds) =>

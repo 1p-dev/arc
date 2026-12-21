@@ -5,6 +5,7 @@ import { resolveStateDir } from "../../config/paths.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { OAUTH_CONNECT_FAILURE_CODES, OAUTH_CONNECT_OUTCOMES } from "./oauth-connect-codes.js";
+import { sanitizeOAuthErrorDetail } from "./oauth-error-code.js";
 
 export const OAUTH_DIAGNOSTIC_LOG_MAX_BYTES = 8 * 1024 * 1024;
 const OAUTH_DIAGNOSTIC_WARNING_INTERVAL_MS = 5 * 60_000;
@@ -66,6 +67,8 @@ export type OAuthDiagnosticFields = {
   httpStatus?: number;
   stage?: string;
   persistStatus?: string;
+  /** Provider explanation, already sanitised by the thrower and cleaned again here. */
+  providerMessage?: string;
 };
 
 const EVENT_NAMES = new Set<OAuthDiagnosticEventName>([
@@ -251,6 +254,12 @@ function sanitizeDiagnosticFields(data: OAuthDiagnosticFields): Record<string, u
   const httpStatus = sanitizeHttpStatus(data.httpStatus);
   if (httpStatus !== undefined) {
     fields.httpStatus = httpStatus;
+  }
+  // The one free-text field, and only through the sanitiser: bounded, control characters and anything that could be a
+  // credential removed. Every other string stays an allowlisted code or identifier.
+  const providerMessage = sanitizeOAuthErrorDetail(data.providerMessage);
+  if (providerMessage !== undefined) {
+    fields.providerMessage = providerMessage;
   }
   if (typeof data.stage === "string" && FAILURE_STAGES.has(data.stage)) {
     fields.stage = data.stage;

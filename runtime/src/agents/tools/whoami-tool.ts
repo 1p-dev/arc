@@ -37,6 +37,7 @@ import {
   findRoutingUnavailable,
   readRoutingUnavailableModels,
 } from "./model-routing-status.js";
+import { stripSandboxedAccountProfile, stripSandboxedRouterAccount } from "./providers-sandbox-emails.js";
 import { billingWords } from "./routing-row-words.js";
 import { getResolvedSessionEffort } from "./session-effort.js";
 import { readWhoamiServedBy } from "./whoami-served-by.js";
@@ -249,13 +250,12 @@ export function createWhoamiTool(registrationCtx?: WhoamiRegistrationContext) {
           match = findProvider(status, provider);
           accountSource = match ? "first-match" : null;
         }
-        // A sandboxed session reads no account email, and no router label or ref (review-768 P2-3): an email hashes to
-        // the router's ref offline.
+        // A sandboxed session reads no account email, personal names, provider ids, or router label/ref.
         const ownAccount = match?.account ?? null;
-        const account = sandboxed && ownAccount ? { ...ownAccount, email: undefined } : ownAccount;
+        const account = sandboxed && ownAccount ? stripSandboxedAccountProfile(ownAccount) : ownAccount;
         const routerAccount = match?.routerAccount
           ? sandboxed
-            ? (({ label: _label, ref: _ref, ...rest }) => rest)(match.routerAccount)
+            ? stripSandboxedRouterAccount(match.routerAccount)
             : match.routerAccount
           : undefined;
         const providerAccountCount = provider
@@ -360,7 +360,8 @@ export function createWhoamiTool(registrationCtx?: WhoamiRegistrationContext) {
           // unambiguous: the profile id (e.g. "anthropic:default"), its label, and
           // how it was resolved ("session" = this session's account, "last-served"
           // = the provider's last successful account, "first-match" = a guess).
-          accountId: outsideTurn ? null : (match?.id ?? null),
+          // Withheld for sandboxed callers and outside turns: a profile id is an internal handle.
+          accountId: sandboxed ? null : (match?.id ?? null),
           // The account's name the one way every surface says it: the operator's name, else the email, else the provider's.
           accountLabel: match
             ? match.routerAccount && (outsideTurn || !match.customName)
@@ -376,8 +377,8 @@ export function createWhoamiTool(registrationCtx?: WhoamiRegistrationContext) {
           ...(routerAccount ? { routerAccount } : {}),
           accountSource,
           // The row's override (the user's pin or the placer's account) when the account named above served instead:
-          // the account the next turn tries first.
-          ...(sessionAccount?.override ? { accountOverride: sessionAccount.override } : {}),
+          // the account the next turn tries first. Withheld when sandboxed/outside since profileId can carry an identity slug.
+          ...(!sandboxed && sessionAccount?.override ? { accountOverride: sessionAccount.override } : {}),
           providerAccountCount,
           // Every usage value Arc holds for this account: each window (used share, reset, whether it blocks the
           // whole account), limits reached, extra usage, balance, the reading's age, a refresh issue, the cooldown.

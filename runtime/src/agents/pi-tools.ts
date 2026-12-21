@@ -553,6 +553,7 @@ export function createPlayerOneCodingTools(options?: {
   const processTool = createProcessTool({
     cleanupMs: cleanupMsOverride ?? execConfig.cleanupMs,
     scopeKey,
+    sessionKey: options?.sessionKey,
   });
   const applyPatchTool =
     !applyPatchEnabled || (sandboxRoot && !allowWorkspaceWrites)

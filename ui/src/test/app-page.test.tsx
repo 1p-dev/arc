@@ -363,6 +363,42 @@ describe("Live arc opened bare, from the menu", () => {
     appPort!.close();
   });
 
+  it("mounts one hidden Live arc frame on /dashboard when an arc exists so the Tasks count shows on first load without flashing", async () => {
+    answering({ ok: true, pretend: false, chat: ARC_ROOT, notSetUp: false }, {});
+    const at = openDashboardAt("/dashboard");
+
+    // DashboardHome stays visible while the shared Live arc frame mounts hidden in the background.
+    const frame = (await screen.findByTitle("Live arc")) as HTMLIFrameElement;
+    expect(at()).toBe("/dashboard");
+    expect(screen.getByTestId("dashboard-home").closest("[data-page-slot]")).not.toHaveClass("hidden");
+    expect(frame.closest("[data-page-slot]")).toHaveClass("hidden");
+    expect(document.querySelectorAll("iframe")).toHaveLength(1);
+
+    // Complete the AppFrame handshake and post a Tasks count from the hidden frame.
+    let appPort: MessagePort | null = null;
+    const frameWindow = frame.contentWindow as Window;
+    const postSpy = vi.spyOn(frameWindow, "postMessage").mockImplementation((_data: unknown, _origin?: unknown, transfer?: unknown) => {
+      const ports = transfer as MessagePort[] | undefined;
+      if (ports?.[0]) appPort = ports[0];
+    });
+    window.dispatchEvent(new MessageEvent("message", { data: { type: APP_READY, instanceId: ID }, origin: "null", source: frameWindow }));
+    postSpy.mockRestore();
+    expect(appPort).not.toBeNull();
+
+    appPort!.postMessage({ t: "count", view: "tasks", n: 5 });
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /Tasks/ }).textContent).toBe("Tasks5");
+    });
+
+    // Opening Tasks reveals the same hidden frame without minting a second session.
+    fireEvent.click(screen.getByRole("button", { name: /Tasks/ }));
+    expect(at()).toBe("/dashboard/tasks");
+    expect(frame.closest("[data-page-slot]")).not.toHaveClass("hidden");
+    expect(document.querySelectorAll("iframe")).toHaveLength(1);
+    expect(gw.request.mock.calls.filter(([m]) => m === "apps.session.mint")).toHaveLength(1);
+    appPort!.close();
+  });
+
   it("keeps the Dashboard's own filters (?status=, ?kind=) on the Dashboard", () => {
     const at = openDashboardAt("/dashboard?status=failed&kind=job");
     expect(screen.getByTestId("dashboard-home")).toBeInTheDocument();

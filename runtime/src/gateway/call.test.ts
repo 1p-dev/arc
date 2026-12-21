@@ -1188,4 +1188,122 @@ describe("callGateway password resolution", () => {
 
     expect(lastClientOptions?.[testCase.authKey]).toBe(testCase.explicitValue);
   });
+
+  describe("loopback pre-connect handshake timeout retry", () => {
+    it("retries once on a pre-connect 1000 handshake timeout and sends zero request frames before retrying", async () => {
+      let attempts = 0;
+      const requestCountsPerAttempt: number[] = [];
+      __testing.setDepsForTests({
+        handshakeRetryBackoffMs: 1,
+        loadConfig: loadConfig as unknown as () => PlayerOneConfig,
+        resolveGatewayPort: resolveGatewayPort as unknown as (cfg?: PlayerOneConfig, env?: NodeJS.ProcessEnv) => number,
+        createGatewayClient: (opts) => {
+          const attemptIndex = attempts;
+          attempts += 1;
+          requestCountsPerAttempt[attemptIndex] = 0;
+          return {
+            start() {
+              if (attemptIndex === 0) {
+                opts.onClose?.(1000, "handshake timeout");
+                return;
+              }
+              void opts.onHelloOk?.({
+                type: "hello-ok",
+                protocol: 3,
+                features: { methods: ["health"] },
+              } as never);
+            },
+            async request() {
+              requestCountsPerAttempt[attemptIndex] += 1;
+              return { ok: true };
+            },
+            stop() {},
+          } as never;
+        },
+      });
+
+      const res = await callGateway({ method: "health" });
+      expect(res).toEqual({ ok: true });
+      expect(attempts).toBe(2);
+      expect(requestCountsPerAttempt).toEqual([0, 1]);
+    });
+
+    it("does not retry when the close arrives after connect was accepted", async () => {
+      let attempts = 0;
+      let requestCalls = 0;
+      __testing.setDepsForTests({
+        handshakeRetryBackoffMs: 1,
+        loadConfig: loadConfig as unknown as () => PlayerOneConfig,
+        resolveGatewayPort: resolveGatewayPort as unknown as (cfg?: PlayerOneConfig, env?: NodeJS.ProcessEnv) => number,
+        createGatewayClient: (opts) => {
+          attempts += 1;
+          return {
+            start() {
+              void opts.onHelloOk?.({
+                type: "hello-ok",
+                protocol: 3,
+                features: { methods: ["sessions.patch"] },
+              } as never);
+            },
+            request() {
+              requestCalls += 1;
+              // Close arrives after connect accepted and request frame sent.
+              queueMicrotask(() => opts.onClose?.(1000, "handshake timeout"));
+              return new Promise(() => {});
+            },
+            stop() {},
+          } as never;
+        },
+      });
+
+      await expect(callGateway({ method: "sessions.patch" })).rejects.toThrow(/handshake timeout/);
+      expect(attempts).toBe(1);
+      expect(requestCalls).toBe(1);
+    });
+
+    it("does not retry non-handshake-timeout closes, non-loopback URLs, or past one retry", async () => {
+      // Non-handshake-timeout close
+      let attempts = 0;
+      __testing.setDepsForTests({
+        handshakeRetryBackoffMs: 1,
+        loadConfig: loadConfig as unknown as () => PlayerOneConfig,
+        resolveGatewayPort: resolveGatewayPort as unknown as (cfg?: PlayerOneConfig, env?: NodeJS.ProcessEnv) => number,
+        createGatewayClient: (opts) => {
+          attempts += 1;
+          return {
+            start: () => opts.onClose?.(1006, "abnormal"),
+            request: async () => ({}),
+            stop() {},
+          } as never;
+        },
+      });
+      await expect(callGateway({ method: "health" })).rejects.toThrow(/1006/);
+      expect(attempts).toBe(1);
+
+      // Non-loopback URL
+      attempts = 0;
+      __testing.setDepsForTests({
+        handshakeRetryBackoffMs: 1,
+        loadConfig: loadConfig as unknown as () => PlayerOneConfig,
+        resolveGatewayPort: resolveGatewayPort as unknown as (cfg?: PlayerOneConfig, env?: NodeJS.ProcessEnv) => number,
+        createGatewayClient: (opts) => {
+          attempts += 1;
+          return {
+            start: () => opts.onClose?.(1000, "handshake timeout"),
+            request: async () => ({}),
+            stop() {},
+          } as never;
+        },
+      });
+      await expect(callGateway({ method: "health", url: "wss://remote.example.com/ws", token: "tok" })).rejects.toThrow(
+        /handshake timeout/,
+      );
+      expect(attempts).toBe(1);
+
+      // Exhausts single retry on loopback (2 attempts total)
+      attempts = 0;
+      await expect(callGateway({ method: "health" })).rejects.toThrow(/handshake timeout/);
+      expect(attempts).toBe(2);
+    });
+  });
 });

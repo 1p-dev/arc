@@ -162,4 +162,24 @@ describe("providers account_use on, without holding the turn", () => {
     expect(answer).toMatchObject({ pending: true });
     expect(r.write).not.toHaveBeenCalled();
   });
+
+  it("refuses with operator_unavailable when the card cannot be saved for a restart", async () => {
+    const r = rig();
+    const answer = (await executeAccountUse(ON, CTX, {
+      ...r.deps,
+      card: {
+        ...r.deps.card,
+        waiting: {
+          keep: async () => {
+            throw new Error("ENOSPC");
+          },
+          markAnswered: async () => undefined,
+          forget: async () => undefined,
+        },
+      },
+    } as never)) as Pending;
+    expect(answer).toMatchObject({ status: "error", error: "operator_unavailable" });
+    expect(r.lines).toEqual([]);
+    expect(r.write).not.toHaveBeenCalled();
+  });
 });

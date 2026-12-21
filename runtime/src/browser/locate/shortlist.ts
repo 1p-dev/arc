@@ -112,9 +112,129 @@ export function closest(candidates: readonly LocateCandidate[], phrase: string, 
 
 const fold = (text: string): string => text.toLowerCase().replace(/\s+/g, " ").trim();
 
-/** The one candidate whose label is the phrase, folded; none when no label or several match. */
+const stripOuterQuotes = (text: string): string => {
+  const trimmed = text.trim();
+  if (
+    trimmed.length >= 2 &&
+    ((trimmed.startsWith('"') && trimmed.endsWith('"')) || (trimmed.startsWith("'") && trimmed.endsWith("'")))
+  ) {
+    return trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+};
+
+/**
+ * Common role words an agent attaches to an element's accessible name, e.g.
+ * "the Approve button", "button Approve", "the API key input field", or
+ * "the search box". Longer multi-word phrases come first so "input field" and
+ * "search box" match before "field" or "box". Only specific single-purpose
+ * roles (`allowLone`) match with no name at all (so "the button" never clicks
+ * a lone button blindly, while "the search box" matches a lone searchbox).
+ */
+const ROLE_NOUNS: ReadonlyArray<{ phrase: string; roles: ReadonlySet<string>; allowLone?: boolean }> = [
+  { phrase: "radio button", roles: new Set(["radio"]) },
+  { phrase: "search box", roles: new Set(["searchbox"]), allowLone: true },
+  { phrase: "search field", roles: new Set(["searchbox"]), allowLone: true },
+  { phrase: "search input", roles: new Set(["searchbox"]), allowLone: true },
+  { phrase: "search bar", roles: new Set(["searchbox"]), allowLone: true },
+  { phrase: "searchbox", roles: new Set(["searchbox"]), allowLone: true },
+  { phrase: "input field", roles: new Set(["textbox", "searchbox", "combobox", "spinbutton", "edit", "textfield"]) },
+  { phrase: "input box", roles: new Set(["textbox", "searchbox", "combobox", "spinbutton", "edit", "textfield"]) },
+  { phrase: "text field", roles: new Set(["textbox", "searchbox", "combobox", "edit", "textfield"]) },
+  { phrase: "text input", roles: new Set(["textbox", "searchbox", "combobox", "edit", "textfield"]) },
+  { phrase: "text box", roles: new Set(["textbox", "searchbox", "combobox", "edit", "textfield"]) },
+  { phrase: "textbox", roles: new Set(["textbox", "searchbox", "combobox", "edit", "textfield"]) },
+  { phrase: "check box", roles: new Set(["checkbox"]) },
+  { phrase: "checkbox", roles: new Set(["checkbox"]) },
+  { phrase: "combo box", roles: new Set(["combobox", "listbox"]) },
+  { phrase: "combobox", roles: new Set(["combobox", "listbox"]) },
+  { phrase: "select box", roles: new Set(["combobox", "listbox"]) },
+  { phrase: "drop-down", roles: new Set(["combobox", "listbox"]) },
+  { phrase: "dropdown", roles: new Set(["combobox", "listbox"]) },
+  { phrase: "list box", roles: new Set(["listbox"]) },
+  { phrase: "listbox", roles: new Set(["listbox"]) },
+  { phrase: "menu item", roles: new Set(["menuitem"]) },
+  { phrase: "menuitem", roles: new Set(["menuitem"]) },
+  { phrase: "spin button", roles: new Set(["spinbutton"]) },
+  { phrase: "spinbutton", roles: new Set(["spinbutton"]) },
+  { phrase: "button", roles: new Set(["button"]) },
+  { phrase: "link", roles: new Set(["link"]) },
+  { phrase: "input", roles: new Set(["textbox", "searchbox", "combobox", "spinbutton", "edit", "textfield"]) },
+  { phrase: "field", roles: new Set(["textbox", "searchbox", "combobox", "spinbutton", "edit", "textfield"]) },
+  { phrase: "box", roles: new Set(["textbox", "searchbox", "combobox", "edit", "textfield"]) },
+  { phrase: "radio", roles: new Set(["radio"]) },
+  { phrase: "select", roles: new Set(["combobox", "listbox"]) },
+  { phrase: "option", roles: new Set(["option"]) },
+  { phrase: "tab", roles: new Set(["tab"]) },
+  { phrase: "switch", roles: new Set(["switch"]) },
+  { phrase: "toggle", roles: new Set(["switch"]) },
+  { phrase: "slider", roles: new Set(["slider"]) },
+];
+
+const candidateRole = (candidate: LocateCandidate): string => candidate.role.toLowerCase().replace(/^ax/, "");
+
+function matchRoleAndName(
+  candidates: readonly LocateCandidate[],
+  roles: ReadonlySet<string>,
+  name: string,
+): LocateCandidate | null {
+  const hits = candidates.filter((candidate) => roles.has(candidateRole(candidate)) && fold(candidate.label) === name);
+  return hits.length === 1 ? hits[0] : null;
+}
+
+/**
+ * The one candidate whose label is the phrase, or whose role and label match a
+ * plain role-qualified phrase (such as "the Approve button", "button Approve",
+ * "the API key input field", or a lone searchbox for "the search box"); none
+ * when no candidate or several match.
+ */
 export function exactMatch(candidates: readonly LocateCandidate[], phrase: string): LocateCandidate | null {
   const wanted = fold(phrase);
-  const hits = candidates.filter((candidate) => fold(candidate.label) === wanted);
-  return hits.length === 1 ? hits[0] : null;
+  if (!wanted) {
+    return null;
+  }
+  const direct = candidates.filter((candidate) => fold(candidate.label) === wanted);
+  if (direct.length === 1) {
+    return direct[0];
+  }
+  if (direct.length > 1) {
+    return null;
+  }
+
+  const core = wanted.replace(/^(?:the|a|an)\s+/, "");
+  for (const entry of ROLE_NOUNS) {
+    // Exact lone specific role phrase (e.g. "the search box" -> single searchbox).
+    if (entry.allowLone && core === entry.phrase) {
+      const loneHits = candidates.filter((candidate) => entry.roles.has(candidateRole(candidate)));
+      if (loneHits.length === 1) {
+        return loneHits[0];
+      }
+      if (loneHits.length > 1) {
+        return null;
+      }
+    }
+    // "<name> <role>" (e.g. "the Approve button", "the API key input field").
+    const trailing = ` ${entry.phrase}`;
+    if (core.endsWith(trailing)) {
+      const name = stripOuterQuotes(core.slice(0, -trailing.length));
+      if (name) {
+        const hit = matchRoleAndName(candidates, entry.roles, name);
+        if (hit) {
+          return hit;
+        }
+      }
+    }
+    // "<role> <name>" (e.g. "button Approve", "textbox Email").
+    const leading = `${entry.phrase} `;
+    if (core.startsWith(leading)) {
+      const name = stripOuterQuotes(core.slice(leading.length));
+      if (name) {
+        const hit = matchRoleAndName(candidates, entry.roles, name);
+        if (hit) {
+          return hit;
+        }
+      }
+    }
+  }
+  return null;
 }

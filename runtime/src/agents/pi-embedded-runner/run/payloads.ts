@@ -105,6 +105,8 @@ export function buildEmbeddedRunPayloads(params: {
   inlineToolResultsAllowed: boolean;
   didSendViaMessagingTool?: boolean;
   didSendDeterministicApprovalPrompt?: boolean;
+  /** The run's own words for the failed last reply (a model's usage limit, named), in place of the generic error copy. */
+  failureText?: string;
 }): Array<{
   text?: string;
   mediaUrl?: string;
@@ -134,12 +136,13 @@ export function buildEmbeddedRunPayloads(params: {
     params.lastAssistant && lastAssistantErrored
       ? suppressAssistantArtifacts
         ? undefined
-        : formatAssistantErrorText(params.lastAssistant, {
+        : (params.failureText ??
+          formatAssistantErrorText(params.lastAssistant, {
             cfg: params.config,
             sessionKey: params.sessionKey,
             provider: params.provider,
             model: params.model,
-          })
+          }))
       : undefined;
   const rawErrorMessage = lastAssistantErrored ? params.lastAssistant?.errorMessage?.trim() || undefined : undefined;
   const rawErrorFingerprint = rawErrorMessage ? getApiErrorPayloadFingerprint(rawErrorMessage) : null;

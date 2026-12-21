@@ -1,9 +1,8 @@
 /**
- * The components Arc ships for apps to load, served beside the SDK (`app-serve.ts`): `__ui/org-chart.js`/`.css` and
- * `__ui/chat-thread.js`/`.css`, in any folder of the app, the way `__sdk.js` is. The files are built from the web UI's
- * own components (`ui/vite.apps-ui.config.ts`, `ui/vite.apps-ui-chat-thread.config.ts`, `npm run build:apps-ui` in `ui/`)
- * and shipped as plain files in `runtime/assets/apps/`, next to `sdk.js`; an app opts in with a script and a link tag,
- * and nothing is put in its head.
+ * The components Arc ships for apps to load, served beside the SDK (`app-serve.ts`): `__ui/org-chart.js`/`.css`, in
+ * any folder of the app, the way `__sdk.js` is. The files are built from the web UI's own components
+ * (`ui/vite.apps-ui.config.ts`, `npm run build:apps-ui` in `ui/`) and shipped as plain files in `runtime/assets/apps/`,
+ * next to `sdk.js`; an app opts in with a script and a link tag, and nothing is put in its head.
  *
  * - The names are a fixed list. A file of the app's own by one of these names under `__ui/` is never read, as with the
  *   SDK; any other name under `__ui/` is the app's own file, as any other path is.
@@ -22,8 +21,6 @@ export const APP_UI_DIR = "__ui";
 export const APP_UI_FILES: Readonly<Record<string, string>> = {
   "org-chart.js": "text/javascript; charset=utf-8",
   "org-chart.css": "text/css; charset=utf-8",
-  "chat-thread.js": "text/javascript; charset=utf-8",
-  "chat-thread.css": "text/css; charset=utf-8",
   "inter-latin.woff2": "font/woff2",
 };
 
