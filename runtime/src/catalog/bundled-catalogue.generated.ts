@@ -43,8 +43,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "anthropic",
-      "sha256": "b07af4291af64761b0f8c6fe4e062e89ca927cf8b9b585044dbbe7d069f3cf12",
-      "url": "anthropic.b07af4291af64761.json"
+      "sha256": "0fb2321ee0466f4e3073da35120eb1412cbc7cd0a859a3ba77b87d4ca2e749b0",
+      "url": "anthropic.0fb2321ee0466f4e.json"
     },
     {
       "id": "openai",
@@ -294,10 +294,6 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     "amazon-nova-2-lite": {
       "name": "Amazon Nova 2 Lite"
     },
-    "claude-opus-5.6": {
-      "name": "Claude Opus 5.6",
-      "reference": "anthropic/claude-opus-5-6"
-    },
     "claude-opus-5.5": {
       "name": "Claude Opus 5.5",
       "grades": {
@@ -307,6 +303,10 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
       },
       "evidence": "independent",
       "reference": "anthropic/claude-opus-5-5"
+    },
+    "claude-opus-5.6": {
+      "name": "Claude Opus 5.6",
+      "reference": "anthropic/claude-opus-5-6"
     },
     "claude-fable-5.1": {
       "name": "Claude Fable 5.1",
@@ -1186,7 +1186,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "forcedToolChoice": false,
       "releasedAt": "2026-09-22",
       "tagline": "Claude Opus for long-running agentic coding and knowledge work",
-      "description": "Claude Opus 5.5 (22 Sep 2026): Anthropic's previous Opus, succeeded by Opus 5.6 on 21 Dec 2026, built for long-running agentic coding and knowledge work. Anthropic reports it performs at Fable 5.1's level on most work, ahead of it on agentic coding, knowledge work and computer use, and about 40% cheaper to run than Opus 5 on typical workloads. Sharper reading of charts, diagrams and screenshots. 1M-token context, 128K output, adaptive thinking always on. $4/$20 per 1M tokens with $0.20 cache reads.",
+      "description": "Claude Opus 5.5 (22 Sep 2026): Anthropic's previous Opus, built for long-running agentic coding and knowledge work. Anthropic reports it performs at Fable 5.1's level on most work, ahead of it on agentic coding, knowledge work and computer use, and about 40% cheaper to run than Opus 5 on typical workloads. Sharper reading of charts, diagrams and screenshots. 1M-token context, 128K output, adaptive thinking always on. $4/$20 per 1M tokens with $0.20 cache reads.",
       "docs": "https://platform.claude.com/docs/en/models/opus-5-5/overview",
       "knowledgeCutoff": "2026-06"
     },
@@ -1259,7 +1259,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "forcedToolChoice": false,
       "releasedAt": "2026-12-21",
       "tagline": "Latest Claude Opus, for long-running agentic coding and knowledge work",
-      "description": "Claude Opus 5.6 (21 Dec 2026): Anthropic's latest Opus, built for long-running agentic coding and knowledge work, and the model Anthropic says to start with for most workloads. Anthropic reports it ahead of Opus 5.5 and Fable 5.2 on agentic coding (Terminal-Bench 4.1: 73.0% against 69.2% and 68.0%). 1M-token context, 128K output, adaptive thinking always on. $4/$20 per 1M tokens with $0.20 cache reads, the same as Opus 5.5. It needs 30-day data retention, so it is not available under zero data retention unless Anthropic has authorised it.",
+      "description": "Claude Opus 5.6 (21 Dec 2026): Anthropic's latest Opus, built for long-running agentic coding and knowledge work, and the model Anthropic says to start with for most workloads. Anthropic reports it ahead of Opus 5.5 and Fable 5.2 on agentic coding (Terminal-Bench 4.1: 73.0% against 69.2% and 68.0%). 1M-token context, 128K output, adaptive thinking always on. $4/$20 per 1M tokens with $0.20 cache reads, the same per-token price as Opus 5.5. It needs 30-day data retention unless the organisation is eligible to use it with zero data retention.",
       "docs": "https://platform.claude.com/docs/en/models/opus-5-6/overview",
       "knowledgeCutoff": "2026-10"
     },
@@ -1476,7 +1476,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "forcedToolChoice": false,
       "releasedAt": "2026-12-21",
       "tagline": "Latest Claude Sonnet, fast for well-scoped coding and agent work",
-      "description": "Claude Sonnet 5.6 (21 Dec 2026): Anthropic's latest Sonnet, built for well-scoped coding, agent and enterprise work: bug fixes, targeted code generation, data analysis, content creation, visual understanding and agentic tool use. Anthropic reports FrontierCode 2.0 at 52.1% against Sonnet 5.5's 42.2%. 1M-token context, 128K output, adaptive thinking always on (unlike Sonnet 5.5, it cannot switch thinking off). $2/$10 per 1M tokens with $0.10 cache reads, the same as Sonnet 5.5.",
+      "description": "Claude Sonnet 5.6 (21 Dec 2026): Anthropic's latest Sonnet, built for well-scoped coding, agent and enterprise work: bug fixes, targeted code generation, data analysis, content creation, visual understanding and agentic tool use. Anthropic reports FrontierCode 2.0 at 52.1% against Sonnet 5.5's 42.2%. 1M-token context, 128K output, adaptive thinking always on (unlike Sonnet 5.5, it cannot switch thinking off). $2/$10 per 1M tokens with $0.10 cache reads, the same per-token price as Sonnet 5.5.",
       "docs": "https://platform.claude.com/docs/en/models/sonnet-5-6/overview",
       "knowledgeCutoff": "2026-10"
     },

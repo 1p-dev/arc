@@ -157,18 +157,18 @@
     // figure left, there is no overall or agent grade.
     // Independent from Epoch AI's capability fit read on 2026-11-11 (import-epoch.mjs): overall 10, reasoning 9, coding 10.
     // No agent grade: Epoch has none of its licensed agent results for it, and the card's OSWorld figure is v2.1.
+    "claude-opus-5.5": {
+      "name": "Claude Opus 5.5",
+      "grades": { "overall": 10, "reasoning": 9, "coding": 10 },
+      "evidence": "independent",
+      "reference": "anthropic/claude-opus-5-5",
+    },
     // No global grades yet: Epoch has no results for it, and neither the launch post nor the system card (read
     // 2026-12-21) publishes a figure on a benchmark and condition MAKER_BENCHMARKS takes (they report HLE Diamond,
     // OSWorld 2.1, Terminal-Bench 4.1 and the AA Intelligence Index v5.1, each another benchmark or version).
     "claude-opus-5.6": {
       "name": "Claude Opus 5.6",
       "reference": "anthropic/claude-opus-5-6",
-    },
-    "claude-opus-5.5": {
-      "name": "Claude Opus 5.5",
-      "grades": { "overall": 10, "reasoning": 9, "coding": 10 },
-      "evidence": "independent",
-      "reference": "anthropic/claude-opus-5-5",
     },
     // Maker-reported agent, from the maker's own published results (read 2026-09-25, re-read 2026-09-28):
     //   OSWorld 2.0 41.7: OSWorld 2.0 strict pass rate on the authors' August 2026 task release, adaptive thinking at
