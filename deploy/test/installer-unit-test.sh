@@ -1943,6 +1943,20 @@ else
   fail "8k: .env.pre-upgrade.* was not kept on smoke-check failure"
 fi
 
+# --skip-smoke keeps .env.pre-upgrade.* (mode 600) and reports its path since no check passed
+OVR_DIR_K3="${WORK_ROOT}/ovr-k-skip-smoke"
+setup_ovr_install "$OVR_DIR_K3"
+out="$(PATH="${OVR_BIN}:$PATH" STUB_DOCKER_STATE="$OVR_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  "${OVR_DIR_K3}/upgrade.sh" v4.2.0 --no-backup --skip-smoke --tarball-url "file://${TGZ_OVR_420_PASS}" 2>&1)"
+assert_contains "$out" "Arc upgraded cleanly: v4.1.0 -> v4.2.0" "8k: --skip-smoke upgrade succeeds"
+assert_contains "$out" "Your previous .env was saved at: ${OVR_DIR_K3}/.env.pre-upgrade." "8k: --skip-smoke reports .env.pre-upgrade path"
+k3_pre_upg="$(find "$OVR_DIR_K3" -maxdepth 1 -name '.env.pre-upgrade.*' | head -n 1)"
+if [[ -n "$k3_pre_upg" ]]; then
+  assert_eq "$(stat -c '%a' "$k3_pre_upg")" "600" "8k: --skip-smoke keeps .env.pre-upgrade.* with mode 600"
+else
+  fail "8k: --skip-smoke did not keep .env.pre-upgrade.*"
+fi
+
 # restore.sh keeps .env.pre-restore.* and creates it mode 600 even when live .env was 0644
 RESTORE_PERM_DIR="${WORK_ROOT}/restore-perm-dir"
 mkdir -p "$RESTORE_PERM_DIR"
@@ -5067,6 +5081,8 @@ if command -v python3 >/dev/null 2>&1; then
   assert_contains "$(cat "${SIG_STATE_11D}/docker.log")" "up-done" "11d: the restart is not killed part way"
   assert_contains "$(cat "${SIG_DIR_11D}/.env")" "ARC_VERSION=4.2.0" "11d: the apply is finished, not left half done"
   assert_contains "$out" "Interrupted: Arc v4.2.0 was already applied and started, so that step was finished" "11d: the stop says the new version is in place"
+  assert_contains "$out" "Your previous .env was saved at: ${SIG_DIR_11D}/.env.pre-upgrade." "11d: interrupted after apply names the .env.pre-upgrade copy"
+  assert_eq "$(find "$SIG_DIR_11D" -maxdepth 1 -name '.env.pre-upgrade.*' | wc -l | tr -d ' ')" "1" "11d: .env.pre-upgrade copy is kept when interrupted after apply"
   assert_not_contains "$out" "smoke check did not pass" "11d: no false upgrade-failed message"
 
   # 11d2. Ctrl-C (INT to the group) when docker compose installs its own SIGINT
@@ -5097,6 +5113,8 @@ if command -v python3 >/dev/null 2>&1; then
   out="$(cat "${SIG_STATE_11E}/out")"
   assert_eq "$rc" "130" "11e: TERM during the smoke check ends with 130"
   assert_contains "$out" "Interrupted: Arc v4.2.0 was already applied and started" "11e: the stop names the new version"
+  assert_contains "$out" "Your previous .env was saved at: ${SIG_DIR_11E}/.env.pre-upgrade." "11e: interrupted during smoke check names the .env.pre-upgrade copy"
+  assert_eq "$(find "$SIG_DIR_11E" -maxdepth 1 -name '.env.pre-upgrade.*' | wc -l | tr -d ' ')" "1" "11e: .env.pre-upgrade copy is kept when interrupted during smoke check"
   assert_not_contains "$out" "nothing was replaced" "11e: never the false nothing-was-replaced line"
 else
   fail "python3 not available to start a process group for 11d-e"

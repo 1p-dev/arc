@@ -51,7 +51,8 @@ Pass a backup taken on v%s, or run ./restore.sh %s directly to restore v%s.'
 MSG_HEADER_ARC_FMT='Arc upgrade: v%s -> v%s'
 MSG_INTERRUPTED_FMT='Interrupted: nothing was replaced; Arc v%s is as it was.'
 MSG_INTERRUPTED_RESTARTED_FMT='Interrupted during the backup: nothing was replaced, and Arc v%s was started again. The unfinished backup folder is marked incomplete and cannot be restored.'
-MSG_INTERRUPTED_AFTER_APPLY_FMT='Interrupted: Arc v%s was already applied and started, so that step was finished; the smoke check was skipped. Check it with: ./smoke-check.sh'
+MSG_INTERRUPTED_AFTER_APPLY_FMT='Interrupted: Arc v%s was already applied and started, so that step was finished; the smoke check was skipped. Check it with: ./smoke-check.sh
+Your previous .env was saved at: %s'
 
 MSG_FOLD_EMBEDDING_MISSING_FMT='Error: this Arc has no embedding provider for its memory search (Fold), so the upgrade stops here. Nothing was changed.
 Re-run with one:
@@ -269,6 +270,7 @@ UPGRADE_CURRENT_VER=""
 UPGRADE_STACK_STOPPED=0
 UPGRADE_SIGNAL_PENDING=0
 UPGRADE_TARGET_VER=""
+UPGRADE_PRE_UPGRADE_ENV=""
 # Run "$@" inside directory $1 in its own process group (Bash job control
 # `set -m`, portable to Linux and macOS Bash 3.2 with no external tools such as
 # setsid). Terminal Ctrl-C / process-group TERM hits only the parent's process
@@ -354,7 +356,7 @@ on_upgrade_signal() {
   trap '' INT TERM
   if [[ "$UPGRADE_PHASE" == "post-apply" ]]; then
     # shellcheck disable=SC2059
-    printf "\n$MSG_INTERRUPTED_AFTER_APPLY_FMT\n" "$UPGRADE_TARGET_VER" >&2
+    printf "\n$MSG_INTERRUPTED_AFTER_APPLY_FMT\n" "$UPGRADE_TARGET_VER" "$UPGRADE_PRE_UPGRADE_ENV" >&2
     exit 130
   fi
   if (( UPGRADE_STACK_STOPPED == 1 )) && [[ -n "$UPGRADE_DIR" ]]; then
@@ -2845,6 +2847,7 @@ main() {
       install -m 600 "$env_file" "$pre_upgrade_candidate"
   ); then
     pre_upgrade_env="$pre_upgrade_candidate"
+    UPGRADE_PRE_UPGRADE_ENV="$pre_upgrade_candidate"
   else
     rm -f "$pre_upgrade_candidate"
     upgrade_ok=0
@@ -2903,13 +2906,15 @@ main() {
     fi
   fi
   # The new version is in place: a stop from here on says so, not "nothing was replaced".
-  UPGRADE_PHASE="post-apply"
-  UPGRADE_TARGET_VER="$target_ver"
-  UPGRADE_STACK_STOPPED=0
-  if (( UPGRADE_SIGNAL_PENDING == 1 && upgrade_ok == 1 )); then
-    # shellcheck disable=SC2059
-    printf "\n$MSG_INTERRUPTED_AFTER_APPLY_FMT\n" "$target_ver" >&2
-    exit 130
+  if (( upgrade_ok == 1 )); then
+    UPGRADE_PHASE="post-apply"
+    UPGRADE_TARGET_VER="$target_ver"
+    UPGRADE_STACK_STOPPED=0
+    if (( UPGRADE_SIGNAL_PENDING == 1 )); then
+      # shellcheck disable=SC2059
+      printf "\n$MSG_INTERRUPTED_AFTER_APPLY_FMT\n" "$target_ver" "$pre_upgrade_env" >&2
+      exit 130
+    fi
   fi
 
   if (( upgrade_ok == 1 && OPT_SKIP_SMOKE == 0 )); then
@@ -2938,8 +2943,11 @@ main() {
     die "$fail_msg" 1
   fi
 
-  if [[ -n "$pre_upgrade_env" && -f "$pre_upgrade_env" ]]; then
-    rm -f "$pre_upgrade_env"
+  if (( OPT_SKIP_SMOKE == 0 )); then
+    if [[ -n "$pre_upgrade_env" && -f "$pre_upgrade_env" ]]; then
+      rm -f "$pre_upgrade_env"
+      UPGRADE_PRE_UPGRADE_ENV=""
+    fi
   fi
 
   # shellcheck disable=SC2059
@@ -2947,6 +2955,10 @@ main() {
   if [[ -n "$backup_dir" ]]; then
     # shellcheck disable=SC2059
     printf "$MSG_UPGRADE_SUCCESS_BACKUP_LINE_FMT\n" "$backup_dir"
+  fi
+  if (( OPT_SKIP_SMOKE == 1 )) && [[ -n "$pre_upgrade_env" && -f "$pre_upgrade_env" ]]; then
+    # shellcheck disable=SC2059
+    printf "$MSG_UPGRADE_FAIL_ENV_BACKUP_FMT\n" "$pre_upgrade_env"
   fi
 }
 
