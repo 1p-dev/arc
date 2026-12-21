@@ -37,6 +37,8 @@ export type TerminalModelFailurePresentation = {
   provider?: string;
   title: string;
   message: string;
+  /** Soonest known rate-limit reset epoch ms, so UI surfaces can render the reset in the operator's local time while `message` retains a UTC clock for plain-text readers. */
+  resetAt?: number;
   action: TerminalModelFailureAction;
   /**
    * Further ways on beside `action`, each an https page outside Arc or an Arc path. Only the Player One AI used-up
@@ -218,7 +220,16 @@ export function resolveCooldownWaitResetAt(
  */
 function attemptReason(attempt: FallbackAttempt): FailoverReason {
   const reason = attempt.reason ?? "unknown";
-  if (reason === "rate_limit" && attempt.dispatched && isTransientProviderLimitMessage(attempt.error)) {
+  // A candidate whose attempt already carries a recorded usage-cooldown reason
+  // from the auth store (e.g. "rate-limit-burst", "5h-limit") is a genuine
+  // account cooldown, never a bare provider throttle. Decide from that source
+  // record rather than matching the prose.
+  if (
+    reason === "rate_limit" &&
+    attempt.dispatched &&
+    !attempt.cooldownReason &&
+    isTransientProviderLimitMessage(attempt.error)
+  ) {
     return "overloaded";
   }
   return reason;
@@ -314,14 +325,39 @@ function providerIssueForSingleProvider(params: {
     : undefined;
 }
 
-function availabilityHint(providers: readonly AvailableFallbackProvider[]): string | undefined {
-  const first = providers[0];
-  if (!first) {
+export type TerminalFailurePoolHint = {
+  /** True when the turn is fenced to a pool's account list (named pool or pooled Default Pool). */
+  fenced: boolean;
+  /** The pool's display name (never a raw pool id). Absent when the pool row could not be read. */
+  name?: string;
+  /** True for an outsider's turn: omit pool names and operator hints. */
+  outside?: boolean;
+};
+
+function availabilityHint(
+  providers: readonly AvailableFallbackProvider[],
+  pool?: TerminalFailurePoolHint,
+): string | undefined {
+  if (pool?.outside === true) {
     return undefined;
   }
+  const first = providers[0];
+  if (!first) {
+    if (!pool?.fenced) {
+      return undefined;
+    }
+    const poolLabel = pool.name?.trim() || "this chat's account pool";
+    return `No other account in ${poolLabel} can serve this; add one to the pool.`;
+  }
+  const inPool = pool?.fenced ? ` in ${pool.name?.trim() || "this chat's account pool"}` : "";
+  const extraCount = providers.length - 1;
   const additional =
-    providers.length > 1 ? ` ${providers.length - 1} other connected providers are also available.` : "";
-  return `${first.label} is connected but is not in this agent's model chain. Switch to it or add it under Admin → Routing & Models.${additional}`;
+    extraCount > 0
+      ? pool?.fenced
+        ? ` ${extraCount} other connected ${extraCount === 1 ? "provider" : "providers"}${inPool} ${extraCount === 1 ? "is" : "are"} also available.`
+        : ` ${extraCount} other connected ${extraCount === 1 ? "provider is" : "providers are"} also available.`
+      : "";
+  return `${first.label} is connected${inPool} but is not in this agent's model chain. Switch to it or add it under Admin → Routing & Models.${additional}`;
 }
 
 /**
@@ -334,22 +370,24 @@ function availabilityHint(providers: readonly AvailableFallbackProvider[]): stri
  */
 const MAX_RESET_DISPLAY_SPAN_MS = 366 * 24 * 60 * 60 * 1_000;
 
-function formatSoonestLimitReset(attempts: readonly FallbackAttempt[], now: number): string | undefined {
-  const soonest = attempts
-    .map((attempt) => (attempt.reason === "rate_limit" ? attempt.until : undefined))
-    // A value no clock can show (Infinity, past the Date range, or a multi-year sentinel
-    // such as a 285-year one-off trial window) is not a real reset clock.
-    .filter(
-      (until): until is number =>
-        typeof until === "number" &&
-        until > now &&
-        until - now <= MAX_RESET_DISPLAY_SPAN_MS &&
-        !Number.isNaN(new Date(until).getTime()),
-    )
-    .reduce<number | undefined>((best, until) => (best === undefined || until < best ? until : best), undefined);
-  if (soonest === undefined) {
-    return undefined;
-  }
+function findSoonestLimitReset(attempts: readonly FallbackAttempt[], now: number): number | undefined {
+  return (
+    attempts
+      .map((attempt) => (attempt.reason === "rate_limit" ? attempt.until : undefined))
+      // A value no clock can show (Infinity, past the Date range, or a multi-year sentinel
+      // such as a 285-year one-off trial window) is not a real reset clock.
+      .filter(
+        (until): until is number =>
+          typeof until === "number" &&
+          until > now &&
+          until - now <= MAX_RESET_DISPLAY_SPAN_MS &&
+          !Number.isNaN(new Date(until).getTime()),
+      )
+      .reduce<number | undefined>((best, until) => (best === undefined || until < best ? until : best), undefined)
+  );
+}
+
+function formatResetClockUtc(soonest: number, now: number): string {
   const iso = new Date(soonest).toISOString();
   const clock = `at ${iso.slice(11, 16)} UTC`;
   return iso.slice(0, 10) === new Date(now).toISOString().slice(0, 10) ? clock : `on ${iso.slice(0, 10)} ${clock}`;
@@ -460,6 +498,8 @@ function presentTerminalModelFailureBase(params: {
    * switch Chat on for it in its Used for panel (routable model lists plan, phase 1).
    */
   keysThatCouldServe?: readonly KeyThatCouldServe[];
+  /** Pool boundary context for scoping availability hints (never exposes raw pool ids). */
+  poolHint?: TerminalFailurePoolHint;
   now?: number;
 }): TerminalModelFailurePresentation {
   // Present every attempt under the reason the card will explain, so the
@@ -488,7 +528,7 @@ function presentTerminalModelFailureBase(params: {
     provider: candidate,
     label: providerDisplayName(candidate),
   }));
-  const hint = availabilityHint(availableProviders);
+  const hint = availabilityHint(availableProviders, params.poolHint);
 
   if (AUTH_REASONS.has(reason)) {
     return {
@@ -555,7 +595,9 @@ function presentTerminalModelFailureBase(params: {
   }
 
   if (reason === "rate_limit") {
-    const resetAt = formatSoonestLimitReset(attempts, params.now ?? Date.now());
+    const now = params.now ?? Date.now();
+    const resetAtMs = findSoonestLimitReset(attempts, now);
+    const resetAt = resetAtMs !== undefined ? formatResetClockUtc(resetAtMs, now) : undefined;
     const modelScoped = attempts.filter((attempt) => attempt.limitScope === "model");
     if (modelScoped.length > 0 && modelScoped.length === attempts.length) {
       const uniqueRefs = Array.from(new Set(modelScoped.map((attempt) => `${attempt.provider}/${attempt.model}`)));
@@ -573,6 +615,7 @@ function presentTerminalModelFailureBase(params: {
               `Other models on ${providerLabel} can still serve — pick another model, or wait for it to reset.`,
             hint,
           ),
+          ...(resetAtMs !== undefined ? { resetAt: resetAtMs } : {}),
           action: { label: "Review model routing", path: "/admin/models" },
           attempts,
           availableProviders,
@@ -592,6 +635,7 @@ function presentTerminalModelFailureBase(params: {
             `Other models on the same connection may still serve — pick another model, or wait for a reset.`,
           hint,
         ),
+        ...(resetAtMs !== undefined ? { resetAt: resetAtMs } : {}),
         action: { label: "Review model routing", path: "/admin/models" },
         attempts,
         availableProviders,
@@ -612,6 +656,7 @@ function presentTerminalModelFailureBase(params: {
         }, or switch to another connected provider.`,
         hint,
       ),
+      ...(resetAtMs !== undefined ? { resetAt: resetAtMs } : {}),
       action: { label: "Review providers", path: "/admin/accounts" },
       attempts,
       availableProviders,
@@ -847,7 +892,9 @@ function presentTerminalModelFailureBase(params: {
     const leading = leadingCauseReason(errors);
     const causes = errors.filter((error) => error.cause);
     if (everyAttemptClassified && leading && causes.length > 0) {
-      const resetAt = formatSoonestLimitReset(attempts, params.now ?? Date.now());
+      const now = params.now ?? Date.now();
+      const resetAtMs = findSoonestLimitReset(attempts, now);
+      const resetAt = resetAtMs !== undefined ? formatResetClockUtc(resetAtMs, now) : undefined;
       const resetSentence = resetAt ? ` Next reset ${resetAt}.` : "";
       return {
         reason: leading,
@@ -857,6 +904,7 @@ function presentTerminalModelFailureBase(params: {
           `${causes.map((cause) => cause.text).join("; ")}.${resetSentence} Review this agent's model chain under Admin → Routing & Models.`,
           hint,
         ),
+        ...(resetAtMs !== undefined ? { resetAt: resetAtMs } : {}),
         action: { label: "Review model routing", path: "/admin/models" },
         attempts,
         availableProviders,
@@ -916,6 +964,8 @@ export function createModelFallbackFailureError(params: {
   reason?: FailoverReason;
   /** Keys that could answer now but are kept out of automatic use (see presentTerminalModelFailure). */
   keysThatCouldServe?: readonly KeyThatCouldServe[];
+  /** Pool boundary context for scoping availability hints (see presentTerminalModelFailure). */
+  poolHint?: TerminalFailurePoolHint;
   /**
    * Milliseconds until the soonest account cooldown behind this failure expires.
    * Callers pass it when they hold the auth store; it becomes the transport's
@@ -932,6 +982,7 @@ export function createModelFallbackFailureError(params: {
     requestedRef: params.requestedRef,
     reason: params.reason,
     keysThatCouldServe: params.keysThatCouldServe,
+    poolHint: params.poolHint,
   });
   const profileId = isFailoverError(params.lastError) ? params.lastError.profileId : undefined;
   // A Player One AI plan whose allowance is used up ended the walk: its own card, with its two ways on (A3).

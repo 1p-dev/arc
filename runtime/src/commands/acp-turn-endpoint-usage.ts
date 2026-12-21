@@ -12,7 +12,12 @@
  * Calls the harness makes for its own side work (a title, a subagent) run under the same key and are part of the turn.
  */
 
-import { sumUsageEvents } from "../gateway/usage-db/store.js";
+import {
+  summarizeUsageEventOutcomes,
+  sumUsageEvents,
+  type UsageEventLastCall,
+  type UsageEventOutcomeSummary,
+} from "../gateway/usage-db/store.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { heldHarnessSessionKey } from "../seat-keys/harness-session-registry.js";
 import type { HarnessTurnUsage } from "../sessions/harness-turn-usage.js";
@@ -62,4 +67,81 @@ export function harnessTurnEndpointUsage(
     );
     return undefined;
   }
+}
+
+export type HarnessTurnEndpointCalls = UsageEventOutcomeSummary;
+export type HarnessTurnLastProxyCall = UsageEventLastCall;
+
+export type HarnessTurnCallsDeps = {
+  /** The id of the endpoint key the session holds now (the log's subject), when it holds one. */
+  keyIdOf: (sessionKey: string) => string | undefined;
+  summarizeOutcomes: typeof summarizeUsageEventOutcomes;
+};
+
+const DEFAULT_CALLS_DEPS: HarnessTurnCallsDeps = {
+  keyIdOf: (sessionKey) => heldHarnessSessionKey(sessionKey)?.keyId,
+  summarizeOutcomes: summarizeUsageEventOutcomes,
+};
+
+/**
+ * Outcome counts and tail failure details for `proxy-call` rows recorded under `sessionKey`'s endpoint key since
+ * `sinceMs`, or undefined when the session has no endpoint key or the log cannot be read. A metering fault never
+ * falsely fails a completed turn.
+ */
+export function harnessTurnEndpointCalls(
+  params: { sessionKey: string; sinceMs: number },
+  deps: HarnessTurnCallsDeps = DEFAULT_CALLS_DEPS,
+): HarnessTurnEndpointCalls | undefined {
+  const keyId = deps.keyIdOf(params.sessionKey);
+  if (!keyId) {
+    return undefined;
+  }
+  try {
+    return deps.summarizeOutcomes({ source: "proxy-call", subjectId: keyId, startMs: params.sinceMs });
+  } catch (error) {
+    log.warn(
+      `evt=harness-turn-calls-unread session=${params.sessionKey} error=${JSON.stringify(error instanceof Error ? error.message : String(error))}`,
+    );
+    return undefined;
+  }
+}
+
+function formatProxyFailureDetail(detail: { upstreamStatus?: number; errorReason?: string } | undefined): string {
+  const parts: string[] = [];
+  if (detail?.upstreamStatus !== undefined) {
+    parts.push(`upstream HTTP ${detail.upstreamStatus}`);
+  }
+  if (detail?.errorReason) {
+    parts.push(`reason: ${detail.errorReason}`);
+  }
+  return parts.length > 0 ? ` (${parts.join(", ")})` : "";
+}
+
+/**
+ * Pure. Decides whether a harness turn that would end `done` should be promoted to `ACP_TURN_FAILED` based on its
+ * endpoint proxy calls: true when every proxy call in the turn failed (`ok === 0 && error > 0`), or when the turn's
+ * last proxy call failed at or after its last output or tool step. Returns the error message carrying the last
+ * upstream status and reason, or undefined when the turn should remain `done`.
+ */
+export function failedTurnProxyCallMessage(
+  calls: HarnessTurnEndpointCalls | undefined,
+  lastOutputAt: number | undefined,
+): string | undefined {
+  if (!calls || calls.error <= 0) {
+    return undefined;
+  }
+  const allFailed = calls.ok === 0 && calls.error > 0;
+  const lastFailedAfterOutput =
+    calls.lastCall?.outcome === "error" && (lastOutputAt === undefined || calls.lastCall.ts >= lastOutputAt);
+  if (!allFailed && !lastFailedAfterOutput) {
+    return undefined;
+  }
+  const detail = calls.lastCall?.outcome === "error" ? calls.lastCall : calls.lastError;
+  const forModel = detail?.model ? ` for ${detail.model}` : "";
+  const suffix = formatProxyFailureDetail(detail);
+  if (allFailed) {
+    const lead = calls.error === 1 ? "Model proxy call failed" : `All ${calls.error} model proxy calls failed`;
+    return `${lead}${forModel}${suffix}.`;
+  }
+  return `Last model proxy call failed${forModel} after the turn's last output${suffix}.`;
 }

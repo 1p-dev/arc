@@ -353,8 +353,8 @@ describe("T-1207: models.list and models.get name the serving account from the #
     expect(disabledRow.servedBy).toBeUndefined();
     expect(disabledRow.servingRefusal).toEqual({
       code: "only_when_picked",
-      message: "xAI (me@example.com) can't serve this right now. xAI (API key) is used for chat only when you pick it.",
-      placedLabel: "xAI (me@example.com)",
+      message: "xAI (sign-in) can't serve this right now. xAI (API key) is used for chat only when you pick it.",
+      placedLabel: "xAI (sign-in)",
       keptOutLabel: "xAI (API key)",
     });
     expect(disabledRow.verdict?.pickable).toBe(false);
@@ -375,8 +375,8 @@ describe("T-1207: models.list and models.get name the serving account from the #
     expect(coolingRow.servedBy).toBeUndefined();
     expect(coolingRow.servingRefusal).toEqual({
       code: "only_when_picked",
-      message: "xAI (me@example.com) can't serve this right now. xAI (API key) is used for chat only when you pick it.",
-      placedLabel: "xAI (me@example.com)",
+      message: "xAI (sign-in) can't serve this right now. xAI (API key) is used for chat only when you pick it.",
+      placedLabel: "xAI (sign-in)",
       keptOutLabel: "xAI (API key)",
     });
     expect(coolingRow.verdict?.pickable).toBe(false);

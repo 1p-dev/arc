@@ -17,9 +17,9 @@
  *   derived view of this table, so the Usage page, the Accounts page and a
  *   notice cannot drift.
  * - The ACCOUNT's own label, in precedence order: the operator's account name
- *   (canon/account-name.ts), then the sign-in email, then the profile id's own
- *   tail. The last one is a fallback, never the whole subject: an operator
- *   reads "xAI (default)" and knows what died; they read "default" and do not.
+ *   (canon/account-name.ts), then the account's plain kind ("sign-in", "API
+ *   key", "included") when known, else the provider alone. Never a sign-in
+ *   email and never a raw profile id suffix (an id can hold a UUID or email).
  *
  * NOT this fact: `providerDisplayName` (agents/providers/provider-issue.ts)
  * names a provider inside failure and fallback PROSE, where the fallback cards
@@ -28,6 +28,7 @@
  */
 
 import { normalizeProviderId } from "../agents/provider-id.js";
+import type { AccountKind } from "./account-kind.js";
 
 /**
  * What each provider is CALLED to the person who pays for it. Keyed by
@@ -149,15 +150,52 @@ export function providerFromProfileId(profileId: string | undefined): string | u
   return head || undefined;
 }
 
+export type ProviderAccountKindHint = AccountKind | "oauth" | "token" | "api_key" | "machine";
+
+/** Plain words for an account's credential kind when it has no operator-authored label. */
+export function plainAccountKindLabel(
+  accountKind: ProviderAccountKindHint | undefined,
+): "sign-in" | "API key" | "included" | undefined {
+  switch (accountKind) {
+    case "subscription":
+    case "oauth":
+    case "token":
+    case "machine":
+      return "sign-in";
+    case "api":
+    case "api_key":
+      return "API key";
+    case "included":
+      return "included";
+    default:
+      return undefined;
+  }
+}
+
+const EMAIL_LIKE_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function sanitizeAccountName(raw: string | undefined): string | undefined {
+  const trimmed = raw?.trim();
+  if (!trimmed || EMAIL_LIKE_PATTERN.test(trimmed)) {
+    return undefined;
+  }
+  return trimmed;
+}
+
 export type ProviderAccountSubjectInput = {
   /** Provider id as stored on the credential or the providers-store row. */
   provider?: string;
-  /** Auth profile id, e.g. `xai:default` or `anthropic:via:cliproxy:a1`. */
+  /** Auth profile id, e.g. `xai:default` or `anthropic:via:cliproxy:a1`. Used to parse provider/adapter only, never rendered raw. */
   profileId?: string;
   /** Operator-authored account name (canon/account-name.ts). */
   accountName?: string;
-  /** Sign-in email captured for the account. */
+  /**
+   * @deprecated Sign-in email is intentionally never rendered in notices or refusals.
+   * Kept optional for caller type compatibility.
+   */
   email?: string;
+  /** Plain kind fallback when the account has no operator-authored name (e.g. "subscription" -> "sign-in", "api" -> "API key"). */
+  accountKind?: ProviderAccountKindHint;
   /** Human label of the virtual-account adapter (e.g. `"CLIProxyAPI"`). */
   viaLabel?: string;
 };
@@ -165,11 +203,11 @@ export type ProviderAccountSubjectInput = {
 export type DescribedProviderAccount = {
   /** "xAI" -- always present, never the bare profile id. */
   provider: string;
-  /** Sign-in email, account name, or the profile id's tail (for `:via:`, its prefix). Absent when unknown. */
+  /** Operator-authored account name when set (never an email, raw profile id, or kind fallback). */
   account?: string;
   /** Adapter label when routed via a virtual-account adapter (e.g. `"CLIProxyAPI"`). */
   viaLabel?: string;
-  /** "xAI (FRANK)", "Claude 1 · via CLIProxyAPI", or "xAI" when the account cannot be named. */
+  /** "xAI (FRANK)", "Claude (sign-in)", "Claude 1 · via CLIProxyAPI", or "xAI" when neither name nor kind is known. */
   subject: string;
 };
 
@@ -187,41 +225,48 @@ function accountNameIncludesProvider(accountName: string, providerLabel: string)
 }
 
 /**
- * Name one provider account the way every operator notice must name it.
+ * Name one provider account the way every operator notice and refusal must name it.
  *
  * Total on junk: an absent provider falls back to the profile id's head and
  * then to "Provider", an account label that merely repeats the provider is
- * dropped rather than stuttered ("xAI (xai)"), and `:via:` virtual accounts
- * format with their human display name + ` · via <label>` (never raw `"via:cliproxy:a1"`).
+ * dropped rather than stuttered ("xAI (xai)"), raw profile id suffixes and
+ * emails are never rendered (falling back to plain kind words like "sign-in" or
+ * "API key" when known), and `:via:` virtual accounts format with their human
+ * display name + ` · via <label>` (never raw `"via:cliproxy:a1"`).
  */
 export function describeProviderAccount(input: ProviderAccountSubjectInput): DescribedProviderAccount {
   const parsedVia = parseVirtualAccountProfileId(input.profileId);
   const providerId = input.provider?.trim() || parsedVia?.provider || providerFromProfileId(input.profileId);
   const provider = providerConsumerLabel(providerId);
   const viaLabel = input.viaLabel?.trim() || (parsedVia ? providerConsumerLabel(parsedVia.adapter) : undefined);
-  const accountName = input.accountName?.trim();
-  const account = accountName || input.email?.trim() || accountLabelFromProfileId(input.profileId);
+  const accountName = sanitizeAccountName(input.accountName);
   const viaSuffix = viaLabel ? ` · via ${viaLabel}` : "";
   if (
-    !account ||
-    account.toLowerCase() === provider.toLowerCase() ||
-    (providerId && account.toLowerCase() === providerId.toLowerCase())
+    accountName &&
+    accountName.toLowerCase() !== provider.toLowerCase() &&
+    !(providerId && accountName.toLowerCase() === providerId.toLowerCase())
   ) {
+    const baseSubject =
+      viaLabel && accountNameIncludesProvider(accountName, provider) ? accountName : `${provider} (${accountName})`;
+    return {
+      provider,
+      account: accountName,
+      ...(viaLabel ? { viaLabel } : {}),
+      subject: `${baseSubject}${viaSuffix}`,
+    };
+  }
+  const kindLabel = plainAccountKindLabel(input.accountKind);
+  if (kindLabel) {
     return {
       provider,
       ...(viaLabel ? { viaLabel } : {}),
-      subject: `${provider}${viaSuffix}`,
+      subject: `${provider} (${kindLabel})${viaSuffix}`,
     };
   }
-  const baseSubject =
-    viaLabel && accountName && accountNameIncludesProvider(accountName, provider)
-      ? accountName
-      : `${provider} (${account})`;
   return {
     provider,
-    account,
     ...(viaLabel ? { viaLabel } : {}),
-    subject: `${baseSubject}${viaSuffix}`,
+    subject: `${provider}${viaSuffix}`,
   };
 }
 
@@ -233,7 +278,8 @@ export function providerAccountSubject(input: ProviderAccountSubjectInput): stri
 /**
  * Formats an account's display label for provider-tool approval cards (`use_for`, `set_billing`):
  * - `:via:` virtual accounts format with their human display name + ` · via <label>` (never raw `"via:cliproxy:a1"`).
- * - Direct accounts keep `<providerDisplayName>` for `:default` and `<providerDisplayName> (<tag>)` otherwise.
+ * - Direct accounts use `<providerDisplayName> (<accountName>)`, else plain kind if provided, else `<providerDisplayName>`,
+ *   never a raw profile id suffix or email.
  */
 export function formatToolAccountName(params: {
   profileId: string;
@@ -241,6 +287,7 @@ export function formatToolAccountName(params: {
   providerDisplayName?: string;
   accountName?: string;
   email?: string;
+  accountKind?: ProviderAccountKindHint;
   viaLabel?: string;
 }): string {
   const parsedVia = parseVirtualAccountProfileId(params.profileId);
@@ -249,15 +296,15 @@ export function formatToolAccountName(params: {
       provider: params.provider,
       profileId: params.profileId,
       accountName: params.accountName,
-      email: params.email,
+      accountKind: params.accountKind,
       viaLabel: params.viaLabel,
     }).subject;
   }
   const name = params.providerDisplayName?.trim() || providerConsumerLabel(params.provider);
-  const explicitName = params.accountName?.trim();
+  const explicitName = sanitizeAccountName(params.accountName);
   if (explicitName) {
     return `${name} (${explicitName})`;
   }
-  const tag = accountLabelFromProfileId(params.profileId);
-  return tag && tag !== "default" && tag !== params.profileId ? `${name} (${tag})` : name;
+  const kindLabel = plainAccountKindLabel(params.accountKind);
+  return kindLabel ? `${name} (${kindLabel})` : name;
 }

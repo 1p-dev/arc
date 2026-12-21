@@ -38,6 +38,8 @@ const FORBIDDEN: Array<{ label: string; pattern: RegExp }> = [
     pattern: /^src\/embeddings\/(provider|on-connection)\.ts$/,
   },
   { label: "agent command surface", pattern: /^src\/commands\/agent\.ts$/ },
+  { label: "agent tool common helpers", pattern: /^src\/agents\/tools\/common\.ts$/ },
+  { label: "turn origin stack", pattern: /^src\/agents\/turn-origin\.ts$/ },
   {
     label: "channel extensions",
     pattern: /^extensions\/(whatsapp|discord|slack|telegram|signal|matrix|irc|line|msteams|email)\//,

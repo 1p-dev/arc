@@ -86,16 +86,26 @@ export type ModelRouteDecision = {
   pinBy?: ModelPinnedBy;
   /** The route the router resolved for the run, whether or not it decided. */
   route?: ResolvedRoute;
+  /**
+   * The pin as stored, `provider/model`, when this run moved it off a superseded model and the pin decided
+   * (`by` is `pin`). Opening a chat (`chat.activity`, `chat.history`) moves and stores the pin before any turn,
+   * so a turn after that has none to name: the move's own `moved chat … from superseded <old> to <new>` line,
+   * logged by whichever path moved it, is the trace either way.
+   */
+  pinFrom?: string;
   /** A named account the run is held to (a chat's chosen account), as stored. */
   account?: string;
 };
 
 /**
  * The fields of a chat-family decision line: the model, what decided it, the
- * route's tier and rule (with `routed` naming the pinned model on pinned turns
- * and `routeWouldPick` naming the route's own model when something above it
- * decided), the named account, and how many configured rows the route passed
- * over, with each reason counted.
+ * route's tier and rule, the named account, and how many configured rows the
+ * route passed over, with each reason counted. `model=` is what the run starts
+ * on. On pinned turns (`pin`, `job-pin`, `chat-pin`), `routed=` names the
+ * pinned model that runs; `routeWouldPick=` names the router's own pick when
+ * something above the router decided (a pin, a caller) and it differs from
+ * `model=`. `pinFrom=` is the stored pin when this run's pin decided and the
+ * run moved it off a superseded model.
  */
 export function modelRouteDecisionFields(input: ModelRouteDecision): LogFields {
   const route = input.route;
@@ -114,6 +124,7 @@ export function modelRouteDecisionFields(input: ModelRouteDecision): LogFields {
     model: model ?? "none",
     by: input.by,
     ...((input.by === "pin" || input.by === "chat-pin") && input.pinBy ? { pinBy: input.pinBy } : {}),
+    ...(input.pinFrom ? { pinFrom: input.pinFrom } : {}),
     ...(route ? { route: route.source } : {}),
     ...(route?.matchedRuleId ? { rule: route.matchedRuleId } : {}),
     ...(route?.autoPick ? { autoPick: route.autoPick.ruleId ?? "default" } : {}),

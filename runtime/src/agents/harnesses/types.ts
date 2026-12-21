@@ -22,6 +22,17 @@ export type EndpointSettingsInput = {
    * defaults. False or absent, the settings Arc writes turn its reports off (`HarnessDefinition.reporting.off.config`).
    */
   reporting?: boolean;
+  /**
+   * Short stable tag for the session (`harnessSessionTag`), provided when a session needs an isolated per-session
+   * settings home instead of the shared endpoint home (for example, Codex writing large `developer_instructions` into
+   * a per-session `CODEX_HOME/config.toml`).
+   */
+  sessionTag?: string;
+  /**
+   * Config overrides that did not fit in an environment variable and are written into the session's settings file
+   * (Codex's `developer_instructions` when `CODEX_CONFIG` would exceed `MAX_CONFIG_ENV_BYTES`).
+   */
+  configOverrides?: Readonly<Record<string, string>>;
 };
 
 /**
@@ -42,6 +53,11 @@ export type HarnessBehaviour = {
     environment: (params: EndpointSettingsInput, home: EndpointSettingsHome) => Record<string, string>;
     /** The folder in its root its settings go in, for a harness that keeps them apart (by provider, or by agent). */
     part?: (params: EndpointSettingsInput) => string | undefined;
+    /**
+     * A per-session folder inside its root, owned exclusively by one session and removed when that session ends (for
+     * example, Codex's per-session `CODEX_HOME` when instructions travel in `config.toml` instead of `CODEX_CONFIG`).
+     */
+    sessionPart?: (params: EndpointSettingsInput) => string | undefined;
     /**
      * What it reads from its own settings home, written there before it starts, wherever it runs; names paths in
      * `home`. No file holds a secret.

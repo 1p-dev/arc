@@ -145,6 +145,34 @@ describe("the model decision line", () => {
     expect(callerOverride).not.toHaveProperty("routed");
   });
 
+  it("names the stored pin a turn moved off a superseded model, beside the model that ran and the router's own pick", () => {
+    const fields = modelRouteDecisionFields({
+      path: "turn",
+      model: { provider: "anthropic", model: "claude-sonnet-5-5" },
+      by: "pin",
+      pinBy: "you",
+      pinFrom: "anthropic/claude-sonnet-4-20250514",
+      route: ruleRoute,
+    });
+    expect(fields).toMatchObject({
+      model: "anthropic/claude-sonnet-5-5",
+      by: "pin",
+      pinFrom: "anthropic/claude-sonnet-4-20250514",
+      routed: "anthropic/claude-sonnet-5-5",
+      routeWouldPick: "anthropic/claude-opus-5",
+    });
+  });
+
+  it("has no pinFrom when the pin did not move", () => {
+    const fields = modelRouteDecisionFields({
+      path: "turn",
+      model: { provider: "openai", model: "gpt-6" },
+      by: "pin",
+      pinBy: "you",
+    });
+    expect(fields).not.toHaveProperty("pinFrom");
+  });
+
   it("logs a named account by its redacted id, never its name", () => {
     const fields = modelRouteDecisionFields({
       path: "turn",
