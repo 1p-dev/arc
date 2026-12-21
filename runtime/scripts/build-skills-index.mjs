@@ -99,8 +99,9 @@ const RETIRED_UNIVERSAL = [
   "arc-manager", // -> moved to child (skill-data), pinned by name to every manager; arc-router is the searchable entry (2026-11-10)
   "team-management", // -> team-manage and team-router: teams are kept in Player One's database, not in team page skills (private-repo/1p/plans/teams/, 2026-11-11)
   "voice-setup", // -> voice-router, the one voice skill, taught with the voice tool (private-repo/1p/plans/voice-routing/, 2026-11-16)
-  "arc-router", // -> moved to child (skill-data): Arc is experimental, loaded by name and never found by search (Frank, 2026-11-17)
   "ui-apps", // -> arc-apps: apps connected to Arc the product, named as people see them (Frank, 2026-11-26)
+  // Not "arc-router": it was here from 2026-11-17 while arcs were experimental, and is a searchable
+  // universal skill again since arcs left preview (Frank, 2026-12-21). Listed here, the prune would delete it.
 ];
 
 // Retired ROLE skills -- names the bundle USED to carry under
