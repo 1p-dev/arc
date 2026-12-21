@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import { AUTH_STORE_VERSION, log } from "./constants.js";
 import { resolveAuthStorePath } from "./paths.js";
 import {
@@ -112,7 +113,13 @@ export async function upsertAuthProfileWithLock(params: {
         if (read.kind === "ok" && store.arcFormat === undefined) {
           const sidecar = readAuthStoreSidecar(authPath);
           if (sidecar) {
-            healedEvent = healStrippedStoreFromSidecar(store, sidecar).event;
+            let rewrittenAt: number | undefined;
+            try {
+              rewrittenAt = fs.statSync(authPath).mtimeMs;
+            } catch {
+              rewrittenAt = undefined;
+            }
+            healedEvent = healStrippedStoreFromSidecar(store, sidecar, Date.now(), rewrittenAt).event;
           }
         }
         store.profiles[params.profileId] = params.credential;

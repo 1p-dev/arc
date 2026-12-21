@@ -16,12 +16,15 @@ import {
   CODEX_CLI_PROFILE_ID,
 } from "./constants.js";
 import { recheckAuthSingleStoreEnabled } from "./paths.js";
+import { readAccountPlace } from "./routability.js";
 import { healAuthProfileStoreAtPath, undoStrippedChatBillingStampsInStore } from "./store-heal.js";
 import {
   getRecordedStoreHealEventsThisBoot,
   isStrippedStoreWithoutSidecar,
   resetStoreHealEventsForTests,
   resolveAuthStoreSidecarPath,
+  writeAuthStoreWithSidecarAsync,
+  writeAuthStoreWithSidecarSync,
 } from "./store-sidecar.js";
 import {
   clearRuntimeAuthProfileStoreSnapshots,
@@ -346,11 +349,12 @@ describe("auth-profiles sidecar and store heal", () => {
     expect(healed.ownerBilling).toEqual(original.ownerBilling);
     expect(healed.externalCliRemoved).toEqual(original.externalCliRemoved);
 
-    // One heal event recorded with exact counts.
+    // One heal event recorded with exact counts and pre-heal file mtime as rewrittenAt.
     const events = getRecordedStoreHealEventsThisBoot();
     expect(events).toHaveLength(1);
     expect(events[0]).toMatchObject({
       kind: "restored",
+      rewrittenAt: expect.any(Number),
       restored: {
         machineSignIns: 2,
         agentUse: true,
@@ -444,7 +448,7 @@ describe("auth-profiles sidecar and store heal", () => {
     expect(healed.profiles["openai-codex:default"]).toBeDefined();
   });
 
-  it("guards both account-yes-upgrade and account-use-upgrade on a stripped store without a sidecar (not restarted)", async () => {
+  it("guards both account-yes-upgrade and account-use-upgrade directly on a stripped store without a sidecar", async () => {
     const { agentDir, authPath } = makeTempAgentDir("p1-no-sidecar-unrestarted-");
     const now = 1_766_000_000_000;
 
@@ -464,16 +468,7 @@ describe("auth-profiles sidecar and store heal", () => {
     };
     fs.writeFileSync(authPath, `${JSON.stringify(strippedStore, null, 2)}\n`, "utf8");
 
-    const bootOutcome = await healAuthProfileStoreAtPath({
-      agentDir,
-      now,
-      hasPlacesMigrationMarker: () => true,
-    });
-    expect(bootOutcome).toEqual({ status: "stripped_no_sidecar", droppedChatBillingStamps: 0 });
-    // Nothing written to disk yet; accountYesSince remains unset.
-    expect(JSON.parse(fs.readFileSync(authPath, "utf8")).arcFormat).toBeUndefined();
-    expect(JSON.parse(fs.readFileSync(authPath, "utf8")).accountYesSince).toBeUndefined();
-
+    // Direct defense-in-depth guards refuse to stamp when called before boot heal settles the store.
     const warnings: string[] = [];
     const yesRes = await recordYesForAutomaticUses({
       agentDir,
@@ -658,5 +653,168 @@ describe("auth-profiles sidecar and store heal", () => {
     expect(after.profiles["google-antigravity:node-pc-01"]).toBeUndefined();
     expect(after.agentUse).toBeUndefined();
     expect(after.profiles["openai:restored-key"]).toBeDefined();
+  });
+
+  it("settles stripped no-sidecar store at boot heal so an unrelated save before boot steps never re-approves paid chat or unattended use", async () => {
+    const { agentDir, authPath } = makeTempAgentDir("p1-no-sidecar-intervening-save-");
+    const now = 1_766_000_000_000;
+
+    // Stripped store with no sidecar and no prior restart: pay-per-use OpenAI key + Nvidia key (billing + unattended default off).
+    const strippedStore = {
+      version: 1,
+      profiles: {
+        "openai:api-key": { type: "api_key", provider: "openai", key: "fake-openai-key" },
+        "nvidia:default": { type: "api_key", provider: "nvidia", key: "fake-nvidia-key" },
+        "anthropic:work": {
+          type: "oauth",
+          provider: "anthropic",
+          access: "fake-access",
+          refresh: "fake-refresh",
+          expires: now + 3_600_000,
+        },
+      },
+    };
+    fs.writeFileSync(authPath, `${JSON.stringify(strippedStore, null, 2)}\n`, "utf8");
+
+    // 1. Boot heal runs first.
+    const bootOutcome = await healAuthProfileStoreAtPath({
+      agentDir,
+      now,
+      hasPlacesMigrationMarker: () => true,
+    });
+    expect(bootOutcome).toEqual({ status: "stripped_no_sidecar", droppedChatBillingStamps: 0 });
+
+    // 2. An unrelated locked save runs between boot heal and the boot upgrade steps (e.g. usageStats update).
+    await updateAuthProfileStoreWithLock({
+      agentDir,
+      loadMode: "canonical-no-external-sync",
+      updater: (store) => {
+        store.usageStats = { "anthropic:work": { lastUsed: now + 500 } };
+        return true;
+      },
+    });
+
+    // 3. Boot upgrade steps run after the unrelated save.
+    await recordYesForAutomaticUses({
+      agentDir,
+      now: now + 1_000,
+      hasPlacesMigrationMarker: () => true,
+    });
+    await recordAccountUsesAtUpgrade({
+      agentDir,
+      now: now + 1_000,
+      hasPlacesMigrationMarker: () => true,
+    });
+
+    const after = JSON.parse(fs.readFileSync(authPath, "utf8")) as AuthProfileStore;
+    // Yeses are kept from boot heal on, and chat on paying accounts waits for the operator.
+    expect(after.accountYesSince).toBe(now);
+    expect(after.accountYes?.["openai:api-key"]?.chat).toBeUndefined();
+    expect(after.accountYes?.["nvidia:default"]?.chat).toBeUndefined();
+    expect(readAccountPlace(after, "openai:api-key", "chat")).toBe("not_routable");
+    expect(readAccountPlace(after, "nvidia:default", "chat")).toBe("not_routable");
+    // Non-chat kinds keep working under the 7 Dec ruling.
+    expect(after.accountYes?.["openai:api-key"]?.["image-generation"]?.by).toBe("upgrade");
+    // Account-use decision is also settled: billing accounts stay off for others and never gain unattended: true.
+    expect(after.accountUseSince).toBe(now);
+    expect(after.othersUse?.["openai:api-key"]?.allowed).toBe(false);
+    expect(after.othersUse?.["nvidia:default"]?.allowed).toBe(false);
+    expect(after.unattendedUse?.["nvidia:default"]).toBeUndefined();
+  });
+
+  it("removes a stale sidecar when writing the updated sidecar fails (sync and async)", async () => {
+    const { agentDir, authPath } = makeTempAgentDir("p1-sidecar-write-fail-");
+    const now = 1_766_000_000_000;
+    const store = makeFullSyntheticStore(now);
+    saveAuthProfileStore(store, agentDir);
+
+    const sidecarPath = resolveAuthStoreSidecarPath(authPath);
+    expect(fs.existsSync(sidecarPath)).toBe(true);
+
+    // Sync write failure removes stale sidecar.
+    writeAuthStoreWithSidecarSync(authPath, store, now + 1_000, () => {
+      throw new Error("simulated ENOSPC");
+    });
+    expect(fs.existsSync(sidecarPath)).toBe(false);
+
+    // Recreate sidecar, then verify async write failure also removes stale sidecar.
+    saveAuthProfileStore(store, agentDir);
+    expect(fs.existsSync(sidecarPath)).toBe(true);
+    await writeAuthStoreWithSidecarAsync(authPath, store, now + 2_000, async () => {
+      throw new Error("simulated EACCES");
+    });
+    expect(fs.existsSync(sidecarPath)).toBe(false);
+  });
+
+  it("does not restore old settings or machine sign-ins onto a deleted or empty reset store when a stale sidecar stays", async () => {
+    const { agentDir, authPath } = makeTempAgentDir("p1-empty-store-reset-");
+    const now = 1_766_000_000_000;
+    saveAuthProfileStore(makeFullSyntheticStore(now), agentDir);
+
+    const sidecarPath = resolveAuthStoreSidecarPath(authPath);
+    expect(fs.existsSync(sidecarPath)).toBe(true);
+
+    // Case 1: store file reset to empty `{ version: 1, profiles: {} }` without arcFormat while stale sidecar remains.
+    fs.writeFileSync(authPath, `${JSON.stringify({ version: 1, profiles: {} }, null, 2)}\n`, "utf8");
+    const loadedEmpty = loadAuthProfileStoreForAgent(agentDir, { readOnly: true, mode: "canonical-no-external-sync" });
+    expect(loadedEmpty.profiles).toEqual({});
+    expect(loadedEmpty.agentUse).toBeUndefined();
+    expect(loadedEmpty.accountYesSince).toBeUndefined();
+
+    const bootEmptyOutcome = await healAuthProfileStoreAtPath({
+      agentDir,
+      now: now + 5_000,
+      hasPlacesMigrationMarker: () => true,
+    });
+    expect(bootEmptyOutcome).toEqual({ status: "clean" });
+    const afterEmpty = JSON.parse(fs.readFileSync(authPath, "utf8")) as AuthProfileStore;
+    expect(afterEmpty.profiles).toEqual({});
+    expect(afterEmpty.agentUse).toBeUndefined();
+
+    // Case 2: store file deleted completely while stale sidecar remains.
+    fs.rmSync(authPath, { force: true });
+    const bootDeletedOutcome = await healAuthProfileStoreAtPath({
+      agentDir,
+      now: now + 6_000,
+      hasPlacesMigrationMarker: () => true,
+    });
+    expect(bootDeletedOutcome).toEqual({ status: "absent" });
+    expect(fs.existsSync(authPath)).toBe(false);
+    expect(getRecordedStoreHealEventsThisBoot()).toEqual([]);
+  });
+
+  it("also reverts unattended-billing upgrade stamps dated accountUseSince on a stripped+restarted store", async () => {
+    const { agentDir, authPath } = makeTempAgentDir("p1-no-sidecar-restarted-unattended-");
+    const stampAt = 1_765_000_000_000;
+    const stampIso = new Date(stampAt).toISOString();
+
+    const restartedStripped: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "nvidia:default": { type: "api_key", provider: "nvidia", key: "fake-nvidia-key" },
+        "openai:api-key": { type: "api_key", provider: "openai", key: "fake-openai-key" },
+      },
+      accountYesSince: stampAt,
+      accountUseSince: stampAt,
+      unattendedUse: {
+        // Stamped by upgrade at accountUseSince on a billing account -> MUST be reverted.
+        "nvidia:default": { allowed: true, by: "upgrade", at: stampIso },
+        // Set by operator -> MUST be kept.
+        "openai:api-key": { allowed: true, by: "operator", at: stampIso },
+      },
+    };
+    fs.writeFileSync(authPath, `${JSON.stringify(restartedStripped, null, 2)}\n`, "utf8");
+
+    const outcome = await healAuthProfileStoreAtPath({
+      agentDir,
+      now: stampAt + 10_000,
+      hasPlacesMigrationMarker: () => true,
+    });
+    expect(outcome).toEqual({ status: "stripped_no_sidecar", droppedChatBillingStamps: 0 });
+
+    const after = JSON.parse(fs.readFileSync(authPath, "utf8")) as AuthProfileStore;
+    expect(after.arcFormat).toBe(AUTH_STORE_ARC_FORMAT);
+    expect(after.unattendedUse?.["nvidia:default"]).toBeUndefined();
+    expect(after.unattendedUse?.["openai:api-key"]?.by).toBe("operator");
   });
 });
