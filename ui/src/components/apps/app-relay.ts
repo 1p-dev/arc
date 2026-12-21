@@ -1,7 +1,7 @@
 import type { ResponseFrame } from "@/gateway/types";
 import { APP_HOST_ERRORS, APP_PORT_KINDS, type AppPortMessage, type AppPortRequest } from "./app-frame-protocol";
 import { readAppOpen, type AppOpenAsk } from "./app-open";
-import { isAppPopoutMessage, readAppViewMessage } from "./app-view";
+import { isAppPopoutMessage, readAppCountMessage, readAppViewMessage } from "./app-view";
 import { readVoiceCaptureRequest, type AppVoiceCaptureAsk, type AppVoiceCaptureOutcome } from "./app-voice-capture";
 
 /**
@@ -75,6 +75,8 @@ export type AppRelayOptions = {
   onCanOpen?: (ask: AppOpenAsk) => Promise<boolean>;
   /** The app says what it shows now, as a query already read and rebuilt (`app-view.ts`). */
   onView?: (query: string) => void;
+  /** The app reports a non-negative integer count for one of its declared views (`app-view.ts`). */
+  onCount?: (view: string, n: number) => void;
   /** The app asks to move to a window of its own. */
   onPopout?: () => void;
   /** The app asks the host page to capture voice on its own origin (`app-voice-capture.ts`). */
@@ -150,6 +152,11 @@ export function relayAppPort(port: PortLike, transport: AppTransport, options: A
     if (kind === APP_PORT_KINDS.view) {
       const query = readAppViewMessage(event.data);
       if (query !== null) options.onView?.(query);
+      return;
+    }
+    if (kind === APP_PORT_KINDS.count) {
+      const count = readAppCountMessage(event.data);
+      if (count !== null) options.onCount?.(count.view, count.n);
       return;
     }
     if (kind === APP_PORT_KINDS.popout) {

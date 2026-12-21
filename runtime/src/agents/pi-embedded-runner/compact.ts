@@ -1623,6 +1623,7 @@ export async function compactEmbeddedPiSessionDirect(
           modelId,
           provider,
           credentialType: apiKeyInfo?.mode,
+          accountKind: apiKeyInfo?.accountKind,
           config: params.config,
           sessionManager,
           sessionId: params.sessionId,

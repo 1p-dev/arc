@@ -3,7 +3,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { rememberInternalServedModel } from "../../agents/providers/served-model-capture.js";
+import { writeAccountPool } from "../../agents/routing/pools-store.js";
+import { setRoutingDbPathForTests } from "../../agents/routing/store.js";
+import { runInTurnUseScope } from "../../agents/turn-use-scope.js";
 import { PLAYER_ONE_AI_MODEL_ID, PLAYER_ONE_TRIAL_PROVIDER_ID } from "../../canon/player-one-plans.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
+import { getOrchestrationDb } from "../../player-one-db/orchestration-store.js";
+import { createProject, linkEntity } from "../../projects/store.js";
 import { harnessTurnUsageField, NO_HARNESS_ROW_USAGE } from "../../sessions/harness-turn-usage.js";
 import { closeUsageDb, getUsageDb, setUsageDbPathForTests } from "./database.js";
 import { recordSessionTurn } from "./session-turns.js";
@@ -365,5 +371,136 @@ describe("recordSessionTurn with servedModel", () => {
     expect(events[0]?.model).toBe(PLAYER_ONE_AI_MODEL_ID);
     expect(JSON.stringify(events)).not.toContain("claude-haiku-5-5-served");
     expect(JSON.stringify(turnRollups())).not.toContain("claude-haiku-5-5-served");
+  });
+});
+
+describe("recordSessionTurn pool_id for Engram sleep sessions", () => {
+  beforeEach(() => {
+    closePlayerOneDb();
+    setPlayerOneDbPathForTests(join(directory, "1p.db"));
+    setRoutingDbPathForTests(join(directory, "routing.db"));
+    writeAccountPool({
+      id: "default",
+      name: "Default Pool",
+      isDefault: true,
+      accountOrder: [],
+      strategy: { kind: "inherit" },
+    });
+    writeAccountPool({
+      id: "g1",
+      name: "G1",
+      isDefault: false,
+      accountOrder: [],
+      strategy: { kind: "inherit" },
+    });
+  });
+
+  afterEach(() => {
+    setRoutingDbPathForTests(null);
+    closePlayerOneDb();
+    setPlayerOneDbPathForTests(null);
+  });
+
+  function poolColumns(): Array<{ event_key: string; pool_id: string | null }> {
+    return getUsageDb().prepare("SELECT event_key, pool_id FROM usage_events ORDER BY id").all() as Array<{
+      event_key: string;
+      pool_id: string | null;
+    }>;
+  }
+
+  function insertSpace(params: {
+    slug: string;
+    memoryId: string;
+    spaceKind: "shared" | "agent";
+    ownerAgentId?: string | null;
+  }) {
+    const db = getOrchestrationDb();
+    const now = Date.now();
+    db.prepare(
+      `INSERT INTO memory_systems (
+        slug, memory_id, workspace_path, system_root, space_kind, owner_agent_id, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      params.slug,
+      params.memoryId,
+      join(directory, "ws"),
+      join(directory, "ws", params.slug),
+      params.spaceKind,
+      params.ownerAgentId ?? null,
+      now,
+      now,
+    );
+  }
+
+  it("records the memory space's project pool even when a transcript update lands after the turn scope has closed", () => {
+    const g1Project = createProject({
+      name: "Team North",
+      defaultPoolId: "g1",
+      allowedPools: ["g1"],
+    });
+    insertSpace({ slug: "north-arc-memory", memoryId: "mem-north-arc", spaceKind: "shared" });
+    linkEntity("memory", "mem-north-arc", g1Project.id);
+
+    insertSpace({
+      slug: "north-agent-memory",
+      memoryId: "mem-north-agent",
+      spaceKind: "agent",
+      ownerAgentId: "north-agent",
+    });
+    linkEntity("agent", "north-agent", g1Project.id);
+
+    insertSpace({ slug: "default-space", memoryId: "mem-default", spaceKind: "shared" });
+
+    // Transcript updates arriving outside runInTurnUseScope (after the turn scope closed):
+    expect(
+      recordSessionTurn({
+        sessionKey: "agent:engram:sleep:north-arc-memory:run-1",
+        messageId: "msg-sleep-shared",
+        message: assistantMessage(),
+      }),
+    ).toBe(true);
+    expect(
+      recordSessionTurn({
+        sessionKey: "agent:engram:sleep:north-agent-memory:run-2",
+        messageId: "msg-sleep-agent",
+        message: assistantMessage(),
+      }),
+    ).toBe(true);
+    expect(
+      recordSessionTurn({
+        sessionKey: "agent:engram:sleep:default-space:run-3",
+        messageId: "msg-sleep-default",
+        message: assistantMessage(),
+      }),
+    ).toBe(true);
+
+    // Inside a turn scope, the scope's pool still wins.
+    runInTurnUseScope({ outside: false, unattended: true, poolId: "g1" }, () => {
+      expect(
+        recordSessionTurn({
+          sessionKey: "agent:engram:sleep:north-arc-memory:run-4",
+          messageId: "msg-sleep-scoped",
+          message: assistantMessage(),
+        }),
+      ).toBe(true);
+    });
+
+    // Historical backfill (explicit `now`) still leaves pool_id unset.
+    expect(
+      recordSessionTurn({
+        sessionKey: "agent:engram:sleep:north-arc-memory:run-5",
+        messageId: "msg-sleep-backfill",
+        message: assistantMessage(),
+        now: Date.now() - DAY_MS,
+      }),
+    ).toBe(true);
+
+    expect(poolColumns()).toEqual([
+      { event_key: "turn:msg-sleep-shared", pool_id: "g1" },
+      { event_key: "turn:msg-sleep-agent", pool_id: "g1" },
+      { event_key: "turn:msg-sleep-default", pool_id: "default" },
+      { event_key: "turn:msg-sleep-scoped", pool_id: "g1" },
+      { event_key: "turn:msg-sleep-backfill", pool_id: null },
+    ]);
   });
 });

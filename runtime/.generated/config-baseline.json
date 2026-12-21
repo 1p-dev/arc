@@ -155,6 +155,20 @@
       "hasChildren": true
     },
     {
+      "path": "acp.runtime.doneProcessIdleSeconds",
+      "kind": "core",
+      "type": "integer",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "advanced"
+      ],
+      "label": "ACP Done Harness Process Idle Timeout (seconds)",
+      "help": "Seconds a per-session harness adapter process with a machine seat configured stays alive after a turn ends with no open wait before Arc ends the process while keeping the session resumable. Harnesses without a seat use processIdleMinutes. Default 30; set 0 to disable.",
+      "hasChildren": false
+    },
+    {
       "path": "acp.runtime.installCommand",
       "kind": "core",
       "type": "string",
@@ -6616,7 +6630,7 @@
         "auth"
       ],
       "label": "Stop At Percent Left",
-      "help": "Percent left (0-50, default 3) at which an account takes no new session while another has room, unless its provider stops that plan earlier (a Claude Pro stops at 75% used). 0 uses each account to its limit. An account whose weekly window resets within a day is used first, so its room is not lost. Only the operator sets it; an agent's config write that changes it is refused.",
+      "help": "Percent left (0-50, default 3) at which an account takes no new session while another has room, unless its provider stops that plan earlier (a Claude Pro stops at 75% used). 0 uses each account to its limit. An account whose weekly window resets within a day, with more room left than it would use before then, is used first, so that room is not lost. Only the operator sets it; an agent's config write that changes it is refused.",
       "hasChildren": false
     },
     {

@@ -1,7 +1,17 @@
 import { RequestError } from "@agentclientprotocol/sdk";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  holdHarnessSessionKey,
+  recordHarnessSessionRoute,
+  resetHarnessSessionKeysForTests,
+} from "../../seat-keys/harness-session-registry.js";
 import { HarnessRequestError } from "./connection.js";
-import { describeHarnessAuthFailure, describeHarnessFailure, isHarnessControlRejection } from "./turn-failure.js";
+import {
+  describeHarnessAuthFailure,
+  describeHarnessFailure,
+  harnessFailureEndpoint,
+  isHarnessControlRejection,
+} from "./turn-failure.js";
 
 function rpc(message: string, details: { code?: number; data?: unknown; stderr?: string } = {}): HarnessRequestError {
   return new HarnessRequestError(`claude session/prompt failed: ${message}`, {
@@ -98,6 +108,101 @@ describe("describeHarnessFailure", () => {
     const message = describeHarnessFailure({ harness: "claude", command: "npx x", error });
     expect(message).toMatch(/^claude is not authenticated/u);
     expect(message).not.toContain("abc-secret-xyz");
+  });
+});
+
+// A 401 on a session Arc's endpoint routes to a provider account is that account's credential
+// refused upstream, and harness_setup (the harness's own sign-in) cannot fix it.
+describe("an auth failure on an endpoint-routed harness", () => {
+  afterEach(() => {
+    resetHarnessSessionKeysForTests();
+  });
+
+  it("names the endpoint and says the provider refused its credential, with no harness_setup", () => {
+    const error = rpc("Internal error: API Error: 401 Unauthorized");
+    const message = describeHarnessFailure({
+      harness: "kimi",
+      command: "npx kimi-acp",
+      error,
+      endpoint: { name: "kimi/k3.1-pro" },
+    });
+    expect(message).toContain("kimi/k3.1-pro");
+    expect(message).toMatch(/through Arc's endpoint/u);
+    expect(message).toMatch(/provider refused/u);
+    expect(message).not.toContain("harness_setup");
+    expect(message).not.toContain("is not authenticated");
+  });
+
+  it("names the endpoint from what only the adapter's output showed, without quoting it", () => {
+    const error = rpc("the ACP connection closed", { stderr: "HTTP 401 Unauthorized token abc-secret-xyz" });
+    const message = describeHarnessFailure({ harness: "kimi", command: "x", error, endpoint: { name: "kimi" } });
+    expect(message).toMatch(/provider refused/u);
+    expect(message).not.toContain("harness_setup");
+    expect(message).not.toContain("abc-secret-xyz");
+  });
+
+  it("says Arc's endpoint when no model is known for the session", () => {
+    const message = describeHarnessAuthFailure({ harness: "codex", texts: ["HTTP 401 Unauthorized"], endpoint: {} });
+    expect(message).toMatch(/through Arc's endpoint/u);
+    expect(message).not.toContain("harness_setup");
+  });
+
+  it("keeps the harness_setup wording when the adapter itself says it has no sign-in", () => {
+    const error = rpc("Authentication required (code -32000)");
+    const message = describeHarnessFailure({ harness: "kimi", command: "x", error, endpoint: { name: "kimi" } });
+    expect(message).toMatch(/^kimi is not authenticated — run harness_setup/u);
+  });
+
+  it("keeps the harness_setup wording for a harness on its own login", () => {
+    const error = rpc("Internal error: API Error: 401 Unauthorized");
+    const message = describeHarnessFailure({ harness: "antigravity", command: "agy acp", error });
+    expect(message).toMatch(/^antigravity is not authenticated — run harness_setup/u);
+  });
+
+  it("reads the route and served model of the session from the key registry", () => {
+    expect(harnessFailureEndpoint("agent:main:acp:own")).toBeUndefined();
+    recordHarnessSessionRoute("agent:main:acp:routed", true);
+    expect(harnessFailureEndpoint("agent:main:acp:routed")).toEqual({});
+    holdHarnessSessionKey({
+      keyId: "hk_fixture",
+      sessionKey: "agent:main:acp:routed",
+      harness: "kimi",
+      access: {
+        token: "fixture-token", // secret-scan-ok: test fixture, not a credential
+        endpoints: {},
+        models: { main: "k3.1-pro", provider: "kimi", served: [] },
+      },
+    });
+    expect(harnessFailureEndpoint("agent:main:acp:routed")).toEqual({ name: "kimi/k3.1-pro" });
+  });
+
+  it("does not repeat a provider already in the served model's id, and handles missing provider or model", () => {
+    recordHarnessSessionRoute("agent:main:acp:q", true);
+    holdHarnessSessionKey({
+      keyId: "hk_q",
+      sessionKey: "agent:main:acp:q",
+      harness: "kimi",
+      access: { token: "t", endpoints: {}, models: { main: "kimi/k3.1-pro", provider: "kimi", served: [] } }, // secret-scan-ok: fixture
+    });
+    expect(harnessFailureEndpoint("agent:main:acp:q")).toEqual({ name: "kimi/k3.1-pro" });
+
+    recordHarnessSessionRoute("agent:main:acp:bare", true);
+    holdHarnessSessionKey({
+      keyId: "hk_bare",
+      sessionKey: "agent:main:acp:bare",
+      harness: "kimi",
+      access: { token: "t", endpoints: {}, models: { main: "k3.1-pro", provider: "", served: [] } }, // secret-scan-ok: fixture
+    });
+    expect(harnessFailureEndpoint("agent:main:acp:bare")).toEqual({ name: "k3.1-pro" });
+
+    recordHarnessSessionRoute("agent:main:acp:prov-only", true);
+    holdHarnessSessionKey({
+      keyId: "hk_prov",
+      sessionKey: "agent:main:acp:prov-only",
+      harness: "kimi",
+      access: { token: "t", endpoints: {}, models: { provider: "kimi", served: [] } }, // secret-scan-ok: fixture
+    });
+    expect(harnessFailureEndpoint("agent:main:acp:prov-only")).toEqual({ name: "kimi" });
   });
 });
 

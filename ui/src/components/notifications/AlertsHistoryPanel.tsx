@@ -18,7 +18,7 @@ import { cn } from "@/lib/utils";
 const PAGE_LIMIT = 50;
 
 export type AlertsHistoryPanelProps = {
-  /** Incremented by parent whenever a pending item is answered or dismissed, so History refreshes immediately. */
+  /** Incremented by parent when switching to the History tab so History refreshes immediately. */
   refreshKey?: number;
 };
 

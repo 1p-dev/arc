@@ -95,6 +95,29 @@ describe("resolveProviderAuths: one usage read per stored key (router plan v2, B
     expect(resolveProviderUsageAuthWithPluginMock).toHaveBeenCalledTimes(1);
   });
 
+  it("carries stored account metadata onto api-key usage auth when present", async () => {
+    replaceRuntimeAuthProfileStoreSnapshots([
+      {
+        store: {
+          version: 1,
+          profiles: { "kimi:default": { type: "api_key", provider: "kimi", key: "kimi-only-key" } }, // secret-scan-ok: inert fixture
+          accounts: { "kimi:default": { email: "kimi@example.test", name: "Kimi Account" } }, // pii-ok: fake fixture address
+        } as unknown as AuthProfileStore,
+      },
+    ]);
+    kimiLikePlugin();
+
+    await expect(resolveProviderAuths({ providers: ["kimi"] })).resolves.toEqual([
+      {
+        provider: "kimi",
+        token: "kimi-only-key", // secret-scan-ok: inert fixture
+        profileId: "kimi:default",
+        account: { email: "kimi@example.test", name: "Kimi Account" }, // pii-ok: fake fixture address
+        credentialType: "api_key",
+      },
+    ]);
+  });
+
   it("restricts the synchronous helper to the one profile being read", async () => {
     useStore({
       "zai:default": { type: "api_key", provider: "zai", key: "zai-key-one" }, // secret-scan-ok: inert fixture

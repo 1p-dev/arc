@@ -10,8 +10,8 @@ import { loadConfig } from "../../config/config.js";
 import {
   readEffectiveHarnessListedAccounts,
   resolveHarnessScopeForSession,
+  resolveHarnessScopeForStart,
 } from "../../gateway/harness-pool/effective-pool.js";
-import { readHarnessPoolList } from "../../gateway/harness-pool/list-store.js";
 import { readMachine } from "../../machines/store.js";
 import { getAgentHarness } from "../agent-harness/store.js";
 import { accountAgentUse, agentsMayUseAccount } from "../auth-profiles/agent-use.js";
@@ -59,41 +59,36 @@ export async function readHarnessAgentUseFacts(
   try {
     store = loadAuthProfileStore();
     const cfg = loadConfig();
-    const hasSessionOrProjectScope = Boolean(
-      context?.sessionKey?.trim() || context?.projectId?.trim() || context?.sessionPoolId?.trim(),
-    );
-    const listedAccounts = hasSessionOrProjectScope
-      ? (() => {
-          const scope = context?.sessionKey
-            ? resolveHarnessScopeForSession({
-                sessionKey: context.sessionKey,
-                agentId,
-                ...(context.projectId ? { projectId: context.projectId } : {}),
-                ...(context.sessionPoolId ? { sessionPoolId: context.sessionPoolId } : {}),
-                ...(context.sessionPoolAssignedBy ? { sessionPoolAssignedBy: context.sessionPoolAssignedBy } : {}),
-              })
-            : {
-                agentId,
-                ...(context?.projectId ? { projectId: context.projectId } : {}),
-                ...(context?.sessionPoolId ? { sessionPoolId: context.sessionPoolId } : {}),
-                ...(context?.sessionPoolAssignedBy ? { sessionPoolAssignedBy: context.sessionPoolAssignedBy } : {}),
-              };
-          return readEffectiveHarnessListedAccounts({
-            harness: row.harness,
-            ...(scope ? { scope } : {}),
-            store,
-            cfg,
-          });
-        })()
-      : // Known gap to be closed: a teammate start with neither a session nor a project
-        // keeps the any-pool check so a start inside a pooled project is not wrongly checked
-        // against Default Project before project context is passed here.
-        readHarnessPoolList({
-          harness: row.harness,
-          store,
-          cfg,
-          anyPool: true,
-        });
+    const sessionKey = context?.sessionKey?.trim() || undefined;
+    const starterSessionKey = context?.starterSessionKey?.trim() || undefined;
+    const projectId = context?.projectId?.trim() || undefined;
+    const sessionPoolId = context?.sessionPoolId?.trim() || undefined;
+    const scope = sessionKey
+      ? resolveHarnessScopeForSession({
+          sessionKey,
+          agentId,
+          ...(projectId ? { projectId } : {}),
+          ...(sessionPoolId ? { sessionPoolId } : {}),
+          ...(context?.sessionPoolAssignedBy ? { sessionPoolAssignedBy: context.sessionPoolAssignedBy } : {}),
+        })
+      : starterSessionKey
+        ? resolveHarnessScopeForStart({
+            starterSessionKey,
+            agentId,
+            ...(projectId ? { projectId } : {}),
+          })
+        : {
+            agentId,
+            ...(projectId ? { projectId } : {}),
+            ...(sessionPoolId ? { sessionPoolId } : {}),
+            ...(context?.sessionPoolAssignedBy ? { sessionPoolAssignedBy: context.sessionPoolAssignedBy } : {}),
+          };
+    const listedAccounts = readEffectiveHarnessListedAccounts({
+      harness: row.harness,
+      ...(scope ? { scope } : {}),
+      store,
+      cfg,
+    });
     listed = listedAccounts.filter((account) => !account.needsOk).map((account) => account.profileId);
   } catch {
     // Fail closed when the session's pool, project setting, or auth store cannot be read:

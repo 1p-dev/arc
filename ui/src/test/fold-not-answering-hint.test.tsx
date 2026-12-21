@@ -124,7 +124,7 @@ async function renderTab() {
       <MemoryFoldTab detail={DETAIL} />
     </MemoryRouter>,
   );
-  await screen.findByText("Repair the search connection before checking its index.");
+  await screen.findByText("Status and controls");
 }
 
 describe("Memory Space Fold tab: not-answering hint", () => {

@@ -1,7 +1,7 @@
 /**
  * The readers of a question to the operator that Arc ships to apps beside the org chart, on the same global
  * (`org-chart-entry.tsx`): Live arc draws its question cards with them, so its formatting and its button order are
- * the web UI's own (`QuestionText`, `QuestionActions`) and never a copy that drifts. Pure functions over plain values,
+ * the web UI's own (`QuestionText`, `questionChoices`) and never a copy that drifts. Pure functions over plain values,
  * no React: an app draws what they return with its own elements, as text nodes.
  *
  *   PlayerOneUI.questionText.blocks(context)    // paragraphs and lists, with links (`questionBlocks`)

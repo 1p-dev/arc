@@ -457,8 +457,12 @@ export function InboxView({
       <div ref={listScrollRef} className={form === "phone" ? "px-2" : "h-full overflow-y-auto px-2 scrollbar-none"}>
         {listBody}
       </div>
-      {/* Rows pass under the top bar through a quiet fade, never a hard cut (ui-surfaces, Edges and dividers). */}
-      <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-6 bg-gradient-to-b from-background to-transparent" />
+      {/* Rows pass under the top bar through a quiet fade, never a hard cut (ui-surfaces, Edges and dividers).
+          On the split page the panes sit under a hairline over PageShell's wash, where a flat from-background strip
+          would paint a seam across the left pane alone. */}
+      {!split ? (
+        <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-6 bg-gradient-to-b from-background to-transparent" />
+      ) : null}
     </div>
   );
 
