@@ -208,6 +208,8 @@ Restart Colima, then run the smoke check:
 
 MSG_REMOTE_DOCKER_REFUSED_FMT='Refusing to install on a remote Docker endpoint (%s). Switch to a local Docker context (for example: docker context use default, or unset DOCKER_HOST), or re-run with --allow-remote-docker if that remote machine is where you want to install Arc.'
 
+MSG_UPGRADE_REMOTE_CHECK_NEXT='Note: the installed upgrade.sh does not yet support --allow-remote-docker; the remote-Docker check starts with the next upgrade.'
+
 # ============================================================================
 # DEFAULTS AND CONSTANTS
 # ============================================================================
@@ -1896,7 +1898,13 @@ main() {
       local upgrade_args=("v${upgrade_target}" "--dir" "$install_dir")
       (( OPT_DRY_RUN == 1 )) && upgrade_args+=("--dry-run")
       (( OPT_SKIP_SMOKE == 1 )) && upgrade_args+=("--skip-smoke")
-      (( OPT_ALLOW_REMOTE_DOCKER == 1 )) && upgrade_args+=("--allow-remote-docker")
+      if (( OPT_ALLOW_REMOTE_DOCKER == 1 )); then
+        if grep -q -- --allow-remote-docker "${install_dir}/upgrade.sh" 2>/dev/null; then
+          upgrade_args+=("--allow-remote-docker")
+        else
+          printf '%s\n' "$MSG_UPGRADE_REMOTE_CHECK_NEXT"
+        fi
+      fi
       [[ -n "$OPT_TARBALL_URL" ]] && upgrade_args+=("--tarball-url" "$OPT_TARBALL_URL")
       [[ -n "$OPT_FOLD_GEMINI_KEY_FILE" ]] && upgrade_args+=("--fold-gemini-key-file" "$OPT_FOLD_GEMINI_KEY_FILE")
       [[ -n "$OPT_FOLD_OPENROUTER_KEY_FILE" ]] && upgrade_args+=("--fold-openrouter-key-file" "$OPT_FOLD_OPENROUTER_KEY_FILE")
@@ -1919,7 +1927,13 @@ main() {
           local upgrade_args=("v${target_version}" "--dir" "$install_dir")
           (( OPT_DRY_RUN == 1 )) && upgrade_args+=("--dry-run")
           (( OPT_SKIP_SMOKE == 1 )) && upgrade_args+=("--skip-smoke")
-          (( OPT_ALLOW_REMOTE_DOCKER == 1 )) && upgrade_args+=("--allow-remote-docker")
+          if (( OPT_ALLOW_REMOTE_DOCKER == 1 )); then
+            if grep -q -- --allow-remote-docker "${install_dir}/upgrade.sh" 2>/dev/null; then
+              upgrade_args+=("--allow-remote-docker")
+            else
+              printf '%s\n' "$MSG_UPGRADE_REMOTE_CHECK_NEXT"
+            fi
+          fi
           [[ -n "$OPT_TARBALL_URL" ]] && upgrade_args+=("--tarball-url" "$OPT_TARBALL_URL")
           [[ -n "$OPT_FOLD_GEMINI_KEY_FILE" ]] && upgrade_args+=("--fold-gemini-key-file" "$OPT_FOLD_GEMINI_KEY_FILE")
           [[ -n "$OPT_FOLD_OPENROUTER_KEY_FILE" ]] && upgrade_args+=("--fold-openrouter-key-file" "$OPT_FOLD_OPENROUTER_KEY_FILE")

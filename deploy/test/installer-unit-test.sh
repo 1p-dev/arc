@@ -5014,6 +5014,111 @@ set -e
 assert_eq "$rc" "1" "13e: install.sh refuses remote Docker on real run"
 assert_eq "$([[ -e "$RMD_UNTOUCHED" ]] && echo exists || echo absent)" "absent" "13e: install.sh changes nothing on disk when remote Docker is refused"
 
+# 13f. --allow-remote-docker forwarding across delegation hops:
+#      install.sh --upgrade -> upgrade.sh, interactive install.sh -> upgrade.sh,
+#      older installed upgrade.sh (without flag support), and upgrade.sh --restore -> restore.sh.
+RMD_HOP_NEW="${WORK_ROOT}/rmd-hop-new"
+mkdir -p "$RMD_HOP_NEW"
+printf 'ARC_VERSION=4.1.0\n' > "${RMD_HOP_NEW}/.env"
+cat > "${RMD_HOP_NEW}/upgrade.sh" <<'STUB'
+#!/usr/bin/env bash
+# supports --allow-remote-docker
+printf '%s\n' "$@" > "${STUB_ARGV_OUT:?}"
+exit 0
+STUB
+chmod +x "${RMD_HOP_NEW}/upgrade.sh"
+
+# Hop 1: install.sh --upgrade -> upgrade.sh (new installed upgrade.sh)
+RMD_ARGV_1="${WORK_ROOT}/rmd-argv-1.log"
+set +e
+out="$(DOCKER_HOST="ssh://user@host" PATH="${RMD_BIN}:$PATH" STUB_DOCKER_STATE="$RMD_STATE" \
+  STUB_ARGV_OUT="$RMD_ARGV_1" ARC_INSTALL_OS_OVERRIDE=linux \
+  "${DEPLOY_DIR}/install.sh" --upgrade v4.2.0 --dir "$RMD_HOP_NEW" --allow-remote-docker 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "13f: install.sh --upgrade delegates to upgrade.sh with --allow-remote-docker"
+assert_contains "$(cat "$RMD_ARGV_1" 2>/dev/null || true)" "--allow-remote-docker" "13f: install.sh --upgrade forwards --allow-remote-docker to upgrade.sh argv"
+
+# Hop 2: interactive install.sh newer-version prompt -> upgrade.sh (new installed upgrade.sh)
+if command -v python3 >/dev/null 2>&1 && [[ -f "${WORK_ROOT}/pty-drive.py" ]]; then
+  RMD_ARGV_2="${WORK_ROOT}/rmd-argv-2.log"
+  rm -f "$RMD_ARGV_2"
+  hop2_cmd="DOCKER_HOST='ssh://user@host' PATH='${RMD_BIN}:$PATH' STUB_DOCKER_STATE='${RMD_STATE}' STUB_ARGV_OUT='${RMD_ARGV_2}' ARC_INSTALL_OS_OVERRIDE=linux '${DEPLOY_DIR}/install.sh' --version v4.2.0 --dir '${RMD_HOP_NEW}' --allow-remote-docker"
+  set +e
+  out="$(python3 "${WORK_ROOT}/pty-drive.py" wait 5 '[["Run the upgrade now (a backup will be offered first)? [Y/n] ","y\n"]]' "$hop2_cmd" 2>&1)"
+  rc=$?
+  set -e
+  assert_eq "$rc" "0" "13f2: interactive install.sh delegates to upgrade.sh with --allow-remote-docker"
+  assert_contains "$(cat "$RMD_ARGV_2" 2>/dev/null || true)" "--allow-remote-docker" "13f2: interactive install.sh forwards --allow-remote-docker to upgrade.sh argv"
+fi
+
+# Older installed upgrade.sh that does NOT support --allow-remote-docker:
+# must NOT receive the flag (would die with "Unknown option"), and prints a plain note.
+RMD_HOP_OLD="${WORK_ROOT}/rmd-hop-old"
+mkdir -p "$RMD_HOP_OLD"
+printf 'ARC_VERSION=4.1.0\n' > "${RMD_HOP_OLD}/.env"
+cat > "${RMD_HOP_OLD}/upgrade.sh" <<'STUB'
+#!/usr/bin/env bash
+for a in "$@"; do
+  case "$a" in
+    --allow-*)
+      echo "Unknown option: $a" >&2
+      exit 2
+      ;;
+  esac
+done
+printf '%s\n' "$@" > "${STUB_ARGV_OUT:?}"
+exit 0
+STUB
+chmod +x "${RMD_HOP_OLD}/upgrade.sh"
+
+RMD_ARGV_OLD1="${WORK_ROOT}/rmd-argv-old1.log"
+set +e
+out="$(DOCKER_HOST="ssh://user@host" PATH="${RMD_BIN}:$PATH" STUB_DOCKER_STATE="$RMD_STATE" \
+  STUB_ARGV_OUT="$RMD_ARGV_OLD1" ARC_INSTALL_OS_OVERRIDE=linux \
+  "${DEPLOY_DIR}/install.sh" --upgrade v4.2.0 --dir "$RMD_HOP_OLD" --allow-remote-docker 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "13f3: install.sh --upgrade succeeds against older upgrade.sh without --allow-remote-docker"
+assert_not_contains "$(cat "$RMD_ARGV_OLD1" 2>/dev/null || true)" "--allow-remote-docker" "13f3: older upgrade.sh does not receive --allow-remote-docker"
+assert_contains "$out" "remote-Docker check starts with the next upgrade" "13f3: install.sh --upgrade prints note when installed upgrade.sh lacks --allow-remote-docker"
+
+if command -v python3 >/dev/null 2>&1 && [[ -f "${WORK_ROOT}/pty-drive.py" ]]; then
+  RMD_ARGV_OLD2="${WORK_ROOT}/rmd-argv-old2.log"
+  rm -f "$RMD_ARGV_OLD2"
+  hop_old2_cmd="DOCKER_HOST='ssh://user@host' PATH='${RMD_BIN}:$PATH' STUB_DOCKER_STATE='${RMD_STATE}' STUB_ARGV_OUT='${RMD_ARGV_OLD2}' ARC_INSTALL_OS_OVERRIDE=linux '${DEPLOY_DIR}/install.sh' --version v4.2.0 --dir '${RMD_HOP_OLD}' --allow-remote-docker"
+  set +e
+  out="$(python3 "${WORK_ROOT}/pty-drive.py" wait 5 '[["Run the upgrade now (a backup will be offered first)? [Y/n] ","y\n"]]' "$hop_old2_cmd" 2>&1)"
+  rc=$?
+  set -e
+  assert_eq "$rc" "0" "13f3: interactive install.sh succeeds against older upgrade.sh without --allow-remote-docker"
+  assert_not_contains "$(cat "$RMD_ARGV_OLD2" 2>/dev/null || true)" "--allow-remote-docker" "13f3: older upgrade.sh does not receive --allow-remote-docker on interactive hop"
+  assert_contains "$out" "remote-Docker check starts with the next upgrade" "13f3: interactive install.sh prints note when installed upgrade.sh lacks --allow-remote-docker"
+fi
+
+# Hop 3: upgrade.sh --restore -> restore.sh
+RMD_HOP_RESTORE="${WORK_ROOT}/rmd-hop-restore"
+RMD_HOP_BKP="${WORK_ROOT}/rmd-hop-bkp"
+mkdir -p "$RMD_HOP_RESTORE" "$RMD_HOP_BKP"
+printf 'ARC_VERSION=4.2.0\n' > "${RMD_HOP_RESTORE}/.env"
+printf 'ARC_VERSION=4.1.0\n' > "${RMD_HOP_BKP}/manifest.env"
+cat > "${RMD_HOP_RESTORE}/restore.sh" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$@" > "${STUB_ARGV_OUT:?}"
+exit 0
+STUB
+chmod +x "${RMD_HOP_RESTORE}/restore.sh"
+
+RMD_ARGV_3="${WORK_ROOT}/rmd-argv-3.log"
+set +e
+out="$(DOCKER_HOST="ssh://user@host" PATH="${RMD_BIN}:$PATH" STUB_DOCKER_STATE="$RMD_STATE" \
+  STUB_ARGV_OUT="$RMD_ARGV_3" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  "${DEPLOY_DIR}/upgrade.sh" v4.1.0 --restore "$RMD_HOP_BKP" --dir "$RMD_HOP_RESTORE" --allow-remote-docker 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "13g: upgrade.sh --restore delegates to restore.sh with --allow-remote-docker"
+assert_contains "$(cat "$RMD_ARGV_3" 2>/dev/null || true)" "--allow-remote-docker" "13g: upgrade.sh --restore forwards --allow-remote-docker to restore.sh argv"
+
 echo
 echo "Unit test summary: ${PASS} passed, ${FAIL} failed"
 if (( FAIL > 0 )); then
