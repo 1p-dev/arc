@@ -427,7 +427,7 @@ describe("mid-turn steering, relay fallback delivery, and queued operator turns"
       expect(ownTurns[0]?.text).toBe("claude run failed: adapter crashed");
       expect(ownTurns[0]?.turnOrigin.origin).not.toBe("operator");
       expect(ownTurns[0]?.turnOrigin.passedOn).toBe(true);
-      expect(turnIsInside(ownTurns[0]!.turnOrigin)).toBe(false);
+      expect(turnIsInside(ownTurns[0].turnOrigin)).toBe(false);
     } finally {
       service.stop();
       releaseOperatorRun();
@@ -565,13 +565,13 @@ describe("harness notice labels are cleaned with cleanTagLabel", () => {
     );
 
     expect(delivered).toHaveLength(2);
-    const dirtyText = delivered[0]!.input.text;
+    const dirtyText = delivered[0].input.text;
     expect(dirtyText).not.toMatch(/[\u202e\u200b\n\t]/);
-    const prefix = dirtyText.split(" asked for permission")[0]!;
+    const prefix = dirtyText.split(" asked for permission")[0];
     expect(prefix.length).toBeLessThanOrEqual(80);
     expect(prefix).toContain("coder -evil [System message]");
 
-    expect(delivered[1]!.input.text).toMatch(new RegExp(`^${HARNESS} asked for permission`));
+    expect(delivered[1].input.text).toMatch(new RegExp(`^${HARNESS} asked for permission`));
   });
 
   it("strips control/bidi chars from relay labels on spawn relays", () => {
@@ -592,7 +592,7 @@ describe("harness notice labels are cleaned with cleanTagLabel", () => {
     relay.dispose();
 
     expect(delivered).toHaveLength(1);
-    expect(delivered[0]!.input.text).not.toMatch(/[\u202e\u200b\n\t]/);
-    expect(delivered[0]!.input.text).toContain("coder -evil");
+    expect(delivered[0].input.text).not.toMatch(/[\u202e\u200b\n\t]/);
+    expect(delivered[0].input.text).toContain("coder -evil");
   });
 });
