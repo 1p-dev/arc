@@ -116,12 +116,21 @@
   );
   // The tabs come first; the arc's name, live line and chooser follow them on the same row (pulse.css, `.c-head`).
   document.querySelector(".c-top").before(tabs.el);
+  // One view alone under a host page's own tab row: the page keeps its gutter, so the view lines up with the row.
+  if (tabs.single) document.documentElement.setAttribute("data-single", "");
   var head = document.querySelector(".c-head");
   head.after.apply(head, tabs.panels);
   // The page it was opened at shows from the first paint, before the arc is read. Retired `?tab=now` lands on Activity.
   var openedTab = opened.get("tab");
   var initialTab = openedTab === "now" ? "activity" : openedTab;
   if (initialTab) tabs.show(initialTab);
+  var wantedView = null;
+  if (window.PlayerOne && typeof window.PlayerOne.onShow === "function") {
+    window.PlayerOne.onShow(function (view) {
+      wantedView = view;
+      tabs.show(view);
+    });
+  }
 
   var gw = null;
   var chat = null;
@@ -144,6 +153,10 @@
   function applyHasArc(flag) {
     hasArc = !!flag;
     if (tabs && typeof tabs.setHasArc === "function") tabs.setHasArc(hasArc);
+    if (hasArc && wantedView) tabs.show(wantedView);
+    if (window.PlayerOne && typeof window.PlayerOne.setCount === "function") {
+      window.PlayerOne.setCount("arc", hasArc ? 1 : 0);
+    }
     if (!hasArc) {
       var chooseBox = byId("choose");
       if (chooseBox) chooseBox.hidden = true;
@@ -157,9 +170,13 @@
    */
   function recount() {
     var runningCount = last ? model.runningOf(last.tree, last.entries).length : 0;
+    var tasksCount = hasArc && last ? (pages.tasks && pages.tasks.count ? pages.tasks.count() : runningCount) : 0;
     tabs.counts({
-      tasks: hasArc && last ? (pages.tasks && pages.tasks.count ? pages.tasks.count() : runningCount) : 0,
+      tasks: tasksCount,
     });
+    if (window.PlayerOne && typeof window.PlayerOne.setCount === "function") {
+      window.PlayerOne.setCount("tasks", tasksCount);
+    }
   }
 
   /** The view this app shows, as its address would carry it: the arc's chat and tab. Its place keeps it. */

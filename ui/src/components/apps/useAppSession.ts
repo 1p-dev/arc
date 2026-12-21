@@ -3,7 +3,7 @@ import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { appAddress, isAppName } from "@/lib/app-routes";
 import { createAppConnectionHost, type AppConnectionHost } from "./app-connection-host";
 import { createAppOpener, pageOpenCheck, type AppOpenAsk } from "./app-open";
-import { mintAppSession, type AppSession, type UiRequest } from "./app-session";
+import { AppSessionError, mintAppSession, type AppRefWire, type AppSession, type UiRequest } from "./app-session";
 import {
   createAppVoiceCaptureGate,
   type AppVoiceCaptureAsk,
@@ -14,7 +14,7 @@ import { useAppContext } from "./useAppContext";
 
 export type AppSessionState =
   | { status: "loading" }
-  | { status: "error"; message: string }
+  | { status: "error"; message: string; code?: string; reason?: string }
   | { status: "ready"; app: ArcAppView; session: AppSession; host: AppConnectionHost }
   /** The runtime refused the app: `session` is the frame's, kept on screen (with what was typed) under the notice. */
   | { status: "ended"; app: ArcAppView; message: string; session?: AppSession };
@@ -44,10 +44,18 @@ export type AppSessionOptions = {
   pretend?: boolean;
   /** Opened bare / from Dashboard: inherit `allProjects` from the shell even when `chat` is supplied for arc tabs. */
   allowAllProjects?: boolean;
+  /** Configurable page id owning this tab, passed to `apps.session.mint` so the runtime resolves `scope: "site"`. */
+  pageId?: string;
+  /** Configurable page item id for this tab, passed to `apps.session.mint` alongside `pageId`. */
+  itemId?: string;
+  /** Stored item has `scope: "site"`: context is always `allProjects: true` and ignores pins. */
+  siteWide?: boolean;
   /** Opens what the app asked for, once the page's own connection has allowed it. */
   onOpen: (ask: AppOpenAsk) => void;
   /** The app says what it shows now (`app-view.ts`). */
   onView?: (query: string) => void;
+  /** The app reports a non-negative integer count for one of its declared views (`app-view.ts`). */
+  onCount?: (view: string, n: number) => void;
   /** The app asks for a window of its own: only a place that can give one passes this. */
   onPopout?: () => void;
   /** Host-delegated voice capture: runs on Arc's own origin when the app asks via its MessagePort. */
@@ -79,15 +87,20 @@ export function useAppSession(options: AppSessionOptions): { state: AppSessionSt
   const appProjectId = options.appProjectId ?? null;
   const pretend = options.pretend === true;
   const allowAllProjects = options.allowAllProjects === true;
+  const pageId = options.pageId;
+  const itemId = options.itemId;
+  const siteWide = options.siteWide === true;
   const gateway = useGateway();
   const { status } = useGatewayStatus();
   // A project's own app stays in its own project when the person switches (A-1126-04); Arc's own follow the switch.
+  // A whole-site item always sees every project and ignores project/pretend pins.
   const context = useAppContext({
     projectId,
     chat: options.chat ?? null,
     pinned: appProjectId !== null,
     pretend,
     allowAllProjects,
+    siteWide,
   });
   const [everConnected, setEverConnected] = useState(status === "connected");
   if (status === "connected" && !everConnected) setEverConnected(true);
@@ -117,12 +130,17 @@ export function useAppSession(options: AppSessionOptions): { state: AppSessionSt
         const app = await getApp(uiRequest, address);
         if (!app.places.includes(place)) throw new Error(PLACE_REFUSED[place]);
         // A project's app is minted by its own ref, which names its project; one of Arc's own in the page's project.
-        const mintRef = address.source === "project" ? address : ({ source: "arc", name, projectId } as const);
+        // Configurable page tabs also pass their stored `(pageId, itemId)` so the runtime checks `scope: "site"`.
+        const baseRef: AppRefWire = address.source === "project" ? address : { source: "arc", name, projectId };
+        const mintRef: AppRefWire = pageId && itemId ? { ...baseRef, pageId, itemId } : baseRef;
         const session = await mintAppSession(uiRequest, mintRef);
         if (cancelled) return;
         const openCheck = pageOpenCheck(uiRequest, () => latest.current.context.projectId, {
-          // Cross-project opens only for Arc's own unpinned app while the host says `allProjects`, never pretend.
-          allowAllProjects: () => appProjectId === null && !pretend && latest.current.context.allProjects === true,
+          // Cross-project opens for a runtime-attested whole-site session, or for Arc's own unpinned app while the
+          // host says `allProjects`, never pretend.
+          allowAllProjects: () =>
+            session.siteWide === true ||
+            (appProjectId === null && !pretend && latest.current.context.allProjects === true),
         });
         const open = createAppOpener({
           check: openCheck,
@@ -161,6 +179,9 @@ export function useAppSession(options: AppSessionOptions): { state: AppSessionSt
             onView: (query) => {
               if (!cancelled) latest.current.options.onView?.(query);
             },
+            onCount: (view, n) => {
+              if (!cancelled) latest.current.options.onCount?.(view, n);
+            },
             onPopout: () => {
               if (!cancelled) latest.current.options.onPopout?.();
             },
@@ -169,14 +190,21 @@ export function useAppSession(options: AppSessionOptions): { state: AppSessionSt
         });
         setState({ status: "ready", app, session, host });
       } catch (error) {
-        if (!cancelled) setState({ status: "error", message: error instanceof Error ? error.message : "The app could not be opened." });
+        if (!cancelled) {
+          setState({
+            status: "error",
+            message: error instanceof Error ? error.message : "The app could not be opened.",
+            code: error instanceof AppSessionError ? error.code : undefined,
+            reason: error instanceof AppSessionError ? error.reason : undefined,
+          });
+        }
       }
     })();
     return () => {
       cancelled = true;
       host?.dispose();
     };
-  }, [attempt, everConnected, gateway, name, place, projectId, appProjectId, pretend]);
+  }, [attempt, everConnected, gateway, name, place, projectId, appProjectId, pretend, pageId, itemId, siteWide]);
 
   const host = state.status === "ready" ? state.host : null;
   useEffect(() => {

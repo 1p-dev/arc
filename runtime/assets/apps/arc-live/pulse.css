@@ -21,6 +21,10 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 /* Header */
 .c { --g: 16px; max-width: 1560px; margin: 0 auto; padding: 0 var(--g) 40px; }
 @media (min-width: 640px) { .c { --g: 28px; } }
+/* One view alone under the host page's tab row (single=1): the host page's gutter (--page-gutter, 16px, then 56px from
+   640px), so the view's left and right edges are the row's and the Dashboard's, and no width cap of its own. */
+:root[data-single] .c { --g: 16px; max-width: none; }
+@media (min-width: 640px) { :root[data-single] .c { --g: 56px; } }
 /* No title block (Frank, 25 Nov 2026, 19:27: "the title of the page etc.. that's no need"): the tabs come first, and the
    arc's name, its live line and the chooser are one quiet line at the end of their row, on a line of their own under
    the tabs when the row is narrow. The row's rule runs under both. */

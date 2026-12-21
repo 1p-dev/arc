@@ -184,6 +184,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   document.body.innerHTML = "";
+  document.documentElement.removeAttribute("data-single");
   clearArcLiveGlobals();
 });
 
@@ -613,8 +614,45 @@ describe("the row of the arc's pages", () => {
     start(`?chat=${encodeURIComponent(LEAD)}&tab=activity&single=1`, fakeGateway(), orgAndActivity());
     await settle();
     expect(row().hidden).toBe(true);
+    expect(document.documentElement.hasAttribute("data-single")).toBe(true);
     expect(selected()?.id).toBe("tab-activity");
     expect([panel("organization").hidden, panel("activity").hidden]).toEqual([true, false]);
+  });
+
+  it("aligns single=1 to the host page gutter and switches views when PlayerOne.onShow fires", async () => {
+    let showHandler: ((view: string) => void) | null = null;
+    const setCount = vi.fn();
+    const gw = fakeGateway();
+    window.history.replaceState(null, "", `/?chat=${encodeURIComponent(LEAD)}&tab=activity&single=1`);
+    document.body.innerHTML = new DOMParser().parseFromString(arcLiveFile("index.html"), "text/html").body.innerHTML;
+    (window as unknown as { PlayerOne: unknown }).PlayerOne = {
+      connect: () => Promise.resolve(gw),
+      onShow: (fn: (view: string) => void) => {
+        showHandler = fn;
+        return () => {};
+      },
+      setCount,
+    };
+    runArcLiveScripts();
+    await settle();
+
+    expect(document.documentElement.hasAttribute("data-single")).toBe(true);
+    expect(row().hidden).toBe(true);
+    expect([panel("activity").hidden, panel("tasks").hidden, panel("decisions").hidden]).toEqual([false, true, true]);
+
+    const css = readFileSync(path.join(process.cwd(), "../runtime/assets/apps/arc-live/pulse.css"), "utf8");
+    expect(css).toContain(":root[data-single] .c { --g: 16px; max-width: none; }");
+    expect(css).toContain("@media (min-width: 640px) { :root[data-single] .c { --g: 56px; } }");
+
+    expect(showHandler).toBeTypeOf("function");
+    showHandler?.("tasks");
+    await settle();
+    expect([row().hidden, panel("activity").hidden, panel("tasks").hidden]).toEqual([true, true, false]);
+    expect(setCount).toHaveBeenCalledWith("tasks", expect.any(Number));
+
+    showHandler?.("decisions");
+    await settle();
+    expect([row().hidden, panel("tasks").hidden, panel("decisions").hidden]).toEqual([true, true, false]);
   });
 
   it("says its view to the page on each change: the arc's chat, the tab when it is not default, and single=1 when it is alone", async () => {
