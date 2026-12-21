@@ -870,7 +870,7 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   // ---- providers.db (1) ----
   "agents/providers/store.ts": { store: "providers.db", route: "sync" },
 
-  // ---- routing.db (4) ----
+  // ---- routing.db (5) ----
   "agents/routing/migration-redirects.ts": {
     store: "routing.db",
     route: "sync",
@@ -885,6 +885,11 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
     store: "routing.db",
     route: "sync",
     note: "unified account pools (`account_pools`) and agent pool bindings (`agent_pools`): operator-paced CRUD and one-time additive Default Pool seeding via `routing/store.ts`'s shared connection; hot-path callers only read.",
+  },
+  "agents/routing/removed-accounts.ts": {
+    store: "routing.db",
+    route: "sync",
+    note: "the record of accounts really removed (`removed_accounts`): one upsert transaction per removal, paced by the operator's or a sync's account deletes, via `routing/store.ts`'s shared connection; run-time readers hit an in-memory revision cache with zero SQLite statements.",
   },
   "agents/routing/store.ts": { store: "routing.db", route: "slot" },
 

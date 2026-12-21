@@ -117,7 +117,7 @@ export async function retireSupersededDeadOriginProfile(params: {
       params.log.info(`[oauth-reconnect] origin ${origin} is live; keeping it alongside ${params.chosenProfileId}`);
       return;
     }
-    const removed = await deleteAuthProfile({ profileId: origin, agentDir });
+    const removed = await deleteAuthProfile({ profileId: origin, agentDir, removedBy: "reconnect-retired" });
     params.log.info(
       `[oauth-reconnect] retired superseded dead profile ${origin} (status=${removed.status}) after reconnect landed on ${params.chosenProfileId}`,
     );
