@@ -11,6 +11,7 @@ import type { AuthProfileStore, VirtualAccountCredential } from "../agents/auth-
 import {
   clearVirtualAccountFailureTracesForTests,
   getLastVirtualAccountFailureTrace,
+  type ResolvedVirtualTransport,
 } from "../agents/providers/outbound-transport.js";
 import {
   clearVirtualAccountAdaptersForTests,
@@ -57,6 +58,37 @@ function makeViaProfile(params: {
       ref: params.ref,
       label: "CLIProxyAPI",
     },
+  };
+}
+
+function makeVirtualTransport(headers: Record<string, string>): ResolvedVirtualTransport {
+  const adapter = createCliProxyVirtualAccountAdapter();
+  const conn = {
+    providerId: "cliproxy",
+    connectionProfileId: "cliproxy:default",
+    baseUrl: "http://127.0.0.1:8317/v1",
+  };
+  const via = {
+    adapter: "cliproxy",
+    connectionProfileId: "cliproxy:default",
+    prefix: "a1",
+    ref: "auth-a1",
+    label: "CLIProxyAPI",
+  };
+  return {
+    adapter,
+    conn,
+    via,
+    profileId: "anthropic:via:cliproxy:a1",
+    provider: "anthropic",
+    modelId: "claude-sonnet-5-5",
+    baseUrl: "http://127.0.0.1:8317",
+    api: "anthropic-messages",
+    token: CLIENT_KEY,
+    wireModelId: "a1/claude-sonnet-5-5",
+    headers,
+    fetch: globalThis.fetch,
+    classifyError: (err) => adapter.classifyError(conn, via, err),
   };
 }
 
@@ -324,5 +356,74 @@ describe("protocol-proxy virtual account transport seam (/proxy/anthropic, /prox
     });
     const first = await walk.next();
     expect(first?.profileId).toBe("anthropic:direct");
+  });
+
+  it("forwards User-Agent, X-App, and X-Stainless-* on virtual Anthropic requests while stripping credentials and unrelated headers", () => {
+    const req = {
+      headers: {
+        accept: "text/event-stream",
+        "anthropic-beta": "claude-code-20250219,effort-2025-11-24",
+        "anthropic-version": "2023-06-01",
+        "user-agent": "claude-cli/2.1.328 (external, cli)",
+        "x-app": "cli",
+        "x-stainless-lang": "js",
+        "x-stainless-package-version": "0.74.0",
+        "x-stainless-os": "Linux",
+        "x-stainless-arch": "x64",
+        "x-stainless-runtime": "node",
+        "x-stainless-runtime-version": "v22.19.0",
+        "x-stainless-retry-count": ["0", "1"],
+        authorization: "Bearer caller-seat-token",
+        "x-api-key": "caller-api-key",
+        cookie: "session=secret",
+        "proxy-authorization": "Basic abc",
+        host: "127.0.0.1:8080",
+        "content-length": "999",
+        "x-claude-code-session-id": "sess-123",
+        "x-claude-code-agent-id": "agent-456",
+        "x-unrelated": "drop-me",
+      },
+    } as unknown as IncomingMessage;
+
+    const headers = buildVirtualAnthropicHeaders(req, makeVirtualTransport({ "x-api-key": CLIENT_KEY }));
+
+    expect(headers).toEqual({
+      "content-type": "application/json",
+      accept: "text/event-stream",
+      "anthropic-dangerous-direct-browser-access": "true",
+      "anthropic-beta": "claude-code-20250219,effort-2025-11-24",
+      "anthropic-version": "2023-06-01",
+      "user-agent": "claude-cli/2.1.328 (external, cli)",
+      "x-app": "cli",
+      "x-stainless-lang": "js",
+      "x-stainless-package-version": "0.74.0",
+      "x-stainless-os": "Linux",
+      "x-stainless-arch": "x64",
+      "x-stainless-runtime": "node",
+      "x-stainless-runtime-version": "v22.19.0",
+      "x-stainless-retry-count": "0,1",
+      "x-api-key": CLIENT_KEY,
+    });
+  });
+
+  it("omits empty caller identity headers and lets transport.headers win last in buildVirtualAnthropicHeaders", () => {
+    const req = {
+      headers: {
+        "user-agent": "   ",
+        "x-app": "",
+        "x-stainless-os": "Linux",
+      },
+    } as unknown as IncomingMessage;
+
+    const headers = buildVirtualAnthropicHeaders(
+      req,
+      makeVirtualTransport({ "x-api-key": CLIENT_KEY, "x-stainless-os": "override" }),
+    );
+
+    expect(headers["user-agent"]).toBeUndefined();
+    expect(headers["x-app"]).toBeUndefined();
+    expect(headers["anthropic-version"]).toBe("2023-06-01");
+    expect(headers["x-stainless-os"]).toBe("override");
+    expect(headers["x-api-key"]).toBe(CLIENT_KEY);
   });
 });

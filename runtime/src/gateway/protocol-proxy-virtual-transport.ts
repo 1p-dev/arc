@@ -10,6 +10,15 @@ import type { Refusal } from "./harness-pool/limit-signal.js";
 export const VIRTUAL_TRANSPORT_ERROR_HEADER = "x-arc-virtual-transport-error";
 
 const DEFAULT_ANTHROPIC_VERSION = "2023-06-01";
+const VIRTUAL_ANTHROPIC_FORWARDED_HEADERS = new Set(["user-agent", "x-app"]);
+const VIRTUAL_ANTHROPIC_FORWARDED_PREFIXES = ["anthropic-", "x-stainless-"] as const;
+
+function isForwardedVirtualAnthropicHeader(lower: string): boolean {
+  return (
+    VIRTUAL_ANTHROPIC_FORWARDED_HEADERS.has(lower) ||
+    VIRTUAL_ANTHROPIC_FORWARDED_PREFIXES.some((prefix) => lower.startsWith(prefix))
+  );
+}
 
 /**
  * Build a refusal representing a pre-response transport/network failure on a virtual-account
@@ -64,9 +73,10 @@ export function buildVirtualAnthropicUrl(baseUrl: string, route: "messages" | "c
 }
 
 /**
- * Build upstream headers for a virtual Anthropic attempt: forwards caller `anthropic-*`
- * headers, strips caller credentials, skips direct Anthropic OAuth bearer hooks, and
- * applies `transport.headers` (`x-api-key`) last.
+ * Build upstream headers for a virtual Anthropic attempt: forwards caller `anthropic-*`,
+ * `user-agent`, `x-app`, and `x-stainless-*` headers (so routers such as CLIProxyAPI
+ * recognize native Claude Code harness traffic without cloaking), strips caller credentials,
+ * skips direct Anthropic OAuth bearer hooks, and applies `transport.headers` (`x-api-key`) last.
  */
 export function buildVirtualAnthropicHeaders(
   req: IncomingMessage,
@@ -79,10 +89,14 @@ export function buildVirtualAnthropicHeaders(
   };
   for (const [name, value] of Object.entries(req.headers)) {
     const lower = name.toLowerCase();
-    if (!lower.startsWith("anthropic-") || value === undefined) {
+    if (!isForwardedVirtualAnthropicHeader(lower) || value === undefined) {
       continue;
     }
-    headers[lower] = Array.isArray(value) ? value.join(",") : value;
+    const joined = Array.isArray(value) ? value.join(",") : value;
+    if (!joined.trim()) {
+      continue;
+    }
+    headers[lower] = joined;
   }
   if (!headers["anthropic-version"]) {
     headers["anthropic-version"] = DEFAULT_ANTHROPIC_VERSION;
