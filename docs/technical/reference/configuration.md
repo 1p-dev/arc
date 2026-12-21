@@ -851,6 +851,13 @@ Host resource monitoring: what is sampled, the thresholds that raise a warning, 
 | `resources.exec.nodeHeapMiB` | integer |  |  | hot |
 | `resources.exec.reserveFraction` | number |  |  | hot |
 | `resources.exec.sampleMilliseconds` | integer |  |  | hot |
+| `resources.exec.scope` | object |  | Linux systemd user scope isolation for local agent exec commands: runs each command in its own transient player-one-exec-*.scope under app-playerone_exec.slice so file page cache and CPU bursts stay outside player-one-gateway.service. | hot |
+| `resources.exec.scope.cpuWeight` | integer | `20` | Cgroup v2 CPUWeight (1-10000, default `20` vs the gateway unit's `100`) applied to app-playerone_exec.slice. | hot |
+| `resources.exec.scope.enabled` | boolean | `true` | Hot-reload kill switch for Linux systemd exec scope isolation. | hot |
+| `resources.exec.scope.memoryHigh` | string | `1G` | Per-command systemd MemoryHigh cap as an absolute IEC size (K, M, G, T; no `%`), clamped to 20% of host RAM when unconfigured. | hot |
+| `resources.exec.scope.memoryMax` | string | `2G` | Per-command systemd MemoryMax hard ceiling as an absolute IEC size (K, M, G, T; no `%`), clamped to 30% of host RAM when unconfigured. | hot |
+| `resources.exec.scope.sliceMemoryHigh` | string | `2G` | Aggregate MemoryHigh cap across all concurrent exec scopes on app-playerone_exec.slice (absolute K, M, G, T; no `%`), clamped to 25% of host RAM when unconfigured. | hot |
+| `resources.exec.scope.sliceMemoryMax` | string | `3G` | Aggregate MemoryMax hard ceiling across all concurrent exec scopes on app-playerone_exec.slice (absolute K, M, G, T; no `%`), clamped to 35% of host RAM when unconfigured. | hot |
 | `resources.governor` | object |  | Load governor: mechanically slows BACKGROUND work under memory pressure (narrows subagent/cron lanes, pauses new spawns and task claims, defers recurring cron runs). | hot |
 | `resources.governor.enabled` | boolean | `true` | Kill switch for the load governor. | hot |
 | `resources.governor.mode` | `dark` \| `enforce` |  | `dark` (default) computes and records what the governor WOULD restrict without acting; use it to soak the policy on a live host. | hot |

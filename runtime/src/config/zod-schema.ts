@@ -2,6 +2,7 @@ import { z } from "zod";
 import { MAX_PLACEMENT_STOP_PERCENT_LEFT } from "../canon/placement-stop.js";
 import { parseByteSize } from "../cli/parse-bytes.js";
 import { parseDurationMs } from "../cli/parse-duration.js";
+import { parseSystemdAbsoluteMemoryBytes, SYSTEMD_ABSOLUTE_MEMORY_SIZE_RE } from "../infra/exec-systemd-scope.js";
 import { INSTANCE_SIGNATURE_MCP_AUTH } from "../signed-requests/mcp-auth.js";
 import { RETIRED_SPEECH_KEYS, RETIRED_VOICE_KEYS_NOTE } from "./retired-voice-keys.js";
 import { ToolsSchema } from "./zod-schema.agent-runtime.js";
@@ -607,6 +608,41 @@ export const PlayerOneSchema = z
             maxMemoryMiB: z.number().int().min(128).max(65_536).optional(),
             nodeHeapMiB: z.number().int().min(128).max(65_536).optional(),
             sampleMilliseconds: z.number().int().min(100).max(5000).optional(),
+            scope: z
+              .object({
+                enabled: z.boolean().optional(),
+                memoryHigh: z
+                  .string()
+                  .regex(
+                    SYSTEMD_ABSOLUTE_MEMORY_SIZE_RE,
+                    "Expected an absolute systemd memory size with K, M, G, or T suffix (no %)",
+                  )
+                  .optional(),
+                memoryMax: z
+                  .string()
+                  .regex(
+                    SYSTEMD_ABSOLUTE_MEMORY_SIZE_RE,
+                    "Expected an absolute systemd memory size with K, M, G, or T suffix (no %)",
+                  )
+                  .optional(),
+                sliceMemoryHigh: z
+                  .string()
+                  .regex(
+                    SYSTEMD_ABSOLUTE_MEMORY_SIZE_RE,
+                    "Expected an absolute systemd memory size with K, M, G, or T suffix (no %)",
+                  )
+                  .optional(),
+                sliceMemoryMax: z
+                  .string()
+                  .regex(
+                    SYSTEMD_ABSOLUTE_MEMORY_SIZE_RE,
+                    "Expected an absolute systemd memory size with K, M, G, or T suffix (no %)",
+                  )
+                  .optional(),
+                cpuWeight: z.number().int().min(1).max(10_000).optional(),
+              })
+              .strict()
+              .optional(),
           })
           .strict()
           .optional(),
@@ -680,6 +716,41 @@ export const PlayerOneSchema = z
             path: ["exec"],
             message: "exec memoryFraction must not exceed aggregateMemoryFraction",
           });
+        }
+        const scope = val.exec?.scope;
+        if (scope) {
+          const cmdHigh = parseSystemdAbsoluteMemoryBytes(scope.memoryHigh);
+          const cmdMax = parseSystemdAbsoluteMemoryBytes(scope.memoryMax);
+          const sliceHigh = parseSystemdAbsoluteMemoryBytes(scope.sliceMemoryHigh);
+          const sliceMax = parseSystemdAbsoluteMemoryBytes(scope.sliceMemoryMax);
+          if (cmdHigh !== null && cmdMax !== null && cmdHigh > cmdMax) {
+            ctx.addIssue({
+              code: z.ZodIssueCode.custom,
+              path: ["exec", "scope"],
+              message: "exec scope memoryHigh must not exceed memoryMax",
+            });
+          }
+          if (sliceHigh !== null && sliceMax !== null && sliceHigh > sliceMax) {
+            ctx.addIssue({
+              code: z.ZodIssueCode.custom,
+              path: ["exec", "scope"],
+              message: "exec scope sliceMemoryHigh must not exceed sliceMemoryMax",
+            });
+          }
+          if (cmdHigh !== null && sliceHigh !== null && cmdHigh > sliceHigh) {
+            ctx.addIssue({
+              code: z.ZodIssueCode.custom,
+              path: ["exec", "scope"],
+              message: "exec scope memoryHigh must not exceed sliceMemoryHigh",
+            });
+          }
+          if (cmdMax !== null && sliceMax !== null && cmdMax > sliceMax) {
+            ctx.addIssue({
+              code: z.ZodIssueCode.custom,
+              path: ["exec", "scope"],
+              message: "exec scope memoryMax must not exceed sliceMemoryMax",
+            });
+          }
         }
       })
       .optional(),

@@ -76,6 +76,41 @@ describe("resources.exec", () => {
       }).ok,
     ).toBe(false);
   });
+
+  it("validates resources.exec.scope absolute caps, CPUWeight, and ordering", () => {
+    expect(
+      validateConfigObject({
+        resources: {
+          exec: {
+            scope: {
+              enabled: true,
+              memoryHigh: "1G",
+              memoryMax: "2G",
+              sliceMemoryHigh: "2G",
+              sliceMemoryMax: "3G",
+              cpuWeight: 20,
+            },
+          },
+        },
+      }).ok,
+    ).toBe(true);
+    expect(validateConfigObject({ resources: { exec: { scope: { enabled: false } } } }).ok).toBe(true);
+    // Reject percentages
+    expect(validateConfigObject({ resources: { exec: { scope: { memoryHigh: "50%" } } } }).ok).toBe(false);
+    expect(validateConfigObject({ resources: { exec: { scope: { sliceMemoryMax: "35%" } } } }).ok).toBe(false);
+    // Reject inverted ranges and per-command exceeding slice
+    expect(validateConfigObject({ resources: { exec: { scope: { memoryHigh: "3G", memoryMax: "2G" } } } }).ok).toBe(
+      false,
+    );
+    expect(
+      validateConfigObject({ resources: { exec: { scope: { sliceMemoryHigh: "4G", sliceMemoryMax: "3G" } } } }).ok,
+    ).toBe(false);
+    expect(validateConfigObject({ resources: { exec: { scope: { memoryMax: "4G", sliceMemoryMax: "3G" } } } }).ok).toBe(
+      false,
+    );
+    expect(validateConfigObject({ resources: { exec: { scope: { cpuWeight: 0 } } } }).ok).toBe(false);
+    expect(validateConfigObject({ resources: { exec: { scope: { cpuWeight: 10_001 } } } }).ok).toBe(false);
+  });
 });
 
 describe("ui.seamColor", () => {
