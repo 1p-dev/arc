@@ -602,5 +602,16 @@ describe("Settings > Computer on a harness agent", () => {
       expect(screen.getByText("Its folder on Arc's own computer")).toBeInTheDocument();
       expect(document.querySelector("[data-harness-machine-required]")).toBeNull();
     });
+
+    it("states that you or the agent can change which computer it runs on", async () => {
+      renderSection({
+        harness: ANTIGRAVITY,
+        choices: { machines: ["runner-host"] },
+      });
+
+      await waitFor(() => expect(screen.getByRole("option", { name: "runner-host" })).toBeInTheDocument());
+      expect(screen.getByText("You or the agent can change which computer it runs on.")).toBeInTheDocument();
+      expect(screen.queryByText(/Only you can change which computer/i)).toBeNull();
+    });
   });
 });

@@ -293,7 +293,7 @@ export function HarnessComputerSection({
                   .{" "}
                 </>
               ) : null}
-              Only you can change which computer it runs on.
+              You or the agent can change which computer it runs on.
             </p>
           </div>
         </div>
