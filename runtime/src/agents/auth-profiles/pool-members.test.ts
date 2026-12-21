@@ -15,6 +15,7 @@ import {
   isPoolMembershipCandidate,
   isProviderBeingRemovedFromPools,
   reconcileAccountPoolMembership,
+  startAccountPoolMembershipWatcher,
 } from "./pool-members.js";
 import { clearRuntimeAuthProfileStoreSnapshots } from "./store.js";
 
@@ -220,15 +221,38 @@ describe("reconcileAccountPoolMembership: temporarily absent accounts keep their
       strategy: { kind: "inherit" },
     });
 
-    const release = beginProviderPoolRemoval(["openai"]);
-    // The operator connects openai again while its removal is still in flight: every reconcile skips it.
+    // As on a gateway: account writes reconcile through the watcher.
+    const stop = startAccountPoolMembershipWatcher();
+    try {
+      const release = beginProviderPoolRemoval(["openai"]);
+      // The operator connects openai again while its removal is still in flight: every reconcile skips it.
+      writeAuthProfiles({ "anthropic:a": apiKey, "openai:default": openaiKey });
+      expect(reconcileAccountPoolMembership({ stateDir }).placed).toEqual([]);
+      vi.advanceTimersByTime(1000);
+      expect(readAccountPool(DEFAULT_ACCOUNT_POOL_ID)?.accountOrder).toEqual(["anthropic:a"]);
+
+      release();
+      vi.advanceTimersByTime(250);
+      expect(readAccountPool(DEFAULT_ACCOUNT_POOL_ID)?.accountOrder).toEqual(["anthropic:a", "openai:default"]);
+    } finally {
+      stop();
+    }
+  });
+
+  it("without the watcher a released removal places nothing by itself", () => {
+    const apiKey = { type: "api_key", provider: "anthropic", key: "test-a" }; // secret-scan-ok -- inert test fixture
+    const openaiKey = { type: "api_key", provider: "openai", key: "test-o" }; // secret-scan-ok -- inert test fixture
+    writeAccountPool({
+      id: DEFAULT_ACCOUNT_POOL_ID,
+      name: "Default Pool",
+      isDefault: true,
+      accountOrder: ["anthropic:a"],
+      strategy: { kind: "inherit" },
+    });
     writeAuthProfiles({ "anthropic:a": apiKey, "openai:default": openaiKey });
-    expect(reconcileAccountPoolMembership({ stateDir }).placed).toEqual([]);
+
+    beginProviderPoolRemoval(["byteplus"])();
     vi.advanceTimersByTime(1000);
     expect(readAccountPool(DEFAULT_ACCOUNT_POOL_ID)?.accountOrder).toEqual(["anthropic:a"]);
-
-    release();
-    vi.advanceTimersByTime(250);
-    expect(readAccountPool(DEFAULT_ACCOUNT_POOL_ID)?.accountOrder).toEqual(["anthropic:a", "openai:default"]);
   });
 });

@@ -104,8 +104,9 @@ export function beginProviderPoolRemoval(providerIds: readonly string[]): () => 
       }
     }
     // A connect of the same provider inside the window was skipped by every reconcile it caused: place it now, as an
-    // account write would. Reconcile only adds, so a provider that is really gone places nothing.
-    if (cleared) {
+    // account write would. Reconcile only adds, so a provider that is really gone places nothing. Only where account
+    // writes reconcile at all (the gateway starts the watcher): elsewhere a release must not place accounts by itself.
+    if (cleared && stopWatcher) {
       scheduleAccountPoolMembershipReconcile();
     }
   };
