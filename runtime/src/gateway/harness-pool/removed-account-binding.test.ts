@@ -54,7 +54,7 @@ describe("an account removal and the harness's pool binding", () => {
     expect(readHarnessPoolValue("opencode")).toEqual({ accounts: [{ profileId: REMOVED }] });
     const resolved = resolveEffectiveHarnessPool({ harness: "opencode" });
     expect(resolved).toMatchObject({ unreadable: false, source: "legacy" });
-    expect(resolved.unreadable ? undefined : resolved.poolId).not.toBe(DEFAULT_ACCOUNT_POOL_ID);
+    expect("poolId" in resolved ? resolved.poolId : undefined).not.toBe(DEFAULT_ACCOUNT_POOL_ID);
   });
 
   it("an unbound out naming only the removed account stays as stored, and the harness does not resolve to Default", async () => {
@@ -64,7 +64,7 @@ describe("an account removal and the harness's pool binding", () => {
     expect(readHarnessPoolValue("kimi")).toEqual({ accounts: [], out: [REMOVED] });
     const resolved = resolveEffectiveHarnessPool({ harness: "kimi" });
     expect(resolved).toMatchObject({ unreadable: false, source: "legacy" });
-    expect(resolved.unreadable ? undefined : resolved.poolId).not.toBe(DEFAULT_ACCOUNT_POOL_ID);
+    expect("poolId" in resolved ? resolved.poolId : undefined).not.toBe(DEFAULT_ACCOUNT_POOL_ID);
   });
 
   it("the trap it avoids: the same unbound record emptied by hand does resolve to Default", () => {
