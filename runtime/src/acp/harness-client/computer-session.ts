@@ -41,6 +41,7 @@ export type HarnessComputerDeps = {
   publicEndpoints(): Record<string, string> | undefined;
   ensureHome?: typeof ensureRemoteAgentHome;
   writeFolder?: typeof writeRemoteHarnessFolder;
+  removeFolder?: (params: { harness: string; folder: string }) => Promise<boolean>;
   launchEnv?: () => Promise<Readonly<Record<string, string>>>;
 };
 
@@ -210,6 +211,11 @@ export class HarnessComputerSide {
         `Arc's settings for ${this.plan.definition.displayName} landed in another folder on ${this.computer.name} than the one it was told, so it was not started there.`,
       );
     }
+  }
+
+  /** Deletes a per-session settings folder under Arc's endpoint root on the paired computer. */
+  async removeEndpointFolder(params: { harness: string; part: string }): Promise<boolean> {
+    return await this.where.removeHarnessEndpointFolder({ harness: params.harness, folder: params.part });
   }
 
   /** The session's key files' paths on the computer, by their variables. */
