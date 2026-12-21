@@ -2,10 +2,10 @@
  * The unified Inbox's wire types, as the UI reads and sends them: a copy of the runtime's
  * `runtime/src/channels/operator/inbox-conversation-contract.ts`, from its first type to its end.
  *
- * A copy and not an import, as `apps-ui/EntryThread.tsx` keeps its own: the UI image builds `ui/` without the
- * runtime's sources (`Dockerfile.ui`; `platform-tests/unit/imports-resolve-inside-the-image.test.ts`). The two must
- * stay the same: `inbox-conversation-wire.test.ts` compares them, so a change to the runtime's contract fails until
- * this copy follows it.
+ * A copy and not an import: the UI image builds `ui/` without the runtime's sources (`Dockerfile.ui`;
+ * `platform-tests/unit/imports-resolve-inside-the-image.test.ts`). The two must stay the same:
+ * `inbox-conversation-wire.test.ts` compares them, so a change to the runtime's contract fails until this copy
+ * follows it.
  */
 
 /** Entry body written as a chat message: markdown plus `ui_show` card ids. */

@@ -632,15 +632,16 @@ describe("the Organization tab in the app", () => {
     return gw;
   }
 
-  it("stands in the Organization tab, reads the arc's map once the tab is shown, and opens a lead's chat by name", async () => {
-    const gw = start(`?chat=${encodeURIComponent(ROOT)}`);
+  it("stands in the Organization tab as the default page, reads the arc's map, and opens a lead's chat by name", async () => {
+    const gw = start(`?chat=${encodeURIComponent(ROOT)}&tab=activity`);
     await settle();
     const page = document.getElementById("panel-organization") as HTMLElement;
     expect(page.classList.contains("org")).toBe(true);
     expect(page.getAttribute("role")).toBe("tabpanel");
+    expect(page.hidden).toBe(true);
     expect(nodeIds(page)).toEqual([ROOT, division(ARC), division(UI), division(BRAND)]);
-    // Hidden behind Now: the map is not read until its tab is shown.
-    expect(gw.request.mock.calls.some((call) => call[0] === "arc.records.list")).toBe(false);
+    // Hidden behind Activity: the map is not read until its tab is shown.
+    expect(gw.request.mock.calls.some((call) => call[0] === "arc.records.list" && (call[1] as { kind?: string }).kind === "task")).toBe(false);
     (document.getElementById("tab-organization") as HTMLButtonElement).click();
     await settle();
     expect(page.hidden).toBe(false);
@@ -655,7 +656,7 @@ describe("the Organization tab in the app", () => {
     start(`?chat=${encodeURIComponent(ROOT)}&tab=organization`);
     await settle();
     expect((document.getElementById("panel-organization") as HTMLElement).hidden).toBe(false);
-    expect((document.getElementById("panel-now") as HTMLElement).hidden).toBe(true);
+    expect((document.getElementById("panel-activity") as HTMLElement).hidden).toBe(true);
     expect(nodeIds(document.getElementById("panel-organization") as HTMLElement)).toContain(division(COMPANY));
   });
 });

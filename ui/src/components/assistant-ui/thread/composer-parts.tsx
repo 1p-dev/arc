@@ -1,11 +1,7 @@
 /**
- * Shared visible composer pieces used by both the main chat composer (`composer.tsx`) and the app entry composer
- * (`apps-ui/EntryComposer.tsx` in `__ui/chat-thread`).
- *
- * Keeps the raised input shell, attachment thumbnails, attach button, and send/stop buttons in one place so the
- * entry composer matches the real chat composer visually and structurally without pulling `@assistant-ui/react`,
- * chat-only controls (model picker, pools, slash commands, voice call, speak-back), or browser storage into the
- * sandboxed app bundle.
+ * Visible composer pieces (the raised input shell, attachment thumbnails, attach button, and send/stop buttons)
+ * kept free of `@assistant-ui/react`, chat-only controls (model picker, pools, slash commands, voice call,
+ * speak-back), and browser storage; used by `composer.tsx`.
  */
 
 import { memo, type HTMLAttributes, type ReactElement, type ReactNode } from "react";

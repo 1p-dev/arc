@@ -1,10 +1,8 @@
 /*
- * The live arc's Decisions tab (the org view's part 10). At the top, how many questions agents asked the operator
- * (`arc.needs`, the operator inbox) and Open Inbox: they are answered in the Inbox, never here. Below, the arc's filed
- * decisions
- * (`arc.records.list`, kind decision): the settled ones newest first, then those not decided yet. A decision's title
- * opens the chat that holds it, when the journal names one; the rest of its row opens it in place to why, who decided,
- * when, and what it replaces or was replaced by.
+ * The live arc's Decisions tab: a record of the arc's filed decisions (`arc.records.list`, kind decision), with the
+ * settled ones newest first and then those not decided yet. A decision's title opens the chat that holds it, when the
+ * journal names one; the rest of its row opens it in place to why, who decided, when, and what it replaces or was
+ * replaced by. What waits on the operator lives in the Inbox, never here.
  *
  * The filed decisions are read when the tab is shown, and again on a read of the arc while it is shown, at most once a
  * minute (`records-read.js`); where they cannot be read one calm line says so. The feed sorts them and says which are
@@ -19,13 +17,9 @@
   var SETTLED_STEP = 24;
 
   var dom = window.ArcLiveDom;
-  var model = window.ArcLiveModel;
   var records = window.ArcLiveRecordsModel;
   var kit = window.ArcLiveRecordsRows;
   var h = dom.h;
-
-  /** What the page says when the questions could not be read: never calm (Now's words, `needs.js`). */
-  var UNREAD = "Questions for you could not be read. This is not an all clear: look in the Inbox.";
 
   function keyOf(row) {
     return row.key;
@@ -33,31 +27,12 @@
 
   function mount(ctx) {
     var last = null;
-    var now = Date.now();
     var root = null;
-    var questions = [];
-    var unread = false;
     var applied = [];
     var byKey = new Map();
     var byId = new Map();
     var nodes = new Map();
     var expanded = new Set();
-
-    /*
-     * What waits on the operator: how many, and Open Inbox. The questions are answered in the Inbox and only there
-     * (Frank, 16 Dec 2026: "is inbox the main place or not?"); this page is the record of what was decided.
-     */
-    var count = h("span", { class: "count tnum", hidden: true });
-    var heading = h("h2", { id: "dc-wait-heading", tabindex: "-1" }, "Waiting on you");
-    var waiting = h("p", { class: "nwait" });
-    var openInbox = h("button", { type: "button", class: "btn btn-primary btn-sm", "data-testid": "arc-decisions-open-inbox" }, "Open Inbox");
-    openInbox.addEventListener("click", function () {
-      var conn = ctx.gw();
-      if (conn && typeof conn.open === "function") conn.open("inbox", "");
-    });
-    var link = h("div", { class: "nlink", hidden: true }, waiting, openInbox);
-    var calm = h("p", { class: "quiet rc-calm", hidden: true });
-    var wait = h("section", { class: "rc-wait", "aria-labelledby": "dc-wait-heading", "data-n": "0" }, h("div", { class: "rc-wh" }, heading, count), link, calm);
 
     /* What is settled, newest first, and what is filed and not decided yet */
     var note = h("p", { class: "quiet rc-note", role: "status", hidden: true });
@@ -183,7 +158,7 @@
       },
       keyOf,
     );
-    var el = h("section", { class: "rc-page rc-decisions" }, wait, note, h("div", { class: "rc-held" }, hold.pill, box), empty);
+    var el = h("section", { class: "rc-page rc-decisions" }, note, h("div", { class: "rc-held" }, hold.pill, box), empty);
     // The feed answers plain newest first (`order`), the open apart from the settled (`open`), each decision stamped
     // (A-1126-12). The questions are few and read whole; the settled are read 24 at a time, the tab's repo alone on a
     // repo's tab, and "N more" reads the next 24. The feed's own order (the asking arc's first) hid every other
@@ -218,25 +193,6 @@
 
     function isShown() {
       return !el.hidden;
-    }
-
-    /** How many questions wait, in words, and why there are none when there are none. */
-    function paintWaiting(truncated) {
-      var n = questions.length;
-      var said = String(n) + (truncated ? "+" : "");
-      count.hidden = !n;
-      count.textContent = said;
-      wait.dataset.n = String(n);
-      waiting.textContent = (n === 1 && !truncated ? "1 question waits" : said + " questions wait") + " on you in the Inbox.";
-      link.hidden = !n;
-      calm.textContent = unread ? UNREAD : "Nothing waits on you.";
-      calm.hidden = n > 0;
-    }
-
-    function drawWaiting(read) {
-      unread = !read.needs;
-      questions = unread ? [] : model.needsOf(read.tree, read.needs.items, Date.now());
-      paintWaiting(!unread && !!read.needs.truncated);
     }
 
     function find(id) {
@@ -428,7 +384,7 @@
       kit.bringIn(node);
     }
 
-    function update(read, at) {
+    function update(read) {
       if (read.tree.rootKey !== root) {
         root = read.tree.rootKey;
         expanded.clear();
@@ -442,8 +398,6 @@
       settled.forArc(root);
       journal.forArc(root);
       last = read;
-      now = at;
-      drawWaiting(read);
       if (isShown()) {
         undecided.read(false);
         settled.read(false);

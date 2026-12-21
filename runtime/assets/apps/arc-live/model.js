@@ -286,48 +286,6 @@
       });
   }
 
-  /**
-   * The questions agents asked the operator, oldest first, one card each. `arc.needs` owns what counts as a question
-   * (the operator inbox, never a journal wait), so nothing here decides that: it names who asked and in which division.
-   * A card carries the asker's recommended answer (`recommendation`, null when it gave none), drawn first among the
-   * choices, and when the operator last pressed "Explain more" (`explainRequestedAt`, ms, null when not since the asker
-   * last changed the question), as the org pop-up's `needOf` does.
-   */
-  function needsOf(tree, needItems, now) {
-    var index = indexTree(tree);
-    return (needItems || [])
-      // A question past its deadline waits no longer, whatever its status still says: the runtime marks it timed out
-      // only when its sweep runs, so the page does not wait for that (Frank, 25 Nov 2026 15:13).
-      .filter(function (item) {
-        return !(typeof now === "number" && typeof item.deadline === "number" && item.deadline <= now);
-      })
-      .map(function (item) {
-        var lane = laneOf(index, item.sessionKey, item.divisionId);
-        var who = nameOf(index.sessions.get(item.sessionKey), { who: item.label }, index.names);
-        return {
-          id: item.id,
-          sessionKey: item.sessionKey,
-          note: item.question,
-          context: item.context || "",
-          options: (Array.isArray(item.options) ? item.options : []).filter(function (option) {
-            return typeof option === "string" && option !== "";
-          }),
-          who: who,
-          division: divisionName(index, lane, who),
-          recommendation: typeof item.recommendation === "string" && item.recommendation.trim() !== "" ? item.recommendation : null,
-          explainRequestedAt: typeof item.explainRequestedAt === "number" && isFinite(item.explainRequestedAt) ? item.explainRequestedAt : null,
-          since: item.since,
-          deadline: typeof item.deadline === "number" ? item.deadline : null,
-          urgent: item.urgency === "urgent" || item.urgency === "critical",
-          reason: typeof item.reason === "string" && item.reason.trim() !== "" ? item.reason.trim() : null,
-        };
-      })
-      .sort(function (a, b) {
-        return a.since - b.since;
-      });
-  }
-
-  /** The chats running now, the one that wrote last first, each with its latest line and when its run started. */
   /** A latest entry that ends a chat's work. */
   var ENDS_WORK = { completed: true, stopped: true, failed: true };
 
@@ -436,31 +394,6 @@
     };
   }
 
-  /** What finished lately: the arc's completed tasks, newest first, once each (its latest entry), at most `limit`. */
-  function doneOf(tree, entries, limit) {
-    var index = indexTree(tree);
-    var seen = new Set();
-    var list = [];
-    (entries || []).forEach(function (e) {
-      if (list.length >= limit || e.runtime || e.status !== "completed" || e.scale === "step") return;
-      var key = e.taskId || "entry:" + e.id;
-      if (seen.has(key)) return;
-      seen.add(key);
-      var who = nameOf(index.sessions.get(e.sessionKey), e, index.names);
-      list.push({
-        key: key,
-        sessionKey: e.sessionKey,
-        taskId: e.taskId || null,
-        title: plainTitleOf(e) || who,
-        note: String(e.note || ""),
-        who: who,
-        division: divisionName(index, laneOf(index, e.sessionKey, (e.divisions || [])[0]), who),
-        at: e.at,
-      });
-    });
-    return list;
-  }
-
   /** The journal, newest first: who wrote each entry and in which division. */
   function feedOf(tree, entries, limit) {
     var index = indexTree(tree);
@@ -509,14 +442,12 @@
     indexTree: indexTree,
     laneOf: laneOf,
     lanesOf: lanesOf,
-    needsOf: needsOf,
     runningOf: runningOf,
     feedOf: feedOf,
     plainTitleOf: plainTitleOf,
     plainHeadline: plainHeadline,
     titleOf: titleOf,
     holdsOf: holdsOf,
-    doneOf: doneOf,
     latestChatsOf: latestChatsOf,
     activeAt: activeAt,
     STANDINGS: STANDINGS,

@@ -1,14 +1,13 @@
 /*
- * The live arc, Pulse: one arc's divisions as lanes with time flowing through them, the questions agents asked the
- * operator, what runs, and the journal as it is written: the Now tab of a row of the arc's pages (`tabs.js`), each other
- * page in its own file and handed every read of the arc. It reads `arc.tree`, `arc.waiting` (the lanes' wait counts and
- * marks), `arc.needs` (Needs you) and `journal.query` (the arc's whole tree, superseded entries and the runtime's own
- * start and finish rows included), and reads again when the arc changes (`arc.changed`; a question asked, answered,
- * cancelled or timed out arrives as a change of the asking chat's session). The arc is the one the page was opened
- * with (`?chat=<sessionKey>`, any chat in it), else the chat the page is on (`PlayerOne.context()`), else the one that
- * wrote to the journal last; the others that wrote recently are offered as a choice (`reads.js`). When the person
- * switches project (`PlayerOne.onContextChange`) the arc on screen is the old project's and goes: it reads the new
- * project's. The tab on screen and the arc are kept by the app's place (`gw.setView`), so it opens where it was.
+ * The live arc: a row of the arc's pages (`tabs.js`: Organization, Activity, Tasks and Decisions), each in its own file
+ * and handed every read of the arc. It reads `arc.tree`, `arc.waiting` (the lanes' wait counts and marks, and Blocked
+ * and on hold on Tasks), `arc.needs` (pending asks shown as Activity waiting lines and chat waiting state) and
+ * `journal.query` (the arc's whole tree, superseded entries and the runtime's own start and finish rows included), and
+ * reads again when the arc changes (`arc.changed`). The arc is the one the page was opened with (`?chat=<sessionKey>`,
+ * any chat in it), else the chat the page is on (`PlayerOne.context()`), else the one that wrote to the journal last;
+ * the others that wrote recently are offered as a choice (`reads.js`). When the person switches project
+ * (`PlayerOne.onContextChange`) the arc on screen is the old project's and goes: it reads the new project's. The tab on
+ * screen and the arc are kept by the app's place (`gw.setView`), so it opens where it was.
  *
  * It reaches Arc only through the SDK (`PlayerOne.connect()`), as the operator, on the app's own connection.
  */
@@ -17,9 +16,7 @@
 
   var dom = window.ArcLiveDom;
   var model = window.ArcLiveModel;
-  var timeline = window.ArcLiveTimeline;
   var reads = window.ArcLiveReads;
-  var MINUTE = timeline.MINUTE;
   var REREAD_DELAY_MS = 400;
   /** The clock's step: the lanes glide, and every time the page says ("5 min ago", "last entry") moves on. */
   var STEP_MS = 15000;
@@ -39,25 +36,12 @@
   function connection() {
     return gw;
   }
-  /** The arc's own chat, where a message from the page goes: its root, by its name. Null before the arc is read. */
-  function arcChat() {
-    return last && rootKey ? { key: rootKey, name: arcName } : null;
-  }
   var arcName = "";
-  var needs = window.ArcLiveNeeds.mount(openChat, connection);
-  var message = window.ArcLiveNeeds.mountMessage(connection, arcChat);
-  var lanes = window.ArcLiveLanes.mount(openChat);
-  var running = window.ArcLiveLists.mountRunning(openChat);
-  var holds = window.ArcLiveLists.mountHolds(openChat);
-  var done = window.ArcLiveLists.mountDone(openChat);
-  var stage = byId("stage");
-  var layout = window.ArcLiveLayout.mount(stage, { needs: needs.el, message: message.el, lanes: lanes.el, running: running.el, holds: holds.el, done: done.el });
-  layout.apply(stage.clientWidth);
 
   /**
    * What every page of the arc gets: the connection (once there is one), the arc's chat, and the ways out of the app.
-   * Each page beside Now mounts with it, is handed every read of the arc (`update(read, now)`), and is told when its tab
-   * is shown (`shown()`), to read what only it needs or to fit itself to the room it has.
+   * Each page mounts with it, is handed every read of the arc (`update(read, now)`), and is told when its tab is shown
+   * (`shown()`), to read what only it needs or to fit itself to the room it has.
    */
   var pageContext = {
     gw: connection,
@@ -113,7 +97,7 @@
       return tabs ? tabs.single : opened.get("single") === "1";
     },
   };
-  /** The pages beside Now, by tab, and the global each one's file sets. A page whose file is not loaded has no tab. */
+  /** The pages, by tab, and the global each one's file sets. A page whose file is not loaded has no tab. */
   var PAGES = { organization: "ArcLiveOrg", activity: "ArcLiveActivity", tasks: "ArcLiveTasks", decisions: "ArcLiveDecisions" };
   var pages = {};
   Object.keys(PAGES).forEach(function (id) {
@@ -123,11 +107,8 @@
   /** How the app was opened: `?chat=` (the arc), `?tab=` (the page it opens at) and `single=1` (that page alone). */
   var opened = new URLSearchParams(window.location.search);
   var tabs = window.ArcLiveTabs.mount(
-    byId("panel-now"),
     function (id) {
-      if (id === "now") lanes.measure(Date.now());
       if (pages[id] && pages[id].shown) pages[id].shown();
-      checkJump();
       saveView();
     },
     pages,
@@ -137,11 +118,12 @@
   document.querySelector(".c-top").before(tabs.el);
   // One view alone under a host page's own tab row: the page keeps its gutter, so the view lines up with the row.
   if (tabs.single) document.documentElement.setAttribute("data-single", "");
-  byId("panel-now").after.apply(byId("panel-now"), tabs.panels);
-  var jump = dom.h("button", { type: "button", class: "jump", hidden: true }, dom.icon("arrow", 14), "Needs you", dom.h("span", { class: "count tnum" }));
-  document.body.appendChild(jump);
-  // The page it was opened at shows from the first paint, before the arc is read.
-  if (opened.get("tab")) tabs.show(opened.get("tab"));
+  var head = document.querySelector(".c-head");
+  head.after.apply(head, tabs.panels);
+  // The page it was opened at shows from the first paint, before the arc is read. Retired `?tab=now` lands on Activity.
+  var openedTab = opened.get("tab");
+  var initialTab = openedTab === "now" ? "activity" : openedTab;
+  if (initialTab) tabs.show(initialTab);
   var wantedView = null;
   if (window.PlayerOne && typeof window.PlayerOne.onShow === "function") {
     window.PlayerOne.onShow(function (view) {
@@ -167,25 +149,13 @@
     return "Live arc";
   }
 
-  /** Switches arc-only tabs and Now's arc-only controls (timeline and arc write box) on or off. */
+  /** Switches arc-only tabs on or off and refreshes the header title. */
   function applyHasArc(flag) {
     hasArc = !!flag;
     if (tabs && typeof tabs.setHasArc === "function") tabs.setHasArc(hasArc);
     if (hasArc && wantedView) tabs.show(wantedView);
     if (window.PlayerOne && typeof window.PlayerOne.setCount === "function") {
       window.PlayerOne.setCount("arc", hasArc ? 1 : 0);
-    }
-    if (lanes && lanes.el) {
-      lanes.el.hidden = !hasArc;
-      if (lanes.el.parentElement && lanes.el.parentElement.classList.contains("a-lanes")) {
-        lanes.el.parentElement.hidden = !hasArc;
-      }
-    }
-    if (message && message.el) {
-      message.el.hidden = !hasArc;
-      if (message.el.parentElement && message.el.parentElement.classList.contains("a-message")) {
-        message.el.parentElement.hidden = !hasArc;
-      }
     }
     if (!hasArc) {
       var chooseBox = byId("choose");
@@ -214,7 +184,7 @@
     if (!gw || typeof gw.setView !== "function") return;
     var query = new URLSearchParams();
     if (chat) query.set("chat", chat);
-    if (tabs.current() !== tabs.defaultId) query.set("tab", tabs.current());
+    if (tabs.current() && tabs.current() !== tabs.defaultId) query.set("tab", tabs.current());
     if (tabs.single) query.set("single", "1");
     gw.setView(query.toString());
   }
@@ -227,7 +197,6 @@
   var rootKey = null;
   var choiceList = [];
   var keys = {};
-  var seen = null;
   var last = null;
   var reading = false;
   var again = false;
@@ -253,43 +222,19 @@
     if (newest) text.append(" · last entry ", dom.time(newest.at, now));
   }
 
-  /** Chats drawn under Running now. */
-  var RUNNING_LENGTH = 6;
-  /** Tasks drawn under Recently done. */
-  var DONE_LENGTH = 6;
-
-  /** Everything on the page from one read of the arc. New entry ids drop into their lanes; the first read lands settled. */
+  /** Everything on the page from one read of the arc. */
   function draw(read, now) {
     var tree = read.tree;
-    var items = read.waiting.items;
-    var fresh = new Set();
-    read.entries.forEach(function (e) {
-      if (seen && !seen.has(e.id)) fresh.add(e.id);
-    });
-    seen = new Set(read.entries.map(function (e) {
-      return e.id;
-    }));
     var top = tree.sessions[0];
     // The arc is named as its own chat is, never by an id (#261's names, and a lead's label as "Arc lead").
     arcName = model.nameOf(top, null, model.divisionNamesOf(tree));
     byId("arc-title").textContent = headerTitle();
-    message.update(top ? { key: tree.rootKey || top.key, name: arcName } : null);
-    // A needs read that failed is null: the card says it could not be read, and never claims all clear.
-    needs.update(read.needs ? model.needsOf(tree, read.needs.items, now) : null, read.needs ? read.needs.truncated : false, now, now);
-    lastAt = now;
-    var picture = timeline.timelineOf({ tree: tree, waitingItems: items, entries: read.entries, from: now - (timeline.WINDOW_MIN + 5) * MINUTE, now: now });
-    lanes.update({ lanes: model.lanesOf(tree, items), marks: picture.marks, threads: picture.threads, fresh: fresh, now: now });
-    var inFlight = model.runningOf(tree, read.entries);
-    running.update(inFlight, RUNNING_LENGTH, now);
-    holds.update(model.holdsOf(tree, items), now);
-    done.update(model.doneOf(tree, read.entries, DONE_LENGTH), now);
     Object.keys(pages).forEach(function (id) {
       pages[id].update(read, now);
     });
     recount();
     byId("truncated").hidden = !tree.truncated;
     liveText(now);
-    checkJump();
   }
 
   function readArc() {
@@ -309,7 +254,6 @@
           notice(read.message);
           return;
         }
-        if (read.tree.rootKey !== rootKey) seen = null;
         rootKey = read.tree.rootKey;
         keys = {};
         read.tree.sessions.forEach(function (s) {
@@ -336,7 +280,6 @@
     chat = key;
     saveView();
     rootKey = null;
-    seen = null;
     readArc();
   }
 
@@ -373,21 +316,16 @@
     }, REREAD_DELAY_MS);
   }
 
-  /** Enters no-arc mode cleanly: hides arc-only tabs and Now's arc controls, clears stale arc state. */
+  /** Enters no-arc mode cleanly: hides arc-only tabs and timeline, clears stale arc state. */
   function enterNoArc() {
     var now = Date.now();
     last = null;
     rootKey = null;
     arcName = "";
-    seen = null;
     keys = {};
     applyHasArc(false);
     notice("");
-    message.update(null);
-    needs.update([], false, now, now);
-    running.update([], RUNNING_LENGTH, now);
-    holds.update({ blocked: [], onHold: [] }, now);
-    done.update([], now);
+    if (pages.activity && typeof pages.activity.update === "function") pages.activity.update(null, now);
     byId("truncated").hidden = true;
     liveText(now);
     if (tabs.current() === "activity" && pages.activity && typeof pages.activity.shown === "function") {
@@ -418,7 +356,8 @@
     liveText(Date.now());
     // Every time the connection comes up, the first time included: what changed while it was down was missed.
     if (next !== "connected") return;
-    if (tabs.current() === "activity" && pages.activity && pages.activity.shown) pages.activity.shown();
+    var active = tabs.current();
+    if (active && pages[active] && typeof pages[active].shown === "function") pages[active].shown();
     load();
   }
 
@@ -452,7 +391,6 @@
     chat = null;
     rootKey = null;
     arcName = "";
-    seen = null;
     keys = {};
     last = null;
     choiceList = [];
@@ -464,56 +402,21 @@
     if (gw && status === "connected") load();
   }
 
-  /** When the arc was last read: the calm card's "checked at". */
-  var lastAt = 0;
-
-  /** A question whose deadline has passed since the last read leaves Needs you and the counts on the clock's step. */
-  function expireNeeds(now) {
-    if (!last || !last.needs) return;
-    var open = model.needsOf(last.tree, last.needs.items, now);
-    if (open.length === needs.count()) return;
-    needs.update(open, last.needs.truncated, now, lastAt || now);
-    recount();
-  }
-
   function tick() {
     if (document.hidden) return;
     var now = Date.now();
-    expireNeeds(now);
-    lanes.step(now, false);
-    needs.ages(now);
+    if (pages.activity && typeof pages.activity.step === "function") pages.activity.step(now, false);
     dom.retime(document, now);
     liveText(now);
   }
 
-  /** On one column, a pill brings Needs you back once it has scrolled away while something waits. */
-  function checkJump() {
-    var open = needs.count();
-    jump.querySelector(".count").textContent = String(open);
-    jump.setAttribute("aria-label", "Back to Needs you, " + open + " waiting");
-    var away = needs.el.getBoundingClientRect().bottom < 0;
-    jump.hidden = tabs.current() !== "now" || layout.mode() !== "one" || !open || !away;
-  }
-
-  jump.addEventListener("click", function () {
-    needs.el.scrollIntoView({ behavior: dom.reduce ? "auto" : "smooth", block: "start" });
-    needs.el.querySelector("h2").focus({ preventScroll: true });
-  });
-  window.addEventListener("scroll", checkJump, { passive: true });
   document.addEventListener("visibilitychange", function () {
     if (document.hidden) return;
-    lanes.step(Date.now(), true);
-    dom.retime(document, Date.now());
+    var now = Date.now();
+    if (pages.activity && typeof pages.activity.step === "function") pages.activity.step(now, true);
+    dom.retime(document, now);
   });
   window.setInterval(tick, STEP_MS);
-  if (window.ResizeObserver) {
-    new window.ResizeObserver(function () {
-      layout.apply(stage.clientWidth);
-      lanes.measure(Date.now());
-      checkJump();
-    }).observe(stage);
-  }
-  lanes.measure(Date.now());
 
   if (!window.PlayerOne) return;
   liveText(Date.now());
@@ -525,10 +428,8 @@
       syncContext(context);
       byId("arc-title").textContent = headerTitle();
       if (typeof window.PlayerOne.onContextChange === "function") window.PlayerOne.onContextChange(onContext);
-      // A place that remembers a page this app no longer has (the Inbox tab, or one of its entries, before the Inbox
-      // became its own page) opened on Now: it remembers Now from here on, so it never carries the old page anywhere
-      // (moved to a page, the old address would open the Inbox). A tab only hidden for now (no arc) stays remembered.
-      var openedTab = opened.get("tab");
+      // A place that remembers a retired page (Now, Inbox, or an inbox entry) lands on its replacement and saves the
+      // new view so it forgets the old tab. A tab only hidden for now (no arc) stays remembered.
       var known = window.ArcLiveTabs.TABS.some(function (tab) {
         return tab.id === openedTab;
       });

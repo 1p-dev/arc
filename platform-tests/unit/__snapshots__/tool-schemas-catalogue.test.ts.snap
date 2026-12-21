@@ -1942,7 +1942,7 @@ exports[`tool schemas as data > exports byte-identical schema objects 1`] = `
       },
       "tab": {
         "type": "string",
-        "description": "prefer with panel tab: the app's own name for the tab, such as now, organization or decisions for arc-live."
+        "description": "prefer with panel tab: the app's own name for the tab, such as organization or decisions for arc-live."
       },
       "place": {
         "type": "string",

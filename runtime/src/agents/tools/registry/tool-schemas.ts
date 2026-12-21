@@ -1319,7 +1319,7 @@ export const AppsInput = {
     tab: {
       type: "string",
       description:
-        "prefer with panel tab: the app's own name for the tab, such as now, organization or decisions for arc-live.",
+        "prefer with panel tab: the app's own name for the tab, such as organization or decisions for arc-live.",
     },
     place: {
       type: "string",
