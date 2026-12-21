@@ -553,7 +553,8 @@ export async function enqueueComposerQueueMessage(params: {
   // unstamped pool is refused again at dispatch.
   const requestsPool =
     parsedSessionOverrides.value !== undefined &&
-    (parsedSessionOverrides.value.poolId !== undefined || parsedSessionOverrides.value.poolCoversChildren !== undefined);
+    (parsedSessionOverrides.value.poolId !== undefined ||
+      parsedSessionOverrides.value.poolCoversChildren !== undefined);
   const { editor, steerProvenance: editorSteerProvenance } = composerRowEditor(params.client, canonicalKey);
   if (requestsPool && (editorSteerProvenance === undefined || hostedOwner)) {
     return {
