@@ -8,6 +8,7 @@ export const MAX_PROXY_FAILURE_BODY_CHARS = 300;
 
 export type CapturedUpstreamFailure = {
   status?: number;
+  headers?: Headers;
   retryAfterHeader?: string;
   retryAfterMs?: number;
   destination?: string;
@@ -117,6 +118,7 @@ function ensureFetchObserver(): void {
             const retryAfterMs = parseRetryAfterHeaderMs(rawRetryAfter);
             slot.captured = {
               status: res.status,
+              headers: new Headers(res.headers),
               ...(retryAfterHeader ? { retryAfterHeader } : {}),
               ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
               ...(destination ? { destination } : {}),
@@ -166,6 +168,7 @@ export function readProxyStreamFailure(stream: object | undefined): CapturedUpst
 /** Structured error thrown when a proxied model stream reports an upstream error event. */
 export class ProxyUpstreamError extends Error {
   readonly status?: number;
+  readonly headers?: Headers;
   readonly retryAfterHeader?: string;
   readonly retryAfterMs?: number;
   readonly destination?: string;
@@ -175,6 +178,7 @@ export class ProxyUpstreamError extends Error {
     message: string,
     params?: {
       status?: number;
+      headers?: Headers;
       retryAfterHeader?: string;
       retryAfterMs?: number;
       destination?: string;
@@ -185,6 +189,7 @@ export class ProxyUpstreamError extends Error {
     super(message, params?.cause !== undefined ? { cause: params.cause } : undefined);
     this.name = "ProxyUpstreamError";
     this.status = params?.status;
+    this.headers = params?.headers;
     this.retryAfterHeader = params?.retryAfterHeader;
     this.retryAfterMs = params?.retryAfterMs;
     this.destination = params?.destination;
@@ -417,12 +422,73 @@ export function proxyErrorFromAssistantMessage(
   const body = stripLeadingStatusPrefix(rawMessage);
   return new ProxyUpstreamError(rawMessage, {
     ...(status !== undefined ? { status } : {}),
+    ...(captured?.headers ? { headers: captured.headers } : {}),
     ...(retryAfterHeader ? { retryAfterHeader } : {}),
     ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
     ...(captured?.destination ? { destination: captured.destination } : {}),
     ...(body ? { body } : {}),
     ...(captured?.networkError !== undefined ? { cause: captured.networkError } : {}),
   });
+}
+
+/**
+ * Extract only real HTTP response headers attached to an error/cause chain.
+ * Never synthesizes a `retry-after` header from message or body text.
+ */
+export function extractFailureHeaders(error: unknown): Headers {
+  const headers = new Headers();
+  const seen = new Set<object>();
+  let current: unknown = error;
+  while (current && typeof current === "object" && !seen.has(current)) {
+    seen.add(current);
+    const rawHeaders = (current as { headers?: unknown }).headers;
+    if (rawHeaders instanceof Headers) {
+      for (const [k, v] of rawHeaders.entries()) {
+        if (!headers.has(k)) {
+          headers.set(k, v);
+        }
+      }
+    } else if (rawHeaders && typeof rawHeaders === "object") {
+      for (const [k, v] of Object.entries(rawHeaders as Record<string, unknown>)) {
+        if (headers.has(k)) {
+          continue;
+        }
+        if (typeof v === "string") {
+          headers.set(k, v);
+        } else if (Array.isArray(v) && typeof v[0] === "string") {
+          headers.set(k, v[0]);
+        } else if (typeof v === "number" && Number.isFinite(v)) {
+          headers.set(k, String(v));
+        }
+      }
+    }
+    current = (current as { cause?: unknown }).cause;
+  }
+  return headers;
+}
+
+/**
+ * Parse a Retry-After delay strictly from real HTTP response headers (`retry-after` or `retry-after-ms`),
+ * never from error message or body text.
+ */
+export function parseRealRetryAfterMsFromHeaders(headers: Headers, now = Date.now()): number | undefined {
+  const rawRetryAfter = headers.get("retry-after");
+  const fromSecondsOrDate = parseRetryAfterHeaderMs(rawRetryAfter, now);
+  if (fromSecondsOrDate !== undefined) {
+    return fromSecondsOrDate;
+  }
+  const rawMs = headers.get("retry-after-ms")?.trim();
+  if (rawMs && /^\d+$/.test(rawMs)) {
+    const ms = Number(rawMs);
+    if (Number.isFinite(ms) && ms >= 0) {
+      return ms;
+    }
+  }
+  return undefined;
+}
+
+export function extractFailureBody(error: unknown): string {
+  return extractRawBodyText(error) ?? "";
 }
 
 const QUOTA_BODY_RE =
