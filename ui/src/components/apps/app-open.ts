@@ -149,6 +149,21 @@ export function resolveDefaultAgentIdFromList(payload: unknown): string | null {
   return flaggedDefault;
 }
 
+/**
+ * Resolves a `new-chat` target agent id against an `agents.list` payload:
+ * - `""` resolves to the install's validated default agent id;
+ * - a named ref resolves only when listed in `agents` (and a valid plain agent id).
+ * Fails closed (`null`) for any unlisted, hidden, or invalid agent, or an unreadable payload.
+ */
+export function resolveNewChatAgentIdFromList(payload: unknown, ref: string): string | null {
+  if (ref === "") return resolveDefaultAgentIdFromList(payload);
+  if (!isPlainAgentId(ref)) return null;
+  if (!payload || typeof payload !== "object") return null;
+  const { agents } = payload as { agents?: unknown };
+  if (!Array.isArray(agents)) return null;
+  return agents.some((row) => (row as { id?: unknown } | null)?.id === ref) ? ref : null;
+}
+
 function readRef(kind: AppOpenKind, ref: string): string | null {
   if (kind === "chat" || kind === "session") return readSessionKey(ref);
   if (kind === "agent") return isPlainAgentId(ref) ? ref : null;
@@ -231,8 +246,8 @@ export type PageOpenCheckOptions = {
    * project or a project's own app. Never read from the frame.
    */
   allowAllProjects?: () => boolean;
-  /** Receives the validated default agent id from `agents.list` when a `new-chat` ask carries an empty `ref`. */
-  onDefaultAgent?: (agentId: string) => void;
+  /** Receives the validated agent id from `agents.list` for a `new-chat` ask (default for `""`, or listed named ref). */
+  onResolvedAgent?: (agentId: string) => void;
 };
 
 /**
@@ -303,14 +318,10 @@ export function pageOpenCheck(
     if (ask.kind === "new-chat") {
       const res = await uiRequest("agents.list", {});
       if (!res.ok) return false;
-      if (ask.ref === "") {
-        const defaultId = resolveDefaultAgentIdFromList(res.payload);
-        if (!defaultId) return false;
-        options?.onDefaultAgent?.(defaultId);
-        return true;
-      }
-      const agents = (res.payload as { agents?: unknown } | undefined)?.agents;
-      return Array.isArray(agents) && agents.some((agent) => (agent as { id?: unknown } | null)?.id === ask.ref);
+      const agentId = resolveNewChatAgentIdFromList(res.payload, ask.ref);
+      if (!agentId) return false;
+      options?.onResolvedAgent?.(agentId);
+      return true;
     }
     const res = await uiRequest("job.get", { jobId: ask.ref });
     const job = res.ok ? (res.payload as { job?: unknown } | undefined)?.job : null;

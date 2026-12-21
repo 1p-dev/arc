@@ -59,10 +59,16 @@ export type AppOpenPlace = {
   phone?: boolean;
   /** Current project scope passed through to `startChat` when starting a `new-chat`. */
   projectId?: string;
-  /** Install's validated default agent id (never hardcoded to `"main"`), used when a `new-chat` ask has `ref: ""`. */
-  defaultAgentId?: string;
-  /** Fallback resolver when `defaultAgentId` is not cached yet (e.g. a popped-out window message). */
-  resolveDefaultAgentId?: () => Promise<string | null>;
+  /**
+   * Agent id already verified against `agents.list` for this `new-chat` ask (e.g. by `pageOpenCheck` in
+   * `useAppSession`). Used only when `ask.ref === ""` or `verifiedAgentId === ask.ref`.
+   */
+  verifiedAgentId?: string;
+  /**
+   * Checks a `new-chat` ask's `ref` (`""` for the install's default agent, or a named agent id) against
+   * `agents.list`, returning the validated agent id or `null` (fail closed) if unlisted or hidden.
+   */
+  resolveAgentId?: (ref: string) => Promise<string | null>;
   /** Opens a fresh chat with a starting prompt and optional pinned skills (`useStartChat`). */
   startChat?: (options: StartChatOptions) => Promise<void>;
 };
@@ -79,27 +85,29 @@ export function openInThisWindow(
   if (ask.kind === "inbox" && place.phone) return navigate(appOpenPath({ kind: "inbox", ref: ask.ref }));
   if (ask.kind === "inbox") return openInbox(ask.ref || null);
   if (ask.kind === "new-chat") {
-    if (ask.prompt !== undefined) {
-      const startChat = place.startChat;
-      if (!startChat) return;
-      const runWithAgent = (agentId: string | null | undefined) => {
-        if (!agentId) return;
-        void startChat({
-          prompt: ask.prompt as string,
+    const runWithAgent = (agentId: string | null | undefined) => {
+      if (!agentId) return;
+      if (ask.prompt !== undefined) {
+        if (!place.startChat) return;
+        void place.startChat({
+          prompt: ask.prompt,
           agentId,
           projectId: place.projectId,
           skills: ask.skills,
         }).catch(() => undefined);
-      };
-      const knownAgent = ask.ref || place.defaultAgentId;
-      if (knownAgent) {
-        runWithAgent(knownAgent);
-      } else if (place.resolveDefaultAgentId) {
-        void place.resolveDefaultAgentId().then(runWithAgent, () => undefined);
+        return;
       }
-      return;
+      navigate(appOpenPath({ kind: "new-chat", ref: agentId }));
+    };
+    const preverified =
+      place.verifiedAgentId && (ask.ref === "" || place.verifiedAgentId === ask.ref)
+        ? place.verifiedAgentId
+        : null;
+    if (preverified) {
+      runWithAgent(preverified);
+    } else if (place.resolveAgentId) {
+      void place.resolveAgentId(ask.ref).then(runWithAgent, () => undefined);
     }
-    navigate(appOpenPath({ kind: "new-chat", ref: ask.ref || place.defaultAgentId || "" }));
     return;
   }
   if (ask.draft !== undefined) offerChatDraft(ask.ref, ask.draft);

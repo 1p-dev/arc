@@ -83,7 +83,7 @@ function AppPageBody({
               pretend={pretend}
               allowAllProjects={allowAllProjects}
               initialQuery={search}
-              onOpen={(ask, info) => openApp(ask, { context: info?.context, defaultAgentId: info?.defaultAgentId, projectId })}
+              onOpen={(ask, info) => openApp(ask, { context: info?.context, verifiedAgentId: info?.verifiedAgentId, projectId })}
               onState={onState}
               menuInCorner
             />

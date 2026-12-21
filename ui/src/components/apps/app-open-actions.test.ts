@@ -47,7 +47,7 @@ describe("opening an allowed ask in this window", () => {
     expect(heard.seen).toEqual([{ sessionKey: KEY, text: "The second logo." }]);
   });
 
-  it("starts a new chat through startChat with the install's main agent, current projectId, prompt and skills", async () => {
+  it("starts a new chat through startChat with a verified agent id, current projectId, prompt and skills", async () => {
     const navigate = vi.fn();
     const startChat = vi.fn(async () => undefined);
     const heard = offered();
@@ -56,7 +56,7 @@ describe("opening an allowed ask in this window", () => {
       navigate,
       window,
       undefined,
-      { projectId: "proj-a", defaultAgentId: "nova", startChat },
+      { projectId: "proj-a", verifiedAgentId: "nova", startChat },
     );
     await Promise.resolve();
     heard.stop();
@@ -70,15 +70,22 @@ describe("opening an allowed ask in this window", () => {
     expect(heard.seen).toEqual([]);
   });
 
-  it("falls back to resolveDefaultAgentId when defaultAgentId is not cached, and never hardcodes main", async () => {
+  it("checks both empty and named new-chat refs through resolveAgentId and fails closed on unlisted or hidden agents", async () => {
     const navigate = vi.fn();
     const startChat = vi.fn(async () => undefined);
+    const listed = new Set(["aria", "arc-coder"]);
+    const resolveAgentId = vi.fn(async (ref: string) => {
+      if (ref === "") return "aria";
+      return listed.has(ref) ? ref : null;
+    });
+
+    // Empty ref resolves to the install's default agent.
     openInThisWindow(
       { kind: "new-chat", ref: "", prompt: "Help me start an arc.", skills: ["arc-router"] },
       navigate,
       window,
       undefined,
-      { projectId: "proj-b", resolveDefaultAgentId: async () => "aria", startChat },
+      { projectId: "proj-b", resolveAgentId, startChat },
     );
     await Promise.resolve();
     await Promise.resolve();
@@ -89,17 +96,55 @@ describe("opening an allowed ask in this window", () => {
       skills: ["arc-router"],
     });
 
+    // Listed named ref is checked and allowed.
     startChat.mockClear();
     openInThisWindow(
-      { kind: "new-chat", ref: "", prompt: "Help me start an arc.", skills: ["arc-router"] },
+      { kind: "new-chat", ref: "arc-coder", prompt: "Help me review this." },
       navigate,
       window,
       undefined,
-      { projectId: "proj-b", resolveDefaultAgentId: async () => null, startChat },
+      { projectId: "proj-b", resolveAgentId, startChat },
     );
     await Promise.resolve();
     await Promise.resolve();
+    expect(resolveAgentId).toHaveBeenCalledWith("arc-coder");
+    expect(startChat).toHaveBeenCalledWith({
+      prompt: "Help me review this.",
+      agentId: "arc-coder",
+      projectId: "proj-b",
+      skills: undefined,
+    });
+
+    // Unlisted/hidden named ref MUST be refused (with or without prompt, and even if a different verifiedAgentId is passed).
+    startChat.mockClear();
+    navigate.mockClear();
+    openInThisWindow(
+      { kind: "new-chat", ref: "hidden-agent", prompt: "Help me start an arc.", skills: ["arc-router"] },
+      navigate,
+      window,
+      undefined,
+      { projectId: "proj-b", verifiedAgentId: "aria", resolveAgentId, startChat },
+    );
+    openInThisWindow(
+      { kind: "new-chat", ref: "hidden-agent" },
+      navigate,
+      window,
+      undefined,
+      { projectId: "proj-b", resolveAgentId, startChat },
+    );
+    // And with no verifier at all, a named ref fails closed instead of bypassing agents.list.
+    openInThisWindow(
+      { kind: "new-chat", ref: "hidden-agent", prompt: "Help me start an arc." },
+      navigate,
+      window,
+      undefined,
+      { projectId: "proj-b", startChat },
+    );
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(resolveAgentId).toHaveBeenCalledWith("hidden-agent");
     expect(startChat).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
   });
 });
 

@@ -10,6 +10,7 @@ import {
   createAppOpener,
   pageOpenCheck,
   readAppOpen,
+  resolveNewChatAgentIdFromList,
   type AppOpenAsk,
   type AppOpenKind,
 } from "./app-open";
@@ -308,18 +309,21 @@ describe("starting a new chat from an app (new-chat)", () => {
     expect(readAppOpen(message)).toBeNull();
   });
 
-  it("validates new-chat against agents.list, resolving a differently named default agent for an empty ref", async () => {
+  it("validates new-chat against agents.list, resolving both a differently named default agent and listed named agents", async () => {
     const resolved: string[] = [];
     const uiRequest = vi.fn(async () =>
       ({ type: "res", id: "1", ok: true, payload: { defaultId: "nova", agents: [{ id: "nova", name: "Nova" }, { id: "arc-coder", name: "Coder" }] } }) as ResponseFrame,
     );
-    const check = pageOpenCheck(uiRequest, "proj-a", { onDefaultAgent: (id) => resolved.push(id) });
+    const check = pageOpenCheck(uiRequest, "proj-a", { onResolvedAgent: (id) => resolved.push(id) });
 
     await expect(check({ kind: "new-chat", ref: "", prompt: "Help me start an arc.", skills: ["arc-router"] })).resolves.toBe(true);
-    expect(resolved).toEqual(["nova"]);
     await expect(check({ kind: "new-chat", ref: "arc-coder", prompt: "Hi" })).resolves.toBe(true);
     await expect(check({ kind: "new-chat", ref: "missing-agent", prompt: "Hi" })).resolves.toBe(false);
+    expect(resolved).toEqual(["nova", "arc-coder"]);
     expect(uiRequest).toHaveBeenCalledWith("agents.list", {});
+    expect(resolveNewChatAgentIdFromList({ defaultId: "nova", agents: [{ id: "nova" }] }, "hidden-agent")).toBeNull();
+    expect(resolveNewChatAgentIdFromList({ defaultId: "nova", agents: [{ id: "nova" }] }, "nova")).toBe("nova");
+    expect(resolveNewChatAgentIdFromList({ defaultId: "nova", agents: [{ id: "nova" }] }, "")).toBe("nova");
   });
 
   it("refuses new-chat with an empty ref when agents.list has no valid default agent or refuses", async () => {

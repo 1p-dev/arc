@@ -140,7 +140,7 @@ function AppTabBodyIn({
               openApp(ask, {
                 onWorkspaceOpen,
                 context: info?.context,
-                defaultAgentId: info?.defaultAgentId,
+                verifiedAgentId: info?.verifiedAgentId,
                 projectId,
               })
             }

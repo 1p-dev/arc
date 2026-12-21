@@ -64,6 +64,7 @@ vi.mock("@/components/apps/AppFrame", () => ({
 }));
 
 import AppPage from "@/pages/AppPage";
+import { AppWindowOpenListener } from "@/components/apps/AppWindowOpenListener";
 
 const res = (payload: unknown): ResponseFrame => ({ type: "res", id: "1", ok: true, payload });
 
@@ -292,11 +293,18 @@ describe("an app asking its page to open something", () => {
     expect(readComposerDraft(sessionKey)).toBeNull();
   });
 
-  it("refuses a new-chat ask when agents.list has no valid default agent", async () => {
+  it("refuses a new-chat ask when agents.list has no valid default agent or names an unlisted agent", async () => {
     gw.answers["agents.list"] = res({ defaultId: "missing", agents: [{ id: "nova", name: "Nova" }] });
     await openApp();
     fromApp({ t: "open", kind: "new-chat", ref: "", prompt: "Help me start an arc.", skills: ["arc-router"] });
     await waitFor(() => expect(callsOf("agents.list")).toHaveLength(1));
+    await settle();
+    stillOnApp();
+    expect(callsOf("session_index.assignInitial")).toEqual([]);
+
+    aSecondLater();
+    fromApp({ t: "open", kind: "new-chat", ref: "hidden-agent", prompt: "Help me start an arc.", skills: ["arc-router"] });
+    await waitFor(() => expect(callsOf("agents.list")).toHaveLength(2));
     await settle();
     stillOnApp();
     expect(callsOf("session_index.assignInitial")).toEqual([]);
@@ -407,5 +415,46 @@ describe("an app asking its page to open an outside page (link, A-1126-29)", () 
     await waitFor(() => expect(windowOpen).toHaveBeenCalledTimes(1));
     await settle();
     expect(windowOpen.mock.calls).toEqual([["https://example.com/0", "_blank", "noopener,noreferrer"]]);
+  });
+});
+
+describe("an app's own window handing a new-chat ask to the main window (AppWindowOpenListener)", () => {
+  it("checks a named ref against agents.list, refusing an unlisted agent and opening a listed one", async () => {
+    gw.answers["agents.list"] = res({
+      defaultId: "nova",
+      agents: [{ id: "nova", name: "Nova" }],
+    });
+    render(
+      <MemoryRouter initialEntries={["/"]}>
+        <AppWindowOpenListener />
+        <Routes>
+          <Route path="/" element={<p>Main window</p>} />
+          <Route path="*" element={<Elsewhere />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    const postFromAppWindow = (ask: unknown) => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          origin: window.location.origin,
+          source: window,
+          data: { type: APP_WINDOW_OPEN_MESSAGE, ask },
+        }),
+      );
+    };
+
+    // Unlisted/hidden named agent must be checked against agents.list and refused.
+    postFromAppWindow({ kind: "new-chat", ref: "hidden-agent", prompt: "Help me start an arc.", skills: ["arc-router"] });
+    await waitFor(() => expect(callsOf("agents.list")).toHaveLength(1));
+    await settle();
+    expect(screen.getByText("Main window")).toBeInTheDocument();
+    expect(screen.queryByText(/^At /)).toBeNull();
+    expect(callsOf("session_index.assignInitial")).toEqual([]);
+
+    // Listed named agent passes agents.list and starts the chat through useStartChat.
+    postFromAppWindow({ kind: "new-chat", ref: "nova", prompt: "Help me start an arc.", skills: ["arc-router"] });
+    expect(await screen.findByText(/^At \/chat\/agent\/nova\/aa\//)).toBeInTheDocument();
+    expect(callsOf("agents.list")).toHaveLength(2);
   });
 });
