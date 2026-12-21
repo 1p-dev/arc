@@ -206,6 +206,10 @@ Restart Colima, then run the smoke check:
   %s
   cd %s && ./smoke-check.sh'
 
+MSG_REMOTE_DOCKER_REFUSED_FMT='Refusing to install on a remote Docker endpoint (%s). Switch to a local Docker context (for example: docker context use default, or unset DOCKER_HOST), or re-run with --allow-remote-docker if that remote machine is where you want to install Arc.'
+
+MSG_UPGRADE_REMOTE_CHECK_NEXT='Note: the installed upgrade.sh does not yet support --allow-remote-docker; the remote-Docker check starts with the next upgrade.'
+
 # ============================================================================
 # DEFAULTS AND CONSTANTS
 # ============================================================================
@@ -252,6 +256,7 @@ OPT_UPGRADE_VERSION=""
 OPT_NON_INTERACTIVE=0
 OPT_SKIP_SMOKE=0
 OPT_FORCE_PREFLIGHT=0
+OPT_ALLOW_REMOTE_DOCKER=0
 OPT_DRY_RUN=0
 OPT_OS_OVERRIDE=""
 OPT_TARBALL_URL=""
@@ -314,6 +319,7 @@ Options:
   --non-interactive, -y     Do not prompt; require missing mandatory values via flags/env
   --skip-smoke              Skip ./smoke-check.sh after start
   --force-preflight         Continue despite low RAM or disk warning
+  --allow-remote-docker     Allow installing on a remote Docker endpoint (ssh:// or non-local tcp://)
   --dry-run                 Print steps without changing the system
   --os <os>                 Override OS detection for --dry-run (linux|macos|wsl2|windows)
   --api-base-url <url>      Override GitHub API base URL for latest-release lookup (staging/tests)
@@ -537,6 +543,7 @@ COMPOSE_UNSET_VARS=(
   INDEXING_MAX_FILE_BYTES
   INDEXING_CONCURRENCY
   CHUNK_SUMMARY_CONCURRENCY
+  LLM_REQUEST_TIMEOUT_SECS
   VOICE_BOT_URL
   VOICE_BOT_PUBLIC_URL
   VOICE_BOT_LOG_LEVEL
@@ -1060,6 +1067,110 @@ colima_profile_from_name() {
   esac
 }
 
+# Resolve the effective Docker daemon endpoint: DOCKER_HOST if set, else the
+# active Docker context's endpoint.
+resolve_docker_endpoint() {
+  if [[ -n "${DOCKER_HOST:-}" ]]; then
+    printf '%s' "$DOCKER_HOST"
+    return 0
+  fi
+  if command -v docker >/dev/null 2>&1; then
+    run_docker context inspect --format '{{.Endpoints.docker.Host}}' 2>/dev/null | head -n 1 | tr -d '\r\n' || true
+  fi
+}
+
+# Return 0 if the Docker endpoint is local (empty, unix://, npipe://, or tcp://
+# targeting localhost, 127.0.0.1, or ::1). Return 1 for any remote endpoint.
+is_local_docker_endpoint() {
+  local raw="$1"
+  raw="${raw#"${raw%%[![:space:]]*}"}"
+  raw="${raw%"${raw##*[![:space:]]}"}"
+  [[ -z "$raw" ]] && return 0
+
+  if [[ "$raw" != *"://"* ]]; then
+    return 1
+  fi
+  local scheme rest authority host
+  scheme="$(printf '%s' "${raw%%://*}" | tr '[:upper:]' '[:lower:]')"
+  rest="${raw#*://}"
+  case "$scheme" in
+    unix|npipe)
+      return 0
+      ;;
+    tcp)
+      authority="${rest%%/*}"
+      authority="${authority%%\?*}"
+      authority="${authority%%#*}"
+      authority="${authority##*@}"
+      if [[ "$authority" == \[*\]* ]]; then
+        host="${authority#\[}"
+        host="${host%%\]*}"
+      elif [[ "$authority" == *:*:* ]]; then
+        host="$authority"
+      else
+        host="${authority%%:*}"
+      fi
+      host="$(printf '%s' "$host" | tr '[:upper:]' '[:lower:]')"
+      case "$host" in
+        localhost|127.0.0.1|::1) return 0 ;;
+        *) return 1 ;;
+      esac
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+}
+
+# Format a Docker endpoint as scheme://host only (never credentials, port, or path).
+format_docker_endpoint_safe() {
+  local raw="$1"
+  raw="${raw#"${raw%%[![:space:]]*}"}"
+  raw="${raw%"${raw##*[![:space:]]}"}"
+  if [[ "$raw" != *"://"* ]]; then
+    local bare="${raw%%/*}"
+    bare="${bare%%\?*}"
+    bare="${bare%%#*}"
+    bare="${bare##*@}"
+    if [[ "$bare" == \[*\]* ]]; then
+      bare="${bare%%\]*}]"
+    elif [[ "$bare" != *:*:* ]]; then
+      bare="${bare%%:*}"
+    fi
+    printf '%s' "${bare:-<unknown>}"
+    return 0
+  fi
+  local scheme rest authority host
+  scheme="$(printf '%s' "${raw%%://*}" | tr '[:upper:]' '[:lower:]')"
+  rest="${raw#*://}"
+  authority="${rest%%/*}"
+  authority="${authority%%\?*}"
+  authority="${authority%%#*}"
+  authority="${authority##*@}"
+  if [[ "$authority" == \[*\]* ]]; then
+    host="${authority%%\]*}]"
+  elif [[ "$authority" == *:*:* ]]; then
+    host="[$authority]"
+  else
+    host="${authority%%:*}"
+  fi
+  printf '%s://%s' "$scheme" "${host:-<unknown>}"
+}
+
+check_remote_docker() {
+  if (( OPT_ALLOW_REMOTE_DOCKER == 1 )); then
+    return 0
+  fi
+  local endpoint
+  endpoint="$(resolve_docker_endpoint)"
+  if ! is_local_docker_endpoint "$endpoint"; then
+    local safe_endpoint
+    safe_endpoint="$(format_docker_endpoint_safe "$endpoint")"
+    # shellcheck disable=SC2059
+    die "$(printf "$MSG_REMOTE_DOCKER_REFUSED_FMT" "$safe_endpoint")" 1
+  fi
+}
+
 # Extract a Colima profile name from DOCKER_HOST when it points at Colima.
 colima_profile_from_docker_host() {
   local host="$1"
@@ -1082,11 +1193,13 @@ colima_active_profile() {
   [[ "$os" == "macos" ]] || return 1
   command -v colima >/dev/null 2>&1 || return 1
 
-  local docker_os docker_name docker_ctx profile=""
+  local docker_os docker_name docker_ctx docker_endpoint profile=""
   docker_os="$(run_docker info --format '{{.OperatingSystem}}' 2>/dev/null || true)"
   case "$docker_os" in
     *"Docker Desktop"*|*"OrbStack"*|*"Rancher Desktop"*) return 1 ;;
   esac
+
+  docker_endpoint="$(resolve_docker_endpoint)"
 
   # DOCKER_HOST overrides the active Docker context, so check it first when set.
   if [[ -n "${DOCKER_HOST:-}" ]]; then
@@ -1095,7 +1208,7 @@ colima_active_profile() {
       printf '%s' "$profile"
       return 0
     fi
-    if profile="$(colima_profile_from_docker_host "$DOCKER_HOST")"; then
+    if profile="$(colima_profile_from_docker_host "$docker_endpoint")"; then
       printf '%s' "$profile"
       return 0
     fi
@@ -1108,9 +1221,14 @@ colima_active_profile() {
     return 0
   fi
 
-  # For default, empty, or other contexts, require positive proof from the daemon name.
+  # For default, empty, or other contexts, require positive proof from the daemon name
+  # or a Colima socket path in the active context's endpoint.
   docker_name="$(run_docker info --format '{{.Name}}' 2>/dev/null || true)"
   if profile="$(colima_profile_from_name "$docker_name")"; then
+    printf '%s' "$profile"
+    return 0
+  fi
+  if [[ -n "$docker_endpoint" ]] && profile="$(colima_profile_from_docker_host "$docker_endpoint")"; then
     printf '%s' "$profile"
     return 0
   fi
@@ -1669,6 +1787,10 @@ parse_args() {
         OPT_FORCE_PREFLIGHT=1
         shift
         ;;
+      --allow-remote-docker)
+        OPT_ALLOW_REMOTE_DOCKER=1
+        shift
+        ;;
       --dry-run)
         OPT_DRY_RUN=1
         shift
@@ -1776,6 +1898,13 @@ main() {
       local upgrade_args=("v${upgrade_target}" "--dir" "$install_dir")
       (( OPT_DRY_RUN == 1 )) && upgrade_args+=("--dry-run")
       (( OPT_SKIP_SMOKE == 1 )) && upgrade_args+=("--skip-smoke")
+      if (( OPT_ALLOW_REMOTE_DOCKER == 1 )); then
+        if grep -q -- --allow-remote-docker "${install_dir}/upgrade.sh" 2>/dev/null; then
+          upgrade_args+=("--allow-remote-docker")
+        else
+          printf '%s\n' "$MSG_UPGRADE_REMOTE_CHECK_NEXT"
+        fi
+      fi
       [[ -n "$OPT_TARBALL_URL" ]] && upgrade_args+=("--tarball-url" "$OPT_TARBALL_URL")
       [[ -n "$OPT_FOLD_GEMINI_KEY_FILE" ]] && upgrade_args+=("--fold-gemini-key-file" "$OPT_FOLD_GEMINI_KEY_FILE")
       [[ -n "$OPT_FOLD_OPENROUTER_KEY_FILE" ]] && upgrade_args+=("--fold-openrouter-key-file" "$OPT_FOLD_OPENROUTER_KEY_FILE")
@@ -1798,6 +1927,13 @@ main() {
           local upgrade_args=("v${target_version}" "--dir" "$install_dir")
           (( OPT_DRY_RUN == 1 )) && upgrade_args+=("--dry-run")
           (( OPT_SKIP_SMOKE == 1 )) && upgrade_args+=("--skip-smoke")
+          if (( OPT_ALLOW_REMOTE_DOCKER == 1 )); then
+            if grep -q -- --allow-remote-docker "${install_dir}/upgrade.sh" 2>/dev/null; then
+              upgrade_args+=("--allow-remote-docker")
+            else
+              printf '%s\n' "$MSG_UPGRADE_REMOTE_CHECK_NEXT"
+            fi
+          fi
           [[ -n "$OPT_TARBALL_URL" ]] && upgrade_args+=("--tarball-url" "$OPT_TARBALL_URL")
           [[ -n "$OPT_FOLD_GEMINI_KEY_FILE" ]] && upgrade_args+=("--fold-gemini-key-file" "$OPT_FOLD_GEMINI_KEY_FILE")
           [[ -n "$OPT_FOLD_OPENROUTER_KEY_FILE" ]] && upgrade_args+=("--fold-openrouter-key-file" "$OPT_FOLD_OPENROUTER_KEY_FILE")
@@ -1829,6 +1965,9 @@ main() {
   if [[ -z "$FOLD_EMBED_VAR" ]] && ! can_prompt; then
     die "$MSG_FOLD_EMBEDDING_MISSING" 2
   fi
+
+  # Refuse a remote Docker endpoint before preflight, Docker setup, or downloading.
+  check_remote_docker
 
   # 5. Preflight checks (RAM, disk, tools) before installing Docker or downloading.
   run_preflight "$os" "$install_dir"

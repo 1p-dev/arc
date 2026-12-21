@@ -98,6 +98,8 @@ const FOLD_UNINDEXED_REASON_LEGEND: Record<string, string> = {
   summary_failed: "The summariser call failed. Retry it.",
   embedding_failed: "The embedding call failed. Retry it once the provider is healthy.",
   excluded_by_pattern: "An exclude pattern matched it. Deliberate.",
+  unreadable:
+    "Fold could not open or read this file (check file permissions). Settled until the file or its permissions change.",
 };
 
 /**

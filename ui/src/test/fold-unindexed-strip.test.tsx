@@ -166,7 +166,21 @@ describe("the unindexed warning strip", () => {
     render(
       <FoldUnindexedStrip
         block={block({
-          files: [file({ path: "a.json" }), file({ path: "tiny.md", size: 3, reason: "tiny_file" })],
+          files: [
+            file({ path: "a.json" }),
+            file({ path: "tiny.md", size: 3, reason: "tiny_file" }),
+            file({
+              path: "notes/secret.md",
+              size: 420,
+              reason: "unreadable",
+              failure_stage: null,
+              error: "Failed to open notes/secret.md: Permission denied (os error 13)",
+              transient: false,
+              last_attempt: "2026-12-20T11:30:00Z",
+              job_id: "<job-id>",
+              origin: "indexer",
+            }),
+          ],
         })}
         projectName="train-the-brain"
         runtimeId="rt-1"

@@ -197,7 +197,7 @@ export function listManagedFoldProjects(): ManagedFoldProject[] {
 /**
  * Whether Fold's `#44` index-health report shows any failed files that a
  * non-force reindex can retry. Deliberate skips (`tiny_file`, `file_too_large`,
- * `binary_file`, `no_chunks`, `excluded_by_pattern`) return false.
+ * `binary_file`, `no_chunks`, `excluded_by_pattern`, `unreadable`) return false.
  */
 export function foldReportHasFailedFiles(
   report: Pick<FoldIndexHealthReport, "files_failed" | "unindexed_by_reason">,
