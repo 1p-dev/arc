@@ -144,13 +144,11 @@ describe("an app instance that is not live", () => {
 });
 
 describe("the shipped components an app loads from __ui", () => {
-  it("serves the org chart and chat thread scripts and styles in any folder, as the file types they are, under the app headers", async () => {
+  it("serves the org chart scripts, styles and font in any folder, as the file types they are, under the app headers", async () => {
     const { instanceId } = harness.open(LIVE);
     for (const [file, type] of [
       ["org-chart.js", "text/javascript; charset=utf-8"],
       ["org-chart.css", "text/css; charset=utf-8"],
-      ["chat-thread.js", "text/javascript; charset=utf-8"],
-      ["chat-thread.css", "text/css; charset=utf-8"],
       ["inter-latin.woff2", "font/woff2"],
     ] as const) {
       for (const rest of [`/${APP_UI_DIR}/${file}`, `/help/${APP_UI_DIR}/${file}`]) {
@@ -172,7 +170,7 @@ describe("the shipped components an app loads from __ui", () => {
     writeFileSync(path.join(dir, APP_UI_DIR, "mine.js"), "mine()");
     const { instanceId } = harness.open(LIVE);
 
-    const first = await harness.get(instanceId, `/${APP_UI_DIR}/chat-thread.js`);
+    const first = await harness.get(instanceId, `/${APP_UI_DIR}/org-chart.js`);
     expect(first?.status).toBe(200);
     const etag = String(first?.headers.ETag ?? "");
     expect(etag).toMatch(/^"[0-9a-f]{16}"$/);
@@ -185,7 +183,7 @@ describe("the shipped components an app loads from __ui", () => {
       ["GET", "*"],
       ["HEAD", etag],
     ] as const) {
-      const notModified = await harness.get(instanceId, `/${APP_UI_DIR}/chat-thread.js`, method, header);
+      const notModified = await harness.get(instanceId, `/${APP_UI_DIR}/org-chart.js`, method, header);
       expect(notModified?.status, `${method} ${header}`).toBe(304);
       expect(notModified?.body, `${method} ${header}`).toBeUndefined();
       expect(notModified?.headers["Content-Security-Policy"], `${method} ${header}`).toBe(APP_CONTENT_SECURITY_POLICY);
@@ -195,9 +193,9 @@ describe("the shipped components an app loads from __ui", () => {
     }
 
     // Mismatched ETag re-serves 200 with full body.
-    const stale = await harness.get(instanceId, `/${APP_UI_DIR}/chat-thread.js`, "GET", '"0000000000000000"');
+    const stale = await harness.get(instanceId, `/${APP_UI_DIR}/org-chart.js`, "GET", '"0000000000000000"');
     expect(stale?.status).toBe(200);
-    expect(stale?.body?.toString()).toBe(FAKE_UI_FILES["chat-thread.js"]);
+    expect(stale?.body?.toString()).toBe(FAKE_UI_FILES["org-chart.js"]);
 
     // An app's own files (including custom files inside __ui/) and __sdk.js stay Cache-Control: no-store with no ETag.
     for (const rest of ["/", "/js/app.js", `/${APP_UI_DIR}/mine.js`, `/${APP_SDK_FILE}`]) {
@@ -254,8 +252,6 @@ describe("the shipped components an app loads from __ui", () => {
     }
     expect(appUiFileOf(`${APP_UI_DIR}/org-chart.js`)).toBe("org-chart.js");
     expect(appUiFileOf(`a/b/${APP_UI_DIR}/org-chart.css`)).toBe("org-chart.css");
-    expect(appUiFileOf(`${APP_UI_DIR}/chat-thread.js`)).toBe("chat-thread.js");
-    expect(appUiFileOf(`a/b/${APP_UI_DIR}/chat-thread.css`)).toBe("chat-thread.css");
     expect(appUiFileOf(`${APP_UI_DIR}/inter-latin.woff2`)).toBe("inter-latin.woff2");
     // The reader takes the same fixed list: a path, a traversal or an inherited name is no file, whatever is on disk.
     for (const file of [

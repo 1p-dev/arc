@@ -67,7 +67,7 @@ export function ProvidersBillLine({ accounts, quietKinds, onShow, complete }: Pr
   const quiet =
     quietKinds.length > 0 ? (
       <NoticeText data-quiet-kinds>
-        Nothing is used automatically for {listSentence(quietKinds.map((kind) => ROUTING_KIND_LABELS[kind]))}: Player One
+        Nothing is used automatically for {listSentence(quietKinds.map((kind) => ROUTING_KIND_LABELS[kind]))}: Arc
         will not pick anything for {quietKinds.length === 1 ? "it" : "them"} by itself.
       </NoticeText>
     ) : null;
@@ -84,7 +84,7 @@ export function ProvidersBillLine({ accounts, quietKinds, onShow, complete }: Pr
     return (
       <Notice data-bill-line="none">
         <Info aria-hidden="true" />
-        <NoticeText>Nothing Player One uses by itself can add to a bill.</NoticeText>
+        <NoticeText>Nothing Arc uses by itself can add to a bill.</NoticeText>
         {quiet}
       </Notice>
     );

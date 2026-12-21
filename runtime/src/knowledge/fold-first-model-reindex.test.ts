@@ -163,8 +163,8 @@ describe("foldReportHasFailedFiles", () => {
       foldReportHasFailedFiles(
         makeReport({
           files_failed: 0,
-          files_skipped: 4,
-          unindexed_by_reason: { tiny_file: 2, file_too_large: 1, binary_file: 1 },
+          files_skipped: 5,
+          unindexed_by_reason: { tiny_file: 2, file_too_large: 1, binary_file: 1, unreadable: 1 },
         }),
       ),
     ).toBe(false);

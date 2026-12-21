@@ -1,10 +1,9 @@
 /*
- * The live arc's pages as a tab row, mock-up C's: Now, Organization, Activity, Tasks and Decisions. Now opens
- * first. A page stands in its tab once it is built (`org.js`, `activity.js`, `records.js`); a page that is
- * not built yet has no tab at all, so nothing on the row promises what is not there (Frank, 25 Nov 2026: hide the tabs
- * that are not ready, and ship each as it is). With Now alone there is no row. The row is a tablist: one tab stop, and
- * the arrow keys, Home and End move between tabs and show each as they go, as a row of views does. In a narrow side
- * panel the row scrolls sideways, and the tab shown is always scrolled into it.
+ * The live arc's pages as a tab row: Organization, Activity, Tasks and Decisions. The first built tab opens first. A
+ * page stands in its tab once it is built (`org.js`, `activity.js`, `tasks.js`, `decisions.js`); a page that is not
+ * built has no tab at all. With one visible tab there is no row. The row is a tablist: one tab stop, and the arrow
+ * keys, Home and End move between tabs and show each as they go, as a row of views does. In a narrow side panel the
+ * row scrolls sideways, and the tab shown is always scrolled into it.
  *
  * Both ways (Frank, 25 Nov 2026): the whole app can be a side panel, with its row, or one page can be a panel of its
  * own. `?tab=<id>` opens at that tab, and `single=1` hides the row, so the page opened is the only one (`app.js`).
@@ -24,7 +23,6 @@
 
   /** Every tab, in order. `count` names a number the page keeps on it; `arcOnly` hides when the scope has no arc. */
   var TABS = [
-    { id: "now", name: "Now" },
     { id: "organization", name: "Organization", arcOnly: true },
     { id: "activity", name: "Activity" },
     { id: "tasks", name: "Tasks", count: "tasks", arcOnly: true },
@@ -32,27 +30,25 @@
   ];
 
   /**
-   * `nowPanel` is Now's page, tab 0; `built` holds the other pages that are built, by tab id (each `{ el }`). What waits
-   * on the operator is on the Inbox page of the main app, not a tab here. `onSelect(id)` hears each change of tab.
-   * `opts.single` hides the row for good: one page alone, as a panel of its own. Returns the row (hidden when fewer
-   * than two tabs are visible), the extra panels (excluding `nowPanel`), `counts({ tasks })`,
-   * `setHasArc(flag)`, `hasArc()`, `show(id)`, `current()`, `defaultId` and `single`.
+   * `built` holds the pages that are built, by tab id (each `{ el }`). What waits on the operator is on the Inbox page
+   * of the main app, not a tab here. `onSelect(id)` hears each change of tab. `opts.single` hides the row for good:
+   * one page alone, as a panel of its own. Returns the row (hidden when fewer than two tabs are visible), the panels,
+   * `counts({ tasks })`, `setHasArc(flag)`, `hasArc()`, `show(id)`, `current()`, `defaultId` and `single`.
    */
-  function mount(nowPanel, onSelect, built, opts) {
+  function mount(onSelect, built, opts) {
     var shown = TABS.filter(function (tab) {
-      return tab.id === "now" || !!(built && built[tab.id]);
+      return !!(built && built[tab.id]);
     });
     var single = !!(opts && opts.single);
     var hasArc = true;
     var row = h("div", { class: "tabs", role: "tablist", "aria-label": "Arc pages", hidden: single || shown.length < 2 });
     var tabs = [];
     var panels = [];
-    var extraPanels = [];
-    var defaultId = shown[0].id;
+    var defaultId = shown.length ? shown[0].id : null;
     var current = defaultId;
 
     shown.forEach(function (tab, i) {
-      var panel = tab.id === "now" ? nowPanel : built[tab.id].el;
+      var panel = built[tab.id].el;
       panel.hidden = i !== 0;
       panel.id = "panel-" + tab.id;
       panel.setAttribute("role", "tabpanel");
@@ -79,7 +75,6 @@
       button._arcOnly = !!tab.arcOnly;
       tabs.push(button);
       panels.push(panel);
-      if (tab.id !== "now") extraPanels.push(panel);
       row.appendChild(button);
     });
 
@@ -135,7 +130,7 @@
       });
     }
 
-    /** Shows or hides arc-only tabs (Organization, Tasks, Decisions). Falls back to tab 0 if the active tab hides. */
+    /** Shows or hides arc-only tabs (Organization, Tasks, Decisions). Falls back to the first visible tab if active hides. */
     function setHasArc(flag) {
       hasArc = !!flag;
       var visibleCount = 0;
@@ -147,7 +142,10 @@
       var activeIndex = shown.findIndex(function (tab) {
         return tab.id === current;
       });
-      if (activeIndex >= 0 && tabs[activeIndex].hidden) select(0, false);
+      if (activeIndex >= 0 && tabs[activeIndex].hidden) {
+        var visible = visibleIndices();
+        if (visible.length) select(visible[0], false);
+      }
     }
 
     /** Shows the tab with this id, as a click on it would; a hidden or unknown tab changes nothing. */
@@ -160,7 +158,7 @@
 
     return {
       el: row,
-      panels: extraPanels,
+      panels: panels,
       counts: counts,
       setHasArc: setHasArc,
       hasArc: function () {
