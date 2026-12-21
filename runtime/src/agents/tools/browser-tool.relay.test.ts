@@ -1216,3 +1216,97 @@ describe("parallel calls in one turn naming different tabs", () => {
     expect(node.attachTabIds).toEqual([11, 12, 13]);
   });
 });
+
+describe("re-attaching cleanly after browser.proxy reclaims the tab", () => {
+  it("keeps the warm relay across non-attaching tabs reads, and drops it locally after a page-attaching proxy call or failure", async () => {
+    const node = installFakeNode();
+    const tool = relayTool();
+
+    // 1. Escalate a call to open the CDP relay on tab 1234.
+    node.refuseProxy("SIDEKICK_UNKNOWN_COMMAND", "served over the DevTools protocol");
+    await tool.execute?.("call-1", {
+      node: BROWSER,
+      action: "act",
+      request: { kind: "evaluate", fn: "() => 1" },
+      targetId: "1234",
+    });
+    expect(node.cdpActions).toEqual(["attach"]);
+    const firstEndpoint = getCdpRelayEndpointForNode(NODE_ID);
+    expect(firstEndpoint?.closed).toBe(false);
+
+    // 2. Non-attaching proxy call (tabs) leaves the warm relay untouched.
+    node.clearProxyRefusal();
+    await tool.execute?.("call-2", { node: BROWSER, action: "tabs" });
+    expect(getCdpRelayEndpointForNode(NODE_ID)).toBe(firstEndpoint);
+    expect(firstEndpoint?.closed).toBe(false);
+
+    // 3. A page-attaching proxy call that fails (e.g. failed steps act) already reclaimed the tab
+    //    on the extension side; drop the stale local relay without sending detach so the next
+    //    relayed call attaches fresh instead of hitting SIDEKICK_TARGET_NOT_FOUND.
+    node.refuseProxy("SIDEKICK_STALE_ELEMENT", "Sidekick has attached to this tab again");
+    await expect(
+      tool.execute?.("call-3", {
+        node: BROWSER,
+        action: "act",
+        request: { kind: "click", ref: "e1" },
+        targetId: "1234",
+      }),
+    ).rejects.toThrow(/SIDEKICK_STALE_ELEMENT/);
+    expect(firstEndpoint?.closed).toBe(true);
+    expect(getCdpRelayEndpointForNode(NODE_ID)).toBeUndefined();
+    expect(node.cdpActions, "local drop never sends detach to the extension").toEqual(["attach"]);
+
+    // 4. Next relayed call attaches cleanly on the first try.
+    node.refuseProxy("SIDEKICK_UNKNOWN_COMMAND", "served over the DevTools protocol");
+    await tool.execute?.("call-4", {
+      node: BROWSER,
+      action: "act",
+      request: { kind: "evaluate", fn: "() => 2" },
+      targetId: "1234",
+    });
+    expect(node.cdpActions).toEqual(["attach", "attach"]);
+    expect(getCdpRelayEndpointForNode(NODE_ID)?.closed).toBe(false);
+  });
+
+  it("extracts prefixed SIDEKICK_UNKNOWN_COMMAND codes from gateway errors so escalation still works", async () => {
+    const node = installFakeNode();
+    // Override callGatewayTool to throw a gateway-prefixed error without structured nodeError.
+    const originalCall = browserToolTesting;
+    void originalCall;
+    node.clearProxyRefusal();
+    const callGatewayTool = vi.fn(async (_method: string, _opts: unknown, params?: unknown) => {
+      const invoke = params as { command: string; params: Record<string, unknown> };
+      if (invoke.command === "browser.proxy") {
+        throw new Error("node.invoke failed: SIDEKICK_UNKNOWN_COMMAND: evaluate uses the DevTools relay");
+      }
+      if (invoke.command === "browser.cdp") {
+        node.cdpActions.push(String(invoke.params.action));
+        if (invoke.params.action === "attach") {
+          return { payload: ATTACH };
+        }
+        return { payload: { ok: true } };
+      }
+      throw new Error(`unexpected command ${invoke.command}`);
+    });
+    browserToolTesting.setDepsForTest({
+      loadConfig: (() => ({ browser: {} })) as never,
+      listNodes: (async () => [EXTENSION_NODE]) as never,
+      callGatewayTool: callGatewayTool as never,
+      fetchBrowserJson: (async () => ({ ok: true, via: "relay" })) as never,
+      getSessionProjectId: (() => "project-1") as never,
+      getProjectDefaultBrowserProfile: (() => null) as never,
+      listProjectBrowserProfiles: (() => []) as never,
+      isBrowserLoginActive: (() => false) as never,
+      listChromeMcpSessions: (() => []) as never,
+      listNativeBrowserRuntimes: (() => []) as never,
+    });
+
+    const res = await relayTool().execute?.("call-1", {
+      node: BROWSER,
+      action: "act",
+      request: { kind: "evaluate", fn: "() => 1" },
+    });
+    expect(res?.details).toMatchObject({ ok: true, via: "relay" });
+    expect(node.cdpActions).toEqual(["attach"]);
+  });
+});

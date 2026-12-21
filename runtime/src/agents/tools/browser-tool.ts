@@ -6,6 +6,7 @@ import { CDP_RELAY_DETACH_TIMEOUT_MS, type CdpRelayEndpoint } from "../../browse
 import { runWithReattach } from "../../browser/cdp-relay/reattach.js";
 import {
   ensureCdpRelayEndpointForNode,
+  failCdpRelayEndpointForNode,
   getCdpRelayEndpointForNode,
   stopCdpRelayEndpointForNode,
   type CdpRelayNodeInvoke,
@@ -112,6 +113,7 @@ import {
 } from "./browser-tool.targets.js";
 import { type AnyAgentTool, imageResultFromFile, jsonResult, readStringParam, ToolInputError } from "./common.js";
 import { callGatewayTool } from "./gateway.js";
+import { sidekickCodeInMessage, sidekickDetailInMessage } from "./nodes-screen-capture.js";
 import { listNodes, resolveNodeIdFromList, type NodeListNode } from "./nodes-utils.js";
 import { deviceTakeOverRefusal } from "./policy/device-take-over.js";
 import { type OperatorDeviceTurn, resolveOperatorDeviceRefusal } from "./policy/operator-devices.js";
@@ -686,12 +688,21 @@ function readNodeErrorCode(err: unknown): string {
     return structured;
   }
   const message = err instanceof Error ? err.message : String(err);
-  return /^([A-Z][A-Z0-9_]{2,}):\s/.exec(message)?.[1] ?? "";
+  return /^([A-Z][A-Z0-9_]{2,}):\s/.exec(message)?.[1] ?? sidekickCodeInMessage(message)?.[0] ?? "";
 }
 
 function withoutLeadingCode(message: string, code: string): string {
   const prefix = `${code}: `;
-  return code && message.startsWith(prefix) ? message.slice(prefix.length) : message;
+  if (code && message.startsWith(prefix)) {
+    return message.slice(prefix.length);
+  }
+  if (code) {
+    const match = sidekickCodeInMessage(message);
+    if (match?.[0] === code) {
+      return sidekickDetailInMessage(message, match) ?? message;
+    }
+  }
+  return message;
 }
 
 /**
@@ -1572,6 +1583,16 @@ export function createBrowserTool(opts?: {
               });
               if (proxyRequestAttachesPage(request)) {
                 clearRelaySnapshotRefs(nodeTarget.nodeId);
+                // Any page-attaching browser.proxy call makes the extension's
+                // Playwright reclaim Chrome's single debugger from the CDP relay,
+                // leaving a gateway-side relay endpoint dead on the extension
+                // side. Drop it locally (without sending detach) so the next
+                // relayed call attaches cleanly instead of hitting
+                // SIDEKICK_TARGET_NOT_FOUND. Non-attaching calls (tabs, status)
+                // leave the warm relay untouched.
+                if (getCdpRelayEndpointForNode(nodeTarget.nodeId)) {
+                  await failCdpRelayEndpointForNode(nodeTarget.nodeId, "extension reclaimed the tab for browser.proxy");
+                }
               }
               const mapping = await persistProxyFiles(proxy.files);
               applyProxyPaths(proxy.result, mapping);
@@ -1591,6 +1612,13 @@ export function createBrowserTool(opts?: {
                 request.holdToProxy ||
                 readNodeErrorCode(err) !== SIDEKICK_UNKNOWN_COMMAND
               ) {
+                if (
+                  proxyRequestAttachesPage(request) &&
+                  readNodeErrorCode(err) !== SIDEKICK_UNKNOWN_COMMAND &&
+                  getCdpRelayEndpointForNode(nodeTarget.nodeId)
+                ) {
+                  await failCdpRelayEndpointForNode(nodeTarget.nodeId, "extension reclaimed the tab for browser.proxy");
+                }
                 throw err;
               }
               return await runRequestOverRelay(nodeTarget, request);
