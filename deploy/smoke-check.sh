@@ -93,21 +93,50 @@ run_compose() {
 }
 
 # Print ONLY the variable names (never values) expected in Fold's PID 1
-# environment: always the Compose-set wiring names, plus LLM_PROVIDER_ARC_API_KEY
-# when .env sets PLAYER_ONE_GATEWAY_TOKEN, plus any non-empty Fold LLM or
-# embedding provider settings configured in .env. Gateway-only credentials
-# (OPENAI_API_KEY, ANTHROPIC_API_KEY, ANTHROPIC_OAUTH_TOKEN) stay excluded.
+# environment: always the non-empty names from fold's environment: block in
+# docker-compose.yml plus the entrypoint-derived admin tokens, plus
+# LLM_PROVIDER_ARC_API_KEY when .env sets PLAYER_ONE_GATEWAY_TOKEN, plus any
+# non-empty Fold LLM or embedding provider settings configured in .env.
+# Gateway-only/unused keys (OPENAI_API_KEY, ANTHROPIC_API_KEY,
+# ANTHROPIC_OAUTH_TOKEN, GEMINI_API_KEY) stay excluded.
 fold_expected_env_names() {
   local env_file="$1"
+  local compose_file="$2"
   {
-    printf '%s\n' \
-      ADMIN_API_KEY \
-      DATABASE_PATH \
-      LLM_PROVIDER_ARC_BASE_URL \
-      LLM_PROVIDER_ARC_MODEL \
-      LLM_PROVIDER_ARC_TYPE \
-      PORT \
-      QDRANT_URL
+    printf '%s\n' ADMIN_API_KEY ADMIN_BOOTSTRAP_TOKEN
+    if [[ -f "$compose_file" ]]; then
+      awk '
+        /^  fold:$/ { in_fold = 1; next }
+        in_fold && /^  [a-zA-Z0-9_-]+:/ { exit }
+        in_fold && /^    environment:$/ { in_env = 1; next }
+        in_env && /^    [a-zA-Z0-9_-]+:/ { exit }
+        in_env {
+          sub(/\r$/, "")
+          if ($0 ~ /^[[:space:]]*#/ || $0 ~ /^[[:space:]]*$/) next
+          if ($0 ~ /^      [A-Za-z_][A-Za-z0-9_]*:[[:space:]]*/) {
+            line = $0
+            sub(/^      /, "", line)
+            colon = index(line, ":")
+            key = substr(line, 1, colon - 1)
+            val = substr(line, colon + 1)
+            sub(/^[[:space:]]+/, "", val)
+            if (substr(val, 1, 1) == "\"") {
+              rest = substr(val, 2)
+              q = index(rest, "\"")
+              val = (q > 0) ? substr(rest, 1, q - 1) : val
+            } else if (substr(val, 1, 1) == "\047") {
+              rest = substr(val, 2)
+              q = index(rest, "\047")
+              val = (q > 0) ? substr(rest, 1, q - 1) : val
+            } else {
+              sub(/[[:space:]]+#.*$/, "", val)
+              sub(/[[:space:]]+$/, "", val)
+            }
+            if (val != "") print key
+          }
+        }
+      ' "$compose_file"
+    fi
     if [[ -f "$env_file" ]]; then
       awk '
         {
@@ -164,7 +193,7 @@ fold_expected_env_names() {
           for (k in seen) {
             if (!seen[k]) continue
             if (k ~ /^LLM_PROVIDER_/ || \
-                k == "GOOGLE_API_KEY" || k == "GEMINI_API_KEY" || \
+                k == "GOOGLE_API_KEY" || \
                 k == "GEMINI_EMBEDDING_BASE_URL" || k == "GEMINI_EMBEDDING_MODEL" || \
                 k == "OPENROUTER_API_KEY" || k == "OPENROUTER_MODEL" || \
                 k == "OPENROUTER_EMBEDDING_MODEL" || k == "OPENROUTER_EMBEDDING_ENABLED" || \
@@ -421,7 +450,7 @@ if [[ "$CHECK_DOCKER" == "1" ]] && command -v docker >/dev/null 2>&1 && [[ -f "$
           # configured in .env actually reached Fold's PID 1 environment after the
           # allowlisted start. Compare variable names only: values never leave the
           # container or reach logs.
-          expected_fold_env_names="$(fold_expected_env_names "$SCRIPT_DIR/.env")"
+          expected_fold_env_names="$(fold_expected_env_names "$SCRIPT_DIR/.env" "$SCRIPT_DIR/docker-compose.yml")"
           fold_pid1_env_names="$("${fold_compose[@]}" exec -T fold sh -c 'tr "\n\0" " \n" < /proc/1/environ 2>/dev/null | grep -E "^[A-Za-z_][A-Za-z0-9_]*=" | cut -d= -f1 | sort -u' 2>/dev/null || true)"
           if [[ -z "$fold_pid1_env_names" ]]; then
             fail "Could not read Fold process environment names (/proc/1/environ) to verify required settings reached Fold"

@@ -2223,8 +2223,10 @@ case "$args" in
       printf '%s\n' "$STUB_FOLD_PID1_ENV_NAMES"
     else
       printf '%s\n' \
-        ADMIN_API_KEY DATABASE_PATH PORT QDRANT_URL \
-        LLM_PROVIDER_ARC_TYPE LLM_PROVIDER_ARC_BASE_URL LLM_PROVIDER_ARC_MODEL LLM_PROVIDER_ARC_API_KEY \
+        ADMIN_API_KEY ADMIN_BOOTSTRAP_TOKEN DATABASE_PATH FILE_WATCHER_ENABLED \
+        OPENROUTER_LLM_ENABLED PORT QDRANT_URL \
+        LLM_PROVIDER_ARC_TYPE LLM_PROVIDER_ARC_BASE_URL LLM_PROVIDER_ARC_MODEL \
+        LLM_PROVIDER_ARC_PRIORITY LLM_PROVIDER_ARC_API_KEY \
         GOOGLE_API_KEY OPENROUTER_API_KEY OLLAMA_URL
     fi
     ;;
@@ -4854,7 +4856,6 @@ ALLOW_FIXED_VARS=(
   FOLD_MAX_CONCURRENT_INDEX_JOBS
   JOB_MAX_CONCURRENT_INDEXING
   FOLD_PATH
-  GEMINI_API_KEY
   GEMINI_EMBEDDING_BASE_URL
   GEMINI_EMBEDDING_MODEL
   GOOGLE_API_KEY
@@ -4903,9 +4904,11 @@ ALLOW_FIXED_VARS=(
   SSL_CERT_DIR
   HTTP_PROXY
   HTTPS_PROXY
+  ALL_PROXY
   NO_PROXY
   http_proxy
   https_proxy
+  all_proxy
   no_proxy
 )
 
@@ -4916,7 +4919,6 @@ for var in "${ALLOW_FIXED_VARS[@]}"; do
     HOME) ;;
     ADMIN_API_KEY|ADMIN_BOOTSTRAP_TOKEN) allow_args+=("${var}=fold_allow001_tok") ;; # secret-scan-ok: fake test value
     GOOGLE_API_KEY) allow_args+=("GOOGLE_API_KEY=gk_allow_test") ;; # secret-scan-ok: fake test value
-    GEMINI_API_KEY) allow_args+=("GEMINI_API_KEY=gem_allow_test") ;; # secret-scan-ok: fake test value
     *) allow_args+=("${var}=val_${var}") ;;
   esac
 done
@@ -4935,6 +4937,7 @@ allow_args+=(
   "OPENAI_API_KEY=sk-gateway-hint-drop" # secret-scan-ok: fake test value
   "ANTHROPIC_API_KEY=sk-ant-gateway-hint-drop" # secret-scan-ok: fake test value
   "ANTHROPIC_OAUTH_TOKEN=ant-oauth-arc-only-drop" # secret-scan-ok: fake test value
+  "GEMINI_API_KEY=gem-unused-by-fold-drop" # secret-scan-ok: fake test value
   "TELEGRAM_BOT_TOKEN=tg-drop"
 )
 
@@ -4949,7 +4952,6 @@ for var in "${ALLOW_FIXED_VARS[@]}"; do
     HOME) assert_contains "$allow_env" "HOME=/data" "14a: allowlisted HOME=/data reaches Fold" ;;
     ADMIN_API_KEY|ADMIN_BOOTSTRAP_TOKEN) assert_contains "$allow_env" "${var}=fold_allow001_tok" "14a: allowlisted ${var} reaches Fold" ;; # secret-scan-ok: fake test value
     GOOGLE_API_KEY) assert_contains "$allow_env" "GOOGLE_API_KEY=gk_allow_test" "14a: allowlisted GOOGLE_API_KEY reaches Fold" ;; # secret-scan-ok: fake test value
-    GEMINI_API_KEY) assert_contains "$allow_env" "GEMINI_API_KEY=gem_allow_test" "14a: allowlisted GEMINI_API_KEY reaches Fold" ;; # secret-scan-ok: fake test value
     *) assert_contains "$allow_env" "${var}=val_${var}" "14a: allowlisted ${var} reaches Fold" ;;
   esac
 done
@@ -4967,6 +4969,7 @@ for denied in \
   OPENAI_API_KEY \
   ANTHROPIC_API_KEY \
   ANTHROPIC_OAUTH_TOKEN \
+  GEMINI_API_KEY \
   TELEGRAM_BOT_TOKEN; do
   assert_not_contains "$allow_env" "${denied}=" "14c: ${denied} does not reach Fold"
 done
@@ -5004,7 +5007,7 @@ argv_rc=$?
 set -e
 assert_eq "$argv_rc" "0" "14d2: entrypoint reaches final setpriv exec cleanly"
 assert_eq "$argv_out" "EXEC_ARGV: [--reuid=1000] [--regid=1000] [--clear-groups] [--no-new-privs] [/app/fold]" "14d2: final exec argv contains only fixed setpriv flags and /app/fold"
-for secret_val in fold_allow001_tok gk_allow_test gem_allow_test gw_derived_secret local-qwen must_not_reach_fold; do
+for secret_val in fold_allow001_tok gk_allow_test gem-unused-by-fold-drop gw_derived_secret local-qwen must_not_reach_fold; do
   assert_not_contains "$argv_out" "$secret_val" "14d2: env value ${secret_val} never appears in final exec argv"
 done
 
@@ -5027,6 +5030,7 @@ OLLAMA_URL=# comment immediately after equals means empty
 OPENAI_API_KEY=gateway-only-openai-hint-never-passed # secret-scan-ok: fake test value
 ANTHROPIC_API_KEY=gateway-only-anthropic-hint-never-passed # secret-scan-ok: fake test value
 ANTHROPIC_OAUTH_TOKEN=arc-only-oauth-token-never-passed # secret-scan-ok: fake test value
+GEMINI_API_KEY=unused-gemini-key-never-passed # secret-scan-ok: fake test value
 ENVEOF
 # Strip test-only secret-scan markers while keeping real inline comments intact.
 sed -i 's/ # secret-scan-ok:.*$//' "${ALLOW_SMK_DIR}/.env"
@@ -5035,7 +5039,7 @@ allow_smoke() {
   PATH="${SMK_BIN}:$PATH" SMOKE_TIMEOUT_S=1 "$@" "${ALLOW_SMK_DIR}/smoke-check.sh" http://arc.test 2>&1
 }
 
-PID1_NAMES_ALL=$'ADMIN_API_KEY\nDATABASE_PATH\nPORT\nQDRANT_URL\nLLM_PROVIDER_ARC_TYPE\nLLM_PROVIDER_ARC_BASE_URL\nLLM_PROVIDER_ARC_MODEL\nLLM_PROVIDER_ARC_API_KEY\nGOOGLE_API_KEY\nLLM_PROVIDER_LOCAL_TYPE\nLLM_PROVIDER_LOCAL_MODEL\nOPENAI_COMPAT_BASE_URL'
+PID1_NAMES_ALL=$'ADMIN_API_KEY\nADMIN_BOOTSTRAP_TOKEN\nDATABASE_PATH\nFILE_WATCHER_ENABLED\nOPENROUTER_LLM_ENABLED\nPORT\nQDRANT_URL\nLLM_PROVIDER_ARC_TYPE\nLLM_PROVIDER_ARC_BASE_URL\nLLM_PROVIDER_ARC_MODEL\nLLM_PROVIDER_ARC_PRIORITY\nLLM_PROVIDER_ARC_API_KEY\nGOOGLE_API_KEY\nLLM_PROVIDER_LOCAL_TYPE\nLLM_PROVIDER_LOCAL_MODEL\nOPENAI_COMPAT_BASE_URL'
 set +e
 out="$(allow_smoke env STUB_FOLD_PROVIDERS="$PROVIDERS_OK" STUB_FOLD_PID1_ENV_NAMES="$PID1_NAMES_ALL")"
 rc=$?
@@ -5045,15 +5049,15 @@ assert_contains "$out" "[PASS] Fold process environment received all expected Fo
 assert_not_contains "$out" "super-secret-gemini-value-never-logged" "14e: smoke-check never prints secret values on pass"
 assert_not_contains "$out" "gw-secret-token-never-logged" "14e: smoke-check never prints gateway token on pass"
 
-PID1_NAMES_MISSING_COMPOSE=$'ADMIN_API_KEY\nDATABASE_PATH\nPORT\nLLM_PROVIDER_ARC_TYPE\nLLM_PROVIDER_ARC_BASE_URL\nLLM_PROVIDER_ARC_MODEL\nLLM_PROVIDER_ARC_API_KEY\nGOOGLE_API_KEY\nLLM_PROVIDER_LOCAL_TYPE\nLLM_PROVIDER_LOCAL_MODEL\nOPENAI_COMPAT_BASE_URL'
+PID1_NAMES_MISSING_COMPOSE=$'ADMIN_API_KEY\nADMIN_BOOTSTRAP_TOKEN\nDATABASE_PATH\nFILE_WATCHER_ENABLED\nPORT\nQDRANT_URL\nLLM_PROVIDER_ARC_TYPE\nLLM_PROVIDER_ARC_BASE_URL\nLLM_PROVIDER_ARC_MODEL\nLLM_PROVIDER_ARC_PRIORITY\nLLM_PROVIDER_ARC_API_KEY\nGOOGLE_API_KEY\nLLM_PROVIDER_LOCAL_TYPE\nLLM_PROVIDER_LOCAL_MODEL\nOPENAI_COMPAT_BASE_URL'
 set +e
 out="$(allow_smoke env STUB_FOLD_PROVIDERS="$PROVIDERS_OK" STUB_FOLD_PID1_ENV_NAMES="$PID1_NAMES_MISSING_COMPOSE")"
 rc=$?
 set -e
-assert_eq "$rc" "1" "14e: smoke-check fails when a Compose-set name (QDRANT_URL) is dropped from Fold PID 1"
-assert_contains "$out" "[FAIL] Fold process environment is missing expected setting(s): QDRANT_URL" "14e: smoke-check names dropped Compose-set variable QDRANT_URL"
+assert_eq "$rc" "1" "14e: smoke-check fails when a Compose-set name (OPENROUTER_LLM_ENABLED) is dropped from Fold PID 1"
+assert_contains "$out" "[FAIL] Fold process environment is missing expected setting(s): OPENROUTER_LLM_ENABLED" "14e: smoke-check names dropped Compose-set variable OPENROUTER_LLM_ENABLED"
 
-PID1_NAMES_MISSING_ARC_KEY=$'ADMIN_API_KEY\nDATABASE_PATH\nPORT\nQDRANT_URL\nLLM_PROVIDER_ARC_TYPE\nLLM_PROVIDER_ARC_BASE_URL\nLLM_PROVIDER_ARC_MODEL\nGOOGLE_API_KEY\nLLM_PROVIDER_LOCAL_TYPE\nLLM_PROVIDER_LOCAL_MODEL\nOPENAI_COMPAT_BASE_URL'
+PID1_NAMES_MISSING_ARC_KEY=$'ADMIN_API_KEY\nADMIN_BOOTSTRAP_TOKEN\nDATABASE_PATH\nFILE_WATCHER_ENABLED\nOPENROUTER_LLM_ENABLED\nPORT\nQDRANT_URL\nLLM_PROVIDER_ARC_TYPE\nLLM_PROVIDER_ARC_BASE_URL\nLLM_PROVIDER_ARC_MODEL\nLLM_PROVIDER_ARC_PRIORITY\nGOOGLE_API_KEY\nLLM_PROVIDER_LOCAL_TYPE\nLLM_PROVIDER_LOCAL_MODEL\nOPENAI_COMPAT_BASE_URL'
 set +e
 out="$(allow_smoke env STUB_FOLD_PROVIDERS="$PROVIDERS_OK" STUB_FOLD_PID1_ENV_NAMES="$PID1_NAMES_MISSING_ARC_KEY")"
 rc=$?
@@ -5061,7 +5065,7 @@ set -e
 assert_eq "$rc" "1" "14e: smoke-check fails when derived LLM_PROVIDER_ARC_API_KEY is missing while PLAYER_ONE_GATEWAY_TOKEN is in .env"
 assert_contains "$out" "[FAIL] Fold process environment is missing expected setting(s): LLM_PROVIDER_ARC_API_KEY" "14e: smoke-check names missing LLM_PROVIDER_ARC_API_KEY"
 
-PID1_NAMES_MISSING_LLM=$'ADMIN_API_KEY\nDATABASE_PATH\nPORT\nQDRANT_URL\nLLM_PROVIDER_ARC_TYPE\nLLM_PROVIDER_ARC_BASE_URL\nLLM_PROVIDER_ARC_MODEL\nLLM_PROVIDER_ARC_API_KEY\nGOOGLE_API_KEY\nLLM_PROVIDER_LOCAL_TYPE\nOPENAI_COMPAT_BASE_URL'
+PID1_NAMES_MISSING_LLM=$'ADMIN_API_KEY\nADMIN_BOOTSTRAP_TOKEN\nDATABASE_PATH\nFILE_WATCHER_ENABLED\nOPENROUTER_LLM_ENABLED\nPORT\nQDRANT_URL\nLLM_PROVIDER_ARC_TYPE\nLLM_PROVIDER_ARC_BASE_URL\nLLM_PROVIDER_ARC_MODEL\nLLM_PROVIDER_ARC_PRIORITY\nLLM_PROVIDER_ARC_API_KEY\nGOOGLE_API_KEY\nLLM_PROVIDER_LOCAL_TYPE\nOPENAI_COMPAT_BASE_URL'
 set +e
 out="$(allow_smoke env STUB_FOLD_PROVIDERS="$PROVIDERS_OK" STUB_FOLD_PID1_ENV_NAMES="$PID1_NAMES_MISSING_LLM")"
 rc=$?
@@ -5071,7 +5075,7 @@ assert_contains "$out" "[FAIL] Fold process environment is missing expected sett
 assert_not_contains "$out" "super-secret-gemini-value-never-logged" "14e: smoke-check never prints secret values on fail"
 assert_not_contains "$out" "qwen3" "14e: smoke-check never prints LLM_PROVIDER_* values on fail"
 
-PID1_NAMES_MISSING_FIXED=$'ADMIN_API_KEY\nDATABASE_PATH\nPORT\nQDRANT_URL\nLLM_PROVIDER_ARC_TYPE\nLLM_PROVIDER_ARC_BASE_URL\nLLM_PROVIDER_ARC_MODEL\nLLM_PROVIDER_ARC_API_KEY\nGOOGLE_API_KEY\nLLM_PROVIDER_LOCAL_TYPE\nLLM_PROVIDER_LOCAL_MODEL'
+PID1_NAMES_MISSING_FIXED=$'ADMIN_API_KEY\nADMIN_BOOTSTRAP_TOKEN\nDATABASE_PATH\nFILE_WATCHER_ENABLED\nOPENROUTER_LLM_ENABLED\nPORT\nQDRANT_URL\nLLM_PROVIDER_ARC_TYPE\nLLM_PROVIDER_ARC_BASE_URL\nLLM_PROVIDER_ARC_MODEL\nLLM_PROVIDER_ARC_PRIORITY\nLLM_PROVIDER_ARC_API_KEY\nGOOGLE_API_KEY\nLLM_PROVIDER_LOCAL_TYPE\nLLM_PROVIDER_LOCAL_MODEL'
 set +e
 out="$(allow_smoke env STUB_FOLD_PROVIDERS="$PROVIDERS_OK" STUB_FOLD_PID1_ENV_NAMES="$PID1_NAMES_MISSING_FIXED")"
 rc=$?
