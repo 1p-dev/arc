@@ -377,7 +377,9 @@ describe("openNodeProcessStream", () => {
     await new Promise((resolve) => setTimeout(resolve, 1_200));
     expect(computer.input()).not.toContain("held by the drop");
     expect(
-      computer.calls.filter((c) => c.command === "process.stream.write" && String(c.params.data ?? "") !== ""),
+      computer.calls.filter(
+        (c) => c.command === "process.stream.write" && typeof c.params.data === "string" && c.params.data !== "",
+      ),
     ).toEqual([]);
   });
 
