@@ -67,6 +67,7 @@ const PATCH_FIELDS = [
   "effort",
   "mcpServers",
   "routingProfile",
+  "seat",
   "signInHome",
 ] as const;
 

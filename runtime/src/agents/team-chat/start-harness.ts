@@ -446,6 +446,7 @@ export async function startHarnessTeammate(
             }
           : { keys: harnessKeys.map(({ itemId, env }) => ({ item: `vault:{${itemId}}`, env })) }
         : {}),
+      ...(spawned.waiting ? { waiting: spawned.waiting } : {}),
       ...(spawned.note ? { note: spawned.note } : {}),
       ...(headlineGiven ? { warning: HARNESS_START_KEEPS_NO_HEADLINE } : {}),
     };

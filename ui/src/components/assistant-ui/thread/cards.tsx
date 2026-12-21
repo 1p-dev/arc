@@ -86,6 +86,7 @@ import {
   parseTerminalModelFailure,
   type TerminalModelFailurePresentation,
 } from "@/lib/llm-error-classifier";
+import { localizeResetTimeInMessage } from "@/lib/modelAvailability";
 import { readCallStateEvent, readTelephonyCallStart } from "@/lib/telephony-calls";
 import { cn } from "@/lib/utils";
 import { acpHarnessDisplayName } from "@/lib/acp-harness";
@@ -699,11 +700,18 @@ const ErrorBubbleCard = ({
     (failureSummary
       ? "A provider returned an error we could not read"
       : (copy?.title ?? cleanMessage));
+  const failureResetAt =
+    modelFailure?.resetAt ??
+    modelFailure?.attempts
+      ?.map((attempt) => (attempt.reason === "rate_limit" ? attempt.until : undefined))
+      .filter((until): until is number => typeof until === "number" && Number.isFinite(until))
+      .reduce<number | undefined>((best, until) => (best === undefined || until < best ? until : best), undefined);
   const failureHint =
-    modelFailure?.message ??
-    (failureSummary
-      ? "Every configured model was tried. Review the model routing before trying again."
-      : undefined);
+    modelFailure?.message
+      ? localizeResetTimeInMessage(modelFailure.message, failureResetAt)
+      : failureSummary
+        ? "Every configured model was tried. Review the model routing before trying again."
+        : undefined;
   const showDetails = hasModelFailure || (!!copy && !isIncomplete);
 
   // Resets THIS chat (archives the transcript, same key) through the RPC; the
