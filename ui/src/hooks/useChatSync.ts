@@ -6656,28 +6656,20 @@ export function useChatSync(
         typeof rawRunOn === "string" && rawRunOn.trim().length > 0 && rawRunOn.trim() !== "auto"
           ? rawRunOn.trim()
           : undefined;
-      // `chat.queue.enqueue` does not carry start-time `runOn`; route an idle first message
-      // with an explicit `runOn` pick directly to `agent` (even if the queue is paused, has
-      // waiting items, or carries voice-recorder refs). If the server queue must be used
-      // (hosted chat or an already-running turn), refuse before enqueueing rather than sending
-      // an unsupported `runOn` override into `chat.queue.enqueue`.
-      const canBypassQueueForStartRunOn =
-        Boolean(startRunOn) &&
-        !hostedChatRef.current &&
-        !isRunningRef.current &&
-        !liveCompactionOnRef.current &&
-        !getActiveAutoContinuationPending();
+      // `chat.queue.enqueue` (and `agent.ts` when the queue is paused or has pending items)
+      // rejects `sessionOverrides.runOn`. Only an idle first-message durable voice note
+      // (`durableReferenceSend`) bypasses the queue to `agent`; every other queued or hosted
+      // state keeps `useServerQueue` and refuses `startRunOn` cleanly before enqueueing.
       const useServerQueue =
         isRunningRef.current ||
         liveCompactionOnRef.current ||
         Boolean(getActiveAutoContinuationPending()) ||
+        queueState.paused ||
+        queueState.items.length > 0 ||
+        // An earlier send is still on its way to the queue: this one goes behind it, not around it.
+        serverEnqueueTailsRef.current.has(key) ||
         hostedChatRef.current ||
-        (!canBypassQueueForStartRunOn &&
-          (queueState.paused ||
-            queueState.items.length > 0 ||
-            // An earlier send is still on its way to the queue: this one goes behind it, not around it.
-            serverEnqueueTailsRef.current.has(key) ||
-            durableReferenceSend));
+        (durableReferenceSend && !startRunOn);
 
       if (useServerQueue) {
         if (startRunOn) {
