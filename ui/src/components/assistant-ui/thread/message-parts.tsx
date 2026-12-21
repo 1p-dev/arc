@@ -258,9 +258,6 @@ export const UserImagePart = ({
     !canOpenWorkspace && onImagePreviewOpen && image
       ? () => onImagePreviewOpen({ url: image, fileName: filename })
       : null;
-  const openTitle = canOpenWorkspace
-    ? (filename ? `Open ${filename} in workspace viewer` : "Open in workspace viewer")
-    : (filename ? `Open ${filename}` : "Open image");
   const openAriaLabel = canOpenWorkspace
     ? (filename ? `Open ${filename} in workspace viewer` : "Open image in workspace viewer")
     : (filename ? `Open ${filename}` : "Open image");
@@ -318,7 +315,6 @@ export const UserImagePart = ({
           type="button"
           onClick={openImage}
           className="relative block max-w-full cursor-pointer transition-colors hover:bg-background"
-          title={openTitle}
           aria-label={openAriaLabel}
         >
           {imageNode}
