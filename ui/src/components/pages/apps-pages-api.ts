@@ -45,6 +45,11 @@ export function pageWindowHref(pageId: string, itemId?: string | null): string |
   return `/pages/window/${pageId}`;
 }
 
+/** Whether a pathname is a standalone configurable-page window (`/pages/window/<pageId>` or `/pages/window/<pageId>/<itemId>`). */
+export function isPageWindowPath(pathname: string): boolean {
+  return pathname === "/pages/window" || pathname.startsWith("/pages/window/");
+}
+
 function record(value: unknown): Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)
