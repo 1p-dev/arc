@@ -56,6 +56,8 @@ export interface AccountTrainingInfo {
   setting?: string;
   steps?: string[];
   link?: string;
+  linkLabel?: string;
+  note?: string;
   checkedAt?: string;
 }
 
@@ -141,12 +143,16 @@ export function parseAccountTraining(value: unknown): AccountTrainingInfo | unde
     ? raw.steps.map(nonEmpty).filter((step): step is string => Boolean(step))
     : undefined;
   const link = safeHttpsUrl(raw.link);
+  const linkLabel = link ? nonEmpty(raw.linkLabel) : undefined;
+  const note = nonEmpty(raw.note);
   const checkedAt = nonEmpty(raw.checkedAt);
   return {
     trains,
     ...(setting ? { setting } : {}),
     ...(steps && steps.length > 0 ? { steps } : {}),
     ...(link ? { link } : {}),
+    ...(linkLabel ? { linkLabel } : {}),
+    ...(note ? { note } : {}),
     ...(checkedAt ? { checkedAt } : {}),
   };
 }

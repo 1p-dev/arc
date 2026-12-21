@@ -339,17 +339,23 @@ describe("provider detail: this account's usage", () => {
     expect(Array.from(rightWithoutMeters.querySelectorAll("h3")).map((h) => h.textContent)).toEqual(["Billing", "Account"]);
   });
 
-  it("does not render an empty left column when a caller passes only usage and account facts", () => {
+  it("shows only Trains on your data in the left column when a caller passes a profile with usage and account facts, and omits the left column without a profile", () => {
     state.usage = {
       updatedAt: Date.now(),
       providers: [snapshot({ windows: [{ label: "5-hour limit", usedPercent: 62 }] })],
     };
 
-    renderModal(PROFILE_ID);
+    const withProfile = renderModal(PROFILE_ID);
 
-    expect(document.querySelector('[data-provider-detail-column="use"]')).toBeNull();
+    const left = document.querySelector('[data-provider-detail-column="use"]') as HTMLElement;
+    expect(left).not.toBeNull();
+    expect(Array.from(left.querySelectorAll("h3")).map((h) => h.textContent)).toEqual(["Trains on your data"]);
     const facts = document.querySelector('[data-provider-detail-column="facts"]') as HTMLElement;
     expect(Array.from(facts.querySelectorAll("h3")).map((h) => h.textContent)).toEqual(["Usage", "Account"]);
+    withProfile.unmount();
+
+    renderModal(undefined);
+    expect(document.querySelector('[data-provider-detail-column="use"]')).toBeNull();
   });
 
   // Callers with no account context (and anything rendering this modal for a
@@ -455,13 +461,14 @@ describe("provider detail: refreshing this account's usage", () => {
 // with the panel on the left". Every heading carries one quiet line, so the two
 // columns' headings are the same height and their first cards start level.
 describe("provider detail: a quiet line under every heading", () => {
-  it("gives each section, in both columns, a line under its heading", () => {
+  it("gives each facts-column section a line under its heading", () => {
     state.usage = { updatedAt: Date.now(), providers: [snapshot({ windows: [{ label: "5-hour limit", usedPercent: 40 }] })] };
     renderModal(PROFILE_ID);
 
     expect(screen.getByText("How much of each allowance is used.")).toBeInTheDocument();
     expect(screen.getByText("Who this sign-in belongs to.")).toBeInTheDocument();
-    for (const heading of screen.getAllByRole("heading", { level: 3 })) {
+    const facts = document.querySelector('[data-provider-detail-column="facts"]') as HTMLElement;
+    for (const heading of Array.from(facts.querySelectorAll("h3"))) {
       expect(heading.parentElement?.parentElement?.querySelector("p")?.textContent, heading.textContent ?? "").toBeTruthy();
     }
   });

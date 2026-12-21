@@ -522,4 +522,123 @@ describe("Account Detail modal — Use in Arc, capabilities, training, and route
     expect(card.textContent).toContain("Not used in Arc");
     expect(card.querySelector('[data-router-status="not-used-in-arc"]')).toBeTruthy();
   });
+
+  it("always shows Trains on your data with 'Not known' and unpublished line when an outside provider has no training entry", () => {
+    // Empty case: neither training nor fallback dataUse link.
+    const empty = renderModal({
+      providerId: "custom-api",
+      profileId: "custom-api:default",
+      title: "Custom API",
+      defaultName: "Custom API",
+      customName: undefined,
+      accountKind: "api",
+      training: undefined,
+      catalogueLinks: undefined,
+    });
+    const emptyCard = document.querySelector("[data-account-training]") as HTMLElement;
+    expect(emptyCard).toBeTruthy();
+    expect(emptyCard.querySelector("[data-account-training-value]")?.textContent).toBe("Not known");
+    expect(emptyCard.querySelector("[data-account-training-note]")?.textContent).toBe(
+      "This provider hasn't published whether it trains on your data.",
+    );
+    expect(emptyCard.querySelector("[data-training-data-page]")).toBeNull();
+    empty.unmount();
+
+    // Outside catalogue provider with a dataUse link but no account.training entry.
+    renderModal({
+      providerId: "firecrawl",
+      profileId: "firecrawl:default",
+      title: "Firecrawl",
+      defaultName: "Firecrawl",
+      customName: undefined,
+      accountKind: "api",
+      training: undefined,
+      catalogueLinks: { dataUse: "https://docs.firecrawl.dev/security" },
+    });
+    const firecrawlCard = document.querySelector("[data-account-training]") as HTMLElement;
+    expect(firecrawlCard).toBeTruthy();
+    expect(firecrawlCard.querySelector("[data-account-training-value]")?.textContent).toBe("Not known");
+    expect(firecrawlCard.querySelector("[data-account-training-note]")?.textContent).toBe(
+      "This provider hasn't published whether it trains on your data.",
+    );
+    const link = firecrawlCard.querySelector("[data-training-data-page]") as HTMLAnchorElement;
+    expect(link).toBeTruthy();
+    expect(link.textContent).toBe("docs.firecrawl.dev/security");
+    expect(link.getAttribute("href")).toBe("https://docs.firecrawl.dev/security");
+  });
+
+  it("shows the Player One AI Trial Terms fallback on both player-one-provider and player-one-trial, and lets catalogue training override it", () => {
+    for (const [providerId, profileId, title] of [
+      ["player-one-provider", "player-one-provider:default", "Player One Provider"],
+      ["player-one-trial", "player-one-trial:default", "Player One AI"],
+    ] as const) {
+      const view = renderModal({
+        providerId,
+        profileId,
+        title,
+        defaultName: title,
+        customName: undefined,
+        accountKind: "included",
+        training: undefined,
+        catalogueLinks: undefined,
+      });
+      const card = document.querySelector("[data-account-training]") as HTMLElement;
+      expect(card, providerId).toBeTruthy();
+      expect(card.querySelector("[data-account-training-value]")?.textContent).toBe("Not known");
+      expect(card.querySelector("[data-account-training-note]")?.textContent).toBe(
+        "Player One doesn't train on your chats. The trial's AI company isn't named, so whether it does is not known.",
+      );
+      const link = card.querySelector("[data-training-data-page]") as HTMLAnchorElement;
+      expect(link).toBeTruthy();
+      expect(link.textContent).toBe("AI Trial Terms");
+      expect(link.getAttribute("href")).toBe("https://1p.dev/terms/ai-trial/#section-4");
+      view.unmount();
+    }
+
+    // A future catalogue entry overrides the UI fallback cleanly.
+    renderModal({
+      providerId: "player-one-provider",
+      profileId: "player-one-provider:default",
+      title: "Player One Provider",
+      defaultName: "Player One Provider",
+      customName: undefined,
+      accountKind: "included",
+      training: {
+        trains: "no",
+        link: "https://1p.dev/terms/ai-trial/#section-4",
+        checkedAt: "2026-12",
+      },
+    });
+    const overridden = document.querySelector("[data-account-training]") as HTMLElement;
+    expect(overridden.querySelector("[data-account-training-value]")?.textContent).toBe("No");
+    expect(overridden.querySelector("[data-account-training-note]")).toBeNull();
+  });
+
+  it("does not show Trains on your data on a router connection or retired extension", () => {
+    const routerView = renderModal({
+      providerId: "cliproxy",
+      profileId: "cliproxy:default",
+      title: "CLIProxyAPI",
+      routerType: "cliproxy",
+      training: undefined,
+      catalogueLinks: undefined,
+    });
+    expect(document.querySelector("[data-account-training]")).toBeNull();
+    routerView.unmount();
+
+    renderModal({
+      providerId: "google-gemini-cli",
+      profileId: "google-gemini-cli:default",
+      title: "Gemini CLI",
+      actions: {
+        profileId: "google-gemini-cli:default",
+        providerName: "Gemini CLI",
+        accountName: "Gemini CLI",
+        extensionRetired: true,
+      },
+      training: undefined,
+      catalogueLinks: undefined,
+    });
+    expect(document.querySelector("[data-account-training]")).toBeNull();
+  });
 });
