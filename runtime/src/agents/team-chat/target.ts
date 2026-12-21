@@ -18,6 +18,7 @@ import type { TurnOrigin } from "../../sessions/message-origin.js";
 import { normalizeSessionKey } from "../../sessions/session-key-utils.js";
 import { leadKeyOf } from "../../sessions/session-lineage.js";
 import { isSessionAncestor } from "../../sessions/session-subtree.js";
+import { createSessionTarget } from "../../sessions/session-target.js";
 import type { TeamChatCausalChain } from "../../sessions/team-chat.js";
 import type { GatewayMessageChannel } from "../../utils/message-channel.js";
 import { getVoiceSession } from "../../voice/sessions.js";
@@ -288,6 +289,8 @@ export async function checkAgentChatTargetAccess(params: {
   harnessTakeOver?: boolean;
   /** True only when `action=start` probes a prospective brand-new child session under the requester. */
   isProspectiveNewChild?: boolean;
+  /** True only when a harness agent is starting natively on Arc (`harness=arc`) as a prospective new child. */
+  nativeSessionTarget?: true;
 }): Promise<{ ok: true } | { ok: false; status: string; error: string }> {
   const targetAgentId = resolveAgentIdFromSessionKey(params.targetSessionKey);
   // EVERY ARGUMENT FORM REACHES THIS. The `agentId` form asks the same resolver
@@ -308,11 +311,23 @@ export async function checkAgentChatTargetAccess(params: {
     return { ok: false, status: "error", error: describeA2aExecutionRefusal(reason, targetAgentId) };
   }
   const loaded = params.context.loadSessionEntry(params.targetSessionKey);
+  let authorityEntry = loaded.entry;
+  if (!authorityEntry && params.isProspectiveNewChild && params.nativeSessionTarget) {
+    const prospective = createSessionTarget({
+      sessionKey: params.targetSessionKey,
+      agentId: targetAgentId,
+      kind: "native",
+      harness: "arc",
+    });
+    if (prospective.ok) {
+      authorityEntry = { sessionId: "prospective", updatedAt: 0, sessionTarget: prospective.target };
+    }
+  }
   if (
     !isAuthorizedSessionAgent({
       cfg: params.context.cfg,
       sessionKey: params.targetSessionKey,
-      entry: loaded.entry,
+      entry: authorityEntry,
     })
   ) {
     return {
@@ -426,6 +441,8 @@ export async function resolveAgentChatTarget(params: {
   harnessTakeOver?: boolean;
   /** True only when `action=start` probes a prospective brand-new child session under the requester. */
   isProspectiveNewChild?: boolean;
+  /** True only when a harness agent is starting natively on Arc (`harness=arc`) as a prospective new child. */
+  nativeSessionTarget?: true;
 }): Promise<{ ok: true; target: AgentChatTarget } | { ok: false; status: string; error: string; sessionKey?: string }> {
   const gatewayCall = params.callGateway ?? callGateway;
   const sessionKeyParam = params.sessionKey?.trim();
@@ -473,6 +490,7 @@ export async function resolveAgentChatTarget(params: {
       // prospective shape so mode=non-main is classified correctly.
       targetSessionKey: `agent:${targetAgentId}:subagent:team-chat-target-check`,
       ...(params.isProspectiveNewChild ? { isProspectiveNewChild: true } : {}),
+      ...(params.isProspectiveNewChild && params.nativeSessionTarget ? { nativeSessionTarget: true as const } : {}),
     });
     if (!access.ok) {
       return access;
