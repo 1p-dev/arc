@@ -130,8 +130,11 @@ export const chatAppendHandlers: GatewayRequestHandlers = {
     try {
       // A waiting composer row is removed here only by whoever may remove it from the composer queue itself
       // (`chat.queue.remove`): the operator, or the kind of connection that queued it.
-      const composerRow = readComposerRowAuthorship(getPlayerOneDb(), sessionKey, idempotencyKey);
-      if (composerRow && !composerRowTouchableBy(composerRow, composerRowEditor(client, sessionKey).editor)) {
+      // Judged under the key the row is stored and cancelled under (`sessionInput.cancel` canonicalizes too), so
+      // another spelling of the chat's key never skips the check.
+      const canonicalKey = loadSessionEntry(sessionKey).canonicalKey || sessionKey;
+      const composerRow = readComposerRowAuthorship(getPlayerOneDb(), canonicalKey, idempotencyKey);
+      if (composerRow && !composerRowTouchableBy(composerRow, composerRowEditor(client, canonicalKey).editor)) {
         respond(false, {
           error: COMPOSER_QUEUE_NOT_AUTHOR_REASON,
           message: "Only the operator or the kind of connection that queued this message may remove it",
