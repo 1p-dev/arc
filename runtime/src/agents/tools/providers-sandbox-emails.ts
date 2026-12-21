@@ -6,6 +6,13 @@
  * (`displayName`, `organizationUuid`, `accountId`, `userId`, `accountUserId`, `preferredUsername`, `viaRef`, `email`),
  * a derived router account's `routerAccount.label` / `routerAccount.ref` and `via.ref`, and a computer sign-in's
  * `machineSignIn.email`. Trusted agents read them as the operator does; sandboxed callers receive none of them.
+ *
+ * Note on `details`: `account.details` is a verbatim per-provider escape hatch stripped here via a deny-list covering
+ * every current writer (`anthropic-subscription`, `openai-codex`, `xai-subscription`, and `cliproxy` `vendor-usage`).
+ * Any new provider that writes personal or identifying keys into `details` must add them to
+ * `SANDBOX_STRIPPED_ACCOUNT_DETAIL_FIELDS`.
+ *
+ * Note on `providers` `list` profile ids: id-taking `providers` actions address rows by profile id; `whoami` withholds `accountId` and `accountOverride` when sandboxed.
  */
 
 const SANDBOX_STRIPPED_ACCOUNT_FIELDS = ["email", "name", "orgName", "accountId", "userId", "accountUserId"] as const;

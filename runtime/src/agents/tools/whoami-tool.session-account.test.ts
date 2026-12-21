@@ -91,6 +91,35 @@ vi.mock("../auth-profiles/onboard-status.js", async (importOriginal) => ({
         },
       },
       { id: "cliproxy:a2", provider: "cliproxy", type: "api_key", source: "profile", routerAccount: { prefix: "a2" } },
+      {
+        id: "openai-codex:user-uuid-5678",
+        provider: "openai-codex",
+        type: "oauth",
+        source: "profile",
+        account: {
+          provider: "openai-codex",
+          profileSource: "oauth",
+          email: "codex-owner@example.test", // pii-ok: fake address
+          plan: "pro",
+          planLabel: "ChatGPT Pro",
+          userId: "user-uuid-5678",
+          fetchedAt: 1,
+        },
+      },
+      {
+        id: "openai-codex:alex-example.com",
+        provider: "openai-codex",
+        type: "oauth",
+        source: "profile",
+        account: {
+          provider: "openai-codex",
+          profileSource: "oauth",
+          email: "alex@example.com", // pii-ok: fake address
+          plan: "plus",
+          planLabel: "ChatGPT Plus",
+          fetchedAt: 1,
+        },
+      },
     ],
     accountOrder: {},
     lastGood: { anthropic: "anthropic:d2" },
@@ -293,6 +322,8 @@ describe("whoami: a derived router account", () => {
     });
 
     const sandboxedAnswer = await whoami("anthropic", undefined, true);
+    expect(sandboxedAnswer.accountId).toBeNull();
+    expect(sandboxedAnswer.accountOverride).toBeUndefined();
     expect(sandboxedAnswer.account).toEqual({
       provider: "anthropic",
       profileSource: "oauth",
@@ -315,6 +346,46 @@ describe("whoami: a derived router account", () => {
     ]) {
       expect(text).not.toContain(secret);
     }
+  });
+
+  it("withholds slug-shaped OAuth profile ids in accountId and accountOverride for sandboxed callers", async () => {
+    row.meta = {
+      sessionId: "s",
+      updatedAt: 1,
+      lastTurn: {
+        sessionId: "s",
+        turn: {},
+        request: {
+          startedAt: 1,
+          provider: "openai-codex",
+          model: "gpt-5",
+          authProfileId: "openai-codex:user-uuid-5678",
+          promptTokens: 5,
+        },
+      },
+      authProfileOverride: "openai-codex:alex-example.com",
+      authProfileOverrideSource: "user",
+    };
+
+    const trusted = await whoami("openai-codex", undefined, false);
+    expect(trusted).toMatchObject({
+      accountId: "openai-codex:user-uuid-5678",
+      accountOverride: { profileId: "openai-codex:alex-example.com", source: "override-user" },
+    });
+
+    const sandboxedAnswer = await whoami("openai-codex", undefined, true);
+    expect(sandboxedAnswer.accountId).toBeNull();
+    expect(sandboxedAnswer.accountOverride).toBeUndefined();
+    const text = JSON.stringify(sandboxedAnswer);
+    expect(text).not.toContain("user-uuid-5678");
+    expect(text).not.toContain("alex-example.com");
+    expect(text).not.toContain("codex-owner@example.test"); // pii-ok: fake address
+
+    const outsideAnswer = await whoami("openai-codex", undefined, false, { outside: true, unattended: false });
+    expect(outsideAnswer.accountId).toBeNull();
+    expect(outsideAnswer.accountOverride).toBeUndefined();
+    expect(JSON.stringify(outsideAnswer)).not.toContain("user-uuid-5678");
+    expect(JSON.stringify(outsideAnswer)).not.toContain("alex-example.com");
   });
 
   it("names one the router no longer lists by its prefix", async () => {
