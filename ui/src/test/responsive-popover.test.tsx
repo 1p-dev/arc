@@ -103,6 +103,31 @@ describe("a responsive picker", () => {
     }
   });
 
+  it("keeps a replace navigation made by a phone sheet choice when the sheet closes", async () => {
+    phone.on = true;
+    const startPath = window.location.pathname;
+    window.history.replaceState({ idx: 0 }, "", "/jobs/demo/team");
+    try {
+      render(
+        <Picker
+          onPick={() => {
+            window.history.replaceState({ idx: 0 }, "", "/jobs/demo/plan");
+          }}
+        />,
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Choose" }));
+      fireEvent.click(screen.getByRole("button", { name: "One" }));
+      await waitFor(() => expect(screen.queryByTestId("body")).not.toBeInTheDocument());
+      // Let back-closes' deferred cleanup run; it must not step back to /team.
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      expect(window.location.pathname).toBe("/jobs/demo/plan");
+    } finally {
+      window.history.replaceState({ idx: 0 }, "", startPath);
+    }
+  });
+
   it("closes on a press outside on a desktop", async () => {
     render(<Picker />);
     fireEvent.click(screen.getByRole("button", { name: "Choose" }));

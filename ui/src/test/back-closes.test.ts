@@ -7,24 +7,33 @@ import { BACK_LAYER_STATE_KEY, createBackLayers } from "@/lib/back-closes";
  * section 04, "Back"). A fake history: a list of states and a cursor, where `back()` moves the cursor and fires
  * popstate, as a browser does.
  */
-function fakeWindow() {
-  const entries: Array<Record<string, unknown> | null> = [{ idx: 0 }];
+function fakeWindow(initialUrl = "https://app.test/jobs/demo/team") {
+  const entries: Array<{ state: Record<string, unknown> | null; url: string }> = [
+    { state: { idx: 0 }, url: initialUrl },
+  ];
   let at = 0;
   const listeners: Array<() => void> = [];
+  const location = {
+    get href() {
+      return entries[at].url;
+    },
+  };
   const history = {
     get state() {
-      return entries[at];
+      return entries[at].state;
     },
     get length() {
       return entries.length;
     },
-    pushState(state: Record<string, unknown>) {
+    pushState(state: Record<string, unknown>, _unused?: string, url?: string | URL | null) {
+      const nextUrl = url ? new URL(String(url), entries[at].url).href : entries[at].url;
       entries.splice(at + 1);
-      entries.push(state);
+      entries.push({ state, url: nextUrl });
       at += 1;
     },
-    replaceState(state: Record<string, unknown>) {
-      entries[at] = state;
+    replaceState(state: Record<string, unknown>, _unused?: string, url?: string | URL | null) {
+      const nextUrl = url ? new URL(String(url), entries[at].url).href : entries[at].url;
+      entries[at] = { state, url: nextUrl };
     },
     back() {
       if (at === 0) return;
@@ -34,15 +43,23 @@ function fakeWindow() {
   };
   const win = {
     history,
+    location,
     addEventListener: (type: string, listener: () => void) => {
       if (type === "popstate") listeners.push(listener);
     },
   } as unknown as Window;
   /** A navigation by the router: a new page's entry, with no layer's mark. */
-  const navigate = (idx: number) => history.pushState({ idx });
+  const navigate = (idx: number, url?: string) => history.pushState({ idx }, "", url);
   /** The router rewriting the entry it is on (`navigate(to, { replace: true })`), which drops the layer's mark. */
-  const replace = (idx: number) => history.replaceState({ idx });
-  return { win, history, navigate, replace, entries: () => entries.slice(0, at + 1) };
+  const replace = (idx: number, url?: string) => history.replaceState({ idx }, "", url);
+  return {
+    win,
+    history,
+    location,
+    navigate,
+    replace,
+    entries: () => entries.slice(0, at + 1).map((entry) => entry.state),
+  };
 }
 
 /** Runs deferred work at once, so each test reads in order. */
@@ -109,13 +126,32 @@ describe("the phone's Back", () => {
     expect(history.state).toEqual({ idx: 0 });
   });
 
-  it("gives its entry back even when a route rewrote it while the layer was open", () => {
+  it("gives its entry back even when a route rewrote it at the same URL while the layer was open", () => {
     const { win, replace, entries } = fakeWindow();
     const layers = createBackLayers(win, now);
     const release = layers.open(vi.fn());
     replace(0);
     release();
     expect(entries()).toEqual([{ idx: 0 }]);
+  });
+
+  it("keeps a replace navigation to another URL when the layer closes", () => {
+    const { win, location, replace, entries } = fakeWindow("https://app.test/jobs/demo/team");
+    const layers = createBackLayers(win, now);
+    const release = layers.open(vi.fn());
+    replace(0, "/jobs/demo/plan");
+    release();
+    expect(location.href).toBe("https://app.test/jobs/demo/plan");
+    expect(entries()).toEqual([{ idx: 0 }, { idx: 0 }]);
+  });
+
+  it("keeps a replace navigation that changes only query or hash when the layer closes", () => {
+    const { win, location, replace } = fakeWindow("https://app.test/jobs/demo/team");
+    const layers = createBackLayers(win, now);
+    const release = layers.open(vi.fn());
+    replace(0, "/jobs/demo/team?tab=plan");
+    release();
+    expect(location.href).toBe("https://app.test/jobs/demo/team?tab=plan");
   });
 
   it("goes on past the layer's entry when the page steps back with nothing open", () => {
