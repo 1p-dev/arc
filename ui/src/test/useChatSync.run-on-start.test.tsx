@@ -148,7 +148,6 @@ describe("useChatSync start-time runOn delivery", () => {
         undefined,
         [
           {
-            type: "audio",
             mimeType: "audio/webm",
             fileName: "voice.webm",
             origin: "voice-recorder",

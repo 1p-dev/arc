@@ -68,9 +68,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
-function parseEligibleHarnessesPayload(
-  raw: unknown,
-): { ok: true; data: EligibleHarnessesResponse } | { ok: false; error: string } {
+type ParsedEligibleHarnesses =
+  | { ok: true; data: EligibleHarnessesResponse; error?: undefined }
+  | { ok: false; error: string; data?: undefined };
+
+function parseEligibleHarnessesPayload(raw: unknown): ParsedEligibleHarnesses {
   if (!isRecord(raw) || !Array.isArray(raw.harnesses)) {
     return { ok: false, error: "Could not read available harnesses for this chat." };
   }

@@ -61,6 +61,8 @@ export function fakeChatModel(overrides: Partial<ChatModelValue> = {}): ChatMode
     selectModel: vi.fn(),
     autoModel: false,
     selectAuto: vi.fn(),
+    runOn: null,
+    selectRunOn: vi.fn(),
     isChatStarted: () => false,
     selectEffort: vi.fn(),
     selectFast: vi.fn(),
