@@ -11,6 +11,7 @@
  *   gw.open("chat", sessionKey, { draft: "Answer to ..." });     // a chat with its composer prefilled, never sent
  *   gw.open("link", "https://example.com/page");                 // an outside https page, in a new tab, on a press
  *   gw.open("inbox", entryId);                                   // the operator's Inbox, on that entry, or "" for the list
+ *   gw.open("new-chat", "", { prompt: "...", skills: ["..."] }); // a fresh chat with the install's main agent (or an agent id)
  *   gw.setView("tab=organization");                              // what the app shows now, kept by its place
  *   gw.popout();                                                 // from a side panel tab: move to a window of its own
  *   gw.onTheme((mode) => { ... });                               // "light" | "dark", Arc's own; also on <html data-theme>
@@ -68,7 +69,7 @@
   var context = null;
   var contextListeners = [];
   var showListeners = [];
-  var OPEN_KINDS = ["chat", "session", "agent", "job", "link", "workspace", "inbox"];
+  var OPEN_KINDS = ["chat", "session", "agent", "job", "link", "workspace", "inbox", "new-chat"];
 
   function applyTheme(mode) {
     var root = document.documentElement;
@@ -243,16 +244,26 @@
         };
       },
       /**
-       * Ask the page to open a chat, session, agent or job. `options.draft` (a chat only, plain text up to 500
-       * characters) prefills its composer and is never sent. In a page or a tab Arc goes there; in a window, the Arc
-       * window that opened it does. A `link` is an outside page, an https address: it opens in a new tab with no way
-       * back to Arc, and only from the person's own click or key, so call it from the press itself. `inbox` opens the
-       * operator's Inbox over the page, on the entry whose id is `ref`, or on its list for "".
+       * Ask the page to open a chat, session, agent or job, or start a `new-chat` (empty `ref` means the install's
+       * default main agent; `options.prompt` and optional `options.skills` start it through `useStartChat`).
+       * `options.draft` (an existing chat only, plain text up to 500 characters) prefills its composer and is never
+       * sent. In a page or a tab Arc goes there; in a window, the Arc window that opened it does. A `link` is an
+       * outside page, an https address: it opens in a new tab with no way back to Arc, and only from the person's own
+       * click or key, so call it from the press itself. `inbox` opens the operator's Inbox over the page, on the entry
+       * whose id is `ref`, or on its list for "".
        */
       open: function (kind, ref, options) {
-        if (OPEN_KINDS.indexOf(kind) < 0 || typeof ref !== "string" || (!ref && kind !== "inbox")) return;
+        if (OPEN_KINDS.indexOf(kind) < 0 || typeof ref !== "string" || (!ref && kind !== "inbox" && kind !== "new-chat")) return;
         var message = { t: "open", kind: kind, ref: ref };
         if (options && typeof options.draft === "string" && options.draft) message.draft = options.draft;
+        if (options && typeof options.prompt === "string" && options.prompt) message.prompt = options.prompt;
+        if (options && Array.isArray(options.skills) && options.skills.length) {
+          var skills = [];
+          for (var i = 0; i < options.skills.length; i += 1) {
+            if (typeof options.skills[i] === "string" && options.skills[i]) skills.push(options.skills[i]);
+          }
+          if (skills.length) message.skills = skills;
+        }
         port.postMessage(message);
       },
       /** Ask the host page whether a workspace:// ref is openable in this app's project; resolves false otherwise. */

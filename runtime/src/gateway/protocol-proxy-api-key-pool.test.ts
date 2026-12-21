@@ -25,6 +25,7 @@ import {
 } from "../agents/routing/pools-store.js";
 import { setRoutingDbPathForTests } from "../agents/routing/store.js";
 import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
+import { insertSeatKeyRow } from "../seat-keys/store.js";
 import { createApiKey } from "./api-keys-store.js";
 import { resolveApiKeyPolicy, resolveProxyCallerPolicy } from "./harness-pool/api-key-policy.js";
 import { openHarnessPool } from "./harness-pool/pool.js";
@@ -800,5 +801,100 @@ describe("API key pool binding and model allowlist policy", () => {
     );
     expect(corruptChat.status()).toBe(403);
     expect((corruptChat.json().error as { type: string }).type).toBe("permission_error");
+  });
+});
+
+describe("virtual Anthropic identity headers follow the key's harness binding", () => {
+  const CLAUDE_CODE_HEADERS = {
+    "content-type": "application/json",
+    "anthropic-version": "2023-06-01",
+    "anthropic-beta": "claude-code-20250219",
+    "user-agent": "claude-cli/2.1.328 (external, cli)",
+    "x-app": "cli",
+    "x-stainless-os": "Linux",
+    "x-stainless-runtime-version": "v22.19.0",
+    // Nothing a request sends can make its key a harness's.
+    "x-player-one-harness": "claude",
+    "x-claude-code-session-id": "sess-spoofed",
+  };
+
+  async function forwardedHeaders(apiKey: { id: string; name: string }): Promise<Record<string, string>> {
+    const sent: Array<Record<string, string>> = [];
+    const prevFetch = globalThis.fetch;
+    globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
+      sent.push({ ...(init?.headers as Record<string, string>) });
+      return new Response(
+        JSON.stringify({
+          id: "msg_1",
+          type: "message",
+          role: "assistant",
+          model: HAIKU_ID,
+          content: [{ type: "text", text: "ok" }],
+          stop_reason: "end_turn",
+          usage: { input_tokens: 1, output_tokens: 1 },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    }) as typeof fetch;
+    try {
+      const req = makeReq("POST", "/proxy/anthropic/v1/messages", {
+        model: HAIKU_ID,
+        max_tokens: 16,
+        messages: [{ role: "user", content: "hi" }],
+      });
+      req.headers = { ...CLAUDE_CODE_HEADERS };
+      const res = makeRes();
+      await handleProtocolProxyAnthropicForwardRequest(req, res.res, { cfg: CLIPROXY_CFG, apiKey });
+      expect(res.status()).toBe(200);
+    } finally {
+      globalThis.fetch = prevFetch;
+    }
+    expect(sent).toHaveLength(1);
+    return sent[0] ?? {};
+  }
+
+  it("strips them for a completions key that is not a harness's, even when the request is shaped like Claude Code", async () => {
+    seedRouterStore();
+    seedPools([ROUTER_A1], [ROUTER_A2]);
+    const key = createApiKey({ name: "external-app" }).record;
+
+    const headers = await forwardedHeaders({ id: key.id, name: key.name });
+
+    // Served by the router copy a1, the virtual path.
+    expect(headers["x-test-profile"]).toBe("a1");
+    expect(headers["anthropic-beta"]).toBe("claude-code-20250219");
+    expect(headers["user-agent"]).toBeUndefined();
+    expect(headers["x-app"]).toBeUndefined();
+    expect(headers["x-stainless-os"]).toBeUndefined();
+    expect(headers["x-stainless-runtime-version"]).toBeUndefined();
+    expect(headers["x-player-one-harness"]).toBeUndefined();
+    expect(headers["x-claude-code-session-id"]).toBeUndefined();
+  });
+
+  it("forwards them for a harness session's key, which its seat row names", async () => {
+    seedRouterStore();
+    seedPools([ROUTER_A1], [ROUTER_A2]);
+    const key = createApiKey({ name: "claude-seat" }).record;
+    await insertSeatKeyRow({
+      keyId: key.id,
+      claimId: "claim_identity_headers",
+      resource: "harness:claude",
+      sessionKey: "agent:main:acp:identity-headers",
+      agentId: "main",
+      projectId: "default",
+      vaultItemId: "",
+      createdAt: Date.now(),
+      expiresAt: Date.now() + 3_600_000,
+    });
+
+    const headers = await forwardedHeaders({ id: key.id, name: key.name });
+
+    expect(headers["x-test-profile"]).toBe("a1");
+    expect(headers["user-agent"]).toBe("claude-cli/2.1.328 (external, cli)");
+    expect(headers["x-app"]).toBe("cli");
+    expect(headers["x-stainless-os"]).toBe("Linux");
+    expect(headers["x-stainless-runtime-version"]).toBe("v22.19.0");
+    expect(headers["x-player-one-harness"]).toBeUndefined();
+    expect(headers["x-claude-code-session-id"]).toBeUndefined();
   });
 });

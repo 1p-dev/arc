@@ -1,5 +1,6 @@
 import type { SessionEntry } from "../config/sessions/types.js";
 import { harnessSessionStarter } from "../mcp-server/harness-session/standing.js";
+import { cleanTagLabel } from "../sessions/session-label.js";
 import type { InputSystemEntry } from "../sessions/system-entry.js";
 import { type AcpSpawnParentRelayHandle, startAcpSpawnParentStreamRelay } from "./acp-spawn-parent-stream.js";
 
@@ -42,7 +43,7 @@ export function startHarnessRestartRelay(params: {
     parentSessionKey: managerKey,
     childSessionKey: params.sessionKey,
     // A manager may run several harnesses of one kind: its label tells them apart.
-    agentId: params.entry?.label?.trim() || params.agentId,
+    agentId: cleanTagLabel(params.entry?.label) || params.agentId,
     afterGatewayRestart: restart.data?.resumedBy === undefined,
   });
 }
