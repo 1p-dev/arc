@@ -73,6 +73,7 @@ import {
   resolveAuthProfileStoreIdentityForProfile,
 } from "../auth-profiles/store.js";
 import { describeUnavailableAccounts } from "../auth-profiles/unavailable-accounts.js";
+import { credentialExpiryOf } from "../auth-profiles/usage.js";
 import { getSoonestCooldownExpiry } from "../auth-profiles/usage.js";
 import {
   isProfileDisabledUpstream,
@@ -1626,6 +1627,12 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   continue;
                 }
                 if (!hasTerminalOAuthRefreshEvidence(authStore.usageStats?.[id]?.oauthRefreshFailure)) {
+                  continue;
+                }
+                // Ruling 27 (amended 11 Sep): until the access token expires the account still serves
+                // with a reconnect warning, so it is not excluded yet. No known expiry reads as expired.
+                const expiresAt = credentialExpiryOf(authStore.profiles?.[id]);
+                if (typeof expiresAt === "number" && Number.isFinite(expiresAt) && expiresAt > Date.now()) {
                   continue;
                 }
                 announcedTerminalExclusions.add(id);

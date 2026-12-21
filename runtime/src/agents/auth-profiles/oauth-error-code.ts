@@ -91,3 +91,85 @@ export async function readOAuthErrorCode(response: Response): Promise<string | u
   const text = await response.text().catch(() => "");
   return readOAuthErrorCodeFromText(text, ALLOWED_PROVIDER_OAUTH_ERROR_CODES);
 }
+
+/** Longest provider explanation a log line may carry. */
+export const OAUTH_ERROR_DETAIL_MAX_CHARS = 160;
+
+/**
+ * Make provider prose safe for a durable log line. Invisible format characters
+ * are dropped and `%XX` escapes decoded so a split or escaped token is whole
+ * again; email addresses, bearer values, `key=value` pairs (quoted or not),
+ * a value after a credential word, JWTs, prefixed keys and long opaque runs
+ * are replaced; the result is cut to a fixed length. Over-redacting is the
+ * intended failure.
+ */
+const CREDENTIAL_WORD = "(?:token|secret|key|password|code|assertion)";
+const REDACTED = "[redacted]";
+
+function decodePercentRuns(text: string): string {
+  return text.replace(/(?:%[0-9a-f]{2})+/gi, (run) => {
+    try {
+      return decodeURIComponent(run);
+    } catch {
+      return run;
+    }
+  });
+}
+
+export function sanitizeOAuthErrorDetail(value: unknown): string | undefined {
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  // Decode first, then join: an escape must not bring back what the strip removed.
+  const joined = decodePercentRuns(value)
+    .replace(/\p{Cf}+/gu, "")
+    .replace(/[\p{Cc}\u2028\u2029]+/gu, " ");
+  const cleaned = joined
+    .replace(/[^\s@]+@[^\s@]+\.[^\s@]+/g, REDACTED)
+    .replace(/\b(?:bearer|basic)\s+\S+/gi, REDACTED)
+    // `key=value`, `"key":"value"`, `key = "two words"`: the value always goes, quoted or not.
+    .replace(new RegExp(`\\b[\\w-]*${CREDENTIAL_WORD}[\\w-]*["']?\\s*[=:]\\s*(?:"[^"]*"|'[^']*'|\\S+)`, "gi"), REDACTED)
+    // `refresh token Sh0rtSecret99 is invalid`: no separator, so only a word that looks like a value goes.
+    .replace(
+      new RegExp(`\\b([\\w-]*${CREDENTIAL_WORD}[\\w-]*)(\\s+)["']?([^\\s"',;]+)`, "gi"),
+      (whole, word: string, gap: string, next: string) =>
+        /\d|[a-z][A-Z]/.test(next) || next.length >= 12 ? `${word}${gap}${REDACTED}` : whole,
+    )
+    .replace(/\beyJ[\w.-]*/g, REDACTED)
+    .replace(/\b(?:sk|pk|rt|at|ghp|gho|ghu|ghs|ghr|xox[a-z])[-_][\w.-]{6,}/gi, REDACTED)
+    // A long opaque run, with the separators a token may be split on counted in; a mixed letter-and-digit word
+    // of 12+ characters goes as well.
+    .replace(/[A-Za-z0-9_\-.~+/=,:;]{20,}/g, REDACTED)
+    .replace(/\b(?=[A-Za-z]*\d)(?=\d*[A-Za-z])[A-Za-z0-9]{12,}\b/g, REDACTED)
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!cleaned) {
+    return undefined;
+  }
+  return cleaned.length > OAUTH_ERROR_DETAIL_MAX_CHARS
+    ? `${cleaned.slice(0, OAUTH_ERROR_DETAIL_MAX_CHARS - 1)}\u2026`
+    : cleaned;
+}
+
+/**
+ * The provider's own explanation in a token endpoint error body
+ * (`error_description`, or the nested API shape's `message`), sanitised.
+ * Never the raw body: only these two string fields can reach a log.
+ */
+export function readOAuthErrorDetailFromText(text: string): string | undefined {
+  if (!text) {
+    return undefined;
+  }
+  try {
+    const parsed = JSON.parse(text) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return undefined;
+    }
+    const payload = parsed as Record<string, unknown>;
+    const nested =
+      payload.error && typeof payload.error === "object" ? (payload.error as Record<string, unknown>) : undefined;
+    return sanitizeOAuthErrorDetail(payload.error_description) ?? sanitizeOAuthErrorDetail(nested?.message);
+  } catch {
+    return undefined;
+  }
+}

@@ -44,6 +44,7 @@ import { OUTSIDE_ANY_TURN, type TurnContextInput, effectiveTurnUseContext } from
 import { getKnownProvider } from "./known-providers.js";
 import { resolveOutboundTransport } from "./outbound-transport.js";
 import { describeNotInPool } from "./provider-access-message.js";
+import { refusalLogDue } from "./refusal-log.js";
 import { getProvider, type ProviderRecord } from "./store.js";
 import { getVirtualAccountAdapter, isVirtualAccountProfileId } from "./virtual-account-adapter.js";
 
@@ -666,13 +667,20 @@ function accessStatusForTurn(
   if (!account.usable) {
     if (account.reason === "accounts-off-for-turn") {
       // The account is named here, in the log, for the operator: the message is worded for whoever reads it.
-      log.debug(
-        `evt=provider_access_refused_for_turn provider=${provider} profile=${account.profileId} refusal=${account.refusal}`,
+      const reason = providerAccessReasonOfRefusal(account.refusal);
+      const due = refusalLogDue(
+        `${provider}\0${account.profileId}\0${account.refusal}\0${params.kind ?? ""}\0${turn.poolId ?? ""}\0${turn.outside}\0${turn.unattended}`,
+        deps.now(),
       );
+      if (due) {
+        log.info(
+          `evt=provider_access_refused_for_turn provider=${provider} profile=${account.profileId} refusal=${account.refusal} reason=${reason} kind=${params.kind ?? "-"} pool=${turn.poolId ?? "-"} outside=${turn.outside} unattended=${turn.unattended} repeats_since_last=${due.suppressed}`,
+        );
+      }
       return {
         ok: false,
         provider,
-        reason: providerAccessReasonOfRefusal(account.refusal),
+        reason,
         profileId: account.profileId,
         refusal: account.refusal,
         // Worded for the turn this call answers (its explicit context joined with the run's scope): an outsider is
