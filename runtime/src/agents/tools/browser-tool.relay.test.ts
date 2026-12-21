@@ -1143,3 +1143,76 @@ describe("wait with textGone error translation", () => {
     ).rejects.toThrow(/SIDEKICK_PAUSED_BY_USER/);
   });
 });
+
+describe("parallel calls in one turn naming different tabs", () => {
+  it("queues five parallel relayed tab reads one tab at a time so none ends another's relay", async () => {
+    const node = installFakeNode();
+    node.refuseProxy("SIDEKICK_UNKNOWN_COMMAND", "served over the DevTools protocol");
+    let relayInFlight = 0;
+    let relayMostInFlight = 0;
+    for (let i = 0; i < 5; i += 1) {
+      node.beforeRelayDispatch(async () => {
+        relayInFlight += 1;
+        relayMostInFlight = Math.max(relayMostInFlight, relayInFlight);
+        const endpoint = getCdpRelayEndpointForNode(NODE_ID);
+        await new Promise((done) => setTimeout(done, 10));
+        relayInFlight -= 1;
+        // If another tab's call ran concurrently, it would have closed this endpoint.
+        if (endpoint?.closed) {
+          throw new Error("Target page, context or browser has been closed");
+        }
+      });
+    }
+
+    const tool = relayTool();
+    const tabIds = ["1", "2", "3", "4", "5"];
+    const results = await Promise.all(
+      tabIds.map((tabId, index) =>
+        tool.execute?.(`call-${index + 1}`, {
+          node: BROWSER,
+          action: "snapshot",
+          targetId: tabId,
+          selector: "#main",
+        }),
+      ),
+    );
+
+    expect(relayMostInFlight, "only one relayed tab call runs at a time on a personal browser").toBe(1);
+    expect(results.map((r) => (r?.details as { targetId?: string })?.targetId)).toEqual(tabIds);
+    expect(node.attachTabIds).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  it("queues parallel explicit relay calls naming different tabs without ending each other", async () => {
+    const node = installFakeNode();
+    let relayInFlight = 0;
+    let relayMostInFlight = 0;
+    for (let i = 0; i < 3; i += 1) {
+      node.beforeRelayDispatch(async () => {
+        relayInFlight += 1;
+        relayMostInFlight = Math.max(relayMostInFlight, relayInFlight);
+        const endpoint = getCdpRelayEndpointForNode(NODE_ID);
+        await new Promise((done) => setTimeout(done, 10));
+        relayInFlight -= 1;
+        if (endpoint?.closed) {
+          throw new Error("Target page, context or browser has been closed");
+        }
+      });
+    }
+
+    const tool = relayTool();
+    const results = await Promise.all(
+      ["11", "12", "13"].map((tabId, index) =>
+        tool.execute?.(`call-${index + 1}`, {
+          node: BROWSER,
+          action: "snapshot",
+          targetId: tabId,
+          relay: true,
+        }),
+      ),
+    );
+
+    expect(relayMostInFlight).toBe(1);
+    expect(results.map((r) => (r?.details as { targetId?: string })?.targetId)).toEqual(["11", "12", "13"]);
+    expect(node.attachTabIds).toEqual([11, 12, 13]);
+  });
+});

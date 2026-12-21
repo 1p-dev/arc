@@ -1421,14 +1421,7 @@ export function createBrowserTool(opts?: {
       }
 
       const namedTabId = sidekickTabIdOf(typeof params.targetId === "string" ? params.targetId.trim() : undefined);
-      let relay: BrowserRelaySession | null =
-        nodeTarget && wantsRelay
-          ? await openBrowserRelay({
-              nodeTarget,
-              ...(opts?.agentSessionKey ? { agentSessionKey: opts.agentSessionKey } : {}),
-              ...(namedTabId === undefined ? {} : { tabId: namedTabId }),
-            })
-          : null;
+      let relay: BrowserRelaySession | null = null;
 
       const resolvedTarget = target === "node" ? undefined : target;
       const baseUrl = nodeTarget
@@ -1497,8 +1490,8 @@ export function createBrowserTool(opts?: {
       // The attachment a request runs on: the one up already, unless the
       // request names another of the person's tabs, which moves it there.
       const relayFor = async (target: BrowserNodeTarget, request: BrowserRouteRequest) => {
-        const tabId = sidekickTabIdNamedBy(request);
-        if (relay && (tabId === undefined || relay.endpoint.tabId === tabId)) {
+        const tabId = sidekickTabIdNamedBy(request) ?? namedTabId;
+        if (relay && !relay.endpoint.closed && (tabId === undefined || relay.endpoint.tabId === tabId)) {
           return relay;
         }
         relay = await openBrowserRelay({
@@ -1530,7 +1523,7 @@ export function createBrowserTool(opts?: {
         return result;
       };
 
-      const proxyRequest = nodeTarget
+      const runProxyRequestOnce = nodeTarget
         ? async (request: {
             method: string;
             path: string;
@@ -1540,7 +1533,7 @@ export function createBrowserTool(opts?: {
             profile?: string;
             holdToProxy?: boolean;
           }) => {
-            if (relay) {
+            if (wantsRelay || relay) {
               return await runRequestOverRelay(nodeTarget, request);
             }
             // Element refs from a snapshot taken over the CDP relay (such as a
@@ -1573,7 +1566,9 @@ export function createBrowserTool(opts?: {
                 // So the browser keeps a tab per chat: a request that names no
                 // tab is about the one THIS chat was in, or the one in front.
                 chat: sidekickChatToken(opts?.agentSessionKey),
-                serial: await isExtensionNode(),
+                // Serialized around the whole request (proxy + relay escalation)
+                // by `proxyRequest` below so two paths never race on one tab.
+                serial: false,
               });
               if (proxyRequestAttachesPage(request)) {
                 clearRelaySnapshotRefs(nodeTarget.nodeId);
@@ -1603,6 +1598,17 @@ export function createBrowserTool(opts?: {
           }
         : null;
 
+      // Queue both proxy and CDP relay calls per Sidekick browser node so
+      // parallel calls in one turn (such as reading five tabs at once) run one
+      // tab at a time instead of ending each other's relay attachment.
+      const proxyRequest =
+        nodeTarget && runProxyRequestOnce
+          ? async (request: Parameters<typeof runProxyRequestOnce>[0]) => {
+              const run = () => runProxyRequestOnce(request);
+              return (await isExtensionNode()) ? await runOnBrowserNode(nodeTarget.nodeId, run) : await run();
+            }
+          : null;
+
       // Whether the browser behind this call masks secret fields in its own snapshot: the person's browser
       // through the extension does (`[masked]`); over the relay, or on a headless node host or the managed
       // browser, nothing does, and a snapshot handed back is masked here by asking the page.
@@ -1629,7 +1635,8 @@ export function createBrowserTool(opts?: {
         const node = await browserNodeRecord();
         return isSidekickBrowserSurfaceNode(node) && (node?.caps ?? []).includes(SIDEKICK_CAPTURE_SHAPE_CAP);
       };
-      const maskedByExtension = async (): Promise<boolean> => relay === null && (await isExtensionNode());
+      const maskedByExtension = async (): Promise<boolean> =>
+        !wantsRelay && relay === null && (await isExtensionNode());
       const secretProbe = createSecretProbe({ baseUrl, profile, proxyRequest, maskedByExtension });
 
       switch (action) {
@@ -1860,6 +1867,7 @@ export function createBrowserTool(opts?: {
             {
               shapes:
                 proxyRequest !== null &&
+                !wantsRelay &&
                 relay === null &&
                 !screenshotUsesRelayRefs &&
                 (await extensionShapesCaptures()),
