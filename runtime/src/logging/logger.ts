@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { Logger as TsLogger } from "tslog";
 import { getCommandPathWithRootOptions } from "../cli/argv.js";
@@ -28,8 +29,28 @@ function canUseNodeFs(): boolean {
   }
 }
 
+const TEST_LOG_DIR_NAME = "player-one-test-logs";
+
+/**
+ * Where a vitest run's default log folder goes: inside the run's throwaway home
+ * (`test/test-env.ts` sets PLAYER_ONE_TEST_HOME before any runtime module loads),
+ * else a fixed folder of its own under the OS temp dir. Never the shared
+ * /tmp/player-one, which a live install on the same host writes and prunes, so a
+ * test's log lines can't land in (or age out) that install's logs.
+ */
+function resolveTestLogDir(): string | undefined {
+  if (process.env.VITEST !== "true") {
+    return undefined;
+  }
+  const testHome = process.env.PLAYER_ONE_TEST_HOME?.trim();
+  return path.join(testHome || os.tmpdir(), TEST_LOG_DIR_NAME);
+}
+
 function resolveDefaultLogDir(): string {
-  return canUseNodeFs() ? resolvePreferredPlayerOneTmpDir() : POSIX_PLAYER_ONE_TMP_DIR;
+  if (!canUseNodeFs()) {
+    return POSIX_PLAYER_ONE_TMP_DIR;
+  }
+  return resolveTestLogDir() ?? resolvePreferredPlayerOneTmpDir();
 }
 
 function resolveDefaultLogFile(defaultLogDir: string): string {

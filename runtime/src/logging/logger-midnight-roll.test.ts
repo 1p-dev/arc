@@ -7,19 +7,7 @@ import {
   restoreConsoleSnapshot,
 } from "./test-helpers/console-snapshot.js";
 
-vi.mock("../infra/tmp-player-one-dir.js", async (importOriginal) => {
-  const nodeFs = await import("node:fs");
-  const nodeOs = await import("node:os");
-  const nodePath = await import("node:path");
-  const dir = nodeFs.default.mkdtempSync(nodePath.default.join(nodeOs.default.tmpdir(), "player-one-midnight-roll-"));
-  const actual = await importOriginal<typeof import("../infra/tmp-player-one-dir.js")>();
-  return {
-    ...actual,
-    POSIX_PLAYER_ONE_TMP_DIR: dir,
-    resolvePreferredPlayerOneTmpDir: () => dir,
-  };
-});
-
+// Under vitest the default log folder is already this run's own, inside its throwaway home (logger.ts).
 const { logsHandlers } = await import("../gateway/server-methods/logs.js");
 const { logError, logWarn } = await import("../logger.js");
 const {
@@ -40,6 +28,7 @@ function logPathForDay(day: string): string {
 }
 
 function cleanLogDir(): void {
+  fs.mkdirSync(mockLogDir, { recursive: true });
   for (const entry of fs.readdirSync(mockLogDir)) {
     fs.rmSync(path.join(mockLogDir, entry), { recursive: true, force: true });
   }
