@@ -19,7 +19,8 @@ function pins(skill: string, ...sentences: string[]) {
 // each with its role skill (the operator's chat, a lead per division, long-lived workers), "what an arc is" and setup
 // apart, team rooms only for shared arcs, and coding as a pack on top. The texts are Frank's; this pins the set, how
 // sessions reach it, and the lines code relies on, not the wording.
-const ROUTER = "skill-data/arc-router";
+// Arcs out of preview (Frank, 21 Dec 2026): the router is a searchable universal skill again; the rest stay hidden children.
+const ROUTER = "skills/arc-router";
 const ROLES = ["arc-operator-chat", "arc-lead", "arc-worker"] as const;
 // Frank, 1 Dec 2026: a medium or big piece of work starts with a plan, one skill for any work and one that adds code.
 const PLANS = ["arc-plan", "arc-coding-plan"] as const;
@@ -34,7 +35,7 @@ const RETIRED: Record<string, string> = {
   "arc-recovery": "arc-lead",
   "arc-reorg": "arc-lead",
 };
-const setSkills = SET.map((name) => `skill-data/${name}`);
+const setSkills = SET.map((name) => (name === "arc-router" ? ROUTER : `skill-data/${name}`));
 
 describe("arc skill routes", () => {
   // Test arc 8 (2026-11-12): main searched before loading arc-router.
@@ -42,21 +43,27 @@ describe("arc skill routes", () => {
     pins(
       "skills-agent/main/nano-main-router",
       "your first call is `skills_load` of `arc-router`, by name, with no `context_search` before it",
-      "this is for the operator's own request only, and you never suggest an arc or reach for one for other work.",
+      "An arc is for long-running, heavy work across several divisions: you may suggest one when the work fits, and build one only on the operator's yes; other work gets a job or helpers.",
     );
   });
 
-  // Frank, 24 Nov 2026: an arc is only for long-running, heavy work across several divisions.
-  it("routes to Arc only when the operator asks for one, for long-running heavy work across several divisions", () => {
+  // Frank, 24 Nov 2026: an arc is only for long-running, heavy work across several divisions. Frank, 21 Dec 2026: an
+  // agent may suggest one where the work fits, and one is built only on the operator's yes.
+  it("routes to Arc for long-running heavy work across several divisions, suggested where it fits and built on a yes", () => {
     const work = read("skills/work-router");
-    expect(work).toContain("only for an operator who says 'build me an arc'");
+    expect(work).toContain("or run long-running, heavy work across several divisions as an arc.");
     expect(work).toContain(
-      '**ARC**: the operator asks for an arc ("build me an arc"), for long-running, heavy work across several divisions → `skills_load` of `arc-router`, by name, since search does not find it.',
+      "**ARC**: long-running, heavy work across several divisions, or the operator asks for an arc → `skills_load` of `arc-router`. You may suggest one when the work fits; it is built only on the operator's yes. Anything less gets a job or helpers (JOB, ORCHESTRATE).",
     );
-    expect(work).toContain(
-      "any other work, however big or long, gets a job or helpers (JOB, ORCHESTRATE), and you do not mention Arc",
-    );
+    expect(work).not.toContain("pre-release");
+    expect(work).not.toContain("search does not find it");
     pins(ROUTER, "An arc runs long-running, heavy work across several divisions");
+    pins(ROUTER, "You may suggest an arc where the work fits; one is built only on the operator's yes (`arc-setup`).");
+    pins(
+      "skill-data/arc-setup",
+      "Before you build anything, tell the operator plainly what it will run and cost: a check-up session every 4 days, long-lived lead sessions, coder seats where the work is code, and the accounts it draws on. Stopping an arc undoes nothing it has done. Build on their yes.",
+      "- [ ] Told what it will run and cost, and that stopping it undoes nothing",
+    );
   });
 
   describe("the set", () => {
@@ -64,7 +71,8 @@ describe("arc skill routes", () => {
       const children = readdirSync(path.join(assets, "skill-data"))
         .filter((name) => name.startsWith("arc-"))
         .sort();
-      expect(children).toEqual([...SET].sort());
+      expect(children).toEqual(SET.filter((name) => name !== "arc-router").sort());
+      expect(ships(ROUTER)).toBe(true);
       for (const name of Object.keys(RETIRED)) {
         expect(ships(`skill-data/${name}`) || ships(`skills/${name}`), name).toBe(false);
       }
@@ -94,23 +102,20 @@ describe("arc skill routes", () => {
       }
     });
 
-    // Frank, 2026-11-17: Arc is pre-release and off auto-routing.
-    it("says it is experimental first, in its description and at the top of its body, and keeps every skill deferred", () => {
+    // Frank, 2026-12-21: arcs are out of preview, so the 17 Nov experimental label goes from every skill.
+    it("calls itself experimental nowhere, in its description or its body, and keeps every skill deferred", () => {
       for (const skill of setSkills) {
         const text = read(skill);
-        expect(text, skill).toMatch(/\ndescription: "Experimental[,:] [^"]*not in production use yet\./);
+        expect(text, skill).toMatch(/\ndescription: "[^"]+"/);
+        expect(text, skill).not.toMatch(/experimental|pre-release|not (in|for) production use/i);
         expect(text, skill).toContain("tier: deferred");
         const body = text.slice(text.indexOf("\n---\n", 4) + 5);
-        const opening = body
-          .split("\n")
-          .filter((line) => line.trim() !== "")
-          .slice(0, 2);
-        expect(opening[0], skill).toMatch(/^# /);
-        expect(opening[1], skill).toMatch(/^(> )?\*\*Experimental: arcs are not in production use yet\.\*\*/);
+        const opening = body.split("\n").find((line) => line.trim() !== "");
+        expect(opening, skill).toMatch(/^# /);
       }
     });
 
-    it("ships every Arc skill as a hidden child, so no search offers one", () => {
+    it("ships arc-router as the one searchable Arc skill, and the rest as hidden children", () => {
       const searchable = [
         "skills",
         ...readdirSync(path.join(assets, "skills-agent"), { withFileTypes: true })
@@ -118,7 +123,7 @@ describe("arc skill routes", () => {
           .map((role) => `skills-agent/${role.name}`),
       ].flatMap((dir) => readdirSync(path.join(assets, dir)).map((name) => `${dir}/${name}`));
       // `arc-apps` is about apps connected to Arc the product, not arcs, and is meant to be found (Frank, 26 Nov 2026).
-      expect(searchable.filter((rel) => /\/arc-/.test(rel) && !rel.endsWith("/arc-apps"))).toEqual([]);
+      expect(searchable.filter((rel) => /\/arc-/.test(rel) && !rel.endsWith("/arc-apps"))).toEqual([ROUTER]);
     });
   });
 
