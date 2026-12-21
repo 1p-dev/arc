@@ -20,6 +20,7 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { createProject, setSessionProjectId, updateProject } from "../../projects/store.js";
+import { pendingPoolFenceNotice } from "../../sessions/repin-notice-delivery.js";
 import { buildEmbeddedRunBaseParams, resolveModelFallbackOptions } from "./agent-runner-utils.js";
 import { createModelSelectionState, resolveStoredModelOverride } from "./model-selection.js";
 import type { FollowupRun } from "./queue/types.js";
@@ -118,6 +119,85 @@ describe("channel turn pool payer fence", () => {
     expect(state.model).toBe("claude-sonnet-4-6");
     // Stale out-of-pool authProfileOverride must be cleared.
     expect(entry.authProfileOverride).toBeUndefined();
+  });
+
+  it("keeps a pin the pool holds no account for, runs the route, records the notice once, and clears it when the pin serves", async () => {
+    poolsStore.writeAccountPool({
+      id: "pool-2",
+      name: "Pool #2",
+      isDefault: false,
+      accountOrder: ["anthropic:acct-b"],
+      strategy: { kind: "inherit" },
+    });
+    const storeSpy = vi.spyOn(authProfilesRuntime, "ensureAuthProfileStore").mockReturnValue({
+      version: 1,
+      profiles: { "anthropic:acct-b": { type: "api_key", provider: "anthropic", key: "k-b" } },
+    });
+    const sessionKey = "agent:main:telegram:fenced-pin";
+    const entry: SessionEntry = {
+      sessionId: "chan-fenced-pin",
+      updatedAt: Date.now(),
+      poolId: "pool-2",
+      providerOverride: "openai",
+      modelOverride: "gpt-5",
+    };
+    const turn = () =>
+      createModelSelectionState({
+        cfg: {},
+        agentId: "main",
+        agentCfg: undefined,
+        sessionEntry: entry,
+        sessionStore: { [sessionKey]: entry },
+        sessionKey,
+        defaultProvider: "anthropic",
+        defaultModel: "claude-sonnet-4-6",
+        provider: "anthropic",
+        model: "claude-sonnet-4-6",
+        hasModelDirective: false,
+        route: {
+          primary: { provider: "anthropic", model: "claude-sonnet-4-6" },
+          fallbacks: [],
+          source: "default",
+          poolId: "pool-2",
+          poolName: "Pool #2",
+        },
+      });
+
+    const fenced = await turn();
+    // The fence is unchanged: the route runs, and the pin stays stored.
+    expect(fenced.provider).toBe("anthropic");
+    expect(fenced.pinned).toBeUndefined();
+    expect(entry.providerOverride).toBe("openai");
+    expect(entry.modelOverride).toBe("gpt-5");
+    const expected = {
+      active: true,
+      pinnedModel: "openai/gpt-5",
+      fallbackModel: "anthropic/claude-sonnet-4-6",
+      reason: "No account for openai/gpt-5 is in Pool #2.",
+      poolFence: true,
+    };
+    expect(entry.temporaryFallback).toEqual(expected);
+    expect(pendingPoolFenceNotice(entry)).toEqual(expected);
+
+    // Once an account of the pin's provider is in the pool, the pin serves and the record goes.
+    poolsStore.writeAccountPool({
+      id: "pool-2",
+      name: "Pool #2",
+      isDefault: false,
+      accountOrder: ["anthropic:acct-b", "openai:acct-o"],
+      strategy: { kind: "inherit" },
+    });
+    storeSpy.mockReturnValue({
+      version: 1,
+      profiles: {
+        "anthropic:acct-b": { type: "api_key", provider: "anthropic", key: "k-b" },
+        "openai:acct-o": { type: "api_key", provider: "openai", key: "k-o" },
+      },
+    });
+    const served = await turn();
+    expect(served.provider).toBe("openai");
+    expect(served.pinned).toBe(true);
+    expect(entry.temporaryFallback).toBeUndefined();
   });
 
   it("threads poolId through resolveModelFallbackOptions and buildEmbeddedRunBaseParams", () => {

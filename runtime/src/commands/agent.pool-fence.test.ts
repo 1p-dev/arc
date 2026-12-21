@@ -18,7 +18,7 @@ import { flushRouterCaches } from "../agents/routing/router.js";
 import { closeRoutingStore, setRoutingDbPathForTests, writeRoutingTable } from "../agents/routing/store.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import * as configModule from "../config/config.js";
-import { clearSessionStoreCacheForTest, type SessionEntry } from "../config/sessions.js";
+import { clearSessionStoreCacheForTest, loadSessionStore, type SessionEntry } from "../config/sessions.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import { createProject, setSessionProjectId } from "../projects/store.js";
 import type { RuntimeEnv } from "../runtime.js";
@@ -199,6 +199,156 @@ describe("agentCommand account-walk pool fence", () => {
       expect(fallbackSpy.mock.calls[0]?.[0]?.poolId).toBeUndefined();
       expect(observedRunPoolId).toBeUndefined();
       expect(observedTurnPoolId).toBe("default");
+    });
+  });
+});
+
+describe("agentCommand stored pin the pool fence passes over", () => {
+  const sessionKey = "agent:main:aa:pinned-outside-pool";
+  const poolAccount = "anthropic:pool-x-only";
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    clearSessionStoreCacheForTest();
+    vi.mocked(loadModelCatalog).mockResolvedValue([]);
+    vi.mocked(modelSelectionModule.isCliProvider).mockImplementation(() => false);
+  });
+
+  afterEach(() => {
+    closeRoutingStore();
+    closePlayerOneDb();
+    setRoutingDbPathForTests(null);
+    setPlayerOneDbPathForTests(null);
+    setProvidersDbPathForTests(null);
+    clearSessionStoreCacheForTest();
+  });
+
+  async function runPinnedTurn(home: string, pin: { provider: string; model: string }) {
+    const stateDir = process.env.PLAYER_ONE_STATE_DIR ?? path.join(home, ".1p");
+    fs.mkdirSync(stateDir, { recursive: true });
+    setPlayerOneDbPathForTests(path.join(stateDir, "1p.db"));
+    setRoutingDbPathForTests(path.join(stateDir, "routing.db"));
+    setProvidersDbPathForTests(path.join(home, "providers.db"));
+
+    const storePath = path.join(home, "sessions.json");
+    const seed: Record<string, SessionEntry> = {
+      [sessionKey]: {
+        sessionId: "s-pinned-outside-pool",
+        updatedAt: Date.now(),
+        poolId: "pool-x",
+        poolAssignedBy: "operator",
+        providerOverride: pin.provider,
+        modelOverride: pin.model,
+      },
+    };
+    fs.writeFileSync(storePath, JSON.stringify(seed, null, 2));
+
+    // Only an anthropic account exists, and it is the pool's: the pinned provider has none anywhere.
+    const authStore: authProfilesModule.AuthProfileStore = {
+      version: 1,
+      profiles: {
+        [poolAccount]: { type: "api_key", provider: "anthropic", key: "pool-x-test-key" }, // secret-scan-ok: inert fixture
+      },
+      accountPlace: { [poolAccount]: "routable" },
+      arcUse: { [poolAccount]: { allowed: true, by: "operator", at: "2026-12-12T12:00:00Z" } },
+    };
+    vi.mocked(authProfilesModule.ensureAuthProfileStore).mockReturnValue(authStore);
+
+    const cfg = {
+      agents: {
+        defaults: {
+          model: { primary: "anthropic/claude-opus-5-5" },
+          models: {
+            "anthropic/claude-opus-5-5": {},
+            "openai/gpt-5": {},
+            "player-one-dev-fake/echo-error": {},
+          },
+          workspace: path.join(home, "player-one"),
+        },
+      },
+      session: { store: storePath, mainKey: "main" },
+    } as PlayerOneConfig;
+    if (!getProvider("anthropic")) {
+      upsertProvider({ id: "anthropic", type: "anthropic", enabled: true, discovery: false }, "operator");
+    }
+    vi.spyOn(configModule, "loadConfig").mockReturnValue(cfg);
+    authProfilesModule.saveAuthProfileStore(authStore);
+    authProfilesModule.saveAuthProfileStore(authStore, resolveAgentDir(cfg, "main"));
+    writeAccountPool({
+      id: "pool-x",
+      name: "Pool X",
+      isDefault: false,
+      accountOrder: [poolAccount],
+      strategy: { kind: "inherit" },
+    });
+    writeRoutingTable({ default: { models: ["anthropic/claude-opus-5-5"] } });
+    flushRouterCaches();
+    // The pin is a catalogue model the agent may use: only the pool keeps it from running.
+    vi.mocked(loadModelCatalog).mockResolvedValue([
+      { id: "claude-opus-5-5", name: "Claude Opus 5.5", provider: "anthropic" },
+      { id: pin.model, name: pin.model, provider: pin.provider },
+    ]);
+
+    // The row as stored while the turn runs: what chat.activity and a reply's delivery read.
+    let stored: SessionEntry | undefined;
+    vi.mocked(runEmbeddedPiAgent).mockImplementationOnce(async (callParams) => {
+      stored = loadSessionStore(storePath, "test")[sessionKey];
+      return {
+        payloads: [{ text: "ok" }],
+        meta: {
+          durationMs: 5,
+          agentMeta: { sessionId: "s-pinned-outside-pool", provider: callParams.provider, model: callParams.model },
+        },
+      };
+    });
+
+    await agentCommand({ message: "pinned turn", sessionKey }, runtime);
+    return { call: vi.mocked(runEmbeddedPiAgent).mock.calls[0]?.[0], stored };
+  }
+
+  it("runs a real provider's pin with no account in the pool on the route, keeps the pin, and says so", async () => {
+    await withTempHome(async (home) => {
+      const { call, stored } = await runPinnedTurn(home, { provider: "openai", model: "gpt-5" });
+
+      // The fence is unchanged: the pin does not run.
+      expect(call?.provider).toBe("anthropic");
+      expect(call?.model).toBe("claude-opus-5-5");
+      // The transition card names the pin, the route model and the pool (ruling 24: every turn).
+      expect(call?.preDispatchFallbackTransition).toMatchObject({
+        fromProvider: "openai",
+        fromModel: "gpt-5",
+        toProvider: "anthropic",
+        toModel: "claude-opus-5-5",
+        detail: "No account for openai/gpt-5 is in Pool X",
+      });
+      // The pin stays stored; the record a channel or API reply carries once is kept beside it.
+      expect(stored?.providerOverride).toBe("openai");
+      expect(stored?.modelOverride).toBe("gpt-5");
+      expect(stored?.temporaryFallback).toEqual({
+        active: true,
+        pinnedModel: "openai/gpt-5",
+        fallbackModel: "anthropic/claude-opus-5-5",
+        reason: "No account for openai/gpt-5 is in Pool X.",
+        poolFence: true,
+      });
+    });
+  });
+
+  it("tells a dev-fake pin's chat the same way: a fixture provider has no account for the pool to list", async () => {
+    await withTempHome(async (home) => {
+      const { call, stored } = await runPinnedTurn(home, { provider: "player-one-dev-fake", model: "echo-error" });
+
+      expect(call?.provider).toBe("anthropic");
+      expect(call?.preDispatchFallbackTransition).toMatchObject({
+        fromProvider: "player-one-dev-fake",
+        fromModel: "echo-error",
+        detail: "No account for player-one-dev-fake/echo-error is in Pool X",
+      });
+      expect(stored?.modelOverride).toBe("echo-error");
+      expect(stored?.temporaryFallback).toMatchObject({
+        pinnedModel: "player-one-dev-fake/echo-error",
+        poolFence: true,
+      });
     });
   });
 });

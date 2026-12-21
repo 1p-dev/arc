@@ -146,7 +146,7 @@ import { operatorTimeZoneForTurn } from "../agents/prompt/operator-section.js";
 import { logModelRouteDecision } from "../agents/routing/decision-log.js";
 import { formatRouteDropReason, routeDropCause } from "../agents/routing/drop-reason.js";
 import { resolveLiveSessionPoolId, sameActivePoolId } from "../agents/routing/live-session-pool.js";
-import { DEFAULT_ACCOUNT_POOL_ID, isPoolListFenced } from "../agents/routing/pools-store.js";
+import { DEFAULT_ACCOUNT_POOL_ID, DEFAULT_ACCOUNT_POOL_NAME, isPoolListFenced } from "../agents/routing/pools-store.js";
 import { deriveRoutingContextFromSessionKey } from "../agents/routing/providers.js";
 import { resolveRoute, resolveRouteFallbacksForTurn } from "../agents/routing/router.js";
 import { resolvedPoolOfRoute, sessionRowRoutingPoolInput } from "../agents/routing/session-pool-rule.js";
@@ -236,6 +236,11 @@ import { applyVerboseOverride } from "../sessions/level-overrides.js";
 import { assertSessionFitsCandidateModel } from "../sessions/model-fit-check.js";
 import { readModelInitiatedBy } from "../sessions/model-initiated-by.js";
 import { applyModelOverrideToSessionEntry } from "../sessions/model-overrides.js";
+import {
+  buildPoolFenceFallback,
+  clearPoolFenceFallback,
+  recordPoolFenceFallback,
+} from "../sessions/pin-drop-notice.js";
 import { reconcileSessionModelPin } from "../sessions/reconcile-model-pin.js";
 import { resolveSendPolicy } from "../sessions/send-policy.js";
 import type { InboundSystemEntry } from "../sessions/system-entry.js";
@@ -2308,6 +2313,28 @@ async function agentCommandInternalAdmitted(
       if (!storedRefusal && !storedPinOutsideHardPool) {
         provider = normalizedStored.provider;
         model = normalizedStored.model;
+        await clearPoolFenceFallback({ entry: sessionEntry, storePath, sessionKey });
+      } else if (!storedRefusal && model && !hasExplicitRunOverride) {
+        // The pool's account list passes over the pin: the pin stays stored and the turn runs on the route.
+        // It is never silent: the transition card on every turn (ruling 24), and the record a channel or
+        // API reply carries once (sessions/pin-drop-notice.ts).
+        const fenceFallback = buildPoolFenceFallback({
+          pinned: normalizedStored,
+          route: { provider, model },
+          poolName: route.poolName?.trim() || DEFAULT_ACCOUNT_POOL_NAME,
+        });
+        await recordPoolFenceFallback({ entry: sessionEntry, storePath, sessionKey, fallback: fenceFallback });
+        const fenceDetail = fenceFallback.reason.trim().replace(/[.\s]+$/u, "");
+        preDispatchFallbackTransition ??= {
+          fromProvider: normalizedStored.provider,
+          fromModel: normalizedStored.model,
+          toProvider: provider,
+          toModel: model,
+          reason: fenceDetail,
+          cause: "operator_intent",
+          detail: fenceDetail,
+          attempt: 1,
+        };
       }
     }
     // A trusted explicit override is one-run state layered above the resolved

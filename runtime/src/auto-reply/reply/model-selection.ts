@@ -25,7 +25,7 @@ import {
   type ResolvedPoolRef,
 } from "../../agents/routing/active-pool.js";
 import { logModelRouteDecision } from "../../agents/routing/decision-log.js";
-import { isPoolListFenced } from "../../agents/routing/pools-store.js";
+import { DEFAULT_ACCOUNT_POOL_NAME, isPoolListFenced } from "../../agents/routing/pools-store.js";
 import type { ResolvedRoute } from "../../agents/routing/router.js";
 import { resolveAttemptThinking } from "../../agents/thinking-resolution.js";
 import type { PlayerOneConfig } from "../../config/config.js";
@@ -35,6 +35,11 @@ import { readSessionProjectId } from "../../projects/pool-read.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { readModelInitiatedBy } from "../../sessions/model-initiated-by.js";
 import { applyModelOverrideToSessionEntry } from "../../sessions/model-overrides.js";
+import {
+  buildPoolFenceFallback,
+  clearPoolFenceFallback,
+  recordPoolFenceFallback,
+} from "../../sessions/pin-drop-notice.js";
 import { reconcileSessionModelPin } from "../../sessions/reconcile-model-pin.js";
 import { resolveThreadParentSessionKey } from "../../sessions/session-key-utils.js";
 import { boundedLevenshteinDistance } from "../../utils/bounded-levenshtein.js";
@@ -550,6 +555,24 @@ export async function createModelSelectionState(params: {
         authProfileOverride: storedOverride.authProfileOverride,
         authProfileOverrideSource: storedOverride.authProfileOverrideSource,
         store: pinStore(undefined, { allowKeychainPrompt: false }),
+      });
+      await clearPoolFenceFallback({ entry: sessionEntry, storePath, sessionKey });
+    } else if (
+      normalizedStoredOverride &&
+      storedPinOutsideHardPool &&
+      pinIsAdmitted(normalizedStoredOverride) &&
+      model
+    ) {
+      // The pin stays stored and the turn runs on the route; the chat is told (web badge, one channel line).
+      await recordPoolFenceFallback({
+        entry: sessionEntry,
+        storePath,
+        sessionKey,
+        fallback: buildPoolFenceFallback({
+          pinned: normalizedStoredOverride,
+          route: { provider, model },
+          poolName: params.route?.poolName?.trim() || DEFAULT_ACCOUNT_POOL_NAME,
+        }),
       });
     }
   }

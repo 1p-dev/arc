@@ -1,0 +1,130 @@
+/**
+ * The notice for a pin the pool's account list passes over for one turn.
+ *
+ * A chat pinned to a model that no account in its pool serves keeps its pin, and the turn runs on the
+ * route instead (the pool payer fence in `commands/agent.ts` and `auto-reply/reply/model-selection.ts`).
+ * That is not a repin (`reconcile-model-pin.ts`): nothing about the stored pin changes. It is recorded
+ * as the session's `temporaryFallback`, marked `poolFence`, which the web UI shows through
+ * `chat.activity` and channel and API replies carry once (`repin-notice-delivery.ts`). The mark is
+ * cleared when the pin serves again.
+ */
+
+import { formatAvailabilityExplanation } from "../canon/availability-verdict.js";
+import type { SessionEntry } from "../config/sessions/types.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
+
+const log = createSubsystemLogger("model-router");
+
+type ModelRef = { provider: string; model: string };
+export type PoolFenceFallback = NonNullable<SessionEntry["temporaryFallback"]> & { poolFence: true };
+
+function refKey(ref: ModelRef): string {
+  return `${ref.provider}/${ref.model}`;
+}
+
+/** The fallback record for a pin the pool fence passed over, with the canon's sentence as its reason. */
+export function buildPoolFenceFallback(params: {
+  pinned: ModelRef;
+  route: ModelRef;
+  poolName: string;
+}): PoolFenceFallback {
+  const pinnedModel = refKey(params.pinned);
+  return {
+    active: true,
+    pinnedModel,
+    fallbackModel: refKey(params.route),
+    reason: formatAvailabilityExplanation({
+      reason: "not_in_pool",
+      kind: "chat",
+      provider: params.pinned.provider,
+      modelLabel: pinnedModel,
+      poolName: params.poolName,
+    }),
+    poolFence: true,
+  };
+}
+
+/** The pool-fence fallback the entry holds, if any. */
+export function poolFenceFallbackOf(entry: SessionEntry | undefined): PoolFenceFallback | undefined {
+  const fallback = entry?.temporaryFallback;
+  return fallback?.active && fallback.poolFence === true ? (fallback as PoolFenceFallback) : undefined;
+}
+
+function sameFallback(a: SessionEntry["temporaryFallback"], b: PoolFenceFallback): boolean {
+  return (
+    a?.active === true &&
+    a.poolFence === true &&
+    a.pinnedModel === b.pinnedModel &&
+    a.fallbackModel === b.fallbackModel &&
+    a.reason === b.reason
+  );
+}
+
+async function writeTemporaryFallback(params: {
+  storePath?: string;
+  sessionKey?: string;
+  decide: (current: SessionEntry) => Partial<SessionEntry> | null;
+}): Promise<void> {
+  if (!params.storePath || !params.sessionKey) {
+    return;
+  }
+  try {
+    const { updateSessionStoreEntry } = await import("../config/sessions/store.js");
+    await updateSessionStoreEntry({
+      storePath: params.storePath,
+      sessionKey: params.sessionKey,
+      update: async (current) => params.decide(current),
+    });
+  } catch (err) {
+    log.warn(
+      `pool fence notice write for chat ${params.sessionKey} failed: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
+}
+
+/**
+ * Records that this turn passed over the pin. Writes only when the record changes, so a chat that
+ * stays fenced is written once, not every turn. The stored pin is not touched.
+ */
+export async function recordPoolFenceFallback(params: {
+  entry: SessionEntry | undefined;
+  storePath?: string;
+  sessionKey?: string;
+  fallback: PoolFenceFallback;
+}): Promise<void> {
+  const entry = params.entry;
+  if (!entry || sameFallback(entry.temporaryFallback, params.fallback)) {
+    return;
+  }
+  entry.temporaryFallback = params.fallback;
+  log.info(
+    `pin passed over for chat ${params.sessionKey ?? "unknown"} from ${params.fallback.pinnedModel} to ${params.fallback.fallbackModel}: ${params.fallback.reason}`,
+  );
+  await writeTemporaryFallback({
+    storePath: params.storePath,
+    sessionKey: params.sessionKey,
+    decide: (current) =>
+      sameFallback(current.temporaryFallback, params.fallback) ? null : { temporaryFallback: params.fallback },
+  });
+}
+
+/** Clears a pool-fence record once the pin serves again. Any other fallback record is left alone. */
+export async function clearPoolFenceFallback(params: {
+  entry: SessionEntry | undefined;
+  storePath?: string;
+  sessionKey?: string;
+}): Promise<void> {
+  const held = poolFenceFallbackOf(params.entry);
+  if (!params.entry || !held) {
+    return;
+  }
+  delete params.entry.temporaryFallback;
+  await writeTemporaryFallback({
+    storePath: params.storePath,
+    sessionKey: params.sessionKey,
+    decide: (current) =>
+      current.temporaryFallback?.poolFence === true && current.temporaryFallback.pinnedModel === held.pinnedModel
+        ? { temporaryFallback: undefined }
+        : null,
+  });
+}
