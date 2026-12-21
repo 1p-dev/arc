@@ -48,7 +48,10 @@ vi.mock("../../machines/store.js", () => ({
   readMachine: (name: string) =>
     name === "Studio" ? { name: "Studio", kind: "sidekick", nodeId: "node-1" } : undefined,
 }));
-vi.mock("../../config/config.js", () => ({ loadConfig: () => ({}) }));
+vi.mock("../../config/config.js", () => ({
+  loadConfig: () => ({}),
+  getRuntimeConfigSnapshot: () => undefined,
+}));
 vi.mock("../../gateway/harness-pool/list-store.js", () => ({
   readHarnessPoolList: (params: Record<string, unknown>) => {
     world.askedAnyPool.push(params);
