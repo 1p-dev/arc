@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { isOptionalAddonId, OPTIONAL_ADDON_IDS } from "../canon/optional-addons.js";
 import { BUNDLED_PLUGIN_METADATA, type GeneratedBundledPluginMetadata } from "./bundled-plugin-metadata.js";
 import { clearPluginDiscoveryCache, discoverPlayerOnePlugins } from "./discovery.js";
 import { cleanupTrackedTempDirs, makeTrackedTempDir, mkdirSafeDir } from "./test-helpers/fs-fixtures.js";
@@ -717,17 +718,20 @@ describe("bundled plugin root completeness diagnostics", () => {
     });
   }
 
-  function missingDirDiagnostics(diagnostics: Array<{ message: string }>) {
+  function missingDirDiagnostics(diagnostics: Array<{ message: string; pluginId?: string }>) {
     return diagnostics.filter((entry) =>
       entry.message.includes("bundled plugin directory missing from bundled plugin root"),
     );
   }
 
-  it("names every bundled plugin directory missing from a partially populated root", () => {
+  it("names every required bundled plugin directory missing from a partially populated root, skipping optional add-ons", () => {
     const stateDir = makeTempDir();
     const bundledRoot = path.join(stateDir, "dist-runtime", "extensions");
     mkdirSafe(bundledRoot);
-    const [present, absent] = BUNDLED_PLUGIN_METADATA;
+    const requiredEntries = BUNDLED_PLUGIN_METADATA.filter(
+      (entry) => !isOptionalAddonId(entry.manifest.id) && !isOptionalAddonId(entry.dirName),
+    );
+    const [present, absent] = requiredEntries;
     expect(present).toBeDefined();
     expect(absent).toBeDefined();
     materialiseBundledEntry(bundledRoot, present);
@@ -739,10 +743,30 @@ describe("bundled plugin root completeness diagnostics", () => {
     expect(result.candidates.map((candidate) => candidate.idHint)).toContain(present?.idHint);
 
     const missing = missingDirDiagnostics(result.diagnostics);
-    expect(missing).toHaveLength(BUNDLED_PLUGIN_METADATA.length - 1);
+    expect(missing).toHaveLength(requiredEntries.length - 1);
     const forAbsent = missing.find((entry) => entry.message.includes(path.join(bundledRoot, absent?.dirName ?? "")));
     expect(forAbsent).toBeDefined();
     expect(forAbsent?.message).toContain(`root holds 1 of ${BUNDLED_PLUGIN_METADATA.length} known bundled plugins`);
+    for (const addonId of OPTIONAL_ADDON_IDS) {
+      expect(missing.some((entry) => entry.pluginId === addonId || entry.message.includes(addonId))).toBe(false);
+    }
+  });
+
+  it("stays silent when only optional add-on directories are absent on a public install", () => {
+    const stateDir = makeTempDir();
+    const bundledRoot = path.join(stateDir, "dist", "extensions");
+    mkdirSafe(bundledRoot);
+    const requiredEntries = BUNDLED_PLUGIN_METADATA.filter(
+      (entry) => !isOptionalAddonId(entry.manifest.id) && !isOptionalAddonId(entry.dirName),
+    );
+    for (const entry of requiredEntries) {
+      materialiseBundledEntry(bundledRoot, entry);
+    }
+
+    const result = discoverWithBundledRoot(bundledRoot, stateDir);
+
+    expect(result.candidates).toHaveLength(requiredEntries.length);
+    expect(missingDirDiagnostics(result.diagnostics)).toEqual([]);
   });
 
   it("stays silent when the bundled root holds every known bundled plugin", () => {
