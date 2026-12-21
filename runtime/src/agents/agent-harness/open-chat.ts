@@ -165,6 +165,12 @@ export async function openHarnessAgentChat(
 ): Promise<HarnessChatOpening> {
   const agentId = parseAgentSessionKey(params.sessionKey)?.agentId;
   if (!agentId) {
+    if (params.requestedHarness) {
+      return {
+        kind: "refused",
+        message: "runOn can only be used on an agent chat session. Nothing was started.",
+      };
+    }
     return { kind: "none" };
   }
   const midChatMoveRefusal = (
@@ -196,6 +202,12 @@ export async function openHarnessAgentChat(
     resolved = resolveHarnessAgentTarget({ agentId });
   } catch (error) {
     log.warn(`evt=harness_agent_chat_unreadable agent=${agentId} error=${formatErrorMessage(error)}`);
+    if (params.requestedHarness) {
+      return {
+        kind: "refused",
+        message: `Could not read ${agentId}'s harness settings, so runOn could not be applied. Nothing was started.`,
+      };
+    }
     return { kind: "none" };
   }
   if (resolved.kind === "none") {
@@ -254,6 +266,11 @@ export async function openHarnessAgentChat(
       existingEntry?.sessionId?.trim() ||
       (storedTarget.status === "valid" && storedTarget.target.kind === "native")
     ) {
+      return { kind: "none" };
+    }
+    // Non-person first messages (hooks, queued internal sends) cannot open a harness chat for an
+    // ordinary agent; unless an explicit runOn pick was requested, keep them running natively on Arc.
+    if (!params.byPerson && !params.requestedHarness) {
       return { kind: "none" };
     }
     const poolScope = withStartPoolScope(resolveHarnessScopeForSession({ sessionKey: params.sessionKey, agentId }));
