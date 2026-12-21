@@ -6,6 +6,8 @@
  *   the operator's own (`readOperatorChannelConfig` and `isOperatorChannelConfigSender`
  *   omit it until the operator verifies it, while `listUnverifiedOperatorChannelRows`
  *   surfaces it). Untouched operator-owned rows stay `"operator"`.
+ * - `operator_channel_config` action=clear of a channel the operator verified asks the
+ *   operator on a card and removes it only on their yes.
  * - `operator.setConfig` stamps `verifiedBy = "operator"` only when called over an
  *   operator-authenticated UI connection (`isOperatorChatConnection`). Non-operator
  *   connections (CLI/backend/API key/non-owner app) never stamp `"operator"`.
@@ -37,6 +39,7 @@ vi.mock("../../canon/paths.js", async (importOriginal) => {
 });
 
 import { createOperatorChannelConfigTool } from "../../agents/tools/operator/channel-config.js";
+import { clearTakeOnCardsForTest, type TakeOnCardPendingDeps } from "../../agents/tools/policy/take-on-card.js";
 import { getContact } from "../../flowdown/runtime/contacts.js";
 import { ensureOperatorCard } from "../../flowdown/runtime/operator-card.js";
 import { operatorHandlers } from "../../gateway/server-methods/operator.js";
@@ -121,6 +124,7 @@ describe("operator channel config verifiedBy attribution (T-2fc70f194207)", () =
   });
 
   afterEach(() => {
+    clearTakeOnCardsForTest();
     canonOverride.canonical = null;
     canonOverride.legacy = null;
     clearNotificationChannelsForTests();
@@ -333,5 +337,127 @@ describe("operator channel config verifiedBy attribution (T-2fc70f194207)", () =
         tc.name,
       ).toBe(false);
     }
+  });
+  /** A card the test answers by hand, and the notes the asking chat got. */
+  function cardRig() {
+    const lines: string[] = [];
+    const answers: Array<(yes: boolean | null) => void> = [];
+    const notes: string[] = [];
+    const deps: TakeOnCardPendingDeps = {
+      askOperator: (ask) => {
+        lines.push(ask.line);
+        return new Promise<boolean | null>((resolve) => answers.push(resolve));
+      },
+      askingOrigin: () => ({ origin: "operator", passedOn: false }),
+      deliverNote: async (params) => {
+        notes.push(String((params.input as { text?: unknown }).text));
+      },
+      recordNote: async (params) => {
+        notes.push(params.text);
+      },
+    };
+    const answer = async (yes: boolean | null) => {
+      answers.shift()?.(yes);
+      await vi.waitFor(() => expect(notes.length).toBeGreaterThan(0));
+    };
+    return { deps, lines, notes, answer };
+  }
+
+  async function seedOperatorTelegram(): Promise<void> {
+    await writeOperatorChannelConfig(
+      {
+        channels: { telegram: [{ chat_id: "100001", account: "tg-main" }] },
+        routing: { urgent: ["telegram", "in-app"] },
+      },
+      paths,
+      { verifiedBy: "operator" },
+    );
+  }
+
+  it("operator_channel_config clear of an operator-verified channel asks on a card and removes nothing before the yes", async () => {
+    await seedOperatorTelegram();
+    const rig = cardRig();
+    const tool = createOperatorChannelConfigTool("main", "agent:main:main", { runId: "run-1", card: rig.deps });
+
+    const res = JSON.parse(
+      (await tool.execute("call-clear", { action: "clear", channel: "telegram" })).content[0].text,
+    );
+    expect(res).toMatchObject({ channel: "telegram", pending: true });
+    expect(res.removed).toBeUndefined();
+    expect(rig.lines).toEqual([
+      'Let agent "main" remove your "telegram" alert channel (1 target you verified)? Alerts will stop going there.',
+    ]);
+    expect(readOperatorChannelConfig(paths).channels.telegram).toHaveLength(1);
+
+    await rig.answer(true);
+    expect(rig.notes[0]).toContain('the "telegram" channel is removed');
+    const after = readOperatorChannelConfig(paths);
+    expect(after.channels.telegram).toBeUndefined();
+    expect(after.routing.urgent).toEqual(["in-app"]);
+  });
+
+  it("operator_channel_config clear keeps the operator's channel when the operator says no or does not answer", async () => {
+    await seedOperatorTelegram();
+    for (const reply of [false, null]) {
+      const rig = cardRig();
+      const tool = createOperatorChannelConfigTool("main", "agent:main:main", { card: rig.deps });
+      await tool.execute("call-clear", { action: "clear", channel: "telegram" });
+      await rig.answer(reply);
+      expect(rig.notes[0]).toContain("Nothing was changed");
+      expect(readOperatorChannelConfig(paths).channels.telegram).toHaveLength(1);
+    }
+  });
+
+  it("operator_channel_config clear on the yes removes nothing if the channel changed since the card was raised", async () => {
+    await seedOperatorTelegram();
+    const rig = cardRig();
+    const tool = createOperatorChannelConfigTool("main", "agent:main:main", { card: rig.deps });
+    await tool.execute("call-clear", { action: "clear", channel: "telegram" });
+    // The operator adds a second target while the card waits.
+    await writeOperatorChannelConfig(
+      { channels: { telegram: [{ chat_id: "100001", account: "tg-main" }, { chat_id: "100002" }] } },
+      paths,
+      { verifiedBy: "operator" },
+    );
+    await rig.answer(true);
+    expect(rig.notes[0]).toContain("changed since you asked");
+    expect(readOperatorChannelConfig(paths).channels.telegram).toHaveLength(2);
+  });
+
+  it("operator_channel_config clear of a channel with no operator-verified targets raises no card", async () => {
+    await writeOperatorChannelConfig({ routing: { urgent: ["slack", "in-app"] } }, paths, { verifiedBy: "operator" });
+    const rig = cardRig();
+    const tool = createOperatorChannelConfigTool("main", "agent:main:main", { card: rig.deps });
+    const res = JSON.parse((await tool.execute("call-clear", { action: "clear", channel: "slack" })).content[0].text);
+    expect(res).toMatchObject({ removed: "slack" });
+    expect(rig.lines).toEqual([]);
+    expect(readOperatorChannelConfig(paths).routing.urgent).toEqual(["in-app"]);
+  });
+
+  it("operator_channel_config clear with no chat to ask in refuses and removes nothing", async () => {
+    await seedOperatorTelegram();
+    const rig = cardRig();
+    const tool = createOperatorChannelConfigTool("main", undefined, { card: rig.deps });
+    const res = JSON.parse(
+      (await tool.execute("call-clear", { action: "clear", channel: "telegram" })).content[0].text,
+    );
+    expect(res).toMatchObject({ error: "operator_unavailable" });
+    expect(rig.lines).toEqual([]);
+    expect(readOperatorChannelConfig(paths).channels.telegram).toHaveLength(1);
+  });
+
+  it("operator.setConfig clearing a channel (the operator's own clear) removes it at once, with no card", async () => {
+    await seedOperatorTelegram();
+    const respond = vi.fn();
+    await operatorHandlers["operator.setConfig"]({
+      client: makeClient(),
+      params: { channels: { telegram: null } },
+      respond,
+      req: {} as never,
+      context: {} as never,
+      isWebchatConnect: () => false,
+    });
+    expect(respond).toHaveBeenCalledWith(true, expect.anything());
+    expect(readOperatorChannelConfig(paths).channels.telegram).toBeUndefined();
   });
 });

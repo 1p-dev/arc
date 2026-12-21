@@ -12,7 +12,10 @@
  * Operations:
  *   - get: return current operator config
  *   - set: merge operator-owned channel targets and/or routing
- *   - clear: remove operator-owned targets and routing for a channel
+ *   - clear: remove operator-owned targets and routing for a channel. Targets
+ *     the operator verified are removed only on the operator's yes on a card
+ *     (`policy/take-on-card.ts`): an agent must not quietly drop the
+ *     operator's own alert channels.
  *   - test: send a fixed test message on one channel, to check the channel
  *     is configured and delivering. It carries no text of the caller's and is
  *     not a way to message the operator: that is operator_notify or
@@ -39,6 +42,8 @@ import {
   readNotificationChannelDeclaration,
 } from "../../../notifications/index.js";
 import { textFromUnknown } from "../../../shared/unknown-text.js";
+import { visibleOnCard } from "../policy/card-text.js";
+import { raiseTakeOnCardPending, type TakeOnCardPendingDeps } from "../policy/take-on-card.js";
 
 const OperatorChannelConfigInput = {
   type: "object",
@@ -90,7 +95,30 @@ async function writeConfig(c: ConfigShape, agentId: string | undefined): Promise
   await writeOperatorChannelConfig(c, undefined, { verifiedBy: agentVerifier(agentId) });
 }
 
-export function createOperatorChannelConfigTool(agentId?: string, sessionKey?: string) {
+/** The config with one channel's targets and routing removed. */
+function withoutChannel(config: ConfigShape, channelId: string): ConfigShape {
+  const channels = { ...config.channels };
+  delete channels[channelId];
+  const routing: Record<string, string[]> = {};
+  for (const [k, v] of Object.entries(canonicalizeOperatorRouting(config.routing))) {
+    routing[k] = v.filter((c) => c !== channelId);
+  }
+  return { channels, routing };
+}
+
+/** The card's sentence for clearing a channel the operator verified. */
+export function clearChannelCardLine(agentId: string | undefined, channelId: string, targets: number): string {
+  return (
+    `Let agent "${visibleOnCard(agentId ?? "unknown")}" remove your "${visibleOnCard(channelId)}" alert channel ` +
+    `(${targets} target${targets === 1 ? "" : "s"} you verified)? Alerts will stop going there.`
+  );
+}
+
+export function createOperatorChannelConfigTool(
+  agentId?: string,
+  sessionKey?: string,
+  opts: { runId?: string; card?: TakeOnCardPendingDeps } = {},
+) {
   return {
     name: "operator_channel_config",
     label: "Configure Operator Channels",
@@ -137,15 +165,63 @@ export function createOperatorChannelConfigTool(agentId?: string, sessionKey?: s
           if (!channelId) {
             return err("missing_param", "channel is required for action=clear");
           }
-          const newChannels = { ...config.channels };
-          delete newChannels[channelId];
-          const newRouting: Record<string, string[]> = {};
-          for (const [k, v] of Object.entries(canonicalizeOperatorRouting(config.routing))) {
-            newRouting[k] = v.filter((c) => c !== channelId);
+          // `config.channels` holds only rows the operator verified, so any targets here are theirs: removing them
+          // waits for the operator's yes on a card. With none, there is no verified target to ask about.
+          const asked = config.channels[channelId] ?? [];
+          if (asked.length === 0) {
+            const next = withoutChannel(config, channelId);
+            await writeConfig(next, agentId);
+            return ok({ removed: channelId, ...next });
           }
-          const next: ConfigShape = { channels: newChannels, routing: newRouting };
-          await writeConfig(next, agentId);
-          return ok({ removed: channelId, ...next });
+          const line = clearChannelCardLine(agentId, channelId, asked.length);
+          const raised = await raiseTakeOnCardPending(
+            {
+              line,
+              turn: {
+                sessionKey: sessionKey ?? null,
+                agentId: agentId ?? null,
+                ...(opts.runId ? { runId: opts.runId } : {}),
+              },
+              ...(agentId ? { agentId } : {}),
+            },
+            async (answer) => {
+              if (answer !== "yes") {
+                return {
+                  event: answer === "expired" ? "expired" : "denied",
+                  text:
+                    answer === "expired"
+                      ? `The operator did not answer the card in time, so the "${channelId}" channel stays. Nothing was changed.`
+                      : `The operator said no on the card, so the "${channelId}" channel stays. Nothing was changed.`,
+                };
+              }
+              // Written only if the channel's targets are still as the card showed them.
+              const now = await readConfig();
+              if (JSON.stringify(now.channels[channelId] ?? []) !== JSON.stringify(asked)) {
+                return {
+                  event: "denied",
+                  text: `The operator said yes on the card, but the "${channelId}" channel changed since you asked, so it was not removed. Nothing was changed. Check it with action=get before asking again.`,
+                };
+              }
+              await writeConfig(withoutChannel(now, channelId), agentId);
+              return {
+                event: "completed",
+                text: `The operator said yes on the card, and the "${channelId}" channel is removed. Continue the task.`,
+              };
+            },
+            opts.card,
+          );
+          if (!raised.ok) {
+            return err(raised.error === "busy" ? "operator_busy" : "operator_unavailable", raised.message);
+          }
+          return ok({
+            channel: channelId,
+            pending: true,
+            approvalId: raised.approvalId,
+            message:
+              `The "${channelId}" channel holds targets the operator verified, so I asked the operator on a card to remove it; ` +
+              "nothing is changed until they say yes. Carry on with the rest of your work: you will be told in this chat " +
+              "when they answer. Do not ask again meanwhile.",
+          });
         }
 
         case "test": {
