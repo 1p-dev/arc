@@ -176,7 +176,7 @@ describe("turn-on card restart sweep", () => {
 
       expect(entries).toHaveLength(1);
       expect(entries[0]).toMatchObject({
-        sessionKey: saved[0]!.cardSessionKey,
+        sessionKey: saved[0].cardSessionKey,
         type: "exec-approval",
         rollupKey: `exec-approval:${raised.approvalId}`,
         idempotencyKey: `exec-approval:${raised.approvalId}:restarted`,
@@ -216,7 +216,7 @@ describe("turn-on card restart sweep", () => {
       expect(delivered[0]?.input.text).toMatch(/ask again/i);
       expect(delivered[0]?.input.text).toMatch(/nothing was changed/i);
       // Provenance carried into systemInputProvenance stays outside ("direct"), never elevated to operator.
-      expect(systemInputProvenance(delivered[0]!.input).inputProvenance).toMatchObject({
+      expect(systemInputProvenance(delivered[0].input).inputProvenance).toMatchObject({
         kind: "internal_system",
         origin: "direct",
         scheduledJobs: ["job-1"],
@@ -477,6 +477,9 @@ describe("turn-on card restart sweep", () => {
       {
         askOperator: async () => true,
         deliverNote: async (params) => {
+          if (params.input.kind !== "system") {
+            throw new Error(`expected a system input, got ${params.input.kind}`);
+          }
           delivered.push({ text: params.input.text, event: params.input.data?.event });
         },
         recordNote: async () => undefined,
@@ -589,7 +592,7 @@ describe("turn-on card restart sweep", () => {
 
     // A hanging deliverNote resolves once timeoutMs elapses and never rejects.
     await expect(
-      tellTakeOnCardsDroppedOnRestart([cards[0]!], {
+      tellTakeOnCardsDroppedOnRestart([cards[0]], {
         recordEntry: () => {
           throw new Error("sync failure");
         },
