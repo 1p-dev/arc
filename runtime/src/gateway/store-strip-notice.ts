@@ -157,11 +157,14 @@ export function formatStoreStripAlertMessage(event: StoreHealEvent, disarmedProg
   const cause = formatCauseSubject(disarmedPrograms);
 
   if (event.kind === "restored") {
-    const when = formatUtcMinute(event.healedAt);
+    const whenClause =
+      event.rewrittenAt !== undefined && Number.isFinite(event.rewrittenAt)
+        ? `at ${formatUtcMinute(event.rewrittenAt)}`
+        : `(noticed at ${formatUtcMinute(event.healedAt)})`;
     const items = formatRestoredItems(event.restored);
     return [
       "**Your accounts were rewritten by an older program, and Arc put them back.**",
-      `${cause} saved your account list in an older format at ${when}. That format has no room for your account settings, so it dropped them. Arc restored what was lost: ${items}. Nothing needs doing. If it happens again, tell support which program you ran.`,
+      `${cause} saved your account list in an older format ${whenClause}. That format has no room for your account settings, so it dropped them. Arc restored what was lost: ${items}. Nothing needs doing. If it happens again, tell support which program you ran.`,
     ].join("\n");
   }
 

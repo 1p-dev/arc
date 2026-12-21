@@ -41,11 +41,12 @@ afterEach(() => {
 });
 
 describe("store-strip operator alert", () => {
-  it("formats Form 1 listing only restored items, including Use in Arc switches, with no ids, paths, or secrets", () => {
+  it("formats Form 1 using rewrittenAt (when old CLI saved) and listing only restored items, with no ids, paths, or secrets", () => {
     const event: StoreHealEvent = {
       kind: "restored",
       sidecarSavedAt: Date.UTC(2026, 11, 20, 12, 0),
-      healedAt: Date.UTC(2026, 11, 20, 12, 18),
+      rewrittenAt: Date.UTC(2026, 11, 20, 12, 18),
+      healedAt: Date.UTC(2026, 11, 20, 12, 45),
       restored: {
         machineSignIns: 2,
         agentUse: true,
@@ -64,6 +65,7 @@ describe("store-strip operator alert", () => {
     expect(text).toContain(
       "Something on this computer, most likely an old OpenClaw or clawdbot command, saved your account list in an older format at 2026-12-20 12:18 UTC.",
     );
+    expect(text).not.toContain("12:45 UTC");
     expect(text).toContain("2 sign-ins held on a computer (such as Antigravity)");
     expect(text).toContain('the "Let my agents use it" switches');
     expect(text).toContain('the "Use in Arc" switches');
@@ -76,7 +78,7 @@ describe("store-strip operator alert", () => {
     expect(text).not.toMatch(/\/home\/|\/Users\/|auth-profiles|sk-|node-pc/);
   });
 
-  it("names a program disarmed by the boot check in the same boot", () => {
+  it("names a program disarmed in the same boot and says plainly 'noticed at' when rewrittenAt is unavailable", () => {
     const event: StoreHealEvent = {
       kind: "restored",
       sidecarSavedAt: 1_766_000_000_000,
@@ -96,7 +98,7 @@ describe("store-strip operator alert", () => {
 
     const text = formatStoreStripAlertMessage(event, ["clawdbot"]);
     expect(text).toContain(
-      "An older clawdbot command saved your account list in an older format at 2026-12-20 12:30 UTC.",
+      "An older clawdbot command saved your account list in an older format (noticed at 2026-12-20 12:30 UTC).",
     );
     expect(text).not.toContain("most likely an old OpenClaw or clawdbot command");
     expect(text).toContain("1 sign-in held on a computer (such as Antigravity)");
