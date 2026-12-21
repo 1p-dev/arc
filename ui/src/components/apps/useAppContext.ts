@@ -34,8 +34,9 @@ function useFollowedScope(
   picked: PickedScope | null,
   pinned: boolean,
   pretend: boolean,
+  siteWide: boolean,
 ): PickedScope {
-  const startAll = !pinned && !pretend && initialAllProjects;
+  const startAll = siteWide || (!pinned && !pretend && initialAllProjects);
   const [followed, setFollowed] = useState<Followed>({
     opened,
     picked,
@@ -50,6 +51,8 @@ function useFollowedScope(
     next = { opened, picked, current: picked };
   }
   if (next !== followed) setFollowed(next);
+  // Whole-site items always see every project and ignore both project and pretend pins (04-project-or-whole-site.md).
+  if (siteWide) return { projectId: picked?.projectId ?? opened, allProjects: true };
   if (pinned || pretend) return { projectId: opened, allProjects: false };
   return next.current;
 }
@@ -65,6 +68,7 @@ export function useAppContext({
   pinned = false,
   pretend = false,
   allowAllProjects = false,
+  siteWide = false,
 }: {
   projectId: string;
   chat: string | null;
@@ -74,6 +78,8 @@ export function useAppContext({
   pretend?: boolean;
   /** Opened bare / from Dashboard: inherit `allProjects` from the shell even when `chat` is supplied for arc tabs. */
   allowAllProjects?: boolean;
+  /** Whole-site configurable page item: always `allProjects: true` and ignores `pinned` and `pretend`. */
+  siteWide?: boolean;
 }): AppContext {
   const { ready, scopeProjectId, lastProjectId, allProjects, projects } = useProject();
   const { pathname } = useLocation();
@@ -84,7 +90,7 @@ export function useAppContext({
   const pickedAll = ready === false ? false : allProjects === true;
   const picked: PickedScope | null = pickedProject === null ? null : { projectId: pickedProject, allProjects: pickedAll };
   const initialAll = pickedAll && (!chat?.trim() || allowAllProjects);
-  const followed = useFollowedScope(projectId, initialAll, picked, pinned, pretend);
+  const followed = useFollowedScope(projectId, initialAll, picked, pinned, pretend, siteWide);
   const projectList = Array.isArray(projects) ? projects : [];
   const projectName = followed.allProjects ? null : (projectList.find((entry) => entry.id === followed.projectId)?.name ?? null);
   const theme = appThemeMode(resolvedTheme);
@@ -92,7 +98,7 @@ export function useAppContext({
   const locale = typeof navigator === "undefined" ? undefined : navigator.languages?.[0] || navigator.language;
   // A project's own app with no chat given is not handed the chat the page is on: that chat may be another project's,
   // which the runtime refuses it, and the app would show only the refusal (A-1126-04, live check of #378).
-  const routePath = pinned && !chat?.trim() ? "" : pathname;
+  const routePath = pinned && !siteWide && !chat?.trim() ? "" : pathname;
   return useMemo(
     () =>
       buildAppContext({

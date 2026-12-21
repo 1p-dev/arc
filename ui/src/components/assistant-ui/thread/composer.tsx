@@ -107,6 +107,7 @@ import {
   summariseClipboardText,
 } from "./clipboard";
 import { QueuedMessagesPanel, useQueueComposerDraft } from "./queued-messages";
+import { useChatCooldownWait } from "@/components/chat/WaitingForResetNotice";
 import { WakeCardSlot } from "@/components/sharing/WakeCardSlot";
 
 /**
@@ -408,9 +409,10 @@ export const SendOrCancel = memo(({ onSend }: { onSend: () => void }) => {
   );
   const queueMode = isRunning || isQueuePaused;
   const showQueueButton = !composerIsEmpty;
-  // A chat waiting on another installation has no run, so Stop is offered from
-  // the wait itself. It is not queue mode: a second message simply sends.
+  // A chat waiting on another installation or waiting for an account reset has
+  // no active run, so Stop is offered from the wait itself.
   const waitingForRemoteReply = useChatRemoteReplyWaiting() !== null;
+  const waitingForReset = useChatCooldownWait() !== null;
   // Stop only where the runtime can stop something. A runtime with no cancel (an Inbox entry, whose replies are
   // answers, not runs) would draw a Stop that does nothing for the 15 s after each send.
   const canCancel = useAuiState((s) => s.thread.capabilities?.cancel !== false);
@@ -419,7 +421,7 @@ export const SendOrCancel = memo(({ onSend }: { onSend: () => void }) => {
     <div className="flex items-center gap-1.5">
       {/* A compaction shows the same disabled Stop, "Compacting", whether or not a turn runs with it: a `/compact`
           sent from here and an announced episode make no running reply. */}
-      {(((isRunning || waitingForRemoteReply) && canCancel) || isCompacting) && (
+      {(((isRunning || waitingForRemoteReply || waitingForReset) && canCancel) || isCompacting) && (
         <StopReplyButton isCompacting={isCompacting} isProcessingAudio={isProcessingAudio} />
       )}
       {showQueueButton && (

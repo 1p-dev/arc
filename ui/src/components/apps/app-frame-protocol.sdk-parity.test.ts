@@ -55,6 +55,8 @@ function runSdk(options: { framed?: boolean; meta?: string | null; prefersDark?:
     instanceId: string;
     context: () => AppContext | null;
     onContextChange: (fn: (context: AppContext) => void) => () => void;
+    onShow: (fn: (view: string) => void) => () => void;
+    setCount: (view: unknown, n: unknown) => void;
   };
   return { parent, port, message, playerOne, listeners, themes };
 }
@@ -356,7 +358,7 @@ describe("the frame SDK's page context", () => {
     const dts = DTS[0];
     for (const name of [
       "connect", "request", "on", "onStatus", "onTheme", "open", "canOpen", "openChat", "setView", "popout",
-      "captureVoice", "onNavigate", "context", "onContextChange", "ContextSnapshot", "instanceId", "theme", "status",
+      "captureVoice", "onNavigate", "context", "onContextChange", "onShow", "setCount", "ContextSnapshot", "instanceId", "theme", "status",
     ]) {
       expect(dts, name).toMatch(new RegExp(`\\b${name}\\b`));
     }
@@ -414,5 +416,46 @@ describe("the frame SDK's page context", () => {
       data: { t: APP_PORT_KINDS.voiceCaptureRes, id: req3.id, ok: true, result: null },
     });
     await expect(cancelPromise).resolves.toBeNull();
+  });
+
+  it("hears host->frame show messages through PlayerOne.onShow without disturbing view messages", async () => {
+    const sdk = runSdk();
+    const shown: string[] = [];
+    const off = sdk.playerOne.onShow((view) => shown.push(view));
+    expect(sdk.playerOne.onShow(42 as never)).toBeTypeOf("function");
+
+    sdk.message({ source: sdk.parent, data: { type: APP_CONNECTED, instanceId: ID }, ports: [sdk.port] });
+    sdk.port.onmessage?.({ data: { t: APP_PORT_KINDS.show, view: "tasks" } });
+    sdk.port.onmessage?.({ data: { t: APP_PORT_KINDS.show, view: "" } });
+    sdk.port.onmessage?.({ data: { t: APP_PORT_KINDS.show, view: 42 } });
+    sdk.port.onmessage?.({ data: { t: APP_PORT_KINDS.show } });
+    sdk.port.onmessage?.({ data: { t: APP_PORT_KINDS.view, query: "tab=activity" } });
+    sdk.port.onmessage?.({ data: { t: APP_PORT_KINDS.show, view: "decisions" } });
+    off();
+    sdk.port.onmessage?.({ data: { t: APP_PORT_KINDS.show, view: "activity" } });
+    expect(shown).toEqual(["tasks", "decisions"]);
+  });
+
+  it("posts app->host count messages through PlayerOne.setCount and ignores invalid counts or unconnected calls", async () => {
+    const unconnected = runSdk();
+    unconnected.playerOne.setCount("tasks", 3);
+    expect(unconnected.port.postMessage).not.toHaveBeenCalled();
+
+    const { sdk, gw } = await connected();
+    sdk.playerOne.setCount("tasks", 3);
+    sdk.playerOne.setCount("tasks", 0);
+    sdk.playerOne.setCount("", 2);
+    sdk.playerOne.setCount(42, 2);
+    sdk.playerOne.setCount("tasks", -1);
+    sdk.playerOne.setCount("tasks", 1.5);
+    sdk.playerOne.setCount("tasks", Number.NaN);
+    sdk.playerOne.setCount("tasks", Number.POSITIVE_INFINITY);
+    sdk.playerOne.setCount("tasks", "3");
+    gw.setView("tab=tasks");
+    expect(sdk.port.postMessage.mock.calls).toEqual([
+      [{ t: APP_PORT_KINDS.count, view: "tasks", n: 3 }],
+      [{ t: APP_PORT_KINDS.count, view: "tasks", n: 0 }],
+      [{ t: APP_PORT_KINDS.view, query: "tab=tasks" }],
+    ]);
   });
 });

@@ -270,6 +270,11 @@ export type StoredSessionInputPayload = {
    * `chat.queue.enqueue`: who may remove it, and whose settings rows a later patch may merge into. Never caller supplied.
    */
   settingsAuthor?: ComposerRowAuthor;
+  /**
+   * Gateway-recorded author of a composer message row (`ComposerRowAuthor`), judged from the queuing connection at
+   * `chat.queue.enqueue`: carries server-verified `ownerAuthority` without relying on provenance origin strings.
+   */
+  composerAuthor?: ComposerRowAuthor;
 };
 
 /**
@@ -548,7 +553,51 @@ export type QueuedSessionInput = {
   steerRejectReason?: string;
   /** Human-readable delivery or preprocessing issue. */
   deliveryIssue?: string;
+  /** Epoch ms while parked for an account cooldown wait (> 0); null/absent otherwise. */
+  cooldownUntil?: number | null;
 };
+
+/**
+ * Advisory system nudges that are regenerable and safe for Stop to drop when
+ * clearing a parked cooldown wait. Messages from people or agents (and durable
+ * callbacks like locks, timers, or run results) are never in this set.
+ */
+export const REGENERABLE_SYSTEM_NUDGE_TYPES: ReadonlySet<SystemEntryType> = new Set([
+  "worker-overload",
+  "open-wait",
+  "context-notice",
+  "compaction-warning",
+]);
+
+export function isRegenerableSystemNudge(input: SessionInput): boolean {
+  return input.kind === "system" && REGENERABLE_SYSTEM_NUDGE_TYPES.has(input.type);
+}
+
+/**
+ * Whether a queued input carries server-set operator/owner authorization and
+ * may bypass an earlier cooldown-parked row. Trusts only gateway-stamped
+ * `ownerTurnAuthorized` (`hasTrustedOwnerTurnAuthorization`), `runAuthority: "owner"`
+ * (`hasTrustedOwnerRunAuthority`), or composer rows whose server-recorded
+ * author carries `ownerAuthority: true` (`settingsAuthor` / `composerAuthor`).
+ * Never trusts provenance `origin` strings alone.
+ */
+export function isOperatorCooldownBypassItem(
+  item: Pick<QueuedSessionInput, "composerItem" | "itemKind" | "payload">,
+): boolean {
+  if (hasTrustedOwnerTurnAuthorization(item.payload)) {
+    return true;
+  }
+  if (hasTrustedOwnerRunAuthority(item.payload)) {
+    return true;
+  }
+  if (item.composerItem) {
+    if (item.itemKind === "session-settings") {
+      return item.payload.settingsAuthor?.ownerAuthority === true;
+    }
+    return item.payload.composerAuthor?.ownerAuthority === true;
+  }
+  return false;
+}
 
 /**
  * The one re-queue a consume-on-claim input gets when its turn could not start
