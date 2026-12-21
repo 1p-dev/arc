@@ -40,6 +40,7 @@ import { readOperatorChannelConfig, writeOperatorChannelConfig } from "../../../
 import { agentVerifier } from "../../../flowdown/runtime/contacts.js";
 import {
   canonicalizeOperatorRouting,
+  extractNotificationTargetFields,
   mergeOperatorRouting,
   normalizeNotificationChannelId,
   readNotificationChannelDeclaration,
@@ -117,20 +118,39 @@ export function clearChannelCardLine(agentId: string | undefined, channelId: str
   );
 }
 
-/** A target as one comparable string: its fields, sorted. */
-function targetKey(target: OperatorChannelTarget): string {
-  return JSON.stringify(Object.entries(target).toSorted(([a], [b]) => a.localeCompare(b)));
+/** A target as the store reads it: its address, and its other fields as one comparable string. */
+function storedFields(channelId: string, target: OperatorChannelTarget): { address: string; rest: string } | null {
+  const fields = extractNotificationTargetFields(channelId, target, readNotificationChannelDeclaration(channelId));
+  if (!fields) {
+    return null;
+  }
+  const meta = fields.targetMetadata
+    ? Object.entries(fields.targetMetadata).toSorted(([a], [b]) => a.localeCompare(b))
+    : null;
+  return { address: fields.address, rest: JSON.stringify([fields.account, fields.label, meta]) };
 }
 
 /**
- * The operator-verified targets `next` would remove or change, per channel. `before.channels` holds only targets the
- * operator verified; a changed one is restamped as the agent's by the store, so it stops being the operator's too.
+ * The operator-verified targets `next` would remove or change, per channel, read as the store reads them (by address,
+ * `writeOperatorChannelConfig`). `before.channels` holds only targets the operator verified. A target survives only if
+ * every target `next` gives at its address has its fields unchanged: the store restamps a changed row as the agent's,
+ * so it stops being the operator's, even when an unchanged copy is sent beside it.
  */
 function droppedOperatorTargets(before: ConfigShape, next: ConfigShape): Record<string, number> {
   const dropped: Record<string, number> = {};
   for (const [channelId, targets] of Object.entries(before.channels)) {
-    const kept = new Set((next.channels[channelId] ?? []).map(targetKey));
-    const lost = targets.filter((t) => !kept.has(targetKey(t))).length;
+    const sent = (next.channels[channelId] ?? []).map((t) => storedFields(channelId, t));
+    let lost = 0;
+    for (const target of targets) {
+      const want = storedFields(channelId, target);
+      if (!want) {
+        continue;
+      }
+      const same = sent.filter((f) => f?.address === want.address);
+      if (same.length === 0 || same.some((f) => f?.rest !== want.rest)) {
+        lost += 1;
+      }
+    }
     if (lost > 0) {
       dropped[channelId] = lost;
     }

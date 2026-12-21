@@ -499,6 +499,25 @@ describe("operator channel config verifiedBy attribution (T-2fc70f194207)", () =
       { telegram: { chat_id: "100001", account: "tg-other" } },
       { Telegram: { chat_id: "100001", account: "tg-other" } },
       { " TELEGRAM ": null },
+      // An unchanged copy beside a changed one at the same address: the store still restamps the row.
+      {
+        telegram: [
+          { chat_id: "100001", account: "tg-main" },
+          { chat_id: "100001", account: "tg-other" },
+        ],
+      },
+      {
+        telegram: [
+          { chat_id: "100001", account: "tg-other" },
+          { chat_id: "100001", account: "tg-main" },
+        ],
+      },
+      {
+        telegram: [
+          { chat_id: "100001", account: "tg-main" },
+          { chat_id: " 100001 ", label: "x" },
+        ],
+      },
     ];
     for (const channels of attempts) {
       const rig = cardRig();
