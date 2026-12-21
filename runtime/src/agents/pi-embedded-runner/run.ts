@@ -111,6 +111,7 @@ import {
   resolveFailoverStatus,
 } from "../failover-error.js";
 import { shouldAllowCooldownProbeForReason } from "../failover-policy.js";
+import { fixtureProviderPassesPoolFence } from "../fixture-pool-fence.js";
 import { fallbackDropsToolSupport, fallbackToolSupportErrorMessage } from "../fallback-tool-support.js";
 import { detectMalformedToolCall } from "../malformed-tool-call.js";
 import {
@@ -1652,7 +1653,10 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 });
               }
               if (!hasAuthProfiles) {
-                if (allowedProfileIds !== undefined || hasHardPoolFence || poolFenced) {
+                if (
+                  allowedProfileIds !== undefined ||
+                  ((hasHardPoolFence || poolFenced) && !fixtureProviderPassesPoolFence(provider))
+                ) {
                   throwAuthProfileFailover({
                     allInCooldown: false,
                     message:

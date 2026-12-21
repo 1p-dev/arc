@@ -73,6 +73,7 @@ import {
   shouldPreserveTransientCooldownProbeSlot,
   shouldUseTransientCooldownProbeSlot,
 } from "./failover-policy.js";
+import { fixtureProviderPassesPoolFence } from "./fixture-pool-fence.js";
 import type { ModelInputType } from "./model-catalog.js";
 import {
   createModelFallbackFailureError,
@@ -1899,8 +1900,13 @@ export async function runWithModelFallback<T>(params: {
           routableFor: "chat",
           ...(namedProfile ? { named: namedProfile } : {}),
         }).length > 0;
+      // A fixture provider is passed over by the pool's fence alone (`fixture-pool-fence.ts`); a payer set or a turn
+      // refusal still applies to it.
+      const fixturePassesFence = fixtureProviderPassesPoolFence(candidate.provider);
       if (
-        (candidateAllowedProfiles !== undefined || hasHardPoolFence || poolFenced || offForTurn) &&
+        (candidateAllowedProfiles !== undefined ||
+          ((hasHardPoolFence || poolFenced) && !fixturePassesFence) ||
+          offForTurn) &&
         profileIds.length === 0
       ) {
         // Refused for this kind of turn (T-1207): one switch named, on the account it refuses, and classed as no account

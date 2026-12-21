@@ -9,6 +9,7 @@ import { resolveAuthProfileOrder } from "./auth-profiles/order.js";
 import { planOwnStopMatcher } from "./auth-profiles/plan-own-stop.js";
 import { listProfilesForProvider } from "./auth-profiles/profiles.js";
 import { isProfileInCooldown } from "./auth-profiles/usage.js";
+import { fixtureProviderPassesPoolFence } from "./fixture-pool-fence.js";
 import { isHardPoolFenceId } from "./routing/pools-store.js";
 
 const log = createSubsystemLogger("agents/compaction-account");
@@ -57,7 +58,8 @@ export function resolveCompactionAccount(params: {
   const provider = params.provider?.trim() || undefined;
   const personsOwnChat = params.personsOwnChat === true;
   const activePoolId = params.poolId?.trim() || undefined;
-  const hasHardPoolFence = isHardPoolFenceId(activePoolId);
+  // A fixture provider is passed over by the pool's fence (`fixture-pool-fence.ts`), as it is unfenced.
+  const hasHardPoolFence = isHardPoolFenceId(activePoolId) && !fixtureProviderPassesPoolFence(provider);
   const account = resolveSessionAccount(params.entry, provider);
 
   if (!account) {

@@ -92,6 +92,7 @@ import {
   resolveSessionOwnerIdentity,
 } from "../agents/exec-elevation-owner.js";
 import { FailoverError } from "../agents/failover-error.js";
+import { fixtureProviderPassesPoolFence } from "../agents/fixture-pool-fence.js";
 import { harnessTurnModel } from "../agents/harness-chat-model/chat-models.js";
 import { prependAgentInternalEventContext } from "../agents/internal-events.js";
 import { resolveAgentLaneDefaultTimeoutSeconds, resolveEmbeddedAgentRunTimeoutMs } from "../agents/lanes.js";
@@ -2294,6 +2295,7 @@ async function agentCommandInternalAdmitted(
       });
       const storedPinOutsideHardPool =
         isPoolListFenced(effectiveTurnPoolId) &&
+        !fixtureProviderPassesPoolFence(normalizedStored.provider) &&
         resolveAuthProfileOrder({
           cfg,
           store: ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false }),
