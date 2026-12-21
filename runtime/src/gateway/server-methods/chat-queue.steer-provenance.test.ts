@@ -524,6 +524,7 @@ describe("chat.queue.remove, clear and reorder: only the operator, or the kind o
       enqueueComposerMessage: (p) => service.enqueueComposerMessage(p),
       upsertComposerSessionSettings: (p) => service.upsertComposerSessionSettings(p),
       getComposerQueueSnapshot: (key) => service.getComposerQueueSnapshot(key),
+      editComposerItem: (p) => service.editComposerItem(p),
       removeComposerItem: async (p) => service.removeComposerItem(p),
       clearComposerQueue: (p) => service.clearComposerQueue(p),
       reorderComposerQueue: (p) => service.reorderComposerQueue(p),
@@ -667,5 +668,29 @@ describe("chat.queue.remove, clear and reorder: only the operator, or the kind o
     expect((await enqueue({ idempotencyKey: "op-row", text: "mine" })).ok).toBe(true);
     await call("chat.queue.reorder", { orderedIds: ["op-row", "w-1"] }, otherTabClient());
     expect(queuedKeys()).toEqual(["op-row", "w-1"]);
+  });
+
+  it("in a hosted chat the operator's phone queues an owner-turn row and still edits and removes it", async () => {
+    mocks.hostedChat = true;
+    expect((await enqueue({ idempotencyKey: "phone-host", text: "hi" }, phoneClient())).ok).toBe(true);
+    expect(storedPayload("phone-host").ownerTurnAuthorized).toBe(true);
+    expect((await edit({ idempotencyKey: "phone-host", text: "hi there" }, phoneClient())).ok).toBe(true);
+    expect(storedText("phone-host")).toBe("hi there");
+    expect((await call("chat.queue.remove", { idempotencyKey: "phone-host" }, phoneClient())).ok).toBe(true);
+    expect(queuedKeys()).toEqual([]);
+  });
+
+  it("in a hosted chat a write-only connection cannot remove, clear or reorder past the owner's stamped row", async () => {
+    mocks.hostedChat = true;
+    expect((await enqueue({ idempotencyKey: "w-1", text: "one" }, writerClient())).ok).toBe(true);
+    expect((await enqueue({ idempotencyKey: "op-host", text: "mine" })).ok).toBe(true);
+    expect((await enqueue({ idempotencyKey: "w-2", text: "two" }, writerClient())).ok).toBe(true);
+    const removed = await call("chat.queue.remove", { idempotencyKey: "op-host" }, writerClient());
+    expect(removed.ok).toBe(false);
+    expect(refusalReason(removed.error)).toBe("not_author");
+    expect((await call("chat.queue.reorder", { orderedIds: ["w-2", "w-1", "op-host"] }, writerClient())).ok).toBe(true);
+    expect(queuedKeys()).toEqual(["w-1", "op-host", "w-2"]);
+    expect((await call("chat.queue.clear", {}, writerClient())).ok).toBe(true);
+    expect(queuedKeys()).toEqual(["op-host"]);
   });
 });

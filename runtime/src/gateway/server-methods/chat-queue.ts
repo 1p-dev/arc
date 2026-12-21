@@ -393,20 +393,30 @@ function composerStatedProvenance(
  * Arc lead, 16 Dec 2026). So the operator's other tabs and devices on an admin connection and the operator's own apps
  * edit any row, and any other app or a write-only connection edits only rows of its own kind. Other runtime-internal
  * connections stay outside the owner arm here as in the stamp (`composerSteerProvenance`): that leaves out the operator's
- * phone on a platform-token sign-in and the loopback CLI, which keep editing only their own kind of row.
+ * phone on a platform-token sign-in and the loopback CLI, which keep editing only their own kind of row. In a hosted chat
+ * the owner arm is the connection's owner flag (`hostedOwnerTurn`), the same check that gives a row the owner-turn stamp,
+ * so every connection whose rows carry that stamp may touch them, and no other.
  */
 function composerRowEditor(
   client: GatewayRequestHandlerOptions["client"],
   canonicalKey: string,
-): { editor: ComposerRowEditor; steerProvenance: InputProvenance | undefined } {
+): { editor: ComposerRowEditor; steerProvenance: InputProvenance | undefined; hostedOwnerTurn: boolean } {
   const steerProvenance = composerSteerProvenance(client, canonicalKey);
   const statedProvenance = composerStatedProvenance(client, canonicalKey);
+  const appSender = appSenderFields(client);
+  // The owner's authority for the turn a hosted-chat row starts follows the connection's owner flag, as at
+  // `chat.appendMessage`'s door (`deliverA2aHostedOwnerSessionInput`), never "not a software caller".
+  const hostedOwnerTurn =
+    !isPlatformCallerClient(client) &&
+    isA2aHostedChat(canonicalKey) &&
+    connectionCarriesOwnerAuthority({ scopes: client?.connect?.scopes, ...appSender.ownerConnection });
   return {
     editor: {
-      ownerAuthority: steerProvenance !== undefined || appSenderFields(client).ownerConnection.ownerApp === true,
+      ownerAuthority: steerProvenance !== undefined || appSender.ownerConnection.ownerApp === true || hostedOwnerTurn,
       ...(statedProvenance ? { statedProvenance } : {}),
     },
     steerProvenance,
+    hostedOwnerTurn,
   };
 }
 
@@ -559,21 +569,14 @@ export async function enqueueComposerQueueMessage(params: {
 
   // A row that already states its provenance (hosted owner, app, software caller) keeps exactly that, and no stamp.
   const statedProvenance = composerStatedProvenance(params.client, canonicalKey);
-  const { editor, steerProvenance: editorSteerProvenance } = composerRowEditor(params.client, canonicalKey);
+  const {
+    editor: composerAuthor,
+    steerProvenance: editorSteerProvenance,
+    hostedOwnerTurn,
+  } = composerRowEditor(params.client, canonicalKey);
+  // A write-only connection's hosted-chat row is queued under the hosted owner's provenance, without the owner-turn
+  // stamp, and edits only rows of its own kind.
   const steerProvenance = hostedOwner ? undefined : editorSteerProvenance;
-  // The owner's authority for the turn a hosted-chat row starts follows the connection's owner flag, as at
-  // `chat.appendMessage`'s door (`deliverA2aHostedOwnerSessionInput`): a write-only connection's row is queued under
-  // the hosted owner's provenance, without the stamp, and edits only rows of its own kind.
-  const hostedOwnerTurn =
-    hostedOwner &&
-    connectionCarriesOwnerAuthority({
-      scopes: params.client?.connect?.scopes,
-      ...appSender.ownerConnection,
-    });
-  const composerAuthor = {
-    ...editor,
-    ownerAuthority: editor.ownerAuthority || hostedOwnerTurn,
-  };
 
   const service = resolveComposerQueueService();
   const enqueued = service.enqueueComposerMessage({
