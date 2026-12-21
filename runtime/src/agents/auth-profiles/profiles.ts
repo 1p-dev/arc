@@ -1387,6 +1387,13 @@ async function cleanRoutingAfterRemoval(profileIds: readonly string[]): Promise<
   } catch {
     // The cleanup logs its own failures; compile already drops the dead entries as `account_removed`.
   }
+  // Harness agents' allowed and chosen models lose their entries for the removed accounts too.
+  try {
+    const { cleanHarnessModelsAfterAccountsRemoved } = await import("../routing/removed-account-harness-models.js");
+    await cleanHarnessModelsAfterAccountsRemoved(profileIds);
+  } catch {
+    // The cleanup logs its own failures; the next boot cleans what is left.
+  }
   // A removed account leaves every pool (D-1207 review P1-2): a stale id left in a list would be taken by the next
   // sign-in that lands on the same id, which would then skip the pool it was added from.
   try {

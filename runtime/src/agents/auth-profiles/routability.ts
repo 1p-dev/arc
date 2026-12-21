@@ -52,6 +52,7 @@ import { isCredentialExtensionInstalled } from "./extension-ready.js";
 import { accountOwnerBillingSetting, resolveStoredProfileOwnerBilling } from "./owner-billing-read.js";
 import type { AuthProfileStore } from "./types.js";
 import {
+  isProfileDisabledUpstream,
   isVirtualAccountCredential,
   virtualAccountServesModel,
   virtualProfilesNotServingModel,
@@ -229,7 +230,7 @@ export function providerServesChat(provider: string): boolean {
  */
 function servingProfileIds(store: AuthProfileStore, provider: string, now: number): string[] {
   return profileIdsOfProvider(store, provider).filter((profileId) => {
-    if (accountUseRefusal(store, profileId)) {
+    if (accountUseRefusal(store, profileId) || isProfileDisabledUpstream(store, profileId)) {
       return false;
     }
     const credential = store.profiles[profileId]; // secret-scan-ok -- typed runtime value, not a literal secret
@@ -352,8 +353,10 @@ export function partitionRoutableProfiles(params: {
   const named = new Set(params.named ?? []);
   const routable: string[] = [];
   const keptOut: Array<{ profileId: string; reason: NotRoutableReason }> = [];
-  // An account off in Arc serves nothing, named or not (Use in Arc, T-1206): it leaves the order before any place.
-  const order = params.order.filter((profileId) => !accountUseRefusal(params.store, profileId));
+  // An account off in Arc or paused in its router serves nothing, named or not: it leaves the order before any place.
+  const order = params.order.filter(
+    (profileId) => !accountUseRefusal(params.store, profileId) && !isProfileDisabledUpstream(params.store, profileId),
+  );
   for (const profileId of order) {
     const verdict = verdicts.get(profileId);
     if (!verdict || verdict.routable || named.has(profileId)) {
@@ -650,6 +653,19 @@ export function providerRoutability(params: {
     if (providerAccountsAllOffInArc(params.store, params.provider)) {
       return { routable: false, reason: "placed_not_routable", keptOut: [], canBill: true, notUsedInArc: true };
     }
+    // Likewise when every stored account is off in Arc or paused in its router (`disabled_upstream`): never treat
+    // that provider as keyless ("nothing to judge").
+    const allAccounts = profileIdsOfProvider(params.store, params.provider);
+    if (
+      allAccounts.length > 0 &&
+      allAccounts.every(
+        (profileId) =>
+          accountUseRefusal(params.store, profileId) !== undefined ||
+          isProfileDisabledUpstream(params.store, profileId),
+      )
+    ) {
+      return { routable: false, reason: "placed_not_routable", keptOut: [], canBill: true };
+    }
     return { routable: true };
   }
   const keptOut: string[] = [];
@@ -722,6 +738,9 @@ export function planCoverage(params: {
       continue;
     }
     if (accountUseRefusal(params.store, profileId) !== undefined) {
+      continue;
+    }
+    if (isProfileDisabledUpstream(params.store, profileId)) {
       continue;
     }
     const eligibility = evaluateStoredCredentialEligibility({ credential, now });
@@ -892,6 +911,14 @@ export function profileRoutabilityOfKind(params: {
       routable: false,
       reason: "placed_not_routable",
       notUsedInArc: true,
+    };
+  }
+  if (isProfileDisabledUpstream(params.store, params.profileId)) {
+    return {
+      kind: params.kind,
+      ...(place ? { place } : {}),
+      routable: false,
+      reason: "placed_not_routable",
     };
   }
   const verdict = resolveAccountRoutability({ kind: params.kind, place });

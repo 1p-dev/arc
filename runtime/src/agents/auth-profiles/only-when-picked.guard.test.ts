@@ -12,8 +12,10 @@ import { describe, expect, it } from "vitest";
 
 const RUNTIME = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 
-const BUILDS_AN_ORDER = /\b(resolveAuthProfileOrder(ForUse)?|partitionRoutableProfiles|selectAuthProfile)\s*\(/;
-const CALL = /\b(resolveAuthProfileOrder(?:ForUse)?|partitionRoutableProfiles|selectAuthProfile)\s*\(/g;
+const BUILDS_AN_ORDER =
+  /\b(resolveAuthProfileOrder(ForUse)?|resolveUsableAuthProfileOrder|partitionRoutableProfiles|selectAuthProfile)\s*\(/;
+const CALL =
+  /\b(resolveAuthProfileOrder(?:ForUse)?|resolveUsableAuthProfileOrder|partitionRoutableProfiles|selectAuthProfile)\s*\(/g;
 
 /** Paths that choose an account for a model call: every one of them partitions, so the decider answers it. */
 const CHOOSES: Record<string, string> = {
@@ -50,7 +52,13 @@ const CHOOSES: Record<string, string> = {
  * the decider. A new kind-less call in a choosing file turns the count red until it is named here.
  */
 const KINDLESS_CALLS: Record<string, { count: number; why: string }> = {
-  "src/agents/auth-profiles/order.ts": { count: 1, why: "resolveAuthProfileOrder hands its params on to ...ForUse" },
+  "src/agents/auth-profiles/order.ts": {
+    count: 2,
+    why:
+      "resolveAuthProfileOrder hands its params on to ...ForUse. resolveUsableAuthProfileOrder takes no kind: " +
+      "its callers are catalogue and discovery reads (READS_ONLY), and a caller that chooses an account for a model " +
+      "call must use resolveAuthProfileOrder with routableFor",
+  },
   "src/agents/claude-cli-provision.ts": { count: 1, why: "the sign-ins' order, then partitionRoutableProfiles" },
   "src/agents/pi-auth-credentials.ts": { count: 1, why: "the provider's order, then partitionRoutableProfiles" },
   "src/agents/model-auth.ts": {
@@ -74,7 +82,10 @@ const KINDLESS_CALLS: Record<string, { count: number; why: string }> = {
 
 /** Paths that build an order without choosing an account for a model call, with what they do instead. */
 const READS_ONLY: Record<string, string> = {
+  "extensions/cloudflare-ai-gateway/index.ts": "the catalogue's first usable key; no model call",
+  "extensions/github-copilot/index.ts": "the catalogue's host from the first usable account; no model call",
   "src/agents/model-auth-label.ts": "the label of the account a session shows; sends nothing",
+  "src/agents/models-config.providers.ts": "catalogue and discovery first-key shortcuts; no model call",
   "src/agents/providers/discovery-cache.ts": "reads a provider's model list with a key; no model call",
   "src/agents/session-model-authority.ts": "whether a provider is connected at all; sends nothing",
   "src/auto-reply/reply/directive-handling.auth.ts": "the /model status lines; sends nothing",

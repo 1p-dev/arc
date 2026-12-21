@@ -439,6 +439,7 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
   // with its parentage, and on its first task (mirrors subagent-spawn).
   const spawningTurnOrigin =
     ctx.operatorDeviceTurn?.origin ?? readRunTurnOrigin(ctx.operatorDeviceTurn?.runId ?? undefined);
+  let sessionPatchAttempted = false;
   let sessionCreated = false;
   let initializedRuntime: AcpSpawnRuntimeCloseHandle | undefined;
   let modelNotice: string | undefined;
@@ -460,6 +461,7 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
       })(),
   });
   try {
+    sessionPatchAttempted = true;
     await callGateway({
       method: "sessions.patch",
       params: {
@@ -538,7 +540,9 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
     await cleanupFailedAcpSpawn({
       cfg,
       sessionKey,
-      shouldDeleteSession: sessionCreated,
+      shouldDeleteSession: sessionPatchAttempted,
+      sessionCreated,
+      expectedSpawnedBy: requesterInternalKey,
       deleteTranscript: true,
       runtimeCloseHandle: initializedRuntime,
     });
@@ -604,7 +608,10 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
       cfg,
       sessionKey,
       shouldDeleteSession: true,
+      sessionCreated: true,
+      expectedSpawnedBy: requesterInternalKey,
       deleteTranscript: true,
+      runtimeCloseHandle: initializedRuntime,
     });
     return {
       status: "error",

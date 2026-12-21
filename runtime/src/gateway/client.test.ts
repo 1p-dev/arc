@@ -24,11 +24,15 @@ class MockWebSocket {
   private closeHandlers: WsEventHandlers["close"][] = [];
   private errorHandlers: WsEventHandlers["error"][] = [];
   readonly sent: string[] = [];
+  readonly url: string;
+  readonly options?: { headers?: Record<string, string> };
   closeCalls = 0;
   terminateCalls = 0;
   autoCloseOnClose = true;
 
-  constructor(_url: string, _options?: unknown) {
+  constructor(url: string, options?: { headers?: Record<string, string> }) {
+    this.url = url;
+    this.options = options;
     wsInstances.push(this);
   }
 
@@ -738,5 +742,19 @@ describe("GatewayClient connect interrupted by a close", () => {
 
     expect(connectFailedLines(logDebugMock)[0]).toContain("with no reason given");
     client.stop();
+  });
+
+  it("sends the Authorization upgrade header only to loopback URLs", () => {
+    const loopbackClient = new GatewayClient({ url: "ws://127.0.0.1:18789", token: "loopback-fixture" }); // secret-scan-ok: test fixture
+    loopbackClient.start();
+    const loopbackWs = wsInstances.at(-1);
+    expect(loopbackWs?.options?.headers).toEqual({ authorization: "Bearer loopback-fixture" });
+    loopbackClient.stop();
+
+    const remoteClient = new GatewayClient({ url: "wss://remote.example.com/ws", token: "remote-fixture" }); // secret-scan-ok: test fixture
+    remoteClient.start();
+    const remoteWs = wsInstances.at(-1);
+    expect(remoteWs?.options?.headers).toBeUndefined();
+    remoteClient.stop();
   });
 });

@@ -16,6 +16,7 @@ import {
   routingNamingAccounts,
   setRoutingCleanedListener,
 } from "../agents/routing/removed-account-entries.js";
+import { cleanHarnessModelsOfAccountsNotInStore } from "../agents/routing/removed-account-harness-models.js";
 import { readRoutingTable } from "../agents/routing/store.js";
 import { playerOneStatePath } from "../canon/paths.js";
 import { notifyOperator } from "../channels/operator/registry.js";
@@ -51,6 +52,7 @@ export type AccountUseNoticeDeps = {
   profileIdsInStore: () => ReadonlySet<string>;
   cleanRouting: (profileIdsInStore: ReadonlySet<string>) => Promise<RemovedAccountsCleanup | undefined>;
   cleanAgentChains: (profileIdsInStore: ReadonlySet<string>) => Promise<number>;
+  cleanHarnessModels: (profileIdsInStore: ReadonlySet<string>) => Promise<string[]>;
   readRecord: () => Promise<AccountUseNoticeRecord>;
   writeRecord: (record: AccountUseNoticeRecord) => Promise<void>;
   notify: (message: string) => Promise<unknown>;
@@ -82,6 +84,7 @@ function productionDeps(signal?: AbortSignal): AccountUseNoticeDeps {
         : new Set<string>(),
     cleanRouting: (ids) => cleanRoutingOfAccountsNotInStore(ids),
     cleanAgentChains: (ids) => cleanAgentChainsOfAccountsNotInStore(ids, signal ? { signal } : {}),
+    cleanHarnessModels: (ids) => cleanHarnessModelsOfAccountsNotInStore(ids),
     readRecord: async () => parseRecord(await readJsonFile<unknown>(file)),
     writeRecord: (record) => writeJsonAtomic(file, record, { trailingNewline: true }),
     notify: (message) => notifyOperator({ message, source: { kind: "agent", agentId: "system" }, urgency: "normal" }),
@@ -159,6 +162,7 @@ export async function runAccountUseUpgrade(
       await noteCleaned(cleaned, d);
     }
     await d.cleanAgentChains(ids);
+    await d.cleanHarnessModels(ids);
   } catch (err) {
     log.warn(`evt=account_use_routing_cleanup_failed error=${formatErrorMessage(err)}`);
   }

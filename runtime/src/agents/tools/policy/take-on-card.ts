@@ -9,6 +9,12 @@ import { resolveExecApprovalLeadChat } from "../../exec-approval-lead.js";
 import type { DeliverSessionInputParams, SessionSystemInput } from "../../session-input/types.js";
 import { readRunTurnOrigin, readTurnOrigin } from "../../turn-origin.js";
 import type { OperatorDeviceTurn } from "./operator-devices.js";
+import {
+  forgetWaitingTakeOnCard,
+  keepWaitingTakeOnCard,
+  markTakeOnCardAnswered,
+  type TakeOnCardWaitingStore,
+} from "./take-on-card-restart.js";
 
 const log = createSubsystemLogger("agents/take-on-card");
 
@@ -159,13 +165,16 @@ export type TakeOnCardPendingDeps = TakeOnCardDeps & {
   deliverNote?: (params: DeliverSessionInputParams) => Promise<unknown>;
   /** Record the note in the asking chat with no turn. */
   recordNote?: (params: AppendSystemEntryParams) => Promise<unknown>;
+  /** Durable store of waiting cards for the restart sweep (`take-on-card-restart.ts`). */
+  waiting?: TakeOnCardWaitingStore;
   /** The asking turn's origin, when the turn does not carry it; undefined when it cannot be read. */
   askingOrigin?: (turn: OperatorDeviceTurn) => TurnOrigin | undefined;
+  now?: () => number;
 };
 
 export type TakeOnCardPendingResult =
   | { ok: true; approvalId: string }
-  | { ok: false; error: "no_session" | "busy"; message: string };
+  | { ok: false; error: "no_session" | "busy" | "not_kept"; message: string };
 
 function defaultAskingOrigin(turn: OperatorDeviceTurn): TurnOrigin | undefined {
   try {
@@ -194,6 +203,12 @@ async function defaultRecordNote(params: AppendSystemEntryParams): Promise<unkno
   const { appendSystemEntryInSessionLane } = await import("../../session-input/passive-entry.runtime.js");
   return await appendSystemEntryInSessionLane(params);
 }
+
+const defaultWaiting: TakeOnCardWaitingStore = {
+  keep: (card) => keepWaitingTakeOnCard(card),
+  markAnswered: (id) => markTakeOnCardAnswered(id),
+  forget: (id) => forgetWaitingTakeOnCard(id),
+};
 
 /**
  * Raise one take-on card and return at once. `onAnswer` runs once with "yes", "no" (a no, or a card that could not be
@@ -225,6 +240,29 @@ export async function raiseTakeOnCardPending(
     askingOrigin = undefined;
   }
   const id = randomUUID();
+  const waiting = deps.waiting ?? defaultWaiting;
+  const now = deps.now ?? Date.now;
+  const stamp = turnProvenanceStamp(askingOrigin);
+  try {
+    await waiting.keep({
+      id,
+      sessionKey,
+      cardSessionKey: resolveExecApprovalLeadChat(ask.turn) ?? sessionKey,
+      line: ask.line,
+      expiresAtMs: now() + DEFAULT_APPROVAL_TIMEOUT_MS,
+      ...stamp,
+    });
+  } catch (error) {
+    cardsWaiting.delete(sessionKey);
+    log.warn(
+      `evt=take-on-card-not-kept session=${sessionKey} error=${error instanceof Error ? error.name : "unknown"}`,
+    );
+    return {
+      ok: false,
+      error: "not_kept",
+      message: "The card could not be saved, so a restart would lose it; nothing was asked. Try again shortly.",
+    };
+  }
   let answered: Promise<boolean | null>;
   try {
     answered = (deps.askOperator ?? askOnExecApprovalCard)({
@@ -244,7 +282,7 @@ export async function raiseTakeOnCardPending(
     .then((answer) => {
       // Answered: the chat may ask again while the work runs.
       cardsWaiting.delete(sessionKey);
-      return tellTakeOnCardAnswer({ id, sessionKey, line: ask.line, answer, askingOrigin, onAnswer, deps });
+      return tellTakeOnCardAnswer({ id, sessionKey, line: ask.line, answer, askingOrigin, onAnswer, deps, waiting });
     });
   return { ok: true, approvalId: id };
 }
@@ -257,23 +295,43 @@ async function tellTakeOnCardAnswer(params: {
   askingOrigin: TurnOrigin | undefined;
   onAnswer: (answer: "yes" | "no" | "expired") => Promise<TakeOnCardAnswerNote>;
   deps: TakeOnCardPendingDeps;
+  waiting: TakeOnCardWaitingStore;
 }): Promise<void> {
-  const { id, sessionKey, deps } = params;
+  const { id, sessionKey, deps, waiting } = params;
   try {
     let note: TakeOnCardAnswerNote;
-    try {
-      note = await params.onAnswer(params.answer);
-    } catch (error) {
-      log.warn(
-        `evt=take-on-card-work-failed session=${sessionKey} error=${error instanceof Error ? error.name : "unknown"}`,
-      );
+    let markFailed = false;
+    if (params.answer === "yes") {
+      // Persist the answered marker before running the approved work so a crash mid-apply cannot claim nothing changed.
+      try {
+        await waiting.markAnswered(id);
+      } catch (error) {
+        markFailed = true;
+        log.warn(
+          `evt=take-on-card-mark-answered-failed session=${sessionKey} error=${error instanceof Error ? error.name : "unknown"}`,
+        );
+      }
+    }
+    if (markFailed) {
       note = {
         event: "denied",
-        text:
-          params.answer === "yes"
-            ? "The operator said yes on the card, but what it asked for failed while being done. Check before you ask again."
-            : "The card was answered, and nothing was changed.",
+        text: "The operator said yes on the card, but the card state could not be saved before applying, so nothing was changed. Try again shortly.",
       };
+    } else {
+      try {
+        note = await params.onAnswer(params.answer);
+      } catch (error) {
+        log.warn(
+          `evt=take-on-card-work-failed session=${sessionKey} error=${error instanceof Error ? error.name : "unknown"}`,
+        );
+        note = {
+          event: "denied",
+          text:
+            params.answer === "yes"
+              ? "The operator said yes on the card, but what it asked for failed while being done. Check before you ask again."
+              : "The card was answered, and nothing was changed.",
+        };
+      }
     }
     const idempotencyKey = `take-on-card:${id}`;
     const input = takeOnCardNoteInput({
@@ -308,5 +366,11 @@ async function tellTakeOnCardAnswer(params: {
     log.warn(
       `evt=take-on-card-tell-failed session=${sessionKey} error=${error instanceof Error ? error.name : "unknown"}`,
     );
+  } finally {
+    await waiting.forget(id).catch((error) => {
+      log.warn(
+        `evt=take-on-card-forget-failed session=${sessionKey} error=${error instanceof Error ? error.name : "unknown"}`,
+      );
+    });
   }
 }

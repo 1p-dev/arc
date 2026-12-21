@@ -44,26 +44,81 @@ async function list(ctx: { sandboxed?: boolean }): Promise<Record<string, unknow
   return result;
 }
 
-// S6, review P2-1: onboard.status rows carry the owner's addresses (a derived router account's router label, an OAuth
-// account's email, a computer sign-in's email); the list passes them on to a trusted agent only.
-describe("providers list: account emails", () => {
+// onboard.status rows carry the owner's addresses, personal names, and provider-side ids
+// (a derived router account's router label/ref, an OAuth/virtual account's identity fields,
+// and a computer sign-in's email); the list passes them on to a trusted agent only.
+describe("providers list: account emails and identifiers", () => {
   const DERIVED = "derived@example.test"; // pii-ok: fake address
   const OAUTH = "oauth@example.test"; // pii-ok: fake address
   const MACHINE = "machine@example.test"; // pii-ok: fake address
+  const ROUTER_REF = "router-ref-deadbeef";
+  const FULL_NAME = "Alex Example";
+  const DISPLAY_NAME = "Alex";
+  const ORG_NAME = "Example Labs";
+  const ACCOUNT_ID = "acct-uuid-1234";
+  const USER_ID = "user-uuid-5678";
+  const ACCOUNT_USER_ID = "acct-user-9012";
+  const ORG_UUID = "org-uuid-3456";
   const ROWS = [
     {
       id: "cliproxy:a1",
       provider: "cliproxy",
       source: "profile",
       type: "api_key",
-      routerAccount: { prefix: "a1", type: "claude", label: DERIVED, plan: "max" },
+      routerAccount: { prefix: "a1", type: "claude", label: DERIVED, ref: ROUTER_REF, plan: "max" },
+      via: {
+        adapter: "cliproxy",
+        connectionProfileId: "cliproxy:default",
+        prefix: "a1",
+        ref: ROUTER_REF,
+        label: "CLIProxyAPI",
+      },
+      account: {
+        provider: "anthropic",
+        profileSource: "oauth",
+        email: DERIVED,
+        name: FULL_NAME,
+        plan: "max",
+        planLabel: "Claude Max 20x",
+        orgName: ORG_NAME,
+        rateTier: "default_claude_max_20x",
+        accountId: ACCOUNT_ID,
+        fetchedAt: 1,
+        details: {
+          displayName: DISPLAY_NAME,
+          organizationUuid: ORG_UUID,
+          viaRef: ROUTER_REF,
+          hasClaudeMax: true,
+        },
+      },
+      ownerBilling: { default: { mode: "free" } },
     },
     {
       id: "anthropic:me",
       provider: "anthropic",
       source: "profile",
       type: "oauth",
-      account: { provider: "anthropic", profileSource: "oauth", email: OAUTH, plan: "max" },
+      account: {
+        provider: "anthropic",
+        profileSource: "oauth",
+        email: OAUTH,
+        name: FULL_NAME,
+        plan: "max",
+        orgName: ORG_NAME,
+        accountId: ACCOUNT_ID,
+        userId: USER_ID,
+        accountUserId: ACCOUNT_USER_ID,
+        fetchedAt: 1,
+        details: {
+          displayName: DISPLAY_NAME,
+          organizationUuid: ORG_UUID,
+          accountId: ACCOUNT_ID,
+          userId: USER_ID,
+          accountUserId: ACCOUNT_USER_ID,
+          preferredUsername: "alex-handle",
+          hasClaudeMax: true,
+        },
+      },
       // Set to Free, the row keeps its identity in `account` rather than the kind's word.
       ownerBilling: { default: { mode: "free" } },
     },
@@ -85,21 +140,69 @@ describe("providers list: account emails", () => {
     }
   }
 
-  it("gives a trusted agent every account's email", async () => {
+  it("gives a trusted agent every account's email and identifiers", async () => {
     const text = await listWithRows(false);
-    for (const address of [DERIVED, OAUTH, MACHINE]) {
-      expect(text).toContain(address);
+    for (const secret of [
+      DERIVED,
+      OAUTH,
+      MACHINE,
+      ROUTER_REF,
+      FULL_NAME,
+      DISPLAY_NAME,
+      ORG_NAME,
+      ACCOUNT_ID,
+      USER_ID,
+      ACCOUNT_USER_ID,
+      ORG_UUID,
+      "alex-handle",
+    ]) {
+      expect(text).toContain(secret);
     }
   });
 
-  it("gives a sandboxed session none, and keeps the rest of each row", async () => {
+  it("gives a sandboxed session none of the emails, names, or provider ids, and keeps the rest of each row", async () => {
     const text = await listWithRows(true);
-    for (const address of [DERIVED, OAUTH, MACHINE]) {
-      expect(text).not.toContain(address);
+    for (const secret of [
+      DERIVED,
+      OAUTH,
+      MACHINE,
+      ROUTER_REF,
+      FULL_NAME,
+      DISPLAY_NAME,
+      ORG_NAME,
+      ACCOUNT_ID,
+      USER_ID,
+      ACCOUNT_USER_ID,
+      ORG_UUID,
+      "alex-handle",
+    ]) {
+      expect(text).not.toContain(secret);
     }
     const accounts = (JSON.parse(text) as { accounts: Array<Record<string, unknown>> }).accounts;
     expect(accounts.map((row) => row.id)).toEqual(["cliproxy:a1", "anthropic:me", "google-antigravity:pc"]);
     expect(accounts[0]?.routerAccount).toEqual({ prefix: "a1", type: "claude", plan: "max" });
+    expect(accounts[0]?.via).toEqual({
+      adapter: "cliproxy",
+      connectionProfileId: "cliproxy:default",
+      prefix: "a1",
+      label: "CLIProxyAPI",
+    });
+    expect(accounts[0]?.account).toEqual({
+      provider: "anthropic",
+      profileSource: "oauth",
+      plan: "max",
+      planLabel: "Claude Max 20x",
+      rateTier: "default_claude_max_20x",
+      fetchedAt: 1,
+      details: { hasClaudeMax: true },
+    });
+    expect(accounts[1]?.account).toEqual({
+      provider: "anthropic",
+      profileSource: "oauth",
+      plan: "max",
+      fetchedAt: 1,
+      details: { hasClaudeMax: true },
+    });
     expect(accounts[2]?.machineSignIn).toEqual({ nodeId: "n1", status: "signed-in", statusAt: 1 });
   });
 });

@@ -172,7 +172,8 @@ export function formatAvailabilityUntil(until: number): string {
 }
 
 const RESET_DAY_MS = 24 * 60 * 60 * 1000;
-const UTC_RESET_CLOCK_RE = /(?:on \d{4}-\d{2}-\d{2} )?at \d{2}:\d{2} UTC/;
+const UTC_RESET_CLOCK_RE =
+  /(?:on \d{4}-\d{2}-\d{2} )?at \d{2}:\d{2} UTC|\b(until|after) (?:\d{4}-\d{2}-\d{2} )?\d{2}:\d{2} UTC|\((?:\d{4}-\d{2}-\d{2} )?\d{2}:\d{2} UTC\)/g;
 
 function isSameCalendarDay(a: Date, b: Date): boolean {
   return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
@@ -231,20 +232,30 @@ export function formatResetPhrase(
 }
 
 /**
- * Replace the runtime's plain-text UTC reset clock (`at HH:MM UTC` or
- * `on YYYY-MM-DD at HH:MM UTC`) in a terminal failure card message with the
- * shared local-time reset phrase.
+ * Replace the runtime's plain-text UTC reset clocks (`at HH:MM UTC`,
+ * `on YYYY-MM-DD at HH:MM UTC`, `until/after [YYYY-MM-DD ]HH:MM UTC`, or
+ * `([YYYY-MM-DD ]HH:MM UTC)`) in a terminal failure card message or attempt
+ * detail with the shared local-time reset phrase.
  */
 export function localizeResetTimeInMessage(
   message: string,
   resetAt: number | undefined,
   now: number = Date.now(),
 ): string {
-  if (typeof resetAt !== "number" || !Number.isFinite(resetAt) || !UTC_RESET_CLOCK_RE.test(message)) {
+  if (typeof resetAt !== "number" || !Number.isFinite(resetAt)) {
     return message;
   }
-  const { prefix, timeText } = formatResetPhrase(resetAt, now);
-  return message.replace(UTC_RESET_CLOCK_RE, `${prefix}${timeText}`);
+  let formatted: ReturnType<typeof formatResetPhrase> | null = null;
+  return message.replace(UTC_RESET_CLOCK_RE, (match, preposition?: string) => {
+    formatted ??= formatResetPhrase(resetAt, now);
+    if (preposition) {
+      return `${preposition} ${formatted.timeText}`;
+    }
+    if (match.startsWith("(")) {
+      return `(${formatted.timeText})`;
+    }
+    return `${formatted.prefix}${formatted.timeText}`;
+  });
 }
 
 /** The read-side derivation: a timed state whose `until` has passed is spent

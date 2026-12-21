@@ -30,7 +30,7 @@ for (const theme of ["light", "dark"] as const) {
     await expect(page.getByText("Also include the duplicate counts in the table.")).toBeVisible();
     await expect(page.getByText("Then summarise the fix for Lumi.")).toBeVisible();
     await expect(page.getByText("Read", { exact: true })).toBeVisible();
-    await expect(page.getByText("Delivering…")).toBeVisible();
+    await expect(page.getByText("Joins at next pause")).toBeVisible();
     await expect(page.locator('button[title="The agent has already read this"]')).toBeDisabled();
 
     // Cross-device push appears live without reload.

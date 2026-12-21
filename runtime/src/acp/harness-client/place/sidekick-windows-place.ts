@@ -510,6 +510,18 @@ export class SidekickWindowsPlace implements HarnessPlace {
     return dir;
   }
 
+  async removeHarnessEndpointFolder(params: { harness: string; folder: string }): Promise<boolean> {
+    if (this.deps.removeFolder) {
+      return await this.deps.removeFolder(params);
+    }
+    const removed = await removeRemoteHarnessAgentHomes({
+      transport: this.transport,
+      place: this,
+      homes: [{ harness: params.harness, folder: params.folder }],
+    });
+    return removed.length > 0;
+  }
+
   async removeAgentHomes(agentId: string): Promise<string[]> {
     return await removeRemoteHarnessAgentHomes({
       transport: this.transport,

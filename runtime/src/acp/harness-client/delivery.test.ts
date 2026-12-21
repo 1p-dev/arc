@@ -6,7 +6,13 @@ import {
   KIMI_HARNESS,
   OPENCODE_HARNESS,
 } from "../../canon/harnesses/index.js";
-import { deliverHarnessSession, type HarnessSessionFacts, harnessNeedsOwnProcess } from "./delivery.js";
+import {
+  configEnvExceedsLimit,
+  deliverHarnessSession,
+  type HarnessSessionFacts,
+  harnessNeedsOwnProcess,
+  MAX_CONFIG_ENV_BYTES,
+} from "./delivery.js";
 
 const KEY = "eh-endpoint-key-value-do-not-leak"; // secret-scan-ok: a fixture, no real key
 const FACTS: HarnessSessionFacts = {
@@ -73,8 +79,32 @@ describe("deliverHarnessSession", () => {
     const delivery = deliver(CODEX_HARNESS);
     expect(delivery.processEnv).toMatchObject(FACTS.env);
     expect(JSON.parse(delivery.processEnv.CODEX_CONFIG ?? "{}")).toEqual({ developer_instructions: "You are robin." });
+    expect(delivery.configFileOverrides).toBeUndefined();
     expect(delivery.params._meta).toBeUndefined();
     expect(JSON.stringify(delivery.params)).not.toContain(KEY);
+  });
+
+  it("moves a >32 KiB Codex hand-over out of CODEX_CONFIG into configFileOverrides", () => {
+    const over32KiB = `HEAD_${"a".repeat(32 * 1024 + 64)}_TAIL`;
+    expect(configEnvExceedsLimit("developer_instructions", over32KiB)).toBe(true);
+    const delivery = deliver(CODEX_HARNESS, { ...FACTS, systemPrompt: over32KiB });
+    expect(delivery.processEnv.CODEX_CONFIG).toBeUndefined();
+    expect(delivery.configFileOverrides).toEqual({ developer_instructions: over32KiB });
+  });
+
+  it("refuses an oversized config hand-over when the harness has no settings home for a file route", () => {
+    const noHome: HarnessDefinition = {
+      ...CODEX_HARNESS,
+      settings: { configEnv: CODEX_HARNESS.settings.configEnv },
+    };
+    const oversized = "x".repeat(MAX_CONFIG_ENV_BYTES + 128);
+    const result = deliverHarnessSession({
+      definition: noHome,
+      facts: { ...FACTS, systemPrompt: oversized },
+      support: SUPPORT,
+    });
+    expect(result.ok).toBe(false);
+    expect(!result.ok && result.error).toContain("CODEX_CONFIG");
   });
 
   it("refuses a read-only session of a harness with no read-only it can be held to, with a sentence", () => {

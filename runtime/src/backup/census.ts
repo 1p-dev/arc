@@ -296,6 +296,8 @@ export const CENSUS: readonly CensusEntry[] = [
     "permission-requests-pending.json.*",
     "The temp file of a pending permission-request save in flight.",
   ),
+  pathOwner("leave", "state", "take-on-cards.json", "In-flight pending turn-on cards awaiting an operator answer."),
+  pathOwner("leave", "state", "take-on-cards.json.*", "The temp file of a waiting take-on card save in flight."),
   pathOwner(
     "leave",
     "state",

@@ -15,14 +15,61 @@ export type NodeQueueClock = { now: () => number; maxWaitMs: number };
 /** A queue of its own, refusing a call that waited too long with `busy`, given the whole seconds it waited. */
 export function createNodeCallQueue(busy: (waitedSeconds: number) => string) {
   const queue = new KeyedAsyncQueue();
-  return async function runOnNode<T>(nodeId: string, task: () => Promise<T>, clock: NodeQueueClock): Promise<T> {
+  return function runOnNode<T>(nodeId: string, task: () => Promise<T>, clock: NodeQueueClock): Promise<T> {
     const queuedAt = clock.now();
-    return await queue.enqueue(nodeId, async () => {
-      const waited = clock.now() - queuedAt;
-      if (waited > clock.maxWaitMs) {
-        throw new Error(busy(Math.round(waited / 1000)));
+    return new Promise<T>((resolve, reject) => {
+      let settled = false;
+      let started = false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+
+      const clearTimer = () => {
+        if (timer !== undefined) {
+          clearTimeout(timer);
+          timer = undefined;
+        }
+      };
+
+      const failBusy = (waitedMs: number) => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        clearTimer();
+        reject(new Error(busy(Math.round(waitedMs / 1000))));
+      };
+
+      if (Number.isFinite(clock.maxWaitMs) && clock.maxWaitMs >= 0) {
+        timer = setTimeout(() => {
+          if (!started) {
+            failBusy(Math.max(clock.now() - queuedAt, clock.maxWaitMs));
+          }
+        }, clock.maxWaitMs);
       }
-      return await task();
+
+      void queue.enqueue(nodeId, async () => {
+        clearTimer();
+        if (settled) {
+          return;
+        }
+        const waited = clock.now() - queuedAt;
+        if (waited > clock.maxWaitMs) {
+          failBusy(waited);
+          return;
+        }
+        started = true;
+        try {
+          const result = await task();
+          if (!settled) {
+            settled = true;
+            resolve(result);
+          }
+        } catch (err) {
+          if (!settled) {
+            settled = true;
+            reject(err);
+          }
+        }
+      });
     });
   };
 }

@@ -12,6 +12,14 @@ import type { SsrFPolicy } from "../infra/net/ssrf.js";
 import { resolveUserPath } from "../utils.js";
 import type { BrowserWatchdogPolicy } from "./action-watchdog.js";
 import {
+  type BrowserScopePolicy,
+  DEFAULT_BROWSER_SCOPE_MEMORY_MAX,
+  DEFAULT_BROWSER_SCOPE_POLICY,
+  formatSystemdMemorySize,
+  parseSystemdAbsoluteMemoryBytes,
+  resolveDefaultBrowserScopePolicy,
+} from "./chrome-scope.js";
+import {
   DEFAULT_PLAYER_ONE_BROWSER_COLOR,
   DEFAULT_PLAYER_ONE_BROWSER_ENABLED,
   DEFAULT_BROWSER_EVALUATE_ENABLED,
@@ -59,6 +67,11 @@ export type ResolvedBrowserConfig = {
    * trees stay valid; readers fall back to DEFAULT_BROWSER_WATCHDOG_POLICY.
    */
   watchdog?: BrowserWatchdogPolicy;
+  /**
+   * Optional so hand-built ResolvedBrowserConfig literals in tests stay valid;
+   * readers fall back to DEFAULT_BROWSER_SCOPE_POLICY.
+   */
+  scope?: BrowserScopePolicy;
   extraArgs: string[];
 };
 
@@ -123,6 +136,57 @@ export function resolveBrowserWatchdogPolicy(cfg: BrowserConfig | undefined): Br
     memoryCapBytes: capMb > 0 ? capMb * 1024 * 1024 : null,
   };
 }
+
+export function resolveBrowserScopePolicy(
+  cfg: BrowserConfig | undefined,
+  opts?: { totalMemoryBytes?: number },
+): BrowserScopePolicy {
+  const enabled = cfg?.scope?.enabled !== false;
+  const defaults = resolveDefaultBrowserScopePolicy(opts?.totalMemoryBytes);
+  const rawHigh = cfg?.scope?.memoryHigh?.trim();
+  const rawMax = cfg?.scope?.memoryMax?.trim();
+  const parsedHigh = parseSystemdAbsoluteMemoryBytes(rawHigh);
+  const parsedMax = parseSystemdAbsoluteMemoryBytes(rawMax);
+
+  const defaultMaxBytes = parseSystemdAbsoluteMemoryBytes(defaults.memoryMax)!;
+  const unclampedDefaultMaxBytes = parseSystemdAbsoluteMemoryBytes(DEFAULT_BROWSER_SCOPE_MEMORY_MAX)!;
+
+  let memoryMax: string;
+  let maxBytes: number;
+  if (parsedMax !== null && rawMax) {
+    memoryMax = rawMax;
+    maxBytes = parsedMax;
+  } else if (parsedHigh !== null && rawHigh && parsedHigh > defaultMaxBytes) {
+    // Never let a host-clamped default MemoryMax undercut an explicit MemoryHigh.
+    if (parsedHigh <= unclampedDefaultMaxBytes) {
+      memoryMax = DEFAULT_BROWSER_SCOPE_MEMORY_MAX;
+      maxBytes = unclampedDefaultMaxBytes;
+    } else {
+      memoryMax = rawHigh;
+      maxBytes = parsedHigh;
+    }
+  } else {
+    memoryMax = defaults.memoryMax;
+    maxBytes = defaultMaxBytes;
+  }
+
+  let memoryHigh: string;
+  if (parsedHigh !== null && rawHigh) {
+    memoryHigh = parsedHigh <= maxBytes ? rawHigh : memoryMax;
+  } else {
+    const defaultHighBytes = parseSystemdAbsoluteMemoryBytes(defaults.memoryHigh)!;
+    memoryHigh =
+      defaultHighBytes <= maxBytes ? defaults.memoryHigh : formatSystemdMemorySize(Math.floor(maxBytes * 0.75));
+  }
+
+  return {
+    enabled,
+    memoryHigh,
+    memoryMax,
+  };
+}
+
+export { DEFAULT_BROWSER_SCOPE_POLICY };
 
 function resolveCdpPortRangeStart(rawStart: number | undefined, fallbackStart: number, rangeSpan: number) {
   const start = typeof rawStart === "number" && Number.isFinite(rawStart) ? Math.floor(rawStart) : fallbackStart;
@@ -327,6 +391,7 @@ export function resolveBrowserConfig(
   const ssrfPolicy = resolveBrowserSsrFPolicy(cfg);
   const idleFailsafe = resolveBrowserIdleFailsafe(cfg);
   const watchdog = resolveBrowserWatchdogPolicy(cfg);
+  const scope = resolveBrowserScopePolicy(cfg);
   return {
     enabled,
     evaluateEnabled,
@@ -348,6 +413,7 @@ export function resolveBrowserConfig(
     ssrfPolicy,
     idleFailsafe,
     watchdog,
+    scope,
     extraArgs,
   };
 }

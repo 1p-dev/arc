@@ -14,6 +14,11 @@ import {
   listFinishedSessions,
   listRunningSessions,
   markExited,
+  markFinishedSessionRead,
+  MAX_FINISHED_OUTPUT_CHARS,
+  MAX_FINISHED_SESSIONS,
+  MAX_UNREAD_FINISHED_PER_SESSION,
+  type PrunedSession,
   setJobTtlMs,
 } from "./bash-process-registry.js";
 import { deriveSessionName, pad, sliceLogLines, truncateMiddle } from "./bash-tools.shared.js";
@@ -27,9 +32,17 @@ import {
 import { encodeKeySequence, encodePaste } from "./pty-keys.js";
 import { stringEnum } from "./schema/typebox.js";
 
+const FINISHED_CAP_TEXT: Record<NonNullable<PrunedSession["evictedByCap"]>, string> = {
+  count: `at most ${MAX_FINISHED_SESSIONS} finished runs`,
+  chars: `at most ${MAX_FINISHED_OUTPUT_CHARS.toLocaleString("en-US")} characters of finished output`,
+  "per-session": `at most ${MAX_UNREAD_FINISHED_PER_SESSION} unread finished runs per session`,
+};
+
 export type ProcessToolDefaults = {
   cleanupMs?: number;
   scopeKey?: string;
+  /** Session key of the caller, used to mark finished output read by its starter. */
+  sessionKey?: string;
 };
 
 export type ProcessToolDeps = {
@@ -188,6 +201,7 @@ export function createProcessTool(
     setJobTtlMs(defaults.cleanupMs);
   }
   const scopeKey = defaults?.scopeKey;
+  const readerSessionKey = defaults?.sessionKey;
   const supervisor = deps.supervisor ?? getProcessSupervisor();
   const endDeps: ProcessEndDeps = { ...deps, supervisor };
   const isInScope = (session?: { scopeKey?: string } | null) => !scopeKey || session?.scopeKey === scopeKey;
@@ -333,9 +347,15 @@ export function createProcessTool(
               scopedPruned.exitCode === undefined || scopedPruned.exitCode === null
                 ? ""
                 : `, exit code ${scopedPruned.exitCode}`
-            }); its output is no longer retained. Output is kept for ${
-              formatDurationCompact(scopedPruned.retainMs) ?? `${scopedPruned.retainMs}ms`
-            } after a run finishes, so read a long run's output before then or re-run the command.`
+            }); its output is no longer retained. ${
+              scopedPruned.evictedByCap
+                ? `It was dropped early because the gateway hit its cap on finished output held in memory (${
+                    FINISHED_CAP_TEXT[scopedPruned.evictedByCap]
+                  }), so re-run the command if you still need the output.`
+                : `Output is kept for ${
+                    formatDurationCompact(scopedPruned.retainMs) ?? `${scopedPruned.retainMs}ms`
+                  } after a run finishes, so read a long run's output before then or re-run the command.`
+            }`
           : undefined;
       const managedRecord = supervisor.getRecord(params.sessionId);
       const scopedManagedRecord =
@@ -394,6 +414,7 @@ export function createProcessTool(
         case "poll": {
           if (!scopedSession) {
             if (scopedFinished) {
+              markFinishedSessionRead(params.sessionId, readerSessionKey);
               resetPollRetrySuggestion(params.sessionId);
               return {
                 content: [
@@ -440,6 +461,7 @@ export function createProcessTool(
               scopedSession.exitSignal ?? null,
               exitedCleanly ? "completed" : "failed",
             );
+            markFinishedSessionRead(params.sessionId, readerSessionKey);
           }
           const status = exited ? (exitedCleanly ? "completed" : "failed") : "running";
           const output = [stdout.trimEnd(), stderr.trimEnd()].filter(Boolean).join("\n").trim();
@@ -517,6 +539,7 @@ export function createProcessTool(
             };
           }
           if (scopedFinished) {
+            markFinishedSessionRead(params.sessionId, readerSessionKey);
             const window = resolveLogSliceWindow(params.offset, params.limit);
             const { slice, totalLines, totalChars } = sliceLogLines(
               scopedFinished.aggregated,

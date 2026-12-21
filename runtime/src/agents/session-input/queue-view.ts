@@ -1,6 +1,12 @@
 import type { DatabaseSync } from "node:sqlite";
 import { getPlayerOneDb } from "../../player-one-db/database.js";
 import { isMessageOrigin, type MessageOrigin } from "../../sessions/message-origin.js";
+import {
+  isAcpHarnessSessionPeerId,
+  isMcpHarnessPeerId,
+  MCP_HARNESS_CHANNEL,
+  mcpHarnessKeyId,
+} from "../../sessions/remote-author.js";
 
 /**
  * Read-only view of a session's waiting `session_input_queue` rows (count,
@@ -59,8 +65,11 @@ type QueueMetaRow = {
   lease_owner: string | null;
   lease_expires_at: number | null;
   prov_kind: unknown;
+  prov_channel: unknown;
   user_origin: unknown;
   local_author_kind: unknown;
+  remote_author_kind: unknown;
+  remote_peer_id: unknown;
   system_origin: unknown;
   prov_sender: unknown;
   chat_sender: unknown;
@@ -74,8 +83,11 @@ const SELECT_META_COLUMNS = `
   lease_owner,
   lease_expires_at,
   CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.input.inputProvenance.kind') END AS prov_kind,
+  CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.input.inputProvenance.sourceChannel') END AS prov_channel,
   CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.input.inputProvenance.origin') END AS user_origin,
   CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.input.inputProvenance.localAuthor.kind') END AS local_author_kind,
+  CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.input.inputProvenance.remoteAuthor.kind') END AS remote_author_kind,
+  CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.input.inputProvenance.remoteAuthor.peerId') END AS remote_peer_id,
   CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.input.origin') END AS system_origin,
   CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.input.inputProvenance.sourceSessionKey') END AS prov_sender,
   CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.input.teamChat.record.fromSessionKey') END AS chat_sender,
@@ -122,7 +134,12 @@ function rowMetadata(row: QueueMetaRow): {
   if (row.input_kind === "user") {
     const provSender = nonEmptyString(row.prov_sender);
     const chatSender = nonEmptyString(row.chat_sender);
-    const fromSessionKey = provSender ?? chatSender;
+    const remotePeerId = nonEmptyString(row.remote_peer_id);
+    const isMcpHarness =
+      row.prov_kind === "remote_peer" && row.prov_channel === MCP_HARNESS_CHANNEL && isMcpHarnessPeerId(remotePeerId);
+    const harnessSessionKey =
+      isMcpHarness && isAcpHarnessSessionPeerId(remotePeerId) ? mcpHarnessKeyId(remotePeerId) : undefined;
+    const fromSessionKey = provSender ?? chatSender ?? harnessSessionKey;
     let origin: SessionInputQueueOrigin;
     if (row.prov_kind === "inter_session" || chatSender !== undefined) {
       // Agent-to-agent / team-chat sends inherit `inputProvenance.origin: "operator"`
@@ -130,7 +147,14 @@ function rowMetadata(row: QueueMetaRow): {
       // them as "agent" in queue views rather than letting them read as the human operator.
       origin = "agent";
     } else if (row.prov_kind === "remote_peer") {
-      origin = isMessageOrigin(row.user_origin) ? row.user_origin : "remote";
+      if (harnessSessionKey !== undefined || (isMcpHarness && row.remote_author_kind === "agent")) {
+        // Harness session reports carry the sending turn's origin (often "operator") for
+        // trust/authority, and MCP harnesses speak as agents: show them as "agent" in queue
+        // views so `origin: "operator"` always means the human operator.
+        origin = "agent";
+      } else {
+        origin = isMessageOrigin(row.user_origin) && row.user_origin !== "operator" ? row.user_origin : "remote";
+      }
     } else if (row.prov_kind === "internal_system") {
       origin = isMessageOrigin(row.user_origin) && row.user_origin !== "operator" ? row.user_origin : "system";
     } else if (isMessageOrigin(row.user_origin)) {

@@ -443,6 +443,91 @@ describe("through the Sidekick extension (live, 2026-11-02)", () => {
     expect(result.details).toMatchObject({ ok: true, steps: [{ outcome: "acted" }] });
   });
 
+  it("re-locates a find step on a structured SIDEKICK_STALE_ELEMENT without the code prefix in the message", async () => {
+    const structuredStale = Object.assign(
+      new Error("Sidekick has attached to this tab again since that snapshot was taken"),
+      { details: { nodeError: { code: "SIDEKICK_STALE_ELEMENT" } } },
+    );
+    let snapCount = 0;
+    let actCount = 0;
+    __testing.setDepsForTest({
+      browserSnapshot: vi.fn(async () => {
+        snapCount += 1;
+        return {
+          ok: true as const,
+          format: "ai" as const,
+          targetId: "tab-1",
+          url: "https://shop.example",
+          snapshot: SNAPSHOT,
+        };
+      }),
+      executeActAction: vi.fn(async ({ request }: { request: Record<string, unknown> }) => {
+        actCount += 1;
+        if (actCount === 2) {
+          throw structuredStale;
+        }
+        acts.push(request);
+        return { content: [], details: { ok: true } };
+      }),
+      locateSteps: vi.fn(async (_ctx: unknown, params: { steps: Array<{ kind: string }> }) => ({
+        decisions: params.steps.map((step) => ({
+          kind: "act" as const,
+          via: "exact" as const,
+          candidate:
+            step.kind === "type"
+              ? { ref: "e10", role: "textbox", label: "Email", near: "", section: "", after: "", order: 1 }
+              : {
+                  ref: "e23",
+                  role: "button",
+                  label: "Continue to payment",
+                  near: "",
+                  section: "",
+                  after: "",
+                  order: 2,
+                },
+        })),
+        route: "exact" as const,
+        candidateCount: 2,
+        calls: 0,
+      })),
+      pause: async () => {},
+    } as never);
+    const result = await run({
+      steps: [
+        { kind: "type", find: "Email", text: "ada@example.com" },
+        { kind: "click", find: "Continue to payment" },
+      ],
+    });
+    expect(snapCount).toBe(2);
+    expect(acts).toEqual([
+      { kind: "type", ref: "e10", text: "ada@example.com", targetId: "tab-1" },
+      { kind: "click", ref: "e23", targetId: "tab-1" },
+    ]);
+    expect(result.details).toMatchObject({ ok: true, steps: [{ outcome: "acted" }, { outcome: "acted" }] });
+  });
+
+  it("retries a pre-action re-attach stale refusal up to twice with a brief settle pause before the second re-locate", async () => {
+    const reattach = "SIDEKICK_STALE_ELEMENT: Sidekick has attached to this tab again since that snapshot was taken";
+    const probe = scripted({ snapshots: [SNAPSHOT], actErrors: [reattach, reattach] });
+    const result = await run({ kind: "click", find: "continue to payment" });
+    expect(probe.snapshots()).toBe(3);
+    expect(probe.pauses).toEqual([200]);
+    expect(acts).toEqual([{ kind: "click", ref: "e23", targetId: "tab-1" }]);
+    expect(result.details).toMatchObject({ ok: true, steps: [{ outcome: "acted" }] });
+  });
+
+  it("does not treat Sidekick's mid-batch re-attach refusal as a pre-action re-attach", async () => {
+    const midBatch =
+      "SIDEKICK_STALE_ELEMENT: Arc let go of this tab, or attached to it again, partway through the batch, so the refs the rest of it was aimed with no longer point anywhere. Take a new snapshot and use its refs.";
+    const probe = scripted({ snapshots: [SNAPSHOT], actErrors: [midBatch, midBatch] });
+    expect((await run({ kind: "click", find: "continue to payment" })).details).toMatchObject({
+      steps: [{ outcome: "failed" }],
+    });
+    // Non-pre-action stale gets only the existing 1 re-locate (2 snapshots total) and no settle pause.
+    expect(probe.snapshots()).toBe(2);
+    expect(probe.pauses).toEqual([]);
+  });
+
   it("gives up after one retry, and never retries a failure that is not a stale ref", async () => {
     const stale = "SIDEKICK_STALE_ELEMENT: refs no longer point anywhere";
     scripted({ snapshots: [SNAPSHOT], actErrors: [stale, stale] });
@@ -1350,6 +1435,99 @@ describe("a step the browser cut off (a password manager's frame took the tab)",
     });
     expect(s.acts).toEqual(["type e10", "click e11"]);
     expect(textOf(result)).toContain("SIDEKICK_REOBSERVE_REQUIRED");
+  });
+
+  it("keeps commit guards identical between the exact role-and-name shortcut and the model path for a Delete button", async () => {
+    const deletePage = ["- main [ref=e1]:", '  - button "Delete" [ref=e9]'].join("\n");
+    const shortcutState = set({ before: deletePage, after: deletePage, commit: 0.92 });
+    const shortcut = await runWith({ kind: "click", find: "the Delete button" });
+
+    const modelState = set({ before: deletePage, after: deletePage, commit: 0.92 });
+    __testing.setDepsForTest({
+      browserSnapshot: vi.fn(async () => ({
+        ok: true as const,
+        format: "ai" as const,
+        targetId: "tab-1",
+        url: "https://shop.example/login",
+        snapshot: deletePage,
+      })),
+      executeActAction: vi.fn(async ({ request }: { request: { kind: string; ref: string } }) => {
+        modelState.acts.push(`${request.kind} ${request.ref}`);
+        throw CUT_OFF;
+      }),
+      locateSteps: vi.fn(async () => ({
+        decisions: [
+          {
+            kind: "act" as const,
+            via: "judgement" as const,
+            p: 0.95,
+            candidate: { ref: "e9", role: "button", label: "Delete", near: "", section: "", after: "", order: 1 },
+          },
+        ],
+        route: "judgement" as const,
+        model: "typesafe/jev",
+        candidateCount: 1,
+        calls: 1,
+      })),
+      pause: async () => {},
+    } as never);
+    const model = await runWith({ kind: "click", find: "remove this item" });
+
+    expect(shortcutState.acts).toEqual(["click e9"]);
+    expect(shortcutState.asked).toEqual(["commit"]);
+    expect(shortcutState.acts).toEqual(modelState.acts);
+    expect(shortcutState.asked).toEqual(modelState.asked);
+    expect(textOf(shortcut)).toContain("would commit");
+    expect(textOf(model)).toContain("would commit");
+    expect(shortcut.details).toMatchObject({ ok: false, steps: [{ outcome: "failed", ref: "e9" }] });
+    expect(model.details).toMatchObject({ ok: false, steps: [{ outcome: "failed", ref: "e9" }] });
+  });
+
+  it("keeps consent and site refusals identical between the exact role-and-name shortcut and the model path", async () => {
+    const deletePage = ["- main [ref=e1]:", '  - button "Delete" [ref=e9]'].join("\n");
+    const refused = Object.assign(new Error("SIDEKICK_CONSENT_DENIED: the person said no"), {
+      details: { nodeError: { code: "SIDEKICK_CONSENT_DENIED" } },
+    });
+    const shortcutState = set({ before: deletePage, after: deletePage, error: refused });
+    const shortcut = await runWith({ kind: "click", find: "the Delete button" });
+
+    const modelState = set({ before: deletePage, after: deletePage, error: refused });
+    __testing.setDepsForTest({
+      browserSnapshot: vi.fn(async () => ({
+        ok: true as const,
+        format: "ai" as const,
+        targetId: "tab-1",
+        url: "https://shop.example/login",
+        snapshot: deletePage,
+      })),
+      executeActAction: vi.fn(async ({ request }: { request: { kind: string; ref: string } }) => {
+        modelState.acts.push(`${request.kind} ${request.ref}`);
+        throw refused;
+      }),
+      locateSteps: vi.fn(async () => ({
+        decisions: [
+          {
+            kind: "act" as const,
+            via: "judgement" as const,
+            p: 0.95,
+            candidate: { ref: "e9", role: "button", label: "Delete", near: "", section: "", after: "", order: 1 },
+          },
+        ],
+        route: "judgement" as const,
+        model: "typesafe/jev",
+        candidateCount: 1,
+        calls: 1,
+      })),
+      pause: async () => {},
+    } as never);
+    const model = await runWith({ kind: "click", find: "remove this item" });
+
+    expect(shortcutState.acts).toEqual(["click e9"]);
+    expect(shortcutState.acts).toEqual(modelState.acts);
+    expect(textOf(shortcut)).toContain("SIDEKICK_CONSENT_DENIED");
+    expect(textOf(model)).toContain("SIDEKICK_CONSENT_DENIED");
+    expect(shortcut.details).toMatchObject({ ok: false, steps: [{ outcome: "failed", ref: "e9" }] });
+    expect(model.details).toMatchObject({ ok: false, steps: [{ outcome: "failed", ref: "e9" }] });
   });
 
   it("does not run again for a refusal that is not a cut-off", async () => {

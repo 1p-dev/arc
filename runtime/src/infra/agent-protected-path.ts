@@ -497,6 +497,11 @@ function buildDefaultProtectedPathSpecs(params: {
       ...siblingsPathSpec(path.join(stateDir, "permission-requests-pending.json"), "the pending permission requests"),
       reason: describePermissionChange("the pending permission requests"),
     },
+    permissionFileSpec(path.join(stateDir, "take-on-cards.json"), "the waiting take-on cards"),
+    {
+      ...siblingsPathSpec(path.join(stateDir, "take-on-cards.json"), "the waiting take-on cards"),
+      reason: describePermissionChange("the waiting take-on cards"),
+    },
     ...credentialLayout.allCredentialDirs.map((credentialDir) =>
       treePathSpec(credentialDir, "gateway credential store"),
     ),

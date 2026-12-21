@@ -4,12 +4,11 @@ import {
   buildApiKeyCredential,
   coerceSecretRef,
   ensureApiKeyFromOptionEnvOrPrompt,
-  accountUsableInArc,
   ensureAuthProfileStore,
-  listProfilesForProvider,
   normalizeApiKeyInput,
   normalizeOptionalSecretInput,
   resolveNonEnvSecretRefApiKeyMarker,
+  resolveUsableAuthProfileOrder,
   type SecretInput,
   upsertAuthProfileVaultBacked,
   validateApiKeyInput,
@@ -210,10 +209,15 @@ export default definePluginEntry({
             allowKeychainPrompt: false,
           });
           const envManagedApiKey = ctx.env[PROVIDER_ENV_VAR]?.trim() ? PROVIDER_ENV_VAR : undefined;
-          for (const profileId of listProfilesForProvider(authStore, PROVIDER_ID)) {
+          // Walk usable accounts in account order: skips accounts off in Arc, paused in a router, turned off,
+          // suspended, or cooling down.
+          for (const profileId of resolveUsableAuthProfileOrder({
+            store: authStore,
+            provider: PROVIDER_ID,
+            ignorePoolFence: true,
+          })) {
             const cred = authStore.profiles[profileId];
-            // An account off in Arc lends the gateway no key or address (T-1206).
-            if (!cred || cred.type !== "api_key" || !accountUsableInArc(authStore, profileId)) {
+            if (!cred || cred.type !== "api_key") {
               continue;
             }
             const apiKey = envManagedApiKey ?? resolveApiKeyFromCredential(cred);

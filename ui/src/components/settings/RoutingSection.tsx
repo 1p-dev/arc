@@ -26,9 +26,13 @@ import { AutoPickToggle } from "@/components/settings/AutoPickToggle";
 import { ListScopeNote } from "@/components/settings/ListScopeNote";
 import { AgentModelsDefault } from "@/components/settings/AgentModelsDefault";
 import { WhatDecidesTrace } from "@/components/settings/WhatDecidesTrace";
-import { buildWhatDecidesTrace } from "@/components/settings/what-decides-trace";
+import {
+  buildWhatDecidesTrace,
+  resolveWhatDecidesPoolHref,
+  sanitizeTraceText,
+} from "@/components/settings/what-decides-trace";
 import { useProjectOptional } from "@/contexts/ProjectContext";
-import { DEFAULT_POOL_ID, useAccountPools, type AccountPool } from "@/gateway/accountPools";
+import { useAccountPools, type AccountPool } from "@/gateway/accountPools";
 import { providerProfileIds, withSwitch, type ChatModelSwitch, type ChatSwitches } from "@/lib/chatModelSwitches";
 import { setUsedForPlace } from "@/gateway/accountUsedFor";
 import {
@@ -52,7 +56,7 @@ import { formatChainRefDisplay, resolveChainEntryModel } from "@/lib/chainEntryD
 import { AssistPromptButton } from "@/site-assist/AssistPrompt";
 import { defineAssist } from "@/site-assist/schema";
 import type { AccountKind } from "@/lib/accountKind";
-import { resolveChainEntryState } from "@/lib/modelAvailability";
+import { availabilityToneClasses, resolveChainEntryState } from "@/lib/modelAvailability";
 import { chainEntryAccountKind } from "@/lib/providerAccountKind";
 import { useAssistDefinitions, useSiteAssist } from "@/site-assist/SiteAssistContext";
 import {
@@ -88,7 +92,9 @@ import {
   SURFACE_LABELS,
   TASK_LABELS,
 } from "./routing-scenarios";
-import { Notice, NoticeText } from "@/components/ui/notice";
+import { Button } from "@/components/ui/button";
+import { Notice, NoticeEnd, NoticeText, NoticeTitle } from "@/components/ui/notice";
+import { LOADER_DELAY_MS, useDelayedTrue } from "@/hooks/useDelayedTrue";
 
 // Admin → Agent Models: the Model Router. "Default" holds the catch-all chain
 // (the familiar primary + fallbacks editor); "Advanced Routing" holds the
@@ -680,8 +686,40 @@ export function describeDefaultRoute(route: ResolvedRoute | null): {
 
 // ── Simulate box ────────────────────────────────────────────────────────────
 
+const SIMULATE_SELECT_CLASS =
+  "h-11 sm:h-9 [@media(pointer:coarse)]:h-11 w-full rounded-lg border border-input bg-background px-3 text-sm text-foreground outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none";
+
+const COARSE_TOUCH_REACH_H8 =
+  "relative [@media(pointer:coarse)]:before:absolute [@media(pointer:coarse)]:before:left-1/2 [@media(pointer:coarse)]:before:top-1/2 [@media(pointer:coarse)]:before:h-11 [@media(pointer:coarse)]:before:w-[max(100%,44px)] [@media(pointer:coarse)]:before:-translate-x-1/2 [@media(pointer:coarse)]:before:-translate-y-1/2";
+
+type CompletedSimulation = {
+  key: string;
+  poolId: string;
+  route: ResolvedRoute;
+};
+
+function simulateContextKey(ctx: {
+  agentId: string;
+  surface: string;
+  taskKind: string;
+  scope: string;
+  poolId: string;
+  projectId: string;
+}): string {
+  return JSON.stringify([ctx.agentId, ctx.surface, ctx.taskKind, ctx.scope, ctx.poolId, ctx.projectId]);
+}
+
+const DEFAULT_SIMULATE_KEY = simulateContextKey({
+  agentId: "",
+  surface: "",
+  taskKind: "",
+  scope: "",
+  poolId: "",
+  projectId: "",
+});
+
 export function SimulateBox(props: {
-  agents: { id: string }[];
+  agents: { id: string; name?: string }[];
   /** The kind of account behind a chain entry's provider, for the label beside it. */
   accountKindOf: (raw: string) => AccountKind | undefined;
   pools?: readonly AccountPool[];
@@ -702,20 +740,61 @@ export function SimulateBox(props: {
   const [projectId, setProjectId] = useState("");
   const [sessionPin, setSessionPin] = useState("");
   const [running, setRunning] = useState(false);
-  const [result, setResult] = useState<ResolvedRoute | null>(null);
+  const [lastRun, setLastRun] = useState<CompletedSimulation | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const requestSeqRef = useRef(0);
+  const showSpinner = useDelayedTrue(running, LOADER_DELAY_MS);
+
+  const duplicateAgentNames = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const agent of props.agents) {
+      const label = agent.name?.trim();
+      if (label) counts.set(label, (counts.get(label) ?? 0) + 1);
+    }
+    return new Set([...counts.entries()].filter(([, count]) => count > 1).map(([name]) => name));
+  }, [props.agents]);
+
+  const formatAgentOption = useCallback(
+    (agent: { id: string; name?: string }) => {
+      const name = agent.name?.trim();
+      if (!name || name === agent.id) return agent.id;
+      return duplicateAgentNames.has(name) ? `${name} (${agent.id})` : name;
+    },
+    [duplicateAgentNames],
+  );
+
+  // Drop any in-flight simulation when inputs change so a late reply for earlier inputs never lands.
+  const invalidateInFlight = useCallback(() => {
+    requestSeqRef.current += 1;
+    setRunning(false);
+    setError(null);
+  }, []);
 
   const runContext = useCallback(
     async (context: RoutingTestContext) => {
+      const seq = ++requestSeqRef.current;
+      const runKey = simulateContextKey({
+        agentId: context.agentId ?? "",
+        surface: context.surface ?? "",
+        taskKind: context.taskKind ?? "",
+        scope: context.scope ?? "",
+        poolId: context.poolId ?? "",
+        projectId: context.projectId ?? "",
+      });
       setRunning(true);
       setError(null);
       try {
-        setResult(await routing.test(context));
+        const nextRoute = await routing.test(context);
+        if (requestSeqRef.current !== seq) return;
+        setLastRun({ key: runKey, poolId: context.poolId ?? "", route: nextRoute });
       } catch (err) {
+        if (requestSeqRef.current !== seq) return;
         setError(err instanceof Error ? err.message : String(err));
-        setResult(null);
+        setLastRun(null);
       } finally {
-        setRunning(false);
+        if (requestSeqRef.current === seq) {
+          setRunning(false);
+        }
       }
     },
     [routing],
@@ -749,25 +828,66 @@ export function SimulateBox(props: {
     [runContext],
   );
 
-  const activeRoute = result ?? props.initialRoute ?? null;
+  const currentContextKey = simulateContextKey({ agentId, surface, taskKind, scope, poolId, projectId });
+  const effectiveRunKey = lastRun ? lastRun.key : DEFAULT_SIMULATE_KEY;
+  const inputsStale = !error && currentContextKey !== effectiveRunKey;
+  const result = lastRun?.route ?? null;
+  const activeRoute = error ? null : (result ?? props.initialRoute ?? null);
   const trace = useMemo(
     () =>
       buildWhatDecidesTrace({
         route: activeRoute,
         table: props.table ?? {},
         pools: props.pools ?? [],
-        activePoolId: poolId || DEFAULT_POOL_ID,
+        activePoolId: lastRun ? lastRun.poolId || undefined : undefined,
         connectedModels: props.connectedModels ?? [],
         connectedProviders: props.connectedProviders ?? [],
         unavailable: props.unavailable ?? [],
         sessionPinModel: sessionPin || undefined,
       }),
-    [activeRoute, props.table, props.pools, poolId, props.connectedModels, props.connectedProviders, props.unavailable, sessionPin],
+    [
+      activeRoute,
+      props.table,
+      props.pools,
+      lastRun,
+      props.connectedModels,
+      props.connectedProviders,
+      props.unavailable,
+      sessionPin,
+    ],
   );
+
+  const poolHref = useMemo(
+    () =>
+      resolveWhatDecidesPoolHref({
+        route: activeRoute,
+        pools: props.pools ?? [],
+        activePoolId: lastRun ? lastRun.poolId || undefined : undefined,
+      }),
+    [activeRoute, props.pools, lastRun],
+  );
+
+  const noPrimaryReason = result?.primary
+    ? null
+    : trace.poolStoreUnavailableFenced
+      ? "None: pool settings could not be read"
+      : !trace.activePoolExists
+        ? "None: assigned pool was deleted"
+        : trace.poolChatDisabled
+          ? `None: chat is switched off for ${trace.activePoolName}`
+          : result?.reason
+            ? sanitizeTraceText(result.reason, props.pools)
+            : "None: no provider is connected (Admin → Accounts)";
 
   return (
     <div className="space-y-5" data-routing-simulate>
-      <WhatDecidesTrace trace={trace} loading={running} />
+      <WhatDecidesTrace
+        trace={trace}
+        poolHref={poolHref}
+        loading={running}
+        stale={inputsStale}
+        failed={Boolean(error)}
+      />
 
       <div className="flex flex-wrap items-center gap-2">
         <span className="mr-1 text-xs font-medium text-muted-foreground">Quick preview</span>
@@ -776,9 +896,11 @@ export function SimulateBox(props: {
             key={scenario.id}
             type="button"
             onClick={() => runPreview(scenario.previewContext)}
-            disabled={running}
             title={scenario.description}
-            className="rounded-full border border-border px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-accent disabled:opacity-50"
+            className={cn(
+              COARSE_TOUCH_REACH_H8,
+              "inline-flex h-8 items-center rounded-full [corner-shape:round] border border-[hsl(var(--button-border))] bg-card px-3 text-xs font-medium text-foreground transition-colors hover:bg-[hsl(var(--button-hover))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none",
+            )}
           >
             {scenario.label}
           </button>
@@ -790,13 +912,17 @@ export function SimulateBox(props: {
           <span className="block text-xs font-medium text-muted-foreground mb-1.5">Agent</span>
           <select
             value={agentId}
-            onChange={(e) => setAgentId(e.target.value)}
-            className="w-full h-11 rounded-lg border border-border bg-background px-3 text-sm focus:ring-2 focus:ring-brand-icon/40 outline-none transition-all"
+            onChange={(e) => {
+              invalidateInFlight();
+              setAgentId(e.target.value);
+            }}
+            data-simulate-agent-select
+            className={SIMULATE_SELECT_CLASS}
           >
             <option value="">Any agent</option>
             {props.agents.map((a) => (
               <option key={a.id} value={a.id}>
-                {a.id}
+                {formatAgentOption(a)}
               </option>
             ))}
           </select>
@@ -807,8 +933,11 @@ export function SimulateBox(props: {
           </span>
           <select
             value={surface}
-            onChange={(e) => setSurface(e.target.value)}
-            className="w-full h-11 rounded-lg border border-border bg-background px-3 text-sm focus:ring-2 focus:ring-brand-icon/40 outline-none transition-all"
+            onChange={(e) => {
+              invalidateInFlight();
+              setSurface(e.target.value);
+            }}
+            className={SIMULATE_SELECT_CLASS}
           >
             <option value="">Any surface</option>
             {SURFACE_OPTIONS.map((s) => (
@@ -824,8 +953,11 @@ export function SimulateBox(props: {
           </span>
           <select
             value={taskKind}
-            onChange={(e) => setTaskKind(e.target.value)}
-            className="w-full h-11 rounded-lg border border-border bg-background px-3 text-sm focus:ring-2 focus:ring-brand-icon/40 outline-none transition-all"
+            onChange={(e) => {
+              invalidateInFlight();
+              setTaskKind(e.target.value);
+            }}
+            className={SIMULATE_SELECT_CLASS}
           >
             <option value="">Just chatting</option>
             {TASK_OPTIONS.map((t) => (
@@ -839,8 +971,11 @@ export function SimulateBox(props: {
           <span className="block text-xs font-medium text-muted-foreground mb-1.5">Run scope</span>
           <select
             value={scope}
-            onChange={(e) => setScope(e.target.value)}
-            className="w-full h-11 rounded-lg border border-border bg-background px-3 text-sm focus:ring-2 focus:ring-brand-icon/40 outline-none transition-all"
+            onChange={(e) => {
+              invalidateInFlight();
+              setScope(e.target.value);
+            }}
+            className={SIMULATE_SELECT_CLASS}
           >
             <option value="">Any scope</option>
             {Object.entries(SCOPE_LABELS).map(([value, label]) => (
@@ -855,11 +990,14 @@ export function SimulateBox(props: {
             <span className="block text-xs font-medium text-muted-foreground mb-1.5">Account pool</span>
             <select
               value={poolId}
-              onChange={(e) => setPoolId(e.target.value)}
+              onChange={(e) => {
+                invalidateInFlight();
+                setPoolId(e.target.value);
+              }}
               data-simulate-pool-select
-              className="w-full h-11 rounded-lg border border-border bg-background px-3 text-sm focus:ring-2 focus:ring-brand-icon/40 outline-none transition-all"
+              className={SIMULATE_SELECT_CLASS}
             >
-              <option value="">Default Pool</option>
+              <option value="">Automatic (agent or project pool)</option>
               {(props.pools ?? []).map((pool) => (
                 <option key={pool.id} value={pool.id}>
                   {pool.name}
@@ -873,9 +1011,12 @@ export function SimulateBox(props: {
             <span className="block text-xs font-medium text-muted-foreground mb-1.5">Project</span>
             <select
               value={projectId}
-              onChange={(e) => setProjectId(e.target.value)}
+              onChange={(e) => {
+                invalidateInFlight();
+                setProjectId(e.target.value);
+              }}
               data-simulate-project-select
-              className="w-full h-11 rounded-lg border border-border bg-background px-3 text-sm focus:ring-2 focus:ring-brand-icon/40 outline-none transition-all"
+              className={SIMULATE_SELECT_CLASS}
             >
               <option value="">Any project</option>
               {(props.projects ?? []).map((project) => (
@@ -893,7 +1034,7 @@ export function SimulateBox(props: {
               value={sessionPin}
               onChange={(e) => setSessionPin(e.target.value)}
               data-simulate-pin-select
-              className="w-full h-11 rounded-lg border border-border bg-background px-3 text-sm focus:ring-2 focus:ring-brand-icon/40 outline-none transition-all"
+              className={SIMULATE_SELECT_CLASS}
             >
               <option value="">No pin</option>
               {(props.connectedModels ?? []).map((model) => {
@@ -921,22 +1062,65 @@ export function SimulateBox(props: {
         ).
       </p>
 
-      <button
+      <Button
+        type="button"
+        size="sm"
         onClick={() => void run()}
-        disabled={running}
-        className="flex items-center gap-2 px-5 py-2.5 rounded-full bg-primary text-primary-foreground text-sm font-semibold hover:bg-primary/90 transition-colors disabled:opacity-50"
+        className={cn(
+          COARSE_TOUCH_REACH_H8,
+          "h-8 gap-1.5 rounded-full [corner-shape:round] px-4 text-xs font-medium",
+        )}
       >
-        {running ? <Loader2 className="w-4 h-4 animate-spin" /> : <FlaskConical className="w-4 h-4" />}
+        {showSpinner ? (
+          <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+        ) : (
+          <FlaskConical className="h-3.5 w-3.5" aria-hidden="true" />
+        )}
         Run simulation
-      </button>
+      </Button>
 
-      {error && <p className="text-sm text-destructive">{error}</p>}
+      {error && (
+        <Notice tone="danger" accent role="alert" data-simulate-error>
+          <TriangleAlert aria-hidden="true" />
+          <NoticeTitle>Could not run simulation</NoticeTitle>
+          <NoticeText>{error}</NoticeText>
+          <NoticeEnd>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className={cn(COARSE_TOUCH_REACH_H8, "h-8 text-xs")}
+              onClick={() => void run()}
+            >
+              Retry
+            </Button>
+          </NoticeEnd>
+        </Notice>
+      )}
       {result && (
-        <div className="rounded-xl bg-[color-mix(in_srgb,hsl(var(--brand-icon))_6%,hsl(var(--card)))] px-4 py-3.5 space-y-2 shadow-surface">
-          <div className="flex items-baseline gap-2">
+        <div
+          data-simulate-result
+          className="space-y-2 rounded-2xl bg-[color-mix(in_srgb,hsl(var(--brand-icon))_6%,hsl(var(--card)))] px-4 py-3.5 shadow-surface"
+        >
+          {inputsStale && !running ? (
+            <p className="text-xs text-muted-foreground" data-simulate-result-stale>
+              Showing the previous simulation — click Run simulation to refresh.
+            </p>
+          ) : null}
+          <div className="flex flex-wrap items-baseline gap-2" data-simulate-result-model>
             <span className="text-xs text-muted-foreground w-20 shrink-0">Model</span>
-            <span className="text-sm font-semibold text-foreground font-mono">
-              {result.primary ? (
+            <span className="min-w-0 break-words text-sm font-semibold text-foreground font-mono">
+              {sessionPin && trace.winningStepId === "session_pin" && trace.winningModelLabel ? (
+                <>
+                  <span className="font-sans">{trace.winningModelLabel}</span>
+                  <span className="ml-1.5 font-sans text-xs font-normal text-muted-foreground">
+                    (session pin override)
+                  </span>
+                </>
+              ) : result.primary &&
+                trace.activePoolExists &&
+                !trace.poolStoreUnavailableFenced &&
+                !trace.poolChatDisabled ? (
                 <>
                   {result.primary.provider}/{result.primary.model}
                   <AccountKindLabel
@@ -946,15 +1130,42 @@ export function SimulateBox(props: {
                 </>
               ) : (
                 <span className="font-sans font-normal text-muted-foreground">
-                  None: no provider is connected (Admin → Accounts)
+                  {noPrimaryReason ?? "None: no provider is connected (Admin → Accounts)"}
                 </span>
               )}
             </span>
           </div>
+          <div className="flex flex-wrap items-baseline gap-2" data-simulate-result-pool>
+            <span className="text-xs text-muted-foreground w-20 shrink-0">Pool</span>
+            <span className="inline-flex min-w-0 flex-wrap items-center gap-1.5 break-words text-sm text-foreground">
+              <span className="font-medium">{trace.activePoolName}</span>
+              {trace.poolStoreUnavailableFenced ? (
+                <span
+                  className={cn(
+                    "inline-flex items-center rounded-lg px-1.5 py-0.5 text-xs font-medium",
+                    availabilityToneClasses("automatic"),
+                  )}
+                >
+                  Unavailable
+                </span>
+              ) : !trace.activePoolExists ? (
+                <span
+                  className={cn(
+                    "inline-flex items-center rounded-lg px-1.5 py-0.5 text-xs font-medium",
+                    availabilityToneClasses("intent"),
+                  )}
+                >
+                  Deleted
+                </span>
+              ) : trace.activePoolSourceLabel ? (
+                <span className="text-muted-foreground">{` · ${trace.activePoolSourceLabel}`}</span>
+              ) : null}
+            </span>
+          </div>
           {result.fallbacks.length > 0 && (
-            <div className="flex items-baseline gap-2">
+            <div className="flex flex-wrap items-baseline gap-2">
               <span className="text-xs text-muted-foreground w-20 shrink-0">Fallbacks</span>
-              <span className="text-sm font-mono text-foreground">
+              <span className="min-w-0 break-words text-sm font-mono text-foreground">
                 <ChainRefs
                   refs={result.fallbacks}
                   accountKindOf={props.accountKindOf}
@@ -965,10 +1176,10 @@ export function SimulateBox(props: {
             </div>
           )}
           {(result.effort?.length ?? 0) > 0 && (
-            <div className="flex items-baseline gap-2">
+            <div className="flex flex-wrap items-baseline gap-2">
               <span className="text-xs text-muted-foreground w-20 shrink-0">Effort</span>
-              <span className="text-sm text-foreground">
-                {(result.effort ?? []).map((entry, i) => (
+              <span className="min-w-0 break-words text-sm text-foreground">
+                {(result.effort ?? []).map((entry) => (
                   <span key={entry.model} className="block">
                     <span className="font-mono">
                       {formatChainRefDisplay(entry.model, {
@@ -982,7 +1193,6 @@ export function SimulateBox(props: {
                     <span className="font-semibold">{entry.level}</span>
                     {entry.requested ? ` (asked for ${entry.requested})` : ""}
                     <span className="text-muted-foreground">{` · ${EFFORT_SOURCE_LABELS[entry.source] ?? entry.source}`}</span>
-                    {i === 0 && (result.effort?.length ?? 0) > 1 ? "" : ""}
                   </span>
                 ))}
                 <span className="block text-xs text-muted-foreground">
@@ -992,9 +1202,9 @@ export function SimulateBox(props: {
             </div>
           )}
           {(result.dropped?.length ?? 0) > 0 && (
-            <div className="flex items-baseline gap-2">
+            <div className="flex flex-wrap items-baseline gap-2">
               <span className="text-xs text-muted-foreground w-20 shrink-0">Ignored</span>
-              <span className="text-sm font-mono text-amber-600 dark:text-amber-400">
+              <span className="min-w-0 break-words text-sm font-mono text-amber-600 dark:text-amber-400">
                 {(result.dropped ?? [])
                   .map(
                     (d) =>
@@ -1007,19 +1217,26 @@ export function SimulateBox(props: {
               </span>
             </div>
           )}
-          <div className="flex items-baseline gap-2">
+          <div className="flex flex-wrap items-baseline gap-2" data-simulate-result-decided-by>
             <span className="text-xs text-muted-foreground w-20 shrink-0">Decided by</span>
-            <span className="text-sm text-foreground">
+            <span className="min-w-0 break-words text-sm text-foreground">
               {result.source === "rule" ? (
                 <>
-                  rule <span className="font-mono">{result.matchedRuleId}</span>
+                  rule{" "}
+                  <span className="font-mono">
+                    {result.matchedRuleId ? sanitizeTraceText(result.matchedRuleId, props.pools) : ""}
+                  </span>
                 </>
+              ) : result.source === "pool_strategy" ? (
+                `${trace.activePoolName} pool strategy`
               ) : result.source === "default" ? (
                 "the default order"
               ) : result.source === "platform" ? (
                 "the built-in default: first provider, first model"
               ) : result.source === "need" ? (
                 "a pick by need for background jobs: the best graded models among your connected providers"
+              ) : result.source === "none" ? (
+                result.reason ? sanitizeTraceText(result.reason, props.pools) : "no ready model"
               ) : (
                 result.source
               )}
@@ -1590,12 +1807,12 @@ export function RoutingSection({
     subTab === "effort"
       ? {
           promptId: "review-effort-defaults",
-          text: "Ask Player One to review your effort defaults and recommend a balanced setup.",
+          text: "Ask Arc to review your effort defaults and recommend a balanced setup.",
           button: "Review Effort",
         }
       : {
           promptId: "make-routing-rule",
-          text: "Ask Player One to automatically configure routing for you.",
+          text: "Ask Arc to automatically configure routing for you.",
           button: "Configure Now",
         };
 

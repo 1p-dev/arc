@@ -235,19 +235,17 @@ describe("provider health RPC", () => {
       } as AuthProfileStore;
     }
 
-    it("carries the provider AND the account, never the profile id alone", () => {
-      // The report: the dashboard said "default" could not log in. It was xAI,
-      // a provider with no usage reader to name it anywhere else on the page.
+    it("carries the provider and plain kind, never a raw profile id", () => {
       const issue = buildProviderHealthSnapshot(deadXai({}), NOW).issues[0];
-      expect(issue.accountSubject).toBe("xAI (default)");
-      expect(issue.label).toBe("default");
+      expect(issue.accountSubject).toBe("xAI (sign-in)");
+      expect(issue.label).toBe("xAI");
       expect(issue.provider).toBe("xai");
     });
 
-    it("prefers the operator's account name, then the sign-in email", () => {
+    it("uses the operator's account name and never falls back to the sign-in email", () => {
       expect(buildProviderHealthSnapshot(deadXai({ email: "d4@example.com" }), NOW).issues[0]).toMatchObject({
-        accountSubject: "xAI (d4@example.com)",
-        label: "d4@example.com",
+        accountSubject: "xAI (sign-in)",
+        label: "xAI",
       });
       expect(
         buildProviderHealthSnapshot(deadXai({ displayName: "Grok work", email: "d4@example.com" }), NOW).issues[0],

@@ -3,6 +3,7 @@ import { isSamePath } from "../canon/paths.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { PluginInstallRecord } from "../config/types.plugins.js";
 import { resolvePluginInstallDir } from "./install.js";
+import { clearPluginManifestRegistryCache } from "./manifest-registry.js";
 import { defaultSlotIdForKey } from "./slots.js";
 
 export type UninstallActions = {
@@ -228,6 +229,8 @@ export async function uninstallPlugin(params: UninstallPluginParams): Promise<Un
       // Directory deletion failure is not fatal; config is the source of truth.
     }
   }
+
+  clearPluginManifestRegistryCache();
 
   return {
     ok: true,

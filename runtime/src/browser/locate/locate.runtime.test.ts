@@ -181,8 +181,9 @@ describe("locateSteps", () => {
       doubles.choice = judgement;
       doubles.judge.mockResolvedValue(answer("e4", 0.95));
       // A click fits the button and the field; typing fits only the field, which is the step's one option.
+      // Use a paraphrase rather than an exact role-and-name phrase so this exercises the lone-option judge path.
       const typing = await locateSteps(CTX, {
-        steps: [{ kind: "type", find: "the gift message box" }],
+        steps: [{ kind: "type", find: "the note for the recipient" }],
         snapshot: LONE,
         page: { url: "https://shop.example/lamp" },
       });
@@ -198,7 +199,7 @@ describe("locateSteps", () => {
       doubles.choice = judgement;
       doubles.judge.mockResolvedValue(answer("e2", 1));
       const outcome = await locateSteps(CTX, {
-        steps: [{ kind: "click", find: "the Add to basket button" }],
+        steps: [{ kind: "click", find: "put the lamp in my cart" }],
         snapshot: LONE.split("\n").slice(0, 3).join("\n"),
         page: { url: "https://shop.example/lamp" },
       });
@@ -212,11 +213,31 @@ describe("locateSteps", () => {
       doubles.choice = judgement;
       doubles.judge.mockResolvedValue(answer("e4", 0.95));
       await locateSteps(CTX, {
-        steps: [{ kind: "type", find: "the gift message box" }],
+        steps: [{ kind: "type", find: "the note for the recipient" }],
         snapshot: `${LONE}\n- paragraph [ref=e5]: ${"A long article. ".repeat(400)}`,
         page: { url: "https://shop.example/lamp" },
       });
       expect(doubles.judge.mock.calls[0]?.[0]?.state).not.toHaveProperty("content");
+    });
+
+    it("matches a single exact role-and-name phrase directly without asking the model", async () => {
+      doubles.choice = judgement;
+      const outcome = await locateSteps(CTX, {
+        steps: [
+          { kind: "click", find: "the Add to basket button" },
+          { kind: "type", find: "the gift message box" },
+        ],
+        snapshot: LONE,
+        page: { url: "https://shop.example/lamp" },
+      });
+      expect(doubles.judge).not.toHaveBeenCalled();
+      expect(outcome).toMatchObject({
+        route: "exact",
+        decisions: [
+          { kind: "act", candidate: { ref: "e2" }, via: "exact" },
+          { kind: "act", candidate: { ref: "e4" }, via: "exact" },
+        ],
+      });
     });
 
     it("leaves the page's text out when a step has several options, so a find that fits two stays a question between them", async () => {

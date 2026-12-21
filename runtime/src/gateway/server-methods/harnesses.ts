@@ -27,6 +27,7 @@ import {
   isHarnessMachineReauthInProgress,
   startHarnessMachineSignInReauth,
 } from "../harness-pool/machine-sign-in-reauth.js";
+import { HARNESS_POOL_OTHER_PROJECT_CODE } from "../harness-pool/other-pools.js";
 import { readEffectiveHarnessPoolForSession, readHarnessOverview } from "../harness-pool/overview.js";
 import { writeHarnessBinding } from "../harness-pool/pool-binding.js";
 import { writeHarnessSetting } from "../harness-pool/reporting-store.js";
@@ -112,29 +113,58 @@ const editHandler =
       );
       return;
     }
+    if (
+      method === "harnesses.pool.add" &&
+      params.confirmOtherProject !== undefined &&
+      typeof params.confirmOtherProject !== "boolean"
+    ) {
+      respond(
+        false,
+        undefined,
+        errorShape(ErrorCodes.INVALID_REQUEST, "harnesses.pool.add's confirmOtherProject must be a boolean"),
+      );
+      return;
+    }
     try {
       const operator = isOperatorCaller(client);
       const outcome = editHarnessPool({
         harness,
         edit,
-        // The operator's own add is their yes, for how the page showed the account billing (`phrase`, when it sends it);
-        // anyone else's add of an account that can bill is refused here, and an agent asks on a card instead.
+        // The operator's own add is their yes, for how the page showed the account billing (`phrase`, when it sends it)
+        // and any explicit cross-project confirmation (`confirmOtherProject: true`); anyone else's add of an account
+        // that can bill or belongs to another project is refused here, and an agent asks on a card instead.
         ...(operator && edit.action === "add"
-          ? { yes: { via: "page" as const, ...(isBillingPhrase(params.phrase) ? { phrase: params.phrase } : {}) } }
+          ? {
+              yes: {
+                via: "page" as const,
+                ...(isBillingPhrase(params.phrase) ? { phrase: params.phrase } : {}),
+                ...(params.confirmOtherProject === true ? { confirmOtherProject: true } : {}),
+              },
+            }
           : {}),
         deps: defaultHarnessPoolEditDeps(loadConfig()),
       });
       if (!outcome.ok) {
-        respond(
-          false,
-          { code: outcome.code, ...(outcome.phrase ? { phrase: outcome.phrase } : {}) },
-          errorShape(ErrorCodes.INVALID_REQUEST, outcome.message),
-        );
+        const neutralOtherProject = !operator && outcome.code === HARNESS_POOL_OTHER_PROJECT_CODE;
+        const refusalPayload = {
+          code: outcome.code,
+          ...(outcome.phrase ? { phrase: outcome.phrase } : {}),
+          ...(!neutralOtherProject && outcome.otherProject ? { otherProject: outcome.otherProject } : {}),
+          ...(!neutralOtherProject && outcome.harnessProject ? { harnessProject: outcome.harnessProject } : {}),
+          ...(!neutralOtherProject && outcome.unresolvedProject ? { unresolvedProject: true } : {}),
+          ...(outcome.provider ? { provider: outcome.provider } : {}),
+          ...(outcome.label ? { label: outcome.label } : {}),
+          ...(outcome.fingerprint ? { fingerprint: outcome.fingerprint } : {}),
+        };
+        const message = neutralOtherProject
+          ? `${edit.action === "add" ? edit.profileId : "This account"} belongs to another project and requires the operator's approval on a card.`
+          : outcome.message;
+        respond(false, refusalPayload, errorShape(ErrorCodes.INVALID_REQUEST, message, { details: refusalPayload }));
         return;
       }
       if (outcome.changed) {
         log.info(
-          `evt=harness-pool-edited harness=${harness} action=${edit.action}${edit.action === "order" ? "" : ` profile=${edit.profileId}`} by=${operator ? "operator" : "agent"}`,
+          `evt=harness-pool-edited harness=${harness} action=${edit.action}${edit.action === "order" ? "" : ` profile=${edit.profileId}`} by=${operator ? "operator" : "agent"}${outcome.confirmedOtherProject ? ` otherProject=${JSON.stringify(outcome.confirmedOtherProject)}` : ""}`,
         );
       }
       respond(true, { ok: true, harness, changed: outcome.changed, list: outcome.list }, undefined);

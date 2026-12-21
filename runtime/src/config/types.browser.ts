@@ -53,6 +53,14 @@ export type BrowserWatchdogConfig = {
    */
   memoryCapMb?: number;
 };
+export type BrowserScopeConfig = {
+  /** Enable Linux systemd user scope isolation for managed Chromium. Default: true. */
+  enabled?: boolean;
+  /** Soft memory limit for the browser scope as an absolute systemd size (e.g. "3G"). Default: "3G". */
+  memoryHigh?: string;
+  /** Hard memory limit for the browser scope as an absolute systemd size (e.g. "4G"). Default: "4G". */
+  memoryMax?: string;
+};
 export type BrowserConfig = {
   enabled?: boolean;
   /** If false, disable browser act:evaluate (arbitrary JS). Default: true */
@@ -87,6 +95,8 @@ export type BrowserConfig = {
   idleFailsafe?: BrowserIdleFailsafeConfig;
   /** Watchdog for page actions that never answer, and the managed-browser memory cap. */
   watchdog?: BrowserWatchdogConfig;
+  /** Linux systemd user scope isolation and absolute memory caps for managed Chromium. */
+  scope?: BrowserScopeConfig;
   /**
    * Additional Chrome launch arguments.
    * Useful for stealth flags, window size overrides, or custom user-agent strings.

@@ -1,11 +1,12 @@
-import { isOperatorDisableActive } from "../canon/availability.js";
 import { coerceSecretRef } from "../config/types.secrets.js";
 import type { AuthProfileCredential, AuthProfileStore } from "./auth-profiles.js";
-import { accountUseRefusal } from "./auth-profiles/account-use-refusal.js";
-import { resolveAuthProfileOrder } from "./auth-profiles/order.js";
+import {
+  accountUnusableNowReason,
+  resolveAuthProfileOrder,
+  type AccountUnusableNowReason,
+} from "./auth-profiles/order.js";
 import { listProfilesForProvider } from "./auth-profiles/provider-profiles.js";
 import { partitionRoutableProfiles } from "./auth-profiles/routability.js";
-import { isProfileInCooldown } from "./auth-profiles/usage.js";
 import { normalizeProviderId } from "./model-selection.js";
 
 const VAULT_AUTH_MARKER = "player-one-vault-auth"; // pragma: allowlist secret
@@ -63,10 +64,11 @@ export function convertAuthProfileCredentialToPi(cred: AuthProfileCredential): P
 }
 
 /** Why an account's key is kept out of pi's credentials: the account may not be used now. */
-export type PiCredentialLeftOut = "not_used_in_arc" | "turned_off" | "suspended" | "cooling_down" | "not_eligible";
+export type PiCredentialLeftOut = AccountUnusableNowReason | "not_eligible";
 
 const LEFT_OUT_WORDS: Record<PiCredentialLeftOut, string> = {
   not_used_in_arc: "not used in Arc",
+  paused_in_router: "paused in router",
   turned_off: "turned off",
   suspended: "suspended",
   cooling_down: "cooling down",
@@ -74,41 +76,21 @@ const LEFT_OUT_WORDS: Record<PiCredentialLeftOut, string> = {
 };
 
 /**
- * Why this account may not lend its key to pi now, or undefined when it may. An account cooling on one model only
- * (`modelCooldowns`) still may: the account-wide verdict (`isProfileInCooldown`) never reads per-model windows, and the
- * call that names its model applies those itself.
+ * Why this account may not lend its key to pi now, or undefined when it may. Delegates to the shared
+ * `accountUnusableNowReason` rule so pi's credential map and provider first-key shortcuts agree.
  */
 export function piCredentialLeftOut(
   store: AuthProfileStore,
   profileId: string,
   now: number = Date.now(),
 ): Exclude<PiCredentialLeftOut, "not_eligible"> | undefined {
-  if (accountUseRefusal(store, profileId) === "not_used_in_arc") {
-    return "not_used_in_arc";
-  }
-  if (isOperatorDisableActive(store.operatorDisabled?.[profileId], now)) {
-    return "turned_off";
-  }
-  const stats = store.usageStats?.[profileId];
-  if (
-    stats?.disabledReason === "suspended" &&
-    typeof stats.disabledUntil === "number" &&
-    Number.isFinite(stats.disabledUntil) &&
-    now < stats.disabledUntil
-  ) {
-    return "suspended";
-  }
-  if (isProfileInCooldown(store, profileId, now)) {
-    return "cooling_down";
-  }
-  return undefined;
+  return accountUnusableNowReason(store, profileId, now);
 }
 
 /**
  * pi's credential for each provider: the key of the first account in the provider's account order that may be used
- * now, never simply the first stored. An account off in Arc, turned off by the operator, suspended or cooling down is
- * left out (T-1206, T-1207: compaction's fallback key came from here and could be such an account's), so a provider
- * with no such account has no credential here at all.
+ * now, never simply the first stored. An account off in Arc, paused in its router, turned off by the operator,
+ * suspended or cooling down is left out, so a provider with no such account has no credential here at all.
  */
 export function resolvePiCredentialMapFromStore(store: AuthProfileStore, now: number = Date.now()): PiCredentialMap {
   const credentials: PiCredentialMap = {};
@@ -119,7 +101,7 @@ export function resolvePiCredentialMapFromStore(store: AuthProfileStore, now: nu
       continue;
     }
     seen.add(provider);
-    // A provider's only-when-picked accounts are never the fallback of the one placed for chat (T-1207).
+    // A provider's only-when-picked accounts are never the fallback of the one placed for chat.
     const order = resolveAuthProfileOrder({ store, provider: credential.provider, now });
     for (const profileId of partitionRoutableProfiles({
       store,

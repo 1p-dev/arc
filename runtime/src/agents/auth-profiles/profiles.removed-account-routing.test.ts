@@ -18,6 +18,14 @@ vi.mock("../routing/removed-account-entries.js", () => ({
   },
 }));
 
+const harnessCleanup = vi.hoisted(() => ({ calls: [] as string[][] }));
+vi.mock("../routing/removed-account-harness-models.js", () => ({
+  cleanHarnessModelsAfterAccountsRemoved: async (ids: readonly string[]) => {
+    harnessCleanup.calls.push([...ids]);
+    return [];
+  },
+}));
+
 const { deleteAuthProfile, deleteAuthProfilesForProvider } = await import("./profiles.js");
 const { clearRuntimeAuthProfileStoreSnapshots } = await import("./store.js");
 
@@ -42,6 +50,7 @@ describe("an account removal cleans routing of it", () => {
     );
     cleanup.calls = [];
     cleanup.fail = false;
+    harnessCleanup.calls = [];
   });
 
   afterEach(() => {
@@ -58,6 +67,8 @@ describe("an account removal cleans routing of it", () => {
     const result = await deleteAuthProfile({ profileId: "vendor:work", agentDir });
     expect(result.status).toBe("deleted");
     expect(cleanup.calls).toEqual([["vendor:work"]]);
+    // Harness agents' model lists are cleaned in the same removal, also when the routing cleanup fails.
+    expect(harnessCleanup.calls).toEqual([["vendor:work"]]);
   });
 
   it("after a provider's accounts are deleted", async () => {
