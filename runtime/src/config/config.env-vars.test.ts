@@ -302,6 +302,7 @@ describe("config env vars", () => {
       "PLAYER_ONE_TEST_HARNESS_PROVIDER",
       "PLAYER_ONE_DEV_FAKE_PROVIDER_PORT",
       "PLAYER_ONE_TEST_HARNESS_PROVIDER_PORT",
+      "PLAYER_ONE_A2A_TEST_REPLY_WATCH_DEADLINE_MS",
     ];
     const lowercaseSwitches = switches.map((name) => name.toLowerCase());
     const cleared = Object.fromEntries([...switches, ...lowercaseSwitches].map((name) => [name, undefined]));
@@ -311,7 +312,7 @@ describe("config env vars", () => {
       configEnvTesting.resetReportedRefusals();
     });
 
-    it("refuses fixture provider switches and ports in isBlockedConfigEnvVar", () => {
+    it("refuses fixture provider and A2A test switches and ports in isBlockedConfigEnvVar", () => {
       for (const name of [...switches, ...lowercaseSwitches, "PLAYER_ONE_DEV_FAKE_PROVIDER_FAIL_MODE"]) {
         expect(isBlockedConfigEnvVar(name), name).toBe(true);
       }
@@ -319,7 +320,7 @@ describe("config env vars", () => {
       expect(isBlockedConfigEnvVar("OPENROUTER_API_KEY")).toBe(false);
     });
 
-    it("never applies fixture provider switches from env.vars, top-level env, or legacy spellings", async () => {
+    it("never applies fixture provider or A2A test switches from env.vars, top-level env, or legacy spellings", async () => {
       await withEnvOverride({ ...cleared, OPENROUTER_API_KEY: undefined }, async () => {
         const config = {
           env: {
@@ -328,14 +329,17 @@ describe("config env vars", () => {
               PLAYER_ONE_TEST_HARNESS_PROVIDER: "1",
               PLAYER_ONE_DEV_FAKE_PROVIDER_PORT: "29790",
               PLAYER_ONE_TEST_HARNESS_PROVIDER_PORT: "29791",
+              PLAYER_ONE_A2A_TEST_REPLY_WATCH_DEADLINE_MS: "40000",
               player_one_dev_fake_provider: "1",
               player_one_test_harness_provider: "1",
               player_one_dev_fake_provider_port: "29790",
+              player_one_a2a_test_reply_watch_deadline_ms: "40000",
               OPENROUTER_API_KEY: "config-key",
             },
             PLAYER_ONE_DEV_FAKE_PROVIDER: "1",
             PLAYER_ONE_TEST_HARNESS_PROVIDER: "1",
             PLAYER_ONE_DEV_FAKE_PROVIDER_PORT: "29790",
+            PLAYER_ONE_A2A_TEST_REPLY_WATCH_DEADLINE_MS: "40000",
           },
         };
         const entries = collectConfigRuntimeEnvVars(config as unknown as PlayerOneConfig);
@@ -356,6 +360,7 @@ describe("config env vars", () => {
               EASY_DEV_FAKE_PROVIDER: "1",
               OPENCLAW_TEST_HARNESS_PROVIDER: "1",
               EASY_DEV_FAKE_PROVIDER_PORT: "29790",
+              EASY_A2A_TEST_REPLY_WATCH_DEADLINE_MS: "40000",
             },
           },
         };
@@ -373,6 +378,7 @@ describe("config env vars", () => {
       }
       expect(JSON.stringify(refusals)).not.toContain('"29790"');
       expect(JSON.stringify(refusals)).not.toContain('"29791"');
+      expect(JSON.stringify(refusals)).not.toContain('"40000"');
     });
 
     it("ignores fixture switches in 1p.json on boot load while preserving host-set values", async () => {
@@ -382,6 +388,7 @@ describe("config env vars", () => {
             PLAYER_ONE_DEV_FAKE_PROVIDER: "1",
             PLAYER_ONE_TEST_HARNESS_PROVIDER: "1",
             PLAYER_ONE_DEV_FAKE_PROVIDER_PORT: "29790",
+            PLAYER_ONE_A2A_TEST_REPLY_WATCH_DEADLINE_MS: "40000",
             GOG_ACCOUNT: "me",
           },
         },

@@ -92,7 +92,7 @@ describe("isOutboundTrustEnvVarName (#14)", () => {
 });
 
 describe("isFixtureProviderEnvVarName", () => {
-  it("matches dev-fake and test-harness provider switches and ports in any case", () => {
+  it("matches dev-fake, test-harness, and A2A test switches and ports in any case", () => {
     for (const name of [
       "PLAYER_ONE_DEV_FAKE_PROVIDER",
       "player_one_dev_fake_provider",
@@ -104,6 +104,8 @@ describe("isFixtureProviderEnvVarName", () => {
       "PLAYER_ONE_TEST_HARNESS_PROVIDER",
       "player_one_test_harness_provider",
       "PLAYER_ONE_TEST_HARNESS_PROVIDER_PORT",
+      "PLAYER_ONE_A2A_TEST_REPLY_WATCH_DEADLINE_MS",
+      "player_one_a2a_test_reply_watch_deadline_ms",
     ]) {
       expect(isFixtureProviderEnvVarName(name), name).toBe(true);
     }
@@ -115,6 +117,7 @@ describe("isFixtureProviderEnvVarName", () => {
     }
     expect(isDangerousHostEnvVarName("PLAYER_ONE_DEV_FAKE_PROVIDER")).toBe(false);
     expect(isDangerousHostEnvVarName("PLAYER_ONE_TEST_HARNESS_PROVIDER")).toBe(false);
+    expect(isDangerousHostEnvVarName("PLAYER_ONE_A2A_TEST_REPLY_WATCH_DEADLINE_MS")).toBe(false);
   });
 });
 
