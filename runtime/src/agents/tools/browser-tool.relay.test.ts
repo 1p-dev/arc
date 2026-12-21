@@ -1570,6 +1570,177 @@ describe("ref remap after pre-action re-attach SIDEKICK_STALE_ELEMENT on a perso
     ]);
   });
 
+  it("supersedes S0 on locate's hidden snapshot so a stale locate click re-locates instead of remapping via S0", async () => {
+    const url = "http://127.0.0.1:8174/tabs.html?tab=3";
+    const h = setupReattachProxy({
+      snaps: [
+        // 1. Agent takes full snapshot S0: e20 = Archive, e21 = Refresh.
+        {
+          targetId: "3",
+          url,
+          snapshot: [
+            '- heading "Invoice 41" [ref=e1]',
+            '- button "Archive" [ref=e20]',
+            '- button "Refresh" [ref=e21]',
+          ].join("\n"),
+        },
+        // 2. Locate's hidden takeSnapshot reads L on attachment B where e20 = Refresh, e21 = Archive.
+        {
+          targetId: "3",
+          url,
+          snapshot: [
+            '- heading "Invoice 41" [ref=e1]',
+            '- button "Refresh" [ref=e20]',
+            '- button "Archive" [ref=e21]',
+          ].join("\n"),
+        },
+        // 3. Another chat causes attachment C before locate's click e20 lands. Because L superseded S0,
+        // proxyRequest refuses to remap via S0 (which would click Archive!) and lets locate re-locate on this snapshot.
+        {
+          targetId: "3",
+          url,
+          snapshot: [
+            '- heading "Invoice 41" [ref=e1]',
+            '- button "Archive" [ref=e25]',
+            '- button "Refresh" [ref=e26]',
+          ].join("\n"),
+        },
+      ],
+      actErrors: [REATTACH_STALE, null],
+    });
+    const tool = relayTool();
+
+    await tool.execute?.("s0", {
+      node: BROWSER,
+      action: "snapshot",
+      targetId: "3",
+      snapshotFormat: "ai",
+      refs: "aria",
+    });
+    const located = await tool.execute?.("locate-refresh", {
+      node: BROWSER,
+      action: "act",
+      targetId: "3",
+      request: { kind: "click", find: "the Refresh button", targetId: "3" },
+    });
+
+    expect(located?.details).toMatchObject({ ok: true, steps: [{ outcome: "acted" }] });
+    // Locate tried e20 (from L), hit stale without proxyRequest remapping to e25 (Archive!),
+    // then re-located Refresh to e26 and clicked e26.
+    expect(h.actsSent).toEqual([
+      { kind: "click", ref: "e20", targetId: "3" },
+      { kind: "click", ref: "e26", targetId: "3" },
+    ]);
+    expect(h.snapshots()).toBe(3);
+  });
+
+  it("supersedes S0 on scoped/limited snapshots and refuses to remap without an agentSessionKey", async () => {
+    const url = "http://127.0.0.1:8174/tabs.html?tab=3";
+    // Scoped snapshot (depth=2) supersedes S0 so a stale click on e20 from the scoped snapshot never remaps via S0.
+    const scoped = setupReattachProxy({
+      snaps: [
+        {
+          targetId: "3",
+          url,
+          snapshot: ['- heading "Invoice 41" [ref=e1]', '- button "Archive" [ref=e20]'].join("\n"),
+        },
+        {
+          targetId: "3",
+          url,
+          snapshot: ['- heading "Invoice 41" [ref=e1]', '- button "Delete" [ref=e20]'].join("\n"),
+        },
+      ],
+      actErrors: [REATTACH_STALE],
+    });
+    const tool = relayTool();
+    await tool.execute?.("s0", {
+      node: BROWSER,
+      action: "snapshot",
+      targetId: "3",
+      snapshotFormat: "ai",
+      refs: "aria",
+    });
+    await tool.execute?.("s-scoped", {
+      node: BROWSER,
+      action: "snapshot",
+      targetId: "3",
+      snapshotFormat: "ai",
+      refs: "aria",
+      depth: 2,
+    });
+    await expect(
+      tool.execute?.("act-after-scoped", {
+        node: BROWSER,
+        action: "act",
+        targetId: "3",
+        request: { kind: "click", ref: "e20", targetId: "3" },
+      }),
+    ).rejects.toThrow(/SIDEKICK_STALE_ELEMENT/);
+    expect(scoped.snapshots()).toBe(2);
+    expect(scoped.actsSent).toEqual([{ kind: "click", ref: "e20", targetId: "3" }]);
+
+    // Without agentSessionKey, nothing is remembered or remapped.
+    resetRememberedTabSnapshotsForTests();
+    const anon = setupReattachProxy({
+      snaps: [
+        {
+          targetId: "3",
+          url,
+          snapshot: '- button "Approve" [ref=e20]',
+        },
+        {
+          targetId: "3",
+          url,
+          snapshot: '- button "Approve" [ref=e24]',
+        },
+      ],
+      actErrors: [REATTACH_STALE],
+    });
+    const noSessionTool = createBrowserTool();
+    await noSessionTool.execute?.("anon-s0", {
+      node: BROWSER,
+      action: "snapshot",
+      targetId: "3",
+      snapshotFormat: "ai",
+      refs: "aria",
+    });
+    await expect(
+      noSessionTool.execute?.("anon-act", {
+        node: BROWSER,
+        action: "act",
+        targetId: "3",
+        request: { kind: "click", ref: "e20", targetId: "3" },
+      }),
+    ).rejects.toThrow(/SIDEKICK_STALE_ELEMENT/);
+    expect(anon.snapshots()).toBe(1);
+    expect(anon.actsSent).toEqual([{ kind: "click", ref: "e20", targetId: "3" }]);
+  });
+
+  it("supersedes S0 when a GET /snapshot runs over the CDP relay", async () => {
+    const node = installFakeNode();
+    const tool = relayTool();
+
+    // 1. Full proxy snapshot is remembered for tab 1234.
+    await tool.execute?.("s-proxy", {
+      node: BROWSER,
+      action: "snapshot",
+      targetId: "1234",
+      snapshotFormat: "ai",
+      refs: "aria",
+    });
+    // 2. Selector-scoped snapshot escalates to the CDP relay and must supersede the remembered proxy snapshot.
+    node.refuseProxy("SIDEKICK_UNKNOWN_COMMAND", "selector snapshots run over the DevTools protocol");
+    await tool.execute?.("s-relay", {
+      node: BROWSER,
+      action: "snapshot",
+      targetId: "1234",
+      selector: "#main",
+    });
+    // Verify the remembered proxy snapshot for (SESSION_KEY, NODE_ID, "1234") is now superseded.
+    const { getRememberedTabSnapshot } = await import("./browser-tool.ref-memory.js");
+    expect(getRememberedTabSnapshot({ sessionKey: SESSION_KEY, nodeId: NODE_ID, targetId: "1234" })).toBeUndefined();
+  });
+
   it("fails closed when a snapshot is truncated, when the URL changed, on mid-action stale, or on second stale", async () => {
     // Truncated remembered snapshot: does not even issue a fresh snapshot or retry.
     const truncMem = setupReattachProxy({

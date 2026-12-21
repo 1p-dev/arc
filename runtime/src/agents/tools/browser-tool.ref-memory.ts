@@ -9,14 +9,20 @@
  * Fail-closed rules:
  * - Scoped per chat (`sessionKey`) as well as `(nodeId, targetId)` so another
  *   chat's snapshot on the same browser never overwrites this chat's refs.
- * - Only full, agent-visible AI snapshots are recorded (never hidden `locate`,
- *   `expect`, `read`, or retry snapshots).
+ *   Calls without a non-empty `sessionKey` are never remembered or remapped.
+ * - Only the latest snapshot this chat took of that tab may be remapped, and
+ *   only when it was a full, agent-visible AI snapshot. Any other `GET /snapshot`
+ *   for that `(sessionKey, nodeId, targetId)` (hidden `locate`/`expect`/`read`/
+ *   `cover`/`goal` looks, scoped or limited snapshots, non-AI snapshots, or
+ *   CDP-relay snapshots) supersedes the active remembered entry via
+ *   `forgetTabSnapshot` so an act carrying refs from that unremembered snapshot
+ *   never remaps through an older snapshot.
  * - Only structural fields from `buildLocateCandidates` (`role`, `label`,
  *   `near`, `section`, `after`) are stored; field values are stripped by
  *   `buildLocateCandidates` and never kept here.
  * - Any ref whose identity conflicts with an earlier remembered snapshot on the
  *   same URL for this chat+tab is poisoned and never remaps until the URL
- *   changes.
+ *   changes (poisoning survives `forgetTabSnapshot` on the same URL).
  * - Remapping requires non-truncated remembered and fresh snapshots, the exact
  *   same `url`, uniqueness of the structural identity in BOTH the remembered
  *   snapshot (so deleting one of two identical twins never remaps onto the
@@ -43,6 +49,8 @@ export type RememberedTabSnapshot = {
   readonly targetId: string;
   readonly url: string;
   readonly truncated: boolean;
+  /** True once a newer unremembered snapshot superseded this tab's active refs. */
+  readonly superseded: boolean;
   readonly byRef: ReadonlyMap<string, RememberedRefIdentity>;
   /** Refs whose identity appeared more than once in this snapshot. */
   readonly ambiguousRefs: ReadonlySet<string>;
@@ -104,7 +112,7 @@ export function rememberTabSnapshot(params: {
   const nodeId = params.nodeId.trim();
   const targetId = params.targetId.trim();
   const url = params.url.trim();
-  if (!nodeId || !targetId || !url || !params.snapshot) {
+  if (!sessionKey || !nodeId || !targetId || !url || !params.snapshot) {
     return;
   }
   const candidates = buildLocateCandidates(params.snapshot);
@@ -145,6 +153,7 @@ export function rememberTabSnapshot(params: {
     targetId,
     url,
     truncated: params.truncated === true,
+    superseded: false,
     byRef,
     ambiguousRefs,
     seenByRef,
@@ -158,18 +167,59 @@ export function rememberTabSnapshot(params: {
   }
 }
 
-/** Retrieve the last remembered snapshot for `(sessionKey, nodeId, targetId)`, if any. */
+/**
+ * Supersede the active remembered snapshot for `(sessionKey, nodeId, targetId)`
+ * (or every tab for `(sessionKey, nodeId)` when `targetId` is omitted) after an
+ * unremembered snapshot (hidden locate/expect/read/cover/goal, scoped/limited,
+ * non-AI, or CDP-relay) was taken. Preserves `seenByRef` and `poisonedRefs` on
+ * the current URL so ref-conflict poisoning still applies if this chat takes
+ * another full snapshot of the same URL later.
+ */
+export function forgetTabSnapshot(params: { sessionKey?: string; nodeId: string; targetId?: string }): void {
+  const sessionKey = normalizeSessionKey(params.sessionKey);
+  const nodeId = params.nodeId.trim();
+  const targetId = params.targetId?.trim() ?? "";
+  if (!sessionKey || !nodeId) {
+    return;
+  }
+  const { byKey } = refMemoryState();
+  const supersede = (key: string, entry: RememberedTabSnapshot) => {
+    byKey.set(key, {
+      ...entry,
+      superseded: true,
+      byRef: new Map<string, RememberedRefIdentity>(),
+      ambiguousRefs: new Set<string>(),
+    });
+  };
+  if (targetId) {
+    const key = keyFor(sessionKey, nodeId, targetId);
+    const existing = byKey.get(key);
+    if (existing && !existing.superseded) {
+      supersede(key, existing);
+    }
+    return;
+  }
+  for (const [key, entry] of byKey) {
+    if (entry.sessionKey === sessionKey && entry.nodeId === nodeId && !entry.superseded) {
+      supersede(key, entry);
+    }
+  }
+}
+
+/** Retrieve the active remembered snapshot for `(sessionKey, nodeId, targetId)`, if any. */
 export function getRememberedTabSnapshot(params: {
   sessionKey?: string;
   nodeId: string;
   targetId: string;
 }): RememberedTabSnapshot | undefined {
+  const sessionKey = normalizeSessionKey(params.sessionKey);
   const n = params.nodeId.trim();
   const t = params.targetId.trim();
-  if (!n || !t) {
+  if (!sessionKey || !n || !t) {
     return undefined;
   }
-  return refMemoryState().byKey.get(keyFor(normalizeSessionKey(params.sessionKey), n, t));
+  const entry = refMemoryState().byKey.get(keyFor(sessionKey, n, t));
+  return entry && !entry.superseded ? entry : undefined;
 }
 
 /** Drop all remembered tab snapshots for `nodeId` across all chats (for example on `stop`). */
@@ -189,9 +239,10 @@ export function resetRememberedTabSnapshotsForTests(): void {
 
 /**
  * Resolve one stale ref against a fresh snapshot of the same page.
- * Returns the fresh ref only when neither snapshot was truncated, the URL is
- * unchanged, the ref was never poisoned on this URL, and its structural
- * identity is unique in BOTH the remembered snapshot and the fresh snapshot.
+ * Returns the fresh ref only when the remembered snapshot is active (not
+ * superseded), neither snapshot was truncated, the URL is unchanged, the ref
+ * was never poisoned on this URL, and its structural identity is unique in BOTH
+ * the remembered snapshot and the fresh snapshot.
  */
 export function resolveRemappedRef(params: {
   remembered: RememberedTabSnapshot | undefined;
@@ -201,7 +252,7 @@ export function resolveRemappedRef(params: {
   ref: string;
 }): string | null {
   const { remembered, freshUrl, freshCandidates, freshTruncated, ref } = params;
-  if (!remembered || remembered.truncated || freshTruncated === true || !freshUrl.trim()) {
+  if (!remembered || remembered.superseded || remembered.truncated || freshTruncated === true || !freshUrl.trim()) {
     return null;
   }
   if (remembered.url !== freshUrl.trim()) {
@@ -299,6 +350,7 @@ export function remapActRequestRefs(params: {
   if (
     !record ||
     !params.remembered ||
+    params.remembered.superseded ||
     params.remembered.truncated ||
     params.freshTruncated === true ||
     !params.freshUrl.trim() ||

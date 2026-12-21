@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
   clearRememberedTabSnapshots,
+  forgetTabSnapshot,
   getRememberedTabSnapshot,
   remapActRequestRefs,
   rememberTabSnapshot,
@@ -260,5 +261,35 @@ describe("browser-tool.ref-memory", () => {
     clearRememberedTabSnapshots(NODE);
     expect(getRememberedTabSnapshot({ sessionKey: CHAT_A, nodeId: NODE, targetId: "3" })).toBeUndefined();
     expect(getRememberedTabSnapshot({ sessionKey: CHAT_B, nodeId: NODE, targetId: "3" })).toBeUndefined();
+  });
+
+  it("supersedes active refs on forgetTabSnapshot while keeping same-URL ref poisoning, and refuses empty sessionKey", () => {
+    const snap1 = ['- heading "Invoice 41" [ref=e1]', '- button "Archive" [ref=e20]'].join("\n");
+    const snap2 = ['- heading "Invoice 41" [ref=e1]', '- button "Delete" [ref=e20]'].join("\n");
+    rememberTabSnapshot({ sessionKey: CHAT_A, nodeId: NODE, targetId: "3", url: URL, snapshot: snap1 });
+    expect(getRememberedTabSnapshot({ sessionKey: CHAT_A, nodeId: NODE, targetId: "3" })).toBeDefined();
+
+    // Unremembered snapshot supersedes active refs so stale acts from it cannot remap through snap1.
+    forgetTabSnapshot({ sessionKey: CHAT_A, nodeId: NODE, targetId: "3" });
+    expect(getRememberedTabSnapshot({ sessionKey: CHAT_A, nodeId: NODE, targetId: "3" })).toBeUndefined();
+
+    // A later visible snapshot on the same URL still poisons e20 because seenByRef survived forgetTabSnapshot.
+    rememberTabSnapshot({ sessionKey: CHAT_A, nodeId: NODE, targetId: "3", url: URL, snapshot: snap2 });
+    const afterRevisit = getRememberedTabSnapshot({ sessionKey: CHAT_A, nodeId: NODE, targetId: "3" });
+    expect(afterRevisit?.poisonedRefs.has("e20")).toBe(true);
+    expect(
+      remapActRequestRefs({
+        body: { kind: "click", ref: "e20" },
+        remembered: afterRevisit,
+        freshUrl: URL,
+        freshSnapshot: ['- heading "Invoice 41" [ref=e1]', '- button "Delete" [ref=e30]'].join("\n"),
+      }),
+    ).toBeNull();
+
+    // Missing or blank sessionKey is never remembered or remapped.
+    rememberTabSnapshot({ sessionKey: "", nodeId: NODE, targetId: "3", url: URL, snapshot: snap1 });
+    rememberTabSnapshot({ nodeId: NODE, targetId: "3", url: URL, snapshot: snap1 });
+    expect(getRememberedTabSnapshot({ sessionKey: "", nodeId: NODE, targetId: "3" })).toBeUndefined();
+    expect(getRememberedTabSnapshot({ nodeId: NODE, targetId: "3" })).toBeUndefined();
   });
 });

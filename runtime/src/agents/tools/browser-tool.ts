@@ -89,6 +89,7 @@ import { runOnBrowserNode } from "./browser-tool.node-queue.js";
 import { executeRead, readQuestion, readScope } from "./browser-tool.read.js";
 import {
   clearRememberedTabSnapshots,
+  forgetTabSnapshot,
   getRememberedTabSnapshot,
   remapActRequestRefs,
   rememberTabSnapshot,
@@ -1532,12 +1533,27 @@ export function createBrowserTool(opts?: {
 
       const runRequestOverRelay = async (target: BrowserNodeTarget, request: BrowserRouteRequest): Promise<unknown> => {
         const result = await runOverRelay(await relayFor(target, request), request);
-        if (request.method.toUpperCase() === "GET" && request.path === "/snapshot" && relay) {
-          noteRelaySnapshotRefs({
-            nodeId: target.nodeId,
-            endpoint: relay.endpoint,
+        if (request.method.toUpperCase() === "GET" && request.path === "/snapshot") {
+          const resultTarget =
+            result && typeof result === "object" && !Array.isArray(result)
+              ? (result as { targetId?: unknown }).targetId
+              : undefined;
+          const tab =
+            (typeof resultTarget === "string" && resultTarget.trim() ? resultTarget.trim() : undefined) ||
+            routeRequestTargetId(request) ||
+            (relay?.endpoint.tabId !== undefined ? String(relay.endpoint.tabId) : undefined);
+          forgetTabSnapshot({
             sessionKey: opts?.agentSessionKey,
+            nodeId: target.nodeId,
+            targetId: tab,
           });
+          if (relay) {
+            noteRelaySnapshotRefs({
+              nodeId: target.nodeId,
+              endpoint: relay.endpoint,
+              sessionKey: opts?.agentSessionKey,
+            });
+          }
         }
         return result;
       };
@@ -1567,20 +1583,17 @@ export function createBrowserTool(opts?: {
         request: BrowserRouteRequest & { rememberRefs?: boolean },
         result: unknown,
       ): void => {
-        if (
-          !nodeTarget?.personal ||
-          !request.rememberRefs ||
-          request.method.toUpperCase() !== "GET" ||
-          request.path !== "/snapshot"
-        ) {
+        if (!nodeTarget?.personal || request.method.toUpperCase() !== "GET" || request.path !== "/snapshot") {
           return;
         }
         const snap = asAiSnapshot(result);
-        if (!snap) {
-          return;
-        }
-        const tab = snap.targetId || routeRequestTargetId(request) || "";
-        if (!tab) {
+        const tab = snap?.targetId || routeRequestTargetId(request) || "";
+        if (!request.rememberRefs || !snap || !tab) {
+          forgetTabSnapshot({
+            sessionKey: opts?.agentSessionKey,
+            nodeId: nodeTarget.nodeId,
+            targetId: tab || undefined,
+          });
           return;
         }
         rememberTabSnapshot({
