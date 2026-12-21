@@ -178,7 +178,7 @@ describe("protocol-proxy virtual account transport seam (/proxy/anthropic, /prox
       attempt: async (account) => {
         const vt = account.virtualTransport;
         const url = vt ? buildVirtualAnthropicUrl(vt.baseUrl, "messages") : undefined;
-        const headers = vt ? buildVirtualAnthropicHeaders(req, vt) : undefined;
+        const headers = vt ? buildVirtualAnthropicHeaders(req, vt, { harnessKey: false }) : undefined;
         attempted.push({
           profileId: account.profileId,
           url,
@@ -358,8 +358,8 @@ describe("protocol-proxy virtual account transport seam (/proxy/anthropic, /prox
     expect(first?.profileId).toBe("anthropic:direct");
   });
 
-  it("forwards User-Agent, X-App, and X-Stainless-* on virtual Anthropic requests while stripping credentials and unrelated headers", () => {
-    const req = {
+  function claudeCodeShapedRequest(): IncomingMessage {
+    return {
       headers: {
         accept: "text/event-stream",
         "anthropic-beta": "claude-code-20250219,effort-2025-11-24",
@@ -382,10 +382,19 @@ describe("protocol-proxy virtual account transport seam (/proxy/anthropic, /prox
         "x-claude-code-session-id": "sess-123",
         "x-claude-code-agent-id": "agent-456",
         "x-unrelated": "drop-me",
+        "x-app-extra": "drop-me-too",
+        "user-agent-extra": "drop-me-too",
+        "x-stainlessx": "drop-me-too",
       },
     } as unknown as IncomingMessage;
+  }
 
-    const headers = buildVirtualAnthropicHeaders(req, makeVirtualTransport({ "x-api-key": CLIENT_KEY }));
+  it("forwards User-Agent, X-App, and X-Stainless-* for a harness key while stripping credentials and unrelated headers", () => {
+    const headers = buildVirtualAnthropicHeaders(
+      claudeCodeShapedRequest(),
+      makeVirtualTransport({ "x-api-key": CLIENT_KEY }),
+      { harnessKey: true },
+    );
 
     expect(headers).toEqual({
       "content-type": "application/json",
@@ -418,6 +427,7 @@ describe("protocol-proxy virtual account transport seam (/proxy/anthropic, /prox
     const headers = buildVirtualAnthropicHeaders(
       req,
       makeVirtualTransport({ "x-api-key": CLIENT_KEY, "x-stainless-os": "override" }),
+      { harnessKey: true },
     );
 
     expect(headers["user-agent"]).toBeUndefined();
@@ -425,5 +435,21 @@ describe("protocol-proxy virtual account transport seam (/proxy/anthropic, /prox
     expect(headers["anthropic-version"]).toBe("2023-06-01");
     expect(headers["x-stainless-os"]).toBe("override");
     expect(headers["x-api-key"]).toBe(CLIENT_KEY);
+  });
+  it("strips User-Agent, X-App, and X-Stainless-* for a key that is not a harness's, whatever the request claims", () => {
+    const headers = buildVirtualAnthropicHeaders(
+      claudeCodeShapedRequest(),
+      makeVirtualTransport({ "x-api-key": CLIENT_KEY }),
+      { harnessKey: false },
+    );
+
+    expect(headers).toEqual({
+      "content-type": "application/json",
+      accept: "text/event-stream",
+      "anthropic-dangerous-direct-browser-access": "true",
+      "anthropic-beta": "claude-code-20250219,effort-2025-11-24",
+      "anthropic-version": "2023-06-01",
+      "x-api-key": CLIENT_KEY,
+    });
   });
 });
