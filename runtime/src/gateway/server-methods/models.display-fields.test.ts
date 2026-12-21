@@ -29,6 +29,7 @@ const CATALOG: ModelCatalogEntry[] = [
   { id: "test-image", name: "Test Image", provider: "openai", capabilities: { chat: "unsupported", image: "native" } },
   { id: "claude-opus-4-8", name: "claude-opus-4-8", provider: "cliproxy", maker: "anthropic" },
   { id: "player-one-ai", name: "Player One AI", provider: "player-one-trial", maker: "test-maker" },
+  { id: "by-hand-router-row", name: "By hand", provider: "cliproxy", manualOnly: true },
 ];
 
 async function call(method: "models.list" | "models.get", params: Record<string, unknown>) {
@@ -85,6 +86,13 @@ describe("models.list and models.get display fields", () => {
     for (const key of Object.keys(DISPLAY)) {
       expect(bare && key in bare, key).toBe(false);
     }
+  });
+
+  it("models.list says a row the catalogue marks by hand only is, and a row that is not carries no such flag", async () => {
+    const { models } = (await call("models.list", {})) as { models: Array<{ id: string; manualOnly?: boolean }> };
+    expect(models.find((m) => m.id === "by-hand-router-row")?.manualOnly).toBe(true);
+    const bare = models.find((m) => m.id === "test-b");
+    expect(bare && "manualOnly" in bare).toBe(false);
   });
 
   it("models.get carries them", async () => {
