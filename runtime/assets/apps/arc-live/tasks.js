@@ -117,7 +117,7 @@
     /** The filters each reader last asked with, and those its answer on screen was asked with. */
     var lastAsked = new Map();
     var answeredFor = new Map();
-    var named = recordsRead.reader(ctx, "task", isShown, onAnswer, {
+    var named = recordsRead.reader(ctx, "task", wantsUnderWay, onAnswer, {
       params: function () {
         var ids = records.recordIdsNamedBy(last ? records.journalTaskIds(last.entries) : [], MAX_IDS);
         linked.forEach(function (id) {
@@ -126,7 +126,7 @@
         return { ids: ids };
       },
     });
-    var under = recordsRead.reader(ctx, "task", isShown, onAnswer, {
+    var under = recordsRead.reader(ctx, "task", wantsUnderWay, onAnswer, {
       params: function () {
         lastAsked.set(under, filterKey());
         return narrowed({ section: ["waiting", "blocked"], order: "newest" });
@@ -163,10 +163,15 @@
     function doneOpen() {
       return fold.getAttribute("aria-expanded") === "true";
     }
+    /** Reads the filed tasks needed to count tasks under way (waiting, blocked, and journal-named records). */
+    function readUnderWay(force) {
+      var ids = records.recordIdsNamedBy(last ? records.journalTaskIds(last.entries) : [], MAX_IDS);
+      if (isShown() || ids.length || linked.size) named.read(force);
+      under.read(force);
+    }
     /** Reads what the page shows: Done only while it is unfolded. */
     function readAll(force) {
-      named.read(force);
-      under.read(force);
+      readUnderWay(force);
       open.read(force);
       if (doneOpen()) done.read(force);
     }
@@ -226,6 +231,11 @@
       return !el.hidden;
     }
 
+    /** In single-tab host mode, keep waiting/blocked filed records fresh even while another tab is active so the host's Tasks count arrives on first load. */
+    function wantsUnderWay() {
+      return isShown() || !!(ctx.single && ctx.single());
+    }
+
     function find(id) {
       return byKey.get("rec:" + id) || null;
     }
@@ -261,20 +271,22 @@
       drawNote();
       if (!last) return;
       var rows = filed();
-      // A task a read holds names others ("Waits on T-…"): the named read brings each, for its title.
-      var have = new Set(
-        rows.map(function (r) {
-          return r.id;
-        }),
-      );
-      var more = records.idsRecordsName(rows).filter(function (id) {
-        return !have.has(id) && !linked.has(id);
-      });
-      if (more.length) {
-        more.forEach(function (id) {
-          linked.add(id);
+      // A task a read holds names others ("Waits on T-…"): the named read brings each, for its title, once Tasks is shown.
+      if (isShown()) {
+        var have = new Set(
+          rows.map(function (r) {
+            return r.id;
+          }),
+        );
+        var more = records.idsRecordsName(rows).filter(function (id) {
+          return !have.has(id) && !linked.has(id);
         });
-        named.read(true);
+        if (more.length) {
+          more.forEach(function (id) {
+            linked.add(id);
+          });
+          named.read(true);
+        }
       }
       hold.update(records.taskRows(last.tree, last.entries, rows), now === true);
     }
@@ -628,6 +640,7 @@
         holds.update(model.holdsOf(read.tree, read.waiting ? read.waiting.items : []), at);
       }
       if (isShown()) readAll(false);
+      else if (wantsUnderWay()) readUnderWay(false);
       draw();
     }
 

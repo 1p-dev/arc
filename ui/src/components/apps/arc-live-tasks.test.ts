@@ -389,6 +389,61 @@ describe("the Tasks tab", () => {
     expect(lastReportedCount()).toBe(drawnUnderWayRows());
   });
 
+  it("reports filed waiting and blocked tasks via PlayerOne.setCount('tasks', n) on first load in single=1 mode before Tasks is shown", async () => {
+    let showHandler: ((view: string) => void) | null = null;
+    const setCount = vi.fn();
+    const filedUnderWay = [
+      record("T-1111111111", "Wait on design review", "waiting", "designer", BRAND, "2026-11-20"),
+      record("T-2222222222", "Wait on domain transfer", "waiting", "Lead chat", OPS, "2026-11-19"),
+      record("T-3333333333", "Blocked on CI credentials", "blocked", null, OPS, "2026-11-18"),
+      record("T-4444444444", "Blocked on legal sign-off", "blocked", "Lead chat", BRAND, "2026-11-17"),
+      record("T-5555555555", "Blocked on staging deploy", "blocked", null, OPS, "2026-11-16"),
+      record("T-6666666666", "Open backlog item", "open", "copywriter", BRAND, "2026-11-15"),
+      record("T-7777777777", "Finished setup", "done", "designer", BRAND, "2026-11-10"),
+    ];
+    const gw = fakeGateway({ tasks: filedUnderWay });
+    // No active/waiting/blocked journal entries in the last hour: all 5 under-way tasks come from filed records.
+    gw.journal.length = 0;
+
+    window.history.replaceState(null, "", `/?chat=${encodeURIComponent(LEAD)}&tab=activity&single=1`);
+    document.body.innerHTML = new DOMParser().parseFromString(arcLiveFile("index.html"), "text/html").body.innerHTML;
+    (window as unknown as { PlayerOne: unknown }).PlayerOne = {
+      connect: () => Promise.resolve(gw),
+      onShow: (fn: (view: string) => void) => {
+        showHandler = fn;
+        return () => {};
+      },
+      setCount,
+    };
+    // Load activity.js too (scripts() omits it) so ?tab=activity&single=1 actually mounts Activity as the active tab
+    // and keeps Tasks hidden, matching Dashboard's hidden shared Live arc frame after Now's removal.
+    runArcLiveScripts(arcLiveScripts().filter((name) => !name.startsWith("__ui/") && name !== "org.js"));
+    await settle();
+
+    // Still on Activity (Tasks panel hidden), yet the host already received the 5 filed waiting/blocked tasks.
+    expect((document.getElementById("panel-activity") as HTMLElement).hidden).toBe(false);
+    expect(panel().hidden).toBe(true);
+    const taskCounts = setCount.mock.calls.filter(([view]) => view === "tasks").map(([, n]) => n);
+    expect(taskCounts.at(-1)).toBe(5);
+    // Open and Done sections are still deferred until the Tasks tab is actually shown.
+    const readsBeforeShow = gw.request.mock.calls
+      .filter(([method, params]) => method === "arc.records.list" && (params as { kind?: string }).kind === "task")
+      .map(([, params]) => params as { section?: string[] });
+    expect(readsBeforeShow.some((p) => JSON.stringify(p.section) === '["waiting","blocked"]')).toBe(true);
+    expect(readsBeforeShow.some((p) => JSON.stringify(p.section) === '["open"]')).toBe(false);
+    expect(readsBeforeShow.some((p) => JSON.stringify(p.section) === '["done"]')).toBe(false);
+
+    // Opening Tasks loads the open section and keeps the reported count at 5.
+    showHandler?.("tasks");
+    await settle();
+    expect(panel().hidden).toBe(false);
+    const readsAfterShow = gw.request.mock.calls
+      .filter(([method, params]) => method === "arc.records.list" && (params as { kind?: string }).kind === "task")
+      .map(([, params]) => params as { section?: string[] });
+    expect(readsAfterShow.some((p) => JSON.stringify(p.section) === '["open"]')).toBe(true);
+    expect(setCount.mock.calls.filter(([view]) => view === "tasks").at(-1)?.[1]).toBe(5);
+  });
+
   it("merges the journal's live state into a record: its latest entry says where it stands and who holds it", async () => {
     start();
     await settle();

@@ -122,6 +122,16 @@ function StatusCard({
   );
 }
 
+function formatProjectCount(
+  value: number | null | undefined,
+  loading: boolean,
+  singular: string,
+  plural: string,
+): string {
+  if (loading || value == null) return `– ${plural}`;
+  return `${value} ${value === 1 ? singular : plural}`;
+}
+
 function CurrentProjectCard({
   project,
   loading,
@@ -168,9 +178,9 @@ function CurrentProjectCard({
         </p>
       ) : null}
       <div className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1 pt-2 text-xs tabular-nums text-muted-foreground">
-        <span className="whitespace-nowrap">{loading ? "–" : counts?.agent ?? "–"} agents</span>
-        <span className="whitespace-nowrap">{loading ? "–" : counts?.workspace ?? "–"} spaces</span>
-        <span className="whitespace-nowrap">{loading ? "–" : automationCount ?? "–"} automations</span>
+        <span className="whitespace-nowrap">{formatProjectCount(counts?.agent, loading, "agent", "agents")}</span>
+        <span className="whitespace-nowrap">{formatProjectCount(counts?.workspace, loading, "space", "spaces")}</span>
+        <span className="whitespace-nowrap">{formatProjectCount(automationCount, loading, "automation", "automations")}</span>
       </div>
     </Link>
   );
