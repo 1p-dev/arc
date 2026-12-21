@@ -762,6 +762,17 @@ export interface CuratedModel extends CuratedModelMeta {
    */
   harnessNames?: Partial<Record<HarnessNameKey, string>>;
   /**
+   * Claims this row takes from its provider's other rows only in a build that
+   * names `requires` among its catalogue capabilities
+   * (`RUNTIME_CATALOGUE_CAPABILITIES`): `recommended`, the `alias`, and
+   * harness names. A build without the name, and every build from before the
+   * field, reads the row as if the block were not there, so the provider's
+   * own `recommended`, alias and harness names stay where they are. Applied
+   * when the catalogue is read (`readProviderFile` with `capabilities`) and
+   * consumed there: no reader past that point sees it. Not inherited.
+   */
+  defaultFrom?: DefaultFromBlock;
+  /**
    * The image geometry this image-generation row accepts where it is narrower
    * than its provider's adapter: the sizes, aspect ratios or resolutions it
    * takes. Only on a row with `capabilities.image: "native"`. The adapter
@@ -947,6 +958,14 @@ export interface CuratedModel extends CuratedModelMeta {
 
 /** A row as the provider file holds it: the provider is the file's, not the row's. */
 export type CatalogueRow = Omit<CuratedModel, "provider">;
+
+/** A row's `defaultFrom` block: what it claims, and the build capability that must be present. */
+export type DefaultFromBlock = {
+  requires: string;
+  recommended?: true;
+  alias?: string;
+  harnessNames?: Partial<Record<HarnessNameKey, string>>;
+};
 
 /**
  * A model the provider withdrew with no replacement. `idPattern` is a regular
@@ -1659,6 +1678,7 @@ const ROW_FIELDS = [
   "alias",
   "defaultFor",
   "harnessNames",
+  "defaultFrom",
   "imageGeometry",
   "recommended",
   "manualOnly",
@@ -1924,6 +1944,135 @@ function checkNamingFields(value: Record<string, unknown>, label: string, errors
           errors.push(`${label}.harnessNames.${harness} must be a non-empty string without surrounding space`);
         }
       }
+    }
+  }
+}
+
+const DEFAULT_FROM_FIELDS = ["requires", "recommended", "alias", "harnessNames"] as const;
+const CAPABILITY_NAME = /^[a-z0-9][a-z0-9-]*$/;
+
+/** The shape of a `defaultFrom` block: a capability name and at least one claim, each shaped as on a row. */
+function checkDefaultFromBlock(value: unknown, label: string, errors: string[]): void {
+  const at = `${label}.defaultFrom`;
+  if (!isObject(value)) {
+    errors.push(`${at} must be an object`);
+    return;
+  }
+  checkKeys(value, DEFAULT_FROM_FIELDS, ["requires"], at, errors);
+  if (typeof value.requires !== "string" || !CAPABILITY_NAME.test(value.requires)) {
+    errors.push(`${at}.requires must name a build capability: lowercase letters, digits and "-"`);
+  }
+  if (value.recommended !== undefined && value.recommended !== true) {
+    errors.push(`${at}.recommended must be true, or left out`);
+  }
+  if (value.recommended === undefined && value.alias === undefined && value.harnessNames === undefined) {
+    errors.push(`${at} claims nothing: name recommended, alias or harnessNames`);
+  }
+  const naming: Record<string, unknown> = {};
+  if (value.alias !== undefined) {
+    naming.alias = value.alias;
+  }
+  if (value.harnessNames !== undefined) {
+    naming.harnessNames = value.harnessNames;
+  }
+  checkNamingFields(naming, at, errors);
+}
+
+/**
+ * The rows with every `defaultFrom` block whose capability `has` answers yes
+ * applied, and every block removed: each claim moves to its row and off every
+ * other row of the provider. Rows are copied, never changed in place.
+ */
+export function applyDefaultFrom(rows: readonly CatalogueRow[], has: (capability: string) => boolean): CatalogueRow[] {
+  const out = rows.map((row) => {
+    const { defaultFrom: _block, ...rest } = row;
+    return { ...rest, ...(rest.harnessNames ? { harnessNames: { ...rest.harnessNames } } : {}) } as CatalogueRow;
+  });
+  rows.forEach((row, i) => {
+    const block = row.defaultFrom;
+    if (block === undefined || !has(block.requires)) {
+      return;
+    }
+    const target = out[i] as CatalogueRow;
+    out.forEach((other, j) => {
+      if (j === i) {
+        return;
+      }
+      if (block.recommended === true) {
+        delete other.recommended;
+      }
+      if (block.alias !== undefined && other.alias === block.alias) {
+        delete other.alias;
+      }
+      for (const [harness, name] of Object.entries(block.harnessNames ?? {})) {
+        const names = other.harnessNames as Record<string, string> | undefined;
+        if (names !== undefined && names[harness]?.toLowerCase() === name?.toLowerCase()) {
+          delete names[harness];
+          if (Object.keys(names).length === 0) {
+            delete other.harnessNames;
+          }
+        }
+      }
+    });
+    if (block.recommended === true) {
+      target.recommended = true;
+    }
+    if (block.alias !== undefined) {
+      target.alias = block.alias;
+    }
+    if (block.harnessNames !== undefined) {
+      target.harnessNames = { ...target.harnessNames, ...block.harnessNames };
+    }
+  });
+  return out;
+}
+
+/**
+ * Publish-gate rules for `defaultFrom` blocks across one provider's rows: no
+ * two blocks claim the same thing, and no block sits on a row that a runtime
+ * could drop or that could not hold the claim.
+ */
+function checkDefaultFromClaims(file: Pick<ProviderFile, "provider" | "models" | "disabled">, errors: string[]): void {
+  const at = file.provider;
+  for (const row of file.disabled) {
+    if (row.defaultFrom !== undefined) {
+      errors.push(`${at}/${row.id} is disabled, so it cannot carry defaultFrom`);
+    }
+  }
+  const claimants = new Map<string, string>();
+  const claim = (key: string, what: string, id: string): void => {
+    const holder = claimants.get(key);
+    if (holder !== undefined) {
+      errors.push(`${at}: ${what} is claimed by the defaultFrom blocks of both ${holder} and ${id}`);
+    } else {
+      claimants.set(key, id);
+    }
+  };
+  for (const row of file.models) {
+    const block = row.defaultFrom;
+    if (block === undefined) {
+      continue;
+    }
+    if (row.minRuntimeVersion !== undefined) {
+      errors.push(
+        `${at}/${row.id} carries minRuntimeVersion, so it cannot carry defaultFrom (an older runtime would drop it)`,
+      );
+    }
+    if (block.recommended === true) {
+      if (row.manualOnly === true) {
+        errors.push(`${at}/${row.id} is manualOnly, so its defaultFrom cannot claim recommended`);
+      }
+      claim("recommended", "recommended", row.id);
+    }
+    if (block.alias !== undefined) {
+      claim(`alias:${block.alias}`, `the alias ${JSON.stringify(block.alias)}`, row.id);
+    }
+    for (const [harness, name] of Object.entries(block.harnessNames ?? {})) {
+      claim(
+        `harness:${harness}:${String(name).toLowerCase()}`,
+        `the ${harness} harness name ${JSON.stringify(name)}`,
+        row.id,
+      );
     }
   }
 }
@@ -2205,6 +2354,9 @@ function checkRow(
     errors.push(`${label}.name must be a non-empty string`);
   }
   checkNamingFields(value, label, errors);
+  if (value.defaultFrom !== undefined) {
+    checkDefaultFromBlock(value.defaultFrom, label, errors);
+  }
   if (value.recommended !== undefined) {
     checkBoolean(value.recommended, `${label}.recommended`, errors);
   }
@@ -3351,6 +3503,19 @@ export type CatalogueRulesInput = ReadonlyArray<Pick<ProviderFile, "provider" | 
  * publish gate runs it too, so both refuse the same catalogue.
  */
 export function checkCatalogueRules(files: CatalogueRulesInput): string[] {
+  const errors = checkCatalogueRulesOnce(files);
+  if (files.some((file) => file.models.some((row) => row.defaultFrom !== undefined))) {
+    const applied = files.map((file) => ({ ...file, models: applyDefaultFrom(file.models, () => true) }));
+    for (const error of checkCatalogueRulesOnce(applied)) {
+      if (!errors.includes(error)) {
+        errors.push(`with every defaultFrom applied: ${error}`);
+      }
+    }
+  }
+  return errors;
+}
+
+function checkCatalogueRulesOnce(files: CatalogueRulesInput): string[] {
   const errors: string[] = [];
   const ids = new Map<string, string>();
   for (const file of files) {
@@ -3546,7 +3711,18 @@ export function resolveCatalogueInheritance(files: readonly ProviderFile[]): For
  */
 export function readProviderFile(
   input: unknown,
-  options: { provider: string; runtimeVersion?: string; lenient?: boolean },
+  options: {
+    provider: string;
+    runtimeVersion?: string;
+    lenient?: boolean;
+    /**
+     * The build's catalogue capabilities: `defaultFrom` blocks are applied for
+     * those it names and then removed. Left out (the publish gate), the blocks
+     * stay, and the file must hold its rules both without them and with every
+     * one applied.
+     */
+    capabilities?: ReadonlySet<string>;
+  },
 ): LenientResult<ProviderFile> {
   const errors: string[] = [];
   const { provider } = options;
@@ -3647,11 +3823,36 @@ export function readProviderFile(
     disabled: disabled as CatalogueRow[],
     ...(blocks as unknown as Pick<ProviderFile, ModelKind>),
   };
-  checkProviderRules(file, errors, {
+  const relaxedRules = {
     droppedRecommended: relaxed?.droppedRecommended ?? false,
     droppedJudgementApi: relaxed?.droppedJudgementApi ?? false,
-  });
-  return errors.length > 0 ? { ok: false, errors } : { ok: true, value: file, ignored: relaxed?.ignored ?? [] };
+  };
+  checkProviderRules(file, errors, relaxedRules);
+  const ignored = relaxed?.ignored ?? [];
+  if (errors.length > 0) {
+    return { ok: false, errors };
+  }
+  if (!file.models.some((row) => row.defaultFrom !== undefined)) {
+    return { ok: true, value: file, ignored };
+  }
+  if (options.capabilities === undefined) {
+    checkDefaultFromClaims(file, errors);
+    const applied = { ...file, models: applyDefaultFrom(file.models, () => true) };
+    const appliedErrors: string[] = [];
+    checkProviderRules(applied, appliedErrors, relaxedRules);
+    errors.push(...appliedErrors.map((error) => `with every defaultFrom applied: ${error}`));
+    return errors.length > 0 ? { ok: false, errors } : { ok: true, value: file, ignored };
+  }
+  const capabilities = options.capabilities;
+  const applied = { ...file, models: applyDefaultFrom(file.models, (name) => capabilities.has(name)) };
+  const appliedErrors: string[] = [];
+  checkProviderRules(applied, appliedErrors, relaxedRules);
+  if (appliedErrors.length === 0) {
+    return { ok: true, value: applied, ignored };
+  }
+  // A block this build cannot honour never costs it the file: the rows stay as published without it.
+  ignored.push(`${provider}: defaultFrom set aside, because ${appliedErrors[0]}`);
+  return { ok: true, value: { ...file, models: applyDefaultFrom(file.models, () => false) }, ignored };
 }
 
 /**
@@ -4271,6 +4472,20 @@ function relaxRow(row: Json, where: string, ignored: string[]): string | undefin
   }
   if (isObject(row.compat)) {
     dropUnknownFields(row.compat, COMPAT_FIELDS, where, "compat.", ignored);
+  }
+  if (row.defaultFrom !== undefined) {
+    if (isObject(row.defaultFrom)) {
+      dropUnknownFields(row.defaultFrom, DEFAULT_FROM_FIELDS, where, "defaultFrom.", ignored);
+      if (isObject(row.defaultFrom.harnessNames)) {
+        dropUnknownFields(row.defaultFrom.harnessNames, HARNESS_NAME_KEYS, where, "defaultFrom.harnessNames.", ignored);
+      }
+    }
+    const problems: string[] = [];
+    checkDefaultFromBlock(row.defaultFrom, where, problems);
+    if (problems.length > 0) {
+      delete row.defaultFrom;
+      ignored.push(`${where}: defaultFrom set aside, because ${problems[0]}`);
+    }
   }
   if (isObject(row.harnessNames)) {
     dropUnknownFields(row.harnessNames, HARNESS_NAME_KEYS, where, "harnessNames.", ignored);

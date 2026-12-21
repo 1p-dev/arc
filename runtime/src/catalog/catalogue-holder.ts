@@ -46,6 +46,7 @@ import {
   sha256Hex,
   type SpeedSource,
 } from "./catalogue-format.js";
+import { RUNTIME_CATALOGUE_CAPABILITIES } from "./runtime-capabilities.js";
 
 /** One provider's part of the catalogue in hand. */
 export interface LoadedProvider {
@@ -160,6 +161,8 @@ export function buildCatalogueSnapshot(params: {
   runtimeVersion?: string;
   /** Read a hosted or cached catalogue: set aside what this runtime does not know instead of refusing it. */
   lenient?: boolean;
+  /** The catalogue capabilities to read `defaultFrom` blocks with; this build's own when left out. */
+  capabilities?: ReadonlySet<string>;
 }): FormatResult<CatalogueSnapshot> {
   const errors: string[] = [];
   const ignored: string[] = [];
@@ -186,6 +189,7 @@ export function buildCatalogueSnapshot(params: {
       provider: entry.id,
       runtimeVersion: params.runtimeVersion ?? CATALOGUE_RUNTIME_VERSION,
       lenient: params.lenient,
+      capabilities: params.capabilities ?? RUNTIME_CATALOGUE_CAPABILITIES,
     });
     if (!read.ok) {
       errors.push(...read.errors);
