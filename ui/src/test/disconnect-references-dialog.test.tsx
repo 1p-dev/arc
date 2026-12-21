@@ -11,13 +11,14 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  accountOnlyPlaceOf,
   agentOrJobPlaceOf,
   pickNamedReferences,
   referencePlaceOf,
   routingPlaceOf,
   settingPlaceOf,
 } from "@/components/settings/disconnectReferencePlace";
-import type { DisconnectReference, ReferencesLeft } from "@/gateway/disconnectReferences";
+import type { AccountDependentsLeft, DisconnectReference, ReferencesLeft } from "@/gateway/disconnectReferences";
 
 const LONG = "hey, can you make a picture of a top down laptop on a wooden desk with a coffee cup and a notebook beside it";
 
@@ -38,6 +39,7 @@ const chat = (n: number): DisconnectReference => ({
 const MAI: ReferencesLeft = {
   from: "codex",
   message: "",
+  refuses: false,
   counts: { harnessAgents: 0, cronJobs: 0, chats: 6, routing: 2, settings: 0 },
   total: 8,
   references: [
@@ -89,6 +91,124 @@ describe("DisconnectReferencesDialog in mai's shape", () => {
     expect(dialog.className).toContain("max-h-[calc(100dvh-2rem)]");
     expect((dialog.querySelector("[data-disconnect-body]") as HTMLElement).className).toContain("overflow-y-auto");
     expect(within(dialog.querySelector("[data-disconnect-buttons]") as HTMLElement).getAllByRole("button")).toHaveLength(2);
+  });
+});
+
+describe("DisconnectReferencesDialog when it refuses (D-1221)", () => {
+  it("says it can't be disconnected yet, shows the list and the runtime's fix, and offers only Close", () => {
+    const onConfirm = vi.fn();
+    const onCancel = vi.fn();
+    const left: ReferencesLeft = {
+      ...MAI,
+      refuses: true,
+      message: "6 chats and 2 routing chains and fallbacks still name codex, so it was not disconnected.",
+    };
+    render(
+      <MemoryRouter>
+        <DisconnectReferencesDialog name="Codex" left={left} onCancel={onCancel} onConfirm={onConfirm} />
+      </MemoryRouter>,
+    );
+    const dialog = screen.getByRole("alertdialog");
+    expect(within(dialog).getByRole("heading").textContent).toBe("Can't disconnect Codex yet");
+    expect(within(dialog).getByText("Default model order")).toBeTruthy();
+    expect(dialog.textContent).toContain("so it was not disconnected.");
+    expect(dialog.textContent).not.toContain("Disconnect anyway");
+    const buttons = within(dialog.querySelector("[data-disconnect-buttons]") as HTMLElement).getAllByRole("button");
+    expect(buttons.map((b) => b.textContent)).toEqual(["Close"]);
+    buttons[0]?.click();
+    expect(onCancel).toHaveBeenCalled();
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
+});
+
+const ACCOUNT_CHATS: AccountDependentsLeft = {
+  accounts: ["anthropic:work"],
+  message: "",
+  refuses: false,
+  counts: { chats: 1, spawnedChats: 3, harnessAgents: 0, cronJobs: 0, routing: 0, settings: 0, authOrder: 0, pools: 0 },
+  total: 4,
+  references: [chat(2)],
+  more: 0,
+  spawnedBy: [
+    { agentId: "coder", chats: 2 },
+    { agentId: "main", chats: 1 },
+  ],
+  unread: [],
+  fingerprint: "fp-acct",
+};
+
+describe("DisconnectReferencesDialog for an account", () => {
+  it("asks to remove it when only chats are pinned, with spawned chats per spawning agent", () => {
+    const onConfirm = vi.fn();
+    render(
+      <MemoryRouter>
+        <DisconnectReferencesDialog
+          mode="account"
+          name="Claude Work"
+          left={ACCOUNT_CHATS}
+          onCancel={() => {}}
+          onConfirm={onConfirm}
+        />
+      </MemoryRouter>,
+    );
+    const dialog = screen.getByRole("alertdialog");
+    expect(within(dialog).getByRole("heading").textContent).toBe("Remove Claude Work?");
+    const counts = within(dialog.querySelector("[data-disconnect-counts]") as HTMLElement)
+      .getAllByRole("listitem")
+      .map((li) => li.textContent);
+    expect(counts).toEqual(["1 chat", "3 spawned chats"]);
+    const places = within(dialog.querySelector("[data-disconnect-places]") as HTMLElement)
+      .getAllByRole("listitem")
+      .map((li) => li.textContent);
+    expect(places).toEqual(["Chat 2", "2 chats started by coder", "1 chat started by main"]);
+    const buttons = within(dialog.querySelector("[data-disconnect-buttons]") as HTMLElement).getAllByRole("button");
+    expect(buttons.map((b) => b.textContent)).toEqual(["Keep it", "Remove"]);
+    buttons[1]?.click();
+    expect(onConfirm).toHaveBeenCalledWith(ACCOUNT_CHATS);
+  });
+
+  it("refuses with the list in plain words and Close only", () => {
+    const left: AccountDependentsLeft = {
+      ...ACCOUNT_CHATS,
+      refuses: true,
+      message: "",
+      counts: { ...ACCOUNT_CHATS.counts, authOrder: 1, pools: 1 },
+      total: 6,
+      references: [
+        chat(2),
+        { group: "authOrder", where: "1p.json auth.order[anthropic]" },
+        { group: "pools", where: "account pool Night shift (p-night)" },
+      ],
+    };
+    render(
+      <MemoryRouter>
+        <DisconnectReferencesDialog mode="account" name="Claude Work" left={left} onCancel={() => {}} onConfirm={() => {}} />
+      </MemoryRouter>,
+    );
+    const dialog = screen.getByRole("alertdialog");
+    expect(within(dialog).getByRole("heading").textContent).toBe("Can't remove Claude Work yet");
+    const places = within(dialog.querySelector("[data-disconnect-places]") as HTMLElement)
+      .getAllByRole("listitem")
+      .map((li) => li.textContent);
+    expect(places).toEqual([
+      "Chat 2",
+      "Account order for Claude",
+      "Account pool Night shift",
+      "2 chats started by coder",
+      "1 chat started by main",
+    ]);
+    expect(dialog.textContent).toContain("Change each one listed to another account first, then remove it.");
+    const buttons = within(dialog.querySelector("[data-disconnect-buttons]") as HTMLElement).getAllByRole("button");
+    expect(buttons.map((b) => b.textContent)).toEqual(["Close"]);
+  });
+
+  it("words the account-only places and keeps unknown ones as the runtime says them", () => {
+    expect(accountOnlyPlaceOf({ group: "authOrder", where: "1p.json auth.order[cliproxy]" })).toEqual({
+      label: "Account order for CLIProxyAPI",
+    });
+    expect(accountOnlyPlaceOf({ group: "pools", where: "account pool Team (a) (p-1)" })).toEqual({ label: "Account pool Team (a)" });
+    expect(accountOnlyPlaceOf({ group: "pools", where: "something else" })).toEqual({ label: "something else" });
+    expect(referencePlaceOf({ group: "authOrder", where: "1p.json auth.order[x]" }).label).toBe("Account order for x");
   });
 });
 
