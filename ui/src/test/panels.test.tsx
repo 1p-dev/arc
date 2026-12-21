@@ -182,6 +182,27 @@ describe("the band on the left of the chat (the person's setting, 2026-11-18)", 
     expect(band()).not.toContain("pl-[50px]");
     expect(band()).toContain("pr-[calc(var(--shell-corner-w,44px)+20px)]");
   });
+
+  it("puts the band's right-hand controls to the edge on a phone, where no desktop corner floats over the band", () => {
+    const originalWidth = window.innerWidth;
+    Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: 390 });
+    try {
+      const { unmount } = render(<PanelHost panels={one()} />);
+      expect(band()).toContain("pl-1");
+      expect(band()).toContain("pr-2");
+      expect(band()).not.toContain("--shell-corner-w");
+      expect(band()).not.toContain("pl-[50px]");
+      unmount();
+
+      render(<PanelHost panels={one()} side="left" />);
+      expect(band()).toContain("pl-1");
+      expect(band()).toContain("pr-2");
+      expect(band()).not.toContain("--shell-corner-w");
+      expect(band()).not.toContain("pl-[50px]");
+    } finally {
+      Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: originalWidth });
+    }
+  });
 });
 
 describe("the page's copy of a chat's tabs", () => {
