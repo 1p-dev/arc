@@ -684,6 +684,43 @@ const OPS_NEIGHBOURS_THAT_ASK = [
   ". /dev/stdin <<'EOF'\nrm -rf /tmp/v\nEOF",
 ];
 
+/**
+ * Text the guard once blanked as data though a shell runs it, each run in bash with an argv-printing `rm` (21 Dec
+ * 2026): a process substitution a shell reads, a `case` block piped to a shell, an arithmetic `<<` read as a
+ * here-document that hid real lines, and an assigning `${…:=…}` in an expanded body or a double-quoted argument.
+ */
+const SHELL_FED_DATA = [
+  "bash <(cat <<'EOF'\nrm -rf /tmp/v\nEOF\n)",
+  "sh <(echo 'rm -rf /tmp/v')",
+  "source <(cat <<'EOF'\nrm -rf /tmp/v\nEOF\n)",
+  "case x in x) cat <<'EOF'\nrm -rf /tmp/v\nEOF\n;; esac | sh",
+  "case x in x) echo 'rm -rf /tmp/v' ;; esac | bash",
+  "(( 1 << true )); cat <<':'\nx\n:\nrm -rf /tmp/v\ntrue",
+  "S=; cat > n.txt & <<EOF\n${S:=-r}\nEOF\nrm -f $S zz",
+  'S=; echo "${S:=-r}"; (echo ok); rm -f $S zz',
+  "S=; : <<EOF\n${S:=-r}\nEOF\n(echo ok)\nrm -f $S zz",
+  'S=; echo "${!r:=-r}"; rm -f $S zz',
+  'S=; echo "${S=-r}"; (echo ok); rm -f $S zz',
+];
+
+/** Ordinary lines beside those shapes that still run with no confirm. */
+const SHELL_FED_NEIGHBOURS_THAT_PASS = [
+  "cat > notes.md <<'EOF'\nrm -rf is dangerous\nEOF",
+  "diff <(cat <<'EOF'\nrm -rf /tmp/v\nEOF\n) b.txt",
+  "cat <(echo 'rm -rf /tmp/v')",
+  "diff <(sort a) <(sort b)",
+  "case $1 in start) cat > run.txt <<'EOF'\nrm -rf is noted here\nEOF\n;; esac",
+  "case $1 in a) echo 'rm -rf x' ;; esac",
+  "case $x in a) echo one;; b) echo two;; esac",
+  "(( n = 1 << 3 )); echo $n",
+  "((x=1<<2)); cat <<'EOF'\nrm -rf is text\nEOF",
+  "(( 1 << true )); cat <<':'\nrm -rf /tmp/v\n:",
+  'echo "${HOME:-/tmp} rm -rf is text"',
+  'echo "${X:=a}"; (echo ok); rm -f /tmp/a.txt',
+  "cat > cfg.sh <<EOF\nDIR=${DIR:=/srv}\nEOF\n(echo ok); rm -f /tmp/a.txt",
+  'git commit -m "note ${X:=y} about rm -rf"',
+];
+
 describe("a recursive forced delete, for the agent-confirm gate", () => {
   it("does not read the mai lookup as a delete, the loose scan included", () => {
     expect(looselyDeletesRecursively(WEB_LOOKUP)).toBe(false);
@@ -833,17 +870,25 @@ describe("a recursive forced delete, for the agent-confirm gate", () => {
 
   it("keeps an unquoted here-document body counting as the shell's: `${S:=-r}` in it assigns", () => {
     // Bash expands the body in the current shell when a builtin reads it, so
-    // `S` is `-r` at the rm (`rm -f -r zz`). Only the parsed reading: the
-    // refused (loose) reading misses this family before and after the
-    // 2026-12-18 change alike, and is its own item.
-    expect(judged("S=; : <<EOF\n${S:=-r}\nEOF\nrm -f $S zz").parsed).toBe(true);
-    expect(judged("S=/srv/x; true <<EOF\n${S:=-r}\nEOF\nrm -f $S zz").parsed).toBe(true);
+    // `S` is `-r` at the rm (`rm -f -r zz`). Both readings: the loose reading
+    // keeps an assigning `${…:=…}` unblanked.
+    const held = { parsed: true, refused: true };
+    expect(judged("S=; : <<EOF\n${S:=-r}\nEOF\nrm -f $S zz")).toEqual(held);
+    expect(judged("S=/srv/x; true <<EOF\n${S:=-r}\nEOF\nrm -f $S zz")).toEqual(held);
     // An external program's body is expanded in its child, so `S` stays as it
-    // was; held all the same on the parsed reading (a conservative hold).
-    expect(judged("S=; cat > /tmp/n.txt <<EOF\n${S:=-r}\nEOF\nrm -f $S zz").parsed).toBe(true);
+    // was; held all the same (a conservative hold).
+    expect(judged("S=; cat > /tmp/n.txt <<EOF\n${S:=-r}\nEOF\nrm -f $S zz")).toEqual(held);
     // `${IFS:=x}` in an unquoted body sets an empty IFS to `x`, so `$S`
     // splits into `/tmp/` and `-r` (`rm -f /tmp/ -r zz`).
     expect(judged("S=/tmp/x-r; : <<EOF\n${IFS:=x}\nEOF\nrm -f $S zz").parsed).toBe(true);
+  });
+
+  it.each(SHELL_FED_DATA)("flags %j, where text the guard read as data reaches a shell", (command) => {
+    expect(judged(command)).toEqual({ parsed: true, refused: true });
+  });
+
+  it.each(SHELL_FED_NEIGHBOURS_THAT_PASS)("does not flag %j beside the shell-fed shapes", (command) => {
+    expect(judged(command)).toEqual({ parsed: false, refused: false });
   });
 
   it.each(DECIDED_TO_ASK)("still flags %j (operator decisions, 2026-10-30)", (command) => {
