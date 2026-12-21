@@ -295,6 +295,8 @@ describe("accountPools revision and PoolConflictError contract", () => {
 
   it("parses revision returned by pools.create", async () => {
     const req = vi.fn(async () => ({
+      type: "res" as const,
+      id: "req-1",
       ok: true,
       payload: {
         pool: makePool({ id: "team", name: "Team", revision: "rev-new", accountOrder: [] }),
@@ -345,7 +347,7 @@ describe("poolConflict diffing and safe Redo planning", () => {
       toIndex: 0,
     });
     expect(redoRemoved.canRedo).toBe(false);
-    if (!redoRemoved.canRedo) {
+    if (redoRemoved.canRedo === false) {
       expect(redoRemoved.reason).toContain("OpenAI Main is no longer in G1");
     }
   });
@@ -355,16 +357,16 @@ describe("poolConflict diffing and safe Redo planning", () => {
       id: "g1",
       name: "G1",
       revision: "rev-2",
-      disabledKinds: { audio: true },
+      disabledKinds: { transcription: true },
     });
     const capPlan = planRedoOnFreshPool(freshWithOtherCap, {
       kind: "advanced",
-      patch: { disabledKinds: { image: true } },
-      toggledKind: { kind: "image", enabled: false },
+      patch: { disabledKinds: { "image-generation": true } },
+      toggledKind: { kind: "image-generation", enabled: false },
     });
     expect(capPlan.canRedo).toBe(true);
     if (capPlan.canRedo) {
-      expect(capPlan.input.disabledKinds).toEqual({ audio: true, image: true });
+      expect(capPlan.input.disabledKinds).toEqual({ transcription: true, "image-generation": true });
       expect(capPlan.input.expectedRevision).toBe("rev-2");
     }
 

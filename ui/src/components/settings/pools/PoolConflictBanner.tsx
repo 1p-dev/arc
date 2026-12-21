@@ -170,7 +170,7 @@ export function PoolConflictBanner({
           <span className="font-medium">Your change:</span> {attemptedText}
         </p>
 
-        {!redoPlan.canRedo ? (
+        {redoPlan.canRedo === false ? (
           <p className="text-xs text-muted-foreground" data-pool-conflict-redo-blocked>
             {redoPlan.reason}
           </p>
