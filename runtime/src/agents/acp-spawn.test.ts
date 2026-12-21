@@ -939,5 +939,45 @@ describe("spawnAcpDirect", () => {
       expect(closeRuntime).toHaveBeenCalledTimes(1);
       expect(gatewayRequests().some((request) => request.method === "agent")).toBe(false);
     });
+
+    it("surfaces stream-slot seatWait in SpawnAcpResult.waiting and note to the starter", async () => {
+      const streamWait = {
+        resource: "stream:node-work",
+        seats: 16,
+        held: 16,
+        position: 1,
+        ahead: 0,
+        message: "waiting for a stream slot on PC (16/16 streams in use); 0 ahead",
+      };
+      hoisted.initializeSessionMock.mockImplementationOnce(async (input: AcpInitializeSessionInput) => ({
+        runtime: {
+          ensureSession: vi.fn(),
+          runTurn: vi.fn(),
+          cancel: vi.fn(async () => {}),
+          close: vi.fn(async () => {}),
+        },
+        handle: {
+          sessionKey: input.sessionKey,
+          backend: "acpx",
+          runtimeSessionName: input.sessionKey,
+        },
+        meta: {
+          backend: "acpx",
+          agent: input.agent,
+          runtimeSessionName: input.sessionKey,
+          mode: input.mode,
+          state: "idle",
+          lastActivityAt: Date.now(),
+        },
+        seatWait: streamWait,
+      }));
+
+      const result = await spawnAcpDirect(createSpawnRequest(), createRequesterContext());
+      expect(result).toMatchObject({
+        status: "accepted",
+        waiting: streamWait,
+        note: expect.stringContaining(streamWait.message),
+      });
+    });
   });
 });

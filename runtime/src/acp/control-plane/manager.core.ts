@@ -910,9 +910,17 @@ export class AcpSessionManager {
     if (!sessionKey) {
       throw new AcpRuntimeError("ACP_SESSION_INIT_FAILED", "ACP session key is required.");
     }
+    if (input.signal?.aborted) {
+      throw new AcpRuntimeError("ACP_SESSION_INIT_FAILED", "ACP operation aborted.");
+    }
+    const actorKey = normalizeActorKey(sessionKey);
     const agent = normalizeAgentId(input.agent);
+    const explicitResumeId = input.resumeSessionId?.trim() || undefined;
     await this.evictIdleRuntimeHandles({ cfg: input.cfg });
     return await this.withSessionActor(sessionKey, async () => {
+      if (input.signal?.aborted) {
+        throw new AcpRuntimeError("ACP_SESSION_INIT_FAILED", "ACP operation aborted.");
+      }
       const backend = await this.requireBackend(input.backendId || input.cfg.acp?.backend, sessionKey, {});
       const runtime = backend.runtime;
       const initialRuntimeOptions = validateRuntimeOptionPatch({
@@ -930,9 +938,11 @@ export class AcpSessionManager {
         throw new AcpRuntimeError("ACP_SESSION_INIT_FAILED", seatClaim.error);
       }
       let seatWait = seatClaim.status === "queued" ? seatClaim.wait : undefined;
+      let initSeatGeneration =
+        seatClaim.status === "held" || seatClaim.status === "queued" ? seatClaim.generation : undefined;
       const releaseInitSeat = async (why: string) => {
-        if (seatClaim.status === "held" || seatClaim.status === "queued") {
-          await releaseHarnessSeat({ sessionKey, why, expectedGeneration: seatClaim.generation });
+        if (initSeatGeneration !== undefined) {
+          await releaseHarnessSeat({ sessionKey, why, expectedGeneration: initSeatGeneration });
         }
       };
       // The credential exists before the runtime does, so every process the
@@ -964,7 +974,8 @@ export class AcpSessionManager {
       let start: HarnessSessionStart;
       let sessionTarget: SessionTarget | undefined;
       const delivered = runtime.deliversSystemPrompt?.({ agent }) === true;
-      const isFreshStart = !initialEntry?.acp && !input.resumeSessionId?.trim();
+      const isFreshStart = !initialEntry?.acp && !explicitResumeId;
+      const agentDef = harnessDefinitionOf(agent);
       try {
         start = await this.harnessSessionStart({
           cfg: input.cfg,
@@ -991,18 +1002,209 @@ export class AcpSessionManager {
             sessionTarget = builtTarget.target;
           }
         }
-        handle = await withAcpRuntimeErrorBoundary({
-          run: async () =>
-            await runtime.ensureSession({
-              sessionKey,
-              agent,
-              mode: input.mode,
-              resumeSessionId: input.resumeSessionId,
-              ...harnessEnsureInputs({ start, cwd: requestedCwd, delivered }),
-            }),
-          fallbackCode: "ACP_SESSION_INIT_FAILED",
-          fallbackMessage: "Could not initialize ACP session runtime.",
-        });
+        const explicitResumeStreamTarget =
+          explicitResumeId &&
+          start.computer &&
+          agentDef &&
+          harnessUsesOwnProcess(agentDef) &&
+          !runtime.hasLiveSessionStream?.({ sessionKey })
+            ? {
+                nodeId: start.computer.nodeId,
+                computerName: start.computer.name,
+                ...(runtime.streamLimitCap ? { cap: runtime.streamLimitCap(start.computer.nodeId) } : {}),
+                isConnected: () =>
+                  runtime.isComputerConnected ? runtime.isComputerConnected(start.computer!.nodeId) : true,
+              }
+            : undefined;
+        if (explicitResumeStreamTarget) {
+          // An explicit-resume initializeSession opens the remote process inside runtime.ensureSession without going
+          // through session-input or runTurnInActor. Queue it through the same per-computer FIFO and wait budget so it
+          // surfaces the waiting shape instead of getting an immediate cap refusal.
+          const initWaitAbortController = new AbortController();
+          const onCallerAbortInitWait = () => {
+            initWaitAbortController.abort();
+          };
+          if (input.signal?.aborted) {
+            initWaitAbortController.abort();
+          } else if (input.signal) {
+            input.signal.addEventListener("abort", onCallerAbortInitWait, { once: true });
+          }
+          this.seatWaitAbortBySession.set(actorKey, initWaitAbortController);
+          let initWaitStatusLine: string | undefined;
+          let streamReclaimed = false;
+          const initWaitBudgetMs = resolveAgentHarnessSeatWaitMs(sessionKey, this.deps.streamSlotWaitMs);
+          const initWaitDeadlineAt = Date.now() + initWaitBudgetMs;
+          const awaitInitStreamSlot = async (opts: { forceQueue: boolean; waitMs: number }) => {
+            let markedStreamWaiting = false;
+            const markStreamWaiting = (waiting: boolean) => {
+              if (waiting === markedStreamWaiting) {
+                return;
+              }
+              markedStreamWaiting = waiting;
+              setHarnessSessionStreamWaiting(sessionKey, waiting);
+            };
+            try {
+              const result = await waitForNodeProcessStreamSlot({
+                nodeId: explicitResumeStreamTarget.nodeId,
+                computerName: explicitResumeStreamTarget.computerName,
+                owner: sessionKey,
+                waitMs: opts.waitMs,
+                ...(explicitResumeStreamTarget.cap !== undefined ? { cap: explicitResumeStreamTarget.cap } : {}),
+                ...(opts.forceQueue ? { forceQueue: true } : {}),
+                alreadyReclaimed: streamReclaimed,
+                connected: explicitResumeStreamTarget.isConnected,
+                signal: initWaitAbortController.signal,
+                ...(this.deps.streamSlotPollMs !== undefined ? { pollMs: this.deps.streamSlotPollMs } : {}),
+                onWaiting: async (info) => {
+                  markStreamWaiting(true);
+                  const waitInfo: HarnessSeatWaitInfo = {
+                    resource: `stream:${explicitResumeStreamTarget.nodeId}`,
+                    seats: info.cap,
+                    held: info.held,
+                    position: info.position,
+                    ahead: info.ahead,
+                    message: info.message,
+                  };
+                  initWaitStatusLine = waitInfo.message;
+                  await this.writeSeatWaitRowStatus({
+                    cfg: input.cfg,
+                    sessionKey,
+                    status: "waiting",
+                    statusLine: waitInfo.message,
+                  });
+                  if (input.onWaiting) {
+                    await input.onWaiting(waitInfo);
+                  }
+                },
+                onGranted: async () => {
+                  markStreamWaiting(false);
+                  const prev = initWaitStatusLine;
+                  initWaitStatusLine = undefined;
+                  await this.clearSeatWaitRowStatus({
+                    cfg: input.cfg,
+                    sessionKey,
+                    previousStatusLine: prev,
+                  });
+                },
+              });
+              if (result.granted) {
+                if (result.reclaimed) {
+                  streamReclaimed = true;
+                }
+                return;
+              }
+              if (result.reason === "timeout") {
+                throw new AcpRuntimeError("ACP_SESSION_INIT_FAILED", result.message, {
+                  cause: new NodeProcessStreamError(SIDEKICK_STREAM_LIMIT, result.message),
+                });
+              }
+              throw new AcpRuntimeError("ACP_SESSION_INIT_FAILED", result.message);
+            } finally {
+              markStreamWaiting(false);
+            }
+          };
+          try {
+            if (seatClaim.status === "queued") {
+              const acquired = await acquireHarnessSeatForProcess({
+                sessionKey,
+                signal: initWaitAbortController.signal,
+                onWaiting: async (wait) => {
+                  initWaitStatusLine = wait.message;
+                  await this.writeSeatWaitRowStatus({
+                    cfg: input.cfg,
+                    sessionKey,
+                    status: "waiting",
+                    statusLine: wait.message,
+                  });
+                  if (input.onWaiting) {
+                    await input.onWaiting(wait);
+                  }
+                },
+                onGranted: async () => {
+                  seatWait = undefined;
+                  const prev = initWaitStatusLine;
+                  initWaitStatusLine = undefined;
+                  await this.clearSeatWaitRowStatus({
+                    cfg: input.cfg,
+                    sessionKey,
+                    previousStatusLine: prev,
+                  });
+                },
+              });
+              if (acquired.generation !== undefined) {
+                initSeatGeneration = acquired.generation;
+              }
+              seatWait = undefined;
+            }
+            await awaitInitStreamSlot({
+              forceQueue: false,
+              waitMs: Math.max(0, initWaitDeadlineAt - Date.now()),
+            });
+            for (;;) {
+              try {
+                handle = await withAcpRuntimeErrorBoundary({
+                  run: async () =>
+                    await runtime.ensureSession({
+                      sessionKey,
+                      agent,
+                      mode: input.mode,
+                      resumeSessionId: input.resumeSessionId,
+                      waitForComputer: { maxWaitMs: 0, signal: initWaitAbortController.signal },
+                      ...harnessEnsureInputs({ start, cwd: requestedCwd, delivered }),
+                    }),
+                  fallbackCode: "ACP_SESSION_INIT_FAILED",
+                  fallbackMessage: "Could not initialize ACP session runtime.",
+                });
+                break;
+              } catch (ensureError) {
+                if (
+                  isSidekickStreamLimitError(ensureError) &&
+                  !initWaitAbortController.signal.aborted &&
+                  explicitResumeStreamTarget.isConnected() &&
+                  Date.now() < initWaitDeadlineAt
+                ) {
+                  releaseNodeProcessStreamSlotReservation(explicitResumeStreamTarget.nodeId, sessionKey);
+                  await awaitInitStreamSlot({
+                    forceQueue: true,
+                    waitMs: Math.max(0, initWaitDeadlineAt - Date.now()),
+                  });
+                  continue;
+                }
+                throw ensureError;
+              }
+            }
+          } finally {
+            releaseNodeProcessStreamSlotReservation(explicitResumeStreamTarget.nodeId, sessionKey);
+            if (input.signal) {
+              input.signal.removeEventListener("abort", onCallerAbortInitWait);
+            }
+            if (this.seatWaitAbortBySession.get(actorKey) === initWaitAbortController) {
+              this.seatWaitAbortBySession.delete(actorKey);
+            }
+            if (initWaitStatusLine) {
+              const prev = initWaitStatusLine;
+              initWaitStatusLine = undefined;
+              await this.clearSeatWaitRowStatus({
+                cfg: input.cfg,
+                sessionKey,
+                previousStatusLine: prev,
+              });
+            }
+          }
+        } else {
+          handle = await withAcpRuntimeErrorBoundary({
+            run: async () =>
+              await runtime.ensureSession({
+                sessionKey,
+                agent,
+                mode: input.mode,
+                resumeSessionId: input.resumeSessionId,
+                ...harnessEnsureInputs({ start, cwd: requestedCwd, delivered }),
+              }),
+            fallbackCode: "ACP_SESSION_INIT_FAILED",
+            fallbackMessage: "Could not initialize ACP session runtime.",
+          });
+        }
       } catch (error) {
         disconnectHarnessSessionMcp(sessionKey);
         this.endHarnessEndpointKey(sessionKey);
@@ -1098,8 +1300,7 @@ export class AcpSessionManager {
           });
         throw error;
       }
-      const agentDef = harnessDefinitionOf(agent);
-      if (!seatWait && start.computer && agentDef && harnessUsesOwnProcess(agentDef)) {
+      if (!explicitResumeId && !seatWait && start.computer && agentDef && harnessUsesOwnProcess(agentDef)) {
         const streamPreview = previewNodeProcessStreamWait({
           nodeId: start.computer.nodeId,
           computerName: start.computer.name,
