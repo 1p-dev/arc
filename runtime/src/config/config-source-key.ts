@@ -51,8 +51,13 @@ import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { agentsDirFingerprint } from "./agent-files.js";
 
 const CONFIG_SOURCE_GENERATION_KEY = Symbol.for("player-one.config.source-generation");
+const CONFIG_CACHE_GENERATION_KEY = Symbol.for("player-one.config.cache-generation");
 
 const state = resolveGlobalSingleton<{ generation: number }>(CONFIG_SOURCE_GENERATION_KEY, () => ({
+  generation: 0,
+}));
+
+const cacheState = resolveGlobalSingleton<{ generation: number }>(CONFIG_CACHE_GENERATION_KEY, () => ({
   generation: 0,
 }));
 
@@ -68,6 +73,20 @@ export function noteConfigSourcesChanged(): void {
 /** Process-wide monotonic counter bumped on every committed config write. */
 export function getConfigSourcesGeneration(): number {
   return state.generation;
+}
+
+/**
+ * Record that the in-process config cache or runtime config snapshot was
+ * cleared or replaced (config reload, snapshot update, SIGUSR1 restart, or
+ * explicit cache clear).
+ */
+export function noteConfigCacheCleared(): void {
+  cacheState.generation += 1;
+}
+
+/** Process-wide monotonic counter bumped whenever `clearConfigCache()` runs. */
+export function getConfigCacheGeneration(): number {
+  return cacheState.generation;
 }
 
 /**

@@ -11,9 +11,10 @@ import {
   setProviderExtensionInstalledResolver,
   type ProviderExtensionInstalledCredType,
 } from "../canon/provider-extension-installed.js";
-import { curatedProviderFileId } from "../catalog/curated-models.js";
+import { curatedCatalogueRevision, curatedProviderFileId } from "../catalog/curated-models.js";
 import { curatedProviderRoutingKinds } from "../catalog/provider-offers.js";
-import { loadConfig, type PlayerOneConfig } from "../config/config.js";
+import { getConfigCacheGeneration, getConfigSourcesGeneration } from "../config/config-source-key.js";
+import { getRuntimeConfigSnapshot, loadConfig, type PlayerOneConfig } from "../config/config.js";
 import { setUsageProviderResolver } from "../infra/provider-usage.shared.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { ownsConnectableProviderType } from "./catalogue-hook-providers.js";
@@ -135,6 +136,13 @@ function resolveEffectiveManifestConfig(config?: PluginLoadOptions["config"]): P
   if (config !== undefined) {
     return config;
   }
+  // Manifest selection reads `plugins` (and channel enablement), never `models.providers`.
+  // Reading the pinned runtime config snapshot directly avoids running `applyProvidersOverlay`
+  // (`readProviders()` SQLite query) on every cached `isProviderExtensionInstalled` lookup.
+  const snapshot = typeof getRuntimeConfigSnapshot === "function" ? getRuntimeConfigSnapshot() : null;
+  if (snapshot) {
+    return snapshot;
+  }
   try {
     return loadConfig();
   } catch {
@@ -165,19 +173,98 @@ export function isPluginIncludedForManifestRead(
   }).enabled;
 }
 
-function selectActiveProviderManifests(params: {
-  config?: PluginLoadOptions["config"];
-  workspaceDir?: string;
-  env?: PluginLoadOptions["env"];
-}): {
+type ActiveProviderManifestSelection = {
   registry: PluginManifestRegistry;
   effectiveConfig: PlayerOneConfig;
   normalizedPluginsConfig: NormalizedPluginsConfig;
   orderedActive: PluginManifestRecord[];
   /** Unfiltered active manifests before narrowing operator packs to runtime registrations (for fail-closed security guards). */
   orderedActiveDeclared: PluginManifestRecord[];
-} {
-  const effectiveConfig = resolveEffectiveManifestConfig(params.config);
+};
+
+type CachedActiveProviderManifestsEntry = {
+  manifestGen: number;
+  manifestExpiresAt: number;
+  operatorSet: OperatorExtensionSet;
+  operatorRegistrationGen: number;
+  configSourcesGen: number;
+  configCacheGen: number;
+  catalogueRevision: number;
+  envRootsKey: string;
+  /**
+   * True when the entry was built from the pinned runtime config snapshot: its plugins block is keyed by
+   * object reference plus `configCacheGen` (the snapshot is replaced, never mutated), with no serialisation.
+   * Otherwise it is keyed by `pluginsJson`.
+   */
+  pinned: boolean;
+  pluginsRef: PlayerOneConfig["plugins"];
+  pluginsJson: string | null;
+  selection: ActiveProviderManifestSelection;
+  /** Per-snapshot memo for `isProviderExtensionInstalled(providerId, credType)`. */
+  installedByKey: Map<string, boolean>;
+};
+
+type ActiveProviderManifestsCacheState = {
+  entry: CachedActiveProviderManifestsEntry | null;
+  selectionCount: number;
+};
+
+const ACTIVE_PROVIDER_MANIFESTS_CACHE_KEY = Symbol.for("player-one.plugins.active-provider-manifests-cache");
+
+function activeProviderManifestsCache(): ActiveProviderManifestsCacheState {
+  return resolveGlobalSingleton<ActiveProviderManifestsCacheState>(ACTIVE_PROVIDER_MANIFESTS_CACHE_KEY, () => ({
+    entry: null,
+    selectionCount: 0,
+  }));
+}
+
+/** Test helper: drop the active provider manifests snapshot cache and reset its selection counter. */
+export function clearActiveProviderManifestsCacheForTests(): void {
+  const cache = activeProviderManifestsCache();
+  cache.entry = null;
+  cache.selectionCount = 0;
+}
+
+/** Test helper: count uncached active provider manifest selections performed. */
+export function getActiveProviderManifestSelectionCountForTests(): number {
+  return activeProviderManifestsCache().selectionCount;
+}
+
+function isPluginManifestCacheEnabledForEnv(env: NodeJS.ProcessEnv): boolean {
+  if (env.PLAYER_ONE_DISABLE_PLUGIN_MANIFEST_CACHE?.trim()) {
+    return false;
+  }
+  const raw = env.PLAYER_ONE_PLUGIN_MANIFEST_CACHE_MS?.trim();
+  if (raw === "" || raw === "0") {
+    return false;
+  }
+  if (!raw) {
+    return true;
+  }
+  const parsed = Number.parseInt(raw, 10);
+  return !Number.isFinite(parsed) || parsed > 0;
+}
+
+function serializePluginsConfigForCacheKey(plugins: PlayerOneConfig["plugins"]): string | null {
+  if (plugins === undefined) {
+    return "undefined";
+  }
+  try {
+    return JSON.stringify(plugins);
+  } catch {
+    return null;
+  }
+}
+
+function selectActiveProviderManifestsUncached(
+  params: {
+    config?: PluginLoadOptions["config"];
+    workspaceDir?: string;
+    env?: PluginLoadOptions["env"];
+  },
+  effectiveConfig: PlayerOneConfig,
+): ActiveProviderManifestSelection {
+  activeProviderManifestsCache().selectionCount += 1;
   const normalizedPluginsConfig = normalizePluginsConfig(effectiveConfig.plugins);
   const registry = loadPluginManifestRegistry({
     config: effectiveConfig,
@@ -220,6 +307,96 @@ function selectActiveProviderManifests(params: {
   return { registry, effectiveConfig, normalizedPluginsConfig, orderedActive, orderedActiveDeclared };
 }
 
+function resolveEnvRootsCacheKey(env: NodeJS.ProcessEnv): string {
+  return `${env.PLAYER_ONE_STATE_DIR ?? ""}\0${env.PLAYER_ONE_CONFIG_DIR ?? ""}\0${env.PLAYER_ONE_CONFIG_PATH ?? ""}\0${env.PLAYER_ONE_BUNDLED_PLUGINS_DIR ?? ""}`;
+}
+
+function selectActiveProviderManifestsSnapshot(params: {
+  config?: PluginLoadOptions["config"];
+  workspaceDir?: string;
+  env?: PluginLoadOptions["env"];
+}): {
+  selection: ActiveProviderManifestSelection;
+  installedByKey?: Map<string, boolean>;
+} {
+  const effectiveConfig = resolveEffectiveManifestConfig(params.config);
+  const canCache = !params.workspaceDir && !params.env && isPluginManifestCacheEnabledForEnv(process.env);
+  if (!canCache) {
+    return { selection: selectActiveProviderManifestsUncached(params, effectiveConfig) };
+  }
+  const pinned =
+    params.config === undefined &&
+    typeof getRuntimeConfigSnapshot === "function" &&
+    effectiveConfig === getRuntimeConfigSnapshot();
+  const pluginsRef = effectiveConfig.plugins;
+  // A large plugins block costs more to stringify than a lookup saves, so the pinned snapshot skips it.
+  const pluginsJson = pinned ? null : serializePluginsConfigForCacheKey(pluginsRef);
+  if (!pinned && pluginsJson === null) {
+    return { selection: selectActiveProviderManifestsUncached(params, effectiveConfig) };
+  }
+  const cache = activeProviderManifestsCache();
+  const manifestBox = getManifestRegistryGenerationBox();
+  const operatorSet = getOperatorExtensions();
+  const operatorRegistrationGen = getOperatorPluginRegistrationGeneration();
+  const configSourcesGen = getConfigSourcesGeneration();
+  const configCacheGen = getConfigCacheGeneration();
+  const catalogueRevision = curatedCatalogueRevision();
+  const envRootsKey = resolveEnvRootsCacheKey(process.env);
+  const now = Date.now();
+  const cached = cache.entry;
+  if (
+    cached &&
+    manifestBox.value > 0 &&
+    cached.manifestGen === manifestBox.value &&
+    cached.manifestExpiresAt > now &&
+    cached.operatorSet === operatorSet &&
+    cached.operatorRegistrationGen === operatorRegistrationGen &&
+    cached.configSourcesGen === configSourcesGen &&
+    cached.configCacheGen === configCacheGen &&
+    cached.catalogueRevision === catalogueRevision &&
+    cached.envRootsKey === envRootsKey &&
+    cached.pinned === pinned &&
+    (pinned ? cached.pluginsRef === pluginsRef : cached.pluginsJson === pluginsJson)
+  ) {
+    return { selection: cached.selection, installedByKey: cached.installedByKey };
+  }
+
+  const selection = selectActiveProviderManifestsUncached(params, effectiveConfig);
+  // Read post-build manifest and operator-registration generations so lazy
+  // manifest loading or `ensureOperatorPluginRegistrations` on call #1 lands
+  // in the cache and call #2 hits immediately.
+  const postManifestBox = getManifestRegistryGenerationBox();
+  if (postManifestBox.value > 0 && postManifestBox.expiresAt > Date.now()) {
+    const installedByKey = new Map<string, boolean>();
+    cache.entry = {
+      manifestGen: postManifestBox.value,
+      manifestExpiresAt: postManifestBox.expiresAt,
+      operatorSet: getOperatorExtensions(),
+      operatorRegistrationGen: getOperatorPluginRegistrationGeneration(),
+      configSourcesGen: getConfigSourcesGeneration(),
+      configCacheGen: getConfigCacheGeneration(),
+      catalogueRevision: curatedCatalogueRevision(),
+      envRootsKey,
+      pinned,
+      pluginsRef,
+      pluginsJson,
+      selection,
+      installedByKey,
+    };
+    return { selection, installedByKey };
+  }
+  cache.entry = null;
+  return { selection };
+}
+
+function selectActiveProviderManifests(params: {
+  config?: PluginLoadOptions["config"];
+  workspaceDir?: string;
+  env?: PluginLoadOptions["env"];
+}): ActiveProviderManifestSelection {
+  return selectActiveProviderManifestsSnapshot(params).selection;
+}
+
 /**
  * Active provider manifest records in precedence order (`operatorExtension` >
  * `bundled` > enabled non-bundled), with same-id bundled plugins shadowed by
@@ -233,7 +410,7 @@ export function selectActiveProviderManifestRecords(
     env?: PluginLoadOptions["env"];
   } = {},
 ): PluginManifestRecord[] {
-  return selectActiveProviderManifests(params).orderedActive;
+  return [...selectActiveProviderManifests(params).orderedActive];
 }
 
 /**
@@ -438,17 +615,27 @@ export function isProviderExtensionInstalled(
   if (isRuntimeNativeProvider(normalizedProvider)) {
     return credType === undefined || credType === "api_key";
   }
-  const { orderedActive } = selectActiveProviderManifests(params);
+  const { selection, installedByKey } = selectActiveProviderManifestsSnapshot(params);
+  const cacheKey = credType ? `${normalizedProvider}\0${credType}` : normalizedProvider;
+  const cachedVerdict = installedByKey?.get(cacheKey);
+  if (cachedVerdict !== undefined) {
+    return cachedVerdict;
+  }
+  const { orderedActive } = selection;
   const effective = resolveEffectiveManifestPluginsForProvider({ normalizedProvider, orderedActive });
+  const recordVerdict = (verdict: boolean): boolean => {
+    installedByKey?.set(cacheKey, verdict);
+    return verdict;
+  };
   if (effective.length === 0) {
-    return false;
+    return recordVerdict(false);
   }
   const hasOwner = effective.some((plugin) => pluginOwnsProvider(plugin, normalizedProvider));
   if (!hasOwner) {
-    return false;
+    return recordVerdict(false);
   }
   if (credType === undefined) {
-    return true;
+    return recordVerdict(true);
   }
   const matchesSignIn = (predicate: (caps: ProviderSignInCapabilities | undefined) => boolean) =>
     effective.some((plugin) =>
@@ -470,34 +657,34 @@ export function isProviderExtensionInstalled(
     );
 
   if (credType === "oauth") {
-    return (
+    return recordVerdict(
       matchesSignIn((caps) => Boolean(caps?.webOAuth || caps?.refreshOAuth || caps?.accountIdentity)) ||
-      matchesAuthChoiceKind("oauth") ||
-      matchesConnectCardAuth("oauth")
+        matchesAuthChoiceKind("oauth") ||
+        matchesConnectCardAuth("oauth"),
     );
   }
   if (credType === "device_code") {
-    return (
+    return recordVerdict(
       matchesSignIn((caps) => Boolean(caps?.deviceSignIn)) ||
-      matchesAuthChoiceKind("device_code") ||
-      matchesConnectCardAuth("device_code")
+        matchesAuthChoiceKind("device_code") ||
+        matchesConnectCardAuth("device_code"),
     );
   }
   if (credType === "token") {
-    return matchesAuthChoiceKind("token") || matchesConnectCardAuth("token");
+    return recordVerdict(matchesAuthChoiceKind("token") || matchesConnectCardAuth("token"));
   }
   if (credType === "machine") {
-    return matchesSignIn((caps) => Boolean(normalizeHarnessKey(caps?.harnessSignIn)));
+    return recordVerdict(matchesSignIn((caps) => Boolean(normalizeHarnessKey(caps?.harnessSignIn))));
   }
   // api_key: supported if explicitly declared, keyless/catalogWithoutAuth, or the owning plugin lists no auth choices.
   const anyChoicesDeclared = effective.some((plugin) =>
     (plugin.providerAuthChoices ?? []).some((choice) => normalizeProviderId(choice.provider) === normalizedProvider),
   );
-  return (
+  return recordVerdict(
     matchesAuthChoiceKind("api_key") ||
-    matchesConnectCardAuth("api_key") ||
-    effective.some((plugin) => plugin.providerCatalogWithoutAuth === true) ||
-    !anyChoicesDeclared
+      matchesConnectCardAuth("api_key") ||
+      effective.some((plugin) => plugin.providerCatalogWithoutAuth === true) ||
+      !anyChoicesDeclared,
   );
 }
 
@@ -572,8 +759,15 @@ export function resolveProviderUsagePluginScope(params: {
 
 const MANIFEST_REGISTRY_GENERATION_KEY = Symbol.for("player-one.plugins.manifest-registry-generation");
 
+function getManifestRegistryGenerationBox(): { value: number; expiresAt: number } {
+  return resolveGlobalSingleton<{ value: number; expiresAt: number }>(MANIFEST_REGISTRY_GENERATION_KEY, () => ({
+    value: 0,
+    expiresAt: 0,
+  }));
+}
+
 function getManifestRegistryGeneration(): number {
-  return resolveGlobalSingleton<{ value: number }>(MANIFEST_REGISTRY_GENERATION_KEY, () => ({ value: 0 })).value;
+  return getManifestRegistryGenerationBox().value;
 }
 
 type CachedUsageProviderSnapshot = {
