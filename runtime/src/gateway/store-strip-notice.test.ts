@@ -115,7 +115,9 @@ describe("store-strip operator alert", () => {
     expect(withoutUndo).toContain(
       "**Your accounts were rewritten by an older program, and Arc couldn't put everything back.**",
     );
-    expect(withoutUndo).toContain("Pay-per-use accounts are now used for chat only when you pick them.");
+    expect(withoutUndo).toContain(
+      "Accounts that bill per use are now used for chat, and for work agents do on their own, only when you pick them.",
+    );
     expect(withoutUndo).not.toContain("Arc undid the automatic yeses");
 
     const restarted: StoreHealEvent = {
@@ -126,7 +128,7 @@ describe("store-strip operator alert", () => {
     };
     const withUndo = formatStoreStripAlertMessage(restarted);
     expect(withUndo).toContain(
-      "Pay-per-use accounts are now used for chat only when you pick them, and Arc undid the automatic yeses a restart gave them.",
+      "Accounts that bill per use are now used for chat, and for work agents do on their own, only when you pick them, and Arc undid the automatic yeses a restart gave them.",
     );
   });
 

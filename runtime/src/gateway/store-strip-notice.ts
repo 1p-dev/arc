@@ -172,7 +172,7 @@ export function formatStoreStripAlertMessage(event: StoreHealEvent, disarmedProg
     event.droppedChatBillingStamps > 0 ? ", and Arc undid the automatic yeses a restart gave them" : "";
   return [
     "**Your accounts were rewritten by an older program, and Arc couldn't put everything back.**",
-    `${cause} saved your account list in an older format before this update. That format has no room for your account settings, so it dropped them. Your accounts and sign-in keys are still there. Pay-per-use accounts are now used for chat only when you pick them${undoClause}. Please check in Accounts where each account is used, which accounts your agents may use, and any sign-ins held on a computer (such as Antigravity), and sign those in again. If it happens again, tell support which program you ran.`,
+    `${cause} saved your account list in an older format before this update. That format has no room for your account settings, so it dropped them. Your accounts and sign-in keys are still there. Accounts that bill per use are now used for chat, and for work agents do on their own, only when you pick them${undoClause}. Please check in Accounts where each account is used, which accounts your agents may use, and any sign-ins held on a computer (such as Antigravity), and sign those in again. If it happens again, tell support which program you ran.`,
   ].join("\n");
 }
 
