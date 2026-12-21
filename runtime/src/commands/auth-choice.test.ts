@@ -52,7 +52,7 @@ import {
   setupAuthTestEnv,
 } from "./test-wizard-helpers.js";
 
-// The Claude sign-in add-on, which a public tree leaves out: its tests skip themselves without it.
+// The Claude sign-in add-on, which a public tree leaves out: registered here only when present.
 const anthropicSubscriptionPlugin = await loadOptionalAddonPlugin<typeof anthropicPlugin>("anthropic-subscription");
 
 // The providers' defaults are their recommended catalogue rows, read by role.

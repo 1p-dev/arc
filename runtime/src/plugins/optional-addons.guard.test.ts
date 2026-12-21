@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import {
   ADDON_DEPENDENT_TESTS,
@@ -37,17 +38,106 @@ function walk(dir: string, out: string[] = []): string[] {
   return out;
 }
 
+const REGEX_PRECEDING_TOKENS = new Set<ts.SyntaxKind>([
+  ts.SyntaxKind.OpenParenToken,
+  ts.SyntaxKind.OpenBracketToken,
+  ts.SyntaxKind.OpenBraceToken,
+  ts.SyntaxKind.CommaToken,
+  ts.SyntaxKind.SemicolonToken,
+  ts.SyntaxKind.ColonToken,
+  ts.SyntaxKind.QuestionToken,
+  ts.SyntaxKind.EqualsToken,
+  ts.SyntaxKind.PlusEqualsToken,
+  ts.SyntaxKind.MinusEqualsToken,
+  ts.SyntaxKind.AsteriskEqualsToken,
+  ts.SyntaxKind.SlashEqualsToken,
+  ts.SyntaxKind.PercentEqualsToken,
+  ts.SyntaxKind.ExclamationToken,
+  ts.SyntaxKind.TildeToken,
+  ts.SyntaxKind.AmpersandToken,
+  ts.SyntaxKind.AmpersandAmpersandToken,
+  ts.SyntaxKind.BarToken,
+  ts.SyntaxKind.BarBarToken,
+  ts.SyntaxKind.QuestionQuestionToken,
+  ts.SyntaxKind.CaretToken,
+  ts.SyntaxKind.PlusToken,
+  ts.SyntaxKind.MinusToken,
+  ts.SyntaxKind.AsteriskToken,
+  ts.SyntaxKind.PercentToken,
+  ts.SyntaxKind.LessThanToken,
+  ts.SyntaxKind.LessThanEqualsToken,
+  ts.SyntaxKind.GreaterThanToken,
+  ts.SyntaxKind.GreaterThanEqualsToken,
+  ts.SyntaxKind.EqualsEqualsToken,
+  ts.SyntaxKind.EqualsEqualsEqualsToken,
+  ts.SyntaxKind.ExclamationEqualsToken,
+  ts.SyntaxKind.ExclamationEqualsEqualsToken,
+  ts.SyntaxKind.EqualsGreaterThanToken,
+  ts.SyntaxKind.ReturnKeyword,
+  ts.SyntaxKind.CaseKeyword,
+  ts.SyntaxKind.ThrowKeyword,
+  ts.SyntaxKind.InKeyword,
+  ts.SyntaxKind.OfKeyword,
+  ts.SyntaxKind.TypeOfKeyword,
+  ts.SyntaxKind.VoidKeyword,
+  ts.SyntaxKind.DeleteKeyword,
+  ts.SyntaxKind.AwaitKeyword,
+  ts.SyntaxKind.YieldKeyword,
+  ts.SyntaxKind.ElseKeyword,
+  ts.SyntaxKind.DoKeyword,
+  ts.SyntaxKind.NewKeyword,
+  ts.SyntaxKind.TemplateHead,
+  ts.SyntaxKind.TemplateMiddle,
+]);
+
 /**
- * Source without its comments, which may name a folder without using it: a block comment goes where it sits (a line
- * after one keeps its code), and so does a whole-line `//` comment. A block comment opens only at a line start or after
- * whitespace or `;`, so a glob string such as `"src/*.ts"` opens none; a `//` after code stays, since a URL has one too.
+ * Source without its comments, stripped with the TypeScript scanner so strings, template literals, and regexes
+ * containing `/*` or `//` never fool the comment stripper.
  */
 function codeOf(source: string): string {
-  return source
-    .replace(/(^|[\s;])\/\*[\s\S]*?\*\//gmu, "$1")
-    .split("\n")
-    .filter((line) => !/^\s*\/\//u.test(line))
-    .join("\n");
+  const scanner = ts.createScanner(ts.ScriptTarget.Latest, false, ts.LanguageVariant.Standard, source);
+  const chunks: string[] = [];
+  const templateBraceDepths: number[] = [];
+  let prevSignificant: ts.SyntaxKind | null = null;
+
+  for (;;) {
+    let token = scanner.scan();
+    if (token === ts.SyntaxKind.EndOfFileToken) {
+      break;
+    }
+    if (token === ts.SyntaxKind.SingleLineCommentTrivia) {
+      continue;
+    }
+    if (token === ts.SyntaxKind.MultiLineCommentTrivia) {
+      chunks.push(" ");
+      continue;
+    }
+    if (
+      token === ts.SyntaxKind.SlashToken &&
+      (prevSignificant === null || REGEX_PRECEDING_TOKENS.has(prevSignificant))
+    ) {
+      token = scanner.reScanSlashToken();
+    } else if (token === ts.SyntaxKind.TemplateHead) {
+      templateBraceDepths.push(0);
+    } else if (token === ts.SyntaxKind.OpenBraceToken && templateBraceDepths.length > 0) {
+      templateBraceDepths[templateBraceDepths.length - 1] += 1;
+    } else if (token === ts.SyntaxKind.CloseBraceToken && templateBraceDepths.length > 0) {
+      const top = templateBraceDepths[templateBraceDepths.length - 1];
+      if (top > 0) {
+        templateBraceDepths[templateBraceDepths.length - 1] = top - 1;
+      } else {
+        token = scanner.reScanTemplateToken(false);
+        if (token === ts.SyntaxKind.TemplateTail) {
+          templateBraceDepths.pop();
+        }
+      }
+    }
+    chunks.push(source.slice(scanner.getTokenPos(), scanner.getTextPos()));
+    if (token !== ts.SyntaxKind.WhitespaceTrivia && token !== ts.SyntaxKind.NewLineTrivia) {
+      prevSignificant = token;
+    }
+  }
+  return chunks.join("");
 }
 
 type AddonPattern = {
@@ -112,6 +202,9 @@ const EXEMPT: Readonly<Record<string, Partial<Record<AddonPattern["name"], strin
 
 /** The add-ons a source file needs, by `patternsFor`, leaving out the patterns `exempt` names. */
 function addonsReferenced(source: string, exempt: Partial<Record<AddonPattern["name"], string>> = {}): Set<string> {
+  if (!OPTIONAL_ADDON_IDS.some((id) => source.includes(id))) {
+    return new Set();
+  }
   const code = codeOf(source);
   const found = new Set<string>();
   for (const id of OPTIONAL_ADDON_IDS) {
@@ -124,6 +217,9 @@ function addonsReferenced(source: string, exempt: Partial<Record<AddonPattern["n
 
 /** The add-ons a source file names in a module specifier, which no per-test gate can excuse. */
 function importsStatically(source: string): Set<string> {
+  if (!OPTIONAL_ADDON_IDS.some((id) => source.includes(id))) {
+    return new Set();
+  }
   const code = codeOf(source);
   return new Set(
     OPTIONAL_ADDON_IDS.filter((id) =>
@@ -137,6 +233,9 @@ function importsStatically(source: string): Set<string> {
  * excuses every pattern but `specifier`: a static import loads with the file, before any test can skip.
  */
 function gatesOn(source: string, id: string): boolean {
+  if (!source.includes(`isOptionalAddonPresent("${id}")`)) {
+    return false;
+  }
   return codeOf(source).includes(`isOptionalAddonPresent("${id}")`);
 }
 
@@ -258,6 +357,8 @@ describe("optional bundled add-ons", () => {
       "a template literal with an id variable": `const addon = "${id}";\nfs.existsSync(path.join(ROOT, \`extensions/\${addon}/index.ts\`));`,
       "an import after a block comment": `/* the add-on */ import plugin from "../../extensions/${id}/index.js";`,
       "an import between glob strings": `const a = "src/*.ts";\nimport plugin from "../../extensions/${id}/index.js";\nconst b = "lib/*/";`,
+      "an import after a string containing space-slash-star": `const a = "a /*.ts";\nimport plugin from "../../extensions/${id}/index.js";\nconst b = "*/";`,
+      "an import after a template literal tail containing space-slash-star": `const a = \`x \${y} /*\`;\nimport plugin from "../../extensions/${id}/index.js";\nconst b = \`*/\`;`,
     };
     const missed = Object.entries(spellings)
       .filter(([, source]) => !addonsReferenced(source).has(id))
@@ -268,6 +369,7 @@ describe("optional bundled add-ons", () => {
       "a public extension": `import plugin from "../../extensions/anthropic/index.js";`,
       "a longer folder name": `import plugin from "../../extensions/${id}-extra/index.js";`,
       "a line comment": `// stageRealExtension("${id}", target);`,
+      "a trailing line comment": `const x = 1; // stageRealExtension("${id}", target);`,
       "a block comment": `/**\n * import x from "../extensions/${id}/index.js";\n */`,
       "the id as plain text": `expect(row.provider).toBe("${id}");`,
     };
