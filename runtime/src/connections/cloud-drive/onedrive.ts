@@ -50,11 +50,12 @@ const ONEDRIVE_API = [
     // token needed (`@content.downloadUrl` is the older OneDrive API's name for it). A thumbnail's
     // link carries a token of its own for hours, and the large one shows a page or a picture
     // clearly: from `$expand=thumbnails` anywhere, and from the thumbnails calls themselves. A
-    // preview call answers with a viewer link (`getUrl`) that opens the file with no sign-in too.
+    // preview call answers with a viewer that acts as the connected account for whoever opens it:
+    // `getUrl`, or `postUrl` with the form fields in `postParameters`.
     tokenFreeLinks: [
       { keys: ["@microsoft.graph.downloadUrl", "@content.downloadUrl", "thumbnails"] },
       { keys: ["url"], onPathsWith: "/thumbnails" },
-      { keys: ["getUrl"], onPathsWith: "/preview" },
+      { keys: ["getUrl", "postUrl", "postParameters"], onPathsWith: "/preview" },
     ],
   },
 ];
