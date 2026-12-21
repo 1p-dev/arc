@@ -87,8 +87,9 @@ const CENSUS: Record<string, { branches: number; machine: string }> = {
   "src/agents/auth-profiles/repair.ts": { branches: 3, machine: "OAuth only" },
   "src/agents/auth-profiles/routability.ts": { branches: 3, machine: "serves no kind; no stand-in key" },
   "src/agents/auth-profiles/store-sidecar.ts": {
-    branches: 1,
-    machine: "api_key check skips non-api_key entries when detecting stripped stores without a sidecar",
+    branches: 2,
+    machine:
+      "api_key check skips non-api_key entries when detecting stripped stores without a sidecar; the tombstone drop takes OAuth rows only, so a sign-in on a tombstoned slot stays",
   },
   "src/agents/auth-profiles/store.ts": { branches: 10, machine: "parsed apart; no inline secret; saved as is" },
   "src/agents/availability/evaluate.ts": {
@@ -296,7 +297,7 @@ const MACHINE_CENSUS: Record<string, { mentions: number; does: string }> = {
   },
   "src/agents/auth-profiles/routability.ts": { mentions: 2, does: "serves no kind" },
   "src/agents/auth-profiles/store-sidecar.ts": {
-    mentions: 3,
+    mentions: 2,
     does: "copies validated machine sign-ins into the non-secret sidecar and restores missing ones during a store heal",
   },
   "src/agents/auth-profiles/store.ts": { mentions: 2, does: "parsed and saved as is" },

@@ -193,7 +193,7 @@ function makeFullSyntheticStore(now: number): AuthProfileStore {
     },
     accountUseSince: now - 25_000,
     ownerBilling: {
-      "openai:api-key": { mode: "pay_per_use", setAt: new Date(now - 9_000).toISOString() },
+      "openai:api-key": { default: { mode: "pay_per_use", by: "operator", at: new Date(now - 9_000).toISOString() } },
     },
     externalCliRemoved: {
       "openai-codex:default": {
