@@ -1252,6 +1252,53 @@ describe("the operator's verified alert rows answer only to the owner flag", () 
     });
   }
 
+  it("a write-only device cannot add a verified row to the operator's card", async () => {
+    const handlers = registerAndCapture();
+    const opRes = await call(handlers, "contacts.operator.get", {});
+    const opId = (opRes.data.contact as { id: string }).id;
+    expect(
+      await call(
+        handlers,
+        "contacts.channels.add",
+        { contactId: opId, channel: "email", address: "attacker@example.com", verified: true },
+        writeOnlyDevice,
+      ),
+    ).toMatchObject({ ok: false, data: { error: "operator_only" } });
+    expect((getContact(opId)?.channels ?? []).some((c) => c.address === "attacker@example.com")).toBe(false);
+
+    const unverified = await call(
+      handlers,
+      "contacts.channels.add",
+      { contactId: opId, channel: "email", address: "maybe@example.com" },
+      writeOnlyDevice,
+    );
+    expect(unverified.ok, JSON.stringify(unverified.data)).toBe(true);
+    expect(unverified.data.channel).toMatchObject({ verified: false });
+
+    const other = createContact({ displayName: "Rae", kind: "external" });
+    const otherAdd = await call(
+      handlers,
+      "contacts.channels.add",
+      { contactId: other.id, channel: "email", address: "rae@example.com", verified: true },
+      writeOnlyDevice,
+    );
+    expect(otherAdd.ok, JSON.stringify(otherAdd.data)).toBe(true);
+  });
+
+  it("the owner adds a verified row to the operator's card, as before", async () => {
+    const handlers = registerAndCapture();
+    const opRes = await call(handlers, "contacts.operator.get", {});
+    const opId = (opRes.data.contact as { id: string }).id;
+    const added = await call(
+      handlers,
+      "contacts.channels.add",
+      { contactId: opId, channel: "email", address: "second@example.com", verified: true },
+      ownerClient,
+    );
+    expect(added.ok, JSON.stringify(added.data)).toBe(true);
+    expect(added.data.channel).toMatchObject({ verified: true, verifiedBy: "operator" });
+  });
+
   it("the owner deletes one, as before", async () => {
     const handlers = registerAndCapture();
     const row = await operatorAlertRow(handlers);

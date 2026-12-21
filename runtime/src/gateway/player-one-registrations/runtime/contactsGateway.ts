@@ -79,7 +79,7 @@ import { checkSpeechLanguage } from "../../../infra/speech-language.js";
 import { checkTeamChatDisplayMode } from "../../../infra/team-chat-display.js";
 import type { PlayerOnePluginApi } from "../../../plugins/types.js";
 import { resolveCreationProjectIds } from "../../../projects/store.js";
-import { isOperatorCaller, isOwnerOperatorCaller } from "../../server-methods/agent-config-writer.js";
+import { isOwnerOperatorCaller } from "../../server-methods/agent-config-writer.js";
 import type { GatewayClient } from "../../server-methods/types.js";
 import { runContactChannelTest } from "./contactsChannelTest.js";
 
@@ -513,7 +513,9 @@ export function registerContactsGateway(api: PlayerOnePluginApi): void {
     if (!getContact(contactId)) {
       return fail(respond, "not_found", `Contact '${contactId}' not found`);
     }
-    if (params?.verified === true && isPrimaryOperatorContactId(contactId) && !isOperatorCaller(client)) {
+    // The owner flag, as for unverifying or removing one: a verified row on the operator's card is where the
+    // operator's alerts go.
+    if (params?.verified === true && isPrimaryOperatorContactId(contactId) && !isOwnerOperatorCaller(client)) {
       return fail(
         respond,
         "operator_only",
