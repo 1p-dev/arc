@@ -637,7 +637,7 @@ export function CodersTab({
         return (
           <div
             data-coders-available-for-project={selectedProject.id}
-            className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/40 px-3.5 py-2.5 text-xs"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[hsl(var(--tile-chip))] px-3.5 py-2.5 text-xs"
           >
             <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
               <FolderKanban className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -738,7 +738,7 @@ export function CodersTab({
                   "flex flex-wrap items-center justify-between gap-2 border-b border-border/50 px-4 py-1.5 text-xs",
                   group.warn
                     ? "bg-[color-mix(in_srgb,hsl(var(--tone-warning))_10%,hsl(var(--card)))]"
-                    : "bg-muted/40",
+                    : "bg-[hsl(var(--background)/0.45)]",
                 )}
               >
                 <div className="flex items-center gap-2">
@@ -864,7 +864,7 @@ export function CodersTab({
                         {/* Col 1: Coder + Harness (+ warning when applicable) */}
                         <div className="flex min-w-0 items-center justify-between gap-2 [@container_coders-table_(min-width:50rem)]:justify-start">
                           <div className="flex min-w-0 items-center gap-2.5">
-                            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted">
+                            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[hsl(var(--tile-chip))]">
                               <HarnessLogo id={coder.harnessId} name={coder.harnessName} className="h-4 w-4" />
                             </div>
                             <div className="min-w-0">
