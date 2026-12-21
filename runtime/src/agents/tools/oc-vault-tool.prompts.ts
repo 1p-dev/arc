@@ -26,6 +26,11 @@ export const VAULT_USE_HELD_MESSAGE =
   "Ask whoever lends it (Main, or the operator) to lend it to you for this job, naming the job, and retry once you are " +
   "told it is lent.";
 
+export const VAULT_READ_HELD_MESSAGE =
+  "Your allow grant on this item stands, but a block (a deny grant) on the same item holds reading it, and a block " +
+  "always wins: retrying, or asking for access again, is refused the same way. Ask whoever set the block (Main, or the " +
+  "operator) whether you may read it.";
+
 export function vaultReviewPath(requestId: string): string {
   return `/manage/vault?request=${encodeURIComponent(requestId)}`;
 }

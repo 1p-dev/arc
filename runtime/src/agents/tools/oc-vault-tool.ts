@@ -65,6 +65,7 @@ import {
   harnessFileShareText,
   useRequestQuestion,
   VAULT_AGENT_BINDING_SCOPE,
+  VAULT_READ_HELD_MESSAGE,
   VAULT_USE_HELD_MESSAGE,
   VAULT_USE_HELP,
   vaultReviewPath,
@@ -711,8 +712,10 @@ export function createOcVaultTool(
               help: VAULT_USE_HELP,
             });
           }
+          // The asker's own access for the action it asks: a read request checks read, every other request use.
+          const askedAction = raw.access === "read" ? "read" : "use";
           const ownAccess = await service
-            .checkItemAccess(authorization, { itemId: ref.id, mode: "use" })
+            .checkItemAccess(authorization, { itemId: ref.id, mode: askedAction })
             .catch((error) => {
               if (error instanceof VaultAccessDeniedError) {
                 return undefined;
@@ -729,12 +732,13 @@ export function createOcVaultTool(
             reason: text(raw.reason),
           });
           if (requested.status === "already-granted") {
-            // Asked for itself, an allow grant that stands while its own use is refused is held by a block.
+            // Asked for itself, an allow grant that stands while its own check for the asked action is refused is
+            // held by a block.
             const forSelf =
               principalType === "agent" &&
               principalId === (text(context.agentId) ?? authorization.principalId) &&
               projectId === authorization.projectId;
-            return heldOrGranted(requested.grant, !forSelf || ownAccess?.allowed === true);
+            return heldOrGranted(requested.grant, !forSelf || ownAccess?.allowed === true, askedAction);
           }
           const requesterAgentId = text(context.agentId);
           if (!requesterAgentId) {
@@ -916,20 +920,22 @@ export function createOcVaultTool(
   return context.harness ? harnessVaultForm(tool, context, context.harness) : tool;
 }
 
-/** A harness's own form of the tool (`oc-vault-tool.harness.ts`): search as itself, use as a file, nothing else. */
 /**
- * An access request that found its grant already standing. An allow grant for use that stands while the asker's own
- * use is refused is held by a block (a deny grant) on the same item, which wins: saying "already_granted" there sent
- * agents round a retry loop. The answer says it is held, and how to ask for the key to be lent. Who may use it is
- * unchanged: this is the answer's wording only.
+ * An access request that found its grant already standing. An allow grant for the asked action (use, or read) that
+ * stands while the asker's own check for that action is refused is held by a block (a deny grant) on the same item,
+ * which wins: saying "already_granted" there sent agents round a retry loop. The answer says it is held, and for a use
+ * how to ask for the key to be lent. Who may use or read it is unchanged: this is the answer's wording only.
  */
-function heldOrGranted(grant: VaultGrant, useAllowed: boolean) {
-  if (!useAllowed && grant.effect === "allow" && grant.actions.includes("use")) {
-    return jsonResult({ ok: false, status: "use_held", grant, message: VAULT_USE_HELD_MESSAGE, help: VAULT_USE_HELP });
+function heldOrGranted(grant: VaultGrant, allowed: boolean, action: "use" | "read" = "use") {
+  if (!allowed && grant.effect === "allow" && grant.actions.includes(action)) {
+    return action === "read"
+      ? jsonResult({ ok: false, status: "read_held", grant, message: VAULT_READ_HELD_MESSAGE, help: VAULT_USE_HELP })
+      : jsonResult({ ok: false, status: "use_held", grant, message: VAULT_USE_HELD_MESSAGE, help: VAULT_USE_HELP });
   }
   return jsonResult({ ok: true, status: "already_granted", grant });
 }
 
+/** A harness's own form of the tool (`oc-vault-tool.harness.ts`): search as itself, use as a file, nothing else. */
 function harnessVaultForm<
   T extends {
     parameters: { properties: Record<string, unknown> };
