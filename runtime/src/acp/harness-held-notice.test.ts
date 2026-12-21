@@ -180,6 +180,38 @@ describe("who hears that a harness ended its turn on a message without a word", 
     expect(sentTo()).toContain(LEAD);
   });
 
+  it("sends a lead that is also the sender only the stuck notice on the third empty turn", async () => {
+    await empty("r1", LEAD);
+    clock += EMPTY_TURN_NOTICE_WINDOW_MS;
+    await empty("r2", LEAD);
+    clock += EMPTY_TURN_NOTICE_WINDOW_MS;
+    await empty("r3", LEAD);
+    expect(sentTo()).toEqual([LEAD, LEAD, LEAD]);
+    expect(deliver.mock.calls.map(([params]) => params.idempotencyKey)).toEqual([
+      `harness-empty:r1:${LEAD}`,
+      `harness-empty:r2:${LEAD}`,
+      `harness-stuck:r3:${LEAD}`,
+    ]);
+  });
+
+  it("forgets a harness's streak a day after its last empty turn, swept by another harness's turn", async () => {
+    const STOPPED = "agent:arc-coder:acp:stopped";
+    const onStopped = (runId: string) =>
+      tellOfEmptyHarnessTurn(
+        { sessionKey: STOPPED, runId, entry, inputProvenance: { ...fromPeer, sourceSessionKey: OTHER } },
+        { deliver, now },
+      );
+    await onStopped("s1");
+    await onStopped("s2");
+    // A day later another harness's empty turn sweeps the stopped one's streak away.
+    clock += 24 * 60 * 60_000;
+    await empty("r1");
+    deliver.mockClear();
+    // Were its two empty turns still held, this would be its third in a row and tell the lead.
+    await onStopped("s3");
+    expect(sentTo()).toEqual([OTHER]);
+  });
+
   it("never tells the harness itself, and tells nobody of a message with no sender session", async () => {
     expect(await empty("r1", HARNESS)).toEqual([]);
     expect(

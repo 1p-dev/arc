@@ -107,11 +107,11 @@ export type EmptyHarnessTurn = {
 export const EMPTY_TURN_NOTICE_WINDOW_MS = 10 * 60_000;
 /** Empty turns in a row, from any senders, after which the harness's lead hears it may be stuck. */
 export const EMPTY_TURN_STREAK = 3;
-/** How long a count of empty turns no notice has named yet is kept for the next one. */
+/** How long a count of empty turns (a sender's not yet named, a harness's streak) is kept after its last one. */
 const EMPTY_TURN_COUNT_KEPT_MS = 24 * 60 * 60_000;
 
 type SenderWindow = { noticeAt: number; since: number };
-type Streak = { count: number; leadTold: boolean };
+type Streak = { count: number; leadTold: boolean; at: number };
 
 /** In memory: a restart starts every window and streak again, which at worst tells one sender or lead once more. */
 const senderWindows = new Map<string, SenderWindow>();
@@ -152,8 +152,16 @@ export async function tellOfEmptyHarnessTurn(
     ...(turn.teamChat ? { teamChat: turn.teamChat } : {}),
     ...(turn.inputProvenance ? { inputProvenance: turn.inputProvenance } : {}),
   });
-  const streak = streaks.get(self) ?? { count: 0, leadTold: false };
+  // Both maps are swept on every empty turn: a harness whose last turn was empty and that never runs again (stopped,
+  // closed, deleted) leaves its streak behind, so each kind of count is kept only up to a day after its last turn.
+  for (const [key, streak] of streaks) {
+    if (now - streak.at >= EMPTY_TURN_COUNT_KEPT_MS) {
+      streaks.delete(key);
+    }
+  }
+  const streak = streaks.get(self) ?? { count: 0, leadTold: false, at: now };
   streak.count += 1;
+  streak.at = now;
   streaks.set(self, streak);
   log.info(
     `evt=harness-turn-empty session=${turn.sessionKey} runId=${turn.runId} ` +
@@ -161,7 +169,7 @@ export async function tellOfEmptyHarnessTurn(
   );
 
   // A closed window with nothing counted holds nothing for a later notice; one with a count is kept for the next
-  // notice to name, up to a day.
+  // notice to name.
   for (const [key, window] of senderWindows) {
     const age = now - window.noticeAt;
     if ((age >= EMPTY_TURN_NOTICE_WINDOW_MS && window.since === 0) || age >= EMPTY_TURN_COUNT_KEPT_MS) {
@@ -193,6 +201,14 @@ export async function tellOfEmptyHarnessTurn(
       key: `harness-stuck:${turn.runId}:${lead}`,
       text: `${name} has ended its last ${streak.count} turns without a word; it may be stuck. Check it or restart it.`,
     });
+    // A lead that sent this message hears the one notice that says more, not two wakes for one turn.
+    const leadSlot = slot(lead);
+    const senderNotice = notices.findIndex(
+      (notice) => notice.key.startsWith("harness-empty:") && slot(notice.target) === leadSlot,
+    );
+    if (senderNotice !== -1) {
+      notices.splice(senderNotice, 1);
+    }
   }
 
   const told: string[] = [];
