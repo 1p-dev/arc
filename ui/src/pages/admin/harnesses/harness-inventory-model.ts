@@ -1,3 +1,7 @@
+import {
+  signInRemainingTone,
+  type SignInUsageTone,
+} from "@/components/settings/machine-sign-in/sign-in-helpers";
 import type {
   HarnessCoderOverviewRow,
   MachineListItem,
@@ -54,9 +58,17 @@ export type HarnessInventoryInstance = {
   signIns: MachineSignInRecord[];
 };
 
+export type SignInQuotaTone = SignInUsageTone;
+
+export type SignInQuotaSegment = {
+  text: string;
+  tone: SignInQuotaTone;
+};
+
 export type SignInQuotaLine = {
   text: string;
-  tone: "quiet" | "automatic" | "alert";
+  tone: SignInQuotaTone;
+  segments: SignInQuotaSegment[];
 };
 
 export type OfflineNextAction = {
@@ -213,6 +225,16 @@ export function offlineNextAction(
   return null;
 }
 
+const QUOTA_TONE_RANK: Record<SignInQuotaTone, number> = {
+  quiet: 0,
+  automatic: 1,
+  alert: 2,
+};
+
+function worstQuotaTone(a: SignInQuotaTone, b: SignInQuotaTone): SignInQuotaTone {
+  return QUOTA_TONE_RANK[b] > QUOTA_TONE_RANK[a] ? b : a;
+}
+
 export function formatSignInQuotaLine(
   signIn: Pick<MachineSignInRecord, "signedIn" | "probeStatus" | "limitHitsToday">,
   quota: MachineQuotaSnapshot | null,
@@ -220,51 +242,79 @@ export function formatSignInQuotaLine(
   now: number,
 ): SignInQuotaLine | null {
   if (!signIn.signedIn && signIn.probeStatus !== "offline") return null;
-  const hitsSuffix =
+  const hitsLabel =
     signIn.limitHitsToday > 0
-      ? ` · ${signIn.limitHitsToday} ${signIn.limitHitsToday === 1 ? "limit hit" : "limit hits"} today`
-      : "";
+      ? `${signIn.limitHitsToday} ${signIn.limitHitsToday === 1 ? "limit hit" : "limit hits"} today`
+      : null;
+
+  const finalize = (segments: SignInQuotaSegment[]): SignInQuotaLine => {
+    let tone: SignInQuotaTone = "quiet";
+    for (const seg of segments) {
+      tone = worstQuotaTone(tone, seg.tone);
+    }
+    return {
+      text: segments.map((seg) => seg.text).join(""),
+      tone,
+      segments,
+    };
+  };
 
   if (signIn.probeStatus === "offline") {
-    return { text: `${quotaNotReportedText("offline")}${hitsSuffix}`, tone: "quiet" };
+    const segments: SignInQuotaSegment[] = [{ text: quotaNotReportedText("offline"), tone: "quiet" }];
+    if (hitsLabel) segments.push({ text: " · ", tone: "quiet" }, { text: hitsLabel, tone: "quiet" });
+    return finalize(segments);
   }
   if (!quotaSupported) {
-    return { text: `Quota not available yet${hitsSuffix}`, tone: "quiet" };
+    const segments: SignInQuotaSegment[] = [{ text: "Quota not available yet", tone: "quiet" }];
+    if (hitsLabel) segments.push({ text: " · ", tone: "quiet" }, { text: hitsLabel, tone: "quiet" });
+    return finalize(segments);
   }
   if (quota && quota.status === "ok" && quota.groups.length > 0) {
-    let tone: SignInQuotaLine["tone"] = "quiet";
-    const parts: string[] = [];
+    const segments: SignInQuotaSegment[] = [];
     for (const group of quota.groups) {
-      if (group.minRemainingPercent <= 0) {
-        tone = "alert";
-      } else if (tone !== "alert" && (group.holdingStarts || group.minRemainingPercent <= 20)) {
-        tone = "automatic";
-      }
       const { weekly, fiveHour } = extractGroupBuckets(group);
-      const bucketBits: string[] = [];
+      const bucketSegments: SignInQuotaSegment[] = [];
+      const groupMin = Math.round(group.minRemainingPercent);
+      const bucketHolding = (pct: number) =>
+        group.holdingStarts === true && (group.buckets.length <= 1 || pct <= groupMin);
+
       if (weekly) {
-        const pct = Math.round(weekly.remainingPercent);
+        const pct = Math.max(0, Math.min(100, Math.round(weekly.remainingPercent)));
         const reset = pct <= 20 ? formatQuotaReset(weekly.resetAt, now) : null;
-        bucketBits.push(`${pct}% wk${reset ? ` (resets ${reset})` : ""}`);
+        bucketSegments.push({
+          text: `${pct}% left this week${reset ? ` (resets ${reset})` : ""}`,
+          tone: signInRemainingTone({ remainingPercent: pct, holdingStarts: bucketHolding(pct) }),
+        });
       }
       if (fiveHour) {
-        const pct = Math.round(fiveHour.remainingPercent);
+        const pct = Math.max(0, Math.min(100, Math.round(fiveHour.remainingPercent)));
         const reset = pct <= 20 ? formatQuotaReset(fiveHour.resetAt, now) : null;
-        bucketBits.push(`${pct}% 5h${reset ? ` (resets ${reset})` : ""}`);
+        bucketSegments.push({
+          text: `${pct}% left in 5h${reset ? ` (resets ${reset})` : ""}`,
+          tone: signInRemainingTone({ remainingPercent: pct, holdingStarts: bucketHolding(pct) }),
+        });
       }
-      if (bucketBits.length > 0) {
-        parts.push(`${shortQuotaGroupName(group.name)} ${bucketBits.join(" · ")}`);
+      if (bucketSegments.length > 0) {
+        if (segments.length > 0) {
+          segments.push({ text: " · ", tone: "quiet" });
+        }
+        segments.push({ text: `${shortQuotaGroupName(group.name)} `, tone: "quiet" });
+        bucketSegments.forEach((seg, idx) => {
+          if (idx > 0) segments.push({ text: " · ", tone: "quiet" });
+          segments.push(seg);
+        });
       }
     }
-    if (parts.length > 0) {
-      if (signIn.limitHitsToday > 0 && tone === "quiet") tone = "automatic";
-      return { text: `${parts.join(" · ")}${hitsSuffix}`, tone };
+    if (segments.length > 0) {
+      if (hitsLabel) {
+        segments.push({ text: " · ", tone: "quiet" }, { text: hitsLabel, tone: "automatic" });
+      }
+      return finalize(segments);
     }
   }
-  return {
-    text: `${quotaNotReportedText(quota?.reason)}${hitsSuffix}`,
-    tone: signIn.limitHitsToday > 0 ? "automatic" : "quiet",
-  };
+  const fallback: SignInQuotaSegment[] = [{ text: quotaNotReportedText(quota?.reason), tone: "quiet" }];
+  if (hitsLabel) fallback.push({ text: " · ", tone: "quiet" }, { text: hitsLabel, tone: "automatic" });
+  return finalize(fallback);
 }
 
 export function formatRecordedDate(checkedAt: number | undefined, now: number): string | null {

@@ -411,7 +411,9 @@ describe("Accounts & Pools excludes computers' own sign-ins", () => {
     expect(section).toHaveTextContent("work-win · Windows");
     expect(section).toHaveTextContent("Google AI Ultra");
     expect(section).toHaveTextContent("Gemini · week");
-    expect(section).toHaveTextContent("95%");
+    expect(section).toHaveTextContent("5% left");
+    expect(section).not.toHaveTextContent("95%");
+    expect(section.querySelector('[data-harness-sign-in-meter][data-quota-tone="automatic"]')).not.toBeNull();
     expect(section).toHaveTextContent("All sign-ins on your computers are managed in");
     expect(within(section).getByRole("link", { name: "Harnesses › Machines" })).toHaveAttribute(
       "href",
