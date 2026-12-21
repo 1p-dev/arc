@@ -519,7 +519,7 @@ main() {
 
   printf '%s\n' "$MSG_RESTORING"
 
-  # 6. Keep a copy of the previous .env before overwriting.
+  # 6. Keep a copy of the previous .env before overwriting (created 0600 from the start).
   local prev_env_copy=""
   local now_ts
   now_ts="$(date -u +%Y%m%dT%H%M%SZ)"
@@ -527,8 +527,7 @@ main() {
     prev_env_copy="${install_dir}/.env.pre-restore.${now_ts}"
     (
       umask 077
-      cp "${install_dir}/.env" "$prev_env_copy"
-      chmod 600 "$prev_env_copy"
+      install -m 600 "${install_dir}/.env" "$prev_env_copy"
     )
   fi
 
@@ -536,8 +535,7 @@ main() {
   (
     umask 077
     mkdir -p "$install_dir"
-    cp "${backup_dir}/.env" "${install_dir}/.env"
-    chmod 600 "${install_dir}/.env"
+    install -m 600 "${backup_dir}/.env" "${install_dir}/.env"
   )
   cp "${backup_dir}/docker-compose.yml" "${install_dir}/docker-compose.yml"
 

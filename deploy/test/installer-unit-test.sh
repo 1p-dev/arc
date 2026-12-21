@@ -1799,6 +1799,76 @@ assert_eq "$env_sha_j_after" "$env_sha_j_before" "8j: forced tar apply failure l
 assert_contains "$out" "./restore.sh" "8j: forced tar apply failure prints restore hint"
 assert_contains "$out" ".env.pre-upgrade." "8j: forced tar apply failure prints .env.pre-upgrade path"
 
+# 8k. Clear-text .env.pre-upgrade.* cleanup on success, 0600 creation on failure,
+#     set_env_value mktemp inside TMP_WORK_DIR (not loose in /tmp), and restore.sh .env.pre-restore.* 0600.
+assert_not_contains "$(cat "${DEPLOY_DIR}/upgrade.sh")" 'cp -p "$env_file" "$pre_upgrade_candidate"' "8k: upgrade.sh never uses cp -p for .env.pre-upgrade"
+assert_contains "$(cat "${DEPLOY_DIR}/upgrade.sh")" 'install -m 600 "$env_file" "$pre_upgrade_candidate"' "8k: upgrade.sh creates .env.pre-upgrade with install -m 600"
+assert_contains "$(cat "${DEPLOY_DIR}/restore.sh")" 'install -m 600 "${install_dir}/.env" "$prev_env_copy"' "8k: restore.sh creates .env.pre-restore with install -m 600"
+
+# Passing upgrade with smoke-check removes .env.pre-upgrade.*
+TGZ_OVR_420_PASS="${WORK_ROOT}/v4.2.0-ovr-pass.tar.gz"
+PASS_STAGE="${WORK_ROOT}/pkg-ovr-pass"
+mkdir -p "${PASS_STAGE}/arc-4.2.0/deploy"
+cp "${DEPLOY_DIR}/docker-compose.yml" "${DEPLOY_DIR}/install.sh" "${DEPLOY_DIR}/upgrade.sh" "${DEPLOY_DIR}/restore.sh" "${PASS_STAGE}/arc-4.2.0/deploy/"
+printf '#!/usr/bin/env bash\nexit 0\n' > "${PASS_STAGE}/arc-4.2.0/deploy/smoke-check.sh"
+chmod +x "${PASS_STAGE}/arc-4.2.0/deploy/smoke-check.sh"
+printf 'ARC_VERSION=4.2.0\nFOLD_VERSION=0.6.4\nQDRANT_IMAGE=qdrant/qdrant:v1.13.6\nTRAEFIK_IMAGE=traefik:v3.6.25\nBACKUP_HELPER_IMAGE=alpine:3.21@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab\n' > "${PASS_STAGE}/arc-4.2.0/deploy/versions.env"
+tar -czf "$TGZ_OVR_420_PASS" -C "$PASS_STAGE" "arc-4.2.0"
+
+OVR_DIR_K="${WORK_ROOT}/ovr-k-pass"
+setup_ovr_install "$OVR_DIR_K"
+MKTEMP_LOG_BIN="${WORK_ROOT}/mktemp-log-bin"
+mkdir -p "$MKTEMP_LOG_BIN"
+REAL_MKTEMP="$(command -v mktemp)"
+cat > "${MKTEMP_LOG_BIN}/mktemp" <<EOF
+#!/usr/bin/env bash
+printf '%s\n' "\$*" >> "${WORK_ROOT}/mktemp-calls.log"
+exec "${REAL_MKTEMP}" "\$@"
+EOF
+chmod +x "${MKTEMP_LOG_BIN}/mktemp"
+: > "${WORK_ROOT}/mktemp-calls.log"
+PATH="${MKTEMP_LOG_BIN}:${OVR_BIN}:$PATH" STUB_DOCKER_STATE="$OVR_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  "${OVR_DIR_K}/upgrade.sh" v4.2.0 --no-backup --tarball-url "file://${TGZ_OVR_420_PASS}" >/dev/null 2>&1
+assert_eq "$(find "$OVR_DIR_K" -maxdepth 1 -name '.env.pre-upgrade.*' | wc -l | tr -d ' ')" "0" "8k: passing upgrade removes .env.pre-upgrade.* after smoke check"
+# Every non-directory mktemp call in upgrade.sh must pass a template inside its own work dir (no bare mktemp in /tmp)
+bare_mktemp_calls="$(grep -c '^$' "${WORK_ROOT}/mktemp-calls.log" || true)"
+assert_eq "$bare_mktemp_calls" "0" "8k: set_env_value never calls bare mktemp in /tmp"
+assert_contains "$(cat "${WORK_ROOT}/mktemp-calls.log")" "/.env-set.XXXXXX" "8k: set_env_value creates temp file inside TMP_WORK_DIR"
+
+# Failing smoke-check keeps .env.pre-upgrade.* (mode 600 even if source .env was 0644) and reports its path
+OVR_DIR_K2="${WORK_ROOT}/ovr-k-fail"
+setup_ovr_install "$OVR_DIR_K2"
+chmod 644 "${OVR_DIR_K2}/.env"
+set +e
+out="$(PATH="${OVR_BIN}:$PATH" STUB_DOCKER_STATE="$OVR_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  "${OVR_DIR_K2}/upgrade.sh" v4.2.0 --no-backup --tarball-url "file://${TGZ_420_FAIL}" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "8k: failing smoke-check exits 1"
+assert_contains "$out" "Your previous .env was saved at: ${OVR_DIR_K2}/.env.pre-upgrade." "8k: failing smoke-check reports .env.pre-upgrade path"
+k2_pre_upg="$(find "$OVR_DIR_K2" -maxdepth 1 -name '.env.pre-upgrade.*' | head -n 1)"
+if [[ -n "$k2_pre_upg" ]]; then
+  assert_eq "$(stat -c '%a' "$k2_pre_upg")" "600" "8k: .env.pre-upgrade.* created mode 600 even when source .env was 0644"
+else
+  fail "8k: .env.pre-upgrade.* was not kept on smoke-check failure"
+fi
+
+# restore.sh keeps .env.pre-restore.* and creates it mode 600 even when live .env was 0644
+RESTORE_PERM_DIR="${WORK_ROOT}/restore-perm-dir"
+mkdir -p "$RESTORE_PERM_DIR"
+cp "${DEPLOY_DIR}/docker-compose.yml" "${DEPLOY_DIR}/restore.sh" "${RESTORE_PERM_DIR}/"
+cp "${BACKUP_DIR}/.env" "${RESTORE_PERM_DIR}/.env"
+chmod 644 "${RESTORE_PERM_DIR}/.env"
+out="$(PATH="${UPG_BIN}:$PATH" STUB_DOCKER_STATE="$UPG_STATE" \
+  "${RESTORE_PERM_DIR}/restore.sh" "$BACKUP_DIR" --yes --skip-smoke 2>&1)"
+assert_contains "$out" "A copy of your previous .env was kept at: ${RESTORE_PERM_DIR}/.env.pre-restore." "8k: restore.sh keeps and reports .env.pre-restore.*"
+rest_pre_file="$(find "$RESTORE_PERM_DIR" -maxdepth 1 -name '.env.pre-restore.*' | head -n 1)"
+if [[ -n "$rest_pre_file" ]]; then
+  assert_eq "$(stat -c '%a' "$rest_pre_file")" "600" "8k: restore.sh creates .env.pre-restore.* mode 600 even when live .env was 0644"
+else
+  fail "8k: restore.sh did not keep .env.pre-restore.*"
+fi
+
 # ============================================================================
 # 9. Fold is part of Arc and needs one embedding provider: compose wiring, the fold
 #    entrypoint, start.sh's token, installer and upgrade flags, smoke check

@@ -546,8 +546,9 @@ set_env_value() {
   local raw_val="$3"
   local formatted
   formatted="$(format_env_value "$raw_val")"
+  local tmp_dir="${TMP_WORK_DIR:-$(dirname -- "$file")}"
   local tmp_file
-  tmp_file="$(mktemp)"
+  tmp_file="$(umask 077 && mktemp "${tmp_dir}/.env-set.XXXXXX")"
   local found=0
   local line trimmed_line key
   (
@@ -2247,7 +2248,7 @@ switch_embedding_provider() {
   ts="$(date -u +%Y%m%dT%H%M%SZ)"
   previous="${install_dir}/.env.pre-switch.${ts}"
   TMP_ENV_NEW="${install_dir}/.env.switch.$$"
-  (umask 077 && cp -p "$env_file" "$previous" && chmod 600 "$previous" && cp "$env_file" "$TMP_ENV_NEW" && chmod 600 "$TMP_ENV_NEW")
+  (umask 077 && install -m 600 "$env_file" "$previous" && install -m 600 "$env_file" "$TMP_ENV_NEW")
   apply_fold_embedding "$TMP_ENV_NEW"
   # shellcheck disable=SC2059
   printf "$MSG_SWITCH_STEP_ENV_FMT\n" "$env_file" "$previous"
@@ -2782,8 +2783,7 @@ main() {
   if (
     trap '' INT TERM
     umask 077 &&
-      cp -p "$env_file" "$pre_upgrade_candidate" &&
-      chmod 600 "$pre_upgrade_candidate"
+      install -m 600 "$env_file" "$pre_upgrade_candidate"
   ); then
     pre_upgrade_env="$pre_upgrade_candidate"
   else
@@ -2877,6 +2877,10 @@ main() {
       fail_msg="${fail_msg}"$'\n\n'"$(printf "$MSG_UPGRADE_FAIL_ENV_BACKUP_FMT" "$pre_upgrade_env")"
     fi
     die "$fail_msg" 1
+  fi
+
+  if [[ -n "$pre_upgrade_env" && -f "$pre_upgrade_env" ]]; then
+    rm -f "$pre_upgrade_env"
   fi
 
   # shellcheck disable=SC2059
