@@ -509,6 +509,8 @@ export async function resolveTeamChatThread(params: {
    * (`checkAgentChatTargetAccess`), which asks the check again with the origin the message goes out with.
    */
   harnessTakeOver?: boolean;
+  /** True when a harness agent is starting natively on Arc (`harness=arc`). */
+  nativeSessionTarget?: true;
 }): Promise<
   { ok: true; oriented: OrientedThread; created: boolean } | { ok: false; result: ReturnType<typeof jsonResult> }
 > {
@@ -531,6 +533,7 @@ export async function resolveTeamChatThread(params: {
       agentId,
       callGateway: params.deps.callGateway,
       isProspectiveNewChild: true,
+      ...(params.nativeSessionTarget ? { nativeSessionTarget: true as const } : {}),
     });
     if (!target.ok) {
       return {
