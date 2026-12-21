@@ -33,15 +33,19 @@ vi.mock("@/gateway/hooks", () => ({
   useGatewayStatus: () => ({ status: "connected", error: null }),
 }));
 
-vi.mock("@/contexts/ProjectContext", () => ({
-  useProject: () => ({
+vi.mock("@/contexts/ProjectContext", () => {
+  const project = {
     enabled: true,
     ready: true,
     allProjects: false,
     scopeProjectId: "5c1f2a8e-3b4d-4e6f-8a9b-0c1d2e3f4a5b",
     projects: [{ id: "5c1f2a8e-3b4d-4e6f-8a9b-0c1d2e3f4a5b", name: "Player One" }],
-  }),
-}));
+  };
+  return {
+    useProject: () => project,
+    useProjectOptional: () => project,
+  };
+});
 
 vi.mock("@/components/apps/useArcTarget", () => ({
   ARC_LIVE_APP_NAME: "arc-live",
