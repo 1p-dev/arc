@@ -765,7 +765,6 @@ export function resolveUsableAuthProfileOrder(params: {
   cfg?: PlayerOneConfig;
   store: AuthProfileStore;
   provider: string;
-  routableFor?: RoutableKind;
   ignorePoolFence?: boolean;
   now?: number;
 }): string[] {
@@ -786,7 +785,6 @@ export function resolveUsableAuthProfileOrder(params: {
     store: params.store,
     provider: params.provider,
     ...(listed ? { listed } : {}),
-    ...(params.routableFor ? { routableFor: params.routableFor } : {}),
     now,
   });
   return order.filter((profileId) => accountUnusableNowReason(params.store, profileId, now) === undefined);
