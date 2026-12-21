@@ -6,6 +6,7 @@ import type { SpeechAttemptFailure } from "../../tts/speech-kind.js";
 import { speechDropWords } from "../../tts/speech-kind.js";
 import type { AgentVoiceConfig } from "../config.js";
 import type { VoiceConnectionStatus } from "../connection.js";
+import { VOICE_NOT_IN_POOL_CODE, voiceNotInPoolMessage } from "../not-in-pool-refusal.js";
 import { unnamedSpeechVoiceOf } from "../unnamed-speech-voice.js";
 import { defaultVoiceModelFor } from "../voice-models.js";
 import type { VoiceAnswer, VoiceCandidate, VoiceLevel, VoiceStep } from "./answer.js";
@@ -39,7 +40,7 @@ export const AUDIO_SAY_TURN_REFUSAL_CODE = "provider_refused_for_turn";
  * The chat's account pool holds none of the connected voice providers' accounts (the seam's `not-in-pool`): voice is
  * connected, just not in the pool this chat pays from, so never `provider_not_connected`.
  */
-export const AUDIO_SAY_NOT_IN_POOL_CODE = "provider_not_in_pool";
+export const AUDIO_SAY_NOT_IN_POOL_CODE = VOICE_NOT_IN_POOL_CODE;
 
 /** No voice provider can serve yet and the gateway has not published readiness: the boot window, not a missing account. */
 export const AUDIO_SAY_STARTING_CODE = "voice_starting";
@@ -66,9 +67,7 @@ export function audioSayNotInPoolRefusal(poolName: string | undefined): AudioSay
   const name = poolName?.trim();
   return {
     code: AUDIO_SAY_NOT_IN_POOL_CODE,
-    message: name
-      ? `This chat's pool ${name} has no speech account. Switch the chat's pool, or add a speech account to ${name}.`
-      : "This chat's account pool has no speech account.",
+    message: voiceNotInPoolMessage(name),
     details: { reason: "not-in-pool", ...(name ? { pool: name } : {}) },
   };
 }

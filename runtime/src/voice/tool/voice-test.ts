@@ -6,6 +6,7 @@ import { transcribeAudioFileWithProvider } from "../../media-understanding/runti
 import { textToSpeech } from "../../tts/tts.js";
 import { getAgentVoiceConfig, hasVoiceBotUrl } from "../config.js";
 import { connectedVoiceProviders, resolveVoiceCallConnections, VoiceConnectionError } from "../connection.js";
+import { VOICE_NOT_IN_POOL_CODE, voiceNotInPoolMessage } from "../not-in-pool-refusal.js";
 import { resolveNewChatCall } from "../resolver/call.js";
 import { transcriptionChain } from "../resolver/transcription.js";
 import { getVoiceTunnelClient } from "../tunnel-runtime.js";
@@ -146,9 +147,18 @@ export async function testCall(agentId: string): Promise<TestResult> {
     return {
       status: "error",
       function: "call",
-      error: error instanceof VoiceConnectionError ? "provider_not_connected" : "connection_failed",
-      // The connection's sentence is ours, naming the Accounts page; any other failure gets fixed words.
-      message: error instanceof VoiceConnectionError ? error.message : "The call's accounts could not be read.",
+      error: !(error instanceof VoiceConnectionError)
+        ? "connection_failed"
+        : error.reason === "not-in-pool"
+          ? VOICE_NOT_IN_POOL_CODE
+          : "provider_not_connected",
+      // The connection's sentence is ours, naming the Accounts page (a pool without the provider: the chat's own pool,
+      // never an account); any other failure gets fixed words.
+      message: !(error instanceof VoiceConnectionError)
+        ? "The call's accounts could not be read."
+        : error.reason === "not-in-pool"
+          ? voiceNotInPoolMessage(error.poolName)
+          : error.message,
       plan,
     };
   }

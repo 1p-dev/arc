@@ -23,6 +23,7 @@ import {
   voiceConnectionStatuses,
 } from "./connection.js";
 import { readElevenLabsAccount, readElevenLabsVoice } from "./elevenlabs-api.js";
+import { VOICE_NOT_IN_POOL_CODE, voiceNotInPoolMessage } from "./not-in-pool-refusal.js";
 import { followVoiceLists, hasOwnSpeakingVoice, staleOnProviderChange } from "./own-voice.js";
 import { listProviderVoices } from "./provider-voices.js";
 import { inferredOwnSpeechProvider } from "./resolver/call.js";
@@ -110,17 +111,23 @@ function fail(code: string, message: string) {
   return { content: [{ type: "text", text: JSON.stringify({ error: code, message }) }] };
 }
 
-/** A provider whose connection cannot serve voice: the seam's reason as the code's detail, and the sentence. */
+/**
+ * A provider whose connection cannot serve voice: the seam's reason as the code's detail, and the sentence. A chat
+ * whose pool holds none of the provider's accounts is `provider_not_in_pool`, naming only the chat's own pool (the
+ * seam's `poolName`, set for the turn's own person only), never "not connected".
+ */
 function notConnected(error: VoiceConnectionError) {
+  const notInPool = error.reason === "not-in-pool";
   return {
     content: [
       {
         type: "text",
         text: JSON.stringify({
-          error: "provider_not_connected",
+          error: notInPool ? VOICE_NOT_IN_POOL_CODE : "provider_not_connected",
           provider: error.provider,
           reason: error.reason,
-          message: error.message,
+          ...(notInPool && error.poolName ? { pool: error.poolName } : {}),
+          message: notInPool ? voiceNotInPoolMessage(error.poolName) : error.message,
         }),
       },
     ],
@@ -205,7 +212,9 @@ export async function runVoiceSetupAction(action: string, params: Record<string,
         }
         const connection = provider ? voiceConnectionStatus(provider) : undefined;
         if (connection && !connection.connected) {
-          return notConnected(new VoiceConnectionError(connection.provider, connection.reason));
+          return notConnected(
+            new VoiceConnectionError(connection.provider, connection.reason, undefined, undefined, connection.poolName),
+          );
         }
         // Stored as given, like ttsModel: the provider refuses an id it does
         // not know when audio_say renders. Only the alias itself is refused,
