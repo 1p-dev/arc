@@ -267,6 +267,7 @@ describe("forgetting a sign-in home", () => {
       readMachine: (name) => MACHINES.find((m) => m.name === name),
       listHarnesses: () => [],
       listPools: () => [],
+      routingNaming: () => ({ rules: [], defaultChain: false }),
       liveSessionsOn: () => [],
       store: () => storeWith({ [HOME_ID]: account("node-wsl", HOME) }),
       deleteProfile: vi.fn(async () => ({ status: "deleted" })),
@@ -303,8 +304,8 @@ describe("forgetting a sign-in home", () => {
     const d = deps({
       listHarnesses: () => [harnessRow("agy-c", "dev-wsl", HOME), harnessRow("agy-own", "dev-wsl", null)],
       listPools: () => [
-        { id: "p1", name: "Coders", harnessSignInRefs: [HOME_ID] },
-        { id: "p2", name: "Other", harnessSignInRefs: ["google-antigravity:node-wsl"] },
+        { id: "p1", name: "Coders", accountOrder: [], harnessSignInRefs: [HOME_ID] },
+        { id: "p2", name: "Other", accountOrder: [], harnessSignInRefs: ["google-antigravity:node-wsl"] },
       ],
       liveSessionsOn: (target) => (target.nodeId === "node-wsl" && target.home === HOME ? ["agent:agy-c:acp:1"] : []),
     });
@@ -317,19 +318,67 @@ describe("forgetting a sign-in home", () => {
     expect(d.deleteProfile).not.toHaveBeenCalled();
   });
 
-  it("refuses for each user alone, and for a pool whose sign-in list cannot be read", async () => {
-    const forget = (overrides: Partial<ForgetSignInHomeDeps>) =>
-      forgetSignInHome({ harness: "antigravity", machine: "dev-wsl", home: HOME }, deps(overrides));
-    expect(await forget({ listHarnesses: () => [harnessRow("agy-c", "dev-wsl", HOME)] })).toMatchObject({
-      code: "home_in_use",
+  // D-1221: refuse and name the fix, to whoever asked; never unlist, move or end anything for them.
+  it.each([
+    [
+      "an agent's harness row bound to the home",
+      { listHarnesses: () => [harnessRow("agy-c", "dev-wsl", HOME)] },
+      { agents: ["agy-c"] },
+      /agents agy-c run in it: move them to another home first/u,
+    ],
+    [
+      "a pool naming it among its sign-ins",
+      { listPools: () => [{ id: "p1", name: "Coders", accountOrder: [], harnessSignInRefs: [HOME_ID] }] },
+      { pools: ["Coders"] },
+      /pools Coders list it: take it out of them first/u,
+    ],
+    [
+      "a pool naming it in its account order",
+      { listPools: () => [{ id: "p2", name: "Ordered", accountOrder: [HOME_ID] }] },
+      { pools: ["Ordered"] },
+      /pools Ordered list it/u,
+    ],
+    [
+      "a pool whose sign-in list cannot be read",
+      { listPools: () => [{ id: "p3", name: "Broken", accountOrder: [], harnessSignInRefsError: "unreadable" }] },
+      { pools: ["Broken"] },
+      /pools Broken list it/u,
+    ],
+    [
+      "a routing rule and the default chain naming it",
+      { routingNaming: () => ({ rules: ["coding"], defaultChain: true }) },
+      { routing: ["coding", "default chain"] },
+      /routing \(coding, default chain\) names it: take it out of those first/u,
+    ],
+    [
+      "a live session settled on it",
+      { liveSessionsOn: (t: { nodeId: string; home: string }) => (t.home === HOME ? ["agent:x:acp:1"] : []) },
+      { sessions: ["agent:x:acp:1"] },
+      /1 session\(s\) are open on it: end them first/u,
+    ],
+  ] as Array<[string, Partial<ForgetSignInHomeDeps>, Record<string, string[]>, RegExp]>)(
+    "refuses while %s, naming it and the fix, and changes nothing",
+    async (_name, overrides, usedBy, fix) => {
+      const d = deps(overrides);
+      const result = await forgetSignInHome({ harness: "antigravity", machine: "dev-wsl", home: HOME }, d);
+      expect(result).toMatchObject({ ok: false, code: "home_in_use", usedBy });
+      expect(result.ok ? "" : result.message).toMatch(fix);
+      expect(result.ok ? "" : result.message).toContain("was not forgotten, and nothing was changed");
+      expect(d.deleteProfile).not.toHaveBeenCalled();
+    },
+  );
+
+  it("refuses when the routing rules cannot be read, rather than guess", async () => {
+    const d = deps({
+      routingNaming: () => {
+        throw new Error("unreadable");
+      },
     });
-    expect(
-      await forget({ listPools: () => [{ id: "p1", name: "Coders", harnessSignInRefs: [HOME_ID] }] }),
-    ).toMatchObject({ code: "home_in_use" });
-    expect(await forget({ liveSessionsOn: () => ["agent:x:acp:1"] })).toMatchObject({ code: "home_in_use" });
-    expect(
-      await forget({ listPools: () => [{ id: "p3", name: "Broken", harnessSignInRefsError: "unreadable" }] }),
-    ).toMatchObject({ code: "home_in_use", usedBy: { pools: ["Broken"] } });
+    expect(await forgetSignInHome({ harness: "antigravity", machine: "dev-wsl", home: HOME }, d)).toMatchObject({
+      ok: false,
+      code: "store_unavailable",
+    });
+    expect(d.deleteProfile).not.toHaveBeenCalled();
   });
 
   it("answers not_found for a home Arc keeps no account for, and refuses a non-home name", async () => {

@@ -1,9 +1,15 @@
 /**
  * Forget a sign-in home (`home:<name>`) Arc keeps on a paired computer: its account (`<provider>:<nodeId>~<home>`)
  * leaves the store through `deleteAuthProfile`, and the store's own reconcile drops its switches, rest and parking with
- * it, so a home added again starts on its defaults. It is no longer listed, probed or read for quota. It is
- * refused while anything still uses the home, and each user is named: an agent whose row runs in it, a pool that lists
- * it among its sign-ins (`harnessSignInRefs`, or a pool whose list cannot be read), or a session open on it now.
+ * it, so a home added again starts on its defaults. It is no longer listed, probed or read for quota.
+ *
+ * Refused while anything still uses the home, naming each user and what to do about it, to whoever asked (Frank,
+ * D-1221-refuse-and-name-the-fix-dont-silently-move: "The operator should be told to move the project, or the agent
+ * trying to do it ... dont try and automate it"): an agent whose row runs in it, a pool that lists it (among its sign-ins,
+ * `harnessSignInRefs`, or in its account order; a pool whose list cannot be read counts), a routing rule or the default
+ * chain that names it, or a session open on it now. Nothing is unlisted, moved or ended for them, and no other home
+ * takes its place: by the time the account is deleted, `deleteAuthProfile`'s own clean-up of routing and pool order has
+ * nothing left to do.
  *
  * Nothing on the computer is touched: the folder and the CLI's sign-in in it stay where they are, and nothing is copied
  * anywhere. Removing the home from the last pool is not this: a pool membership never disconnects a login.
@@ -15,6 +21,8 @@ import { deleteAuthProfile } from "../../agents/auth-profiles/profiles.js";
 import { loadAuthProfileStore } from "../../agents/auth-profiles/store.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { listAccountPools, type AccountPool } from "../../agents/routing/pools-store.js";
+import { routingNamingAccounts } from "../../agents/routing/removed-account-entries.js";
+import { readRoutingTable } from "../../agents/routing/store.js";
 import { ownSignInProviderOf } from "../../canon/harnesses/index.js";
 import { isMachineSignInHome, machineSignInProfileId } from "../../canon/machine-sign-in.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -36,14 +44,18 @@ export type ForgetSignInHomeResult =
         | "home_in_use"
         | "store_unavailable";
       message: string;
-      /** For `home_in_use`: who still uses the home, by kind. */
-      usedBy?: { agents: string[]; pools: string[]; sessions: string[] };
+      /** For `home_in_use`: who still uses the home, by kind (routing: rule ids, and "default chain"). */
+      usedBy?: { agents: string[]; pools: string[]; routing: string[]; sessions: string[] };
     };
 
 export type ForgetSignInHomeDeps = {
   readMachine?: (name: string) => MachineRecord | undefined;
   listHarnesses?: () => Array<Pick<AgentHarnessRow, "agentId" | "harness" | "machine" | "signInHome">>;
-  listPools?: () => Array<Pick<AccountPool, "id" | "name" | "harnessSignInRefs" | "harnessSignInRefsError">>;
+  listPools?: () => Array<
+    Pick<AccountPool, "id" | "name" | "accountOrder" | "harnessSignInRefs" | "harnessSignInRefsError">
+  >;
+  /** The routing rules, and whether the default chain, that name these accounts by `@profile`. */
+  routingNaming?: (profileIds: ReadonlySet<string>) => { rules: string[]; defaultChain: boolean };
   /**
    * The sessions open now on that computer and home (the ACP manager's `liveHarnessSessionsOn`). Required, so no
    * caller can forget a home without asking what runs on it.
@@ -103,23 +115,38 @@ export async function forgetSignInHome(
   try {
     // A pool whose sign-in list cannot be read may list it: kept, and named, rather than guessed.
     pools = (deps.listPools ?? listAccountPools)()
-      .filter((pool) => pool.harnessSignInRefsError !== undefined || pool.harnessSignInRefs?.includes(profileId))
+      .filter(
+        (pool) =>
+          pool.harnessSignInRefsError !== undefined ||
+          pool.harnessSignInRefs?.includes(profileId) ||
+          pool.accountOrder?.includes(profileId),
+      )
       .map((pool) => pool.name || pool.id);
   } catch {
     return { ok: false, code: "store_unavailable", message: `The pools could not be read; ${where} was kept.` };
   }
+  let routing: string[];
+  try {
+    const naming = (deps.routingNaming ?? ((ids) => routingNamingAccounts(readRoutingTable(), ids)))(
+      new Set([profileId]),
+    );
+    routing = [...naming.rules, ...(naming.defaultChain ? ["default chain"] : [])];
+  } catch {
+    return { ok: false, code: "store_unavailable", message: `The routing rules could not be read; ${where} was kept.` };
+  }
   const sessions = deps.liveSessionsOn({ nodeId, home });
-  if (agents.length > 0 || pools.length > 0 || sessions.length > 0) {
+  if (agents.length > 0 || pools.length > 0 || routing.length > 0 || sessions.length > 0) {
     const parts = [
-      ...(agents.length > 0 ? [`agents ${agents.join(", ")} run in it`] : []),
-      ...(pools.length > 0 ? [`pools ${pools.join(", ")} list it`] : []),
-      ...(sessions.length > 0 ? [`${sessions.length} session(s) are open on it`] : []),
+      ...(agents.length > 0 ? [`agents ${agents.join(", ")} run in it: move them to another home first`] : []),
+      ...(pools.length > 0 ? [`pools ${pools.join(", ")} list it: take it out of them first`] : []),
+      ...(routing.length > 0 ? [`routing (${routing.join(", ")}) names it: take it out of those first`] : []),
+      ...(sessions.length > 0 ? [`${sessions.length} session(s) are open on it: end them first`] : []),
     ];
     return {
       ok: false,
       code: "home_in_use",
-      message: `The sign-in in ${where} was kept: ${parts.join("; ")}. Move or end them first.`,
-      usedBy: { agents, pools, sessions },
+      message: `The sign-in in ${where} was not forgotten, and nothing was changed: ${parts.join("; ")}.`,
+      usedBy: { agents, pools, routing, sessions },
     };
   }
 
