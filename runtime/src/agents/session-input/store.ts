@@ -2184,7 +2184,7 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
         };
         db.prepare(
           `UPDATE session_input_queue
-              SET payload_json = ?, display_text = ?, updated_at = ?
+              SET payload_json = ?, display_text = ?, delivery_issue = NULL, updated_at = ?
             WHERE delivery_id = ?`,
         ).run(JSON.stringify(nextPayload), nextDisplayText, now, queued.delivery_id);
         bumpRevisionStmt.run(params.sessionKey, now);

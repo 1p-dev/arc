@@ -271,7 +271,7 @@ export function InboxSourcesProvider({ children }: { children: ReactNode }) {
   }, [location.pathname]);
 
   useEffect(() => {
-    if (typeof gateway?.request !== "function") return;
+    if (!projectScopeReady || typeof gateway?.request !== "function") return;
     let active = true;
     const refreshHeld = () => {
       const reqParams = !scope.allProjects && scope.projectId ? { projectId: scope.projectId } : {};
@@ -297,7 +297,7 @@ export function InboxSourcesProvider({ children }: { children: ReactNode }) {
       unsubEvent?.();
       unsubStatus?.();
     };
-  }, [gateway, scope.allProjects, scope.projectId]);
+  }, [gateway, projectScopeReady, scope.allProjects, scope.projectId]);
 
   // --- Sound switch (per browser, on unless turned off) ---
   const [sound, setSoundState] = useState<boolean>(() => readSoundPreference());
@@ -371,7 +371,7 @@ export function InboxSourcesProvider({ children }: { children: ReactNode }) {
         return entryAction(raw)?.kind !== "open_chat";
       }
       if (s.type === "mail") return isNegativeMailboxAlert(s.message);
-      return s.type === "approval" || s.type === "share";
+      return s.type === "approval" || s.type === "share" || s.type === "held";
     });
     ring(negative ? "negative" : "positive");
   }, [entriesKnown, flagFresh, inboxItems, ring]);

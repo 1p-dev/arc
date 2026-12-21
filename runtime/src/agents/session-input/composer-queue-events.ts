@@ -53,8 +53,15 @@ export function wireComposerQueueEvents(params: {
   subscribersOf: (sessionKey: string) => ReadonlySet<string>;
   broadcastToConnIds: (event: string, payload: unknown, connIds: ReadonlySet<string>) => void;
   broadcastHeldChanged?: (payload: ComposerQueueHeldChangedEvent) => void;
+  /** Sessions already error-held in SQLite before startup so a post-restart clear/resume emits `held: false`. */
+  initialHeldSessions?: Iterable<string>;
 }): () => void {
   const heldBySession = new Map<string, string>();
+  if (params.initialHeldSessions) {
+    for (const sessionKey of params.initialHeldSessions) {
+      heldBySession.set(sessionKey, "__seeded__");
+    }
+  }
   return onComposerQueueChanged((snapshot) => {
     const connIds = params.subscribersOf(snapshot.sessionKey);
     if (connIds.size > 0) {

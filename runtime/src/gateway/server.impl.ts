@@ -218,7 +218,11 @@ import { startChannelHealthMonitor } from "./channel-health-monitor.js";
 import { abortChatRunById, abortChatRunsForSessionKey } from "./chat-abort.js";
 import { stripEnvelopeFromMessage } from "./chat-sanitize.js";
 import { resolveCliGatewayCredentialPath, syncCliGatewayCredential } from "./cli-credential-file.js";
-import { clearGatewayComposerQueueService, setGatewayComposerQueueService } from "./composer-queue-runtime.js";
+import {
+  clearGatewayComposerQueueService,
+  listHeldFailedComposerQueuesForGateway,
+  setGatewayComposerQueueService,
+} from "./composer-queue-runtime.js";
 import { startGatewayConfigReloader, type GatewayConfigReloader } from "./config-reload.js";
 import { attachUiAssetOrigin } from "./control-ui-asset-origin-check.js";
 import type { ControlUiRootState } from "./control-ui.js";
@@ -2189,6 +2193,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
         subscribersOf: (sessionKey) => sessionMessageSubscribers.get(sessionKey),
         broadcastToConnIds: (event, payload, connIds) => broadcastToConnIds(event, payload, connIds),
         broadcastHeldChanged: (payload) => broadcast("chat.queue.held.changed", payload, { dropIfSlow: true }),
+        initialHeldSessions: listHeldFailedComposerQueuesForGateway().map((row) => row.sessionKey),
       });
 
   const lifecycleUnsub = minimalTestGateway

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { emitComposerQueueChanged, wireComposerQueueEvents } from "../../agents/session-input/composer-queue-events.js";
 import { createSessionInputDeliveryService } from "../../agents/session-input/service.js";
 import { createSessionInputQueueStore } from "../../agents/session-input/store.js";
+import { getAppCredentialStore, type AppConnectionMark } from "../../apps/app-credential.js";
 import { migratePlayerOneDb } from "../../player-one-db/schema.js";
 import {
   clearGatewayComposerQueueService,
@@ -12,7 +13,11 @@ import {
 import { eventProjectScopeOf } from "../event-project-scope.js";
 import { projectScopeOf } from "../method-project-scope.js";
 import { ADMIN_SCOPE, READ_SCOPE, resolveRequiredOperatorScopeForMethod, WRITE_SCOPE } from "../method-scopes.js";
-import { PLATFORM_CALLER_EVENT_POLICY, PLATFORM_CALLER_READ_METHOD_POLICY } from "../platform-caller.js";
+import {
+  PLATFORM_CALLER_EVENT_POLICY,
+  PLATFORM_CALLER_READ_METHOD_POLICY,
+  resolvePlatformCallerMethodTier,
+} from "../platform-caller.js";
 import { createGatewayBroadcaster, EVENT_SCOPE_GUARDS } from "../server-broadcast.js";
 import { handleGatewayRequest } from "../server-methods.js";
 import type { GatewayWsClient } from "../server/ws-types.js";
@@ -78,7 +83,7 @@ function makeWsClient(opts: {
   connId: string;
   role?: "operator" | "node";
   scopes?: string[];
-  appId?: string;
+  app?: AppConnectionMark;
   platformCaller?: boolean;
 }): { client: GatewayWsClient; frames: Array<{ event: string; payload: unknown }> } {
   const frames: Array<{ event: string; payload: unknown }> = [];
@@ -87,7 +92,7 @@ function makeWsClient(opts: {
     connect: {
       role: opts.role ?? "operator",
       scopes: opts.scopes ?? [READ_SCOPE],
-      client: { id: "player-one-control-ui", mode: "webchat" },
+      client: { id: opts.app ? "player-one-app" : "player-one-control-ui", mode: opts.app ? "app" : "webchat" },
     },
     socket: {
       bufferedAmount: 0,
@@ -98,23 +103,12 @@ function makeWsClient(opts: {
         }
       },
     },
-    ...(opts.appId
-      ? {
-          internal: {
-            app: {
-              appId: opts.appId,
-              projectId: "proj-1p",
-              credentialId: "cred-1",
-              siteWide: false,
-            },
-          },
-        }
-      : {}),
+    ...(opts.app ? { internal: { app: opts.app } } : {}),
     ...(opts.platformCaller
       ? {
           internal: {
             platformCaller: {
-              actor: { userId: "sw-user", clientId: "sw-client", scopes: ["sessions.read"] },
+              actor: "product:fold",
               checkMethod: async () => ({ ok: true as const }),
             },
           },
@@ -124,10 +118,27 @@ function makeWsClient(opts: {
   return { client, frames };
 }
 
-describe("chat.queue.held, resume clearing deliveryIssue, and read-scope guards", () => {
+function mintProjectAppMark(projectId = "proj-1p"): AppConnectionMark {
+  const record = getAppCredentialStore().mint({
+    ref: { source: "project", projectId, name: "third-party-app" },
+    title: "Third party app",
+    mintedByOwner: false,
+  });
+  return {
+    source: record.ref.source,
+    name: record.ref.name,
+    projectId: record.ref.projectId,
+    scopeProjectId: record.scopeProjectId,
+    title: record.title,
+    credential: record.credential,
+  };
+}
+
+describe("chat.queue.held, resume/edit clearing deliveryIssue, and read-scope guards", () => {
   let db: DatabaseSync;
   let service: ReturnType<typeof createSessionInputDeliveryService>;
   const sessionKey = "agent:main:aa:arc-1p";
+  const otherProjectSessionKey = "agent:main:aa:other-proj";
 
   beforeEach(() => {
     db = new DatabaseSync(":memory:");
@@ -137,17 +148,36 @@ describe("chat.queue.held, resume clearing deliveryIssue, and read-scope guards"
       cfg: {},
       canonicalKey: key.trim(),
       storePath: "/tmp/test-sessions.json",
-      entry: { sessionId: "session-arc-1p", title: "Arc 1p" },
+      entry: {
+        sessionId: key.trim() === otherProjectSessionKey ? "session-other-proj" : "session-arc-1p",
+        title: key.trim() === otherProjectSessionKey ? "Other chat" : "Arc 1p",
+      },
     }));
-    mocks.sessionIndexGet
-      .mockReset()
-      .mockImplementation((key: string) =>
-        key === sessionKey
-          ? { sessionKey, title: "Arc 1p", pinLabel: null, projectId: "proj-1p", agentId: "main" }
-          : null,
-      );
-    mocks.getSessionProjectIds.mockReset().mockReturnValue(new Map([[sessionKey, "proj-1p"]]));
-    mocks.listProjects.mockReset().mockReturnValue([{ id: "proj-1p", name: "Player One" }]);
+    mocks.sessionIndexGet.mockReset().mockImplementation((key: string) => {
+      if (key === sessionKey) {
+        return { sessionKey, title: "Arc 1p", pinLabel: null, projectId: "proj-1p", agentId: "main" };
+      }
+      if (key === otherProjectSessionKey) {
+        return {
+          sessionKey: otherProjectSessionKey,
+          title: "Other chat",
+          pinLabel: null,
+          projectId: "proj-other",
+          agentId: "main",
+        };
+      }
+      return null;
+    });
+    mocks.getSessionProjectIds.mockReset().mockReturnValue(
+      new Map([
+        [sessionKey, "proj-1p"],
+        [otherProjectSessionKey, "proj-other"],
+      ]),
+    );
+    mocks.listProjects.mockReset().mockReturnValue([
+      { id: "proj-1p", name: "Player One" },
+      { id: "proj-other", name: "Other Project" },
+    ]);
 
     const store = createSessionInputQueueStore(db);
     service = createSessionInputDeliveryService({
@@ -184,12 +214,16 @@ describe("chat.queue.held, resume clearing deliveryIssue, and read-scope guards"
     db.close();
   });
 
-  function seedErrorHeldItem(key = sessionKey, issue = "Workspace attachment is not valid audio") {
+  function seedErrorHeldItem(
+    key = sessionKey,
+    issue = "Workspace attachment is not valid audio",
+    idempotencyKey = `msg-audio-${key}`,
+  ) {
     const store = createSessionInputQueueStore(db);
     const enq = store.enqueueComposerMessage({
       delivery: {
         sessionKey: key,
-        idempotencyKey: "msg-audio-1",
+        idempotencyKey,
         input: {
           kind: "user",
           text: "Walk through the launch checklist notes",
@@ -231,12 +265,13 @@ describe("chat.queue.held, resume clearing deliveryIssue, and read-scope guards"
     expect(PLATFORM_CALLER_READ_METHOD_POLICY["chat.queue.held"]).toEqual(
       PLATFORM_CALLER_READ_METHOD_POLICY["sessions.list"],
     );
+    expect(resolvePlatformCallerMethodTier("chat.queue.held")).toBeNull();
     expect(EVENT_SCOPE_GUARDS["chat.queue.held.changed"]).toEqual([READ_SCOPE]);
     expect(eventProjectScopeOf("chat.queue.held.changed")).toBe("instance");
     expect(PLATFORM_CALLER_EVENT_POLICY["chat.queue.held.changed"]).toBe("fence");
   });
 
-  it("refuses chat.queue.held to a connection without operator.read so it cannot read the held summary", async () => {
+  it("refuses chat.queue.held to connections without operator.read, nodes, project apps, and software callers", async () => {
     seedErrorHeldItem();
     const { client: noScopeClient } = makeWsClient({ connId: "conn-no-scope", scopes: [] });
     const respondNoScope = vi.fn();
@@ -266,6 +301,28 @@ describe("chat.queue.held, resume clearing deliveryIssue, and read-scope guards"
     expect(respondNode.mock.calls[0]?.[0]).toBe(false);
     expect(respondNode.mock.calls[0]?.[1]).toBeUndefined();
 
+    const appMark = mintProjectAppMark("proj-1p");
+    try {
+      const { client: projectAppClient } = makeWsClient({
+        connId: "conn-app",
+        scopes: [READ_SCOPE, WRITE_SCOPE],
+        app: appMark,
+      });
+      const respondApp = vi.fn();
+      await handleGatewayRequest({
+        req: { type: "req", id: "req-app", method: "chat.queue.held", params: {} },
+        client: projectAppClient,
+        isWebchatConnect: () => false,
+        respond: respondApp,
+        context: { chatAbortControllers: new Map(), dedupe: new Map() } as never,
+        extraHandlers: chatQueueHandlers,
+      });
+      expect(respondApp.mock.calls[0]?.[0]).toBe(false);
+      expect(respondApp.mock.calls[0]?.[1]).toBeUndefined();
+    } finally {
+      getAppCredentialStore().revoke(appMark.credential);
+    }
+
     const { client: swClient } = makeWsClient({
       connId: "conn-sw",
       scopes: [READ_SCOPE],
@@ -284,8 +341,9 @@ describe("chat.queue.held, resume clearing deliveryIssue, and read-scope guards"
     expect(respondSw.mock.calls[0]?.[1]).toBeUndefined();
   });
 
-  it("returns held error items with the real chat title and clears them after resume or removal", async () => {
-    seedErrorHeldItem();
+  it("returns held error items filtered by projectId with real chat titles, clears on resume/edit, and re-holds on a new failure", async () => {
+    const deliveryId = seedErrorHeldItem(sessionKey, "Workspace attachment is not valid audio", "msg-audio-1");
+    seedErrorHeldItem(otherProjectSessionKey, "Upstream error", "msg-other-1");
     // User-paused session must NOT appear in chat.queue.held.
     const store = createSessionInputQueueStore(db);
     store.enqueueComposerMessage({
@@ -304,17 +362,19 @@ describe("chat.queue.held, resume clearing deliveryIssue, and read-scope guards"
     });
 
     const { client: readClient } = makeWsClient({ connId: "conn-read", scopes: [READ_SCOPE] });
-    const respondRead = vi.fn();
+
+    // Project-scoped query returns only proj-1p's held item and omits proj-other's.
+    const respondScoped = vi.fn();
     await handleGatewayRequest({
-      req: { type: "req", id: "req-held-1", method: "chat.queue.held", params: {} },
+      req: { type: "req", id: "req-held-scoped", method: "chat.queue.held", params: { projectId: "proj-1p" } },
       client: readClient,
       isWebchatConnect: () => true,
-      respond: respondRead,
+      respond: respondScoped,
       context: { chatAbortControllers: new Map(), dedupe: new Map() } as never,
       extraHandlers: chatQueueHandlers,
     });
-    expect(respondRead.mock.calls[0]?.[0]).toBe(true);
-    const payload = respondRead.mock.calls[0]?.[1] as {
+    expect(respondScoped.mock.calls[0]?.[0]).toBe(true);
+    const scopedPayload = respondScoped.mock.calls[0]?.[1] as {
       items: Array<{
         sessionKey: string;
         chatTitle?: string;
@@ -326,8 +386,8 @@ describe("chat.queue.held, resume clearing deliveryIssue, and read-scope guards"
         hasAttachments: boolean;
       }>;
     };
-    expect(payload.items).toHaveLength(1);
-    expect(payload.items[0]).toMatchObject({
+    expect(scopedPayload.items).toHaveLength(1);
+    expect(scopedPayload.items[0]).toMatchObject({
       sessionKey,
       chatTitle: "Arc 1p",
       agentId: "main",
@@ -338,14 +398,34 @@ describe("chat.queue.held, resume clearing deliveryIssue, and read-scope guards"
       hasAttachments: true,
     });
 
-    // Resume clears deliveryIssue immediately so the warning clears on retry, and clears chat.queue.held.
+    // Editing a row also clears stale deliveryIssue.
+    const edited = store.editComposerItem({
+      sessionKey,
+      idempotencyKey: "msg-audio-1",
+      text: "Updated checklist notes",
+      editor: { ownerAuthority: true },
+    });
+    expect(edited.ok).toBe(true);
+    if (edited.ok) {
+      expect(edited.item.deliveryIssue).toBeUndefined();
+    }
+
+    // Re-seed an error hold, then resume: resume clears deliveryIssue and clears chat.queue.held.
+    store.updateComposerItemFields({
+      deliveryId,
+      sessionKey,
+      deliveryIssue: "Workspace attachment is not valid audio",
+      bumpRevision: false,
+    });
+    store.setComposerQueuePaused({ sessionKey, paused: true, pauseReason: "error" });
+
     const resumed = service.resumeComposerQueue({ sessionKey });
     expect(resumed.queue.paused).toBe(false);
     expect(resumed.queue.items[0]?.deliveryIssue).toBeUndefined();
 
     const respondAfterResume = vi.fn();
     await handleGatewayRequest({
-      req: { type: "req", id: "req-held-2", method: "chat.queue.held", params: {} },
+      req: { type: "req", id: "req-held-2", method: "chat.queue.held", params: { projectId: "proj-1p" } },
       client: readClient,
       isWebchatConnect: () => true,
       respond: respondAfterResume,
@@ -354,17 +434,57 @@ describe("chat.queue.held, resume clearing deliveryIssue, and read-scope guards"
     });
     const afterPayload = respondAfterResume.mock.calls[0]?.[1] as { items: unknown[] } | undefined;
     expect(afterPayload?.items).toEqual([]);
+
+    // A subsequent failure after resume records the new deliveryIssue and re-holds the queue.
+    store.updateComposerItemFields({
+      deliveryId,
+      sessionKey,
+      deliveryIssue: "Audio attachment exceeds 43200000 ms",
+      bumpRevision: false,
+    });
+    store.setComposerQueuePaused({ sessionKey, paused: true, pauseReason: "error" });
+
+    const respondReheld = vi.fn();
+    await handleGatewayRequest({
+      req: { type: "req", id: "req-held-3", method: "chat.queue.held", params: { projectId: "proj-1p" } },
+      client: readClient,
+      isWebchatConnect: () => true,
+      respond: respondReheld,
+      context: { chatAbortControllers: new Map(), dedupe: new Map() } as never,
+      extraHandlers: chatQueueHandlers,
+    });
+    const reheldPayload = respondReheld.mock.calls[0]?.[1] as {
+      items: Array<{ sessionKey: string; deliveryIssue: string }>;
+    };
+    expect(reheldPayload.items).toHaveLength(1);
+    expect(reheldPayload.items[0]).toMatchObject({
+      sessionKey,
+      deliveryIssue: "Audio attachment exceeds 43200000 ms",
+    });
   });
 
-  it("delivers chat.queue.held.changed only to operator clients with READ_SCOPE and omits message text", () => {
+  it("delivers chat.queue.held.changed only to operator clients with READ_SCOPE, omits message text, and emits held:false after a restart", () => {
     const readOp = makeWsClient({ connId: "op-read", scopes: [READ_SCOPE] });
     const adminOp = makeWsClient({ connId: "op-admin", scopes: [ADMIN_SCOPE, WRITE_SCOPE] });
     const noScopeOp = makeWsClient({ connId: "op-none", scopes: [] });
     const nodePeer = makeWsClient({ connId: "node-1", role: "node", scopes: [] });
     const swPeer = makeWsClient({ connId: "sw-1", scopes: [READ_SCOPE], platformCaller: true });
+    const appMark = mintProjectAppMark("proj-1p");
+    getAppCredentialStore().revoke(appMark.credential);
+    const revokedAppPeer = makeWsClient({ connId: "app-revoked", scopes: [READ_SCOPE, WRITE_SCOPE], app: appMark });
+    const noScopeAppMark = mintProjectAppMark("proj-1p");
+    const noScopeAppPeer = makeWsClient({ connId: "app-no-scope", scopes: [], app: noScopeAppMark });
 
     const broadcaster = createGatewayBroadcaster({
-      clients: new Set([readOp.client, adminOp.client, noScopeOp.client, nodePeer.client, swPeer.client]),
+      clients: new Set([
+        readOp.client,
+        adminOp.client,
+        noScopeOp.client,
+        nodePeer.client,
+        swPeer.client,
+        revokedAppPeer.client,
+        noScopeAppPeer.client,
+      ]),
     });
 
     const unsub = wireComposerQueueEvents({
@@ -372,6 +492,7 @@ describe("chat.queue.held, resume clearing deliveryIssue, and read-scope guards"
       broadcastToConnIds: () => {},
       broadcastHeldChanged: (payload) =>
         broadcaster.broadcast("chat.queue.held.changed", payload, { dropIfSlow: true }),
+      initialHeldSessions: [otherProjectSessionKey],
     });
 
     try {
@@ -405,8 +526,24 @@ describe("chat.queue.held, resume clearing deliveryIssue, and read-scope guards"
       expect(noScopeOp.frames).toHaveLength(0);
       expect(nodePeer.frames).toHaveLength(0);
       expect(swPeer.frames).toHaveLength(0);
+      expect(revokedAppPeer.frames).toHaveLength(0);
+      expect(noScopeAppPeer.frames).toHaveLength(0);
+
+      // Post-restart session seeded via initialHeldSessions emits held: false when cleared/resumed.
+      emitComposerQueueChanged({
+        sessionKey: otherProjectSessionKey,
+        paused: false,
+        pauseReason: null,
+        revision: 3,
+        items: [],
+      });
+
+      expect(readOp.frames).toHaveLength(2);
+      expect(readOp.frames[1]?.event).toBe("chat.queue.held.changed");
+      expect(readOp.frames[1]?.payload).toMatchObject({ sessionKey: otherProjectSessionKey, held: false });
     } finally {
       unsub();
+      getAppCredentialStore().revoke(noScopeAppMark.credential);
     }
   });
 });
