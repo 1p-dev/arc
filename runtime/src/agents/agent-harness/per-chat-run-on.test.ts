@@ -499,5 +499,22 @@ describe("Commit 8: per-chat explicit runOn harness pick at start (no mid-chat m
     expect(details.sessionKey).toBeTruthy();
     const saved = SessionStore.get(plannerStorePath, details.sessionKey as string);
     expect(saved?.sessionTarget).toBeUndefined();
+
+    // Passing the runtime-only internal flag (3rd argument) DOES record the native target.
+    const internalRes = await run(
+      {
+        action: "start",
+        agentId: "planner",
+        title: "Runtime native target",
+        message: "Stamp via internal arg",
+      },
+      undefined,
+      { nativeSessionTarget: true },
+    );
+    const internalDetails = internalRes.details as { status?: string; sessionKey?: string; error?: string };
+    expect(internalDetails.status, internalDetails.error).toBe("accepted");
+    expect(internalDetails.sessionKey).toBeTruthy();
+    const internalSaved = SessionStore.get(plannerStorePath, internalDetails.sessionKey as string);
+    expect(internalSaved?.sessionTarget).toMatchObject({ kind: "native", harness: "arc" });
   });
 });
