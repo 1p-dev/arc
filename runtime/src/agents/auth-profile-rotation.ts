@@ -41,6 +41,7 @@ import {
 } from "./auth-profiles.js";
 import { accountUseRefusalMessage, everyAccountOffInArc } from "./auth-profiles/account-use-refusal.js";
 import { attemptOAuthRefreshRescue } from "./auth-profiles/oauth-refresh-rescue.js";
+import { planOwnStopMatcher } from "./auth-profiles/plan-own-stop.js";
 import { virtualProfilesNotServingModel } from "./auth-profiles/virtual-account-fields.js";
 import {
   classifyProviderAccountFailure,
@@ -48,7 +49,10 @@ import {
 } from "./cooldown/provider-account-failure.js";
 import { describeFailoverError, FailoverError } from "./failover-error.js";
 import { getApiKeyForModel } from "./model-auth.js";
-import { isPoolListFenced } from "./routing/pools-store.js";
+import { describeProviderNotInPool } from "./providers/provider-access-message.js";
+import { ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL } from "./routing/pool-fence-seen.js";
+import { isPoolListFenced, UNREADABLE_ACCOUNT_POOL_ID } from "./routing/pools-store.js";
+import { effectiveTurnUseContext } from "./turn-use-scope.js";
 
 // Injected rather than imported directly at each call site, matching
 // auth-profiles/usage.ts: the store read and the credential resolution both
@@ -338,6 +342,7 @@ export async function runWithAuthProfileRotation<T>(params: AuthProfileRotationP
       rescueRetryProfileId = undefined;
     } else {
       const selectionStore = store;
+      const selectionNow = params.now?.();
       const selection = selectAuthProfile({
         cfg: params.cfg,
         store,
@@ -349,12 +354,13 @@ export async function runWithAuthProfileRotation<T>(params: AuthProfileRotationP
         exclude: tried,
         allowCooldownProbe: probeAvailable,
         routableFor: "chat",
+        isPastPlanStop: planOwnStopMatcher({ store, provider, cfg: params.cfg, now: selectionNow }),
         // The caller's active account is the one the chat is already running on
         // (a user's pin, or an account the walk admitted): a choice already made,
         // so the rotation keeps it even when it is kept out of automatic use.
         ...(params.preferredProfileId ? { preferredSource: "user" as const } : {}),
         ...(chooseMove ? { chooseMove: (available: readonly string[]) => chooseMove(available, selectionStore) } : {}),
-        now: params.now?.(),
+        now: selectionNow,
       });
       const selected = selection.profileId;
       if (!selected || (selection.allInCooldown && !selection.isProbe)) {
@@ -469,6 +475,7 @@ export async function runWithAuthProfileRotation<T>(params: AuthProfileRotationP
       }
       lastError = error;
       tried.add(profileId);
+      const peekNow = params.now?.();
       const peek = selectAuthProfile({
         cfg: params.cfg,
         store,
@@ -480,11 +487,12 @@ export async function runWithAuthProfileRotation<T>(params: AuthProfileRotationP
         exclude: tried,
         allowCooldownProbe: probeAvailable,
         routableFor: "chat",
+        isPastPlanStop: planOwnStopMatcher({ store, provider, cfg: params.cfg, now: peekNow }),
         // The caller's active account is the one the chat is already running on
         // (a user's pin, or an account the walk admitted): a choice already made,
         // so the rotation keeps it even when it is kept out of automatic use.
         ...(params.preferredProfileId ? { preferredSource: "user" as const } : {}),
-        now: params.now?.(),
+        now: peekNow,
       });
       params.onEvent?.({
         kind: "rotate",
@@ -504,7 +512,8 @@ export async function runWithAuthProfileRotation<T>(params: AuthProfileRotationP
   if (lastError !== undefined) {
     throw lastError;
   }
-  if (isPoolListFenced(params.poolId) || params.allowedProfiles !== undefined) {
+  const poolFenced = isPoolListFenced(params.poolId);
+  if (poolFenced || params.allowedProfiles !== undefined) {
     // Allow falling back to the caller's own binding only when that profile belongs to the active
     // pool (and allowed list, if any) and did not already refuse this model. That preserves
     // single-pool and in-pool behaviour when all accounts are cooling with probes disabled, while
@@ -525,7 +534,16 @@ export async function runWithAuthProfileRotation<T>(params: AuthProfileRotationP
       }).includes(fallbackProfileId!);
     if (!fallbackAllowed) {
       throw new FailoverError(
-        `No eligible auth profile in pool "${params.poolId ?? "default"}" for provider "${provider}".`,
+        params.poolId === UNREADABLE_ACCOUNT_POOL_ID
+          ? ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL
+          : poolFenced
+            ? describeProviderNotInPool({
+                provider,
+                poolId: params.poolId,
+                routableFor: "chat",
+                outside: effectiveTurnUseContext(undefined).outside,
+              })
+            : `No eligible allowed auth profile found for provider "${provider}".`,
         {
           reason: "auth",
           provider,

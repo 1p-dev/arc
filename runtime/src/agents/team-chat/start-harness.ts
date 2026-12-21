@@ -43,7 +43,7 @@ import {
   type HarnessKeyStartRecord,
   type HarnessStartKeys,
 } from "./start-harness-keys.js";
-import { readStartProject, type StartProjectDeps } from "./start-project.js";
+import { readStartProject, type StartProjectAnswer, type StartProjectDeps } from "./start-project.js";
 import type { AgentChatRuntimeOptions } from "./target.js";
 
 /**
@@ -126,15 +126,17 @@ function defaultComputerSupportsOpenKeys(nodeId: string): boolean {
   return getAcpRuntimeBackend("arc")?.runtime.computerSupportsOpenKeys?.(nodeId) === true;
 }
 
-const DEFAULT_DEPS: StartHarnessDeps = {
-  spawn: spawnAcpDirect,
-  mayStartHarness: sessionMayStartHarness,
-  startOutsideRouting,
-  arcTeams: {
-    read: readArcTeamEntryFromStore,
-    write: writeArcTeam,
-  },
-};
+function defaultStartHarnessDeps(): StartHarnessDeps {
+  return {
+    spawn: spawnAcpDirect,
+    mayStartHarness: sessionMayStartHarness,
+    startOutsideRouting,
+    arcTeams: {
+      read: readArcTeamEntryFromStore,
+      write: writeArcTeam,
+    },
+  };
+}
 
 type Answer = { status: string; error?: string } & Record<string, unknown>;
 
@@ -208,7 +210,7 @@ function startedWhere(subject: HarnessStartSubject): Record<string, string> {
 export async function startHarnessTeammate(
   args: Record<string, unknown>,
   options: AgentChatRuntimeOptions,
-  deps: StartHarnessDeps = DEFAULT_DEPS,
+  deps: StartHarnessDeps = defaultStartHarnessDeps(),
 ): Promise<Answer> {
   const read = readSubject(args);
   if (!read.ok) {
@@ -224,8 +226,25 @@ export async function startHarnessTeammate(
   }
   const runId = options.operatorDeviceTurn?.runId ?? options.runId;
   const cfg = options.loadConfig?.() ?? options.config ?? loadConfig();
+  // Where the harness chat is filed (`start-project.ts`), resolved once after who-may-start checks pass and reused
+  // below for keys and spawn.
+  let cachedFiling: StartProjectAnswer | undefined;
+  const getFiling = (): StartProjectAnswer =>
+    (cachedFiling ??= readStartProject(
+      { raw: args.project, starterKey, targetAgentId: subject.agentId },
+      deps.startProject,
+    ));
   // Who may start one is the harness rules' (`harness-permissions/start.ts`).
-  const startRefusal = await harnessTeammateStartRefusal({ starterKey, runId, cfg, agentId: subject.agentId }, deps);
+  const startRefusal = await harnessTeammateStartRefusal(
+    {
+      starterKey,
+      runId,
+      cfg,
+      agentId: subject.agentId,
+      resolveProject: getFiling,
+    },
+    deps,
+  );
   if (startRefusal) {
     return refuse(startRefusal.error, startRefusal.status);
   }
@@ -298,7 +317,7 @@ export async function startHarnessTeammate(
   // Where the harness chat is filed: the starter's project unless the start names another its own agent is linked to
   // and this harness agent works in (`start-project.ts`), refused before anything exists. The harness start rules
   // above have already passed: the project decides where the chat is filed, and nothing else.
-  const filing = readStartProject({ raw: args.project, starterKey, targetAgentId: subject.agentId }, deps.startProject);
+  const filing = getFiling();
   if (!filing.ok) {
     return refuse(filing.error, filing.status);
   }

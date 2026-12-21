@@ -3,6 +3,7 @@ import type { UsageWindow } from "../../infra/provider-usage.types.js";
 import {
   DEFAULT_PLACEMENT_PROFILE,
   formatPlacementWhy,
+  isPastPlanOwnStop,
   isPastStopPoint,
   PLACEMENT_LOG_CANDIDATES,
   placeAccount,
@@ -770,5 +771,23 @@ describe("unread accounts, later windows and the log, under the scarcer-window s
     expect(line.match(/a:[0-9a-z]+\(/g)).toEqual(["a:0(", "a:1(", "a:2(", "a:3(", "a:4(", "a:soon("]);
     expect(line.endsWith(" more=3")).toBe(true);
     expect(PLACEMENT_LOG_CANDIDATES).toBe(6);
+  });
+});
+
+describe("isPastPlanOwnStop (provider-declared early stop)", () => {
+  const OPERATOR_MAX = { weight: 1, windows: ["5h", "Week"] } as const;
+
+  it("is true only for plans with a provider stopNewAt on a fresh reading at or past that stop", () => {
+    expect(isPastPlanOwnStop(candidate("a:pro", { profile: PRO, windows: windows(74, 74) }))).toBe(false);
+    expect(isPastPlanOwnStop(candidate("a:pro", { profile: PRO, windows: windows(75, 20) }), 0)).toBe(true);
+    expect(isPastPlanOwnStop(candidate("a:pro", { profile: PRO, windows: windows(10, 80) }), 0)).toBe(true);
+    // Stricter operator stop (30% left -> 70% used) also applies to early-stop plans.
+    expect(isPastPlanOwnStop(candidate("a:pro", { profile: PRO, windows: windows(10, 72) }), 30)).toBe(true);
+  });
+
+  it("is always false for plans without a provider stopNewAt (such as Max) and for stale or unread meters", () => {
+    expect(isPastPlanOwnStop(candidate("a:max", { profile: OPERATOR_MAX, windows: windows(98, 99) }))).toBe(false);
+    expect(isPastPlanOwnStop(candidate("a:pro", { profile: PRO, windows: windows(85), fresh: false }))).toBe(false);
+    expect(isPastPlanOwnStop(candidate("a:pro", { profile: PRO, windows: undefined }))).toBe(false);
   });
 });

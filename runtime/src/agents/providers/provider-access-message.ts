@@ -1,4 +1,6 @@
+import type { RoutableKind } from "../../canon/account-routability.js";
 import { type AccountUseRefusalAudience, accountUseRefusalSentence } from "../../canon/account-use.js";
+import { DEFAULT_ACCOUNT_POOL_ID, readAccountPool } from "../routing/pools-store.js";
 import { type TurnContextInput, effectiveTurnUseContext } from "../turn-use-scope.js";
 import { getKnownProvider } from "./known-providers.js";
 import type { ProviderAccessReason } from "./provider-access.js";
@@ -81,6 +83,33 @@ export function describeNotInPool(params: {
     return `${account} isn't used for this in ${pool}.`;
   }
   return `${account} isn't in ${pool}.`;
+}
+
+/**
+ * Reads `poolId`'s display name and `disabledKinds` from `routing.db` and formats the plain-words
+ * `not-in-pool` refusal via {@link describeNotInPool}, never exposing a raw pool id.
+ */
+export function describeProviderNotInPool(params: {
+  provider: string;
+  poolId: string | undefined;
+  routableFor?: RoutableKind;
+  outside: boolean;
+}): string {
+  const effectivePoolId = params.poolId?.trim() || DEFAULT_ACCOUNT_POOL_ID;
+  let pool: ReturnType<typeof readAccountPool>;
+  try {
+    pool = readAccountPool(effectivePoolId);
+  } catch {
+    pool = undefined;
+  }
+  const poolName = pool?.name?.trim() || undefined;
+  const lacksKind = Boolean(params.routableFor && pool?.disabledKinds?.[params.routableFor] === true);
+  return describeNotInPool({
+    provider: params.provider,
+    ...(poolName ? { poolName } : {}),
+    outside: params.outside,
+    lacksKind,
+  });
 }
 
 /** Who reads a refusal: the turn it answers, `turn` joined with the run's scope, as the doors judge it. */
