@@ -50,6 +50,12 @@ import {
 import { resolveSubagentCapabilities } from "./subagent-capabilities.js";
 import { getSubagentDepthFromSessionStore } from "./subagent-depth.js";
 import { countActiveRunsForSession, registerSubagentRun } from "./subagent-registry.js";
+import {
+  SUBAGENT_SPAWN_MODES,
+  SUBAGENT_SPAWN_SANDBOX_MODES,
+  type SpawnSubagentMode,
+  type SpawnSubagentSandboxMode,
+} from "./subagent-spawn-modes.js";
 import { readStringParam } from "./tools/common.js";
 import { compactionSettingsTurnRefusal } from "./tools/compaction-settings-param.js";
 import type { InsideTurnCaller } from "./tools/inside-turn.js";
@@ -66,10 +72,7 @@ const log = createSubsystemLogger("agents/subagent-spawn");
 /** The `sourceTool` of a helper's first task when its caller declares no provenance of its own. */
 const SUBAGENT_SPAWN_SOURCE_TOOL = "sessions_spawn";
 
-export const SUBAGENT_SPAWN_MODES = ["run", "session"] as const;
-export type SpawnSubagentMode = (typeof SUBAGENT_SPAWN_MODES)[number];
-export const SUBAGENT_SPAWN_SANDBOX_MODES = ["inherit", "require"] as const;
-export type SpawnSubagentSandboxMode = (typeof SUBAGENT_SPAWN_SANDBOX_MODES)[number];
+export { SUBAGENT_SPAWN_MODES, SUBAGENT_SPAWN_SANDBOX_MODES, type SpawnSubagentMode, type SpawnSubagentSandboxMode };
 
 export { decodeStrictBase64 };
 
@@ -844,6 +847,7 @@ export async function spawnSubagentDirect(
   const inheritedPoolId = resolveInheritedPoolIdForChild({
     parentSessionPoolId: requesterEntry?.poolId,
     parentSessionPoolAssignedBy: requesterEntry?.poolAssignedBy,
+    parentSessionPoolInheritedFromOperator: requesterEntry?.poolInheritedFromOperator,
     parentSessionPoolCoversChildren: requesterEntry?.poolCoversChildren,
     parentAgentId: requesterAgentId,
     parentProjectId: (() => {

@@ -19,6 +19,18 @@ vi.mock("@/components/right-panel/UrlPreviewPane", () => ({
 }));
 vi.mock("@/gateway/hooks", () => ({ useGateway: () => ({ httpBaseUrl: "https://gateway.test" }) }));
 vi.mock("@/components/team-view/TeamTabBody", () => ({ TeamTabBody: ({ teamId }: { teamId: string }) => <div data-testid="team-tab">{teamId}</div> }));
+const pageTabMounts = vi.hoisted(() => ({ count: 0 }));
+vi.mock("@/components/panels/PageTabBody", async () => {
+  const react = await vi.importActual<typeof import("react")>("react");
+  return {
+    PageTabBody: ({ tab }: { tab: { source: { pageId?: string } } }) => {
+      react.useEffect(() => {
+        pageTabMounts.count += 1;
+      }, []);
+      return <div data-testid="page-tab">{tab.source.pageId}</div>;
+    },
+  };
+});
 vi.mock("@/components/right-panel/ForgePane", () => ({ default: () => null }));
 vi.mock("@/components/right-panel/ProviderApprovalPane", () => ({ default: () => null }));
 const explorerNavigateTo = vi.hoisted(() => vi.fn());
@@ -169,6 +181,27 @@ describe("the band on the left of the chat (the person's setting, 2026-11-18)", 
     expect(band()).toContain("pl-1");
     expect(band()).not.toContain("pl-[50px]");
     expect(band()).toContain("pr-[calc(var(--shell-corner-w,44px)+20px)]");
+  });
+
+  it("puts the band's right-hand controls to the edge on a phone, where no desktop corner floats over the band", () => {
+    const originalWidth = window.innerWidth;
+    Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: 390 });
+    try {
+      const { unmount } = render(<PanelHost panels={one()} />);
+      expect(band()).toContain("pl-1");
+      expect(band()).toContain("pr-2");
+      expect(band()).not.toContain("--shell-corner-w");
+      expect(band()).not.toContain("pl-[50px]");
+      unmount();
+
+      render(<PanelHost panels={one()} side="left" />);
+      expect(band()).toContain("pl-1");
+      expect(band()).toContain("pr-2");
+      expect(band()).not.toContain("--shell-corner-w");
+      expect(band()).not.toContain("pl-[50px]");
+    } finally {
+      Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: originalWidth });
+    }
   });
 });
 
@@ -454,5 +487,37 @@ describe("a team tab", () => {
     render(<PanelHost panels={panels} />);
     expect(screen.queryByTestId("team-tab")).toBeNull();
     expect(screen.getByText("This tab (team) cannot be shown here.")).toBeTruthy();
+  });
+});
+
+describe("a page tab", () => {
+  const pageTab = (source: PanelTab["source"]): PanelTab => ({ id: "t10", kind: "page", title: "Dashboard", source, openedBy: "agent", openedAt: 1 });
+
+  it("renders PageTabBody and keeps it mounted and inert when another tab is selected (D-8b0b846ef435)", () => {
+    pageTabMounts.count = 0;
+    const pTab = pageTab({ pageId: "dashboard" });
+    const other = tab("t11", "Notes");
+    const view = render(<PanelHost panels={api({ tabs: [pTab, other], activeTabId: "t10", rev: 1 })} />);
+    expect(screen.getByTestId("page-tab")).toHaveTextContent("dashboard");
+    expect(pageTabMounts.count).toBe(1);
+
+    // Switch to another panel tab: page tab stays mounted, hidden with invisible + inert (never unmounted).
+    view.rerender(<PanelHost panels={api({ tabs: [pTab, other], activeTabId: "t11", rev: 2 })} />);
+    const pane = screen.getByTestId("page-tab").closest("[data-panel-tab='t10']") as HTMLElement;
+    expect(pane).toBeTruthy();
+    expect(pane.className).toContain("invisible");
+    expect(pane.hasAttribute("inert")).toBe(true);
+    expect(pageTabMounts.count).toBe(1);
+
+    // Switch back: still the same single mount.
+    view.rerender(<PanelHost panels={api({ tabs: [pTab, other], activeTabId: "t10", rev: 3 })} />);
+    expect(pane.className).not.toContain("invisible");
+    expect(pageTabMounts.count).toBe(1);
+  });
+
+  it("says it cannot be shown when it names no pageId", () => {
+    render(<PanelHost panels={api({ tabs: [pageTab({})], activeTabId: "t10", rev: 1 })} />);
+    expect(screen.queryByTestId("page-tab")).toBeNull();
+    expect(screen.getByText("This tab (page) cannot be shown here.")).toBeTruthy();
   });
 });

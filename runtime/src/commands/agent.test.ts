@@ -4420,14 +4420,14 @@ describe("agentCommand", () => {
       } as never;
     }
 
-    // Each account's 5h window at the given use, with a fresh placement count.
+    // Each account's 5h window at the given use, with a fresh placement count (Max plan: operator stop only).
     function placementDeps(usedPercent: Record<string, number>) {
       return {
         usageOf: (profileId: string) =>
           profileId in usedPercent
             ? { windows: [{ label: "5h", usedPercent: usedPercent[profileId], accountWide: true }], fresh: true }
             : undefined,
-        profileOf: () => ({ weight: 1, stopNewAt: 90, windows: ["5h"] }),
+        profileOf: () => ({ weight: 1, windows: ["5h"] }),
         recent: new RecentPlacements(),
         requestRead: () => {},
       };
@@ -4588,7 +4588,8 @@ describe("agentCommand", () => {
             writeSessionStoreSeed(store, {
               [sessionKey]: placedRowWithLastRequest("session-cold-helper", Date.now() - 2 * 60 * 60 * 1000),
             });
-            mockConfig(home, store);
+            const cfg = mockConfig(home, store);
+            cfg.auth = { placement: { stopPercentLeft: 10 } };
 
             placementSeam.deps = placementDeps({ "anthropic:one": 95, "anthropic:two": 10 });
             await agentCommand({ message: "back after a while", sessionKey }, runtime);
@@ -4615,7 +4616,8 @@ describe("agentCommand", () => {
           writeSessionStoreSeed(store, {
             [sessionKey]: placedRowWithLastRequest("session-warm-helper", Date.now() - 1000),
           });
-          mockConfig(home, store);
+          const cfg = mockConfig(home, store);
+          cfg.auth = { placement: { stopPercentLeft: 10 } };
 
           placementSeam.deps = placementDeps({ "anthropic:one": 99, "anthropic:two": 10 });
           await agentCommand({ message: "next turn", sessionKey }, runtime);

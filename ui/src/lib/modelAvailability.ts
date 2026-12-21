@@ -27,6 +27,7 @@
  */
 
 import type { BillingPhrase } from "@/lib/billingPhrase";
+import { formatExactInstant } from "@/lib/duration";
 import { SERVING_REFUSAL_CHIP, type ModelServingRefusalInfo } from "@/lib/modelServedBy";
 import { splitTrailingThinkingLevel } from "@/lib/chainEntry";
 import { splitEntryProfile } from "@/lib/providerAccountKind";
@@ -168,6 +169,82 @@ export interface AvailabilityPresentation {
 /** Short clock time for a recovery deadline, e.g. "14:00". */
 export function formatAvailabilityUntil(until: number): string {
   return new Date(until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+const RESET_DAY_MS = 24 * 60 * 60 * 1000;
+const UTC_RESET_CLOCK_RE = /(?:on \d{4}-\d{2}-\d{2} )?at \d{2}:\d{2} UTC/;
+
+function isSameCalendarDay(a: Date, b: Date): boolean {
+  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+}
+
+function calendarDaysAhead(at: Date, today: Date): number {
+  const startOfDay = (date: Date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+  return Math.round((startOfDay(at) - startOfDay(today)) / RESET_DAY_MS);
+}
+
+/**
+ * Shared reset-time formatter for both the waiting-for-reset bar and rate-limit
+ * routing cards so the same instant always appears in one local-time format.
+ */
+export function formatResetPhrase(
+  until: number | string,
+  now: number = Date.now(),
+): { prefix: string; timeText: string; exactTitle?: string } {
+  const parsed = typeof until === "number" ? until : Date.parse(until);
+  if (Number.isNaN(parsed)) {
+    return { prefix: "at ", timeText: String(until) };
+  }
+  const at = new Date(parsed);
+  const today = new Date(now);
+  const clock = formatAvailabilityUntil(parsed);
+  const exactTitle = formatExactInstant(parsed);
+  if (isSameCalendarDay(at, today)) {
+    return { prefix: "at ", timeText: clock, exactTitle };
+  }
+  const days = calendarDaysAhead(at, today);
+  if (days === 1) {
+    return { prefix: "", timeText: `tomorrow at ${clock}`, exactTitle };
+  }
+  if (days === -1) {
+    return { prefix: "", timeText: `yesterday at ${clock}`, exactTitle };
+  }
+  if (Math.abs(days) < 7) {
+    return {
+      prefix: "",
+      timeText: `${at.toLocaleDateString(undefined, { weekday: "long" })} at ${clock}`,
+      exactTitle,
+    };
+  }
+  if (at.getFullYear() === today.getFullYear()) {
+    return {
+      prefix: "",
+      timeText: `${at.toLocaleDateString(undefined, { day: "numeric", month: "short" })} at ${clock}`,
+      exactTitle,
+    };
+  }
+  return {
+    prefix: "",
+    timeText: `${at.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })} at ${clock}`,
+    exactTitle,
+  };
+}
+
+/**
+ * Replace the runtime's plain-text UTC reset clock (`at HH:MM UTC` or
+ * `on YYYY-MM-DD at HH:MM UTC`) in a terminal failure card message with the
+ * shared local-time reset phrase.
+ */
+export function localizeResetTimeInMessage(
+  message: string,
+  resetAt: number | undefined,
+  now: number = Date.now(),
+): string {
+  if (typeof resetAt !== "number" || !Number.isFinite(resetAt) || !UTC_RESET_CLOCK_RE.test(message)) {
+    return message;
+  }
+  const { prefix, timeText } = formatResetPhrase(resetAt, now);
+  return message.replace(UTC_RESET_CLOCK_RE, `${prefix}${timeText}`);
 }
 
 /** The read-side derivation: a timed state whose `until` has passed is spent

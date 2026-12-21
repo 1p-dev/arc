@@ -29,6 +29,9 @@ import { deriveChatKind, isTeamExcludedKind } from "./session-kind.js";
  */
 export const MAX_LINEAGE_DEPTH = 8;
 
+/** The most levels a subtree read reaches, either way (re-exported by `session-subtree.ts`). */
+export const MAX_SUBTREE_DEPTH = MAX_LINEAGE_DEPTH;
+
 /**
  * Chats that are never part of a team, whatever their row says.
  *

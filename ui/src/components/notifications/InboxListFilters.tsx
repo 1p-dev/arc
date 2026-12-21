@@ -28,8 +28,8 @@ function countForPreset(preset: InboxListPreset, counts?: InboxFacetCounts | nul
 }
 
 /**
- * Reusable tag-preset filter bar for inbox views (Bell, Mobile BellSheet,
- * Admin > Alerts Waiting for you & History). Shows indexed server counts when available.
+ * Reusable tag-preset filter bar for Admin > Alerts History.
+ * Shows indexed server counts when available.
  */
 export function InboxListFilters({
   value,

@@ -405,6 +405,54 @@ describe("the databases a restore replaces whole", () => {
     }
   });
 
+  it("treats Default Pool harness sign-in refs or allowed harnesses restrictions as operator-customized and NULL as fresh", () => {
+    const { db, done } = database(`
+      CREATE TABLE routing_settings (key TEXT PRIMARY KEY, value_json TEXT NOT NULL);
+      CREATE TABLE account_pools (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        is_default INTEGER NOT NULL DEFAULT 0,
+        account_order_json TEXT NOT NULL,
+        disabled_kinds_json TEXT,
+        strategy_json TEXT NOT NULL,
+        placement TEXT,
+        harness_sign_in_refs_json TEXT,
+        allowed_harnesses_json TEXT,
+        position INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      INSERT INTO routing_settings VALUES ('schema_version', '2');
+      INSERT INTO account_pools VALUES ('default', 'Default Pool', 1, '[]', NULL, '{"kind":"inherit"}', NULL, NULL, NULL, 0, 1, 1);
+    `);
+    try {
+      expect(operatorRoutingEntries(db)).toEqual([]);
+
+      // Empty sign-in refs array is still fresh, while a stored sign-in ref marks Default Pool customized.
+      db.exec(`UPDATE account_pools SET harness_sign_in_refs_json = '[]' WHERE id = 'default';`);
+      expect(operatorRoutingEntries(db)).toEqual([]);
+
+      db.exec(
+        `UPDATE account_pools SET harness_sign_in_refs_json = '["google-antigravity:node-1"]' WHERE id = 'default';`,
+      );
+      expect(operatorRoutingEntries(db)).toEqual(["pool Default Pool"]);
+
+      // Reset sign-in refs, then check allowed_harnesses_json: any non-null value (even empty or invalid) is customized.
+      db.exec(
+        `UPDATE account_pools SET harness_sign_in_refs_json = NULL, allowed_harnesses_json = '["arc"]' WHERE id = 'default';`,
+      );
+      expect(operatorRoutingEntries(db)).toEqual(["pool Default Pool"]);
+
+      db.exec(`UPDATE account_pools SET allowed_harnesses_json = '[]' WHERE id = 'default';`);
+      expect(operatorRoutingEntries(db)).toEqual(["pool Default Pool"]);
+
+      db.exec(`UPDATE account_pools SET allowed_harnesses_json = NULL WHERE id = 'default';`);
+      expect(operatorRoutingEntries(db)).toEqual([]);
+    } finally {
+      done();
+    }
+  });
+
   it("finds the provider connections a person made, never the ones the boot seeded or the plan check wrote", () => {
     const { db, done } = database(`
       CREATE TABLE providers (id TEXT PRIMARY KEY, type TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1,
