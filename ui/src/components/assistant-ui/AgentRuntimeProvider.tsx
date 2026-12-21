@@ -714,6 +714,11 @@ function ChatSessionRuntime({
     scopeProjectId,
   } = useProject();
   const chatActiveFiredRef = useRef(false);
+  // Guards against a second send arriving while the first start is still in
+  // flight: only the first start attempt carries start-time sessionOverrides
+  // (e.g. `runOn`), follow-ups queue normally without them, and refusal clears
+  // this flag so a retry carries the pick again.
+  const firstStartInFlightRef = useRef(false);
   const onChatStartedRef = useRef(onChatStarted);
   onChatStartedRef.current = onChatStarted;
   const [uploadProgress, setUploadProgress] = useState<ChatUploadProgressState>(idleUploadProgress);
@@ -779,7 +784,7 @@ function ChatSessionRuntime({
   // is the one the gateway shares it from and the one a person opens to find what
   // that chat received. The gateway then offers it to the other instance.
   const uploadAgentId = remoteAgent ? (roster.find((agent) => agent.isDefault)?.id ?? agentName) : agentName;
-  const stampNewChatProject = useCallback(() => {
+  const stampNewChatProject = useCallback(async () => {
     if (
       !sessionKey &&
       projectsEnabled &&
@@ -787,7 +792,7 @@ function ChatSessionRuntime({
       scopeProjectId &&
       scopeProjectId !== DEFAULT_PROJECT_ID
     ) {
-      void stampSessionProject(gateway, effectiveKey, scopeProjectId).catch(() => {});
+      await stampSessionProject(gateway, effectiveKey, scopeProjectId).catch(() => {});
     }
   }, [allProjects, effectiveKey, gateway, projectsEnabled, scopeProjectId, sessionKey]);
 
@@ -1496,13 +1501,18 @@ function ChatSessionRuntime({
       uploadAbortRef.current = uploadAbort;
 
       // Session-mode overrides (model/effort/fast/runOn/...) the user picked
-      // before typing. Only peek here so a refused start (e.g. Run on refusal
-      // or offline failure) keeps the pick and unstarted state for retry; drain
-      // and mark started only once `submitMessage` accepts the turn.
+      // before typing. Only the first in-flight start attempt carries them;
+      // follow-up sends arriving while it is in flight queue normally without
+      // `runOn`. Peek here and drain only after `submitMessage` accepts so a
+      // refused start retries with the same pick.
+      const isFirstStartAttempt = !chatActiveFiredRef.current && !firstStartInFlightRef.current;
       let firstTurnOverrides: Record<string, unknown> | undefined;
-      if (!chatActiveFiredRef.current && !sessionKey) {
-        const peeked = peekPendingSessionSettings();
-        if (Object.keys(peeked).length > 0) firstTurnOverrides = peeked;
+      if (isFirstStartAttempt) {
+        firstStartInFlightRef.current = true;
+        if (!sessionKey) {
+          const peeked = peekPendingSessionSettings();
+          if (Object.keys(peeked).length > 0) firstTurnOverrides = peeked;
+        }
       }
 
       const textParts = message.content.filter(
@@ -1515,6 +1525,11 @@ function ChatSessionRuntime({
       const attachments: RpcAttachment[] = [];
       const attachmentRefs: ChatAttachmentRef[] = [];
       try {
+        // Stamp the non-default project BEFORE the first start call so
+        // open-chat resolves the project's pool when evaluating `runOn`.
+        if (isFirstStartAttempt) {
+          await stampNewChatProject();
+        }
         {
           const uploaded = await uploadComposerAttachments(
             message.attachments ?? [],
@@ -1576,14 +1591,13 @@ function ChatSessionRuntime({
         // Signal that a conversation has started only after the gateway accepts
         // the turn, so a refused start keeps pending overrides (e.g. Run on)
         // and the unstarted picker intact for retry.
-        if (!chatActiveFiredRef.current) {
+        if (isFirstStartAttempt && !chatActiveFiredRef.current) {
           chatActiveFiredRef.current = true;
           chatStartedRef.current = true;
           if (!sessionKey) {
             setStartedNewKey(effectiveKey);
             consumePendingSessionSettings();
           }
-          stampNewChatProject();
           // These three re-render the page, so they wait until the composer's
           // clear and the message have committed together (see afterSendFlush).
           afterSendFlush(() => {
@@ -1610,6 +1624,9 @@ function ChatSessionRuntime({
         }
         throw error;
       } finally {
+        if (isFirstStartAttempt) {
+          firstStartInFlightRef.current = false;
+        }
         uploadAbortRef.current = null;
         setUploadProgress(idleUploadProgress);
       }
@@ -1635,139 +1652,167 @@ function ChatSessionRuntime({
     if (chatStartedRef.current && !(await awaitPendingSessionSettings())) {
       throw new Error("The voice note is still saved, but the chat settings were not ready. Try sending it again.");
     }
-    // Peek deferred overrides before sending; drain and mark started only once
-    // the start is accepted so a refused voice send retries with the same pick.
+    // Peek deferred overrides only for the first in-flight start attempt;
+    // drain and mark started only once accepted so a refused voice send
+    // retries with the same pick, while follow-ups queue without `runOn`.
+    const isFirstStartAttempt = !chatActiveFiredRef.current && !firstStartInFlightRef.current;
     let firstTurnOverrides: Record<string, unknown> | undefined;
-    if (!chatActiveFiredRef.current && !sessionKey) {
-      const peeked = peekPendingSessionSettings();
-      if (Object.keys(peeked).length > 0) firstTurnOverrides = peeked;
+    if (isFirstStartAttempt) {
+      firstStartInFlightRef.current = true;
+      if (!sessionKey) {
+        const peeked = peekPendingSessionSettings();
+        if (Object.keys(peeked).length > 0) firstTurnOverrides = peeked;
+      }
     }
 
-    const store = getVoiceMediaStore();
-    await store.open();
-    const mimeType = recording.blob.type || "audio/webm";
-    const ext = mimeType.includes("mp4") ? "m4a" : "webm";
-    const fileName = `recording-${new Date().toISOString().replace(/[:.]/g, "-")}.${ext}`;
-    if (recording.sessionKey && recording.sessionKey !== effectiveKey) {
-      throw new Error(
-        "This saved voice note belongs to another chat. Return to that chat to send it.",
-      );
-    }
-    const recordingOwnerId = recording.ownerId?.trim() || effectiveKey;
-    let jobId = recording.jobId;
-    let supersededJobId: string | undefined;
-    if (jobId) {
-      const existing = await store.getJob(jobId);
-      let completeForThisChat = Boolean(
-        existing
-        && existing.ownerId === recordingOwnerId
-        && existing.sessionKey === effectiveKey
-        && existing.chunkCount > 0
-        && existing.byteLength === recording.blob.size,
-      );
-      if (completeForThisChat) {
-        try {
-          completeForThisChat = (await store.reconstructBlob(jobId)).size === recording.blob.size;
-        } catch {
-          completeForThisChat = false;
+    try {
+      const store = getVoiceMediaStore();
+      await store.open();
+      const mimeType = recording.blob.type || "audio/webm";
+      const ext = mimeType.includes("mp4") ? "m4a" : "webm";
+      const fileName = `recording-${new Date().toISOString().replace(/[:.]/g, "-")}.${ext}`;
+      // Before a new chat starts, switching Run on between Arc and the agent's
+      // harness toggles `effectiveKey` between `baseNewKey` (`:acp:`) and its
+      // `:aa:` twin. Allow retrying a voice note recorded on the twin key by
+      // rebinding its job to `effectiveKey`, while still refusing any foreign chat.
+      const arcTwinKey = baseNewKey.includes(":acp:")
+        ? baseNewKey.replace(":acp:", ":aa:")
+        : baseNewKey;
+      const isOwnChatKey = (candidate: string | undefined): boolean => {
+        if (!candidate) return true;
+        if (candidate === effectiveKey) return true;
+        return !sessionKey && !chatStartedRef.current && (candidate === baseNewKey || candidate === arcTwinKey);
+      };
+      if (recording.sessionKey && !isOwnChatKey(recording.sessionKey)) {
+        throw new Error(
+          "This saved voice note belongs to another chat. Return to that chat to send it.",
+        );
+      }
+      const rawOwner = recording.ownerId?.trim();
+      const recordingOwnerId = rawOwner && !isOwnChatKey(rawOwner) ? rawOwner : draftId;
+      let jobId = recording.jobId;
+      let supersededJobId: string | undefined;
+      if (jobId) {
+        const existing = await store.getJob(jobId);
+        let completeForThisChat = Boolean(
+          existing
+          && existing.ownerId === recordingOwnerId
+          && existing.sessionKey === effectiveKey
+          && existing.chunkCount > 0
+          && existing.byteLength === recording.blob.size,
+        );
+        if (completeForThisChat) {
+          try {
+            completeForThisChat = (await store.reconstructBlob(jobId)).size === recording.blob.size;
+          } catch {
+            completeForThisChat = false;
+          }
+        }
+        if (completeForThisChat) {
+          await store.checkpointJob(jobId, {
+            status: "ready",
+            durationMs: recording.durationMs,
+          });
+        } else {
+          if (existing && isOwnChatKey(existing.sessionKey)) supersededJobId = existing.id;
+          jobId = undefined;
         }
       }
-      if (completeForThisChat) {
+      if (!jobId) {
+        const job = await store.createJob({
+          ownerId: recordingOwnerId,
+          sessionKey: effectiveKey,
+          mimeType,
+          fileName,
+        });
+        jobId = job.id;
+        await store.finaliseJob(jobId, { sequence: 0, blob: recording.blob });
         await store.checkpointJob(jobId, {
           status: "ready",
           durationMs: recording.durationMs,
         });
-      } else {
-        if (existing?.sessionKey === effectiveKey) supersededJobId = existing.id;
-        jobId = undefined;
+        if (supersededJobId) {
+          await store.deleteJob(supersededJobId).catch(() => undefined);
+        }
       }
-    }
-    if (!jobId) {
-      const job = await store.createJob({
-        ownerId: recordingOwnerId,
-        sessionKey: effectiveKey,
+      recording.jobId = jobId;
+      recording.ownerId = recordingOwnerId;
+      recording.sessionKey = effectiveKey;
+      const attachment: RpcAttachment = {
         mimeType,
         fileName,
-      });
-      jobId = job.id;
-      await store.finaliseJob(jobId, { sequence: 0, blob: recording.blob });
-      await store.checkpointJob(jobId, {
-        status: "ready",
-        durationMs: recording.durationMs,
-      });
-      if (supersededJobId) {
-        await store.deleteJob(supersededJobId).catch(() => undefined);
+        size: recording.blob.size,
+        localVoiceJobId: jobId,
+        origin: "voice-recorder",
+      };
+      // #536: anything attached before the recording started travels WITH the
+      // voice note, in one turn. It used to stay in the draft and go out on the
+      // next ordinary submit, so the model answered the speech without the files
+      // and then received them, out of context, a turn later. Deferred rather
+      // than dropped, which reads worse -- the reply looks like the files were
+      // ignored.
+      //
+      // Uploaded through the same step the text path uses, and BEFORE the single
+      // submitMessage below, so the turn's shape and its first-turn handling are
+      // untouched: same call, same options, one more entry in the array.
+      // Same shape as onNew's upload above, for one reason that bites and one
+      // that is housekeeping.
+      //
+      // The finally is the one that bites: setUploadProgress(idleUploadProgress)
+      // is the ONLY clear, and without it a failed voice upload leaves the
+      // progress row on screen indefinitely.
+      //
+      // Publishing the controller on uploadAbortRef is consistency, not a fix:
+      // nothing currently reads that ref. Cancel works today through the
+      // `cancel` closure uploadComposerAttachments puts on the progress state,
+      // which captures this controller directly. The ref is assigned here so the
+      // voice path matches the text path and a future reader gets both, rather
+      // than silently working for one.
+      if (isFirstStartAttempt) {
+        await stampNewChatProject();
       }
-    }
-    recording.jobId = jobId;
-    recording.ownerId = recordingOwnerId;
-    recording.sessionKey = effectiveKey;
-    const attachment: RpcAttachment = {
-      mimeType,
-      fileName,
-      size: recording.blob.size,
-      localVoiceJobId: jobId,
-      origin: "voice-recorder",
-    };
-    // #536: anything attached before the recording started travels WITH the
-    // voice note, in one turn. It used to stay in the draft and go out on the
-    // next ordinary submit, so the model answered the speech without the files
-    // and then received them, out of context, a turn later. Deferred rather
-    // than dropped, which reads worse -- the reply looks like the files were
-    // ignored.
-    //
-    // Uploaded through the same step the text path uses, and BEFORE the single
-    // submitMessage below, so the turn's shape and its first-turn handling are
-    // untouched: same call, same options, one more entry in the array.
-    // Same shape as onNew's upload above, for one reason that bites and one
-    // that is housekeeping.
-    //
-    // The finally is the one that bites: setUploadProgress(idleUploadProgress)
-    // is the ONLY clear, and without it a failed voice upload leaves the
-    // progress row on screen indefinitely.
-    //
-    // Publishing the controller on uploadAbortRef is consistency, not a fix:
-    // nothing currently reads that ref. Cancel works today through the
-    // `cancel` closure uploadComposerAttachments puts on the progress state,
-    // which captures this controller directly. The ref is assigned here so the
-    // voice path matches the text path and a future reader gets both, rather
-    // than silently working for one.
-    let draftUploads: { attachments: RpcAttachment[] } = { attachments: [] };
-    if (draftAttachments?.length) {
-      const uploadAbort = new AbortController();
-      uploadAbortRef.current = uploadAbort;
-      try {
-        draftUploads = await uploadComposerAttachments(draftAttachments, uploadAbort);
-      } finally {
-        uploadAbortRef.current = null;
-        setUploadProgress(idleUploadProgress);
+      let draftUploads: { attachments: RpcAttachment[] } = { attachments: [] };
+      if (draftAttachments?.length) {
+        const uploadAbort = new AbortController();
+        uploadAbortRef.current = uploadAbort;
+        try {
+          draftUploads = await uploadComposerAttachments(draftAttachments, uploadAbort);
+        } finally {
+          uploadAbortRef.current = null;
+          setUploadProgress(idleUploadProgress);
+        }
       }
-    }
 
-    await submitMessage(
-      "",
-      undefined,
-      [...draftUploads.attachments, attachment],
-      "Voice note",
-      {
-        requireDurableOutbox: true,
-        ...(firstTurnOverrides ? { sessionOverrides: firstTurnOverrides } : {}),
-      },
-    );
+      await submitMessage(
+        "",
+        undefined,
+        [...draftUploads.attachments, attachment],
+        "Voice note",
+        {
+          requireDurableOutbox: true,
+          ...(firstTurnOverrides ? { sessionOverrides: firstTurnOverrides } : {}),
+        },
+      );
 
-    if (!chatActiveFiredRef.current) {
-      chatActiveFiredRef.current = true;
-      chatStartedRef.current = true;
-      if (!sessionKey) {
-        setStartedNewKey(effectiveKey);
-        consumePendingSessionSettings();
+      if (isFirstStartAttempt && !chatActiveFiredRef.current) {
+        chatActiveFiredRef.current = true;
+        chatStartedRef.current = true;
+        if (!sessionKey) {
+          setStartedNewKey(effectiveKey);
+          consumePendingSessionSettings();
+        }
+        setChatActive(true);
+        onChatStartedRef.current?.(effectiveKey);
+        recordAgentUsage(gateway, parseAgentIdFromKey(effectiveKey) ?? agentName);
       }
-      setChatActive(true);
-      onChatStartedRef.current?.(effectiveKey);
-      recordAgentUsage(gateway, parseAgentIdFromKey(effectiveKey) ?? agentName);
-      stampNewChatProject();
+    } finally {
+      if (isFirstStartAttempt) {
+        firstStartInFlightRef.current = false;
+      }
     }
   }, [
+    baseNewKey,
+    draftId,
     effectiveKey,
     gateway,
     submitMessage,

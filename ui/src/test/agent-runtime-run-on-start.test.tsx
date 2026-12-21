@@ -34,6 +34,11 @@ const mocks = vi.hoisted(() => {
   let capturedRuntime: { onNew: (msg: { content: Array<{ type: "text"; text: string }> }) => Promise<void> } | null = null;
   let capturedSendAudio: ((recording: { blob: Blob; durationMs: number; jobId?: string; ownerId?: string; sessionKey?: string }) => Promise<void>) | null = null;
   let roster: Array<{ id: string; executionKind?: string; harness?: { id: string } }> = [];
+  let projectScope: { enabled: boolean; allProjects: boolean; scopeProjectId: string | undefined } = {
+    enabled: false,
+    allProjects: false,
+    scopeProjectId: undefined,
+  };
   return {
     gateway,
     toast: { success: vi.fn(), error: vi.fn() },
@@ -48,6 +53,10 @@ const mocks = vi.hoisted(() => {
     getRoster: () => roster,
     setRoster: (next: typeof roster) => {
       roster = next;
+    },
+    getProject: () => projectScope,
+    setProject: (next: typeof projectScope) => {
+      projectScope = next;
     },
   };
 });
@@ -88,8 +97,8 @@ vi.mock("@/contexts/SessionContext", () => ({
   },
 }));
 vi.mock("@/contexts/ProjectContext", () => ({
-  useProject: () => ({ enabled: false, allProjects: false, scopeProjectId: undefined }),
-  useProjectOptional: () => null,
+  useProject: () => mocks.getProject(),
+  useProjectOptional: () => mocks.getProject(),
 }));
 vi.mock("@/contexts/PresentationContext", () => ({
   usePresentation: () => ({ compact: false, surface: "webchat", env: null }),
@@ -215,6 +224,7 @@ beforeEach(() => {
   mocks.setRuntime(null);
   mocks.setSendAudio(null);
   mocks.setRoster([]);
+  mocks.setProject({ enabled: false, allProjects: false, scopeProjectId: undefined });
   rememberHarnessAgents([]);
   mocks.gateway.request.mockImplementation(async (method: string) => defaultGatewayResponse(method));
 });
@@ -421,5 +431,194 @@ describe("AgentRuntimeProvider start-time Run on integration", () => {
       </MemoryRouter>,
     );
     expect(latest.composer.runOnBlocked).toBe(true);
+  });
+
+  it("stamps non-default project with session_index.setProject before the first agent call", async () => {
+    mocks.setProject({ enabled: true, allProjects: false, scopeProjectId: "proj-alpha" });
+    const callOrder: string[] = [];
+    mocks.gateway.request.mockImplementation(async (method: string) => {
+      if (method === "session_index.setProject" || method === "agent") {
+        callOrder.push(method);
+      }
+      return defaultGatewayResponse(method);
+    });
+
+    render(
+      <MemoryRouter>
+        <ChatModelProvider agentId="assistant">
+          <AgentRuntimeProvider agentName="assistant">
+            <Probe />
+          </AgentRuntimeProvider>
+        </ChatModelProvider>
+      </MemoryRouter>,
+    );
+
+    await act(async () => {
+      latest.chat.selectRunOn("claude");
+    });
+    await act(async () => {
+      await mocks.getRuntime()!.onNew({ content: [{ type: "text", text: "Hello project" }] });
+    });
+
+    expect(callOrder).toEqual(["session_index.setProject", "agent"]);
+  });
+
+  it("sends runOn only on the first in-flight start while a quick follow-up queues without runOn, and restores runOn if the first start is refused", async () => {
+    let resolveFirstAgent: ((res: { ok: boolean; payload?: unknown; error?: unknown }) => void) | null = null;
+    let agentAttempt = 0;
+    mocks.gateway.request.mockImplementation(async (method: string, params: Record<string, unknown>) => {
+      if (method === "agent") {
+        agentAttempt += 1;
+        if (agentAttempt === 1) {
+          return await new Promise((resolve) => {
+            resolveFirstAgent = resolve;
+          });
+        }
+        return { ok: true, payload: { runId: "run-retry" } };
+      }
+      if (method === "chat.queue.enqueue") {
+        const overrides = params.sessionOverrides as Record<string, unknown> | undefined;
+        if (overrides && "runOn" in overrides) {
+          return { ok: false, error: { code: "INVALID_REQUEST", message: "unsupported runOn" } };
+        }
+        return {
+          ok: true,
+          payload: { queue: { sessionKey: params.sessionKey, revision: 2, paused: false, items: [] } },
+        };
+      }
+      return defaultGatewayResponse(method);
+    });
+
+    render(
+      <MemoryRouter>
+        <ChatModelProvider agentId="assistant">
+          <AgentRuntimeProvider agentName="assistant">
+            <Probe />
+          </AgentRuntimeProvider>
+        </ChatModelProvider>
+      </MemoryRouter>,
+    );
+
+    await act(async () => {
+      latest.chat.selectRunOn("claude");
+    });
+
+    // Fire send #1 (stays in flight) and send #2 right behind it.
+    let firstSendErr: unknown = null;
+    let firstPromise: Promise<void> | null = null;
+    await act(async () => {
+      firstPromise = mocks
+        .getRuntime()!
+        .onNew({ content: [{ type: "text", text: "First" }] })
+        .catch((err) => {
+          firstSendErr = err;
+        });
+      // Wait for first agent request to be issued.
+      await Promise.resolve();
+      await Promise.resolve();
+      await mocks.getRuntime()!.onNew({ content: [{ type: "text", text: "Second while in flight" }] });
+    });
+
+    const enqueueCalls = mocks.gateway.request.mock.calls
+      .filter(([m]) => m === "chat.queue.enqueue")
+      .map(([, p]) => p as Record<string, unknown>);
+    expect(enqueueCalls).toHaveLength(1);
+    expect(enqueueCalls[0].sessionOverrides).toBeUndefined();
+
+    // Now refuse send #1: in-flight flag must clear so retry carries runOn again.
+    await act(async () => {
+      resolveFirstAgent!({ ok: false, error: { code: "INVALID_REQUEST", message: "Refused" } });
+      await firstPromise;
+    });
+    expect(firstSendErr).toBeInstanceOf(Error);
+    expect(latest.started.current).toBe(false);
+    expect(latest.chat.runOn).toBe("claude");
+
+    await act(async () => {
+      await mocks.getRuntime()!.onNew({ content: [{ type: "text", text: "Retry first" }] });
+    });
+    const agentCalls = mocks.gateway.request.mock.calls
+      .filter(([m]) => m === "agent")
+      .map(([, p]) => p as Record<string, unknown>);
+    expect(agentCalls).toHaveLength(2);
+    expect(agentCalls[0].sessionOverrides).toMatchObject({ runOn: "claude" });
+    expect(agentCalls[1].sessionOverrides).toMatchObject({ runOn: "claude" });
+  });
+
+  it("rebinds an unsent voice note recorded on :aa: when retried after switching back to :acp:, while still rejecting a foreign chat's note", async () => {
+    rememberHarnessAgents([{ id: "coder-claude", harness: { id: "claude", machine: "host.example.com-wsl" } as never }]);
+    let attempt = 0;
+    mocks.gateway.request.mockImplementation(async (method: string) => {
+      if (method === "agent") {
+        attempt += 1;
+        if (attempt === 1) {
+          return { ok: false, error: { code: "INVALID_REQUEST", message: "Refused on Arc" } };
+        }
+        return { ok: true, payload: { runId: "run-voice-acp" } };
+      }
+      return defaultGatewayResponse(method);
+    });
+
+    render(
+      <MemoryRouter>
+        <ChatModelProvider agentId="coder-claude">
+          <AgentRuntimeProvider agentName="coder-claude">
+            <Probe />
+          </AgentRuntimeProvider>
+        </ChatModelProvider>
+      </MemoryRouter>,
+    );
+
+    // Pick Arc (:aa:), send voice note -> refused, leaving recording.sessionKey bound to :aa:.
+    await act(async () => {
+      latest.chat.selectRunOn("arc");
+    });
+    await waitFor(() => expect(latest.composer.sessionKey).toMatch(/^agent:coder-claude:aa:/));
+
+    const recording: { blob: Blob; durationMs: number; jobId?: string; ownerId?: string; sessionKey?: string } = {
+      blob: new Blob(["voice-switch"], { type: "audio/webm" }),
+      durationMs: 1400,
+    };
+    let refusedErr: unknown = null;
+    await act(async () => {
+      try {
+        await mocks.getSendAudio()!(recording);
+      } catch (err) {
+        refusedErr = err;
+      }
+    });
+    expect(refusedErr).toBeInstanceOf(Error);
+    expect(recording.sessionKey).toMatch(/^agent:coder-claude:aa:/);
+
+    // Switch back to Auto (:acp:) and retry the same recording -> must rebind cleanly and succeed on :acp:.
+    await act(async () => {
+      latest.chat.selectRunOn("auto");
+    });
+    await waitFor(() => expect(latest.composer.sessionKey).toMatch(/^agent:coder-claude:acp:/));
+
+    await act(async () => {
+      await mocks.getSendAudio()!(recording);
+    });
+    const agentCalls = mocks.gateway.request.mock.calls
+      .filter(([m]) => m === "agent")
+      .map(([, p]) => p as Record<string, unknown>);
+    expect(agentCalls).toHaveLength(2);
+    expect(String(agentCalls[1].sessionKey)).toMatch(/^agent:coder-claude:acp:/);
+    expect(recording.sessionKey).toMatch(/^agent:coder-claude:acp:/);
+
+    // A recording belonging to a genuinely different chat must still be refused.
+    let foreignErr: unknown = null;
+    await act(async () => {
+      try {
+        await mocks.getSendAudio()!({
+          blob: new Blob(["other"], { type: "audio/webm" }),
+          durationMs: 500,
+          sessionKey: "agent:other-agent:aa:foreign-1",
+        });
+      } catch (err) {
+        foreignErr = err;
+      }
+    });
+    expect(String(foreignErr)).toMatch(/belongs to another chat/i);
   });
 });
