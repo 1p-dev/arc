@@ -1044,6 +1044,7 @@ export async function runCronIsolatedAgentTurn(params: {
             requireExplicitMessageTarget: toolPolicy.requireExplicitMessageTarget,
             disableMessageTool: toolPolicy.disableMessageTool,
             allowTransientCooldownProbe: runOptions?.allowTransientCooldownProbe,
+            ...(runOptions?.throwOnModelRefusal ? { throwOnModelRefusal: true as const } : {}),
             abortSignal: combineModelFallbackAbortSignals(abortSignal, runOptions?.signal),
             // A run queued behind a busy chat must not start once the job has
             // timed out or been stopped: it would write the prompt into the

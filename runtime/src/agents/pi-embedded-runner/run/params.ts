@@ -310,6 +310,8 @@ export type RunEmbeddedPiAgentParams = {
    * where transient service pressure is often model-scoped.
    */
   allowTransientCooldownProbe?: boolean;
+  /** Throw when the provider refuses this model, with no fallback configured: the walk has its next model. */
+  throwOnModelRefusal?: true;
   /**
    * Assemble the turn and stop before the provider request (`run/prompt-dry-run.ts`):
    * the result carries the request as `promptDryRun`, no model is called, no

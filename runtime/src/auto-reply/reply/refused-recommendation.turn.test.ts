@@ -20,14 +20,18 @@ import { scaleTestTimeout } from "../../../test/helpers/timeout-scale.js";
 import type { AuthProfileCredential, AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
+import { getActivePluginRegistry, getActivePluginRegistryKey, setActivePluginRegistry } from "../../plugins/runtime.js";
 import type { MsgContext } from "../templating.js";
+
+type PluginRegistry = NonNullable<ReturnType<typeof getActivePluginRegistry>>;
 
 vi.mock("../../plugins/providers.runtime.js", async (importOriginal) =>
   (await import("../../../test/helpers/bundled-provider-plugins.js")).providersRuntimeStandIn(
     await importOriginal<typeof import("../../plugins/providers.runtime.js")>(),
   ),
 );
-useBundledProviderPlugins([anthropicPlugin, anthropicSubscriptionPlugin, cliproxyPlugin, kimiPlugin]);
+const PLUGINS = [anthropicPlugin, anthropicSubscriptionPlugin, cliproxyPlugin, kimiPlugin];
+useBundledProviderPlugins(PLUGINS);
 
 const home = fs.mkdtempSync(path.join(os.tmpdir(), "refused-recommendation-"));
 const TURN_BUDGET_MS = scaleTestTimeout(120_000);
@@ -68,6 +72,8 @@ const RATE_LIMIT: Refusal = {
 };
 
 const sent: string[] = [];
+/** The credential each request in `sent` carried. */
+const sentWith: string[] = [];
 let refusal: Refusal | undefined;
 
 function answer(model: string): string {
@@ -101,6 +107,7 @@ async function providerFetch(input: RequestInfo | URL, init?: RequestInit): Prom
   }
   const { model } = (await request.json()) as { model: string };
   sent.push(model);
+  sentWith.push(request.headers.get("authorization") ?? request.headers.get("x-api-key") ?? "");
   if (refusal && model.endsWith(NEWEST.id)) {
     return Response.json(refusal.body, { status: refusal.status });
   }
@@ -139,6 +146,8 @@ function routerAccount(servedModels: string[]): AuthProfileCredential {
 
 describe("a turn on the recommended model its connection refuses", () => {
   let cfg: PlayerOneConfig;
+  /** The plugin registry the turns load. The global setup swaps it for a stub after every case. */
+  let plugins: { registry: PluginRegistry; key: string } | undefined;
   let installs = 0;
   let modules: Awaited<ReturnType<typeof load>>;
 
@@ -200,6 +209,8 @@ describe("a turn on the recommended model its connection refuses", () => {
     }
     const { alias: _alias, harnessNames: _names, otherIds: _ids, ...row } = before;
     delete before.recommended;
+    // The latest of its peers, as the model recommended until now is.
+    before.releasedAt = "2098-01-01";
     file.models.unshift({ ...row, ...NEWEST, recommended: true, releasedAt: "2099-01-01" });
     const published = modules.format.buildPublishedCatalogue(index, new Map([...files, ["anthropic", file]]));
     const snapshot = buildCatalogueSnapshot({
@@ -302,7 +313,12 @@ describe("a turn on the recommended model its connection refuses", () => {
     fs.mkdirSync(path.join(home, "workspace"), { recursive: true });
     fs.writeFileSync(
       path.join(home, ".1p", "1p.json"),
-      JSON.stringify({ agents: { list: [{ id: "main" }], defaults: { workspace: path.join(home, "workspace") } } }),
+      JSON.stringify({
+        agents: { list: [{ id: "main" }], defaults: { workspace: path.join(home, "workspace") } },
+        // Under vitest a config that says nothing of plugins has them off, and a provider whose plugin is off never
+        // enters a route.
+        plugins: { enabled: true, allow: PLUGINS.map((plugin) => plugin.id) },
+      }),
     );
     modules = await load();
     modules.sessionsDb.setSessionsDbPathForTests(path.join(home, "sessions.db"));
@@ -310,13 +326,22 @@ describe("a turn on the recommended model its connection refuses", () => {
   }, TURN_BUDGET_MS);
 
   beforeEach(() => {
+    if (plugins && getActivePluginRegistryKey() !== plugins.key) {
+      setActivePluginRegistry(plugins.registry, plugins.key);
+    }
     vi.stubGlobal("fetch", providerFetch);
     recommendNewest();
     refusal = undefined;
     sent.length = 0;
+    sentWith.length = 0;
   });
 
   afterEach(() => {
+    const registry = getActivePluginRegistry();
+    const key = getActivePluginRegistryKey();
+    if (registry && key) {
+      plugins = { registry, key };
+    }
     vi.useRealTimers();
     modules.holder.replaceCatalogue(modules.holder.bundledCatalogue());
     modules.refusals.clearModelAccountRefusals();
@@ -356,7 +381,7 @@ describe("a turn on the recommended model its connection refuses", () => {
       expect(first.asked).toEqual([NEWEST.id, BEFORE.id]);
       expect(first.text).toBe(`answer from ${BEFORE.id}`);
       // The chat says what happened in plain words, and is not pinned to the model that answered.
-      expect(first.row?.fallbackNoticeReason).toBe(`Your Claude connection doesn't offer ${NEWEST.name} yet.`);
+      expect(first.row?.fallbackNoticeReason).toBe(`Your Claude connection doesn't offer ${NEWEST.name} yet`);
       expect(first.row?.modelOverride).toBeUndefined();
 
       const later = await say(`later-${installs}`);
@@ -364,6 +389,21 @@ describe("a turn on the recommended model its connection refuses", () => {
       expect(later.text).toBe(`answer from ${BEFORE.id}`);
       const usage = modules.authStore.ensureAuthProfileStore(undefined, { allowKeychainPrompt: false }).usageStats;
       expect(Object.values(usage ?? {}).filter((stats) => stats.cooldownUntil || stats.disabledUntil)).toEqual([]);
+    },
+    TURN_BUDGET_MS,
+  );
+
+  it.each([
+    ["model not found", NOT_FOUND],
+    ["client version refused", CLIENT_VERSION],
+  ])(
+    "stays on the connection that refused it, before any other connection: %s",
+    async (_name, refused) => {
+      await install({ "anthropic:sign-in": SIGN_IN, "anthropic:key": KEY });
+      refusal = refused;
+      const turn = await say(`two-connections-${installs}`);
+      expect(turn.asked).toEqual([NEWEST.id, BEFORE.id]);
+      expect(sentWith).toEqual(["Bearer sk-ant-oat01-test", "Bearer sk-ant-oat01-test"]);
     },
     TURN_BUDGET_MS,
   );
@@ -413,7 +453,7 @@ describe("a turn on the recommended model its connection refuses", () => {
       const turn = await say("limited");
       expect(turn.asked).toContain(NEWEST.id);
       expect(turn.asked).not.toContain(BEFORE.id);
-      expect(turn.asked.at(-1)).not.toContain("claude");
+      expect(turn.asked.at(-1), turn.text).not.toContain("claude");
     },
     TURN_BUDGET_MS,
   );

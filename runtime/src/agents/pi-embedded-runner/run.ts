@@ -42,7 +42,7 @@ import { type TurnUseContext, turnUseContext } from "../../sessions/turn-use-con
 import { isMarkdownCapableMessageChannel } from "../../utils/message-channel.js";
 import { accountServesOnPlan, applyAccountPlanCost } from "../account-plan-cost.js";
 import { resolvePlayerOneCodingAgentDir } from "../agent-paths.js";
-import { hasConfiguredModelFallbacks, resolveNextRecommendedModel } from "../agent-scope.js";
+import { hasConfiguredModelFallbacks } from "../agent-scope.js";
 import {
   type AccountPreferenceSource,
   type AccountSelection,
@@ -777,18 +777,6 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 agentId: params.agentId,
                 sessionKey: params.sessionKey,
               });
-            // A run on the recommendation has its provider's next model behind it for a refusal of the model alone, with
-            // no fallback configured (`nextRecommendedModel` in the walk). Read before the run, whose refusal moves it.
-            const leavesRefusedModel =
-              !fallbackConfigured &&
-              resolveNextRecommendedModel({
-                cfg: params.config,
-                agentId: params.agentId,
-                sessionKey: params.sessionKey,
-                provider,
-                model: modelId,
-                ...(params.poolId ? { poolId: params.poolId } : {}),
-              }) !== undefined;
             await ensurePlayerOneModelsJson(params.config, agentDir);
 
             // Run before_model_resolve hooks early so plugins can override the
@@ -3399,7 +3387,11 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                     transientRetriedProfiles.add(attemptProfileId);
                     continue;
                   }
-                  if (promptFailoverFailure && (await advanceAuthProfile(promptFailoverReason))) {
+                  // A refused recommendation is answered on the connection that refused it, by its provider's next
+                  // model: asking the next connection for the same model could move a plan's turn onto a key that bills.
+                  const leavesModelAtOnce =
+                    params.throwOnModelRefusal === true && promptFailoverReason === "model_not_found";
+                  if (promptFailoverFailure && !leavesModelAtOnce && (await advanceAuthProfile(promptFailoverReason))) {
                     logPromptFailoverDecision("rotate_profile");
                     if (!promptOutboundError) {
                       await maybeBackoffBeforeOverloadFailover(promptFailoverReason);
@@ -3423,7 +3415,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   // rate-limit, auth, or billing failures.
                   if (
                     promptFailoverFailure &&
-                    (fallbackConfigured || (leavesRefusedModel && isModelRefusalReason(promptFailoverReason)))
+                    (fallbackConfigured || (params.throwOnModelRefusal && isModelRefusalReason(promptFailoverReason)))
                   ) {
                     const status = resolveFailoverStatus(promptFailoverReason ?? "unknown");
                     const promptCooldownUntil = promptFailureVerdict.cooldownUntil;
@@ -3627,7 +3619,10 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                     );
                   }
 
-                  const rotated = await advanceAuthProfile(assistantFailoverReason);
+                  // As on the prompt side: the recommendation's refusal stays on the connection that gave it.
+                  const leavesModelAtOnce =
+                    params.throwOnModelRefusal === true && assistantFailoverReason === "model_not_found";
+                  const rotated = !leavesModelAtOnce && (await advanceAuthProfile(assistantFailoverReason));
                   if (rotated) {
                     logAssistantFailoverDecision("rotate_profile");
                     if (!outboundTransportFailure) {
@@ -3636,7 +3631,10 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                     continue;
                   }
 
-                  if (fallbackConfigured || (leavesRefusedModel && isModelRefusalReason(assistantFailoverReason))) {
+                  if (
+                    fallbackConfigured ||
+                    (params.throwOnModelRefusal && isModelRefusalReason(assistantFailoverReason))
+                  ) {
                     await maybeBackoffBeforeOverloadFailover(assistantFailoverReason);
                     // Prefer formatted error message (user-friendly) over raw errorMessage
                     const message =

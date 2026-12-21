@@ -7,6 +7,11 @@ import { resetLogger, setLoggerOverride } from "../../logging/logger.js";
 import { clearRuntimeAuthProfileStoreSnapshots, saveAuthProfileStore } from "../auth-profiles/store.js";
 import type { AuthProfileCredential, AuthProfileStore } from "../auth-profiles/types.js";
 import { setProvidersDbPathForTests } from "../providers/store.js";
+import {
+  clearVirtualAccountAdaptersForTests,
+  registerVirtualAccountAdapter,
+  type VirtualAccountAdapter,
+} from "../providers/virtual-account-adapter.js";
 import { writeAccountPool } from "./pools-store.js";
 import { setModelIgnored, setRoutingDbPathForTests, writeRoutingTable } from "./store.js";
 
@@ -62,10 +67,32 @@ const routerAccount = (ref: string, servedModels: string[]): AuthProfileCredenti
   via: { adapter: "cliproxy", connectionProfileId: "cliproxy:default", prefix: ref, ref, label: "CLIProxyAPI" },
 });
 
+/** The accounts, each used in Arc and automatically unless `accountPlace` says otherwise. */
+function accountStore(
+  profiles: Record<string, AuthProfileCredential>,
+  accountPlace: AuthProfileStore["accountPlace"] = {},
+): AuthProfileStore {
+  const ids = Object.keys(profiles);
+  const at = "2026-12-01T00:00:00Z";
+  return {
+    version: 1,
+    profiles,
+    accountPlace: { ...Object.fromEntries(ids.map((id) => [id, "routable"])), ...accountPlace },
+    arcUse: Object.fromEntries(ids.map((id) => [id, { allowed: true, by: "operator", at }])),
+    ownerBilling: Object.fromEntries(
+      ids.map((id) => [id, { default: { mode: "flat_rate", by: "operator", at }, models: {} }]),
+    ),
+  } as AuthProfileStore;
+}
+
 let dir: string;
 
-function connect(profiles: Record<string, AuthProfileCredential>, pool = Object.keys(profiles)): void {
-  saveAuthProfileStore({ version: 1, profiles } as AuthProfileStore);
+function connect(
+  profiles: Record<string, AuthProfileCredential>,
+  pool = Object.keys(profiles),
+  accountPlace: AuthProfileStore["accountPlace"] = {},
+): void {
+  saveAuthProfileStore(accountStore(profiles, accountPlace));
   writeAccountPool({
     id: "default",
     name: "Default",
@@ -88,6 +115,10 @@ beforeEach(async () => {
   vi.stubEnv("PLAYER_ONE_STATE_DIR", path.join(dir, ".1p"));
   clearRuntimeAuthProfileStoreSnapshots();
   clearModelAccountRefusals();
+  registerVirtualAccountAdapter({
+    id: "cliproxy",
+    connectionHealth: () => ({ healthy: true }),
+  } as unknown as VirtualAccountAdapter);
   setRoutingDbPathForTests(path.join(dir, "routing.db"));
   setProvidersDbPathForTests(path.join(dir, "providers.db"));
   flushRouterCaches();
@@ -97,6 +128,7 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+  clearVirtualAccountAdaptersForTests();
   _routerInternals.primedCatalogForTests = null;
   setRoutingDbPathForTests(null);
   setProvidersDbPathForTests(null);
@@ -130,6 +162,13 @@ describe("the recommended model once its provider refuses it", () => {
     connect({ "anthropic:a1": routerAccount("a1", ["before"]), "anthropic:a2": routerAccount("a2", ["newest"]) }, [
       "anthropic:a1",
     ]);
+    expect(chain()).toEqual(["anthropic/before"]);
+  });
+
+  it("does not wait for an account that is used only when it is picked", () => {
+    connect({ "anthropic:a1": routerAccount("a1", ["before"]), "anthropic:key": KEY("anthropic") }, undefined, {
+      "anthropic:key": "not_routable",
+    });
     expect(chain()).toEqual(["anthropic/before"]);
   });
 
@@ -189,10 +228,9 @@ describe("recommendedModelAfterRefusal", () => {
 
 describe("nearestOfferedModel", () => {
   it("is the closest model the pick's own provider offers, or none", () => {
-    const store = (served: string[]) =>
-      ({ version: 1, profiles: { "anthropic:a1": routerAccount("a1", served) } }) as AuthProfileStore;
+    const store = (served: string[]) => accountStore({ "anthropic:a1": routerAccount("a1", served) });
     connect({ "anthropic:a1": routerAccount("a1", ["older", "weaker"]) });
-    const pick = { cfg: {}, provider: "anthropic", model: "newest" };
+    const pick = { cfg: {}, poolId: "default", provider: "anthropic", model: "newest" };
     expect(nearestOfferedModel({ ...pick, store: store(["older", "weaker"]) })).toEqual({
       provider: "anthropic",
       model: "older",

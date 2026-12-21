@@ -172,6 +172,7 @@ export function buildEmbeddedRunBaseParams(params: {
   runId: string;
   authProfile: ReturnType<typeof resolveProviderScopedAuthProfile>;
   allowTransientCooldownProbe?: boolean;
+  throwOnModelRefusal?: true;
 }) {
   return {
     sessionFile: params.run.sessionFile,
@@ -210,6 +211,7 @@ export function buildEmbeddedRunBaseParams(params: {
     // timeout only when no candidate can continue.
     deferAttemptTimeoutLifecycle: true,
     allowTransientCooldownProbe: params.allowTransientCooldownProbe,
+    ...(params.throwOnModelRefusal ? { throwOnModelRefusal: true as const } : {}),
   };
 }
 
@@ -275,6 +277,7 @@ export function buildEmbeddedRunExecutionParams(params: {
   model: string;
   runId: string;
   allowTransientCooldownProbe?: boolean;
+  throwOnModelRefusal?: true;
 }) {
   const { authProfile, embeddedContext, senderContext } = buildEmbeddedRunContexts(params);
   const runBaseParams = buildEmbeddedRunBaseParams({
@@ -284,6 +287,7 @@ export function buildEmbeddedRunExecutionParams(params: {
     runId: params.runId,
     authProfile,
     allowTransientCooldownProbe: params.allowTransientCooldownProbe,
+    ...(params.throwOnModelRefusal ? { throwOnModelRefusal: true as const } : {}),
   });
   return {
     embeddedContext,

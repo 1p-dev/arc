@@ -238,6 +238,8 @@ export type ModelFallbackTransition = {
 
 export type ModelFallbackRunOptions = {
   allowTransientCooldownProbe?: boolean;
+  /** A refusal of the model alone must reach the walk, which has the provider's next model for it. */
+  throwOnModelRefusal?: true;
   /** Transition being attempted after the selected model failed. */
   fallbackTransition?: ModelFallbackTransition;
   /**
@@ -1750,7 +1752,8 @@ export async function runWithModelFallback<T>(params: {
       }
     }
 
-    let runOptions: ModelFallbackRunOptions | undefined;
+    let runOptions: ModelFallbackRunOptions | undefined =
+      params.nextRecommendedModel && !params.pickedModel ? { throwOnModelRefusal: true } : undefined;
     let attemptedDuringCooldown = false;
     let transientProbeProviderForAttempt: string | null = null;
     let activeCandidateProfileIds: string[] = [];
@@ -1772,7 +1775,7 @@ export async function runWithModelFallback<T>(params: {
           : [...candidate.allowedProfileIds]
         : undefined;
     if (candidateAllowedProfiles && candidateAllowedProfiles.length > 0) {
-      runOptions = { allowedProfileIds: candidateAllowedProfiles };
+      runOptions = { ...runOptions, allowedProfileIds: candidateAllowedProfiles };
     }
     if (authStore) {
       const nowCheck = Date.now();

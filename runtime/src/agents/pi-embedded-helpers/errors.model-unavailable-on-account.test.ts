@@ -117,8 +117,8 @@ describe("a client-version refusal is a refusal of the model", () => {
   const raw = `400 {"type":"error","error":{"type":"invalid_request_error","message":"${refusal}"}}`;
 
   it("classifies it from the text and over the 400 it comes with", () => {
-    expect(classifyFailoverReason(raw)).toBe("model_unavailable_on_account");
-    expect(classifyFailoverReasonFromHttpStatus(400, refusal)).toBe("model_unavailable_on_account");
+    expect(classifyFailoverReason(raw)).toBe("model_not_found");
+    expect(classifyFailoverReasonFromHttpStatus(400, refusal)).toBe("model_not_found");
   });
 
   it("leaves an ordinary invalid request a format error", () => {

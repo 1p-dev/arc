@@ -598,7 +598,7 @@ export function reconcileSessionModelPinDetailed(params: {
             const nearest = nearestOfferedModel({
               cfg: params.cfg,
               store,
-              poolId: params.poolId,
+              poolId: params.resolvedPool?.poolId ?? params.poolId,
               provider: pin.provider,
               model: pin.model,
             });

@@ -53,7 +53,13 @@ import {
   UNREADABLE_ACTIVE_POOL_ID,
 } from "./active-pool.js";
 import { type ChainAccountFacts, readChainAccountFacts, resetChainAccountFacts } from "./chain-accounts.js";
-import { type ChatRowJudge, chatRowJudge, noteChatNeedsOk, readChatAccountFacts } from "./chat-row-routability.js";
+import {
+  type ChatRowJudge,
+  chatRowJudge,
+  noteChatNeedsOk,
+  readChatAccountFacts,
+  readChatRowJudge,
+} from "./chat-row-routability.js";
 import { emitRouteEvent } from "./events.js";
 import {
   type KeptOutProviders,
@@ -2296,7 +2302,7 @@ function implicitDefaultChain(params: {
     const leadDueAgain =
       leadFlagged && !modelRefusedSince(modelKey(providerId, lead), Date.now() - RECOMMENDATION_RETRY_MS);
     const declined = (model: string): boolean =>
-      everyAccountDeclinesModel({ store, provider: providerId, modelId: model, accountIds: activePool?.accountOrder });
+      everyAccountDeclinesModel({ cfg, store, provider: providerId, modelId: model, poolId: activePool?.id });
     const flagship =
       lead && ((leadFlagged && !leadDueAgain) || declined(lead))
         ? (nextModelBelow(
@@ -2353,6 +2359,14 @@ function nextModelBelow(providerId: string, lead: string, exclude: (model: strin
   return best?.model;
 }
 
+function readAccountsOrNull(): AuthProfileStore | null {
+  try {
+    return ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The nearest model the same provider's accounts do offer, for a pick none of them lists: as capable as can be had for
  * no more money. Undefined when there is none, or the catalogue no longer prices the picked model.
@@ -2364,15 +2378,16 @@ export function nearestOfferedModel(params: {
   provider: string;
   model: string;
 }): ModelRef | undefined {
-  const { store, provider } = params;
-  const unavailable = compileRoutes(params.cfg ?? {}).unavailable;
-  const accountIds = readAccountPool(params.poolId?.trim().toLowerCase() || DEFAULT_ACCOUNT_POOL_ID)?.accountOrder;
+  const { cfg, store, provider, poolId } = params;
+  const unavailable = compileRoutes(cfg ?? {}).unavailable;
+  const judge = readChatRowJudge({ store });
   const model = nextModelBelow(
     provider,
     params.model,
     (id) =>
       unavailable.has(modelKey(provider, id)) ||
-      everyAccountDeclinesModel({ store, provider, modelId: id, accountIds }),
+      !judge({ provider, model: id }).routable ||
+      everyAccountDeclinesModel({ cfg, store, provider, modelId: id, poolId }),
   );
   return model ? { provider, model } : undefined;
 }
@@ -2381,9 +2396,9 @@ export function nearestOfferedModel(params: {
  * The model that takes over when a turn followed the recommendation (the
  * implicit default) and `ref`, its provider's lead, is refused. Undefined when
  * the route or the turn's model is anyone's choice: a rule, a pool's strategy,
- * a saved default, a pick. The answer is read after the refusal is recorded,
- * so it is the same model the next turn's route leads with; it never names
- * another provider.
+ * a saved default, a pick; or when the provider has no other model to give. The
+ * answer is read after the refusal is recorded, so it is the same model the next
+ * turn's route leads with; it never names another provider.
  */
 export function recommendedModelAfterRefusal(params: {
   cfg: PlayerOneConfig | undefined;
@@ -2391,17 +2406,23 @@ export function recommendedModelAfterRefusal(params: {
   ref: { provider: string; model: string };
 }): (() => ModelRef | undefined) | undefined {
   const { cfg, context, ref } = params;
-  const lead = (): ModelRef | undefined => {
+  const lead = (): (ModelRef & { poolId?: string }) | undefined => {
     const route = resolveRoute({ cfg, context });
-    return route.source === "platform" ? route.primary : undefined;
+    return route.source === "platform" ? { ...route.primary, poolId: route.poolId } : undefined;
   };
   const first = lead();
   if (!first || modelKey(first.provider, first.model) !== modelKey(ref.provider, ref.model)) {
     return undefined;
   }
+  const store = readAccountsOrNull();
+  if (!nearestOfferedModel({ cfg, store, poolId: first.poolId, provider: first.provider, model: first.model })) {
+    return undefined;
+  }
   return () => {
     const next = lead();
-    return next?.provider === first.provider && next.model !== first.model ? next : undefined;
+    return next?.provider === first.provider && next.model !== first.model
+      ? { provider: next.provider, model: next.model }
+      : undefined;
   };
 }
 

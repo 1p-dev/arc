@@ -640,6 +640,9 @@ export function classifyFailoverReasonFromHttpStatus(
   if (message && isModelUnavailableOnAccountErrorMessage(message)) {
     return "model_unavailable_on_account";
   }
+  if (message && isClientVersionRefusalMessage(message)) {
+    return "model_not_found";
+  }
 
   if (status === 402) {
     return message ? classify402Message(message) : "billing";
@@ -1206,7 +1209,7 @@ export function classifyFailoverReason(raw: string): FailoverReason | null {
   if (isCliSessionExpiredErrorMessage(raw)) {
     return "session_expired";
   }
-  if (isModelNotFoundErrorMessage(raw)) {
+  if (isModelNotFoundErrorMessage(raw) || isClientVersionRefusalMessage(raw)) {
     return "model_not_found";
   }
   // The provider said only "Not Found". Below the session/conversation rung, so

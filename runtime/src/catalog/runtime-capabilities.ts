@@ -8,4 +8,4 @@
  * builds pass every version floor, and a release cut from an older branch can
  * carry a newer number without the code.
  */
-export const RUNTIME_CATALOGUE_CAPABILITIES: ReadonlySet<string> = new Set<string>([]);
+export const RUNTIME_CATALOGUE_CAPABILITIES: ReadonlySet<string> = new Set(["default-model-fallback"]);

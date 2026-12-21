@@ -563,6 +563,7 @@ function runAgentAttempt(params: {
   storePath?: string;
   sessionGenerationWriteGuard: SessionGenerationWriteGuard;
   allowTransientCooldownProbe?: boolean;
+  throwOnModelRefusal?: true;
   allowedProfileIds?: readonly string[];
   pinnedProfileId?: string;
   poolId?: string;
@@ -854,6 +855,7 @@ function runAgentAttempt(params: {
     agentDir: params.agentDir,
     allowGatewaySubagentBinding: params.opts.allowGatewaySubagentBinding,
     allowTransientCooldownProbe: params.allowTransientCooldownProbe,
+    ...(params.throwOnModelRefusal ? { throwOnModelRefusal: true as const } : {}),
     onAgentEvent: params.onAgentEvent,
     bootstrapPromptWarningSignaturesSeen,
     bootstrapPromptWarningSignature,
@@ -3018,6 +3020,7 @@ async function agentCommandInternalAdmitted(
             storePath,
             sessionGenerationWriteGuard,
             allowTransientCooldownProbe: runOptions?.allowTransientCooldownProbe,
+            ...(runOptions?.throwOnModelRefusal ? { throwOnModelRefusal: true as const } : {}),
             ...(runOptions?.allowedProfileIds !== undefined ? { allowedProfileIds: runOptions.allowedProfileIds } : {}),
             ...(!poolChangedOnSwitch && activePinnedProfileId ? { pinnedProfileId: activePinnedProfileId } : {}),
             ...(attemptPoolId ? { poolId: attemptPoolId } : {}),

@@ -50,8 +50,8 @@ function read(raw: unknown, options: { capabilities?: ReadonlySet<string>; lenie
 }
 
 describe("defaultFrom: claims that follow a build capability", () => {
-  it("ships with no capability, so no block applies in this build", () => {
-    expect([...RUNTIME_CATALOGUE_CAPABILITIES]).toEqual([]);
+  it("names what this build can do, so a block that asks for anything else does not apply", () => {
+    expect([...RUNTIME_CATALOGUE_CAPABILITIES]).toEqual(["default-model-fallback"]);
   });
 
   it("a build without the name reads the file exactly as it would without the block", () => {
