@@ -6,8 +6,10 @@ import {
   GOOGLE_ANTIGRAVITY_PROVIDER,
   machineSignInProfileId,
   nodeIdOfMachineSignInProfile,
+  registerMachineSignInProvider,
+  unregisterMachineSignInProvider,
 } from "../../canon/machine-sign-in.js";
-import { parseMachineSignInCredential } from "./machine-sign-in-credential.js";
+import { parseMachineSignInCredential, resolveMachineSignInRef } from "./machine-sign-in-credential.js";
 import { checkOnboardStatus } from "./onboard-status.js";
 import { loadAuthProfileStoreForAgent, saveAuthProfileStore } from "./store.js";
 import type { MachineSignInCredential } from "./types.js";
@@ -141,5 +143,61 @@ describe("a sign-in held on a computer in the account store", () => {
     } finally {
       fs.rmSync(stateDir, { recursive: true, force: true });
     }
+  });
+
+  it("resolveMachineSignInRef resolves only live machine credentials for active machine sign-in providers and treats routed ids as unavailable", () => {
+    const routedSameId = "google-antigravity:node-routed";
+    const routedViaId = "google-antigravity:via:cliproxy:a1";
+    const store = {
+      profiles: {
+        [ID]: MACHINE,
+        [routedSameId]: {
+          type: "api_key" as const,
+          provider: GOOGLE_ANTIGRAVITY_PROVIDER,
+          key: "inert-key", // secret-scan-ok -- inert test fixture
+        },
+        [routedViaId]: {
+          type: "api_key" as const,
+          provider: GOOGLE_ANTIGRAVITY_PROVIDER,
+          key: "inert-via", // secret-scan-ok -- inert test fixture
+        },
+        "anthropic:work": {
+          type: "oauth" as const,
+          provider: "anthropic",
+          access: "a",
+          refresh: "r",
+          expires: Date.now() + 60_000,
+        },
+      },
+    };
+
+    expect(resolveMachineSignInRef(ID, store)).toEqual(MACHINE);
+    expect(resolveMachineSignInRef(routedSameId, store)).toBeUndefined();
+    expect(resolveMachineSignInRef(routedViaId, store)).toBeUndefined();
+    expect(resolveMachineSignInRef("anthropic:work", store)).toBeUndefined();
+    expect(resolveMachineSignInRef("google-antigravity:missing-node", store)).toBeUndefined();
+    expect(resolveMachineSignInRef(ID, null)).toBeUndefined();
+
+    // Dynamic provider resolves while registered and reads as unavailable once unregistered.
+    const extProvider = "custom-cli-signin";
+    const extId = machineSignInProfileId("node-ext", extProvider);
+    const extStore = {
+      profiles: {
+        [extId]: {
+          type: "machine" as const,
+          provider: extProvider,
+          nodeId: "node-ext",
+          status: "signed-in" as const,
+          statusAt: MACHINE.statusAt,
+        },
+      },
+    };
+    registerMachineSignInProvider(extProvider);
+    try {
+      expect(resolveMachineSignInRef(extId, extStore)).toMatchObject({ type: "machine", provider: extProvider });
+    } finally {
+      unregisterMachineSignInProvider(extProvider);
+    }
+    expect(resolveMachineSignInRef(extId, extStore)).toBeUndefined();
   });
 });

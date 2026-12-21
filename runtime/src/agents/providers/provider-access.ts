@@ -30,7 +30,12 @@ import { ensureAuthProfileStore } from "../auth-profiles/store.js";
 import type { AuthProfileCredential, AuthProfileStore } from "../auth-profiles/types.js";
 import { isVirtualAccountCredential, virtualAccountServesModel } from "../auth-profiles/virtual-account-fields.js";
 import { resolveApiKeyForProvider } from "../model-auth.js";
-import { isHardPoolFenceId, readAccountPool, UNREADABLE_ACCOUNT_POOL_ID } from "../routing/pools-store.js";
+import {
+  isHardPoolFenceId,
+  readAccountPool,
+  readPoolAccountSetForDisplay,
+  UNREADABLE_ACCOUNT_POOL_ID,
+} from "../routing/pools-store.js";
 import { OUTSIDE_ANY_TURN, type TurnContextInput, effectiveTurnUseContext } from "../turn-use-scope.js";
 import { getKnownProvider } from "./known-providers.js";
 import { resolveOutboundTransport } from "./outbound-transport.js";
@@ -385,6 +390,8 @@ function accountFromStore(
     }
     // The one decider (T-1207): a provider or model named on purpose, or allowed, is not the pick of a kept-out
     // account. While another account of the provider is placed for the kind, usable or not, none is lifted.
+    // Scope the refusal's wording to accounts in the turn's pool (read lazily only when a refusal is built) so it
+    // never names another pool's account.
     const onlyWhenPicked = params.kind
       ? onlyWhenPickedRefusal({
           store,
@@ -393,6 +400,7 @@ function accountFromStore(
           ...(params.modelId ? { modelId: params.modelId } : {}),
           // Only accounts this turn may use at all: one its switches refuse is named by the turn's own answer below.
           keptOut: [...keptOut].filter((profileId) => !refusals.has(profileId)),
+          visibleAccounts: () => readPoolAccountSetForDisplay(poolId),
         })
       : undefined;
     if (onlyWhenPicked) {

@@ -194,7 +194,7 @@ function looksLikeBareCodeToken(v) {
   // Only identifier-shaped values, never ones carrying digits or base64/hex
   // characters: a real unquoted key in an object literal or shell export
   // also ends in a delimiter, so the delimiter alone proves nothing.
-  const core = v.replace(/[),;}:?]+$/, "");
+  const core = v.replace(/[),;}:?([{]+$/, "");
   if (!/^[A-Za-z_$][A-Za-z_$.<>|()[\]]*$/.test(core)) {
     return false;
   }
@@ -208,6 +208,44 @@ function looksLikeBareCodeToken(v) {
     return true; // PascalCase
   }
   return false;
+}
+
+const CODE_OR_BUNDLE_EXT_RE = /\.(?:[cm]?js|ts|json)$/i;
+const LONG_LINE_TRIM_THRESHOLD = 500;
+
+function shouldTrimUnquotedCodeCandidate(ctx) {
+  if (!ctx) return false;
+  return ctx.text.length > LONG_LINE_TRIM_THRESHOLD || CODE_OR_BUNDLE_EXT_RE.test(ctx.rel);
+}
+
+// In minified JS/JSON, unquoted expressions have no spaces after commas,
+// braces, or parens (`password:!0,range:!0`, `tokens=a.b(c),d=e`). Only run
+// this in JS/TS/JSON files or on long lines (>500 chars), leaving `.env`,
+// `.yaml`, `.ini`, `.sh` and other config values whole, and even in code only
+// cut where real JS syntax follows so passwords with `,`, `;`, `(`, `}`, `!`
+// stay intact and are caught.
+function trimUnquotedSecretCandidate(raw) {
+  if (
+    /^![01](?:[,;}\])]|$)/.test(raw) ||
+    /^\{[A-Za-z_$][\w$.]*:/.test(raw) ||
+    /^function\(/.test(raw) ||
+    /^\([A-Za-z_$,]*\)=>/.test(raw)
+  ) {
+    return { forCodeCheck: "", value: "" };
+  }
+  // Stop before minified JS expression continuations:
+  // - `,` or `;` followed by an identifier and a real code token (`:`, `=`, `(`, `?`, `&&`, `||`)
+  // - `}` followed by another closing delimiter, ternary `:`, or destructuring `=` (`}}`, `})`, `},`, `};`, `}:`, `}=`)
+  const codeSep = raw.search(/[,;](?=[A-Za-z_$][\w$.]*(?:[:=(?]|&&|\|\|))|\}(?=[}),;:=])/);
+  const sliced = codeSep === -1 ? raw : raw.slice(0, codeSep);
+  const forCodeCheck = codeSep === -1 ? raw : raw.slice(0, codeSep + 1);
+  // Dotted method calls (`a.lineTokens.getResult(...)`) or zero-arg calls (`getAccessToken()`):
+  // keep the callee plus `(` for `looksLikeBareCodeToken`, never touching passwords like `Summer(9xQ...)`.
+  const callMatch = /^(?:[A-Za-z_$][\w$]*\.[A-Za-z_$.]+(?=\()|[A-Za-z_$]+(?=\(\)))/.exec(sliced);
+  if (callMatch) {
+    return { forCodeCheck: `${callMatch[0]}(`, value: callMatch[0] };
+  }
+  return { forCodeCheck, value: sliced };
 }
 
 const NON_TLD = new Set([
@@ -239,7 +277,7 @@ const RULES = [
   { id: "slack-webhook", label: "Slack webhook", re: /https:\/\/hooks\.slack\.com\/services\/[A-Za-z0-9\/]+/g },
   { id: "stripe-key", label: "Stripe key", re: /\b(?:sk|rk)_(?:live|test)_[0-9a-zA-Z]{16,}\b/g },
   { id: "anthropic-key", label: "Anthropic API key", re: /\bsk-ant-[0-9A-Za-z_\-]{20,}\b/g },
-  { id: "openai-key", label: "OpenAI API key", re: /\bsk-(?!ant-)(?:proj-)?[0-9A-Za-z_\-]{20,}\b/g },
+  { id: "openai-key", label: "OpenAI API key", re: /(?<![A-Za-z0-9_-])sk-(?!ant-)(?:proj-)?[0-9A-Za-z_-]{20,}\b/g },
   { id: "npm-token", label: "npm token", re: /\bnpm_[0-9A-Za-z]{36}\b/g },
   { id: "sendgrid-key", label: "SendGrid key", re: /\bSG\.[0-9A-Za-z_\-]{22}\.[0-9A-Za-z_\-]{43}\b/g },
   { id: "private-key", label: "private key block", re: /-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY-----/g },
@@ -258,42 +296,118 @@ const RULES = [
   {
     id: "generic-secret",
     label: "hardcoded secret assignment",
+    windowed: true,
     re: /([A-Za-z0-9_.-]*(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|client[_-]?secret|auth[_-]?token|private[_-]?key|credential)s?)\s*[:=]\s*(["'`]?)([^"'`\s]{6,})["'`]?/gi,
     group: 3,
-    validate: (v, m) =>
-      v.length >= config.minSecretLength &&
-      !looksLikePlaceholder(v) &&
-      (Boolean(m[2]) || !looksLikeBareCodeToken(v)) &&
-      (shannonEntropy(v) >= config.entropyThreshold || v.length >= 25),
+    extractValue: (raw, m, ctx) =>
+      m[2] || !shouldTrimUnquotedCodeCandidate(ctx) ? raw : trimUnquotedSecretCandidate(raw).value,
+    validate: (v, m, ctx) => {
+      const tokenForCodeCheck =
+        m[2] || !shouldTrimUnquotedCodeCandidate(ctx) ? v : trimUnquotedSecretCandidate(m[3]).forCodeCheck;
+      return (
+        v.length >= config.minSecretLength &&
+        !looksLikePlaceholder(v) &&
+        (Boolean(m[2]) || !looksLikeBareCodeToken(tokenForCodeCheck)) &&
+        (shannonEntropy(v) >= config.entropyThreshold || v.length >= 25)
+      );
+    },
   },
 ];
 
+const WINDOW_SIZE = 4096;
+const WINDOW_OVERLAP = 256;
+
+function lineWindows(text) {
+  if (text.length <= WINDOW_SIZE) {
+    return [{ offset: 0, slice: text }];
+  }
+  const windows = [];
+  const step = WINDOW_SIZE - WINDOW_OVERLAP;
+  for (let offset = 0; offset < text.length; offset += step) {
+    windows.push({ offset, slice: text.slice(offset, offset + WINDOW_SIZE) });
+    if (offset + WINDOW_SIZE >= text.length) break;
+  }
+  return windows;
+}
+
 function scanLine(rel, lineNo, text) {
-  if (text.length > 5000 && !text.includes("PRIVATE KEY-----")) return [];
+  if (!text) return [];
+  const wholeLine = [{ offset: 0, slice: text }];
+  const windows = lineWindows(text);
+  const windowed = windows.length > 1;
   const out = [];
+  const byRuleAndStart = windowed ? new Map() : null;
+
+  const ctx = { rel, text };
   for (const rule of RULES) {
-    rule.re.lastIndex = 0;
-    let m;
-    while ((m = rule.re.exec(text)) !== null) {
-      const value = rule.group ? m[rule.group] : m[0];
-      if (!value) continue;
-      if (rule.validate && !rule.validate(value, m)) continue;
-      const start = m.index;
-      const end = m.index + m[0].length;
-      out.push({ rel, lineNo, ruleId: rule.id, label: rule.label, value, isEmail: false, start, end });
+    // Anchored high-signal rules (keys, tokens, JWTs, private keys, credentialed URLs)
+    // run linearly across the whole line so long tokens (e.g. 900-char JWTs) crossing a
+    // window edge are never missed. Only unanchored rules (`generic-secret`) are windowed.
+    const slices = rule.windowed ? windows : wholeLine;
+    for (const win of slices) {
+      rule.re.lastIndex = 0;
+      let m;
+      while ((m = rule.re.exec(win.slice)) !== null) {
+        const rawValue = rule.group ? m[rule.group] : m[0];
+        const value = rule.extractValue ? rule.extractValue(rawValue, m, ctx) : rawValue;
+        if (!value) {
+          if (m[0].length === 0) rule.re.lastIndex += 1;
+          continue;
+        }
+        if (rule.validate && !rule.validate(value, m, ctx)) continue;
+        const start = win.offset + m.index;
+        const end = start + m[0].length;
+        const finding = { rel, lineNo, ruleId: rule.id, label: rule.label, value, isEmail: false, start, end };
+        if (rule.windowed && byRuleAndStart) {
+          const key = `${rule.id}:${start}`;
+          const prevIndex = byRuleAndStart.get(key);
+          if (prevIndex !== undefined) {
+            if (end > out[prevIndex].end) {
+              out[prevIndex] = finding;
+            }
+            continue;
+          }
+          byRuleAndStart.set(key, out.length);
+        }
+        out.push(finding);
+      }
     }
   }
   if (config.scanEmails) {
     const reEmail = /\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b/g;
-    let m;
-    while ((m = reEmail.exec(text)) !== null) {
-      const email = m[0];
-      if (emailAllowed(email)) continue;
-      const start = m.index;
-      const end = m.index + m[0].length;
-      // Skip an "email" that overlaps a real secret (e.g. user:pass@host in a URL).
-      if (out.some((f) => !f.isEmail && start < f.end && f.start < end)) continue;
-      out.push({ rel, lineNo, ruleId: "email", label: "email address (PII)", value: email, isEmail: true, start, end });
+    const emailByStart = windowed ? new Map() : null;
+    for (const win of windows) {
+      reEmail.lastIndex = 0;
+      let m;
+      while ((m = reEmail.exec(win.slice)) !== null) {
+        const email = m[0];
+        if (emailAllowed(email)) continue;
+        const start = win.offset + m.index;
+        const end = start + m[0].length;
+        // Skip an "email" that overlaps a real secret (e.g. user:pass@host in a URL).
+        if (out.some((f) => !f.isEmail && start < f.end && f.start < end)) continue;
+        const finding = {
+          rel,
+          lineNo,
+          ruleId: "email",
+          label: "email address (PII)",
+          value: email,
+          isEmail: true,
+          start,
+          end,
+        };
+        if (emailByStart) {
+          const prevIndex = emailByStart.get(start);
+          if (prevIndex !== undefined) {
+            if (end > out[prevIndex].end) {
+              out[prevIndex] = finding;
+            }
+            continue;
+          }
+          emailByStart.set(start, out.length);
+        }
+        out.push(finding);
+      }
     }
   }
   // line-level + finding-level whitelisting

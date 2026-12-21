@@ -14,6 +14,7 @@ import {
 } from "../apps/permissions/index.js";
 import { createAppsHandlers } from "../apps/rpc.js";
 import { getAppsService } from "../apps/service.js";
+import { createAppSiteWideHandlers } from "../apps/site-wide-rpc.js";
 import { createArcLiveHandlers } from "../arc-live/rpc.js";
 import { loadConfig } from "../config/config.js";
 import { createJournalHandlers } from "../journal/rpc.js";
@@ -258,6 +259,8 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...createAppsHandlers({ service: getAppsService }),
   // An Arc app opened as its own client (apps/app-session-rpc.ts): the operator's page mints and renews its credential.
   ...createAppSessionHandlers({ getApp: (ref) => getAppsService().get(ref) }),
+  // One-time whole-site app confirmation (apps/site-wide-rpc.ts): direct operator paired-device call only.
+  ...createAppSiteWideHandlers({ getApp: (ref) => getAppsService().get(ref) }),
   // Sharing (private-repo/1p/plans/shared-documents/ D12): shares, their requests and sends.
   ...createSharesHandlers(),
   // Teams (private-repo/1p/plans/teams/PLAN.md): teams of agents and their members.
@@ -450,14 +453,18 @@ export async function handleGatewayRequest(
   // rows of a team or an arc is answered with the call's project's rows only (`app-result-filters.ts`).
   const appMark = appConnectionOf(client);
   // The project the fence held the call to: the one the call named, or the host's stamp, or the connection's last.
-  const callProject = appMark ? (appScope.project ?? appCallProject(appMark, call)) : undefined;
+  const callProject = appMark
+    ? (appScope.project ?? appCallProject(appMark, call, { siteWide: appScope.siteWide === true }))
+    : undefined;
   if (appMark && callProject) {
     appMark.currentProjectId = callProject;
   }
   const declared = appMark ? projectScopeOf(opts.req.method) : undefined;
   const rowsFilter = declared?.scope === "project" ? declared.rows : undefined;
   const respond =
-    rowsFilter && callProject ? filteringRespond(rowsFilter, respondRaw, callProject, appProjectLookup) : respondRaw;
+    rowsFilter && callProject && !appScope.siteWide
+      ? filteringRespond(rowsFilter, respondRaw, callProject, appProjectLookup)
+      : respondRaw;
   const req = appScope.params ? { ...opts.req, params: appScope.params } : opts.req;
   if (CONTROL_PLANE_WRITE_METHODS.has(req.method)) {
     const budget = consumeControlPlaneWriteBudget({ client });

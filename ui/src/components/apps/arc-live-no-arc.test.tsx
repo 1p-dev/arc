@@ -85,6 +85,7 @@ function mountLiveArc(initialContext: ContextSnapshot, handler: FakeHandler) {
     setView: vi.fn(),
   };
 
+  const setCount = vi.fn();
   (window as unknown as Record<string, unknown>).PlayerOne = {
     connect: () => Promise.resolve(gw),
     context: () => ctx,
@@ -92,6 +93,7 @@ function mountLiveArc(initialContext: ContextSnapshot, handler: FakeHandler) {
       ctxListeners.push(fn);
       return () => {};
     },
+    setCount,
   };
 
   runArcLiveScripts();
@@ -101,7 +103,7 @@ function mountLiveArc(initialContext: ContextSnapshot, handler: FakeHandler) {
     for (const fn of ctxListeners.slice()) fn(next);
   };
 
-  return { gw, calls, opened, emitContext };
+  return { gw, calls, opened, emitContext, setCount };
 }
 
 const BASE_CTX: ContextSnapshot = {
@@ -128,12 +130,14 @@ describe("Live arc without an arc and shell project scope", () => {
   });
 
   it("hides Organization, Tasks, Decisions and Now's arc-only controls when a project has no arc, and reads no chat list", async () => {
-    const { calls } = mountLiveArc(BASE_CTX, async (method) => {
+    const { calls, setCount } = mountLiveArc(BASE_CTX, async (method) => {
       if (method === "journal.query") return { ok: true, payload: { entries: [] } };
       return { ok: true, payload: {} };
     });
 
     await flush();
+
+    expect(setCount).toHaveBeenCalledWith("arc", 0);
 
     // Header shows the project name cleanly with no "No arc has written..." error banner and chooser hidden.
     expect(document.getElementById("arc-title")?.textContent).toBe("Home");
@@ -164,7 +168,7 @@ describe("Live arc without an arc and shell project scope", () => {
 
   it("shows arc tabs when switching to a project with an arc, and falls back from Tasks to tab 0 when switching back to a no-arc project", async () => {
     let activeProject = "proj-p1";
-    const { emitContext } = mountLiveArc(
+    const { emitContext, setCount } = mountLiveArc(
       { ...BASE_CTX, projectId: "proj-p1", projectName: "Player One" },
       async (method) => {
         if (method === "journal.query") {
@@ -192,6 +196,8 @@ describe("Live arc without an arc and shell project scope", () => {
     await flush();
     expect((document.getElementById("tab-tasks") as HTMLElement).hidden).toBe(false);
     expect(document.getElementById("arc-title")?.textContent).toBe("ARC");
+    const arcReports = () => setCount.mock.calls.filter(([view]) => view === "arc").map(([, n]) => n);
+    expect(arcReports()).toEqual([1]);
 
     // Open Tasks tab, then switch shell project to Home (no arc).
     (document.getElementById("tab-tasks") as HTMLButtonElement).click();
@@ -205,6 +211,7 @@ describe("Live arc without an arc and shell project scope", () => {
     expect((document.getElementById("tab-tasks") as HTMLElement).hidden).toBe(true);
     expect(document.getElementById("tab-now")?.getAttribute("aria-selected")).toBe("true");
     expect(document.getElementById("arc-title")?.textContent).toBe("Home");
+    expect(arcReports()).toEqual([1, 0]);
 
     // Switch back to Player One: arc tabs return.
     activeProject = "proj-p1";
@@ -213,6 +220,7 @@ describe("Live arc without an arc and shell project scope", () => {
     expect((document.getElementById("tab-tasks") as HTMLElement).hidden).toBe(false);
     expect((document.querySelector(".a-lanes") as HTMLElement).hidden).toBe(false);
     expect((document.querySelector(".a-message") as HTMLElement).hidden).toBe(false);
+    expect(arcReports()).toEqual([1, 0, 1]);
   });
 
   it("in All projects mode, shows the 'All projects' header and reads no chat list", async () => {

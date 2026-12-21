@@ -3856,6 +3856,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           modelId: params.modelId,
           provider: params.provider,
           credentialType: params.credentialType,
+          accountKind: params.accountKind,
           // Read at run time on purpose: the setter and the snapshot record are
           // decoupled (the RUN writes it), so this is where the actor and the
           // effective model are first known together (#331).

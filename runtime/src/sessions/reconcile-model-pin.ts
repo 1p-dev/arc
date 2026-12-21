@@ -37,6 +37,7 @@ import {
 import { chatRoutingContext } from "../agents/routing/chat-context.js";
 import type { RepinNotice, TemporaryFallbackNotice } from "../agents/routing/route-decision.js";
 import { type ResolvedRoute, resolveProviderConnectivity, resolveRoute } from "../agents/routing/router.js";
+import type { ResolvedPoolRef } from "../agents/routing/session-pool-rule.js";
 import { readOperatorIgnoredModelKeys } from "../agents/routing/store.js";
 import type { AvailabilityQuery, AvailabilityReasonCode, AvailabilityVerdict } from "../canon/availability-verdict.js";
 import type { PlayerOneConfig } from "../config/config.js";
@@ -216,6 +217,7 @@ function defaultRouteFor(params: {
   entry: SessionEntry;
   sessionKey?: string;
   poolId?: string;
+  resolvedPool?: ResolvedPoolRef;
   deps?: ReconcileSessionModelPinDeps;
 }): ResolvedRoute {
   if (params.deps?.resolveDefaultRoute) {
@@ -224,13 +226,24 @@ function defaultRouteFor(params: {
   const baseContext = params.sessionKey
     ? chatRoutingContext({ sessionKey: params.sessionKey, entry: params.entry })
     : {};
-  return resolveRoute({
-    cfg: params.cfg,
-    context: {
-      ...baseContext,
-      ...(params.poolId ? { poolId: params.poolId } : {}),
-    },
-  });
+  const barePoolDiffers =
+    !params.resolvedPool &&
+    params.poolId !== undefined &&
+    params.poolId.trim().toLowerCase() !== baseContext.poolId?.trim().toLowerCase();
+  const context = barePoolDiffers
+    ? (() => {
+        const {
+          sessionPoolAssignedBy: _dropAssignedBy,
+          sessionPoolInheritedFromOperator: _dropInheritedMark,
+          ...withoutRowProvenance
+        } = baseContext;
+        return { ...withoutRowProvenance, poolId: params.poolId };
+      })()
+    : {
+        ...baseContext,
+        ...(params.resolvedPool ? { resolvedPool: params.resolvedPool } : {}),
+      };
+  return resolveRoute({ cfg: params.cfg, context });
 }
 
 function persistRepinCas(params: {
@@ -339,6 +352,13 @@ export function reconcileSessionModelPinDetailed(params: {
   storePath?: string;
   sessionKey?: string;
   poolId?: string;
+  resolvedPool?: ResolvedPoolRef;
+  /**
+   * Whether a lazy repin (Case 3) may be persisted back to the session store.
+   * Turn paths leave this true; read paths (`chat.activity`, `chat.history`)
+   * pass `false` so merely opening a chat never rewrites its stored pin.
+   */
+  persistRepin?: boolean;
   deps?: ReconcileSessionModelPinDeps;
 }): ReconcileSessionModelPinResult {
   const empty: ReconcileSessionModelPinResult = {
@@ -521,6 +541,7 @@ export function reconcileSessionModelPinDetailed(params: {
             entry,
             sessionKey: params.sessionKey,
             poolId: params.poolId,
+            resolvedPool: params.resolvedPool,
             deps: params.deps,
           });
           if (defaultRoute.source === "none") {
@@ -543,21 +564,31 @@ export function reconcileSessionModelPinDetailed(params: {
       if (!sameModelAndProfile) {
         const beforeProvider = entry.providerOverride;
         const beforeModel = entry.modelOverride;
+        // Capture before applyModelOverrideToSessionEntry mutates entry.updatedAt so
+        // read-only views (persistRepin: false) emit a stable notice timestamp across polls.
+        const stableNoticeAt = entry.updatedAt ?? 0;
         const repinNotice: RepinNotice = {
           oldModel: pinnedRef,
           newModel: nextRef,
           reason: verdict.explanation,
-          at: now,
+          at: params.persistRepin === false ? stableNoticeAt : now,
         };
-        applyModelOverrideToSessionEntry({
-          entry,
-          selection: {
-            provider: targetSelection.provider,
-            model: targetModel,
-          },
-        });
+        if (params.persistRepin === false && !sameModelTarget) {
+          applyModelOverrideToSessionEntry({
+            entry,
+            selection: { isDefault: true },
+          });
+        } else {
+          applyModelOverrideToSessionEntry({
+            entry,
+            selection: {
+              provider: targetSelection.provider,
+              model: targetModel,
+            },
+          });
+        }
         entry.repinNotice = repinNotice;
-        if (params.storePath && params.sessionKey) {
+        if (params.persistRepin !== false && params.storePath && params.sessionKey) {
           persistRepinCas({
             storePath: params.storePath,
             sessionKey: params.sessionKey,
@@ -593,6 +624,8 @@ export function reconcileSessionModelPin(params: {
   storePath?: string;
   sessionKey?: string;
   poolId?: string;
+  resolvedPool?: ResolvedPoolRef;
+  persistRepin?: boolean;
   deps?: ReconcileSessionModelPinDeps;
 }): boolean {
   return reconcileSessionModelPinDetailed(params).changed;

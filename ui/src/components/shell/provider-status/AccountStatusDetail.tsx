@@ -9,6 +9,7 @@ import { Activity, Check, ChevronRight, ExternalLink, Volume2, VolumeX } from "l
 import type { ProviderAccount } from "@/gateway/jobsApi";
 import type { ProviderAccountCooldown, ProviderAccountIssue } from "@/gateway/providerUsage";
 import type { UsedForRow } from "@/gateway/accountUsedFor";
+import type { BillingPhrase } from "@/lib/billingPhrase";
 import { ProviderLogo } from "@/components/ProviderLogo";
 import { providerStatusUrl } from "@/components/ProviderDetailModal";
 import { PlanTag } from "@/components/provider-detail/PlanTag";
@@ -90,18 +91,21 @@ function ProviderAlertMuteControl({
 
 /**
  * The account's tags in one wrapping row under its name: the plan tag, how it bills (the routing list's billing
- * chips, from the account's Used for answer or paidExtra metadata) and, for a Claude account, its subscription's
- * status and extra usage.
+ * chips, from the account's Used for answer or the billing phrase already on onboard.status while Used for loads)
+ * and, for a Claude account, its subscription's status and extra usage. Reserves the 18px chip row height from the
+ * start on account cards so badges arriving asynchronously never shift the layout below.
  */
 function AccountTags({
   plan,
   uses,
   account,
+  reserveRow,
   snapshotExtraUsageEnabled,
 }: {
   plan: string | undefined;
   uses: ReadonlyArray<Pick<UsedForRow, "kind" | "phrase">> | undefined;
   account: ProviderAccount | null;
+  reserveRow: boolean;
   snapshotExtraUsageEnabled?: boolean;
 }) {
   const lines = billingLines(uses);
@@ -111,18 +115,29 @@ function AccountTags({
       account?.paidExtra === true ||
       snapshotExtraUsageEnabled,
   );
-  const showFallbackPaidExtraChip =
-    lines.length === 0 && (account?.billingPhrase === "plan_can_cost_extra" || account?.paidExtra === true);
-  if (!plan && lines.length === 0 && !showFallbackPaidExtraChip && !status && !extraUsage) return null;
+  const fallbackPhrase: BillingPhrase | undefined =
+    lines.length > 0
+      ? undefined
+      : account?.paidExtra === true || account?.billingPhrase === "plan_can_cost_extra"
+        ? "plan_can_cost_extra"
+        : uses === undefined
+          ? account?.billingPhrase
+          : undefined;
+  const hasTags = Boolean(plan || lines.length > 0 || fallbackPhrase || status || extraUsage);
+  if (!hasTags && !reserveRow) return null;
   const active = status === "active";
   return (
-    <span className="mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground">
+    <span
+      data-account-tags
+      aria-hidden={!hasTags || undefined}
+      className="mt-1.5 flex min-h-[18px] flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground"
+    >
       {/* In dark the tag's muted fill is the popover's own colour; the Active tone, the chips' dark tone, keeps it a tag. */}
       <PlanTag plan={plan} className="dark:bg-sidebar-primary" />
       {lines.map((line) => (
         <BillingChip key={line.phrase} phrase={line.phrase} />
       ))}
-      {showFallbackPaidExtraChip ? <BillingChip phrase="plan_can_cost_extra" /> : null}
+      {fallbackPhrase ? <BillingChip phrase={fallbackPhrase} /> : null}
       {status ? (
         <span className="inline-flex items-center gap-1 pl-0.5">
           <span
@@ -226,6 +241,7 @@ function AccountHeader({
           }
           uses={uses}
           account={account}
+          reserveRow={Boolean(chip.profileId || account)}
           snapshotExtraUsageEnabled={chip.provider?.extraUsage?.enabled}
         />
       </span>
