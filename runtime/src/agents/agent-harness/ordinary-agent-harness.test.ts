@@ -308,7 +308,36 @@ describe("Commit 5: ordinary agents on Claude Code or Codex on the gateway", () 
     );
     expect(stand.ok).toBe(true);
 
-    // Sandboxed and public ordinary agents remain REFUSED even with a valid sessionTarget.
+    // Sandboxed, public, and no-shell ordinary agents remain REFUSED even with a valid sessionTarget.
+    const noShellAcpKey = "agent:noshell:acp:33333333-3333-4333-8333-333333333331";
+    const noShellOrdKey = "agent:noshell:chat:33333333-3333-4333-8333-333333333332";
+    const noShellAcpTarget = createSessionTarget({
+      sessionKey: noShellAcpKey,
+      kind: "harness",
+      harness: "claude",
+      place: { kind: "gateway" },
+      recordedAt: 1,
+    });
+    const noShellOrdTarget = createSessionTarget({
+      sessionKey: noShellOrdKey,
+      kind: "harness",
+      harness: "claude",
+      place: { kind: "gateway" },
+      recordedAt: 1,
+    });
+    expect(noShellAcpTarget.ok && noShellOrdTarget.ok).toBe(true);
+    if (noShellAcpTarget.ok && noShellOrdTarget.ok) {
+      expect(isAuthorizedAcpSession(noShellAcpKey, baseEntry(noShellAcpTarget.target), cfg)).toBe(false);
+      expect(
+        harnessSessionKeyAuthority({
+          sessionKey: noShellOrdKey,
+          entry: baseEntry(noShellOrdTarget.target),
+          agentId: "noshell",
+          cfg,
+        }),
+      ).toBe("refused");
+    }
+
     const jailKey = "agent:jailbot:chat:33333333-3333-4333-8333-333333333333";
     const jailTarget = createSessionTarget({
       sessionKey: jailKey,
@@ -523,6 +552,24 @@ describe("Commit 5: ordinary agents on Claude Code or Codex on the gateway", () 
     if (open2.kind === "opened") {
       expect(open2.warning).toBeUndefined();
     }
+
+    // Non-person first message (e.g. hook or queued internal send) into a fresh ordinary-agent chat under a
+    // [harness=claude] rule falls back to native Arc execution (kind: "none") rather than refusing.
+    const nonPersonFresh = await openHarnessAgentChat(
+      {
+        cfg,
+        sessionKey: "agent:planner:chat:77777777-7777-4777-8777-777777777778",
+        readEntry: () => undefined,
+        byPerson: false,
+      },
+      {
+        initialize: async () => {
+          throw new Error("must not initialize harness on non-person message");
+        },
+        store,
+      },
+    );
+    expect(nonPersonFresh).toEqual({ kind: "none" });
 
     // Existing native chat (already has sessionId and no acp) is NOT switched mid-chat!
     const existingNative = await openHarnessAgentChat(

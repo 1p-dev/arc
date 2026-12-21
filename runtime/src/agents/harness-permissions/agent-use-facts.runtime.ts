@@ -34,21 +34,34 @@ export async function readHarnessAgentUseFacts(
   let sessionMachineName: string | undefined = context?.machine ?? row?.machine ?? undefined;
   let sessionMachineNodeId: string | undefined;
   if (!context?.harness && context?.sessionKey?.trim()) {
+    const unreadableSession = (): HarnessAgentUseFacts => ({
+      kind: "pooled",
+      harness: row ? (harnessDefinitionOf(row.harness)?.displayName ?? row.harness) : "this session",
+      anyAllowed: false,
+      unreadable: true,
+    });
+    let sessionRead: ReturnType<typeof readAcpSessionEntry>;
     try {
-      const entry = readAcpSessionEntry({ sessionKey: context.sessionKey })?.entry;
-      const target = readSessionTarget({ sessionKey: context.sessionKey, entry });
-      if (target.status === "valid" && target.target.kind === "harness") {
-        sessionHarness = target.target.harness;
-        if (target.target.place.kind === "sidekick") {
-          sessionMachineName = target.target.place.name;
-          sessionMachineNodeId = target.target.place.nodeId;
-        }
-        sessionSignInHome = isMachineSignedInHarness(sessionHarness)
-          ? (target.target.signIn?.home ?? row?.signInHome ?? undefined)
-          : undefined;
-      }
+      sessionRead = readAcpSessionEntry({ sessionKey: context.sessionKey });
     } catch {
-      // Fall back to the agent row when the session row is not readable yet.
+      return unreadableSession();
+    }
+    if (sessionRead?.storeReadFailed) {
+      return unreadableSession();
+    }
+    const target = readSessionTarget({ sessionKey: context.sessionKey, entry: sessionRead?.entry });
+    if (target.status === "invalid") {
+      return unreadableSession();
+    }
+    if (target.status === "valid" && target.target.kind === "harness") {
+      sessionHarness = target.target.harness;
+      if (target.target.place.kind === "sidekick") {
+        sessionMachineName = target.target.place.name;
+        sessionMachineNodeId = target.target.place.nodeId;
+      }
+      sessionSignInHome = isMachineSignedInHarness(sessionHarness)
+        ? (target.target.signIn?.home ?? row?.signInHome ?? undefined)
+        : undefined;
     }
   }
   if (!sessionHarness) {

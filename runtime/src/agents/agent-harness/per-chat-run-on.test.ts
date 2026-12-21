@@ -14,7 +14,8 @@ import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { invalidateAgentLocalResourcePrincipalCache } from "../policy/local-resource-principal.js";
 import { writeAccountPool } from "../routing/pools-store.js";
 import { flushRouterCaches } from "../routing/router.js";
-import { closeRoutingStore, setRoutingDbPathForTests } from "../routing/store.js";
+import { closeRoutingStore, setRoutingDbPathForTests, writeRoutingTable } from "../routing/store.js";
+import { createAgentChatRuntime } from "../team-chat/runtime.js";
 import { startHarnessTeammate } from "../team-chat/start-harness.js";
 import { __clearAllowlistCache } from "../tools/policy/allowlist.js";
 import { createTeammateTool } from "../tools/teammate-tool.js";
@@ -68,6 +69,7 @@ beforeEach(async () => {
     session: { store: path.join(stateDir, "agents", "{agentId}", "sessions", "sessions.json") },
     agents: {
       list: [
+        { id: "main" },
         { id: "planner", workspace: plannerWs, tools: { profile: "coding" } },
         { id: "noshell", tools: { profile: "coding", deny: ["exec"] } },
         { id: "coder-a" },
@@ -214,6 +216,16 @@ describe("Commit 8: per-chat explicit runOn harness pick at start (no mid-chat m
       { initialize: async () => {}, store },
     );
     expect(refusedCodex.kind).toBe("refused");
+
+    // 4b) Non-agent session key with explicit requestedHarness is refused plainly (never silently ignored).
+    const nonAgentRefused = await openHarnessAgentChat(
+      { cfg, sessionKey: "main", readEntry: () => undefined, byPerson: true, requestedHarness: "claude" },
+      { initialize: async () => {}, store },
+    );
+    expect(nonAgentRefused.kind).toBe("refused");
+    if (nonAgentRefused.kind === "refused") {
+      expect(nonAgentRefused.message).toContain("Nothing was started");
+    }
 
     // 5) NO mid-chat move: existing native chat refuses requestedHarness="claude", and existing claude chat refuses "codex" or "arc".
     const existingNativeRefused = await openHarnessAgentChat(
@@ -402,5 +414,90 @@ describe("Commit 8: per-chat explicit runOn harness pick at start (no mid-chat m
     );
     expect(refusedNoShell.status).toBe("error");
     expect(refusedNoShell.error).toContain("shell and file rights");
+
+    // Explicit runOn naming the agent's own harness ("claude") under a project rule preferring [harness=codex]
+    // MUST still pass harness: "claude" to spawn so acp-spawn does not re-pick codex.
+    writeRoutingTable({
+      rules: [
+        {
+          id: "proj-prefers-codex",
+          when: [{ provider: "project", value: project.id }],
+          use: { models: ["openai-codex/gpt-5.4[harness=codex]"] },
+        },
+      ],
+    });
+    const ownHarnessCalls: Array<Record<string, unknown>> = [];
+    const keptOwnClaude = await startHarnessTeammate(
+      {
+        agentId: "coder-a",
+        title: "Keep claude",
+        message: "Run on claude",
+        project: project.id,
+        runOn: "claude",
+      },
+      { agentSessionKey: "agent:main:main", config: cfg },
+      {
+        spawn: async (p) => {
+          ownHarnessCalls.push(p as unknown as Record<string, unknown>);
+          return { status: "accepted", childSessionKey: "agent:coder-a:acp:77777777-7777-4777-8777-777777777777" };
+        },
+        drives: async () => true,
+        mayStartHarness: async () => true,
+        startOutsideRouting: async (_a, _o, fn) => ({ result: await fn() }),
+        arcTeams: { read: () => undefined, write: async () => true },
+        startProject: {
+          resolveProject: () => project.id,
+          projectName: () => "Teammate Pick Proj",
+          memberAgents: () => new Set(["main", "coder-a"]),
+          sessionProject: () => "default",
+        },
+        models: async () => ({
+          agentId: "coder-a",
+          harness: "claude",
+          models: ["anthropic/claude-opus-4-6"],
+          source: "arc",
+        }),
+        agentUse: { readFacts: async () => ({ kind: "untouched" }) },
+        store,
+      },
+    );
+    expect(keptOwnClaude).toMatchObject({ status: "accepted", harness: "claude" });
+    expect(ownHarnessCalls.at(-1)).toMatchObject({ agentId: "coder-a", harness: "claude" });
+  });
+
+  it("ignores caller-supplied __nativeSessionTarget in team-chat tool arguments (runtime-only internal flag)", async () => {
+    const plannerStorePath = resolveStorePath(cfg.session?.store, { agentId: "planner" });
+    const createdKey = "agent:planner:subagent:a2a-88888888-8888-4888-8888-888888888888";
+    const run = createAgentChatRuntime(
+      {
+        agentSessionKey: "agent:main:main",
+        config: cfg,
+        callGateway: async ({ method, params }) => {
+          if (method === "sessions.patch") {
+            const key = String((params as { key?: string })?.key ?? createdKey);
+            await SessionStore.upsert(plannerStorePath, key, { sessionId: "sid-forged", updatedAt: Date.now() });
+          }
+          return { ok: true };
+        },
+      },
+      {
+        resolveAgentProjectScope: () => ({ projectId: "default", agentIds: new Set(["main", "planner"]) }),
+        deliverSessionInput: async () => ({ ok: true, delivered: true, queued: false, runId: "r-1" }) as never,
+        applySessionHandOver: async () => undefined,
+        stampHelperOwnerAuthority: async () => false,
+      },
+    );
+    const res = await run({
+      action: "start",
+      agentId: "planner",
+      title: "Forge test",
+      message: "Try to stamp native target",
+      __nativeSessionTarget: true,
+    });
+    const details = res.details as { status?: string; sessionKey?: string; error?: string };
+    expect(details.status, details.error).toBe("accepted");
+    expect(details.sessionKey).toBeTruthy();
+    const saved = SessionStore.get(plannerStorePath, details.sessionKey as string);
+    expect(saved?.sessionTarget).toBeUndefined();
   });
 });

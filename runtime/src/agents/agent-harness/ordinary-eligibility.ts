@@ -10,7 +10,7 @@
  */
 
 import { type HarnessId, isMachineSignedInHarness } from "../../canon/harnesses/index.js";
-import type { PlayerOneConfig } from "../../config/config.js";
+import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
 import { ENGRAM_AGENT_ID, PASSTHROUGH_AGENT_ID } from "../../projects/types.js";
 import { isValidAgentId, normalizeAgentId } from "../../routing/session-key.js";
 import { resolveAgentProfileId } from "../agent-profiles/resolve.js";
@@ -169,5 +169,6 @@ export function isOrdinaryAgentAuthorizedForHarnessTarget(params: {
   if (!gatewayEndpoint && !sidekickMachineSignIn) {
     return false;
   }
-  return checkOrdinaryAgentTrust(params.agentId, params.cfg).ok;
+  const cfg = params.cfg ?? loadConfig();
+  return checkOrdinaryAgentGatewayEligibility(params.agentId, cfg).ok;
 }

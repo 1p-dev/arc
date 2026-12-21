@@ -1027,13 +1027,23 @@ export const agentHandlers: GatewayRequestHandlers = {
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, harnessChat.message));
         return;
       }
+    } else if (startRunOn) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          "sessionOverrides.runOn requires a sessionKey for an agent chat. Nothing was started.",
+        ),
+      );
+      return;
     }
     const requestedAcpSession =
       requestedSessionKeyRaw && isAcpSessionKey(requestedSessionKeyRaw)
         ? loadSessionEntry(requestedSessionKeyRaw)
         : undefined;
     const authorizedAcpSession = Boolean(
-      requestedAcpSession && isAuthorizedAcpSession(requestedAcpSession.canonicalKey, requestedAcpSession.entry),
+      requestedAcpSession && isAuthorizedAcpSession(requestedAcpSession.canonicalKey, requestedAcpSession.entry, cfg),
     );
 
     const agentIdRaw = typeof request.agentId === "string" ? request.agentId.trim() : "";
