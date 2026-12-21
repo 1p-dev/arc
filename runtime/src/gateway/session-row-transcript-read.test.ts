@@ -18,7 +18,7 @@ import { resolveSessionKeyFromResolveParams } from "./sessions-resolve.js";
  * file: 4 to 7 s a time at 250 MB.
  *
  * Counted in bytes read synchronously, not in time, so a slow machine cannot
- * fail it. `PLAYER_ONE_ROW_READ_TEST_MB` sizes the transcript for a timing run.
+ * fail it.
  */
 
 const loadedConfig = vi.hoisted(() => ({ current: {} as PlayerOneConfig }));
@@ -27,7 +27,7 @@ vi.mock("../config/config.js", async (importOriginal) => ({
   loadConfig: () => loadedConfig.current,
 }));
 
-const TRANSCRIPT_MB = Number(process.env.PLAYER_ONE_ROW_READ_TEST_MB ?? "16");
+const TRANSCRIPT_MB = 16;
 const KEY = "agent:main:big-chat";
 const SESSION_ID = "00000001-0000-4000-8000-000000000000";
 /** One bounded read, and room for the title, preview and anchor reads beside it. */
@@ -113,16 +113,30 @@ beforeEach(() => {
 
   syncBytes = 0;
   asyncOpens = 0;
+  // Only descriptors opened on the transcript count: other files are read too.
+  const transcriptFds = new Set<unknown>();
+  const openSync = fs.openSync;
+  vi.spyOn(fs, "openSync").mockImplementation((...args) => {
+    const fd = openSync(...args);
+    if (String(args[0]) === transcript) {
+      transcriptFds.add(fd);
+    } else {
+      transcriptFds.delete(fd);
+    }
+    return fd;
+  });
   const readSync = fs.readSync;
   vi.spyOn(fs, "readSync").mockImplementation(((...args: Parameters<typeof fs.readSync>) => {
     const bytesRead = readSync(...args);
-    syncBytes += bytesRead;
+    if (transcriptFds.has(args[0])) {
+      syncBytes += bytesRead;
+    }
     return bytesRead;
   }) as typeof fs.readSync);
   const readFileSync = fs.readFileSync;
   vi.spyOn(fs, "readFileSync").mockImplementation(((...args: Parameters<typeof fs.readFileSync>) => {
     const content = readFileSync(...args);
-    if (typeof args[0] === "number" || String(args[0]) === transcript) {
+    if (transcriptFds.has(args[0]) || String(args[0]) === transcript) {
       syncBytes += content.length;
     }
     return content;
@@ -165,12 +179,7 @@ function turnsOfTheLoop(count: number): Promise<void> {
 describe("a chat whose model was just switched", () => {
   test("keeps its stored total and cost, from a bounded read", async () => {
     await store(justSwitched());
-    const start = performance.now();
     const row = loadGatewaySessionRow(KEY);
-    const rowMs = performance.now() - start;
-    if (process.env.PLAYER_ONE_ROW_READ_TEST_MB) {
-      console.log(`row from a ${TRANSCRIPT_MB} MB transcript: ${rowMs.toFixed(1)} ms, ${syncBytes} bytes read`);
-    }
     expect(row?.totalTokens).toBe(744_071);
     expect(row?.totalTokensFresh).toBe(true);
     expect(row?.estimatedCostUsd).toBe(3.7);
