@@ -342,6 +342,12 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   // (`ask_refused`). Nothing was changed.
   "outside_routing_off",
   "ask_refused",
+  // An app's approval card (`apps` showing an app across every project): the operator said no
+  // (`approval_denied`), did not answer in time (`approval_expired`), or another card from this chat is still
+  // open (`approval_busy`). Each says nothing was changed; it is the operator's answer, not a fault.
+  "approval_denied",
+  "approval_expired",
+  "approval_busy",
   // `models` allow or block on a model the operator turned off for the kind
   // (`turned_off`, `disabled_model_for_kind`, `disabled_provider`, `disabled_capability_for_pool`):
   // it serves nothing there, named or not, and the sentence says only the
