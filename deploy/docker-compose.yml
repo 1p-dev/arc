@@ -60,6 +60,8 @@ services:
     restart: unless-stopped
     networks:
       - arc
+    environment:
+      PLAYER_ONE_DEPLOY: compose
     labels:
       - "traefik.enable=true"
       # Catch-all for the SPA and static assets; lower priority than gateway routes.
