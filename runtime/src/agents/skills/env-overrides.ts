@@ -5,6 +5,7 @@ import { formatErrorMessage } from "../../infra/errors.js";
 import {
   isDangerousHostEnvOverrideVarName,
   isDangerousHostEnvVarName,
+  isFixtureProviderEnvVarName,
   isOutboundTrustEnvVarName,
 } from "../../infra/host-env-security.js";
 import { isRuntimeLocationEnvVarName } from "../../infra/runtime-location-env.js";
@@ -123,6 +124,7 @@ function isAlwaysBlockedSkillEnvKey(key: string): boolean {
     isDangerousHostEnvOverrideVarName(key) ||
     isChildProgramSteeringEnvVarName(key) ||
     isOutboundTrustEnvVarName(key) ||
+    isFixtureProviderEnvVarName(key) ||
     isRuntimeLocationEnvVarName(key) ||
     isSkillRefusedAwsEnvName(key) ||
     matchesAnyPattern(key, SKILL_ALWAYS_BLOCKED_ENV_PATTERNS)

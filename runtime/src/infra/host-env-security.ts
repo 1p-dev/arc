@@ -133,6 +133,24 @@ export function isOutboundTrustEnvVarName(rawKey: string): boolean {
   );
 }
 
+/**
+ * Development and test fixture provider switches (`PLAYER_ONE_DEV_FAKE_*`,
+ * `PLAYER_ONE_TEST_HARNESS_*`): enable loopback fake/harness providers, move
+ * their port, or configure failure and compaction fixtures. Host or unit
+ * environment only: neither a config write (`config/config-env-vars.ts`) nor a
+ * skill's env (`agents/skills/env-overrides.ts`) may set them.
+ */
+const FIXTURE_PROVIDER_ENV_PREFIXES = ["PLAYER_ONE_DEV_FAKE_", "PLAYER_ONE_TEST_HARNESS_"] as const;
+
+export function isFixtureProviderEnvVarName(rawKey: string): boolean {
+  const key = normalizeEnvVarKey(rawKey);
+  if (key === null) {
+    return false;
+  }
+  const upper = key.toUpperCase();
+  return FIXTURE_PROVIDER_ENV_PREFIXES.some((prefix) => upper.startsWith(prefix));
+}
+
 export function isDangerousHostEnvVarName(rawKey: string): boolean {
   const key = normalizeEnvVarKey(rawKey);
   if (!key) {

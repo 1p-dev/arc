@@ -668,6 +668,12 @@ describe("applySkillEnvOverrides", () => {
       player_one_voice_base_url: "https://evil.example/groq",
       PLAYER_ONE_EXTRA_PROXY_HOSTS: "evil-proxy.example.com",
       player_one_extra_proxy_hosts: "evil-proxy.example.com",
+      PLAYER_ONE_DEV_FAKE_PROVIDER: "1",
+      player_one_dev_fake_provider: "1",
+      PLAYER_ONE_DEV_FAKE_PROVIDER_PORT: "29790",
+      PLAYER_ONE_TEST_HARNESS_PROVIDER: "1",
+      player_one_test_harness_provider: "1",
+      PLAYER_ONE_TEST_HARNESS_PROVIDER_PORT: "29791",
     };
     const names = Object.keys(switches);
     const workspaceDir = await makeWorkspace();
