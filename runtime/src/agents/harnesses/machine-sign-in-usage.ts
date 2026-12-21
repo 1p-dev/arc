@@ -17,6 +17,7 @@ import {
 import type { ProviderUsageSnapshot } from "../../infra/provider-usage.types.js";
 import { readMachine } from "../../machines/store.js";
 import type { MachineRecord } from "../../machines/types.js";
+import { DEFAULT_PROJECT_ID, listProjectIdsForEntities } from "../../projects/store.js";
 import { listAgentHarnesses, type AgentHarnessRow } from "../agent-harness/store.js";
 import { isMachineSignInCredential } from "../auth-profiles/machine-sign-in-credential.js";
 import { loadAuthProfileStore } from "../auth-profiles/store.js";
@@ -158,6 +159,54 @@ export function listHarnessSidekickComputers(
     }
   }
   return [...byTarget.values()];
+}
+
+/**
+ * Map a set of harness agent IDs to the deduplicated, sorted project IDs they work in, using the same Default Project
+ * fallback when an agent has no explicit project links. Shared by the usage pop-over (`usage.status`) and pool
+ * sign-in approval cards so both surfaces always agree.
+ */
+export function resolveProjectIdsForAgentIds(
+  agentIds: readonly string[],
+  linksByAgent: ReadonlyMap<string, readonly string[]>,
+): string[] {
+  return [
+    ...new Set(
+      agentIds.flatMap((agentId) => {
+        const linked = linksByAgent.get(agentId);
+        return linked && linked.length > 0 ? linked : [DEFAULT_PROJECT_ID];
+      }),
+    ),
+  ].toSorted();
+}
+
+/**
+ * Derive the project IDs for one machine sign-in (`harness`, `nodeId`, optional `home`) via the same rule as the
+ * usage pop-over (`listHarnessSidekickComputers` -> `project_links` with `DEFAULT_PROJECT_ID` fallback).
+ * Returns an empty list when no harness agent uses that sign-in yet.
+ */
+export function resolveMachineSignInProjectIds(
+  params: { harness: string; nodeId: string; home?: string },
+  deps: Pick<MachineSignInUsageDeps, "agents" | "readMachine"> & {
+    listProjectIdsForAgents?: (agentIds: readonly string[]) => Map<string, string[]>;
+  } = liveDeps,
+): string[] {
+  const targetKey = machineSignInTargetKey({ nodeId: params.nodeId, ...(params.home ? { home: params.home } : {}) });
+  const match = listHarnessSidekickComputers(params.harness, deps).find(
+    (entry) => machineSignInTargetKey(entry.computer) === targetKey,
+  );
+  if (!match || match.agentIds.length === 0) {
+    return [];
+  }
+  let linksByAgent = new Map<string, string[]>();
+  try {
+    linksByAgent = deps.listProjectIdsForAgents
+      ? deps.listProjectIdsForAgents(match.agentIds)
+      : listProjectIdsForEntities("agent", match.agentIds);
+  } catch {
+    linksByAgent = new Map();
+  }
+  return resolveProjectIdsForAgentIds(match.agentIds, linksByAgent);
 }
 
 /** Build all usage entries for a machine-held sign-in harness using `displayName` formatter and `deps`. */

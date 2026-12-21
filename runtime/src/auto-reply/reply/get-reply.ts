@@ -6,6 +6,7 @@ import {
   resolveAgentSkillsFilter,
 } from "../../agents/agent-scope.js";
 import { resolveModelRefFromString } from "../../agents/model-selection.js";
+import { sessionRowRoutingPoolInput } from "../../agents/routing/session-pool-rule.js";
 import { resolveAgentTimeoutMs } from "../../agents/timeout.js";
 import { runInTurnUseScope } from "../../agents/turn-use-scope.js";
 import { DEFAULT_AGENT_WORKSPACE_DIR, ensureAgentWorkspace } from "../../agents/workspace.js";
@@ -295,7 +296,7 @@ async function replyToAcceptedMessage(
       sessionKey: sessionKey || agentSessionKey,
       messageChannel: ctx.OriginatingChannel ?? ctx.Surface ?? ctx.Provider,
       surface: "messaging",
-      poolId: sessionPoolId,
+      ...sessionRowRoutingPoolInput(sessionEntry),
     });
     defaultProvider = poolResolved.defaultProvider;
     defaultModel = poolResolved.defaultModel;

@@ -282,12 +282,22 @@ beforeEach(() => {
 
 afterEach(() => cleanup());
 
-describe("show, the default", () => {
-  it("draws every row exactly as before when the card has no mode set", async () => {
+describe("compact, the default, and explicit show", () => {
+  it("folds runs into compact when the card has no mode set", async () => {
     await act(async () => {
       renderChat();
     });
     await settled(undefined);
+    await screen.findByRole("button", { name: /Show team messages: Mai ↔ Rex, 3 messages/ });
+    expect(shown()).toEqual(["u1", "a1", "a2"]);
+  });
+
+  it("draws every row in full when the operator card stores show", async () => {
+    h.mode = "show";
+    await act(async () => {
+      renderChat();
+    });
+    await settled("show");
     expect(shown()).toEqual(["u1", "a1", "t1", "t2", "s1", "t3", "a2"]);
     expect(document.querySelector("[data-team-chat-run]")).toBeNull();
   });
@@ -386,10 +396,11 @@ describe("a turn with replies that only load tools between its messages", () => 
   });
 
   it("draws the replies with nothing to read where show always drew them", async () => {
+    h.mode = "show";
     await act(async () => {
       renderChat(TURN);
     });
-    await settled(undefined);
+    await settled("show");
     expect(shown()).toEqual(["u1", "l0", "t1", "l1", "t2", "l2", "t3", "a2"]);
   });
 
@@ -621,10 +632,11 @@ describe("a coding harness's reports", () => {
   });
 
   it("draw in full in show", async () => {
+    h.mode = "show";
     await act(async () => {
       renderChat(HARNESS_CHAT);
     });
-    await settled(undefined);
+    await settled("show");
     // Silent step s1 right after a1 folds into a1 in show mode too, while harness reports h1/h2 draw in full.
     expect(shown()).toEqual(["u1", "a1", "h1", "h2", "a2"]);
     expect(document.querySelector("[data-team-chat-run]")).toBeNull();
@@ -669,9 +681,9 @@ describe("a change of mode", () => {
       method === "contacts.update" ? new Promise((resolve) => (answer = resolve)) : Promise.resolve(answerRequest(method, params)),
     );
     for (const [mode, rows] of [
-      ["compact", ["u1", "a1", "a2"]],
-      ["hide", ["u1", "a1", "a2"]],
       ["show", ["u1", "a1", "t1", "t2", "s1", "t3", "a2"]],
+      ["hide", ["u1", "a1", "a2"]],
+      ["compact", ["u1", "a1", "a2"]],
     ] as const) {
       await act(async () => {
         fireEvent.click(document.querySelector(`[data-choose="${mode}"]`)!);
@@ -688,33 +700,46 @@ describe("a change of mode", () => {
       renderChat();
     });
     await settled(undefined);
-    expect(shown()).toHaveLength(7);
+    await screen.findByRole("button", { name: /Mai ↔ Rex, 3 messages/ });
+    expect(shown()).toEqual(["u1", "a1", "a2"]);
 
-    // An agent calls team_chat_display(mode="compact"): the runtime writes the
+    // An agent calls team_chat_display(mode="show"): the runtime writes the
     // card and names it in contacts.changed.
+    h.mode = "show";
+    await act(async () => {
+      h.contactsChanged?.(new Set(["c-op"]));
+    });
+    await waitFor(() => expect(shown()).toHaveLength(7));
+
     h.mode = "compact";
     await act(async () => {
       h.contactsChanged?.(new Set(["c-op"]));
     });
     await screen.findByRole("button", { name: /Mai ↔ Rex, 3 messages/ });
     expect(shown()).toEqual(["u1", "a1", "a2"]);
-
-    h.mode = "show";
-    await act(async () => {
-      h.contactsChanged?.(new Set(["c-op"]));
-    });
-    await waitFor(() => expect(shown()).toHaveLength(7));
   });
 });
 
 describe("a chat's own mode (This chat › Messages)", () => {
   it("wins over All chats: compact in this chat while every chat shows", async () => {
+    h.mode = "show";
     h.rows.set("agent:main:main", { teamChatDisplay: "compact" });
     await act(async () => {
       renderChat();
     });
     await screen.findByRole("button", { name: /Show team messages: Mai ↔ Rex, 3 messages/ });
     expect(shown()).toEqual(["u1", "a1", "a2"]);
+  });
+
+  it("keeps a chat's own stored show when All chats is unset (compact by default)", async () => {
+    h.rows.set("agent:main:main", { teamChatDisplay: "show" });
+    await act(async () => {
+      renderChat();
+    });
+    await settled(undefined);
+    await rowRead();
+    await waitFor(() => expect(shown()).toHaveLength(7));
+    expect(document.querySelector("[data-team-chat-run]")).toBeNull();
   });
 
   it("wins the other way too: show in this chat while every chat hides", async () => {
@@ -768,10 +793,10 @@ describe("a chat's own mode (This chat › Messages)", () => {
       method === "sessions.patch" ? { ok: false, error: { message: "no" } } : answerRequest(method, params),
     );
     await act(async () => {
-      fireEvent.click(document.querySelector('[data-choose-own="hide"]')!);
+      fireEvent.click(document.querySelector('[data-choose-own="show"]')!);
     });
-    await waitFor(() => expect(shown()).toHaveLength(7));
-    expect(document.querySelector("[data-team-chat-run]")).toBeNull();
+    await waitFor(() => expect(shown()).toEqual(["u1", "a1", "a2"]));
+    expect(document.querySelector('[data-team-chat-run="compact"]')).not.toBeNull();
   });
 
   it("follows a change made in another tab or device: the chat's sessions.changed is enough", async () => {
@@ -780,13 +805,14 @@ describe("a chat's own mode (This chat › Messages)", () => {
     });
     await settled(undefined);
     await rowRead();
-    expect(shown()).toHaveLength(7);
+    await screen.findByRole("button", { name: /Mai ↔ Rex, 3 messages/ });
+    expect(shown()).toEqual(["u1", "a1", "a2"]);
 
-    h.rows.set("agent:main:main", { teamChatDisplay: "compact" });
+    h.rows.set("agent:main:main", { teamChatDisplay: "show" });
     await act(async () => {
       emit("sessions.changed", { sessionKey: "agent:main:main", reason: "patch" });
     });
-    await screen.findByRole("button", { name: /Mai ↔ Rex, 3 messages/ });
-    expect(shown()).toEqual(["u1", "a1", "a2"]);
+    await waitFor(() => expect(shown()).toHaveLength(7));
+    expect(document.querySelector("[data-team-chat-run]")).toBeNull();
   });
 });

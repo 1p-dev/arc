@@ -14,6 +14,8 @@ export const APP_VIEW_MAX_CHARS = 1024;
 export const APP_VIEW_MAX_PARAMS = 12;
 export const APP_VIEW_VALUE_MAX_CHARS = 512;
 const PARAM_NAME = /^[a-z][a-z0-9_-]{0,31}$/;
+/** Declared view slug, matching the runtime's `APP_PAGE_ID_PATTERN`. */
+const COUNT_VIEW_NAME = /^[a-z][a-z0-9-]{0,39}$/;
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u001f\u007f]/;
 
@@ -37,6 +39,17 @@ export function readAppViewMessage(data: unknown): string | null {
   const message = data as Record<string, unknown>;
   if (message.t !== APP_PORT_KINDS.view || Object.keys(message).length !== 2) return null;
   return readAppViewQuery(message.query);
+}
+
+/** The view and count a `{ t: "count", view, n }` message carries, or null when the message is not exactly that. */
+export function readAppCountMessage(data: unknown): { view: string; n: number } | null {
+  if (!data || typeof data !== "object" || Array.isArray(data)) return null;
+  const message = data as Record<string, unknown>;
+  if (message.t !== APP_PORT_KINDS.count || Object.keys(message).length !== 3) return null;
+  const { view, n } = message;
+  if (typeof view !== "string" || !COUNT_VIEW_NAME.test(view)) return null;
+  if (typeof n !== "number" || !Number.isSafeInteger(n) || n < 0) return null;
+  return { view, n };
 }
 
 /** Whether a message is exactly `{ t: "popout" }`. */
