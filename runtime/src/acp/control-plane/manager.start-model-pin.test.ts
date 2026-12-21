@@ -92,7 +92,14 @@ function makeManager(): AcpSessionManager {
       endKey: async () => {},
       ownSignInAccount: async () => undefined,
     },
-    harnessSessionStart: async ({ cwd }) => ({ cwd, additionalDirectories: [], readOnly: false }),
+    // A fresh start records its session target, and a machine-signed-in harness must name its paired computer there
+    // (`sessions/session-target-start.ts`), so Antigravity's start answers with the agent's machine.
+    harnessSessionStart: async ({ cwd, sessionKey }) => ({
+      cwd,
+      additionalDirectories: [],
+      readOnly: false,
+      ...(sessionKey.includes(":agy-pc:") ? { computer: { name: "pc", nodeId: "node-pc" } } : {}),
+    }),
     // Antigravity runs on its own sign-in on a paired computer, so its start requires a machine on the agent's row.
     harnessAgentRouting: async (sessionKey) => (sessionKey.includes(":agy-pc:") ? { machine: "pc" } : undefined),
   });
