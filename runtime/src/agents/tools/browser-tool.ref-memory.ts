@@ -1,18 +1,27 @@
 /**
- * Remembers the latest AI snapshot's structural element identities per
- * `(nodeId, targetId)` on a person's own browser so a by-ref act refused with a
- * pre-action re-attach `SIDEKICK_STALE_ELEMENT` (for example after inspecting
- * other tabs and returning to the target tab) can take one fresh snapshot,
- * verify the page URL and a single unique element identity match, and retry
- * once safely.
+ * Remembers the latest agent-visible AI snapshot's structural element identities
+ * per `(sessionKey, nodeId, targetId)` on a person's own browser so a by-ref act
+ * refused with a pre-action re-attach `SIDEKICK_STALE_ELEMENT` (for example
+ * after inspecting other tabs and returning to the target tab) can take one
+ * fresh snapshot, verify the page URL and a single unique element identity
+ * match, and retry once safely.
  *
  * Fail-closed rules:
+ * - Scoped per chat (`sessionKey`) as well as `(nodeId, targetId)` so another
+ *   chat's snapshot on the same browser never overwrites this chat's refs.
+ * - Only full, agent-visible AI snapshots are recorded (never hidden `locate`,
+ *   `expect`, `read`, or retry snapshots).
  * - Only structural fields from `buildLocateCandidates` (`role`, `label`,
  *   `near`, `section`, `after`) are stored; field values are stripped by
  *   `buildLocateCandidates` and never kept here.
- * - Remapping requires the exact same `url` and exactly one candidate matching
- *   every structural identity field (`role`, `label`, `section`, `after`,
- *   `near`). Zero matches or multiple identical matches return `null`.
+ * - Any ref whose identity conflicts with an earlier remembered snapshot on the
+ *   same URL for this chat+tab is poisoned and never remaps until the URL
+ *   changes.
+ * - Remapping requires non-truncated remembered and fresh snapshots, the exact
+ *   same `url`, uniqueness of the structural identity in BOTH the remembered
+ *   snapshot (so deleting one of two identical twins never remaps onto the
+ *   survivor) AND the fresh snapshot. Zero matches or multiple identical
+ *   matches return `null`.
  * - For multi-ref acts (`drag`, `fill`, `batch`), every ref must remap cleanly
  *   or the whole request returns `null`.
  */
@@ -29,8 +38,18 @@ export type RememberedRefIdentity = {
 };
 
 export type RememberedTabSnapshot = {
+  readonly sessionKey: string;
+  readonly nodeId: string;
+  readonly targetId: string;
   readonly url: string;
+  readonly truncated: boolean;
   readonly byRef: ReadonlyMap<string, RememberedRefIdentity>;
+  /** Refs whose identity appeared more than once in this snapshot. */
+  readonly ambiguousRefs: ReadonlySet<string>;
+  /** First identity seen per ref since `url` last changed for this chat+tab. */
+  readonly seenByRef: ReadonlyMap<string, RememberedRefIdentity>;
+  /** Refs that pointed to conflicting identities across snapshots on this URL. */
+  readonly poisonedRefs: ReadonlySet<string>;
 };
 
 const MAX_REMEMBERED_TABS = 64;
@@ -46,7 +65,10 @@ function refMemoryState(): RefMemoryState {
   }));
 }
 
-const keyFor = (nodeId: string, targetId: string): string => `${nodeId}\u0000${targetId}`;
+const normalizeSessionKey = (sessionKey: string | undefined): string => sessionKey?.trim() ?? "";
+
+const keyFor = (sessionKey: string, nodeId: string, targetId: string): string =>
+  `${sessionKey}\u0000${nodeId}\u0000${targetId}`;
 
 const toIdentity = (candidate: LocateCandidate): RememberedRefIdentity => ({
   role: candidate.role,
@@ -56,6 +78,12 @@ const toIdentity = (candidate: LocateCandidate): RememberedRefIdentity => ({
   after: candidate.after,
 });
 
+const identityKey = (identity: RememberedRefIdentity): string =>
+  `${identity.role}\u0000${identity.label}\u0000${identity.section}\u0000${identity.after}\u0000${identity.near}`;
+
+const identitiesEqual = (a: RememberedRefIdentity, b: RememberedRefIdentity): boolean =>
+  a.role === b.role && a.label === b.label && a.section === b.section && a.after === b.after && a.near === b.near;
+
 const sameIdentity = (candidate: LocateCandidate, identity: RememberedRefIdentity): boolean =>
   candidate.role === identity.role &&
   candidate.label === identity.label &&
@@ -63,22 +91,65 @@ const sameIdentity = (candidate: LocateCandidate, identity: RememberedRefIdentit
   candidate.after === identity.after &&
   candidate.near === identity.near;
 
-/** Store the latest AI snapshot's structural identities for `(nodeId, targetId)`. */
-export function rememberTabSnapshot(params: { nodeId: string; targetId: string; url: string; snapshot: string }): void {
+/** Store an agent-visible AI snapshot's structural identities for `(sessionKey, nodeId, targetId)`. */
+export function rememberTabSnapshot(params: {
+  sessionKey?: string;
+  nodeId: string;
+  targetId: string;
+  url: string;
+  snapshot: string;
+  truncated?: boolean;
+}): void {
+  const sessionKey = normalizeSessionKey(params.sessionKey);
   const nodeId = params.nodeId.trim();
   const targetId = params.targetId.trim();
   const url = params.url.trim();
   if (!nodeId || !targetId || !url || !params.snapshot) {
     return;
   }
+  const candidates = buildLocateCandidates(params.snapshot);
   const byRef = new Map<string, RememberedRefIdentity>();
-  for (const candidate of buildLocateCandidates(params.snapshot)) {
-    byRef.set(candidate.ref, toIdentity(candidate));
+  const identityCounts = new Map<string, number>();
+  for (const candidate of candidates) {
+    const identity = toIdentity(candidate);
+    byRef.set(candidate.ref, identity);
+    const idKey = identityKey(identity);
+    identityCounts.set(idKey, (identityCounts.get(idKey) ?? 0) + 1);
   }
+  const ambiguousRefs = new Set<string>();
+  for (const [ref, identity] of byRef) {
+    if ((identityCounts.get(identityKey(identity)) ?? 0) > 1) {
+      ambiguousRefs.add(ref);
+    }
+  }
+
   const { byKey } = refMemoryState();
-  const key = keyFor(nodeId, targetId);
+  const key = keyFor(sessionKey, nodeId, targetId);
+  const existing = byKey.get(key);
+  const sameUrl = existing !== undefined && existing.url === url;
+  const seenByRef = sameUrl ? new Map(existing.seenByRef) : new Map<string, RememberedRefIdentity>();
+  const poisonedRefs = sameUrl ? new Set(existing.poisonedRefs) : new Set<string>();
+  for (const [ref, identity] of byRef) {
+    const prior = seenByRef.get(ref);
+    if (!prior) {
+      seenByRef.set(ref, identity);
+    } else if (!identitiesEqual(prior, identity)) {
+      poisonedRefs.add(ref);
+    }
+  }
+
   byKey.delete(key);
-  byKey.set(key, { url, byRef });
+  byKey.set(key, {
+    sessionKey,
+    nodeId,
+    targetId,
+    url,
+    truncated: params.truncated === true,
+    byRef,
+    ambiguousRefs,
+    seenByRef,
+    poisonedRefs,
+  });
   if (byKey.size > MAX_REMEMBERED_TABS) {
     const oldest = byKey.keys().next().value;
     if (oldest !== undefined) {
@@ -87,22 +158,26 @@ export function rememberTabSnapshot(params: { nodeId: string; targetId: string; 
   }
 }
 
-/** Retrieve the last remembered snapshot for `(nodeId, targetId)`, if any. */
-export function getRememberedTabSnapshot(nodeId: string, targetId: string): RememberedTabSnapshot | undefined {
-  const n = nodeId.trim();
-  const t = targetId.trim();
+/** Retrieve the last remembered snapshot for `(sessionKey, nodeId, targetId)`, if any. */
+export function getRememberedTabSnapshot(params: {
+  sessionKey?: string;
+  nodeId: string;
+  targetId: string;
+}): RememberedTabSnapshot | undefined {
+  const n = params.nodeId.trim();
+  const t = params.targetId.trim();
   if (!n || !t) {
     return undefined;
   }
-  return refMemoryState().byKey.get(keyFor(n, t));
+  return refMemoryState().byKey.get(keyFor(normalizeSessionKey(params.sessionKey), n, t));
 }
 
-/** Drop all remembered tab snapshots for `nodeId` (for example on `stop`). */
+/** Drop all remembered tab snapshots for `nodeId` across all chats (for example on `stop`). */
 export function clearRememberedTabSnapshots(nodeId: string): void {
-  const prefix = `${nodeId.trim()}\u0000`;
+  const normalized = nodeId.trim();
   const { byKey } = refMemoryState();
-  for (const key of byKey.keys()) {
-    if (key.startsWith(prefix)) {
+  for (const [key, entry] of byKey) {
+    if (entry.nodeId === normalized) {
       byKey.delete(key);
     }
   }
@@ -114,20 +189,29 @@ export function resetRememberedTabSnapshotsForTests(): void {
 
 /**
  * Resolve one stale ref against a fresh snapshot of the same page.
- * Returns the fresh ref only when the URL is unchanged and exactly one
- * candidate in the fresh snapshot has the exact remembered structural identity.
+ * Returns the fresh ref only when neither snapshot was truncated, the URL is
+ * unchanged, the ref was never poisoned on this URL, and its structural
+ * identity is unique in BOTH the remembered snapshot and the fresh snapshot.
  */
 export function resolveRemappedRef(params: {
   remembered: RememberedTabSnapshot | undefined;
   freshUrl: string;
   freshCandidates: readonly LocateCandidate[];
+  freshTruncated?: boolean;
   ref: string;
 }): string | null {
-  const { remembered, freshUrl, freshCandidates, ref } = params;
-  if (!remembered || !freshUrl.trim() || remembered.url !== freshUrl.trim()) {
+  const { remembered, freshUrl, freshCandidates, freshTruncated, ref } = params;
+  if (!remembered || remembered.truncated || freshTruncated === true || !freshUrl.trim()) {
     return null;
   }
-  const identity = remembered.byRef.get(ref.trim());
+  if (remembered.url !== freshUrl.trim()) {
+    return null;
+  }
+  const trimmedRef = ref.trim();
+  if (remembered.poisonedRefs.has(trimmedRef) || remembered.ambiguousRefs.has(trimmedRef)) {
+    return null;
+  }
+  const identity = remembered.byRef.get(trimmedRef);
   if (!identity) {
     return null;
   }
@@ -199,17 +283,27 @@ function remapActBody(
 
 /**
  * Remap every snapshot ref in an `/act` request body against a fresh snapshot.
- * Returns `null` (fail closed) if the request has no refs, the URL changed, or
- * any ref cannot be matched to a single unique element in the fresh snapshot.
+ * Returns `null` (fail closed) if either snapshot is truncated, the request has
+ * no refs, the URL changed, any ref was poisoned or ambiguous in the remembered
+ * snapshot, or any ref cannot be matched to a single unique element in the
+ * fresh snapshot.
  */
 export function remapActRequestRefs(params: {
   body: unknown;
   remembered: RememberedTabSnapshot | undefined;
   freshUrl: string;
   freshSnapshot: string;
+  freshTruncated?: boolean;
 }): Record<string, unknown> | null {
   const record = asRecord(params.body);
-  if (!record || !params.remembered || !params.freshUrl.trim() || params.remembered.url !== params.freshUrl.trim()) {
+  if (
+    !record ||
+    !params.remembered ||
+    params.remembered.truncated ||
+    params.freshTruncated === true ||
+    !params.freshUrl.trim() ||
+    params.remembered.url !== params.freshUrl.trim()
+  ) {
     return null;
   }
   const freshCandidates = buildLocateCandidates(params.freshSnapshot);
@@ -218,6 +312,7 @@ export function remapActRequestRefs(params: {
       remembered: params.remembered,
       freshUrl: params.freshUrl,
       freshCandidates,
+      freshTruncated: params.freshTruncated,
       ref,
     }),
   );

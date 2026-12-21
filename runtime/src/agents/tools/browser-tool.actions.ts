@@ -48,6 +48,8 @@ type BrowserProxyRequest = (opts: {
   body?: unknown;
   timeoutMs?: number;
   profile?: string;
+  /** True only for full agent-visible snapshots whose refs the agent may later act on. */
+  rememberRefs?: boolean;
   /** Do not escalate an unserved route to the whole protocol: the caller falls back itself. */
   holdToProxy?: boolean;
 }) => Promise<unknown>;
@@ -243,6 +245,7 @@ export async function executeSnapshotAction(params: {
         path: "/snapshot",
         profile,
         query: snapshotQuery,
+        rememberRefs: !selector && !frame && depth === undefined && limit === undefined,
       })) as Awaited<ReturnType<typeof browserSnapshot>>)
     : await browserToolActionDeps.browserSnapshot(baseUrl, {
         ...snapshotQuery,

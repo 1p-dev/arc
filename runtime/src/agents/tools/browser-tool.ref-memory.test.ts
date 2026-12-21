@@ -8,6 +8,8 @@ import {
 } from "./browser-tool.ref-memory.js";
 
 const NODE = "sidekick-chrome-1";
+const CHAT_A = "agent:main:aa:chat-a";
+const CHAT_B = "agent:main:aa:chat-b";
 const URL = "http://127.0.0.1:8174/tabs.html?tab=3";
 
 const SNAPSHOT_BEFORE = [
@@ -30,8 +32,8 @@ describe("browser-tool.ref-memory", () => {
   });
 
   it("remaps a ref when the URL is unchanged and one unique identity matches, even when ref numbers shift", () => {
-    rememberTabSnapshot({ nodeId: NODE, targetId: "3", url: URL, snapshot: SNAPSHOT_BEFORE });
-    const remembered = getRememberedTabSnapshot(NODE, "3");
+    rememberTabSnapshot({ sessionKey: CHAT_A, nodeId: NODE, targetId: "3", url: URL, snapshot: SNAPSHOT_BEFORE });
+    const remembered = getRememberedTabSnapshot({ sessionKey: CHAT_A, nodeId: NODE, targetId: "3" });
     // Input values are stripped by buildLocateCandidates and never stored.
     expect(remembered?.byRef.get("e22")?.label).toBe("Notes");
     expect(JSON.stringify([...(remembered?.byRef.entries() ?? [])])).not.toContain("SECRET-VALUE");
@@ -46,8 +48,8 @@ describe("browser-tool.ref-memory", () => {
   });
 
   it("remaps every ref in a batch and fails closed if any step cannot be matched uniquely", () => {
-    rememberTabSnapshot({ nodeId: NODE, targetId: "3", url: URL, snapshot: SNAPSHOT_BEFORE });
-    const remembered = getRememberedTabSnapshot(NODE, "3");
+    rememberTabSnapshot({ sessionKey: CHAT_A, nodeId: NODE, targetId: "3", url: URL, snapshot: SNAPSHOT_BEFORE });
+    const remembered = getRememberedTabSnapshot({ sessionKey: CHAT_A, nodeId: NODE, targetId: "3" });
 
     const ok = remapActRequestRefs({
       body: {
@@ -88,9 +90,140 @@ describe("browser-tool.ref-memory", () => {
     expect(missingOne).toBeNull();
   });
 
+  it("scopes remembered snapshots per chat so another chat on the same tab cannot overwrite refs", () => {
+    const snapA = [
+      '- heading "Invoice 41" [ref=e1]',
+      '- button "Archive" [ref=e20]',
+      '- button "Delete" [ref=e21]',
+    ].join("\n");
+    const snapB = ['- heading "Invoice 41" [ref=e1]', '- button "Delete" [ref=e20]'].join("\n");
+    rememberTabSnapshot({ sessionKey: CHAT_A, nodeId: NODE, targetId: "3", url: URL, snapshot: snapA });
+    rememberTabSnapshot({ sessionKey: CHAT_B, nodeId: NODE, targetId: "3", url: URL, snapshot: snapB });
+
+    const memA = getRememberedTabSnapshot({ sessionKey: CHAT_A, nodeId: NODE, targetId: "3" });
+    const memB = getRememberedTabSnapshot({ sessionKey: CHAT_B, nodeId: NODE, targetId: "3" });
+    expect(memA?.byRef.get("e20")?.label).toBe("Archive");
+    expect(memB?.byRef.get("e20")?.label).toBe("Delete");
+
+    // Chat A's click e20 (Archive) must fail closed when Archive is gone, never click Delete.
+    expect(
+      remapActRequestRefs({
+        body: { kind: "click", ref: "e20" },
+        remembered: memA,
+        freshUrl: URL,
+        freshSnapshot: snapB,
+      }),
+    ).toBeNull();
+  });
+
+  it("poisons a ref when a later snapshot on the same URL assigns it a different identity", () => {
+    const snap1 = [
+      '- heading "Invoice 41" [ref=e1]',
+      '- button "Archive" [ref=e20]',
+      '- button "Delete" [ref=e21]',
+    ].join("\n");
+    const snap2 = ['- heading "Invoice 41" [ref=e1]', '- button "Delete" [ref=e20]'].join("\n");
+    rememberTabSnapshot({ sessionKey: CHAT_A, nodeId: NODE, targetId: "3", url: URL, snapshot: snap1 });
+    rememberTabSnapshot({ sessionKey: CHAT_A, nodeId: NODE, targetId: "3", url: URL, snapshot: snap2 });
+
+    const remembered = getRememberedTabSnapshot({ sessionKey: CHAT_A, nodeId: NODE, targetId: "3" });
+    expect(remembered?.poisonedRefs.has("e20")).toBe(true);
+    expect(
+      remapActRequestRefs({
+        body: { kind: "click", ref: "e20" },
+        remembered,
+        freshUrl: URL,
+        freshSnapshot: ['- heading "Invoice 41" [ref=e1]', '- button "Delete" [ref=e30]'].join("\n"),
+      }),
+    ).toBeNull();
+
+    // Navigating to a new URL resets poisoned refs.
+    const nextUrl = "http://127.0.0.1:8174/tabs.html?tab=4";
+    rememberTabSnapshot({ sessionKey: CHAT_A, nodeId: NODE, targetId: "3", url: nextUrl, snapshot: snap2 });
+    const afterNav = getRememberedTabSnapshot({ sessionKey: CHAT_A, nodeId: NODE, targetId: "3" });
+    expect(afterNav?.poisonedRefs.has("e20")).toBe(false);
+    expect(
+      remapActRequestRefs({
+        body: { kind: "click", ref: "e20" },
+        remembered: afterNav,
+        freshUrl: nextUrl,
+        freshSnapshot: ['- heading "Invoice 41" [ref=e1]', '- button "Delete" [ref=e30]'].join("\n"),
+      }),
+    ).toEqual({ kind: "click", ref: "e30" });
+  });
+
+  it("fails closed when the remembered snapshot had identical twins and one later disappeared", () => {
+    const twoIdenticalRows = [
+      '- list "Drafts":',
+      "  - listitem:",
+      '    - text "Untitled draft"',
+      '    - button "Delete" [ref=e20]',
+      "  - listitem:",
+      '    - text "Untitled draft"',
+      '    - button "Delete" [ref=e21]',
+    ].join("\n");
+    const oneRemainingRow = [
+      '- list "Drafts":',
+      "  - listitem:",
+      '    - text "Untitled draft"',
+      '    - button "Delete" [ref=e21]',
+    ].join("\n");
+
+    rememberTabSnapshot({ sessionKey: CHAT_A, nodeId: NODE, targetId: "3", url: URL, snapshot: twoIdenticalRows });
+    const remembered = getRememberedTabSnapshot({ sessionKey: CHAT_A, nodeId: NODE, targetId: "3" });
+    expect(remembered?.ambiguousRefs.has("e20")).toBe(true);
+    expect(remembered?.ambiguousRefs.has("e21")).toBe(true);
+
+    expect(
+      remapActRequestRefs({
+        body: { kind: "click", ref: "e20" },
+        remembered,
+        freshUrl: URL,
+        freshSnapshot: oneRemainingRow,
+      }),
+    ).toBeNull();
+  });
+
+  it("fails closed when either the remembered or fresh snapshot was truncated", () => {
+    rememberTabSnapshot({
+      sessionKey: CHAT_A,
+      nodeId: NODE,
+      targetId: "3",
+      url: URL,
+      snapshot: SNAPSHOT_BEFORE,
+      truncated: true,
+    });
+    expect(
+      remapActRequestRefs({
+        body: { kind: "click", ref: "e20" },
+        remembered: getRememberedTabSnapshot({ sessionKey: CHAT_A, nodeId: NODE, targetId: "3" }),
+        freshUrl: URL,
+        freshSnapshot: SNAPSHOT_SHIFTED,
+      }),
+    ).toBeNull();
+
+    rememberTabSnapshot({
+      sessionKey: CHAT_A,
+      nodeId: NODE,
+      targetId: "3",
+      url: URL,
+      snapshot: SNAPSHOT_BEFORE,
+      truncated: false,
+    });
+    expect(
+      remapActRequestRefs({
+        body: { kind: "click", ref: "e20" },
+        remembered: getRememberedTabSnapshot({ sessionKey: CHAT_A, nodeId: NODE, targetId: "3" }),
+        freshUrl: URL,
+        freshSnapshot: SNAPSHOT_SHIFTED,
+        freshTruncated: true,
+      }),
+    ).toBeNull();
+  });
+
   it("fails closed when the URL changed, the element disappeared, or two identical elements exist", () => {
-    rememberTabSnapshot({ nodeId: NODE, targetId: "3", url: URL, snapshot: SNAPSHOT_BEFORE });
-    const remembered = getRememberedTabSnapshot(NODE, "3");
+    rememberTabSnapshot({ sessionKey: CHAT_A, nodeId: NODE, targetId: "3", url: URL, snapshot: SNAPSHOT_BEFORE });
+    const remembered = getRememberedTabSnapshot({ sessionKey: CHAT_A, nodeId: NODE, targetId: "3" });
 
     // Different URL.
     expect(
@@ -122,8 +255,10 @@ describe("browser-tool.ref-memory", () => {
       }),
     ).toBeNull();
 
-    // Cleared on stop.
+    // Cleared on stop across all chats for the node.
+    rememberTabSnapshot({ sessionKey: CHAT_B, nodeId: NODE, targetId: "3", url: URL, snapshot: SNAPSHOT_BEFORE });
     clearRememberedTabSnapshots(NODE);
-    expect(getRememberedTabSnapshot(NODE, "3")).toBeUndefined();
+    expect(getRememberedTabSnapshot({ sessionKey: CHAT_A, nodeId: NODE, targetId: "3" })).toBeUndefined();
+    expect(getRememberedTabSnapshot({ sessionKey: CHAT_B, nodeId: NODE, targetId: "3" })).toBeUndefined();
   });
 });

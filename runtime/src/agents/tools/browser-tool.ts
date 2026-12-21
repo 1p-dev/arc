@@ -1544,7 +1544,7 @@ export function createBrowserTool(opts?: {
 
       const asAiSnapshot = (
         value: unknown,
-      ): { format: "ai"; url: string; snapshot: string; targetId?: string } | null => {
+      ): { format: "ai"; url: string; snapshot: string; targetId?: string; truncated: boolean } | null => {
         if (!value || typeof value !== "object" || Array.isArray(value)) {
           return null;
         }
@@ -1556,14 +1556,23 @@ export function createBrowserTool(opts?: {
           format: "ai",
           url: record.url,
           snapshot: record.snapshot,
+          truncated: record.truncated === true,
           ...(typeof record.targetId === "string" && record.targetId.trim()
             ? { targetId: record.targetId.trim() }
             : {}),
         };
       };
 
-      const recordPersonalSnapshot = (request: BrowserRouteRequest, result: unknown): void => {
-        if (!nodeTarget?.personal || request.method.toUpperCase() !== "GET" || request.path !== "/snapshot") {
+      const recordPersonalSnapshot = (
+        request: BrowserRouteRequest & { rememberRefs?: boolean },
+        result: unknown,
+      ): void => {
+        if (
+          !nodeTarget?.personal ||
+          !request.rememberRefs ||
+          request.method.toUpperCase() !== "GET" ||
+          request.path !== "/snapshot"
+        ) {
           return;
         }
         const snap = asAiSnapshot(result);
@@ -1575,10 +1584,12 @@ export function createBrowserTool(opts?: {
           return;
         }
         rememberTabSnapshot({
+          sessionKey: opts?.agentSessionKey,
           nodeId: nodeTarget.nodeId,
           targetId: tab,
           url: snap.url,
           snapshot: snap.snapshot,
+          truncated: snap.truncated,
         });
       };
 
@@ -1591,6 +1602,7 @@ export function createBrowserTool(opts?: {
             timeoutMs?: number;
             profile?: string;
             holdToProxy?: boolean;
+            rememberRefs?: boolean;
           }) => {
             if (wantsRelay || relay) {
               return await runRequestOverRelay(nodeTarget, request);
@@ -1653,9 +1665,11 @@ export function createBrowserTool(opts?: {
               // On a personal browser, switching tabs between snapshot and act
               // causes the extension's `requireRefsFromThisAttachment` to refuse
               // with a pre-action re-attach `SIDEKICK_STALE_ELEMENT` before any
-              // Playwright command runs. Take one fresh snapshot, verify same
-              // URL and a single unique identity match for every ref, and retry
-              // once; otherwise fail closed with the original refusal.
+              // Playwright command runs. Take one full fresh snapshot (without
+              // overwriting the agent's remembered snapshot), verify same URL
+              // and a single unique identity match in both snapshots for every
+              // ref, and retry once; otherwise fail closed with the original
+              // refusal.
               if (
                 nodeTarget.personal &&
                 request.method.toUpperCase() === "POST" &&
@@ -1666,40 +1680,45 @@ export function createBrowserTool(opts?: {
                 const targetTab = routeRequestTargetId(request);
                 let freshSnap: ReturnType<typeof asAiSnapshot> = null;
                 let rememberedBeforeRefresh = targetTab
-                  ? getRememberedTabSnapshot(nodeTarget.nodeId, targetTab)
+                  ? getRememberedTabSnapshot({
+                      sessionKey: opts?.agentSessionKey,
+                      nodeId: nodeTarget.nodeId,
+                      targetId: targetTab,
+                    })
                   : undefined;
-                try {
-                  const snapProxy = await callBrowserProxy({
-                    nodeId: nodeTarget.nodeId,
-                    method: "GET",
-                    path: "/snapshot",
-                    query: {
-                      format: "ai",
-                      refs: "aria",
-                      ...(targetTab ? { targetId: targetTab } : {}),
-                    },
-                    profile: request.profile,
-                    chat: sidekickChatToken(opts?.agentSessionKey),
-                    serial: false,
-                  });
-                  freshSnap = asAiSnapshot(snapProxy.result);
-                  if (freshSnap) {
-                    const resolvedTab = freshSnap.targetId || targetTab || "";
-                    rememberedBeforeRefresh ??= resolvedTab
-                      ? getRememberedTabSnapshot(nodeTarget.nodeId, resolvedTab)
-                      : undefined;
-                    if (resolvedTab) {
-                      rememberTabSnapshot({
-                        nodeId: nodeTarget.nodeId,
-                        targetId: resolvedTab,
-                        url: freshSnap.url,
-                        snapshot: freshSnap.snapshot,
-                      });
+                const canRemap =
+                  !targetTab || (rememberedBeforeRefresh !== undefined && !rememberedBeforeRefresh.truncated);
+                if (canRemap) {
+                  try {
+                    const snapProxy = await callBrowserProxy({
+                      nodeId: nodeTarget.nodeId,
+                      method: "GET",
+                      path: "/snapshot",
+                      query: {
+                        format: "ai",
+                        refs: "aria",
+                        maxChars: 0,
+                        ...(targetTab ? { targetId: targetTab } : {}),
+                      },
+                      profile: request.profile,
+                      chat: sidekickChatToken(opts?.agentSessionKey),
+                      serial: false,
+                    });
+                    freshSnap = asAiSnapshot(snapProxy.result);
+                    if (freshSnap) {
+                      const resolvedTab = freshSnap.targetId || targetTab || "";
+                      rememberedBeforeRefresh ??= resolvedTab
+                        ? getRememberedTabSnapshot({
+                            sessionKey: opts?.agentSessionKey,
+                            nodeId: nodeTarget.nodeId,
+                            targetId: resolvedTab,
+                          })
+                        : undefined;
                     }
+                  } catch {
+                    // Fresh look failed: fail closed with the original stale refusal.
+                    freshSnap = null;
                   }
-                } catch {
-                  // Fresh look failed: fail closed with the original stale refusal.
-                  freshSnap = null;
                 }
                 const remapped =
                   freshSnap && rememberedBeforeRefresh
@@ -1708,6 +1727,7 @@ export function createBrowserTool(opts?: {
                         remembered: rememberedBeforeRefresh,
                         freshUrl: freshSnap.url,
                         freshSnapshot: freshSnap.snapshot,
+                        freshTruncated: freshSnap.truncated,
                       })
                     : null;
                 if (remapped) {
