@@ -241,6 +241,21 @@ describe("checkAccountDependents", () => {
     expect(accountDependentsCountsLine(check)).toBe("1 account pool it would leave empty");
   });
 
+  it("takes judged pools in place of plain ones: refusing ones block, informing ones only inform", async () => {
+    const check = await checkAccountDependents(storesWith({}), [X], {
+      pools: () => [{ id: "g1", name: "G1", accountOrder: [X] }],
+      emptiedPools: (going) => {
+        expect([...going]).toEqual([X]);
+        return {
+          refusing: ["account pool G1 (used by agent coder)"],
+          informing: ["account pool Spare (left empty; nothing uses it)"],
+        };
+      },
+    });
+    expect(check.counts.pools).toBe(1);
+    expect(check.counts.emptiedPools).toBe(1);
+  });
+
   it("binds its fingerprint to the list", async () => {
     const stores = storesWith({
       sessions: { "agent:main:aa:1": entry({ authProfileOverride: X, authProfileOverrideSource: "user" }) },

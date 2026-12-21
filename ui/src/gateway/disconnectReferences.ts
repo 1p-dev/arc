@@ -144,6 +144,7 @@ export const ACCOUNT_DEPENDENT_GROUPS = [
   "settings",
   "authOrder",
   "pools",
+  "emptiedPools",
 ] as const;
 export type AccountDependentGroup = (typeof ACCOUNT_DEPENDENT_GROUPS)[number];
 
@@ -156,6 +157,7 @@ export const ACCOUNT_NAMED_GROUPS = [
   "settings",
   "authOrder",
   "pools",
+  "emptiedPools",
 ] as const satisfies readonly AccountDependentGroup[];
 
 export type AccountDependentReference = {
@@ -229,6 +231,7 @@ const ACCOUNT_GROUP_WORDS: Record<AccountDependentGroup, [one: string, many: str
   settings: GROUP_WORDS.settings,
   authOrder: ["account order it would leave empty", "account orders it would leave empty"],
   pools: ["account pool it would leave empty", "account pools it would leave empty"],
+  emptiedPools: ["account pool left empty", "account pools left empty"],
 };
 
 /** One line per group that has any: "2 chats", "1 account pool it would leave empty". */

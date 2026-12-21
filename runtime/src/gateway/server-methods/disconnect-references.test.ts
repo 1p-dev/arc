@@ -9,6 +9,7 @@ import { setRoutingDbPathForTests } from "../../agents/routing/store.js";
 import {
   accountDependentsGate,
   DISCONNECT_REFERENCES_LISTED,
+  judgeEmptiedPools,
   providerRemovalProfiles,
   removalLeavesEmpty,
   removalLeavesEmptyRefusal,
@@ -105,7 +106,7 @@ describe("disconnectGate", () => {
     if (!asked.go) {
       expect(asked.payload.refuses).toBe(true);
       expect(asked.payload.message).toBe(
-        "2 chats and 1 routing chain or fallback still name 1p-provider, so it was not disconnected. Change each one listed to another connection first (or retarget them all onto one), then disconnect it.",
+        "2 chats and 1 routing chain or fallback still name 1p-provider, so it was not disconnected. Change each one listed to another connection, or clear it (or retarget them all onto one), first; then disconnect it.",
       );
     }
     expect((await disconnectGate("1p-provider", "fp-1", deps)).go).toBe(false);
@@ -227,6 +228,7 @@ function accountCheckOf(counts: Partial<AccountDependentsCheck["counts"]>): Acco
     settings: 0,
     authOrder: 0,
     pools: 0,
+    emptiedPools: 0,
     ...counts,
   };
   const references: AccountDependentsCheck["references"] = [];
@@ -284,6 +286,16 @@ describe("accountDependentsGate", () => {
     expect((await accountDependentsGate(["anthropic:work"], "afp", deps)).go).toBe(true);
   });
 
+  it("asks once when the only thing left is a pool it would leave empty that nothing uses", async () => {
+    const deps = { stores, check: async () => accountCheckOf({ emptiedPools: 1 }) };
+    const asked = await accountDependentsGate(["anthropic:work"], undefined, deps);
+    expect(asked.go).toBe(false);
+    if (!asked.go) {
+      expect(asked.payload.refuses).toBe(false);
+    }
+    expect((await accountDependentsGate(["anthropic:work"], "afp", deps)).go).toBe(true);
+  });
+
   it("refuses for good while anything but chats depends on it, even with the fingerprint", async () => {
     const deps = { stores, check: async () => accountCheckOf({ chats: 1, pools: 1 }) };
     const asked = await accountDependentsGate(["anthropic:work"], "afp", deps);
@@ -291,7 +303,7 @@ describe("accountDependentsGate", () => {
     if (!asked.go) {
       expect(asked.payload.refuses).toBe(true);
       expect(asked.payload.message).toBe(
-        "anthropic:work is still used by 1 chat pinned to it and 1 account pool it would leave empty, so it was not removed. Removing it would leave them on an account that no longer exists. Change each one listed to another account first, then remove it.",
+        "anthropic:work is still used by 1 chat pinned to it and 1 account pool it would leave empty, so it was not removed. Removing it would leave them on an account that no longer exists. Change each one listed to another account, or clear it, first; then remove it.",
       );
     }
   });
@@ -324,44 +336,117 @@ describe("accountDependentsGate", () => {
 });
 
 describe("removalLeavesEmpty", () => {
-  const pools = () => [
-    { id: "g1", name: "G1", accountOrder: ["cliproxy:default", "anthropic:via:cliproxy:a2"] },
-    { id: "default", name: "Default Pool", accountOrder: ["cliproxy:default", "openai:a"] },
-    { id: "empty", name: "Empty", accountOrder: [] },
-  ];
-
-  it("names a pool holding only what goes, a synced router account included, and refuses", async () => {
+  it("refuses a pool the judge says may not be left empty, a synced router account included", async () => {
+    const judged: Array<ReadonlySet<string>> = [];
     const found = await removalLeavesEmpty(["cliproxy:default", "anthropic:via:cliproxy:a2", "cliproxy:config"], {
-      pools,
+      emptiedPools: (going) => {
+        judged.push(going);
+        return {
+          refusing: ["account pool G1 (used by agent coder)"],
+          informing: ["account pool Spare (left empty; nothing uses it)"],
+        };
+      },
       readConfig: async () => ({}),
     });
-    expect(found.pools).toEqual([{ id: "g1", name: "G1" }]);
-    const refusal = removalLeavesEmptyRefusal("cliproxy", found);
-    expect(refusal?.code).toBe("removal_leaves_empty");
-    expect(refusal?.message).toBe(
-      "Removing cliproxy would leave account pool G1 with no account, so it was not removed. Add another account there (or move what uses it to another pool) first, then remove it.",
+    expect([...judged[0]!].toSorted()).toEqual(["anthropic:via:cliproxy:a2", "cliproxy:config", "cliproxy:default"]);
+    expect(found.pools).toEqual(["account pool G1 (used by agent coder)"]);
+    expect(removalLeavesEmptyRefusal("cliproxy", found)?.message).toBe(
+      "Removing cliproxy would leave account pool G1 (used by agent coder) with no account, so it was not removed. Add another account there, or move what uses it to another pool, first; then remove it.",
     );
+  });
+
+  it("leaves a pool only the confirm names to the pools confirm", async () => {
+    const found = await removalLeavesEmpty(["x:a"], {
+      emptiedPools: () => ({ refusing: [], informing: ["account pool Spare (left empty; nothing uses it)"] }),
+      readConfig: async () => ({}),
+    });
+    expect(removalLeavesEmptyRefusal("x", found)).toBeUndefined();
   });
 
   it("names an account order a synced router account would leave empty while its provider keeps others", async () => {
     const found = await removalLeavesEmpty(["cliproxy:default", "anthropic:via:cliproxy:a2"], {
-      pools: () => [],
+      emptiedPools: () => ({ refusing: [], informing: [] }),
       readConfig: async () => ({ auth: { order: { anthropic: ["anthropic:via:cliproxy:a2"] } } }),
       keepsOtherAccounts: (provider) => provider === "anthropic",
     });
     expect(found.authOrder).toEqual(["1p.json auth.order[anthropic]"]);
   });
 
-  it("refuses when the pools cannot be read, and leaves nothing to refuse when nothing empties", async () => {
+  it("refuses when the pools cannot be read", async () => {
     const unread = await removalLeavesEmpty(["x:a"], {
-      pools: () => {
+      emptiedPools: () => {
         throw new Error("locked");
       },
       readConfig: async () => ({}),
     });
     expect(removalLeavesEmptyRefusal("x", unread)?.message).toContain("could not be read");
-    const nothing = await removalLeavesEmpty(["x:a"], { pools: () => [], readConfig: async () => ({}) });
-    expect(removalLeavesEmptyRefusal("x", nothing)).toBeUndefined();
+  });
+});
+
+describe("judgeEmptiedPools", () => {
+  const base = {
+    agentPools: () => ({}),
+    projects: () => [],
+    apiKeysByPool: () => new Map<string, number>(),
+  };
+
+  it("lets an unused named pool go to the confirm, and refuses one something is bound to, naming it", () => {
+    const pools = () => [
+      { id: "spare", name: "Spare", isDefault: false, accountOrder: ["x:a"] },
+      { id: "g1", name: "G1", isDefault: false, accountOrder: ["x:a"] },
+      { id: "g2", name: "G2", isDefault: false, accountOrder: ["x:a"] },
+      { id: "g3", name: "G3", isDefault: false, accountOrder: ["x:a"] },
+      { id: "kept", name: "Kept", isDefault: false, accountOrder: ["x:a", "y:b"] },
+    ];
+    const judged = judgeEmptiedPools(new Set(["x:a"]), {
+      pools,
+      storedAccounts: () => ["x:a", "y:b"],
+      agentPools: () => ({ coder: "g1" }),
+      projects: () => [{ id: "p1", name: "Site", allowedPools: ["g2"] }],
+      apiKeysByPool: () => new Map([["g3", 2]]),
+    });
+    expect(judged.informing).toEqual(["account pool Spare (left empty; nothing uses it)"]);
+    expect(judged.refusing).toEqual([
+      "account pool G1 (used by agent coder)",
+      "account pool G2 (used by project Site)",
+      "account pool G3 (used by 2 API key(s))",
+    ]);
+  });
+
+  it("refuses leaving the Default Pool empty while another account remains on the install", () => {
+    const judged = judgeEmptiedPools(new Set(["x:a"]), {
+      ...base,
+      pools: () => [{ id: "default", name: "Default Pool", isDefault: true, accountOrder: ["x:a"] }],
+      storedAccounts: () => ["x:a", "y:b"],
+    });
+    expect(judged.refusing).toEqual(["account pool Default Pool (every chat not bound to another pool runs on it)"]);
+  });
+
+  it("lets the only account go, own or plan, with the confirm saying no AI is left", () => {
+    for (const only of ["anthropic:me", "player-one-trial:plan-1"]) {
+      const judged = judgeEmptiedPools(new Set([only]), {
+        ...base,
+        pools: () => [{ id: "default", name: "Default Pool", isDefault: true, accountOrder: [only] }],
+        storedAccounts: () => [only],
+      });
+      expect(judged).toEqual({
+        refusing: [],
+        informing: ["account pool Default Pool (no AI is left until you connect an account)"],
+      });
+    }
+  });
+
+  it("lets a router delete that takes every account on the install go to the confirm", () => {
+    const going = new Set(["cliproxy:default", "anthropic:via:cliproxy:a2", "cliproxy:config"]);
+    const judged = judgeEmptiedPools(going, {
+      ...base,
+      pools: () => [
+        { id: "default", name: "Default Pool", isDefault: true, accountOrder: ["anthropic:via:cliproxy:a2"] },
+      ],
+      storedAccounts: () => ["cliproxy:default", "anthropic:via:cliproxy:a2"],
+    });
+    expect(judged.refusing).toEqual([]);
+    expect(judged.informing).toHaveLength(1);
   });
 });
 

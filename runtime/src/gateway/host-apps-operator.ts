@@ -53,7 +53,18 @@ export type HostAppsOperatorDeps = {
 };
 
 async function liveLeavesEmpty(provider: string): Promise<ReturnType<typeof removalLeavesEmptyRefusal>> {
-  return removalLeavesEmptyRefusal(provider, await removalLeavesEmpty(providerRemovalProfiles(provider)));
+  let going: string[];
+  try {
+    going = providerRemovalProfiles(provider);
+  } catch {
+    // The accounts the removal takes cannot be read: refuse rather than remove unchecked.
+    return removalLeavesEmptyRefusal(provider, {
+      pools: [],
+      authOrder: [],
+      unread: ["the account store cannot be read"],
+    });
+  }
+  return removalLeavesEmptyRefusal(provider, await removalLeavesEmpty(going));
 }
 
 function operatorOnly(): HostAppOperatorRefusal<"operator_only"> {

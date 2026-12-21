@@ -19,7 +19,7 @@ import { GATEWAY_CLIENT_IDS } from "../../gateway/protocol/client-info.js";
 import type { GatewayClient } from "../../gateway/server-methods/types.js";
 import { clearRuntimeAuthProfileStoreSnapshots } from "../auth-profiles/store.js";
 import { closeProvidersStore, setProvidersDbPathForTests, upsertProvider } from "../providers/store.js";
-import { DEFAULT_ACCOUNT_POOL_ID, readAccountPool, writeAccountPool } from "./pools-store.js";
+import { DEFAULT_ACCOUNT_POOL_ID, readAccountPool, writeAccountPool, writeAgentPool } from "./pools-store.js";
 import {
   closeRoutingStore,
   flagModelUnavailable,
@@ -181,7 +181,7 @@ describe("operator disconnects trigger provider routing cleanup (T-1209 item 4)"
     expect(readKindOrder("image-generation")).toEqual(["openai/gpt-image-2"]);
   });
 
-  it("providers.delete of a router refuses and names a pool holding only the router's accounts, removing nothing", async () => {
+  it("providers.delete of a router refuses and names a bound pool holding only the router's accounts, removing nothing", async () => {
     upsertProvider(
       {
         id: "cliproxy",
@@ -217,6 +217,7 @@ describe("operator disconnects trigger provider routing cleanup (T-1209 item 4)"
       accountOrder: ["anthropic:via:cliproxy:a2"],
       strategy: { kind: "inherit" },
     });
+    writeAgentPool("coder", "g1");
 
     const respond = vi.fn();
     await providersHandlers["providers.delete"]({
@@ -230,7 +231,7 @@ describe("operator disconnects trigger provider routing cleanup (T-1209 item 4)"
     expect(respond.mock.calls[0]?.[0]).toBe(false);
     expect(respond.mock.calls[0]?.[2]).toMatchObject({
       code: "removal_leaves_empty",
-      details: { pools: [{ id: "g1", name: "G1" }] },
+      details: { pools: ["account pool G1 (used by agent coder)"] },
     });
     expect(String((respond.mock.calls[0]?.[2] as { message?: string } | undefined)?.message)).toContain(
       "account pool G1",

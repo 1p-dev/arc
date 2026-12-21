@@ -207,6 +207,12 @@ describe("DisconnectReferencesDialog for an account", () => {
       label: "Account order for CLIProxyAPI",
     });
     expect(accountOnlyPlaceOf({ group: "pools", where: "account pool Team (a) (p-1)" })).toEqual({ label: "Account pool Team (a)" });
+    expect(accountOnlyPlaceOf({ group: "pools", where: "account pool G1 (used by agent coder)" })).toEqual({
+      label: "Account pool G1: used by agent coder",
+    });
+    expect(
+      accountOnlyPlaceOf({ group: "emptiedPools", where: "account pool Default Pool (no AI is left until you connect an account)" }),
+    ).toEqual({ label: "Account pool Default Pool: no AI is left until you connect an account" });
     expect(accountOnlyPlaceOf({ group: "pools", where: "something else" })).toEqual({ label: "something else" });
     expect(referencePlaceOf({ group: "authOrder", where: "1p.json auth.order[x]" }).label).toBe("Account order for x");
   });

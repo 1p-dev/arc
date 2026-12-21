@@ -33,8 +33,10 @@ import {
   type RetargetStores,
 } from "../../agents/providers/retarget/retarget.js";
 import { liveRetargetStores } from "../../agents/providers/retarget/stores.js";
-import { listAccountPools } from "../../agents/routing/pools-store.js";
+import { listAccountPools, listAgentPools } from "../../agents/routing/pools-store.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { listProjects } from "../../projects/store.js";
+import { countLiveApiKeysByPool } from "../api-keys-store.js";
 
 const log = createSubsystemLogger("gateway/providers");
 
@@ -112,7 +114,7 @@ export function referencesLeftMessage(check: Pick<DisconnectCheck, "from" | "cou
     return `What still names ${check.from} could not all be read (${check.unread.join("; ")}), so it was not disconnected. Try again; if it keeps failing, the gateway log says why.`;
   }
   if (refusesDisconnect(check)) {
-    return `${disconnectCountsLine(check)} still name ${check.from}${unread}, so it was not disconnected. Change each one listed to another connection first (or retarget them all onto one), then disconnect it.`;
+    return `${disconnectCountsLine(check)} still name ${check.from}${unread}, so it was not disconnected. Change each one listed to another connection, or clear it (or retarget them all onto one), first; then disconnect it.`;
   }
   return `${disconnectCountsLine(check)} still name ${check.from}${unread}. Each stops on its next turn and asks for another model or account. Confirm to disconnect it.`;
 }
@@ -220,7 +222,7 @@ export function lastAccountProvider(
 export const ACCOUNT_DEPENDENTS_LEFT = "account_dependents_left";
 
 /** Groups that only inform: a chat pinned to the account stops on its next turn and asks, so it never blocks. */
-const INFORMING_ACCOUNT_GROUPS: ReadonlySet<AccountDependentGroup> = new Set(["chats", "spawnedChats"]);
+const INFORMING_ACCOUNT_GROUPS: ReadonlySet<AccountDependentGroup> = new Set(["chats", "spawnedChats", "emptiedPools"]);
 
 export type AccountDependentsPayload = {
   error: typeof ACCOUNT_DEPENDENTS_LEFT;
@@ -248,7 +250,7 @@ export type AccountDependentsGate =
 export type AccountDependentsGateDeps = {
   stores?: () => RetargetStores;
   check?: typeof checkAccountDependents;
-  pools?: AccountDependentsExtras["pools"];
+  emptiedPools?: AccountDependentsExtras["emptiedPools"];
   keepsOtherAccounts?: AccountDependentsExtras["keepsOtherAccounts"];
 };
 
@@ -284,7 +286,7 @@ export function accountDependentsMessage(
     return `What still uses ${names} could not all be read (${check.unread.join("; ")}), so it was not removed. Try again; if it keeps failing, the gateway log says why.`;
   }
   if (refusesAccountRemoval(check)) {
-    return `${names} is still used by ${accountDependentsCountsLine(check)}${unread}, so it was not removed. Removing it would leave them on an account that no longer exists. Change each one listed to another account first, then remove it.`;
+    return `${names} is still used by ${accountDependentsCountsLine(check)}${unread}, so it was not removed. Removing it would leave them on an account that no longer exists. Change each one listed to another account, or clear it, first; then remove it.`;
   }
   return `${accountDependentsCountsLine(check)}${unread}. Each stops on its next turn and asks for another account or model (a spawned chat asks the chat that started it). Confirm to remove ${names}.`;
 }
@@ -326,7 +328,7 @@ export async function accountDependentsGate(
   let check: AccountDependentsCheck;
   try {
     check = await (deps.check ?? checkAccountDependents)((deps.stores ?? liveRetargetStores)(), accounts, {
-      pools: deps.pools ?? listAccountPools,
+      emptiedPools: deps.emptiedPools ?? ((going) => judgeEmptiedPools(going)),
       keepsOtherAccounts: deps.keepsOtherAccounts ?? keepsOtherAccountsIn(new Set(accounts)),
     });
   } catch (err) {
@@ -377,8 +379,8 @@ export async function accountDependentsGate(
 export const REMOVAL_LEAVES_EMPTY = "removal_leaves_empty";
 
 export type RemovalLeavesEmpty = {
-  /** Account pools the removal would leave with no account. */
-  pools: Array<{ id: string; name: string }>;
+  /** Account pools the removal would leave with no account that may not be left empty (`judgeEmptiedPools`). */
+  pools: string[];
   /** `1p.json auth.order[...]` lists it would leave empty while their provider keeps other accounts. */
   authOrder: string[];
   /** A store that could not be read, so the answer may be short. */
@@ -386,7 +388,7 @@ export type RemovalLeavesEmpty = {
 };
 
 export type RemovalLeavesEmptyDeps = {
-  pools?: () => ReadonlyArray<{ id: string; name: string; accountOrder: readonly string[] }>;
+  emptiedPools?: (going: ReadonlySet<string>) => { refusing: string[]; informing: string[] };
   readConfig?: () => Promise<Record<string, unknown>>;
   keepsOtherAccounts?: (provider: string) => boolean;
 };
@@ -406,11 +408,9 @@ export async function removalLeavesEmpty(
     return out;
   }
   try {
-    for (const pool of (deps.pools ?? listAccountPools)()) {
-      if (pool.accountOrder.some((id) => going.has(id)) && pool.accountOrder.every((id) => going.has(id))) {
-        out.pools.push({ id: pool.id, name: pool.name });
-      }
-    }
+    // Pools only the confirm names (unused, or Default with no account left) are already asked about by the pools
+    // confirm that every removal from a pool goes through.
+    out.pools = (deps.emptiedPools ?? ((ids) => judgeEmptiedPools(ids)))(going).refusing;
   } catch {
     out.unread.push("the account pools cannot be read");
   }
@@ -431,13 +431,10 @@ export function removalLeavesEmptyRefusal(
   if (found.pools.length === 0 && found.authOrder.length === 0 && found.unread.length === 0) {
     return undefined;
   }
-  const parts = [
-    ...found.pools.map((pool) => `account pool ${pool.name}`),
-    ...found.authOrder.map((where) => where.replace(/^1p\.json /u, "")),
-  ];
+  const parts = [...found.pools, ...found.authOrder.map((where) => where.replace(/^1p\.json /u, ""))];
   const message =
     parts.length > 0
-      ? `Removing ${name} would leave ${parts.join(", ")} with no account, so it was not removed. Add another account there (or move what uses it to another pool) first, then remove it.`
+      ? `Removing ${name} would leave ${parts.join("; ")} with no account, so it was not removed. Add another account there, or move what uses it to another pool, first; then remove it.`
       : `What removing ${name} would leave empty could not be read (${found.unread.join("; ")}), so it was not removed. Try again; if it keeps failing, the gateway log says why.`;
   return { code: REMOVAL_LEAVES_EMPTY, message, details: found };
 }
@@ -455,4 +452,72 @@ export function providerRemovalProfiles(
     .filter(([id, entry]) => entry && providerOfProfile(id, entry) === provider)
     .map(([id]) => id);
   return [...new Set([...own, ...viaAccountsOf(from, store), `${from.trim()}:config`])];
+}
+
+export type EmptiedPoolsDeps = {
+  pools?: () => ReadonlyArray<{ id: string; name: string; isDefault?: boolean; accountOrder: readonly string[] }>;
+  /** agent id -> pool id. */
+  agentPools?: () => Record<string, string>;
+  projects?: () => ReadonlyArray<{
+    id: string;
+    name: string;
+    defaultPoolId?: string | null;
+    allowedPools?: string[] | null;
+  }>;
+  /** pool id -> live API keys bound to it. */
+  apiKeysByPool?: () => Map<string, number>;
+  /** Every account id the credential store holds now. */
+  storedAccounts?: () => string[];
+};
+
+/**
+ * Pools a removal of `going` would leave with no account, judged by what the empty pool would break:
+ * - a named pool something is bound to (an agent, a project's default or allowed pools, an API key) refuses, naming it;
+ * - a named pool nothing is bound to only goes in the confirm;
+ * - the Default Pool refuses while any other account remains on the install (everything not bound elsewhere runs on it),
+ *   and only goes in the confirm when no account remains at all (removing the only account is always possible).
+ * Each answer is a place line, `account pool <name> (<why>)`.
+ */
+export function judgeEmptiedPools(
+  going: ReadonlySet<string>,
+  deps: EmptiedPoolsDeps = {},
+): { refusing: string[]; informing: string[] } {
+  const out = { refusing: [] as string[], informing: [] as string[] };
+  const emptied = (deps.pools ?? listAccountPools)().filter(
+    (pool) => pool.accountOrder.length > 0 && pool.accountOrder.every((id) => going.has(id)),
+  );
+  if (emptied.length === 0) {
+    return out;
+  }
+  const stored = (deps.storedAccounts ?? (() => Object.keys(loadAuthProfileStore().profiles)))();
+  const othersRemain = stored.some((id) => !going.has(id));
+  const agentPools = Object.entries((deps.agentPools ?? listAgentPools)());
+  const projects = (deps.projects ?? listProjects)();
+  const keys = (deps.apiKeysByPool ?? (() => countLiveApiKeysByPool(Date.now())))();
+  for (const pool of emptied) {
+    if (pool.isDefault) {
+      if (othersRemain) {
+        out.refusing.push(`account pool ${pool.name} (every chat not bound to another pool runs on it)`);
+      } else {
+        out.informing.push(`account pool ${pool.name} (no AI is left until you connect an account)`);
+      }
+      continue;
+    }
+    const bound = [
+      ...agentPools.filter(([, poolId]) => poolId === pool.id).map(([agentId]) => `agent ${agentId}`),
+      ...projects
+        .filter((project) => project.defaultPoolId === pool.id || project.allowedPools?.includes(pool.id) === true)
+        .map((project) => `project ${project.name}`),
+      // The key counts are keyed by the lowercased pool id.
+      ...((keys.get(pool.id.trim().toLowerCase()) ?? 0) > 0
+        ? [`${keys.get(pool.id.trim().toLowerCase())} API key(s)`]
+        : []),
+    ];
+    if (bound.length > 0) {
+      out.refusing.push(`account pool ${pool.name} (used by ${bound.join(", ")})`);
+    } else {
+      out.informing.push(`account pool ${pool.name} (left empty; nothing uses it)`);
+    }
+  }
+  return out;
 }

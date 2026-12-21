@@ -1379,26 +1379,32 @@ export async function deleteAuthProfile(params: {
     return { status: "not_found" };
   }
   // Outside the store's lock: routing entries naming the removed accounts go too (Use in Arc, T-1206). Never throws.
-  await cleanRoutingAfterRemoval([params.profileId, ...derivedRemoved], params.removedBy ?? "operator");
+  await recordRemoval([params.profileId, ...derivedRemoved], params.removedBy ?? "operator");
+  await cleanRoutingAfterRemoval([params.profileId, ...derivedRemoved]);
   return { status: "deleted", profile: deleted };
 }
 
-/** Routing rules, lists and the default chain lose their `@profile` entries for removed accounts (T-1206). */
-async function cleanRoutingAfterRemoval(
-  profileIds: readonly string[],
-  removedBy: RemovedAccountCause | false,
-): Promise<void> {
-  if (profileIds.length === 0) {
+/**
+ * Record that these accounts were really removed, before anything else runs after the delete (the routing clean-up, or
+ * whatever a caller chooses instead), so every later step and every turn sees them as removed, not just missing. Never
+ * throws: an unrecorded removal reads as "not known to be removed", today's behaviour.
+ */
+async function recordRemoval(profileIds: readonly string[], removedBy: RemovedAccountCause | false): Promise<void> {
+  if (!removedBy || profileIds.length === 0) {
     return;
   }
-  // First, so every later step and every turn after this sees them as removed, not just missing. Never throws.
-  if (removedBy) {
-    try {
-      const { recordRemovedAccounts } = await import("../routing/removed-accounts.js");
-      recordRemovedAccounts(profileIds, removedBy);
-    } catch {
-      // Unrecorded reads as "not known to be removed": today's behaviour.
-    }
+  try {
+    const { recordRemovedAccounts } = await import("../routing/removed-accounts.js");
+    recordRemovedAccounts(profileIds, removedBy);
+  } catch {
+    // See above.
+  }
+}
+
+/** Routing rules, lists and the default chain lose their `@profile` entries for removed accounts (T-1206). */
+async function cleanRoutingAfterRemoval(profileIds: readonly string[]): Promise<void> {
+  if (profileIds.length === 0) {
+    return;
   }
   try {
     const { cleanRoutingAfterAccountsRemoved } = await import("../routing/removed-account-entries.js");
@@ -1548,7 +1554,8 @@ export async function deleteAuthProfilesForProvider(params: {
   if (!updated) {
     return { status: "store_unavailable" };
   }
-  await cleanRoutingAfterRemoval(removed, "provider-disconnect");
+  await recordRemoval(removed, "provider-disconnect");
+  await cleanRoutingAfterRemoval(removed);
   return { status: "updated", removedProfiles: removed, derivedProfiles: derived };
 }
 

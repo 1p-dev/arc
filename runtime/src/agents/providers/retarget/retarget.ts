@@ -557,6 +557,7 @@ export const ACCOUNT_DEPENDENT_GROUPS = [
   "settings",
   "authOrder",
   "pools",
+  "emptiedPools",
 ] as const;
 export type AccountDependentGroup = (typeof ACCOUNT_DEPENDENT_GROUPS)[number];
 
@@ -588,6 +589,12 @@ export type AccountDependentsCheck = {
 export type AccountDependentsExtras = {
   /** Every account pool with its accounts; a pool these accounts would leave empty is listed. */
   pools?: () => ReadonlyArray<{ id: string; name: string; accountOrder: readonly string[] }>;
+  /**
+   * Pools the removal would leave with no account, already judged (takes the place of `pools`): `refusing` ones block
+   * (a named pool something is bound to; Default while other accounts remain), `informing` ones go in the confirm (a
+   * pool nothing uses; Default when no account remains at all). Each is a place line.
+   */
+  emptiedPools?: (going: ReadonlySet<string>) => { refusing: string[]; informing: string[] };
   /**
    * Whether `provider` keeps a stored account outside the ones being removed. An `auth.order` list left empty only
    * matters then: with no account left the order goes with the provider, but with others left an empty list would let
@@ -695,7 +702,19 @@ export async function checkAccountDependents(
     } catch {
       found.blockers.push("1p.json cannot be read");
     }
-    if (extras.pools) {
+    if (extras.emptiedPools) {
+      try {
+        const judged = extras.emptiedPools(accountSet);
+        for (const where of judged.refusing) {
+          references.push({ group: "pools", where });
+        }
+        for (const where of judged.informing) {
+          references.push({ group: "emptiedPools", where });
+        }
+      } catch {
+        found.blockers.push("the account pools cannot be read");
+      }
+    } else if (extras.pools) {
       try {
         for (const pool of extras.pools()) {
           const holds = pool.accountOrder.some((id) => accountSet.has(id));
@@ -743,6 +762,7 @@ const ACCOUNT_GROUP_WORDS: Record<AccountDependentGroup, [one: string, many: str
   settings: ["model setting", "model settings"],
   authOrder: ["account order it would leave empty", "account orders it would leave empty"],
   pools: ["account pool it would leave empty", "account pools it would leave empty"],
+  emptiedPools: ["account pool left empty", "account pools left empty"],
 };
 
 /** The counts in words: "3 chats pinned to it and 1 routing chain or fallback", or "" when nothing depends on it. */

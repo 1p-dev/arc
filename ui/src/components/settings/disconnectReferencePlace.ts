@@ -73,7 +73,7 @@ export function settingPlaceOf(where: string): ReferencePlace {
 type PlaceRef = { group: DisconnectGroup | AccountDependentGroup; where: string };
 
 const AUTH_ORDER = /^(?:1p\.json\s+)?auth\.order\[(.+)\]$/u;
-const ACCOUNT_POOL = /^account pool (.+?)(?: \([^()]*\))?$/u;
+const ACCOUNT_POOL = /^account pool (.+?)(?: \(([^()]*)\))?$/u;
 
 /**
  * The two places only an account removal names: a 1p.json `auth.order[<provider>]` list it would leave empty, and an
@@ -85,8 +85,11 @@ export function accountOnlyPlaceOf(ref: PlaceRef): ReferencePlace {
     const provider = AUTH_ORDER.exec(text)?.[1]?.trim();
     return provider ? { label: `Account order for ${providerDisplayName(provider)}` } : { label: text };
   }
-  const name = ACCOUNT_POOL.exec(text)?.[1];
-  return name ? { label: `Account pool ${name}` } : { label: text };
+  const match = ACCOUNT_POOL.exec(text);
+  const name = match?.[1];
+  // The reason the runtime gives ("used by agent coder", "left empty; nothing uses it"); an old `(<id>)` is not one.
+  const why = match?.[2] && /\s/u.test(match[2]) ? match[2] : undefined;
+  return name ? { label: why ? `Account pool ${name}: ${why}` : `Account pool ${name}` } : { label: text };
 }
 
 const AGENT_ID = /^[a-z0-9][a-z0-9_-]{0,63}$/iu;
@@ -110,7 +113,7 @@ export function agentOrJobPlaceOf(ref: PlaceRef): ReferencePlace {
 export function referencePlaceOf(ref: PlaceRef): ReferencePlace {
   if (ref.group === "routing") return routingPlaceOf(ref.where);
   if (ref.group === "settings") return settingPlaceOf(ref.where);
-  if (ref.group === "authOrder" || ref.group === "pools") return accountOnlyPlaceOf(ref);
+  if (ref.group === "authOrder" || ref.group === "pools" || ref.group === "emptiedPools") return accountOnlyPlaceOf(ref);
   return agentOrJobPlaceOf(ref);
 }
 

@@ -325,7 +325,7 @@ describe("disconnectRouterAsOperator", () => {
       leavesEmpty: async () => ({
         code: "removal_leaves_empty" as const,
         message: "Removing cliproxy would leave account pool G1 with no account, so it was not removed.",
-        details: { pools: [{ id: "g1", name: "G1" }], authOrder: [], unread: [] },
+        details: { pools: ["account pool G1 (used by agent coder)"], authOrder: [], unread: [] },
       }),
       removeProvider,
     });
