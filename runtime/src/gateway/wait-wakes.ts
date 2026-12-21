@@ -62,6 +62,8 @@ export type WakeWaitersParams = {
   excludeSessionKey?: string;
   /** Maximum age of an open wait to wake; defaults to `REPORT_WAIT_MS` (24 h) when `kind === "report"`. */
   maxAgeMs?: number;
+  /** Per-waiter text, in place of `text`, where what the wake says depends on the wait (a turn end's task). */
+  textFor?: (wait: OpenWaitSubscriber) => string;
   /** Optional per-event suffix appended to `wait-ended:<entryId>` for repeatable event sources (e.g. report fileName). */
   eventKey?: string;
   /** Session whose death/close or journal write triggered this wake, used to stamp the more-outside notice origin. */
@@ -97,7 +99,11 @@ export type WakeWaitersDeps = {
   isSessionLive: (sessionKey: string) => boolean;
   deliver: (params: DeliverSessionInputParams) => Promise<void>;
   /** The watched session's own newest journal entry, for a turn-end wake's text; absent, the text says none. */
-  latestJournalEntry?: (sessionKey: string) => WatchedSessionLatestEntry | undefined;
+  /**
+   * The watched session's own newest journal entry, on `taskId` when given, for a turn-end wake's text; absent, the
+   * text says none.
+   */
+  latestJournalEntry?: (sessionKey: string, taskId?: string) => WatchedSessionLatestEntry | undefined;
   /** Computes the provenance stamp for a notice caused by `sourceSessionKey` waking `receiverSessionKey`. */
   resolveNoticeOrigin?: (params: {
     sourceSessionKey: string;
@@ -164,7 +170,7 @@ export function gatewayWakeWaitersDeps(): WakeWaitersDeps {
     canonicalSessionKey: canonicalWaitSessionKey,
     findSubscribers: (params) => findOpenWaitSubscribers(getJournalDb(), params),
     isSessionLive: isWaitSessionLive,
-    latestJournalEntry: (sessionKey) => latestOwnJournalEntry(sessionKey),
+    latestJournalEntry: (sessionKey, taskId) => latestOwnJournalEntry(sessionKey, undefined, taskId),
     deliver: async (params) => {
       // Loaded on the first wake: keeps the session-input plugin runtime out of journal/session-end import graphs.
       const { deliverSystemSessionInput } = await import("../agents/session-input/system-delivery.runtime.js");
@@ -273,7 +279,7 @@ export async function wakeWaiters(
       await deps.deliver(
         buildWaitEndedDelivery({
           wait,
-          summary: params.text,
+          summary: params.textFor ? params.textFor(wait) : params.text,
           data: params.data,
           ...(params.eventKey ? { eventKey: params.eventKey } : {}),
           ...noticeStamp,
@@ -320,15 +326,30 @@ export async function wakeSessionEndWaiters(
   deps: WakeWaitersDeps = gatewayWakeWaitersDeps(),
 ): Promise<WakeWaitersResult> {
   const canonicalKey = deps.canonicalSessionKey(params.sessionKey);
-  let latest: WatchedSessionLatestEntry | undefined;
-  if (params.outcome === "ended" && deps.latestJournalEntry) {
-    try {
-      latest = deps.latestJournalEntry(canonicalKey);
-    } catch {
-      // The text then says it has no entry; the wake itself still goes.
-      latest = undefined;
+  // A turn end says where the session stands on the waiter's own task when it journalled that task, else on its
+  // newest entry (whose task the text names), read once per task and never failing the wake.
+  const latestByTask = new Map<string, WatchedSessionLatestEntry | undefined>();
+  const latestFor = (taskId?: string): WatchedSessionLatestEntry | undefined => {
+    const key = taskId ?? "";
+    if (!latestByTask.has(key)) {
+      let read: WatchedSessionLatestEntry | undefined;
+      try {
+        read = deps.latestJournalEntry?.(canonicalKey, taskId);
+      } catch {
+        read = undefined;
+      }
+      latestByTask.set(key, read);
     }
-  }
+    return latestByTask.get(key);
+  };
+  const summary = (latest?: WatchedSessionLatestEntry) =>
+    buildSessionEndedWakeSummary({
+      sessionKey: canonicalKey,
+      ...(params.label ? { label: params.label } : {}),
+      outcome: params.outcome,
+      ...(params.died ? { died: params.died } : {}),
+      ...(latest ? { latest } : {}),
+    });
   return await wakeWaiters(
     {
       kind: "session",
@@ -336,13 +357,10 @@ export async function wakeSessionEndWaiters(
       excludeSessionKey: canonicalKey,
       sourceSessionKey: canonicalKey,
       ...(params.writtenBefore !== undefined ? { writtenBefore: params.writtenBefore } : {}),
-      text: buildSessionEndedWakeSummary({
-        sessionKey: canonicalKey,
-        ...(params.label ? { label: params.label } : {}),
-        outcome: params.outcome,
-        ...(params.died ? { died: params.died } : {}),
-        ...(latest ? { latest } : {}),
-      }),
+      text: summary(),
+      ...(params.outcome === "ended"
+        ? { textFor: (wait: OpenWaitSubscriber) => summary(latestFor(wait.taskId) ?? latestFor()) }
+        : {}),
       data: {
         endedSessionKey: canonicalKey,
         outcome: params.outcome,

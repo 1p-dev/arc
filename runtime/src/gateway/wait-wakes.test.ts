@@ -701,7 +701,10 @@ describe("session wakes", () => {
 
   it("on a harness's turn end says it finished its turn and where its own journal last put it, never done", async () => {
     const ctx = setup();
-    const deps = { ...ctx.wakeDeps, latestJournalEntry: (key: string) => latestOwnJournalEntry(key, ctx.db) };
+    const deps = {
+      ...ctx.wakeDeps,
+      latestJournalEntry: (key: string, taskId?: string) => latestOwnJournalEntry(key, ctx.db, taskId),
+    };
     const waitEntry = await ctx.write(MANAGER, {
       taskId: "T-lead-waits",
       status: "waiting",
@@ -735,9 +738,40 @@ describe("session wakes", () => {
     expect(ctx.delivered).toHaveLength(1);
   });
 
+  it("on a turn end gives each waiter the session's entry on that waiter's own task, else its newest", async () => {
+    const ctx = setup();
+    const deps = {
+      ...ctx.wakeDeps,
+      latestJournalEntry: (key: string, taskId?: string) => latestOwnJournalEntry(key, ctx.db, taskId),
+    };
+    // The coder holds two tasks. It journalled the shared one before the lead waited on it (a later entry there would
+    // supersede the wait), then moved on to its second; another session waits on neither.
+    await ctx.write(SESSION_B, { taskId: "T-shared", status: "active", headline: "Shared task under way" });
+    ctx.advance(1_000);
+    await ctx.write(MANAGER, { taskId: "T-shared", status: "waiting", waitsOn: { kind: "session", ref: SESSION_B } });
+    await ctx.write(SESSION_A, {
+      taskId: "T-other-waiter",
+      status: "waiting",
+      waitsOn: { kind: "session", ref: SESSION_B },
+    });
+    ctx.advance(1_000);
+    await ctx.write(SESSION_B, { taskId: "T-coder-second", status: "completed", headline: "Second task done" });
+
+    await wakeSessionEndWaiters({ sessionKey: SESSION_B, outcome: "ended" }, deps);
+
+    const toManager = textOf(ctx.delivered.find((item) => item.sessionKey === MANAGER));
+    const toOther = textOf(ctx.delivered.find((item) => item.sessionKey === SESSION_A));
+    expect(toManager).toContain('Its latest journal entry is active on task "T-shared": "Shared task under way".');
+    expect(toManager).not.toContain("T-coder-second");
+    expect(toOther).toContain('Its latest journal entry is completed on task "T-coder-second": "Second task done".');
+  });
+
   it("on a turn end with no journal entry of the session's own says so", async () => {
     const ctx = setup();
-    const deps = { ...ctx.wakeDeps, latestJournalEntry: (key: string) => latestOwnJournalEntry(key, ctx.db) };
+    const deps = {
+      ...ctx.wakeDeps,
+      latestJournalEntry: (key: string, taskId?: string) => latestOwnJournalEntry(key, ctx.db, taskId),
+    };
     await ctx.write(MANAGER, {
       taskId: "T-lead-waits-silent",
       status: "waiting",

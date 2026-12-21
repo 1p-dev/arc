@@ -55,5 +55,15 @@ describe("a session's own newest journal entry", () => {
       headline: "Waiting on the desk",
     });
     expect(latestOwnJournalEntry("agent:claude:acp:nobody", db)).toBeUndefined();
+    // On one task: its newest own entry there, none on a task it never wrote, and runtime rows still left out.
+    insert.run(400, "agent:claude:acp:a", "active", 0, "T-2", "Second task");
+    insert.run(450, "agent:claude:acp:b", "completed", 0, "T-1", "Another session");
+    expect(latestOwnJournalEntry("agent:claude:acp:a", db, "T-1")).toEqual({
+      status: "waiting",
+      taskId: "T-1",
+      headline: "Waiting on the desk",
+    });
+    expect(latestOwnJournalEntry("agent:claude:acp:a", db, "T-run")).toBeUndefined();
+    expect(latestOwnJournalEntry("agent:claude:acp:a", db, "T-none")).toBeUndefined();
   });
 });
