@@ -590,7 +590,7 @@ describe("T-1205: Auto mode unified routing, virtual accounts, cooldowns, @profi
     });
     flushRouterCaches();
 
-    const inputs = autoModelInputs({ cfg: {}, poolId: "work-pool" });
+    const inputs = autoModelInputs({ cfg: {}, resolvedPool: { poolId: "work-pool", source: "session_explicit" } });
     expect(inputs.routing).toContain("Active pool: Work Pool");
     expect(inputs.routing).toContain("Provider order: google, anthropic");
 

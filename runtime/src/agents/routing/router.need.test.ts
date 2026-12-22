@@ -134,7 +134,7 @@ describe("the need tier", () => {
     });
     const route = resolveRoute({
       cfg: {},
-      context: { need: "cheap", account: { provider: PLAN }, poolId: "client-b" },
+      context: { need: "cheap", account: { provider: PLAN }, poolId: "client-b", sessionPoolAssignedBy: "operator" },
     });
     expect(route.primary).toBeUndefined();
     expect(route.refused?.reason).toBe(`${PLAN} has no account in Client B`);
