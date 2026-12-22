@@ -707,7 +707,9 @@ function describeProjectPoolChange(change: PoolAssignRequestChange): string {
   const parts: string[] = [];
   if (change.defaultPoolId !== undefined) {
     if (change.defaultPoolId === null) {
-      parts.push(`clear ${label}'s default account pool (inherit Default Pool)`);
+      parts.push(
+        `clear ${label}'s default account pool (its chats then use the first allowed pool, or the Default Pool if there is no list)`,
+      );
     } else {
       parts.push(`set ${label}'s default account pool to ${change.poolName} (paid by ${change.payerSummary})`);
     }
@@ -715,7 +717,9 @@ function describeProjectPoolChange(change: PoolAssignRequestChange): string {
   if (change.allowedPools !== undefined) {
     const targetPrefix = parts.length > 0 ? "allowed pools" : `${label}'s allowed account pools`;
     if (change.allowedPools === null) {
-      parts.push(`clear ${targetPrefix} (inherit Default Pool)`);
+      parts.push(
+        `clear ${targetPrefix} (only the project's default pool is then allowed, or the Default Pool if it has none)`,
+      );
     } else if (change.previousAllowedPools && change.previousAllowedPools.length > 0) {
       parts.push(
         `change ${targetPrefix} from ${joinList(change.previousAllowedPools)} to ${formatAllowedPoolsWithPayers(change)}`,
