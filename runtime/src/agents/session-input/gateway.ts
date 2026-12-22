@@ -1187,6 +1187,13 @@ export function createGatewaySessionInputDeliveryService(params: {
           : {}),
       });
     },
+    // Rows queued behind a turn join it as steers only where that turn is an embedded run with a steering queue. A
+    // coding harness's turn is reached over ACP, and whether it takes a message mid-turn depends on the harness, so
+    // its rows keep a turn each, as before.
+    acceptsTurnFollowers: (item) => {
+      const loaded = loadSessionEntry(item.sessionKey);
+      return Boolean(loaded.entry?.sessionId) && !loaded.entry?.acp;
+    },
     releaseArmedSteer: (item) => {
       cancelArmedSteer(item.deliveryId);
     },
