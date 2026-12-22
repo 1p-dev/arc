@@ -844,8 +844,8 @@ describe("writing the mark once proven", () => {
     rows[CHILD] = { ...(rows[CHILD] as SessionEntry), poolId: "studio", poolAssignedBy: "operator" };
     await settle();
     expect(mark.write).toHaveBeenCalledTimes(1);
-    expect((rows[CHILD] as SessionEntry).poolInheritedFromOperator).toBeUndefined();
-    expect((rows[CHILD] as SessionEntry).poolId).toBe("studio");
+    expect(rows[CHILD].poolInheritedFromOperator).toBeUndefined();
+    expect(rows[CHILD].poolId).toBe("studio");
   });
 
   it("writes once while a write is still on its way, and changes nothing for the turn if it fails", async () => {
