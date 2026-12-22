@@ -964,7 +964,8 @@ describe("Flowdown acceptance project context", () => {
       ).rejects.toThrow(/injected smoke failure/i);
 
       expect(JSON.parse(stagedConfig)).toEqual({ mode: "new" });
-      expect(nodePath.basename(stagedPath)).toBe("bindings.json");
+      // Staged where the runner takes an acceptance config (`resolveArtifactConfigPath`), never the copy's bindings.json.
+      expect(nodePath.basename(stagedPath)).toMatch(/^\.bindings\.patch-[a-f0-9-]+\.json$/);
       expect(nodeFs.existsSync(stagedPath)).toBe(false);
       expect(nodeFs.readFileSync(bindingsPath, "utf8")).toBe('{\n  "mode": "old"\n}\n');
       expect(nodeFs.readFileSync(reviewPath, "utf8")).toBe("# Existing review\n");

@@ -531,7 +531,12 @@ export function installPlayerOneRegistrations({ cfg, log, bootJobs }: PlayerOneR
   // The agent id comes from the trusted tool context and is what an agent's
   // change to a channel's `verified` is recorded under (`agent:<id>`).
   // `sandboxed` refuses a merge even if a jailed agent's config ever named the tool.
-  tools.registerTool((ctx) => createContactsManageToolV4("default", ctx?.agentId, ctx?.sandboxed === true));
+  tools.registerTool((ctx) =>
+    createContactsManageToolV4("default", ctx?.agentId, ctx?.sandboxed === true, {
+      sessionKey: ctx?.sessionKey,
+      runId: ctx?.runId,
+    }),
+  );
   // contact_lists_manage: top-level CRUD for the named directories
   // (main, guest lists, team rosters, etc.) that own contacts. Lives
   // alongside contacts_manage so the LLM can create a list and then

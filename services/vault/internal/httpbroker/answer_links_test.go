@@ -26,6 +26,8 @@ const (
 	legacyDownload   = "@content.downloadUrl"
 	samplePreSigned  = "https://public.dm.files.1drv.com/y4mAbCd?download&psid=1"
 	sampleThumbURL   = "https://westeurope1-mediap.svc.ms/thumb?sig=opaque"
+	samplePreviewURL = "https://onedrive.live.com/embed?resid=ABC&authkey=opaque"
+	samplePreview    = `{"getUrl":"` + samplePreviewURL + `","postParameters":"param1=value&param2=another%20value","postUrl":"https://contoso.sharepoint.com/_layouts/15/embed_by_post","webUrl":"https://contoso.sharepoint.com/item"}`
 	expectedLeftOut  = "[left out: a link that opens it with no sign-in]"
 )
 
@@ -33,6 +35,7 @@ func graphTokenFreeRules() []contract.HTTPTokenFreeLinkRule {
 	return []contract.HTTPTokenFreeLinkRule{
 		{Keys: []string{graphDownloadKey, legacyDownload, "thumbnails"}},
 		{Keys: []string{"url"}, OnPathsWith: "/thumbnails"},
+		{Keys: []string{"getUrl", "postUrl", "postParameters"}, OnPathsWith: "/preview"},
 	}
 }
 
@@ -41,6 +44,22 @@ func sampleGraphListing() string {
 		`{"@microsoft.graph.downloadUrl":"` + samplePreSigned + `","@content.downloadUrl":"` + samplePreSigned + `&old","id":"1","name":"Book.xlsx","thumbnails":[{"id":"0","small":{"url":"` + sampleThumbURL + `"}}]},` +
 		`{"id":"2","name":"notes.txt","webUrl":"https://onedrive.live.com/?id=2","thumbnails":[]}` +
 		`]}`
+}
+
+func assertPreviewStripped(t *testing.T, body []byte) {
+	t.Helper()
+	var parsed map[string]any
+	if err := json.Unmarshal(body, &parsed); err != nil {
+		t.Fatalf("stripped preview is not valid JSON: %v (%s)", err, body)
+	}
+	for _, key := range []string{"getUrl", "postUrl", "postParameters"} {
+		if parsed[key] != expectedLeftOut {
+			t.Fatalf("preview %s survived stripping: %s", key, body)
+		}
+	}
+	if parsed["webUrl"] != "https://contoso.sharepoint.com/item" {
+		t.Fatalf("preview webUrl was altered: %s", body)
+	}
 }
 
 func TestWithoutTokenFreeLinksStripsValuesAndHandlesEdgeCases(t *testing.T) {
@@ -108,6 +127,23 @@ func TestWithoutTokenFreeLinksStripsValuesAndHandlesEdgeCases(t *testing.T) {
 	if contains(tokenFreeLinkKeys(graphTokenFreeRules(), "/v1.0/me/drive/root/children"), "url") {
 		t.Fatal("children listing should not strip generic url key")
 	}
+
+	// The preview call's viewer links open the file with no sign-in; the same keys elsewhere are left alone.
+	previewKeys := tokenFreeLinkKeys(graphTokenFreeRules(), "/v1.0/drives/b!x/items/1/Preview")
+	listingKeys := tokenFreeLinkKeys(graphTokenFreeRules(), "/v1.0/me/drive/root/children")
+	for _, key := range []string{"getUrl", "postUrl", "postParameters"} {
+		if !contains(previewKeys, key) {
+			t.Fatalf("expected preview path to include %s, got %v", key, previewKeys)
+		}
+		if contains(listingKeys, key) {
+			t.Fatalf("children listing should not strip %s", key)
+		}
+	}
+	out, err = withoutTokenFreeLinks([]byte(samplePreview), previewKeys, 4096)
+	if err != nil {
+		t.Fatalf("preview: %v", err)
+	}
+	assertPreviewStripped(t, out)
 }
 
 func TestExecutorStripsTokenFreeLinksOnStructuredAndCompressedResponses(t *testing.T) {
@@ -124,6 +160,9 @@ func TestExecutorStripsTokenFreeLinksOnStructuredAndCompressedResponses(t *testi
 			gz := gzip.NewWriter(writer)
 			_, _ = io.WriteString(gz, `{"value":[{"id":"0","large":{"url":"`+sampleThumbURL+`"}}]}`)
 			_ = gz.Close()
+		case "/v1.0/me/drive/items/1/preview":
+			writer.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(writer, samplePreview)
 		case "/v1.0/me/drive/items/1/unsupported":
 			writer.Header().Set("Content-Type", "application/json")
 			writer.Header().Set("Content-Encoding", "br")
@@ -147,6 +186,7 @@ func TestExecutorStripsTokenFreeLinksOnStructuredAndCompressedResponses(t *testi
 	policy.Host = host
 	policy.Port = uint16(port)
 	policy.PathPrefixes = []string{"/v1.0/me/drive"}
+	policy.Methods = []string{"GET", "POST"}
 	policy.TokenFreeLinks = graphTokenFreeRules()
 	policy.AllowPrivateNetwork = true
 	policy.MaxResponseBytes = 64 * 1024
@@ -191,6 +231,16 @@ func TestExecutorStripsTokenFreeLinksOnStructuredAndCompressedResponses(t *testi
 			t.Fatalf("stale Content-Encoding header remained after decompression: %#v", header)
 		}
 	}
+
+	// 2b. The preview call's viewer link is stripped too.
+	previewResp, err := executor.Execute(context.Background(), binding, Request{
+		Method: "POST",
+		URL:    "https://" + net.JoinHostPort(host, serverURL.Port()) + "/v1.0/me/drive/items/1/preview",
+	}, secret)
+	if err != nil {
+		t.Fatalf("preview execute: %v", err)
+	}
+	assertPreviewStripped(t, previewResp.Body)
 
 	// 3. Unsupported Content-Encoding on a JSON response where link rules apply fails closed.
 	if _, err := executor.Execute(context.Background(), binding, Request{

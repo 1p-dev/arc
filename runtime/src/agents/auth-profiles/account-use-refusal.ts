@@ -21,6 +21,7 @@ import type { AccountUseRefusal, AvailabilityContext } from "../../canon/availab
 import { providerAccountSubject } from "../../canon/provider-account-subject.js";
 import { curatedProviderAccount } from "../../catalog/curated-models.js";
 import { accountKindForCredential } from "../account-plan-predicate.js";
+import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { type TurnContextInput, effectiveTurnUseContext } from "../turn-use-scope.js";
 import type { AuthProfileCredential, AuthProfileStore } from "./types.js";
 import { isVirtualAccountCredential } from "./virtual-account-fields.js";
@@ -95,6 +96,29 @@ export function isRouterConnectionAccount(store: AccountUseStore, profileId: str
   return Object.values(store.profiles).some(
     (credential) => isVirtualAccountCredential(credential) && credential.via.connectionProfileId === profileId,
   );
+}
+
+/** Whether `provider` is a router connection's own provider (`cliproxy`), whose plain connection has copies behind it. */
+export function providerIsRouterConnection(store: AccountUseStore, provider: string): boolean {
+  const key = normalizeProviderIdForAuth(provider);
+  return Object.entries(store.profiles).some(
+    ([id, credential]) =>
+      normalizeProviderIdForAuth(credential.provider) === key && isRouterConnectionAccount(store, id),
+  );
+}
+
+/**
+ * The `use` a stored pin's "is it in the pool" check asks with. The operator's own pick is on purpose, so its
+ * `<router>/<model>` finds the router (`order.ts`). Auto's or an agent's pin on a router model asks the same, so the
+ * pin is kept and the walk refuses it plainly (`routerPinNeedsOperatorRefusal`) rather than the turn moving to the
+ * route's model unseen. Any other pin asks as before.
+ */
+export function storedPinOrderUse(
+  store: AccountUseStore,
+  provider: string,
+  operatorPick: boolean,
+): "on-purpose" | undefined {
+  return operatorPick || providerIsRouterConnection(store, provider) ? "on-purpose" : undefined;
 }
 
 /** The plain reason a router connection gives when asked to set a switch. */
@@ -178,6 +202,45 @@ export function routerPoolReachesRefusedAccount(
     }
   }
   return false;
+}
+
+/**
+ * Synced virtual accounts behind `connectionProfileId` that belong to `poolAccountOrder`
+ * (returned in pool order) and serve `modelId` (matching `servedModels`, `wireModelIds`
+ * keys, or `wireModelIds` values, excluding `display.status === "not_serving"`).
+ * Returns `[]` when `modelId` is absent or empty.
+ */
+export function routerConnectionCopiesServingModelInPool(
+  store: AccountUseStore,
+  connectionProfileId: string,
+  poolAccountOrder: readonly string[],
+  modelId: string | undefined,
+): string[] {
+  const target = modelId?.trim().toLowerCase();
+  if (!target) {
+    return [];
+  }
+  const out: string[] = [];
+  for (const id of poolAccountOrder) {
+    const entry = store.profiles[id];
+    if (!entry || !isVirtualAccountCredential(entry) || entry.via.connectionProfileId !== connectionProfileId) {
+      continue;
+    }
+    if (entry.display?.status === "not_serving") {
+      continue;
+    }
+    const matchesServed = entry.servedModels.some((model) => model.trim().toLowerCase() === target);
+    const matchesWire =
+      !matchesServed &&
+      entry.wireModelIds !== undefined &&
+      Object.entries(entry.wireModelIds).some(
+        ([k, v]) => k.trim().toLowerCase() === target || (typeof v === "string" && v.trim().toLowerCase() === target),
+      );
+    if (matchesServed || matchesWire) {
+      out.push(id);
+    }
+  }
+  return out;
 }
 
 /**

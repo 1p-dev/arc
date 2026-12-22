@@ -19,6 +19,7 @@ import type { WorkspaceOpenTarget } from "@/lib/workspace-link";
 import { cn } from "@/lib/utils";
 import { WholeSiteConfirmAlertDialog } from "./PageConfirmDialogs";
 import {
+  buildPageAppQuery,
   pageItemSlotKey,
   type AppPage,
   type ArcPageId,
@@ -44,6 +45,8 @@ export type PageAppRenderProps = {
   scope: PageItemScope;
   /** The declared view the frame opened with (when `what.view` is present). */
   initialView: string | null;
+  /** Route `?tab=` value for a whole-app slot when `what.view` is absent (passed without `single=1`). */
+  initialTab?: string | null;
   /** The declared view currently active for this shared frame. */
   activeView: string | null;
   /** Callback when the app reports a non-negative integer count for one of its declared views. */
@@ -61,6 +64,8 @@ export interface PageViewProps {
   page: AppPage;
   /** Active item id from the route, or null/undefined for the first item. */
   activeItemId?: string | null;
+  /** Optional `?tab=` value from the route query, forwarded to a whole-app item (no declared `what.view`). */
+  initialTab?: string | null;
   /** Called when the operator chooses another tab. */
   onSelectItem: (itemId: string) => void;
   /** Opens the Add-a-tab picker (+ button in the tab strip and in the empty state). */
@@ -97,18 +102,6 @@ export interface PageViewProps {
   renderApp?: (props: PageAppRenderProps) => ReactNode;
   /** Optional renderer override for Arc main-app pages (defaults to `DashboardHome`). */
   renderArcPage?: (pageId: ArcPageId) => ReactNode;
-}
-
-/** Builds the initial query string for an app frame opened on a single declared view (with optional chat). */
-function buildAppQuery(view: string | null, chat: string | null): string {
-  const params = new URLSearchParams();
-  if (chat) params.set("chat", chat);
-  if (view) {
-    params.set("tab", view);
-    params.set("single", "1");
-  }
-  const serialized = params.toString();
-  return serialized ? `?${serialized}` : "";
 }
 
 function PageAppBody({
@@ -249,6 +242,7 @@ function BareLiveArcSlot({
   itemTitle,
   siteWide,
   initialView,
+  initialTab = null,
   activeView,
   surface,
   onWorkspaceOpen,
@@ -262,6 +256,7 @@ function BareLiveArcSlot({
   itemTitle: string;
   siteWide: boolean;
   initialView: string | null;
+  initialTab?: string | null;
   activeView: string | null;
   surface: PageSurface;
   onWorkspaceOpen?: (target: WorkspaceOpenTarget) => void;
@@ -296,7 +291,7 @@ function BareLiveArcSlot({
         pageId={pageId}
         itemId={itemId}
         itemTitle={itemTitle}
-        initialQuery={buildAppQuery(initialView, target.chat)}
+        initialQuery={buildPageAppQuery(initialView, target.chat, initialTab)}
         activeView={activeView}
         chat={target.chat}
         pretend
@@ -318,7 +313,7 @@ function BareLiveArcSlot({
       itemId={itemId}
       itemTitle={itemTitle}
       siteWide={siteWide}
-      initialQuery={buildAppQuery(initialView, openChat)}
+      initialQuery={buildPageAppQuery(initialView, openChat, initialTab)}
       activeView={activeView}
       chat={openChat}
       allowAllProjects
@@ -337,6 +332,7 @@ function OwnArcTargetLiveArcSlot({
   itemTitle,
   siteWide,
   initialView,
+  initialTab = null,
   activeView,
   surface,
   onWorkspaceOpen,
@@ -349,6 +345,7 @@ function OwnArcTargetLiveArcSlot({
   itemTitle: string;
   siteWide: boolean;
   initialView: string | null;
+  initialTab?: string | null;
   activeView: string | null;
   surface: PageSurface;
   onWorkspaceOpen?: (target: WorkspaceOpenTarget) => void;
@@ -364,6 +361,7 @@ function OwnArcTargetLiveArcSlot({
       itemTitle={itemTitle}
       siteWide={siteWide}
       initialView={initialView}
+      initialTab={initialTab}
       activeView={activeView}
       surface={surface}
       onWorkspaceOpen={onWorkspaceOpen}
@@ -382,6 +380,7 @@ function DefaultPageApp({
   appRef,
   scope,
   initialView,
+  initialTab = null,
   activeView,
   onCount,
   onRemoveMissing,
@@ -403,6 +402,7 @@ function DefaultPageApp({
         itemTitle={itemTitle}
         siteWide={siteWide}
         initialView={initialView}
+        initialTab={initialTab}
         activeView={activeView}
         surface={surface}
         onWorkspaceOpen={onWorkspaceOpen}
@@ -418,6 +418,7 @@ function DefaultPageApp({
         itemTitle={itemTitle}
         siteWide={siteWide}
         initialView={initialView}
+        initialTab={initialTab}
         activeView={activeView}
         surface={surface}
         onWorkspaceOpen={onWorkspaceOpen}
@@ -436,7 +437,7 @@ function DefaultPageApp({
       itemId={itemId}
       itemTitle={itemTitle}
       siteWide={siteWide}
-      initialQuery={buildAppQuery(initialView, null)}
+      initialQuery={buildPageAppQuery(initialView, null, initialTab)}
       activeView={activeView}
       surface={surface}
       onWorkspaceOpen={onWorkspaceOpen}
@@ -449,6 +450,7 @@ function DefaultPageApp({
 
 type MountedSlotRecord = {
   initialView: string | null;
+  initialTab: string | null;
   lastActiveView: string | null;
 };
 
@@ -461,6 +463,7 @@ type MountedSlotRecord = {
 export function PageView({
   page,
   activeItemId,
+  initialTab,
   onSelectItem,
   onAddTab,
   onEditPage,
@@ -481,7 +484,11 @@ export function PageView({
     ? (items.find((item) => item.id === activeItemId) ?? items[0])
     : null;
   const currentSlotKey = currentItem ? pageItemSlotKey(currentItem) : null;
+  const normalizedRouteTab = initialTab?.trim() || null;
   const currentView = currentItem && currentItem.what.kind === "app" ? (currentItem.what.view ?? null) : null;
+  const currentRouteTab =
+    currentItem && currentItem.what.kind === "app" && currentView === null ? normalizedRouteTab : null;
+  const currentActiveView = currentView ?? currentRouteTab;
 
   // Deduplicate slots in item order so shared app views mount a single frame in one stable tree position.
   const uniqueSlots: Array<{ slotKey: string; item: PageItem }> = [];
@@ -497,14 +504,18 @@ export function PageView({
   const [mountedSlots, setMountedSlots] = useState<Record<string, MountedSlotRecord>>(() => {
     const initial: Record<string, MountedSlotRecord> = {};
     if (currentSlotKey) {
-      initial[currentSlotKey] = { initialView: currentView, lastActiveView: currentView };
+      initial[currentSlotKey] = {
+        initialView: currentView,
+        initialTab: currentRouteTab,
+        lastActiveView: currentActiveView,
+      };
     }
     if (eagerSlotKeys?.length) {
       const eagerSet = new Set(eagerSlotKeys);
       for (const { slotKey, item } of uniqueSlots) {
         if (eagerSet.has(slotKey) && !initial[slotKey]) {
           const view = item.what.kind === "app" ? (item.what.view ?? null) : null;
-          initial[slotKey] = { initialView: view, lastActiveView: view };
+          initial[slotKey] = { initialView: view, initialTab: null, lastActiveView: view };
         }
       }
     }
@@ -518,12 +529,23 @@ export function PageView({
     if (!existing) {
       nextMounted = {
         ...mountedSlots,
-        [currentSlotKey]: { initialView: currentView, lastActiveView: currentView },
+        [currentSlotKey]: {
+          initialView: currentView,
+          initialTab: currentRouteTab,
+          lastActiveView: currentActiveView,
+        },
       };
-    } else if (currentView !== null && existing.lastActiveView !== currentView) {
+    } else if (currentView !== null) {
+      if (existing.lastActiveView !== currentView) {
+        nextMounted = {
+          ...mountedSlots,
+          [currentSlotKey]: { ...existing, lastActiveView: currentView },
+        };
+      }
+    } else if (existing.lastActiveView !== currentRouteTab) {
       nextMounted = {
         ...mountedSlots,
-        [currentSlotKey]: { ...existing, lastActiveView: currentView },
+        [currentSlotKey]: { ...existing, lastActiveView: currentRouteTab },
       };
     }
   }
@@ -535,7 +557,7 @@ export function PageView({
         const view = item.what.kind === "app" ? (item.what.view ?? null) : null;
         nextMounted = {
           ...target,
-          [slotKey]: { initialView: view, lastActiveView: view },
+          [slotKey]: { initialView: view, initialTab: null, lastActiveView: view },
         };
       }
     }
@@ -662,6 +684,7 @@ export function PageView({
         appRef,
         scope: item.scope,
         initialView: record.initialView,
+        initialTab: record.initialTab,
         activeView: record.lastActiveView,
         onCount: (view, n) => handleCount(slotKey, appRef, view, n),
         onRemoveMissing: onRemoveItem ? () => onRemoveItem(removableItem.id) : undefined,

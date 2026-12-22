@@ -132,6 +132,41 @@ export function pageHref(pageId: string, itemId?: string | null): string {
   return itemId ? `${base}/${itemId}` : base;
 }
 
+// eslint-disable-next-line no-control-regex
+const PAGE_TAB_PARAM_CONTROL = /[\u0000-\u001f\u007f]/;
+const PAGE_TAB_PARAM_MAX_CHARS = 128;
+
+/**
+ * Reads a non-empty `?tab=<value>` query parameter from a configurable page route's search string
+ * (such as `/pages/arc-live?tab=tasks`). Returns null when absent, blank, overlong, or containing control characters.
+ */
+export function readPageTabParam(search: string): string | null {
+  if (!search) return null;
+  const raw = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search).get("tab");
+  const trimmed = typeof raw === "string" ? raw.trim() : "";
+  if (!trimmed || trimmed.length > PAGE_TAB_PARAM_MAX_CHARS || PAGE_TAB_PARAM_CONTROL.test(trimmed)) return null;
+  return trimmed;
+}
+
+/**
+ * Builds the initial query string for an app frame hosted inside `PageView`:
+ * - When an item pins a declared `view` (`what.view`), opens that single view (`tab=<view>&single=1`).
+ * - Otherwise, forwards a route-level `?tab=<tab>` (e.g. `/pages/arc-live?tab=tasks`) without `single=1` so the
+ *   whole app opens on that tab while keeping its own tab strip.
+ */
+export function buildPageAppQuery(view: string | null, chat: string | null, tab: string | null = null): string {
+  const params = new URLSearchParams();
+  if (chat) params.set("chat", chat);
+  if (view) {
+    params.set("tab", view);
+    params.set("single", "1");
+  } else if (tab) {
+    params.set("tab", tab);
+  }
+  const serialized = params.toString();
+  return serialized ? `?${serialized}` : "";
+}
+
 /** Whether two page items point at the same Arc page or app (+ view). */
 export function pageItemSameTarget(a: PageItemWhat, b: PageItemWhat): boolean {
   if (a.kind !== b.kind) return false;

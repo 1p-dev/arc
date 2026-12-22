@@ -568,6 +568,31 @@ export function readComposerQueueState(db: DatabaseSync, sessionKey: string): Co
   };
 }
 
+/**
+ * The author facts of one waiting composer row (`composerRowTouchableBy`): its kind and its stored payload, or
+ * undefined when `(sessionKey, idempotencyKey)` names no composer row. For a door that removes a row by its key outside
+ * the composer queue's own methods (`chat.deliveryCancel`).
+ */
+export function readComposerRowAuthorship(
+  db: DatabaseSync,
+  sessionKey: string,
+  idempotencyKey: string,
+): { itemKind: ComposerQueueItemKind; payload: StoredSessionInputPayload } | undefined {
+  const row = db
+    .prepare(
+      `SELECT item_kind, payload_json FROM session_input_queue
+        WHERE session_key = ? AND idempotency_key = ? AND composer_item = 1 LIMIT 1`,
+    )
+    .get(sessionKey, idempotencyKey) as Pick<QueueRow, "item_kind" | "payload_json"> | undefined;
+  if (!row) {
+    return undefined;
+  }
+  return {
+    itemKind: row.item_kind === "session-settings" ? "session-settings" : "message",
+    payload: JSON.parse(row.payload_json) as StoredSessionInputPayload,
+  };
+}
+
 export function listComposerQueueItems(db: DatabaseSync, sessionKey: string): QueuedSessionInput[] {
   const rows = db
     .prepare(

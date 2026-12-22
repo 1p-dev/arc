@@ -23,6 +23,12 @@ import { rollWsWindows, type WsWindows } from "./ws-metrics.js";
 export const QUEUE_REPORT_WINDOW_MS = 60_000;
 /** Methods per minute line set, busiest first. */
 export const REPORTED_WS_METHODS = 12;
+/**
+ * Rare operator-triggered mutations that always get a `ws-method-window` line
+ * in any minute where they ran (`count > 0`), even if more than
+ * `REPORTED_WS_METHODS` busier methods ran in the same minute.
+ */
+const ALWAYS_REPORT_WS_METHODS = new Set<string>(["providers.connect"]);
 /** Blocks kept for `system.queues.status`. */
 export const RECENT_BLOCKS_KEPT = 32;
 
@@ -84,10 +90,17 @@ export function formatWindowLines(window: ClosedWindow): string[] {
       `evt=queue-window queue=${q.name} depth=${q.depth} depthMax=${q.depthMax} enqueued=${q.enqueued} started=${q.started} finished=${q.finished} dropped=${q.dropped} waitMs="${fmt(q.waitMs)}" runMs="${fmt(q.runMs)}"`,
     );
   }
-  const methods = window.ws.methods
+  const activeMethods = window.ws.methods
     .filter((m) => m.handlerMs.count > 0)
-    .toSorted((a, b) => b.handlerMs.count - a.handlerMs.count || b.handlerMs.max - a.handlerMs.max)
-    .slice(0, REPORTED_WS_METHODS);
+    .toSorted((a, b) => b.handlerMs.count - a.handlerMs.count || b.handlerMs.max - a.handlerMs.max);
+  const methods = activeMethods.slice(0, REPORTED_WS_METHODS);
+  const reportedNames = new Set(methods.map((m) => m.method));
+  for (const m of activeMethods) {
+    if (ALWAYS_REPORT_WS_METHODS.has(m.method) && !reportedNames.has(m.method)) {
+      methods.push(m);
+      reportedNames.add(m.method);
+    }
+  }
   for (const m of methods) {
     lines.push(
       `evt=ws-method-window method=${m.method} count=${m.handlerMs.count} errors=${m.errors} handlerMs="${fmt(m.handlerMs)}" sendMs="${fmt(m.sendMs)}" flushMs="${fmt(m.flushMs)}" flushSamples=${m.flushMs.count}`,

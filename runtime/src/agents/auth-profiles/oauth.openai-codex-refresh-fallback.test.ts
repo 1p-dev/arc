@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isOptionalAddonPresent } from "../../../test/helpers/optional-addons.js";
 import { captureEnv } from "../../test-utils/env.js";
 import { FailoverError } from "../failover-error.js";
+import { AUTH_PROFILE_FILENAME } from "./constants.js";
 import { hashOAuthRefreshCredential } from "./oauth-refresh-failure.js";
 import { REACTIVE_OAUTH_REFRESH_DEADLINE_MS, resolveApiKeyForProfile } from "./oauth.js";
 import { upsertAuthProfile } from "./profiles.js";
@@ -670,30 +671,46 @@ describe("resolveApiKeyForProfile openai-codex refresh fallback", () => {
     if (!regularSave) {
       throw new Error("save mock is missing its real implementation");
     }
-    saveJsonFileAtomicAsyncMock.mockImplementationOnce(regularSave).mockImplementationOnce(async () => {
-      throw persistError;
+    // Fail the account file's own second write (the refreshed store), never the
+    // non-secret sidecar beside it: the in-flight marker is the first store write.
+    let storeWrites = 0;
+    const failedStoreWrites: string[] = [];
+    saveJsonFileAtomicAsyncMock.mockImplementation(async (...args: Parameters<typeof regularSave>) => {
+      if (path.basename(String(args[0])) === AUTH_PROFILE_FILENAME) {
+        storeWrites += 1;
+        if (storeWrites === 2) {
+          failedStoreWrites.push(String(args[0]));
+          throw persistError;
+        }
+      }
+      return await regularSave(...args);
     });
 
-    await resolveApiKeyForProfile({
-      store: ensureAuthProfileStore(agentDir),
-      profileId,
-      agentDir,
-    }).catch(() => undefined);
+    try {
+      await resolveApiKeyForProfile({
+        store: ensureAuthProfileStore(agentDir),
+        profileId,
+        agentDir,
+      }).catch(() => undefined);
 
-    expect(refreshProviderOAuthCredentialWithPluginMock).toHaveBeenCalledTimes(1);
-    expect(ensureAuthProfileStore(agentDir).usageStats?.[profileId]?.oauthRefreshFailure).toMatchObject({
-      kind: "in_flight",
-      attemptId: expect.any(String),
-      attemptCount: 1,
-    });
+      expect(failedStoreWrites).toHaveLength(1);
+      expect(refreshProviderOAuthCredentialWithPluginMock).toHaveBeenCalledTimes(1);
+      expect(ensureAuthProfileStore(agentDir).usageStats?.[profileId]?.oauthRefreshFailure).toMatchObject({
+        kind: "in_flight",
+        attemptId: expect.any(String),
+        attemptCount: 1,
+      });
 
-    await resolveApiKeyForProfile({
-      store: ensureAuthProfileStore(agentDir),
-      profileId,
-      agentDir,
-    }).catch(() => undefined);
+      await resolveApiKeyForProfile({
+        store: ensureAuthProfileStore(agentDir),
+        profileId,
+        agentDir,
+      }).catch(() => undefined);
 
-    expect(refreshProviderOAuthCredentialWithPluginMock).toHaveBeenCalledTimes(1);
+      expect(refreshProviderOAuthCredentialWithPluginMock).toHaveBeenCalledTimes(1);
+    } finally {
+      saveJsonFileAtomicAsyncMock.mockImplementation(regularSave);
+    }
   });
 
   it("does not replay a credential whose in-flight marker survived a restart", async () => {

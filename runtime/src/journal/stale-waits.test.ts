@@ -5,7 +5,12 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ensureJournalSchema, JOURNAL_DB_SCHEMA_VERSION } from "../player-one-db/journal-schema.js";
 import { openJournalDb } from "./database.js";
-import { countSessionJournalTasks, markStaleWaitsFlagged, readAgedSessionOrTaskWaits } from "./open-waits.js";
+import {
+  countSessionJournalTasks,
+  markStaleWaitsFlagged,
+  readAgedSessionOrTaskWaits,
+  readOpenSessionWaits,
+} from "./open-waits.js";
 
 /**
  * Indexed journal queries for stale session/task waits and per-session distinct task counts
@@ -359,5 +364,113 @@ describe("journal.db schema v9 and stale-wait indexing", () => {
     expect(found.map((row) => [row.entryId, row.taskId, row.waitsOn.ref])).toEqual([
       [newerAgedB, "T-clock-step", "agent:arc-coder:acp:c2"],
     ]);
+  });
+});
+
+describe("open session waits for the boot re-check", () => {
+  const CODER = "agent:arc-coder:acp:c1";
+
+  it("finds open session waits of the last maxAgeMs, flagged ones too, skipping task waits, closed tasks and runtime rows", () => {
+    const open = insertRow({
+      at: NOW - HOUR,
+      sessionKey: "agent:a:subagent:l1",
+      status: "waiting",
+      taskId: "T-open",
+      waitKind: "session",
+      waitRef: CODER,
+    });
+    const blocked = insertRow({
+      at: NOW - 2 * HOUR,
+      sessionKey: "agent:a:subagent:l2",
+      status: "blocked",
+      taskId: "T-blocked",
+      waitKind: "session",
+      waitRef: CODER,
+    });
+    const flagged = insertRow({
+      at: NOW - 5 * HOUR,
+      sessionKey: "agent:a:subagent:l3",
+      status: "waiting",
+      taskId: "T-flagged",
+      waitKind: "session",
+      waitRef: CODER,
+    });
+    markStaleWaitsFlagged(db, { entries: [{ entryId: flagged, sessionKey: "agent:a:subagent:l3" }], at: NOW });
+    insertRow({
+      at: NOW - HOUR,
+      sessionKey: "agent:a:subagent:l4",
+      status: "waiting",
+      taskId: "T-task-kind",
+      waitKind: "task",
+      waitRef: "T-x",
+    });
+    insertRow({
+      at: NOW - 3 * HOUR,
+      sessionKey: "agent:a:subagent:l5",
+      status: "waiting",
+      taskId: "T-closed",
+      waitKind: "session",
+      waitRef: CODER,
+    });
+    insertRow({ at: NOW - 2 * HOUR, sessionKey: "agent:a:subagent:l5", status: "completed", taskId: "T-closed" });
+    insertRow({
+      at: NOW - 8 * DAY,
+      sessionKey: "agent:a:subagent:l6",
+      status: "waiting",
+      taskId: "T-old",
+      waitKind: "session",
+      waitRef: CODER,
+    });
+    insertRow({
+      at: NOW - HOUR,
+      sessionKey: "agent:a:subagent:l7",
+      status: "waiting",
+      taskId: "T-runtime",
+      waitKind: "session",
+      waitRef: CODER,
+      runtime: 1,
+    });
+
+    const waits = readOpenSessionWaits(db, { nowMs: NOW, maxAgeMs: 7 * DAY, limit: 200 });
+
+    expect(waits.map((wait) => wait.entryId)).toEqual([open, blocked, flagged]);
+    expect(waits[0]).toEqual({ entryId: open, at: NOW - HOUR, sessionKey: "agent:a:subagent:l1", ref: CODER });
+  });
+
+  it("returns at most limit waits, newest first, and nothing for a limit of 0", () => {
+    for (let i = 0; i < 5; i += 1) {
+      insertRow({
+        at: NOW - (i + 1) * HOUR,
+        sessionKey: `agent:a:subagent:w${i}`,
+        status: "waiting",
+        taskId: `T-${i}`,
+        waitKind: "session",
+        waitRef: CODER,
+      });
+    }
+    const waits = readOpenSessionWaits(db, { nowMs: NOW, maxAgeMs: 7 * DAY, limit: 3 });
+    expect(waits.map((wait) => wait.sessionKey)).toEqual([
+      "agent:a:subagent:w0",
+      "agent:a:subagent:w1",
+      "agent:a:subagent:w2",
+    ]);
+    expect(readOpenSessionWaits(db, { nowMs: NOW, maxAgeMs: 7 * DAY, limit: 0 })).toEqual([]);
+  });
+
+  it("seeks idx_journal_entries_status, never scanning journal_entries", () => {
+    const plan = db
+      .prepare(
+        `EXPLAIN QUERY PLAN
+         SELECT id, at, session_key, task_id, project, wait_ref
+           FROM journal_entries INDEXED BY idx_journal_entries_status
+          WHERE status = ? AND at >= ? AND runtime = 0 AND wait_kind = 'session' AND wait_ref IS NOT NULL
+            AND task_id IS NOT NULL
+          ORDER BY at DESC, id DESC
+          LIMIT ?`,
+      )
+      .all("waiting", NOW - 7 * DAY, 200) as Array<{ detail: string }>;
+    const text = plan.map((row) => row.detail).join(" | ");
+    expect(text).toContain("idx_journal_entries_status");
+    expect(text).not.toMatch(/\bSCAN\s+journal_entries\b/i);
   });
 });

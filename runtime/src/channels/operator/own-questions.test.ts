@@ -14,9 +14,10 @@ import {
   getOrchestrationDb,
   setOrchestrationDbPathForTests,
 } from "../../player-one-db/orchestration-store.js";
-import { askOwnQuestion, replaceOwnQuestion } from "./ask-own-question.js";
+import { askOwnQuestion, informOwnEntry, replaceOwnQuestion } from "./ask-own-question.js";
 import {
   answerOwnQuestionHere,
+  listOwnEntries,
   listOwnQuestions,
   MAX_OPEN_QUESTIONS_PER_CHAT,
   moveOwnReminder,
@@ -26,9 +27,11 @@ import {
 import {
   askOperator,
   clearOperatorChannelAdapters,
+  dismissOperatorRequest,
   escalateDueReminders,
   getOperatorRequest,
   listOperatorRequests,
+  markOperatorNoticesRead,
   notifyOpenChat,
   notifyOperator,
   operatorDeadlineTimerFiresAtForTests,
@@ -247,6 +250,100 @@ describe("a chat lists its open questions", () => {
     expect(listOwnQuestions(CHAT).map((request) => request.id)).toEqual([mine]);
     expect(listOwnQuestions(OTHER_CHAT).map((request) => request.question)).toEqual(["Theirs?"]);
     expect(listOwnQuestions("   ")).toEqual([]);
+  });
+});
+
+describe("a chat lists and updates its own information entry while it is still unread", () => {
+  async function inform(sessionKey = CHAT, question = "Build is green"): Promise<string> {
+    const informed = await informOwnEntry({ agentId: "main", sessionKey, question });
+    if (!informed.ok) {
+      throw new Error(informed.error);
+    }
+    return informed.requestId;
+  }
+  const bell = () => listOperatorRequests({ unreadNotices: true, limit: 50 }).map((request) => request.id);
+
+  it("is filed settled at birth, and list shows it beside the chat's questions, never another chat's", async () => {
+    const asked = await askQuiet();
+    const info = await inform();
+    await inform(OTHER_CHAT, "Theirs");
+    await notifyOperator({ message: "Heads up", source: SOURCE });
+
+    expect(getOperatorRequest(info)).toMatchObject({ status: "cancelled", cancelReason: "info_only", unread: true });
+    expect(listOwnEntries(CHAT).map((request) => request.id)).toEqual([asked, info]);
+    expect(listOwnEntries(OTHER_CHAT).map((request) => request.question)).toEqual(["Theirs"]);
+    expect(listOwnEntries("   ")).toEqual([]);
+    // The open-question cap still counts questions only.
+    expect(listOwnQuestions(CHAT).map((request) => request.id)).toEqual([asked]);
+  });
+
+  it("updates in place, keeps one unread bell entry, and announces the change once", async () => {
+    const info = await inform();
+    expect(bell()).toEqual([info]);
+    heard = [];
+
+    expect(updateOwnQuestion({ requestId: info, sessionKey: CHAT, question: "Build is green on main" })).toEqual({
+      ok: true,
+      revision: 2,
+    });
+    expect(getOperatorRequest(info)).toMatchObject({
+      question: "Build is green on main",
+      status: "cancelled",
+      unread: true,
+      revision: 2,
+    });
+    expect(getOperatorRequest(info)?.revisions?.[0]?.question).toBe("Build is green");
+    expect(bell()).toEqual([info]);
+    // An information entry is announced to the open Inbox list (#1555), never as a chat question.
+    expect(heard.filter((change) => change.what === "inbox" && change.reason === "question")).toHaveLength(1);
+    expect(questionChanges()).toEqual([]);
+    expect(turns).toEqual([]);
+  });
+
+  it("refuses choices: an information entry has nothing to answer", async () => {
+    const info = await inform();
+    const before = getOperatorRequest(info);
+    expect(updateOwnQuestion({ requestId: info, sessionKey: CHAT, options: ["Yes", "No"] })).toEqual({
+      ok: false,
+      error: "info_takes_no_choices",
+    });
+    expect(updateOwnQuestion({ requestId: info, sessionKey: CHAT, recommendation: "Yes" })).toEqual({
+      ok: false,
+      error: "info_takes_no_choices",
+    });
+    expect(getOperatorRequest(info)).toEqual(before);
+  });
+
+  it("once the operator reads it, list drops it and update says it was read", async () => {
+    const info = await inform();
+    markOperatorNoticesRead([info]);
+    expect(listOwnEntries(CHAT)).toEqual([]);
+    expect(updateOwnQuestion({ requestId: info, sessionKey: CHAT, question: "Changed" })).toEqual({
+      ok: false,
+      error: "already_read",
+    });
+    expect(getOperatorRequest(info)?.question).toBe("Build is green");
+  });
+
+  it("once the operator dismisses it, even inside the undo window, list drops it and update refuses", async () => {
+    const info = await inform();
+    await dismissOperatorRequest({ requestId: info, via: "in-app" });
+    expect(listOwnEntries(CHAT)).toEqual([]);
+    expect(updateOwnQuestion({ requestId: info, sessionKey: CHAT, question: "Changed" })).toEqual({
+      ok: false,
+      error: "already_dismissed",
+    });
+    expect(getOperatorRequest(info)?.question).toBe("Build is green");
+  });
+
+  it("another chat cannot list or update it, and is told not_found as for any unknown id", async () => {
+    const info = await inform();
+    expect(updateOwnQuestion({ requestId: info, sessionKey: OTHER_CHAT, question: "Hijacked" })).toEqual({
+      ok: false,
+      error: "not_found",
+    });
+    expect(listOwnEntries(OTHER_CHAT)).toEqual([]);
+    expect(getOperatorRequest(info)?.question).toBe("Build is green");
   });
 });
 

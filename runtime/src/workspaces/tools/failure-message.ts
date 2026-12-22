@@ -91,6 +91,30 @@ export function workspaceScopeSuffix(basePath?: string): string {
 }
 
 /**
+ * What a read or edit reached by `memorySpace` adds when the file is not there.
+ *
+ * The path is relative to the Space's root, not to its container Workspace,
+ * and a write's link shows the container-relative spelling (an agent's own
+ * Space sits at `<workspace>/memory`, so its inbox links as
+ * `memory/memory/inbox/...`). Copying that back, or dropping the leading
+ * `memory/`, misses the file. And an inbox note does not stay put: sleep
+ * files it out of the inbox, often within hours. So the answer names the
+ * root, the path looked for, the inbox spelling, and the search that finds a
+ * filed note.
+ */
+export function memorySpaceMissingFileHint(error: unknown, slug: string, relativePath: string): string {
+  if ((error as NodeJS.ErrnoException | undefined)?.code !== "ENOENT") {
+    return "";
+  }
+  const asked = relativePath.trim() || "the path you gave";
+  return (
+    ` Paths with memorySpace are relative to the root of Memory Space '${slug}': this looked for '${asked}' there, ` +
+    "and an inbox note is 'memory/inbox/<file>.md'. " +
+    "If the note was saved to the inbox earlier, sleep may already have filed it elsewhere in the Space: find it with context_search, then use the path it gives."
+  );
+}
+
+/**
  * What `workspace_write_file` tells any caller when `source_path` cannot be
  * found on the gateway's disk (A-1125-29 / D-1202-upload-error-plain).
  *

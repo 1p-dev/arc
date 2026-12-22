@@ -1,4 +1,5 @@
 import { isCliProvider } from "../../agents/model-selection.js";
+import { preparePinnedFiles } from "../../agents/pi-embedded-runner/pinned-files-context.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import {
   resolveAgentIdFromSessionKey,
@@ -10,9 +11,10 @@ import {
 import { canonicalSessionKeyForBroadcast } from "../../gateway/session-utils.lookup.js";
 import { appendSystemEntryToTranscript } from "../../gateway/system-entry.js";
 import { logVerbose } from "../../globals.js";
+import { PIN_FILE_WARNING_BYTES, type PinSizeItem } from "../../sessions/session-pins.js";
 import {
+  buildMemoryReminderText,
   MEMORY_REMINDER_ROLLUP_KEY,
-  MEMORY_REMINDER_TEXT,
   resolveMemoryReminderDecision,
   resolveMemoryReminderSettings,
 } from "./memory-reminder.js";
@@ -79,6 +81,29 @@ async function persistMemoryReminderState(params: {
   return nextEntry;
 }
 
+async function resolveOversizedPinnedItems(params: {
+  cfg: PlayerOneConfig;
+  sessionKey: string;
+  entry: SessionEntry;
+}): Promise<PinSizeItem[]> {
+  try {
+    const prepared = await preparePinnedFiles({
+      cfg: params.cfg,
+      sessionKey: params.sessionKey,
+      entry: params.entry,
+    });
+    if (!prepared) {
+      return [];
+    }
+    return prepared.blocks
+      .filter((block) => block.hasText && block.bytes > PIN_FILE_WARNING_BYTES)
+      .map((block) => ({ label: block.key, bytes: block.bytes }));
+  } catch (error) {
+    logVerbose(`failed to check pinned file sizes for memory reminder: ${String(error)}`);
+    return [];
+  }
+}
+
 export async function runMemoryReminderIfNeeded(params: {
   cfg: PlayerOneConfig;
   provider: string;
@@ -138,6 +163,12 @@ export async function runMemoryReminderIfNeeded(params: {
     return entry;
   }
 
+  const oversizedPins = await resolveOversizedPinnedItems({
+    cfg: params.cfg,
+    sessionKey: params.sessionKey,
+    entry,
+  });
+  const reminderText = buildMemoryReminderText(oversizedPins);
   const idempotencyKey = `memory-reminder:${entry.memoryReminderNextAt ?? decision.nextAt}`;
   // Named on the live push so the listeners do not walk the session index to
   // work out which session this transcript belongs to. Canonical, because a raw
@@ -147,7 +178,7 @@ export async function runMemoryReminderIfNeeded(params: {
   const appended = appendSystemEntryToTranscript({
     transcriptPath,
     type: "system-notice",
-    text: MEMORY_REMINDER_TEXT,
+    text: reminderText,
     severity: "info",
     rollupKey: MEMORY_REMINDER_ROLLUP_KEY,
     modelContextLimit: 1,
