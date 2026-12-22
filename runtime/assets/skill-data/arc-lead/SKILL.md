@@ -59,6 +59,7 @@ Work moves in rounds, so it stays in batches and doesn't spiral.
 
 - **Pinned:** this skill, your directive, the division's goal, the operator's rules for leads, and your working note. Nothing else. This skill and your working note carry the `pre-compaction` trigger, so your own compact waits until you have run "Before compaction" below. This skill, your directive, the division's goal, the operator's rules for leads and your working note carry the `post-compaction` trigger, so your next reply waits until you have run "After a compaction" below.
 - **Your working note:** one page, live state only, with an end date on anything temporary.
+- **A pinned file over its limit,** when a reminder or notice names one, is trimmed in that turn if it is yours, or its owner told: live state stays and the rest moves to that file's archive file, since every pinned file is re-sent with every reply.
 - **Tidy at natural breaks, at every save-memory reminder and before each compaction:** take finished items off the list, mark replaced decisions with what replaced them, check the memory list, trim your note, and drop pins, skills and tools you no longer use. Trim only your own pins. After any compaction, run the "After a compaction" checklist below before you answer anything.
 - **The journal:** write what you decide, what you hand on and what you wait on. Set no reminder timers; you are told when a worker finishes. One deadline per item you hand out, cancelled when it lands. Read the journal when you need to know where work stands, not to watch it.
 
