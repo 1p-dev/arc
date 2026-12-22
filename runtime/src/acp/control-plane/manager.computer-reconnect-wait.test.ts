@@ -245,9 +245,10 @@ describe("paired-computer reconnect wait before stream slot queueing", () => {
   ])(
     "waits during the boot window and delivers $label exactly once when the computer reconnects",
     async ({ idempotencyKey, consumeOnClaim, input }) => {
-      holdAcpBackendsForStartup({ computerMaxWaitMs: 5_000 });
+      holdAcpBackendsForStartup({ computerMaxWaitMs: 60_000 });
       let resolveReconnect: ((connected: boolean) => void) | undefined;
       let waitStarted = false;
+      const turnErrors: string[] = [];
       const scenario = createScenario({
         initialConnected: false,
         waitForConnected: async () => {
@@ -268,18 +269,23 @@ describe("paired-computer reconnect wait before stream slot queueing", () => {
         trySteer: () => false,
         streamGate: scenario.manager.createSessionInputStreamGate({ getConfig: () => cfg }),
         runTurn: async (item) => {
-          await scenario.manager.runTurn({
-            cfg,
-            sessionKey: item.sessionKey,
-            text: item.payload.input.text,
-            mode: "prompt",
-            requestId: item.deliveryId,
-          });
+          try {
+            await scenario.manager.runTurn({
+              cfg,
+              sessionKey: item.sessionKey,
+              text: item.payload.input.text,
+              mode: "prompt",
+              requestId: item.deliveryId,
+            });
+          } catch (error) {
+            turnErrors.push(error instanceof Error ? error.message : String(error));
+            throw error;
+          }
         },
         appendFailureNotice,
         notifySender: vi.fn(async () => {}),
         logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn() },
-        leaseMs: 5_000,
+        leaseMs: 60_000,
         pollMs: 5,
         retryDelayMs: () => 5,
       });
@@ -296,8 +302,9 @@ describe("paired-computer reconnect wait before stream slot queueing", () => {
         expect(queued.status).toBe("queued");
 
         void service.drainNow();
-        // Give any immediate-failure retries enough time to exhaust (3 attempts * 5ms) if the wait were skipped.
-        await new Promise((resolve) => setTimeout(resolve, 35));
+        // A turn that skips the reconnect wait fails instead, so stop on either and report the turn's own error first.
+        await waitUntil(() => waitStarted || turnErrors.length > 0, 30_000);
+        expect(turnErrors).toEqual([]);
         expect(waitStarted).toBe(true);
         expect(scenario.deliveredTexts).toEqual([]);
 
@@ -305,6 +312,7 @@ describe("paired-computer reconnect wait before stream slot queueing", () => {
         resolveReconnect?.(true);
         await service.waitForIdle();
 
+        expect(turnErrors).toEqual([]);
         expect(scenario.waitCalls).toBe(1);
         expect(scenario.deliveredTexts).toEqual([input.text]);
         expect(appendFailureNotice).not.toHaveBeenCalled();
