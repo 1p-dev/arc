@@ -91,7 +91,7 @@ export default function ConnectDevice() {
       <ConsentCard title={returnedCode ? "Sidekick is signing in" : "This sign in was not finished"}>
         <p className="text-sm text-muted-foreground">
           {returnedCode
-            ? "You can close this tab. If Sidekick does not come back, open its panel and sign in again."
+            ? "You can close this tab. If Sidekick does not come back, open its panel and sign in again. Never send anyone the address of this page."
             : "Nothing was granted. Open the Sidekick panel and sign in again when you are ready."}
         </p>
       </ConsentCard>
@@ -255,7 +255,7 @@ export default function ConnectDevice() {
       ) : (
         <p className="text-sm text-muted-foreground">
           {isExtension
-            ? "This lets agents on this instance reach this browser, under the access you choose in Sidekick."
+            ? "This lets agents on this instance reach this browser, under the access you choose in Sidekick. Approve only if you just started this in Sidekick yourself. If someone sent you here, choose Cancel. Never send anyone the address of this page."
             : isPhoneApp
               ? "This signs the Sidekick app on this phone in to this instance as you, so you can chat with your agents there."
               : "This lets agents on this instance reach this computer, under the mode you choose in Sidekick."}
