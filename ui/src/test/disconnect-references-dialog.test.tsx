@@ -125,7 +125,7 @@ const ACCOUNT_CHATS: AccountDependentsLeft = {
   accounts: ["anthropic:work"],
   message: "",
   refuses: false,
-  counts: { chats: 1, spawnedChats: 3, harnessAgents: 0, cronJobs: 0, routing: 0, settings: 0, authOrder: 0, pools: 0 },
+  counts: { chats: 1, spawnedChats: 3, harnessAgents: 0, cronJobs: 0, routing: 0, settings: 0, authOrder: 0, pools: 0, emptiedPools: 0 },
   total: 4,
   references: [chat(2)],
   more: 0,
@@ -165,6 +165,26 @@ describe("DisconnectReferencesDialog for an account", () => {
     expect(buttons.map((b) => b.textContent)).toEqual(["Keep it", "Remove"]);
     buttons[1]?.click();
     expect(onConfirm).toHaveBeenCalledWith(ACCOUNT_CHATS);
+  });
+
+  it("shows the runtime's own message when an account removal is allowed, and a fixed line only without one", () => {
+    const message =
+      "1 chat pinned to it. Nothing stops them yet: a chat on a pool left empty stops until you add an account to that pool.";
+    const { unmount } = render(
+      <MemoryRouter>
+        <DisconnectReferencesDialog mode="account" name="Claude Work" left={{ ...ACCOUNT_CHATS, message }} onCancel={() => {}} onConfirm={() => {}} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("alertdialog").querySelector("[data-disconnect-message]")?.textContent).toBe(message);
+    unmount();
+    render(
+      <MemoryRouter>
+        <DisconnectReferencesDialog mode="account" name="Claude Work" left={{ ...ACCOUNT_CHATS, message: "" }} onCancel={() => {}} onConfirm={() => {}} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("alertdialog").querySelector("[data-disconnect-message]")?.textContent).toContain(
+      "Nothing stops these chats yet",
+    );
   });
 
   it("refuses with the list in plain words and Close only", () => {

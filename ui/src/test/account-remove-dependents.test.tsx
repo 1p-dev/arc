@@ -76,6 +76,7 @@ const counts = (over: Record<string, number>) => ({
   settings: 0,
   authOrder: 0,
   pools: 0,
+  emptiedPools: 0,
   ...over,
 });
 

@@ -113,7 +113,7 @@ export function viaAccountsOf(from: string, store: ProfilesView = loadAuthProfil
 
 /** The confirm when nothing could take their place: no account is left on the install after this removal. */
 function noAccountLeftMessage(counts: string, name: string): string {
-  return `${counts} still name ${name}, and no account is left after this, so nothing can take their place. Nothing can serve them until you connect an account and change them. Confirm to remove ${name}.`;
+  return `${counts} still name ${name}, and no account is left after this, so nothing can take their place. No account can serve them until you connect one and change them. Confirm to remove ${name}.`;
 }
 
 /** The answer's sentence: what still names it, and how to fix it. */
@@ -125,7 +125,7 @@ export function referencesLeftMessage(check: Pick<DisconnectCheck, "from" | "cou
   if (refusesDisconnect(check)) {
     return `${disconnectCountsLine(check)} still name ${check.from}${unread}, so it was not disconnected. Change each one listed to another connection, or clear it (or retarget them all onto one), first; then disconnect it.`;
   }
-  return `${disconnectCountsLine(check)} still name ${check.from}${unread}. Nothing stops them yet: on its next turn each may move to another model or account, and a different account may pay for it. Confirm to disconnect it.`;
+  return `${disconnectCountsLine(check)} still name ${check.from}${unread}. Nothing stops these chats yet. On its next turn, a chat on one of its models gets no answer until it is changed; a chat whose model was picked on one of its router accounts moves to the same model elsewhere or to the default model. A different account may pay. Confirm to disconnect it.`;
 }
 
 function checkFailedPayload(from: string): ReferencesLeftPayload {
@@ -327,7 +327,11 @@ export function accountDependentsMessage(
   if (refusesAccountRemoval(check)) {
     return `${names} is still used by ${accountDependentsCountsLine(check)}${unread}, so it was not removed. Removing it would leave them on an account that no longer exists. Change each one listed to another account, or clear it, first; then remove it.`;
   }
-  return `${accountDependentsCountsLine(check)}${unread}. Nothing stops them yet: on its next turn a chat pinned to the account moves to another account of the same provider, a chat whose model names the account moves to the same model elsewhere or to the default model, and a chat on a pool left empty has no account to run on until it is changed. A different account may pay for them. Confirm to remove ${names}.`;
+  const pool =
+    check.counts.emptiedPools > 0
+      ? " A chat on a pool this leaves empty gets no answer until the pool has an account again or the chat is moved to another pool."
+      : "";
+  return `${accountDependentsCountsLine(check)}${unread}. Nothing stops these chats yet. On its next turn, a chat set to this account moves to another account of the same provider, and nothing in the chat says so. A chat whose model was picked on this account may move to another account or to the default model. A different account may pay.${pool} Confirm to remove ${names}.`;
 }
 
 function accountCheckFailedPayload(accounts: readonly string[]): AccountDependentsPayload {
