@@ -3212,6 +3212,8 @@ async function agentCommandInternalAdmitted(
       sessionEntry,
       result,
       payloads,
+      storePath,
+      sessionKey,
     });
   } finally {
     clearAgentRunContext(runId);

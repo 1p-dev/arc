@@ -1781,6 +1781,26 @@ describe("followup queue drain restart after idle window", () => {
 const emptyCfg = {} as PlayerOneConfig;
 
 describe("createReplyDispatcher", () => {
+  it("runs a payload's onDelivered after its send, and not when the send fails", async () => {
+    const onDelivered = vi.fn();
+    const failedOnDelivered = vi.fn();
+    const onError = vi.fn();
+    const deliver = vi.fn(async (payload: { text?: string }) => {
+      if (payload.text === "fails") {
+        throw new Error("send failed");
+      }
+    });
+    const dispatcher = createReplyDispatcher({ deliver, onError });
+
+    dispatcher.sendFinalReply({ text: "fails", onDelivered: failedOnDelivered });
+    dispatcher.sendFinalReply({ text: "sent", onDelivered });
+    await dispatcher.waitForIdle();
+
+    expect(onDelivered).toHaveBeenCalledTimes(1);
+    expect(failedOnDelivered).not.toHaveBeenCalled();
+    expect(onError).toHaveBeenCalledTimes(1);
+  });
+
   it("drops empty payloads and exact silent tokens without media", async () => {
     const deliver = vi.fn().mockResolvedValue(undefined);
     const dispatcher = createReplyDispatcher({ deliver });
