@@ -2282,6 +2282,8 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
       steerProvenance?: InputProvenance;
       /** The editor would mint the row's pool stamp itself; without it any edit clears the stamp. */
       keepsPoolStamp?: true;
+      /** The editor would mint the row's model stamp itself; without it any edit clears the stamp. */
+      keepsModelStamp?: true;
       /** Who is editing, judged by the gateway from the connection (`composerRowEditableBy`). */
       editor: ComposerRowEditor;
       nonEditableDeliveryIds?: ReadonlySet<string>;
@@ -2337,13 +2339,22 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
         // The pool stamp stays only for an editor that would mint it (`keepsPoolStamp`, judged by the gateway with the
         // mint's own rule), and only with that editor's steer stamp. Anyone else's edit leaves the pool ask unstamped,
         // so the dispatch refuses it rather than applying it as the owner's pick.
-        const { steerProvenance: authorsStamp, poolOverrideAuthorized: poolStamp, ...unstamped } = payload;
+        // The model stamp likewise stays only for an editor that would mint it (`keepsModelStamp`, the gateway's model
+        // override rule), whoever's steer stamp the edit carries: without it the row's model ask runs unstamped and
+        // its dispatch refuses the override.
+        const {
+          steerProvenance: authorsStamp,
+          poolOverrideAuthorized: poolStamp,
+          modelOverrideAuthorized: modelStamp,
+          ...unstamped
+        } = payload;
         const keepsAnotherAuthorsAudio = (payload.input.attachments?.length ?? 0) > 0 && authorsStamp === undefined;
         // An editor whose own rows state their provenance (an app) states it on the row it edits too, so an owner app's
         // edit of the operator's row runs as the app's words, not the operator's. A same-kind edit restates the same.
         const nextInputProvenance = params.editor.statedProvenance ?? payload.input.inputProvenance;
         const nextPayload: StoredSessionInputPayload = {
           ...unstamped,
+          ...(modelStamp && params.keepsModelStamp ? { modelOverrideAuthorized: modelStamp } : {}),
           input: {
             ...payload.input,
             text: params.text,
