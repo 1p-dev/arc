@@ -59,7 +59,10 @@ describe("sidekickTransportDeps", () => {
       reconnectWindowMs: 60_000,
       ended: () => false,
     });
-    const answer = await call("process.stream.kill", { streamId: "s1", graceMs: 2_000 }, 1_000);
+    // As a stop sends its kill: never waiting for the computer to come back.
+    const answer = await call("process.stream.kill", { streamId: "s1", graceMs: 2_000 }, 1_000, {
+      waitForComputer: false,
+    });
     expect(answer.ok).toBe(false);
     if (answer.ok) {
       return;
