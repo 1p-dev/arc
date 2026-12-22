@@ -219,6 +219,7 @@ describe("channel turn pool payer fence", () => {
       sessionId: "chan-fenced-pin-no-route",
       updatedAt: Date.now(),
       poolId: "pool-2",
+      poolAssignedBy: "operator",
       providerOverride: "openai",
       modelOverride: "gpt-5",
     };
