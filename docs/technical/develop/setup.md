@@ -1,6 +1,6 @@
 # Setting up a development environment
 
-This page takes a clean machine from a clone to a signed-in chat: the runtime running from source, the web UI on a dev server, and a first reply. The `setup` dev-skill in the repository holds the fuller procedure, including the guards that bite on unusual hosts.
+This page takes a clean machine from a clone to a signed-in chat: the runtime running from source, the web UI on a dev server, and a first reply.
 
 ## Prerequisites
 
@@ -143,10 +143,6 @@ npm test
 ```
 
 Batch test files into one invocation instead of running a suite per file. [Testing](testing.md) covers the suites and their configuration, and [Building and releasing](build.md) covers `pnpm build` and the images.
-
-## Where the fuller procedure lives
-
-The `setup` dev-skill is the maintained on-ramp: the port table, the container variants, and the startup guards that turn a bad config write or a missing symlink into a boot loop. The `build` dev-skill covers component builds and install invariants, and `operations` covers deployment pitfalls and runtime debugging. Read them before fighting a boot failure.
 
 ## Related
 

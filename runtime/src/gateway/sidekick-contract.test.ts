@@ -70,8 +70,10 @@ import {
   sidekickCapsAdmitShell,
 } from "../infra/sidekick-mode.js";
 import {
+  readSidekickProcessStreamLimitFromCaps,
   SIDEKICK_PROCESS_OPEN_KEYS_CAP,
   SIDEKICK_PROCESS_STREAM_CAP,
+  SIDEKICK_PROCESS_STREAM_LIMIT_CAP_PREFIX,
   SIDEKICK_PROCESS_STREAM_RELAY_CAP,
   SIDEKICK_PROCESS_STREAM_VERBS,
   sidekickNodeServesProcessStreamOpenKeys,
@@ -308,6 +310,13 @@ describe("the Sidekick contract", () => {
         commands: ["process.stream.open"],
       }),
     ).toBe(false);
+    // Per-connection process stream limit cap (`sidekick.process:stream-limit:<N>`), bounded to [1, 256].
+    expect(SIDEKICK_PROCESS_STREAM_LIMIT_CAP_PREFIX).toBe("sidekick.process:stream-limit:");
+    expect(SIDEKICK_PROCESS_STREAM_LIMIT_CAP_PREFIX.startsWith(SIDEKICK_MODE_CAP_PREFIX)).toBe(false);
+    expect(readSidekickProcessStreamLimitFromCaps([`${SIDEKICK_PROCESS_STREAM_LIMIT_CAP_PREFIX}48`])).toBe(48);
+    expect(readSidekickProcessStreamLimitFromCaps([`${SIDEKICK_PROCESS_STREAM_LIMIT_CAP_PREFIX}0`])).toBeUndefined();
+    expect(readSidekickProcessStreamLimitFromCaps([`${SIDEKICK_PROCESS_STREAM_LIMIT_CAP_PREFIX}257`])).toBeUndefined();
+    expect(readSidekickProcessStreamLimitFromCaps([`${SIDEKICK_PROCESS_STREAM_LIMIT_CAP_PREFIX}048`])).toBeUndefined();
   });
 
   it("needs Change things or Full access for a shell, and the tick decides", () => {

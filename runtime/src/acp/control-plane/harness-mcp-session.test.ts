@@ -149,4 +149,38 @@ describe("a harness agent's session MCP servers", () => {
     });
     expect(none).toEqual({ servers: [], notices: [] });
   });
+
+  it("applies the session's running harness MCP quirks instead of the agent row's default harness", async () => {
+    // Robin's row is codex (which does not scrub credential env names); running a session on claude must apply claude's scrub quirk.
+    const cfgWithTokenEnv = {
+      mcp: {
+        servers: {
+          gh: { command: "npx", args: ["gh-mcp"], env: { GITHUB_TOKEN: REF } },
+        },
+      },
+    } as unknown as PlayerOneConfig;
+    await setAgentHarness({
+      ...defaultAgentHarnessRow("robin", "codex"),
+      reach: "computer",
+      mcpServers: ["gh"],
+    });
+    const onCodex = await harnessAgentSessionMcpServers({
+      cfg: cfgWithTokenEnv,
+      sessionKey: SESSION,
+      listOwn: () => [],
+      homeOf: () => HOME,
+    });
+    expect(onCodex.servers.map((server) => server.name)).toEqual(["gh"]);
+    expect(onCodex.notices).toEqual([]);
+
+    const onClaude = await harnessAgentSessionMcpServers({
+      cfg: cfgWithTokenEnv,
+      sessionKey: SESSION,
+      harness: "claude",
+      listOwn: () => [],
+      homeOf: () => HOME,
+    });
+    expect(onClaude.servers).toEqual([]);
+    expect(onClaude.notices).toEqual([expect.stringContaining("GITHUB_TOKEN")]);
+  });
 });

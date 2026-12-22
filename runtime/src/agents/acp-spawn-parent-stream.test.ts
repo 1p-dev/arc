@@ -319,7 +319,7 @@ describe("startAcpSpawnParentStreamRelay", () => {
 
     const input = finish("run-jobs", "agent:claude:acp:child-jobs");
     expect(input).toMatchObject({ kind: "system", scheduledJobs: ["job-w"] });
-    // Its origin stays the parent's own last turn's, as before: only the jobs are added.
+    // Unstamped: acp-progress is self-originating, so only the jobs are carried.
     expect(input).not.toHaveProperty("origin");
     expect(finish("run-none", "agent:claude:acp:child-none")).not.toHaveProperty("scheduledJobs");
     resetRunTurnOriginsForTest();

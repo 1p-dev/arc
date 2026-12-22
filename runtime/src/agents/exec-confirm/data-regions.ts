@@ -269,6 +269,28 @@ function findBalancedClose(text: string, start: number, open: string, close: str
   return -1;
 }
 
+/**
+ * The end of an arithmetic `(( … ))` opened at `start`: the index of its last `)`, or -1 when the parentheses do not
+ * close on `))`. Its `<<` is a shift, never a here-document, so it is skipped whole.
+ */
+function findArithmeticClose(text: string, start: number, limit: number): number {
+  let level = 0;
+  for (let i = start; i < limit; i += 1) {
+    const ch = text[i];
+    if (ch === "(") {
+      level += 1;
+    } else if (ch === ")") {
+      level -= 1;
+      if (level === 0) {
+        return i > start + 2 && text[i - 1] === ")" ? i : -1;
+      }
+    } else if (ch === "\n" || ch === "'" || ch === '"' || ch === "`") {
+      return -1;
+    }
+  }
+  return -1;
+}
+
 function lexPieces(text: string, rangeStart: number, rangeEnd: number): Piece[] {
   const pieces: Piece[] = [];
   let piece: Piece = { words: [], heredocs: [], pipedTo: false, substitutions: [] };
@@ -280,8 +302,8 @@ function lexPieces(text: string, rangeStart: number, rangeEnd: number): Piece[] 
   const subshellStarts: number[] = [];
   const blockStarts: number[] = [];
   let lastClosedSubshell: [number, number] | null = null;
-  const blockOpeners = new Set(["{", "for", "while", "until", "if"]);
-  const blockClosers = new Set(["}", "done", "fi"]);
+  const blockOpeners = new Set(["{", "for", "while", "until", "if", "case"]);
+  const blockClosers = new Set(["}", "done", "fi", "esac"]);
   const markRangePiped = (from: number, to: number) => {
     for (let at = from; at <= to; at += 1) {
       const item = pieces[at];
@@ -428,6 +450,18 @@ function lexPieces(text: string, rangeStart: number, rangeEnd: number): Piece[] 
       wordQuotes.push({ open, close, kind: "double" });
       index = close + 1;
       continue;
+    }
+
+    // An arithmetic `(( … ))` command: its `<<` is a shift, not a here-document. (`$(( … ))` is bounded by the `$(`
+    // path below, which reads no here-document past its own close.)
+    if (ch === "(" && next === "(" && wordStart < 0) {
+      const end = findArithmeticClose(text, index, rangeEnd);
+      if (end >= 0) {
+        endPiece(false);
+        take(index, end);
+        index = end + 1;
+        continue;
+      }
     }
 
     if (ch === "$" && next === "(") {
@@ -705,6 +739,17 @@ function blankExpandableRange(text: string, units: string[], start: number, end:
       i = close + 1;
       continue;
     }
+    // `${S:=-r}` or `${S=-r}` assigns in the shell that expands it (a double-quoted argument, or an unquoted
+    // here-document a builtin reads), so `rm -f $S` after it may get `-r`: kept for the loose scan to read.
+    if (ch === "$" && text[i + 1] === "{") {
+      const close = findBalancedClose(text, i + 1, "{", "}", end);
+      const inner = close >= 0 ? text.slice(i + 2, close) : "";
+      // A single-word default is kept: `-r` can be a flag, and `x` as IFS can split one out of a later word.
+      if (close >= 0 && /^!?[A-Za-z_][A-Za-z0-9_]*(?:\[[^\]]*\])?:?=/u.test(inner) && !/[\s`]|\$\(/u.test(inner)) {
+        i = close + 1;
+        continue;
+      }
+    }
     blankChar(units, i);
     i += 1;
   }
@@ -720,11 +765,15 @@ function blankRange(text: string, units: string[], start: number, end: number, d
     if (!piece) {
       continue;
     }
-    for (const [subStart, subEnd] of piece.substitutions) {
-      blankRange(text, units, subStart, subEnd, depth + 1);
+    const toShell = pipedToShell(pieces, index);
+    // A substitution in a piece that runs a shell, or feeds one, may be the shell's code (`bash <(cat <<'EOF' …)`,
+    // `sh <(echo 'rm …')`): its text is kept whole, never blanked as data.
+    if (!toShell && !pieceRunsShell(piece)) {
+      for (const [subStart, subEnd] of piece.substitutions) {
+        blankRange(text, units, subStart, subEnd, depth + 1);
+      }
     }
 
-    const toShell = pipedToShell(pieces, index);
     if (!toShell && !pieceRunsShell(piece)) {
       for (const heredoc of piece.heredocs) {
         if (!heredoc.closed || heredoc.unreadable) {

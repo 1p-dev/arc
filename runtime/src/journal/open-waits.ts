@@ -319,6 +319,60 @@ export function readAgedSessionOrTaskWaits(
   return open;
 }
 
+/** An open journal wait naming a session (`waitsOn: { kind: "session" }`), as the boot re-check reads it. */
+export type OpenSessionWait = { entryId: number; at: number; sessionKey: string; ref: string };
+
+/**
+ * Open `waiting` or `blocked` entries whose `waitsOn` names a `session`, written in the last `maxAgeMs`, still their
+ * task's latest entry, newest first and at most `limit` in all: the gateway's one boot pass over session waits whose
+ * session ended while it was down (`gateway/session-wait-boot-check.ts`). Two bounded range seeks on
+ * `idx_journal_entries_status`, never a table scan; a stale-wait flag does not close a wait, so flagged ones count.
+ */
+export function readOpenSessionWaits(
+  db: DatabaseSync,
+  params: { nowMs: number; maxAgeMs: number; limit: number },
+): OpenSessionWait[] {
+  if (params.limit <= 0) {
+    return [];
+  }
+  const stmt = db.prepare(
+    `SELECT id, at, session_key, task_id, project, wait_ref
+       FROM journal_entries INDEXED BY idx_journal_entries_status
+      WHERE status = ? AND at >= ? AND runtime = 0 AND wait_kind = 'session' AND wait_ref IS NOT NULL
+        AND task_id IS NOT NULL
+      ORDER BY at DESC, id DESC
+      LIMIT ?`,
+  );
+  type SessionWaitRow = {
+    id: number;
+    at: number;
+    session_key: string;
+    task_id: string;
+    project: string | null;
+    wait_ref: string;
+  };
+  const minAt = params.nowMs - params.maxAgeMs;
+  const rows = [
+    ...(stmt.all("waiting", minAt, params.limit) as SessionWaitRow[]),
+    ...(stmt.all("blocked", minAt, params.limit) as SessionWaitRow[]),
+  ].toSorted((a, b) => b.at - a.at || b.id - a.id);
+  if (rows.length === 0) {
+    return [];
+  }
+  const latestOf = createTaskLatestReader(db, { kind: null, minScale: null, minUrgency: null, untilMs: null });
+  const open: OpenSessionWait[] = [];
+  for (const row of rows) {
+    if (open.length >= params.limit) {
+      break;
+    }
+    if (latestOf(row.task_id, row.project)?.id !== row.id) {
+      continue;
+    }
+    open.push({ entryId: row.id, at: row.at, sessionKey: row.session_key, ref: row.wait_ref });
+  }
+  return open;
+}
+
 /** Records that the periodic stale-wait sweep flagged these entries at `at`; an entry marked already keeps its time. */
 export function markStaleWaitsFlagged(
   db: DatabaseSync,

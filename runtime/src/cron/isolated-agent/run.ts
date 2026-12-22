@@ -41,6 +41,7 @@ import {
   sessionRowRoutingPoolInput,
 } from "../../agents/routing/active-pool.js";
 import { logJobIgnoresSubagentsModel, logModelRouteDecision } from "../../agents/routing/decision-log.js";
+import { resolvePoolAllowedHarnessesPolicy } from "../../agents/routing/pools-store.js";
 import { holdRunOperatorText, RUN_OPERATOR_WORDS_WHERE } from "../../agents/run-operator-text.js";
 import { countActiveDescendantRunsSince, listDescendantRunsForRequester } from "../../agents/subagent-registry.js";
 import { resolveAttemptThinking } from "../../agents/thinking-resolution.js";
@@ -475,16 +476,32 @@ export async function runCronIsolatedAgentTurn(params: {
   if (!resolvedModelSelection.ok) {
     return { status: "error", error: resolvedModelSelection.error };
   }
-  const effectiveTurnPoolId = resolvedModelSelection.route
-    ? resolvedModelSelection.route.poolId
-    : (() => {
-        const resolved = resolveActivePoolForContext({
-          ...sessionRowPoolInput(cronSession.sessionEntry),
-          agentId,
-          ...(sessionProjectId ? { projectId: sessionProjectId } : {}),
-        });
-        return resolved.source === "default" && !resolved.pool ? undefined : resolved.poolId;
-      })();
+  let effectiveTurnPoolId: string | undefined;
+  if (resolvedModelSelection.route) {
+    effectiveTurnPoolId = resolvedModelSelection.route.poolId;
+  } else {
+    const resolved = resolveActivePoolForContext({
+      ...sessionRowPoolInput(cronSession.sessionEntry),
+      agentId,
+      ...(sessionProjectId ? { projectId: sessionProjectId } : {}),
+    });
+    if (resolved.pool) {
+      const policy = resolvePoolAllowedHarnessesPolicy(resolved.pool);
+      if (policy.mode === "invalid") {
+        return {
+          status: "error",
+          error: `Account pool "${resolved.pool.name}" has an invalid allowed harnesses setting. Update the pool's Allowed harnesses setting or choose another pool.`,
+        };
+      }
+      if (policy.mode === "restricted" && !policy.harnesses.includes("arc")) {
+        return {
+          status: "error",
+          error: `Account pool "${resolved.pool.name}" does not allow Arc (allowed harnesses: ${policy.harnesses.join(", ")}). Update the pool's Allowed harnesses setting or choose another pool.`,
+        };
+      }
+    }
+    effectiveTurnPoolId = resolved.source === "default" && !resolved.pool ? undefined : resolved.poolId;
+  }
   let provider = resolvedModelSelection.provider;
   let model = resolvedModelSelection.model;
   // One line for the model this fire starts on and what decided it

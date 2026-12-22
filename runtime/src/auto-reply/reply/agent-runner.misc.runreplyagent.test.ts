@@ -3444,3 +3444,122 @@ describe("runReplyAgent owner-authority source", () => {
     expect(params).toHaveProperty("ownerAuthoritySource", undefined);
   });
 });
+
+describe("runReplyAgent repin notice", () => {
+  const notice = {
+    oldModel: "t-route/probe",
+    newModel: "openai-codex/gpt-6-sol",
+    reason: "No account for probe is in Default Pool.",
+    at: 1_000,
+  };
+
+  async function runTurn(params: { surface: string; entryPatch?: Partial<SessionEntry>; verbose?: "off" | "on" }) {
+    runEmbeddedPiAgentMock.mockResolvedValue({ payloads: [{ text: "ok" }], meta: {} });
+    const sessionCtx = {
+      Provider: params.surface,
+      OriginatingTo: "chat",
+      AccountId: "primary",
+      MessageSid: "msg",
+      Surface: params.surface,
+    } as unknown as TemplateContext;
+    const followupRun = {
+      prompt: "hello",
+      summaryLine: "hello",
+      enqueuedAt: Date.now(),
+      run: {
+        agentId: "main",
+        agentDir: "/tmp/agent",
+        sessionId: "session",
+        sessionKey: "main",
+        messageProvider: params.surface,
+        sessionFile: "/tmp/session.jsonl",
+        workspaceDir: "/tmp",
+        config: {},
+        skillsSnapshot: {},
+        provider: "anthropic",
+        model: "claude-opus",
+        authProfileId: "anthropic:player-one",
+        authProfileIdSource: "manual",
+        thinkLevel: "low",
+        verboseLevel: params.verbose ?? "off",
+        elevatedLevel: "off",
+        bashElevated: { enabled: false, allowed: false, defaultLevel: "off" },
+        timeoutMs: 5_000,
+        blockReplyBreak: "message_end",
+      },
+    } as unknown as FollowupRun;
+    const tmp = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-repin-notice-"));
+    const storePath = path.join(tmp, "sessions.json");
+    const sessionKey = "main";
+    const sessionEntry = {
+      sessionId: "session",
+      updatedAt: Date.now(),
+      totalTokens: 1,
+      compactionCount: 0,
+      repinNotice: notice,
+      ...params.entryPatch,
+    } as SessionEntry;
+    await fs.writeFile(storePath, JSON.stringify({ [sessionKey]: sessionEntry }, null, 2), "utf-8");
+    const sessionStore: Record<string, SessionEntry> = { [sessionKey]: sessionEntry };
+    const reply = await runReplyAgent({
+      commandBody: "hello",
+      followupRun,
+      queueKey: sessionKey,
+      resolvedQueue: { mode: "interrupt" } as unknown as QueueSettings,
+      shouldSteer: false,
+      shouldFollowup: false,
+      isActive: false,
+      isStreaming: false,
+      typing: createMockTypingController(),
+      sessionCtx,
+      sessionEntry,
+      sessionStore,
+      sessionKey,
+      storePath,
+      defaultModel: "anthropic/claude-opus-4-5",
+      agentCfgContextTokens: 100_000,
+      resolvedVerboseLevel: params.verbose ?? "off",
+      isNewSession: false,
+      blockStreamingEnabled: false,
+      resolvedBlockStreamingBreak: "message_end",
+      shouldInjectGroupIntro: false,
+      typingMode: "instant",
+    });
+    const payloads = Array.isArray(reply) ? reply : reply ? [reply] : [];
+    return { payloads, storePath, sessionKey, sessionStore };
+  }
+
+  it("puts one plain line ahead of a channel reply, with verbose off", async () => {
+    const { payloads } = await runTurn({ surface: "telegram" });
+    expect(payloads.map((p) => p.text)).toEqual([
+      "Switched from t-route/probe to openai-codex/gpt-6-sol: No account for probe is in Default Pool.",
+      "ok",
+    ]);
+  });
+
+  it("marks the notice shown only once the line was delivered, and keeps repinNotice for the web UI", async () => {
+    const { payloads, storePath, sessionKey, sessionStore } = await runTurn({ surface: "telegram" });
+    // Sent nothing yet: the notice is still pending, in memory and on disk.
+    expect(sessionStore[sessionKey]?.repinNoticeSentAt).toBeUndefined();
+    expect(loadSessionStore(storePath, "test")[sessionKey]?.repinNoticeSentAt).toBeUndefined();
+
+    await payloads[0]?.onDelivered?.();
+
+    expect(sessionStore[sessionKey]?.repinNoticeSentAt).toBe(notice.at);
+    const stored = loadSessionStore(storePath, "test")[sessionKey];
+    expect(stored?.repinNoticeSentAt).toBe(notice.at);
+    expect(stored?.repinNotice).toEqual(notice);
+  });
+
+  it("carries no line for a notice a reply already showed, and shows a newer one", async () => {
+    const shown = await runTurn({ surface: "telegram", entryPatch: { repinNoticeSentAt: notice.at } });
+    expect(shown.payloads.map((p) => p.text)).toEqual(["ok"]);
+    const newer = await runTurn({ surface: "telegram", entryPatch: { repinNoticeSentAt: notice.at - 1 } });
+    expect(newer.payloads).toHaveLength(2);
+  });
+
+  it("leaves a web turn alone: the web UI shows the notice itself", async () => {
+    const { payloads } = await runTurn({ surface: "webchat" });
+    expect(payloads.map((p) => p.text)).toEqual(["ok"]);
+  });
+});

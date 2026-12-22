@@ -528,7 +528,6 @@ export async function extractArchive(params: {
   timeoutMs: number;
   kind?: ArchiveKind;
   stripComponents?: number;
-  tarGzip?: boolean;
   limits?: ArchiveExtractLimits;
   logger?: ArchiveLogger;
 }): Promise<void> {

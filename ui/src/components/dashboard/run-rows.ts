@@ -13,7 +13,7 @@
 
 import type { ActiveAgentConversation, TurnQueueHold, TurnQueueWaiter } from "@/hooks/useActiveAgentConversations";
 import type { AutomationCard, AutomationKind, AutomationProgress } from "@/lib/automations";
-import { formatRuntime } from "@/lib/automations";
+import { formatRuntime, looksLikeRawUuid } from "@/lib/automations";
 import { chatPathForSessionKey } from "@/lib/chat-routes";
 import { chatPreviewText } from "@/lib/chat-preview-text";
 import { isInternalPassthroughSession } from "@/lib/sidebarSessions";
@@ -137,10 +137,13 @@ function lastLine(text: string | null | undefined): string | undefined {
   return lines.at(-1);
 }
 
-export function liveRunFromConversation(conversation: ActiveAgentConversation): LiveRun {
-  const title = conversation.session?.title?.trim()
+export function liveRunFromConversation(conversation: ActiveAgentConversation, agent?: AgentEntry): LiveRun {
+  const sessionTitle = conversation.session?.title?.trim();
+  const agentName = agentDisplayName(agent, conversation.agentId)?.trim();
+  const title = (sessionTitle && !looksLikeRawUuid(sessionTitle) ? sessionTitle : undefined)
     || lastLine(conversation.session?.firstText)
-    || "Conversation";
+    || (agentName && !looksLikeRawUuid(agentName) ? agentName : undefined)
+    || "Agent run";
   // The streaming reply is raw model output: thinking blocks, expression tags
   // and NO_REPLY are stripped the way every chat preview strips them. The
   // durable latest line already arrives clean.

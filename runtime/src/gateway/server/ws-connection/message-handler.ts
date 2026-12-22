@@ -57,7 +57,13 @@ import {
   type LocalRuntimeGatewayCapabilityMetadata,
 } from "../../local-runtime-capability.js";
 import { ADMIN_SCOPE, READ_SCOPE, WRITE_SCOPE } from "../../method-scopes.js";
-import { isLocalishHost, isLoopbackAddress, isTrustedProxyAddress, resolveClientIp } from "../../net.js";
+import {
+  isDirectLoopbackRequest,
+  isLocalishHost,
+  isLoopbackAddress,
+  isTrustedProxyAddress,
+  resolveClientIp,
+} from "../../net.js";
 import { resolveNodeCommandAllowlist } from "../../node-command-policy.js";
 import { checkBrowserOrigin } from "../../origin-check.js";
 import {
@@ -292,6 +298,14 @@ export function attachGatewayWsMessageHandler(params: {
   const hasUntrustedProxyHeaders = hasProxyHeaders && !remoteIsTrustedProxy;
   const hostIsLocalish = isLocalishHost(requestHost);
   const isLocalClient = isLocalDirectRequest(upgradeReq, trustedProxies, allowRealIpFallback);
+  // "This socket is one of the runtime's own local processes", for runtime-self
+  // checks (local runtime capability, host CLI operator), not for auth or
+  // identity. Read from the socket alone, with no forwarding header at all, so
+  // a loopback reverse proxy listed in `gateway.trustedProxies` (which makes
+  // `isLocalClient` false for every direct loopback socket) does not shut the
+  // runtime's own processes out, while anything that proxy relays carries its
+  // forwarding headers and is not read as direct.
+  const isRuntimeSelfConnection = isDirectLoopbackRequest(upgradeReq);
   const reportedClientIp =
     isLocalClient || hasUntrustedProxyHeaders
       ? undefined
@@ -480,7 +494,7 @@ export function attachGatewayWsMessageHandler(params: {
         const localRuntimeCapabilityAuth = authenticateLocalRuntimeGatewayCapability({
           token: connectParams.auth?.token,
           remoteAddress: remoteAddr,
-          isDirectConnection: isLocalClient && isLoopbackAddress(remoteAddr) && !hasProxyHeaders,
+          isDirectConnection: isRuntimeSelfConnection,
         });
         const localRuntimeCapability: LocalRuntimeGatewayCapabilityMetadata | undefined =
           localRuntimeCapabilityAuth.kind === "authenticated" ? localRuntimeCapabilityAuth.capability : undefined;
@@ -1429,12 +1443,6 @@ export function attachGatewayWsMessageHandler(params: {
           auth: authMethod,
         });
 
-        if (isWebchatConnect(connectParams)) {
-          logWsControl.info(
-            `webchat connected conn=${connId} remote=${remoteAddr ?? "?"} client=${clientLabel} ${connectParams.client.mode} v${connectParams.client.version}`,
-          );
-        }
-
         if (presenceKey) {
           upsertPresence(presenceKey, {
             host: connectParams.client.displayName ?? connectParams.client.id ?? os.hostname(),
@@ -1606,9 +1614,7 @@ export function attachGatewayWsMessageHandler(params: {
           });
         }
         const localHostOperator =
-          isLocalClient &&
-          isLoopbackAddress(remoteAddr) &&
-          !hasProxyHeaders &&
+          isRuntimeSelfConnection &&
           !hasBrowserOriginHeader &&
           isGatewayCliClient(connectParams.client) &&
           role === "operator" &&

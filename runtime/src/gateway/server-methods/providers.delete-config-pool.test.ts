@@ -7,6 +7,8 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { reconcileAccountPoolMembership } from "../../agents/auth-profiles/pool-members.js";
+import { clearRuntimeAuthProfileStoreSnapshots } from "../../agents/auth-profiles/store.js";
 import {
   closeProvidersStore,
   getProvider,
@@ -19,13 +21,21 @@ import { closeRoutingStore, setRoutingDbPathForTests } from "../../agents/routin
 vi.mock("./disconnect-references.js", () => ({
   disconnectGate: vi.fn(async () => ({ go: true })),
 }));
+const { deleteAuthProfilesForProviderMock, notifyAdapterOnDisconnectMock } = vi.hoisted(() => ({
+  deleteAuthProfilesForProviderMock: vi.fn(async () => ({
+    status: "updated" as const,
+    removedProfiles: [] as string[],
+    derivedProfiles: [] as string[],
+  })),
+  notifyAdapterOnDisconnectMock: vi.fn(async () => {}),
+}));
 vi.mock("../../agents/auth-profiles.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../agents/auth-profiles.js")>()),
-  deleteAuthProfilesForProvider: vi.fn(async () => ({
-    status: "updated" as const,
-    removedProfiles: [],
-    derivedProfiles: [],
-  })),
+  deleteAuthProfilesForProvider: deleteAuthProfilesForProviderMock,
+}));
+vi.mock("../../agents/auth-profiles/adapter-sync.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../agents/auth-profiles/adapter-sync.js")>()),
+  notifyAdapterOnDisconnect: notifyAdapterOnDisconnectMock,
 }));
 vi.mock("../../vault/provider-credentials.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../vault/provider-credentials.js")>()),
@@ -131,5 +141,93 @@ describe("providers.delete strips keyless :config ids from account pools (D-1207
     expect(getProvider("ollama")).toBeUndefined();
     expect(readAccountPool(DEFAULT_ACCOUNT_POOL_ID)?.accountOrder).toEqual(["anthropic:a"]);
     expect(readAccountPool("g1")?.accountOrder).toEqual(["openai:b"]);
+  });
+
+  it("never places cliproxy:config into Default Pool if pool reconciliation runs mid-providers.delete", async () => {
+    const prevStateDir = process.env.PLAYER_ONE_STATE_DIR;
+    const prevSingleStore = process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
+    const prevAgentDir = process.env.PLAYER_ONE_AGENT_DIR;
+    const agentDir = path.join(tmpDir, "agents", "default", "agent");
+    process.env.PLAYER_ONE_STATE_DIR = tmpDir;
+    process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
+    process.env.PLAYER_ONE_AGENT_DIR = agentDir;
+    fs.mkdirSync(agentDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(agentDir, "auth-profiles.json"),
+      JSON.stringify({
+        version: 1,
+        profiles: {
+          "anthropic:a": { type: "api_key", provider: "anthropic", key: "test-anth" }, // secret-scan-ok -- inert test fixture
+        },
+      }),
+      "utf8",
+    );
+    clearRuntimeAuthProfileStoreSnapshots();
+    try {
+      upsertProvider(
+        {
+          id: "cliproxy",
+          type: "cliproxy",
+          baseUrl: "https://router.example.com/v1",
+          api: "openai-completions",
+          enabled: true,
+          discovery: true,
+        },
+        "connect",
+      );
+      writeAccountPool({
+        id: DEFAULT_ACCOUNT_POOL_ID,
+        name: "Default Pool",
+        isDefault: true,
+        accountOrder: ["anthropic:a", "cliproxy:default"],
+        strategy: { kind: "inherit" },
+      });
+
+      deleteAuthProfilesForProviderMock.mockResolvedValueOnce({
+        status: "updated",
+        removedProfiles: ["cliproxy:default"],
+        derivedProfiles: [],
+      });
+      let midPlaced: Array<{ id: string; poolId: string }> | undefined;
+      let sawRowMidRemove = false;
+      notifyAdapterOnDisconnectMock.mockImplementationOnce(async () => {
+        // After deleteAuthProfilesForProvider + line 841 pool strip, BEFORE deleteProvider("cliproxy").
+        sawRowMidRemove = getProvider("cliproxy") !== undefined;
+        midPlaced = reconcileAccountPoolMembership({ stateDir: tmpDir }).placed;
+      });
+
+      const respond = vi.fn();
+      await providersHandlers["providers.delete"]({
+        params: { id: "cliproxy", confirmPoolIds: [DEFAULT_ACCOUNT_POOL_ID] },
+        respond: respond as never,
+        context: {} as never,
+        client: null,
+        req: { type: "req", id: "4", method: "providers.delete" },
+        isWebchatConnect: () => false,
+      });
+
+      expect(respond.mock.calls[0]?.[0]).toBe(true);
+      expect(sawRowMidRemove).toBe(true);
+      expect(midPlaced).toEqual([]);
+      expect(getProvider("cliproxy")).toBeUndefined();
+      expect(readAccountPool(DEFAULT_ACCOUNT_POOL_ID)?.accountOrder).toEqual(["anthropic:a"]);
+    } finally {
+      clearRuntimeAuthProfileStoreSnapshots();
+      if (prevStateDir === undefined) {
+        delete process.env.PLAYER_ONE_STATE_DIR;
+      } else {
+        process.env.PLAYER_ONE_STATE_DIR = prevStateDir;
+      }
+      if (prevSingleStore === undefined) {
+        delete process.env.PLAYER_ONE_AUTH_SINGLE_STORE;
+      } else {
+        process.env.PLAYER_ONE_AUTH_SINGLE_STORE = prevSingleStore;
+      }
+      if (prevAgentDir === undefined) {
+        delete process.env.PLAYER_ONE_AGENT_DIR;
+      } else {
+        process.env.PLAYER_ONE_AGENT_DIR = prevAgentDir;
+      }
+    }
   });
 });

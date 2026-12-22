@@ -13,12 +13,17 @@ export type AcpRuntimeErrorCode = (typeof ACP_ERROR_CODES)[number];
 export class AcpRuntimeError extends Error {
   readonly code: AcpRuntimeErrorCode;
   override readonly cause?: unknown;
+  /** A coding harness's mid-turn end, in the harness client's own words (`AcpRuntimeEvent` error `endReason`). */
+  readonly endReason?: string;
 
-  constructor(code: AcpRuntimeErrorCode, message: string, options?: { cause?: unknown }) {
+  constructor(code: AcpRuntimeErrorCode, message: string, options?: { cause?: unknown; endReason?: string }) {
     super(message);
     this.name = "AcpRuntimeError";
     this.code = code;
     this.cause = options?.cause;
+    if (options?.endReason !== undefined) {
+      this.endReason = options.endReason;
+    }
   }
 }
 

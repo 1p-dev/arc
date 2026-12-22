@@ -332,16 +332,17 @@ function sameStatedProvenance(a: unknown, b: unknown): boolean {
  * May this editor change this queued row's text? Words carry the authority of whoever wrote them, and an edited row's
  * own turn runs exactly as it was queued (for the operator's row, under the session's owner stamp). So only a
  * connection carrying owner authority (the operator's own tabs and devices) edits any row; anyone else edits only a row
- * of its own kind: one with no owner stamp, stating the same provenance a row it queued would state.
+ * of its own kind: one with no owner stamp (neither the steer stamp nor a hosted chat's owner-turn stamp), stating the
+ * same provenance a row it queued would state.
  */
 export function composerRowEditableBy(
-  payload: { input?: unknown; steerProvenance?: unknown },
+  payload: { input?: unknown; steerProvenance?: unknown; ownerTurnAuthorized?: unknown },
   editor: ComposerRowEditor,
 ): boolean {
   if (editor.ownerAuthority) {
     return true;
   }
-  if (payload.steerProvenance !== undefined) {
+  if (payload.steerProvenance !== undefined || payload.ownerTurnAuthorized !== undefined) {
     return false;
   }
   const input = payload.input as { inputProvenance?: unknown } | null | undefined;
@@ -372,7 +373,7 @@ export function sameComposerRowAuthor(a: ComposerRowAuthor | undefined, b: Compo
 export function composerRowTouchableBy(
   row: {
     itemKind: ComposerQueueItemKind;
-    payload: { input?: unknown; steerProvenance?: unknown; settingsAuthor?: unknown };
+    payload: { input?: unknown; steerProvenance?: unknown; ownerTurnAuthorized?: unknown; settingsAuthor?: unknown };
   },
   editor: ComposerRowEditor,
 ): boolean {
@@ -703,3 +704,23 @@ export function toInputSystemEntry(input: SessionSystemInput, idempotencyKey: st
     ...(input.data ? { data: input.data } : {}),
   };
 }
+
+export type SessionInputStreamGateWaitOutcome =
+  | { outcome: "granted"; release?: () => void }
+  | { outcome: "aborted" }
+  | { outcome: "timeout" | "disconnected"; error: Error };
+
+/**
+ * Pre-claim gate consulted before `claimReadyHeads` claims a session's head row.
+ * When a paired computer's process-stream cap is full, returning `{ kind: "wait" }`
+ * keeps the row (including `consumeOnClaim` rows) unconsumed in SQLite while
+ * waiting in per-computer FIFO order so waking messages survive a gateway restart.
+ */
+export type SessionInputStreamGate = {
+  check: (sessionKey: string) =>
+    | { kind: "proceed" }
+    | {
+        kind: "wait";
+        wait: (signal: AbortSignal) => Promise<SessionInputStreamGateWaitOutcome>;
+      };
+};

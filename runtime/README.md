@@ -24,4 +24,4 @@ pnpm gateway:dev      # run the runtime from source (dev)
 pnpm gateway:watch    # run from source with watch/restart
 ```
 
-The production runtime image is built by the repository root `Dockerfile`, which compiles this directory from source. See [dev-skills/build/SKILL.md](../dev-skills/build/SKILL.md).
+The production runtime image is built by the repository root `Dockerfile`, which compiles this directory from source. See [Building and releasing](../docs/technical/develop/build.md).

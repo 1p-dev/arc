@@ -9,6 +9,7 @@ import type { HarnessComputerDeps } from "../acp/harness-client/computer-session
 import { publicHarnessEndpoints } from "../acp/harness-client/session-facts.js";
 import { SidekickTransport } from "../acp/harness-client/transport-sidekick.js";
 import {
+  readSidekickProcessStreamLimitFromCaps,
   sidekickNodeServesProcessStreamOpenKeys,
   sidekickNodeServesProcessStreamRelay,
 } from "../infra/sidekick-process-stream.js";
@@ -24,17 +25,20 @@ export function harnessComputerDeps(
     transport: (nodeId) => new SidekickTransport(nodeId, transportDeps),
     facts: (nodeId) => {
       const node = registry.get(nodeId);
-      return node
-        ? {
-            connected: true,
-            relay: sidekickNodeServesProcessStreamRelay(node),
-            openKeys: sidekickNodeServesProcessStreamOpenKeys(node),
-            connection: node.connId,
-            ...(node.platform ? { platform: node.platform } : {}),
-            ...(node.version ? { sidekickVersion: node.version } : {}),
-            ...((node.label ?? node.displayName) ? { displayName: node.label ?? node.displayName } : {}),
-          }
-        : { connected: false };
+      if (!node) {
+        return { connected: false };
+      }
+      const streamLimit = readSidekickProcessStreamLimitFromCaps(node.caps);
+      return {
+        connected: true,
+        relay: sidekickNodeServesProcessStreamRelay(node),
+        openKeys: sidekickNodeServesProcessStreamOpenKeys(node),
+        ...(streamLimit !== undefined ? { streamLimit } : {}),
+        connection: node.connId,
+        ...(node.platform ? { platform: node.platform } : {}),
+        ...(node.version ? { sidekickVersion: node.version } : {}),
+        ...((node.label ?? node.displayName) ? { displayName: node.label ?? node.displayName } : {}),
+      };
     },
     ...(waitForNode ? { waitForConnected: waitForNode } : {}),
     publicEndpoints: () => publicHarnessEndpoints(),

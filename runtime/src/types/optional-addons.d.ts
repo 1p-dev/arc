@@ -5,6 +5,7 @@ declare module "*/anthropic-subscription/account-identity.js";
 declare module "*/anthropic-subscription/index.js";
 declare module "*/anthropic-subscription/messages-forward.js";
 declare module "*/anthropic-subscription/oauth-wire.js";
+declare module "*/anthropic-subscription/placement-profile.js";
 declare module "*/anthropic-subscription/subscription-stream.js";
 declare module "*/player-one-provider/index.js";
 declare module "*/player-one-provider/refusal.js";

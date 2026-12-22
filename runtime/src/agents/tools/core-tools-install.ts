@@ -519,7 +519,7 @@ export function installCoreAgentTools(): void {
   );
   api.registerTool((ctx: any) => createOperatorNotifyTool(ctx.agentId, ctx.sessionKey, workspaceCallerContext(ctx)));
   api.registerTool((ctx: any) => createOperatorOpenChatTool(ctx.agentId, ctx.sessionKey));
-  api.registerTool((ctx: any) => createOperatorChannelConfigTool(ctx.agentId, ctx.sessionKey));
+  api.registerTool((ctx: any) => createOperatorChannelConfigTool(ctx.agentId, ctx.sessionKey, { runId: ctx.runId }));
   api.registerTool((ctx: any) =>
     createNotificationModesTool({
       agentId: ctx.agentId,
