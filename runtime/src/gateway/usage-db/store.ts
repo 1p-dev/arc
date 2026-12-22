@@ -1,5 +1,6 @@
 import { UNREADABLE_ACCOUNT_POOL_ID } from "../../agents/routing/pools-store.js";
 import { currentTurnUseScope } from "../../agents/turn-use-scope.js";
+import { redactIdentifier } from "../../logging/redact-identifier.js";
 import { getUsageDb, usageStatement } from "./database.js";
 import type { PromptSummary } from "./prompt-summary.js";
 import { readMeteringChangedAt, USAGE_EVENT_RETENTION_DAYS, USAGE_EVENT_ROW_CEILING } from "./schema.js";
@@ -68,6 +69,12 @@ export type UsageEventInput = {
   upstreamStatus?: number;
   /** Semantic failure reason on a failed call (e.g. `rate_limit`, `quota`, `auth`, `upstream_5xx`), when known. Stored in `usage_events.error_reason` only. */
   errorReason?: string;
+  /**
+   * The Arc auth profile id that served the call, when Arc resolved one. Stored hashed only, as
+   * `usage_events.account_ref = redactIdentifier(id)` (the hash the `[model-route]` line prints): ids can carry an
+   * email address, so the raw id never reaches the store.
+   */
+  accountProfileId?: string;
   now?: number;
 };
 
@@ -163,6 +170,12 @@ function errorReasonForRow(outcome: UsageOutcome, reason: string | undefined): s
   return trimmed ? trimmed.slice(0, 120) : null;
 }
 
+/** The hashed account a row records, or null when no account is known. Never the raw profile id. */
+function accountRefForRow(profileId: string | undefined): string | null {
+  const id = nullableText(profileId);
+  return id ? redactIdentifier(id) : null;
+}
+
 export function recordUsageEvent(input: UsageEventInput): boolean {
   const subjectId = input.subjectId.trim();
   const model = input.model.trim();
@@ -192,8 +205,8 @@ export function recordUsageEvent(input: UsageEventInput): boolean {
           cost_usd, duration_ms, outcome, streaming, tool_calls,
           prompt_chars, prompt_msgs, prompt_sha, preview, event_key,
           router_auth_index, router_request_id, router_provider, served_model, pool_id,
-          upstream_status, error_reason)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          upstream_status, error_reason, account_ref)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       ts,
       input.source,
@@ -224,6 +237,7 @@ export function recordUsageEvent(input: UsageEventInput): boolean {
       poolIdForRow(input.poolId ?? currentTurnUseScope()?.poolId),
       upstreamStatusForRow(outcome, input.upstreamStatus),
       errorReasonForRow(outcome, input.errorReason),
+      accountRefForRow(input.accountProfileId),
     );
 
     if (Number(inserted.changes ?? 0) === 0) {

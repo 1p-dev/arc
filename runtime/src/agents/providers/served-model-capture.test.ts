@@ -70,7 +70,9 @@ import {
   ARC_STREAM_AUTH_PROFILE_ID,
   carryInternalServedModel,
   normaliseServedModelName,
+  readInternalServedAccount,
   readInternalServedModel,
+  rememberInternalServedAccount,
   rememberInternalServedModel,
   shouldMaskServedModel,
   withStreamAuthProfileId,
@@ -581,6 +583,29 @@ describe("concurrency, cloning and boundary validation", () => {
     carryInternalServedModel(original, cloned);
     expect(readInternalServedModel(cloned)).toBe("cloned-wire-model");
     expect(JSON.stringify(cloned)).not.toContain("cloned-wire-model");
+  });
+
+  it("keeps the served account off the message and carries it across clones and by response id", () => {
+    const original = {
+      role: "assistant",
+      provider: "xai",
+      model: "grok-5",
+      responseId: "resp-account-1",
+      content: [{ type: "text", text: "ok" }],
+    } as unknown as AssistantMessage;
+    const keysBefore = Object.keys(original);
+    rememberInternalServedAccount(original, "xai:operator@example.com");
+    expect(Object.keys(original)).toEqual(keysBefore);
+    expect(Object.getOwnPropertySymbols(original)).toEqual([]);
+    expect(JSON.stringify(original)).not.toContain("example.com");
+    const cloned = { ...original, content: [{ type: "text", text: "cleaned" }] };
+    carryInternalServedModel(original, cloned);
+    expect(readInternalServedAccount(cloned)).toBe("xai:operator@example.com");
+    expect(JSON.stringify(cloned)).not.toContain("example.com");
+    // A copy that was not carried still matches by its response id.
+    expect(readInternalServedAccount(structuredClone(original))).toBe("xai:operator@example.com");
+    rememberInternalServedAccount({ role: "assistant" }, "  ");
+    expect(readInternalServedAccount({ role: "assistant" })).toBeUndefined();
   });
 
   it("rejects empty, control-character, and oversized served model strings", () => {

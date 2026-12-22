@@ -526,6 +526,8 @@ export function recordProxyCall(params: {
       ...(failure
         ? { errorReason: proxyFailureUsageReason(failure, [params.resolved.apiKey]) } // secret-scan-ok: runtime credential passed for redaction
         : {}),
+      // The account that served (or, on a failure, was tried), the same one the failure line names; stored hashed.
+      accountProfileId: params.failure?.profileId ?? params.resolved.profileId,
     });
     if (params.outcome === "ok") {
       log.info(`raw proxy call model=${params.resolved.id} key=${key.id} in=${promptTokens} out=${usage?.output ?? 0}`);

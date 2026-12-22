@@ -111,6 +111,21 @@ function ensurePoolColumn(db: DatabaseSync): void {
 }
 
 /**
+ * Additive column recording which Arc-resolved account served a call: `redactIdentifier(profileId)`
+ * (`sha256:<12 hex>`), the same hash the `[model-route]` log line prints. A check can match a usage row to its route
+ * line, and to the providers list by hashing each profile id the same way. The raw profile id is never stored, since
+ * ids can carry an email address.
+ *
+ * Null for rows written before this, for system calls, and for turns with no Arc-resolved account (harness and CLI
+ * turns). Events only: no rollup, no index, no backfill.
+ */
+function ensureAccountRefColumn(db: DatabaseSync): void {
+  if (!columnNames(db, "usage_events").has("account_ref")) {
+    db.exec("ALTER TABLE usage_events ADD COLUMN account_ref TEXT");
+  }
+}
+
+/**
  * Additive columns recording the upstream HTTP status and semantic failure reason on a failed call
  * (`outcome != 'ok'`). Nullable and events-only: never rolled up, and null for successful calls or rows written before
  * this. Used so a harness turn that ended with failed model calls surfaces why instead of reading as "done".
@@ -294,6 +309,7 @@ export function migrateUsageDb(db: DatabaseSync): void {
   ensureServedModelColumn(db);
   ensurePoolColumn(db);
   ensureFailureColumns(db);
+  ensureAccountRefColumn(db);
   ensureMeteringStamp(db, Date.now());
   importLegacyApiKeyUsage(db);
 }

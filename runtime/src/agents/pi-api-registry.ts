@@ -33,6 +33,7 @@ import { providerDispatchModel } from "./providers/provider-dispatch.js";
 import { swapRetiredRouterKey } from "./providers/router-key-rotation.js";
 import {
   readStreamAuthProfileId,
+  rememberServedAccountOnStream,
   stripStreamAuthProfileId,
   wrapPlayerOneServedModel,
 } from "./providers/served-model-capture.js";
@@ -82,7 +83,9 @@ const apiProviderRegistry = new Map<Api, ApiProviderRegistryEntry>();
 // And so is the real model behind a Player One AI plan: the adapter is handed
 // the real id, so its request and its own id-keyed choices (Gemini's thinking
 // config) are the real model's, while the message it yields keeps
-// `player-one-ai` for everything Arc records (player-one-plan-models.ts).
+// `player-one-ai` for everything Arc records (player-one-plan-models.ts). And so is which account served: the final
+// message is linked, in process memory only, to the auth profile id the call carried, for usage.db's hashed
+// `account_ref` (served-model-capture.ts).
 function wrapStream<TApi extends Api, TOptions extends StreamOptions>(
   api: TApi,
   streamFn: StreamFunction<TApi, TOptions>,
@@ -99,11 +102,14 @@ function wrapStream<TApi extends Api, TOptions extends StreamOptions>(
         withOpenAIResponsesStrictDefault(model, withEndpointKeyHeader(model, withRequestContract(model, options))),
       ),
     ) as TOptions;
-    const inner = wrapPlayerOneServedModel(
-      model,
-      () =>
-        streamAsPlayerOnePlanModel(model, (dispatched) => streamFn(dispatched as Model<TApi>, context, sendOptions)),
-      { signal: options?.signal, authProfileId },
+    const inner = rememberServedAccountOnStream(
+      wrapPlayerOneServedModel(
+        model,
+        () =>
+          streamAsPlayerOnePlanModel(model, (dispatched) => streamFn(dispatched as Model<TApi>, context, sendOptions)),
+        { signal: options?.signal, authProfileId },
+      ),
+      authProfileId,
     );
     return wrapAssistantStreamSpecialTokens(inner, model);
   };
@@ -124,11 +130,14 @@ function wrapStreamSimple<TApi extends Api>(
         withOpenAIResponsesStrictDefault(model, withEndpointKeyHeader(model, withRequestContract(model, options))),
       ),
     );
-    const inner = wrapPlayerOneServedModel(
-      model,
-      () =>
-        streamAsPlayerOnePlanModel(model, (dispatched) => streamFn(dispatched as Model<TApi>, context, sendOptions)),
-      { signal: options?.signal, authProfileId },
+    const inner = rememberServedAccountOnStream(
+      wrapPlayerOneServedModel(
+        model,
+        () =>
+          streamAsPlayerOnePlanModel(model, (dispatched) => streamFn(dispatched as Model<TApi>, context, sendOptions)),
+        { signal: options?.signal, authProfileId },
+      ),
+      authProfileId,
     );
     return wrapAssistantStreamSpecialTokens(inner, model);
   };
@@ -205,10 +214,13 @@ function withEndpointKeyHeaders(streams: ProviderStreams): BuiltInStreams {
       const sendOptions = stripOutboundTransportMarkers(
         stripStreamAuthProfileId(withOpenAIResponsesStrictDefault(model, withEndpointKeyHeader(model, options))),
       );
-      return wrapPlayerOneServedModel(
-        model,
-        () => streamAsPlayerOnePlanModel(model, (dispatched) => streams.stream(dispatched, context, sendOptions)),
-        { signal: options?.signal, authProfileId },
+      return rememberServedAccountOnStream(
+        wrapPlayerOneServedModel(
+          model,
+          () => streamAsPlayerOnePlanModel(model, (dispatched) => streams.stream(dispatched, context, sendOptions)),
+          { signal: options?.signal, authProfileId },
+        ),
+        authProfileId,
       );
     },
     streamSimple: (requested, context, options) => {
@@ -217,10 +229,14 @@ function withEndpointKeyHeaders(streams: ProviderStreams): BuiltInStreams {
       const sendOptions = stripOutboundTransportMarkers(
         stripStreamAuthProfileId(withOpenAIResponsesStrictDefault(model, withEndpointKeyHeader(model, options))),
       );
-      return wrapPlayerOneServedModel(
-        model,
-        () => streamAsPlayerOnePlanModel(model, (dispatched) => streams.streamSimple(dispatched, context, sendOptions)),
-        { signal: options?.signal, authProfileId },
+      return rememberServedAccountOnStream(
+        wrapPlayerOneServedModel(
+          model,
+          () =>
+            streamAsPlayerOnePlanModel(model, (dispatched) => streams.streamSimple(dispatched, context, sendOptions)),
+          { signal: options?.signal, authProfileId },
+        ),
+        authProfileId,
       );
     },
   };

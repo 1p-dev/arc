@@ -1,16 +1,28 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import { createAssistantMessageEventStream, type AssistantMessage, type Model } from "@earendil-works/pi-ai";
+import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { rememberInternalServedModel } from "../../agents/providers/served-model-capture.js";
+import { complete, registerApiProvider, resetApiProviders } from "../../agents/pi-api-registry.js";
+import {
+  readInternalServedAccount,
+  rememberInternalServedAccount,
+  rememberInternalServedModel,
+  withStreamAuthProfileId,
+} from "../../agents/providers/served-model-capture.js";
 import { writeAccountPool } from "../../agents/routing/pools-store.js";
 import { setRoutingDbPathForTests } from "../../agents/routing/store.js";
+import { guardSessionManager } from "../../agents/session-tool-result-guard-wrapper.js";
 import { runInTurnUseScope } from "../../agents/turn-use-scope.js";
 import { PLAYER_ONE_AI_MODEL_ID, PLAYER_ONE_TRIAL_PROVIDER_ID } from "../../canon/player-one-plans.js";
+import { redactIdentifier } from "../../logging/redact-identifier.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { getOrchestrationDb } from "../../player-one-db/orchestration-store.js";
 import { createProject, linkEntity } from "../../projects/store.js";
 import { harnessTurnUsageField, NO_HARNESS_ROW_USAGE } from "../../sessions/harness-turn-usage.js";
+import { onSessionTranscriptUpdate, type SessionTranscriptUpdate } from "../../sessions/transcript-events.js";
 import { closeUsageDb, getUsageDb, setUsageDbPathForTests } from "./database.js";
 import { recordSessionTurn } from "./session-turns.js";
 import { listUsageEvents, listUsageRollups } from "./store.js";
@@ -502,5 +514,82 @@ describe("recordSessionTurn pool_id for Engram sleep sessions", () => {
       { event_key: "turn:msg-sleep-scoped", pool_id: "g1" },
       { event_key: "turn:msg-sleep-backfill", pool_id: null },
     ]);
+  });
+});
+
+// Which account served a turn: the hash the route log prints (`redactIdentifier(profileId)`), read from process memory
+// beside the message, never from the message, so no profile id (ids can carry an email) reaches a transcript.
+describe("recordSessionTurn records the account that served, hashed", () => {
+  function accountRow(eventKey: string) {
+    return getUsageDb()
+      .prepare("SELECT account_ref, router_auth_index, router_provider FROM usage_events WHERE event_key = ?")
+      .get(eventKey);
+  }
+
+  afterEach(() => {
+    resetApiProviders();
+  });
+
+  it("a direct-provider turn sent as xai:default, through the transport seam and the transcript guard", async () => {
+    const wire: AssistantMessage = {
+      ...(assistantMessage({ model: "grok-5", provider: "xai", api: "test-xai" }) as unknown as AssistantMessage),
+      stopReason: "stop",
+    };
+    const live = () => {
+      const events = createAssistantMessageEventStream();
+      events.push({ type: "done", reason: "stop", message: wire });
+      events.end();
+      return events;
+    };
+    registerApiProvider({ api: "test-xai", stream: live, streamSimple: live });
+    const model = { api: "test-xai", provider: "xai", id: "grok-5" } as unknown as Model<"test-xai">;
+    const final = await complete(model, { messages: [] }, withStreamAuthProfileId({}, "xai:default"));
+
+    const updates: SessionTranscriptUpdate[] = [];
+    const unsubscribe = onSessionTranscriptUpdate((update) => updates.push(update));
+    try {
+      const sm = SessionManager.inMemory();
+      Object.assign(sm, { getSessionFile: () => join(directory, "session.jsonl") });
+      const guarded = guardSessionManager(sm, { agentId: "main", sessionKey: "agent:main:main" });
+      (guarded.appendMessage.bind(guarded) as unknown as (message: AgentMessage) => void)(final as AgentMessage);
+
+      // The message the guard persisted and broadcast carries the link, and no transcript entry names the id.
+      expect(updates).toHaveLength(1);
+      const persisted = updates[0]?.message;
+      expect(readInternalServedAccount(persisted)).toBe("xai:default");
+      expect(JSON.stringify(sm.getEntries())).not.toContain("xai:default");
+      expect(JSON.stringify(persisted)).not.toContain("xai:default");
+
+      expect(recordSessionTurn({ sessionKey: "agent:main:main", messageId: "grok-1", message: persisted })).toBe(true);
+    } finally {
+      unsubscribe();
+    }
+    expect(accountRow("turn:grok-1")).toEqual({
+      account_ref: redactIdentifier("xai:default"),
+      router_auth_index: null,
+      router_provider: null,
+    });
+  });
+
+  it("a router turn records both the router's auth index and the account ref", () => {
+    const message = assistantMessage({
+      provider: "cliproxy",
+      routerTrace: { authIndex: "3f9a0c4e5b7d1e2a", requestId: "019c2a7e-4b1d-7f3a-9e2c-5d8b6a4f1e0c" },
+    });
+    rememberInternalServedAccount(message, "anthropic:via:cliproxy:a5");
+    expect(Object.keys(message)).not.toContain("account_ref");
+    expect(JSON.stringify(message)).not.toContain("anthropic:via:cliproxy:a5");
+    expect(recordSessionTurn({ sessionKey: "agent:main:main", messageId: "router-1", message })).toBe(true);
+    expect(accountRow("turn:router-1")).toEqual({
+      account_ref: redactIdentifier("anthropic:via:cliproxy:a5"),
+      router_auth_index: "3f9a0c4e5b7d1e2a",
+      router_provider: "cliproxy",
+    });
+  });
+
+  it("a turn read back from disk (a backfill, a harness row) has no account", () => {
+    const fromDisk = JSON.parse(JSON.stringify(assistantMessage())) as unknown;
+    expect(recordSessionTurn({ sessionKey: "agent:main:main", messageId: "disk-1", message: fromDisk })).toBe(true);
+    expect(accountRow("turn:disk-1")).toMatchObject({ account_ref: null });
   });
 });

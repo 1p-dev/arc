@@ -163,6 +163,21 @@ describe("the model decision line", () => {
     });
   });
 
+  it("says on the rendered line that an operator's pin overrode the router's pick", () => {
+    logModelRouteDecision({
+      path: "turn",
+      model: { provider: "xai", model: "grok-5" },
+      by: "pin",
+      pinBy: "you",
+      route: ruleRoute,
+    });
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain("model=xai/grok-5");
+    expect(lines[0]).toContain("routed=xai/grok-5");
+    expect(lines[0]).toContain("routeWouldPick=anthropic/claude-opus-5");
+    expect(lines[0]).not.toContain("(overridden)");
+  });
+
   it("has no pinFrom when the pin did not move", () => {
     const fields = modelRouteDecisionFields({
       path: "turn",

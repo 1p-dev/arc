@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { UNREADABLE_ACCOUNT_POOL_ID } from "../../agents/routing/pools-store.js";
 import { runInTurnUseScope } from "../../agents/turn-use-scope.js";
+import { redactIdentifier } from "../../logging/redact-identifier.js";
 import { closeUsageDb, getUsageDb, setUsageDbPathForTests } from "./database.js";
 import { migrateUsageDb } from "./schema.js";
 import { listUsageEvents, recordUsageEvent } from "./store.js";
@@ -229,3 +230,108 @@ describe("usage.db upstream_status and error_reason", () => {
 });
 
 const TOKENS = { input: 10, output: 5, cacheRead: 0, cacheWrite: 0, costUsd: 0.1 };
+
+// Which account served a call: the hash the route log prints, never the raw profile id. Additive, events only.
+describe("usage.db account_ref", () => {
+  /** A usage.db as main wrote it just before account_ref: every earlier column, two rows. */
+  function writeStoreBeforeAccountRef(): void {
+    const db = new DatabaseSync(file);
+    db.exec(`
+      CREATE TABLE usage_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      INSERT INTO usage_meta (key, value) VALUES ('imported_api_key_usage', 'done');
+      INSERT INTO usage_meta (key, value) VALUES ('metering_changed_at', '1700000000000');
+      CREATE TABLE usage_events (
+        id INTEGER PRIMARY KEY, ts INTEGER NOT NULL, source TEXT NOT NULL, subject_id TEXT NOT NULL,
+        session_key TEXT, model TEXT NOT NULL, channel TEXT,
+        input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0,
+        cache_read_tokens INTEGER NOT NULL DEFAULT 0, cache_write_tokens INTEGER NOT NULL DEFAULT 0,
+        cost_usd REAL NOT NULL DEFAULT 0, duration_ms INTEGER, outcome TEXT NOT NULL DEFAULT 'ok',
+        streaming INTEGER NOT NULL DEFAULT 0, prompt_chars INTEGER, prompt_msgs INTEGER, prompt_sha TEXT,
+        preview TEXT, tool_calls INTEGER NOT NULL DEFAULT 0, event_key TEXT,
+        router_auth_index TEXT, router_request_id TEXT, router_provider TEXT, served_model TEXT, pool_id TEXT,
+        upstream_status INTEGER, error_reason TEXT
+      );
+      CREATE TABLE usage_rollups (
+        day TEXT NOT NULL, source TEXT NOT NULL, subject_id TEXT NOT NULL, model TEXT NOT NULL,
+        calls INTEGER NOT NULL DEFAULT 0, input_tokens INTEGER NOT NULL DEFAULT 0,
+        output_tokens INTEGER NOT NULL DEFAULT 0, cache_read_tokens INTEGER NOT NULL DEFAULT 0,
+        cache_write_tokens INTEGER NOT NULL DEFAULT 0, cost_usd REAL NOT NULL DEFAULT 0,
+        tool_calls INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, source, subject_id, model)
+      );
+      INSERT INTO usage_events (ts, source, subject_id, session_key, model, input_tokens, output_tokens, cost_usd,
+                                event_key, served_model, pool_id)
+        VALUES (${Date.now()}, 'session-turn', 'main', 'agent:main:main', 'xai/grok-5', 120, 30, 0.01,
+                'turn:grok', 'grok-5', 'default');
+      INSERT INTO usage_events (ts, source, subject_id, session_key, model, input_tokens, output_tokens, cost_usd,
+                                event_key, router_auth_index, router_request_id, router_provider)
+        VALUES (${Date.now()}, 'session-turn', 'main', 'agent:main:main', 'cliproxy/claude-opus-5-5', 50, 5, 0.02,
+                'turn:router', '3f9a0c4e5b7d1e2a', 'req-1', 'cliproxy');
+    `);
+    db.close();
+  }
+
+  it("adds a nullable account_ref to an older store, keeps every row and value, and is a no-op the second time", () => {
+    writeStoreBeforeAccountRef();
+    setUsageDbPathForTests(file);
+    expect(columns().get("account_ref")).toMatchObject({ type: "TEXT", notnull: 0, dflt_value: null });
+    const before = [...columns().keys()];
+    expect(before.at(-1)).toBe("account_ref");
+    migrateUsageDb(getUsageDb());
+    migrateUsageDb(getUsageDb());
+    expect([...columns().keys()]).toEqual(before);
+    expect(
+      getUsageDb()
+        .prepare(
+          `SELECT event_key, input_tokens, cost_usd, served_model, pool_id, router_auth_index, router_provider, account_ref
+             FROM usage_events ORDER BY id`,
+        )
+        .all(),
+    ).toEqual([
+      {
+        event_key: "turn:grok",
+        input_tokens: 120,
+        cost_usd: 0.01,
+        served_model: "grok-5",
+        pool_id: "default",
+        router_auth_index: null,
+        router_provider: null,
+        account_ref: null,
+      },
+      {
+        event_key: "turn:router",
+        input_tokens: 50,
+        cost_usd: 0.02,
+        served_model: null,
+        pool_id: null,
+        router_auth_index: "3f9a0c4e5b7d1e2a",
+        router_provider: "cliproxy",
+        account_ref: null,
+      },
+    ]);
+    // No index and no rollup column: events only.
+    expect(
+      getUsageDb().prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND sql LIKE '%account_ref%'").all(),
+    ).toEqual([]);
+    expect(
+      (getUsageDb().prepare("PRAGMA table_info(usage_rollups)").all() as Array<{ name: string }>).map((r) => r.name),
+    ).not.toContain("account_ref");
+    expect(listUsageEvents().total).toBe(2);
+  });
+
+  it("stores the hash of the profile id, never the id, and null when none is given", () => {
+    setUsageDbPathForTests(file);
+    const base = { source: "session-turn" as const, subjectId: "main", model: "xai/grok-5", tokens: TOKENS };
+    expect(recordUsageEvent({ ...base, eventKey: "turn:a", accountProfileId: "openai-codex:me@example.com" })).toBe(
+      true,
+    );
+    expect(recordUsageEvent({ ...base, eventKey: "turn:b", accountProfileId: "  " })).toBe(true);
+    expect(recordUsageEvent({ ...base, eventKey: "turn:c" })).toBe(true);
+    const rows = getUsageDb().prepare("SELECT event_key, account_ref FROM usage_events ORDER BY id").all();
+    expect(rows).toEqual([
+      { event_key: "turn:a", account_ref: redactIdentifier("openai-codex:me@example.com") },
+      { event_key: "turn:b", account_ref: null },
+      { event_key: "turn:c", account_ref: null },
+    ]);
+    expect(JSON.stringify(getUsageDb().prepare("SELECT * FROM usage_events").all())).not.toContain("example.com");
+  });
+});
