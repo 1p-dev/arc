@@ -6311,7 +6311,7 @@ describe("agentCommand: a user_prompt answer", () => {
             update: async () => ({
               updatedAt: Date.now(),
               poolId: "g1",
-              poolAssignedBy: "agent",
+              poolAssignedBy: "operator",
               providerOverride: "anthropic",
               modelOverride: "claude-opus-5-5",
               authProfileOverride: undefined,
@@ -6463,7 +6463,7 @@ describe("agentCommand: a user_prompt answer", () => {
             update: async () => ({
               updatedAt: Date.now(),
               poolId: "g1",
-              poolAssignedBy: "agent",
+              poolAssignedBy: "operator",
             }),
           });
           throw new ModelSwitchRequest({
@@ -6494,7 +6494,7 @@ describe("agentCommand: a user_prompt answer", () => {
             update: async () => ({
               updatedAt: Date.now(),
               poolId: "g1",
-              poolAssignedBy: "agent",
+              poolAssignedBy: "operator",
             }),
           });
           throw new ModelSwitchRequest({
