@@ -40,6 +40,10 @@ export function applyHarnessPoolRequest(change: HarnessPoolRequestChange, deps?:
         ? {
             confirmOtherProject: true,
             ...(change.otherProject ? { otherProject: change.otherProject } : {}),
+            // Pool ids as the card was raised: Allowed after the harness was bound elsewhere, or after the account moved
+            // to another pool, is asked again (cards raised before they were recorded compare by project name only).
+            ...(change.otherPoolIds ? { otherPoolIds: change.otherPoolIds } : {}),
+            ...(change.harnessPoolId ? { harnessPoolId: change.harnessPoolId } : {}),
           }
         : {}),
     },

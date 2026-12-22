@@ -37,6 +37,10 @@ export type OtherProjectAccountInfo = {
   harnessProject: string;
   /** True when ownership could not be resolved and we failed closed. */
   unresolved?: true;
+  /** The Account Pools the account belongs to instead, by id and sorted (none when unresolved): names can repeat, ids cannot. */
+  accountPoolIds?: string[];
+  /** The pool the harness is bound to by id, Default Pool's when it is bound to none. */
+  harnessPoolId?: string;
 };
 
 export type HarnessPoolOtherProjectResolver = (
@@ -74,7 +78,8 @@ function projectNamesForPools(
 /**
  * Determine whether `profileId` belongs to another project/pool than the harness bound to `boundPoolId`, returning
  * both project display names when confirmation or approval is required, or `undefined` when same-project / unfenced.
- * Fails closed (`unresolved: true`) whenever pools fence and pool/project ownership cannot be resolved.
+ * Fails closed (`unresolved: true`) whenever pools fence and pool/project ownership cannot be resolved. A harness bound to
+ * a named pool has that pool alone as home, so an account only in Default Pool is another project's to it.
  */
 export function resolveHarnessPoolAccountOtherProject(
   boundPoolId: string | undefined,
@@ -90,6 +95,7 @@ export function resolveHarnessPoolAccountOtherProject(
     return undefined;
   }
   const bound = boundPoolId?.trim().toLowerCase() || undefined;
+  const harnessPoolId = bound ?? DEFAULT_ACCOUNT_POOL_ID;
   const fallbackHarnessLabel = bound && bound !== DEFAULT_ACCOUNT_POOL_ID ? bound : DEFAULT_ACCOUNT_POOL_NAME;
   let pools: AccountPool[];
   try {
@@ -100,6 +106,8 @@ export function resolveHarnessPoolAccountOtherProject(
       accountProject: "an unresolved project",
       harnessProject: fallbackHarnessLabel,
       unresolved: true,
+      accountPoolIds: [],
+      harnessPoolId,
     };
   }
   if (pools.length === 0) {
@@ -107,6 +115,8 @@ export function resolveHarnessPoolAccountOtherProject(
       accountProject: "an unresolved project",
       harnessProject: fallbackHarnessLabel,
       unresolved: true,
+      accountPoolIds: [],
+      harnessPoolId,
     };
   }
   const boundPool = bound && bound !== DEFAULT_ACCOUNT_POOL_ID ? pools.find((pool) => pool.id === bound) : undefined;
@@ -115,23 +125,23 @@ export function resolveHarnessPoolAccountOtherProject(
       accountProject: "an unresolved project",
       harnessProject: bound,
       unresolved: true,
+      accountPoolIds: [],
+      harnessPoolId,
     };
   }
-  const homePools = pools.filter(
-    (pool) => pool.isDefault || pool.id === DEFAULT_ACCOUNT_POOL_ID || (bound !== undefined && pool.id === bound),
-  );
+  // A harness bound to a named pool has that pool alone as home: Default Pool is an ordinary pool (D-1207), another
+  // project's as much as any. Unbound (or bound to Default), Default Pool is its home.
+  const isDefaultPool = (pool: AccountPool) => pool.isDefault || pool.id === DEFAULT_ACCOUNT_POOL_ID;
+  const isHome = (pool: AccountPool) => (boundPool ? pool.id === boundPool.id : isDefaultPool(pool));
+  const homePools = pools.filter(isHome);
   if (homePools.some((pool) => pool.accountOrder.includes(profileId))) {
     return undefined;
   }
-  const otherPools = pools.filter(
-    (pool) => !pool.isDefault && pool.id !== DEFAULT_ACCOUNT_POOL_ID && pool.id !== bound,
-  );
+  const otherPools = pools.filter((pool) => !isHome(pool));
   const ownerOtherPools = otherPools.filter((pool) => pool.accountOrder.includes(profileId));
   const projectsRead = (deps?.listProjects ?? listProjectPoolBindingsStrict)();
   const projects = projectsRead.status === "present" ? projectsRead.projects : [];
-  const harnessTargetPools = boundPool
-    ? [boundPool]
-    : homePools.filter((pool) => pool.isDefault || pool.id === DEFAULT_ACCOUNT_POOL_ID);
+  const harnessTargetPools = boundPool ? [boundPool] : homePools;
   const harnessProject = projectNamesForPools(harnessTargetPools, projects, !boundPool);
   if (ownerOtherPools.length === 0) {
     // Pools fence, yet the account is in no pool at all: its owning project cannot be resolved, so fail closed.
@@ -139,10 +149,13 @@ export function resolveHarnessPoolAccountOtherProject(
       accountProject: "an unresolved project",
       harnessProject,
       unresolved: true,
+      accountPoolIds: [],
+      harnessPoolId,
     };
   }
-  const accountProject = projectNamesForPools(ownerOtherPools, projects, false);
-  return { accountProject, harnessProject };
+  const accountProject = projectNamesForPools(ownerOtherPools, projects, ownerOtherPools.some(isDefaultPool));
+  const accountPoolIds = [...new Set(ownerOtherPools.map((pool) => pool.id))].toSorted();
+  return { accountProject, harnessProject, accountPoolIds, harnessPoolId };
 }
 
 export function formatOtherProjectRefusalReason(params: {

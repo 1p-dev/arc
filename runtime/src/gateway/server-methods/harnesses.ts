@@ -152,9 +152,11 @@ const editHandler =
           ...(!neutralOtherProject && outcome.otherProject ? { otherProject: outcome.otherProject } : {}),
           ...(!neutralOtherProject && outcome.harnessProject ? { harnessProject: outcome.harnessProject } : {}),
           ...(!neutralOtherProject && outcome.unresolvedProject ? { unresolvedProject: true } : {}),
-          ...(outcome.provider ? { provider: outcome.provider } : {}),
-          ...(outcome.label ? { label: outcome.label } : {}),
-          ...(outcome.fingerprint ? { fingerprint: outcome.fingerprint } : {}),
+          // The neutral refusal names nothing of another project's account: the harness_pools tool reads what its card
+          // needs in the gateway itself.
+          ...(!neutralOtherProject && outcome.provider ? { provider: outcome.provider } : {}),
+          ...(!neutralOtherProject && outcome.label ? { label: outcome.label } : {}),
+          ...(!neutralOtherProject && outcome.fingerprint ? { fingerprint: outcome.fingerprint } : {}),
         };
         const message = neutralOtherProject
           ? `${edit.action === "add" ? edit.profileId : "This account"} belongs to another project and requires the operator's approval on a card.`
@@ -167,7 +169,17 @@ const editHandler =
           `evt=harness-pool-edited harness=${harness} action=${edit.action}${edit.action === "order" ? "" : ` profile=${edit.profileId}`} by=${operator ? "operator" : "agent"}${outcome.confirmedOtherProject ? ` otherProject=${JSON.stringify(outcome.confirmedOtherProject)}` : ""}`,
         );
       }
-      respond(true, { ok: true, harness, changed: outcome.changed, list: outcome.list }, undefined);
+      respond(
+        true,
+        {
+          ok: true,
+          harness,
+          changed: outcome.changed,
+          list: outcome.list,
+          ...(outcome.inOtherProject ? { inOtherProject: true } : {}),
+        },
+        undefined,
+      );
     } catch (err) {
       respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));
     }

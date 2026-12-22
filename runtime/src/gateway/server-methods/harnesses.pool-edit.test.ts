@@ -208,12 +208,14 @@ describe("harnesses.pool edits: who may put an account that bills in a harness's
     expect(world.records.has("claude")).toBe(false);
 
     // Explicit confirmOtherProject: true succeeds, records via=page, and logs.
-    const [confirmedOk] = await send("harnesses.pool.add", operatorUi, {
+    const [confirmedOk, confirmedPayload] = await send("harnesses.pool.add", operatorUi, {
       harness: "claude",
       profileId: "anthropic:beta",
       confirmOtherProject: true,
     });
     expect(confirmedOk).toBe(true);
+    // Stored, but said to be another project's: a harness uses only its own pool's accounts.
+    expect(confirmedPayload).toMatchObject({ ok: true, changed: true, inOtherProject: true });
     expect(listed()?.at(-1)).toEqual({
       profileId: "anthropic:beta",
       yes: { at: NOW, via: "page", phrase: "in_your_plan", otherProject: "Beta" },
@@ -249,7 +251,30 @@ describe("harnesses.pool edits: who may put an account that bills in a harness's
     expect(payload).not.toHaveProperty("harnessProject");
     expect(error?.message).not.toContain("Beta");
     expect(error?.message).toMatch(/another project/i);
+    // Nor the account's name, provider or credential fingerprint: the tool reads what its card needs in the gateway.
+    expect(payload).not.toHaveProperty("label");
+    expect(payload).not.toHaveProperty("provider");
+    expect(error?.message).not.toContain("Beta Plan");
     expect(world.records.has("claude")).toBe(false);
+
+    // Another project's account that bills: no fingerprint either.
+    world.extraProfiles["openai:beta-key"] = { type: "api_key", provider: "openai", key: "sk-beta" }; // secret-scan-ok: a test fixture
+    world.otherProjects.set("openai:beta-key", { accountProject: "Beta", harnessProject: "Alpha" });
+    const [keyOk, keyPayload] = await send("harnesses.pool.add", agentTool, {
+      harness: "claude",
+      profileId: "openai:beta-key",
+    });
+    expect(keyOk).toBe(false);
+    expect(keyPayload).toMatchObject({ code: "harness_pool_account_in_other_project", phrase: "pay_per_use" });
+    expect(keyPayload).not.toHaveProperty("fingerprint");
+    expect(keyPayload).not.toHaveProperty("provider");
+    expect(keyPayload).not.toHaveProperty("label");
+    // The operator's own refusal still names them, for the page.
+    const [, operatorKeyPayload] = await send("harnesses.pool.add", operatorUi, {
+      harness: "claude",
+      profileId: "openai:beta-key",
+    });
+    expect(operatorKeyPayload).toMatchObject({ provider: "openai", fingerprint: expect.stringMatching(/^key:/) });
 
     // Sibling writer harnesses.pool.order cannot insert another project's account either.
     const [orderOk, orderPayload] = await send("harnesses.pool.order", agentTool, {

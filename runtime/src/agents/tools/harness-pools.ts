@@ -25,6 +25,7 @@ import {
   MAX_MACHINE_QUOTA_HOLD_PERCENT,
   normalizeQuotaHoldPercent,
 } from "../../canon/harnesses/quota-hold.js";
+import { describeHarnessPoolAccount } from "../../gateway/harness-pool/edits.js";
 import { readHarnessPoolRecord } from "../../gateway/harness-pool/list-store.js";
 import {
   formatOtherProjectRefusalReason,
@@ -32,6 +33,8 @@ import {
   resolveHarnessPoolAccountOtherProject,
 } from "../../gateway/harness-pool/other-pools.js";
 import { type LoopbackGatewayClient, withLoopbackGateway } from "../../gateway/loopback/client.js";
+import { resolvePlayerOneCodingAgentDir } from "../agent-paths.js";
+import { ensureAuthProfileStore } from "../auth-profiles.js";
 import { HARNESS_NAME_PATTERN } from "../harness-scope.js";
 import { readRunOperatorText } from "../run-operator-text.js";
 import { askForAccess } from "./permission-request-tool.js";
@@ -100,11 +103,27 @@ export type HarnessPoolsToolContext = {
   operatorDeviceTurn?: OperatorDeviceTurn;
   /** Resolves project ownership for the operator's approval card (default reads the gateway's pool/project stores). */
   resolveOtherProject?: (harness: string, profileId: string) => OtherProjectAccountInfo | undefined;
+  /**
+   * The account as the card names it, read in the gateway: `harnesses.pool.add`'s refusal of another project's account
+   * names none of it to an agent (default reads the auth store).
+   */
+  describeAccount?: (profileId: string) => AccountFacts | undefined;
 };
+
+type AccountFacts = { provider: string; label?: string; phrase: BillingPhrase; fingerprint?: string };
 
 function defaultResolveOtherProjectForCard(harness: string, profileId: string): OtherProjectAccountInfo | undefined {
   const poolId = readHarnessPoolRecord(harness)?.poolId;
   return resolveHarnessPoolAccountOtherProject(poolId, profileId);
+}
+
+function defaultDescribeAccountForCard(profileId: string): AccountFacts | undefined {
+  const store = ensureAuthProfileStore(resolvePlayerOneCodingAgentDir());
+  if (!Object.hasOwn(store.profiles, profileId)) {
+    return undefined;
+  }
+  const { provider, label, phrase, fingerprint } = describeHarnessPoolAccount(store, profileId);
+  return { provider, phrase, ...(label ? { label } : {}), ...(fingerprint ? { fingerprint } : {}) };
 }
 
 function ok(data: Record<string, unknown>) {
@@ -280,9 +299,9 @@ async function add(ctx: HarnessPoolsToolContext, agentId: string, harness: strin
         : ` ${name}'s models come from ${providersOf(view)}, so it serves ${name} only once its model chain names one of ${account.provider}'s models.`;
   // Always let harnesses.pool.add decide what confirmation is needed: it refuses both other-project accounts (plan
   // or billing) and same-project billing accounts without writing, so we raise one card covering every required yes.
-  let added: { changed: boolean; list: ListEntry[] };
+  let added: { changed: boolean; list: ListEntry[]; inOtherProject?: boolean };
   try {
-    added = await rpc<{ changed: boolean; list: ListEntry[] }>("harnesses.pool.add", {
+    added = await rpc<{ changed: boolean; list: ListEntry[]; inOtherProject?: boolean }>("harnesses.pool.add", {
       harness,
       profileId,
       ...(position !== undefined ? { position } : {}),
@@ -293,11 +312,21 @@ async function add(ctx: HarnessPoolsToolContext, agentId: string, harness: strin
       return err("not_found", `No account ${profileId}. Use action=list to see the account ids.`);
     }
     if (refusal?.details.code === "harness_pool_account_in_other_project") {
-      const provider = account?.provider ?? refusal.details.provider ?? "";
-      const label = account?.label ?? refusal.details.label ?? profileId;
+      let facts: AccountFacts | undefined;
+      if (!account) {
+        try {
+          facts = (ctx.describeAccount ?? defaultDescribeAccountForCard)(profileId);
+        } catch {
+          facts = undefined;
+        }
+      }
+      const provider = account?.provider ?? facts?.provider ?? refusal.details.provider ?? "";
+      const label = account?.label ?? facts?.label ?? refusal.details.label ?? profileId;
       const phrase: BillingPhrase =
-        account?.phrase ?? (isBillingPhrase(refusal.details.phrase) ? refusal.details.phrase : "in_your_plan");
-      const fingerprint = account?.fingerprint ?? refusal.details.fingerprint;
+        account?.phrase ??
+        facts?.phrase ??
+        (isBillingPhrase(refusal.details.phrase) ? refusal.details.phrase : "in_your_plan");
+      const fingerprint = account?.fingerprint ?? facts?.fingerprint ?? refusal.details.fingerprint;
       let otherInfo: OtherProjectAccountInfo | undefined;
       try {
         otherInfo = (ctx.resolveOtherProject ?? defaultResolveOtherProjectForCard)(harness, profileId);
@@ -335,6 +364,9 @@ async function add(ctx: HarnessPoolsToolContext, agentId: string, harness: strin
           otherProject,
           harnessProject,
           otherProjectReason,
+          // Unresolved, no pool owns it: [] then, so a card raised then is asked again once a pool does.
+          ...(resolvedInfo.accountPoolIds ? { otherPoolIds: resolvedInfo.accountPoolIds } : {}),
+          ...(resolvedInfo.harnessPoolId ? { harnessPoolId: resolvedInfo.harnessPoolId } : {}),
           ...(position !== undefined ? { position } : {}),
           ...(fingerprint ? { fingerprint } : {}),
           ...(account?.routerAccount?.type ? { routerType: account.routerAccount.type } : {}),
@@ -416,7 +448,9 @@ async function add(ctx: HarnessPoolsToolContext, agentId: string, harness: strin
     profileId,
     changed: added.changed,
     list: await refreshedList(harness, added.list),
-    note: `${added.changed ? `${displayLabel} is in ${name}'s accounts now` : `${displayLabel} was already there`}; it ${account?.canBill ? `bills (${bills(account.phrase)}), with the operator's yes` : "cannot bill"}. It applies from ${name}'s next request.${elsewhere}`,
+    note: added.inOtherProject
+      ? `${added.changed ? `${displayLabel} is in ${name}'s list now` : `${displayLabel} was already there`}, with the operator's yes, but it belongs to another project: ${name} uses only the accounts of its own pool (Default Pool's when it is bound to none), so it may never be used.`
+      : `${added.changed ? `${displayLabel} is in ${name}'s accounts now` : `${displayLabel} was already there`}; it ${account?.canBill ? `bills (${bills(account.phrase)}), with the operator's yes` : "cannot bill"}. It applies from ${name}'s next request.${elsewhere}`,
   });
 }
 

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { HarnessPoolRequestChange } from "./permission-requests-harness-pool.js";
 import {
   PERMISSION_REQUEST_KINDS,
   describePermissionRequest,
@@ -84,9 +85,30 @@ describe("the harness-pool card", () => {
       otherProject: "Orion",
       harnessProject: "Alpha",
       otherProjectReason: "anthropic:other belongs to Orion, not Alpha (Claude Code).",
+      otherPoolIds: ["orion-pool"],
+      harnessPoolId: "default",
     });
     if (!parsed.ok) {
       throw new Error(parsed.reason);
+    }
+    expect(parsed.change).toMatchObject({ otherPoolIds: ["orion-pool"], harnessPoolId: "default" });
+    // Pool ids are ids, nothing else.
+    for (const bad of [{ otherPoolIds: "orion-pool" }, { otherPoolIds: ["Orion Pool"] }, { harnessPoolId: "a b" }]) {
+      expect(
+        normalizePermissionRequestChange({
+          kind: "harness-pool",
+          harness: "claude",
+          harnessLabel: "Claude Code",
+          profileId: "anthropic:other",
+          provider: "anthropic",
+          label: "External Sign-In",
+          phrase: "in_your_plan",
+          code: "harness_pool_account_in_other_project",
+          otherProject: "Orion",
+          harnessProject: "Alpha",
+          ...bad,
+        }).ok,
+      ).toBe(false);
     }
     expect(parsed.change).toMatchObject({
       kind: "harness-pool",
@@ -109,6 +131,29 @@ describe("the harness-pool card", () => {
     );
     expect(approvedOutcome).toContain("another project");
     expect(approvedOutcome).not.toContain("Orion");
+    // Stored, never promised as used: the harness uses only its own pool's accounts.
+    expect(approvedOutcome).toContain("may never be used");
+    expect(approvedOutcome).not.toContain("uses it in the list's order");
+    expect(asked).toContain("may never be used");
+    expect(asked).not.toContain("uses it by itself");
+    const billingAsked = describePermissionRequest(
+      { requester: "Nova", target: "Nova", self: true },
+      { ...(parsed.change as HarnessPoolRequestChange), phrase: "pay_per_use" },
+    );
+    expect(billingAsked).toContain("bills per use");
+    expect(billingAsked).toContain("may never be used");
+    // Same-project cards keep their words.
+    const sameProject = normalizePermissionRequestChange(ADD);
+    if (!sameProject.ok) {
+      throw new Error(sameProject.reason);
+    }
+    expect(
+      describePermissionRequestOutcome(
+        { requester: "Nova", target: "Nova", self: true },
+        sameProject.change,
+        "approved",
+      ),
+    ).toContain("uses it in the list's order");
     const deniedOutcome = describePermissionRequestOutcome(
       { requester: "Nova", target: "Nova", self: true },
       parsed.change,

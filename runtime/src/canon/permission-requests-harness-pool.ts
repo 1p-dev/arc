@@ -45,10 +45,15 @@ export type HarnessPoolRequestChange = {
   harnessProject?: string;
   /** Reason naming both projects when adding from another project. */
   otherProjectReason?: string;
+  /** The Account Pools the account belonged to instead when the card was raised, by id: names can repeat, ids cannot. */
+  otherPoolIds?: string[];
+  /** The pool the harness was bound to when the card was raised, by id (`default` when none). */
+  harnessPoolId?: string;
 };
 
 const FINGERPRINT = /^[a-z]+:[0-9a-f]{16}$/u;
 const ID = /^[^\s]{1,200}$/u;
+const POOL_ID = /^[a-z0-9][a-z0-9._-]{0,119}$/u;
 
 function line(raw: unknown, max: number): string | undefined {
   const text = typeof raw === "string" ? raw.trim() : "";
@@ -98,7 +103,24 @@ export function normalizeHarnessPoolRequestChange(
   if (raw.otherProjectReason !== undefined && !otherProjectReason) {
     return { ok: false, reason: "otherProjectReason is a short single-line reason" };
   }
-  const isOtherProject = Boolean(code || otherProject || harnessProject || otherProjectReason);
+  const otherPoolIds = raw.otherPoolIds;
+  if (
+    otherPoolIds !== undefined &&
+    !(
+      Array.isArray(otherPoolIds) &&
+      otherPoolIds.length <= 50 &&
+      otherPoolIds.every((id) => typeof id === "string" && POOL_ID.test(id))
+    )
+  ) {
+    return { ok: false, reason: "otherPoolIds are the account's pools by id" };
+  }
+  const harnessPoolId = raw.harnessPoolId;
+  if (harnessPoolId !== undefined && !(typeof harnessPoolId === "string" && POOL_ID.test(harnessPoolId))) {
+    return { ok: false, reason: "harnessPoolId is the harness's pool by id" };
+  }
+  const isOtherProject = Boolean(
+    code || otherProject || harnessProject || otherProjectReason || otherPoolIds || harnessPoolId,
+  );
   if (isOtherProject && (!otherProject || !harnessProject)) {
     return {
       ok: false,
@@ -148,6 +170,8 @@ export function normalizeHarnessPoolRequestChange(
       ...(otherProject ? { otherProject } : {}),
       ...(harnessProject ? { harnessProject } : {}),
       ...(otherProjectReason ? { otherProjectReason } : {}),
+      ...(otherPoolIds !== undefined ? { otherPoolIds: [...(otherPoolIds as string[])] } : {}),
+      ...(harnessPoolId !== undefined ? { harnessPoolId } : {}),
     },
   };
 }
@@ -165,8 +189,14 @@ export function describeHarnessPoolChangeAsked(change: HarnessPoolRequestChange)
       : change.otherProject
         ? ` (from ${change.otherProject})`
         : "";
+  // Another project's account is stored, but a harness uses only its own pool's accounts (Default Pool's side when it
+  // is bound to none), so the card does not promise it is used.
+  const notUsed = `; while it belongs to another project, ${change.harnessLabel} uses only its own pool's accounts, so it may never be used`;
   if (change.otherProject && !phraseCanBill(change.phrase)) {
-    return `add the account ${change.label}${projectNote} to ${change.harnessLabel}'s accounts, so that ${change.harnessLabel} uses it by itself in the list's order`;
+    return `add the account ${change.label}${projectNote} to ${change.harnessLabel}'s list${notUsed}`;
+  }
+  if (change.otherProject) {
+    return `add the account ${change.label}${projectNote}, which ${billingWords(change.phrase)}, to ${change.harnessLabel}'s list${notUsed}`;
   }
   return `add the account ${change.label}${projectNote}, which ${billingWords(change.phrase)}, to ${change.harnessLabel}'s accounts, so that ${change.harnessLabel} uses it by itself in the list's order`;
 }
@@ -180,8 +210,8 @@ export function describeHarnessPoolRequestOutcome(
   const fromProject = change.otherProject ? " (from another project)" : "";
   switch (status) {
     case "approved":
-      if (change.otherProject && !phraseCanBill(change.phrase)) {
-        return `The operator approved your request: ${change.label}${fromProject} is in ${change.harnessLabel}'s accounts, and ${change.harnessLabel} uses it in the list's order. Continue the task.`;
+      if (change.otherProject) {
+        return `The operator approved your request: ${change.label}${fromProject} is in ${change.harnessLabel}'s list, but ${change.harnessLabel} uses only its own pool's accounts, so it may never be used. Continue the task.`;
       }
       return `The operator approved your request: ${change.label}${fromProject} is in ${change.harnessLabel}'s accounts, and ${change.harnessLabel} uses it in the list's order; it ${billingWords(change.phrase)}. Continue the task.`;
     case "denied":
