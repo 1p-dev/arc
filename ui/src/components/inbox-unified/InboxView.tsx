@@ -336,11 +336,12 @@ export function InboxView({
   if (entryId && !split) {
     const found = list.findRow(entryId);
     return (
-      <div ref={rootRef} className="flex h-full min-h-0 flex-col">
+      <div ref={rootRef} className="flex h-full min-h-0 flex-1 flex-col">
         <InboxTopBar
           title={entryTitle || found?.row.subject || ""}
           onBack={onBack}
           controls={form === "phone" ? null : controls}
+          wrapControls={form === "page"}
           onOpenPage={onOpenPage}
           onClose={onClose}
         />
@@ -391,11 +392,12 @@ export function InboxView({
       );
     }
     detailNode = (
-      <div className="flex h-full min-h-0 flex-col">
+      <div className="flex min-h-0 flex-1 flex-col">
         <InboxTopBar
           title={title}
           onBack={backFromDetail}
           controls={form === "phone" || split ? null : controls}
+          wrapControls={form === "page" && !split}
           onOpenPage={split ? undefined : onOpenPage}
           onClose={split ? undefined : onClose}
         />
@@ -438,7 +440,7 @@ export function InboxView({
   const scroller = (
     <div
       ref={boxRef}
-      className={form === "phone" ? "relative" : "relative min-h-0 flex-1"}
+      className={form === "phone" ? "relative" : "relative flex min-h-0 flex-1 flex-col"}
       onPointerEnter={hold}
       onPointerLeave={release}
       onFocus={hold}
@@ -454,7 +456,7 @@ export function InboxView({
         </button>
       ) : null}
       {/* On the phone the sheet scrolls the list with its readouts below, so the list has no scroller of its own. */}
-      <div ref={listScrollRef} className={form === "phone" ? "px-2" : "h-full overflow-y-auto px-2 scrollbar-none"}>
+      <div ref={listScrollRef} className={form === "phone" ? "px-2" : "min-h-0 flex-1 overflow-y-auto px-2 scrollbar-none"}>
         {listBody}
       </div>
       {/* Rows pass under the top bar through a quiet fade, never a hard cut (ui-surfaces, Edges and dividers).
@@ -500,7 +502,7 @@ export function InboxView({
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="flex min-h-0 flex-1 flex-col">
       {form === "phone" ? (
         // The sheet scrolls the list: the top bar stays at its top, as on the panel, and rows thin out under it through
         // the scroll-edge fade (ui-surfaces, Edges and dividers).

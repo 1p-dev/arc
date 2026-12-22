@@ -57,6 +57,8 @@ export type EntryCard = {
   description: string;
   /** The body's words and its cards. */
   body: { markdown: string; uiIds: string[] };
+  /** Current entry revision when known, so controls reset when a revision lands. */
+  revision?: number | null;
   askedMs: number | null;
   /** The agent changed the entry: `revisions` holds the earlier versions, newest first. */
   updated: { ms: number | null; previous: EntryCardPrevious } | null;
@@ -128,7 +130,11 @@ export function entryCardOf(thread: OperatorInboxThreadResult | null, request: I
   const tagline = text(req.tagline);
   const oneLiner = tagline && !sameWords(tagline, question) ? tagline : "";
   const context = text(req.context);
-  const bodySource = thread?.body ?? (req.body && typeof req.body === "object" ? (req.body as { markdown?: unknown; uiIds?: unknown }) : null);
+  const reqRevision = typeof req.revision === "number" && Number.isFinite(req.revision) ? req.revision : null;
+  const threadRevision = typeof thread?.revision === "number" && Number.isFinite(thread.revision) ? thread.revision : null;
+  const reqNewerThanThread = reqRevision !== null && threadRevision !== null && reqRevision > threadRevision;
+  const reqBody = req.body && typeof req.body === "object" ? (req.body as { markdown?: unknown; uiIds?: unknown }) : null;
+  const bodySource = reqNewerThanThread ? (reqBody ?? thread?.body) : (thread?.body ?? reqBody);
   const markdown = text(bodySource?.markdown);
   const description =
     context && !sameWords(context, oneLiner) && !sameWords(context, question) ? descriptionLinks(context, markdown) : "";
@@ -163,7 +169,7 @@ export function entryCardOf(thread: OperatorInboxThreadResult | null, request: I
   const ordered = recommendation && labels.includes(recommendation) ? [recommendation, ...labels.filter((l) => l !== recommendation)] : labels;
   const options = ordered.map((label) => ({ label, ...details.get(label) }));
 
-  return { question, oneLiner, description, body: { markdown, uiIds }, askedMs: msOf(req.createdAt), updated, options, recommendation };
+  return { question, oneLiner, description, body: { markdown, uiIds }, revision: reqRevision ?? threadRevision, askedMs: msOf(req.createdAt), updated, options, recommendation };
 }
 
 /** Settled (in History): any status but pending, or an answer or dismissal already stamped. Live arc's own rule. */

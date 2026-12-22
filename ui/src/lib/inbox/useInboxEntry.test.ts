@@ -417,6 +417,40 @@ describe("useInboxEntry", () => {
     }
   });
 
+  it("re-reads when the asking chat finishes a turn while Explain more is pending, even without arc.changed", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const r = rig({
+        id: "req-1",
+        status: "pending",
+        explainRequestedAt: "2026-12-21T11:40:29.000Z",
+        source: { kind: "agent", agentId: "main", sessionKey: SESSION },
+      });
+      const { result } = renderHook(() => useInboxEntryFrom(r.sources, { entryId: "req-1", allProjects: false }));
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      const before = r.reads().length;
+
+      // Another chat ending does not trigger a re-read.
+      act(() => r.emitChat({ runId: "other-run", sessionKey: "agent:other:main", seq: 1, state: "final" }));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(INBOX_REREAD_DELAY_MS + 10);
+      });
+      expect(r.reads().length).toBe(before);
+
+      // The asking chat finishes its Explain more turn and updated the entry to revision 2 (without arc.changed).
+      r.bump();
+      delete r.server.request.explainRequestedAt;
+      r.server.request.body = { markdown: "## What happened\nDetailed explanation." };
+      act(() => r.emitChat(chatEnd("explain-run", "final", "I've added the full picture.")));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(INBOX_REREAD_DELAY_MS + 10);
+      });
+      await waitFor(() => expect(result.current.thread?.revision).toBe(2));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("shows a new entry as loading at once, never the last entry's thread", async () => {
     const r = rig({ id: "x", status: "pending" });
     const { result, rerender } = renderHook((p: { id: string }) => useInboxEntryFrom(r.sources, { entryId: p.id, allProjects: false }), {

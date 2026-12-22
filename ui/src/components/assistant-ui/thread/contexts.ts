@@ -18,12 +18,12 @@ import type { PreviewUrlOpenTarget, WorkspaceOpenTarget } from "./markdown";
 export const HiddenSystemNoticesContext = createContext<readonly string[]>([]);
 
 /**
- * The composer as an Inbox entry's reply box (Thread's `entrySheet`): the entry card's column and shape instead of the
- * chat's raised pill. "joined" before any reply, when the card and the box are one sheet and the box is its foot under
- * a hairline; "apart" once there is a conversation, when the box is a card of its own of the same width. Null (the
- * default) is every chat's own composer, unchanged.
+ * The composer as an Inbox entry's reply box (Thread's `entrySheet`): a plain hairline-bordered field in the entry's
+ * own reading column instead of the chat's raised pill. "left" aligns it with the left-aligned entry on the desktop
+ * Inbox page; "center" centres it in the modal (and standalone views). Null (the default) is every chat's own
+ * composer, unchanged.
  */
-export type ComposerSheet = "joined" | "apart" | null;
+export type ComposerSheet = "left" | "center" | null;
 export const ComposerSheetContext = createContext<ComposerSheet>(null);
 
 /**
@@ -36,8 +36,9 @@ export const ComposerSheetContext = createContext<ComposerSheet>(null);
 export type PictureFrame = { capClass: string; opensInModal: boolean };
 export const PictureFrameContext = createContext<PictureFrame | null>(null);
 
-/** The column an entry's reply box stands in: the card's, `min(720, pane - 32)` (the thread's 720 and its 16px inset). */
+/** The column an entry's reply box stands in: centred in the modal (`min(720, pane - 32)`), or left-aligned 40px from the list on the desktop page. */
 export const ENTRY_SHEET_COLUMN_CLASS = "px-4 w-full max-w-[752px] mx-auto";
+export const ENTRY_SHEET_PAGE_COLUMN_CLASS = "pl-10 pr-6 w-full max-w-[784px]";
 
 /** True when the thread renders in a squeezed column (the side-chat next to a
  *  wide preview pane). Message components consume this to drop layout that

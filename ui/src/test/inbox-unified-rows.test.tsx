@@ -98,7 +98,13 @@ import { location, openPanel, openRow, renderInboxApp, resetFakeInboxList, row, 
 import { getAgentAvatarUrl } from "@/lib/agentAvatar";
 import { openInbox } from "@/lib/inbox/inbox-open";
 import { whenLabel } from "@/components/inbox-unified/inbox-items";
-import { INBOX_PANEL_WIDTH } from "@/components/inbox-unified/InboxSurfaces";
+import {
+  INBOX_PANEL_ENTRY_HEIGHT,
+  INBOX_PANEL_ENTRY_WIDTH,
+  INBOX_PANEL_LIST_HEIGHT,
+  INBOX_PANEL_LIST_WIDTH,
+  INBOX_PANEL_MAX_HEIGHT,
+} from "@/components/inbox-unified/InboxSurfaces";
 
 function emitWebAlert(payload: unknown) {
   for (const handler of mocks.listeners.get("notification.web.alert") ?? []) handler(payload);
@@ -316,13 +322,27 @@ describe("The Inbox panel's place", () => {
     expect(panel.closest("[data-player-one-modal-layer]")).toHaveClass("z-50");
   });
 
-  it("is 90% of the window wide and 88% tall, still clear of its edges (Frank, 18 Dec 2026: a bit bigger)", () => {
+  it("sizes to content for the list (760 × fit-content, max 88vh) and widens for an open entry (816 × 88vh)", async () => {
+    setInboxEntries([entry("request-size", { question: "Check modal sizes?" })]);
     renderInboxApp();
     openPanel();
     const panel = document.querySelector("[data-inbox-panel]") as HTMLElement;
-    expect(panel.style.height).toBe("88vh");
-    // jsdom's style parser drops `min()`, so the width is read from what the panel is given.
-    expect(INBOX_PANEL_WIDTH).toBe("min(90vw, calc(100vw - 64px))");
+    expect(panel).toHaveAttribute("data-inbox-panel-mode", "list");
+    expect(panel).toHaveClass("h-fit", "max-h-[88vh]");
+    expect(panel.style.maxHeight).toBe(INBOX_PANEL_MAX_HEIGHT);
+    // jsdom's style parser drops `min()` and `fit-content`, so those values are pinned via the exported constants.
+    expect(INBOX_PANEL_LIST_WIDTH).toBe("min(760px, calc(100vw - 64px))");
+    expect(INBOX_PANEL_LIST_HEIGHT).toBe("fit-content");
+    expect(INBOX_PANEL_ENTRY_WIDTH).toBe("min(816px, calc(100vw - 64px))");
+    expect(INBOX_PANEL_ENTRY_HEIGHT).toBe("88vh");
+    expect(INBOX_PANEL_MAX_HEIGHT).toBe("88vh");
+
+    openRow("entry:request-size");
+    await screen.findByTestId("inbox-entry-view");
+    expect(panel).toHaveAttribute("data-inbox-panel-mode", "entry");
+    expect(panel).toHaveClass("h-[88vh]", "max-h-[88vh]");
+    expect(panel.style.height).toBe(INBOX_PANEL_ENTRY_HEIGHT);
+    expect(panel.style.maxHeight).toBe(INBOX_PANEL_MAX_HEIGHT);
   });
 });
 

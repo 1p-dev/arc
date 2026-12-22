@@ -32,6 +32,7 @@ import { ChatModelProvider } from "@/contexts/ChatModelContext";
 import { ProjectProvider } from "@/contexts/ProjectContext";
 import { SessionProvider } from "@/contexts/SessionContext";
 import { VoiceSettingsProvider } from "@/contexts/VoiceSettingsContext";
+import { closeInbox, openInbox, resetInboxPanelForTests } from "@/lib/inbox/inbox-open";
 
 const surface = vi.hoisted(() => ({ mobile: false }));
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => surface.mobile }));
@@ -189,6 +190,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  resetInboxPanelForTests();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   surface.mobile = false;
@@ -308,6 +310,25 @@ describe("Share and the gear beside the input", () => {
     expect((await screen.findByTestId("controls")).textContent).toBe("menu");
   });
 
+  it("hides the gear dock while the Inbox modal is open and restores it on close, keeping the gear mounted", async () => {
+    threadWidth(1168);
+    renderThread();
+    expect((await screen.findByTestId("controls")).textContent).toBe("strip");
+    const strip = screen.getByTestId("strip");
+    expect(dock()).not.toHaveClass("hidden");
+
+    act(() => openInbox());
+    expect(dock()).toHaveClass("hidden");
+    expect(screen.getByTestId("strip")).toBe(strip);
+
+    act(() => openInbox("req-1"));
+    expect(dock()).toHaveClass("hidden");
+
+    act(() => closeInbox());
+    expect(dock()).not.toHaveClass("hidden");
+    expect(screen.getByTestId("strip")).toBe(strip);
+  });
+
   it("stand beside a read-only chat's note, centred on the note's line", async () => {
     threadWidth(1168);
     renderThread({ readOnly: true });
@@ -330,13 +351,13 @@ describe("the dock's copies of the composer's column", () => {
     const thread = read("components/assistant-ui/thread/Thread.tsx");
     expect(composer).toContain(`"px-3 w-full max-w-[${COMPOSER_COLUMN_MAX_PX}px] mx-auto"`);
     expect(composer).toContain(`"${COMPOSER_FOOT}"`);
-    expect(composer).toContain("const flat = sidebarHidden || squeezed || isMobile || (inSidekickPanel && !!started);");
-    // An Inbox entry's reply box takes the entry card's column in both, from the one constant.
-    expect(composer).toContain(`: sheet ? ENTRY_SHEET_COLUMN_CLASS : "px-3 w-full max-w-[${COMPOSER_COLUMN_MAX_PX}px] mx-auto"`);
+    expect(composer).toContain("const flat = sheet ? isMobile : sidebarHidden || squeezed || isMobile || (inSidekickPanel && !!started);");
+    // An Inbox entry's reply box takes the entry's column in both, from the shared constants.
+    expect(composer).toContain(`: sheet ? sheetColumnClass : "px-3 w-full max-w-[${COMPOSER_COLUMN_MAX_PX}px] mx-auto"`);
     expect(thread).toContain(
-      `const composerColumnClass = composerFlat ? "px-0 w-full" : compact ? "px-1 w-full" : entrySheet ? ENTRY_SHEET_COLUMN_CLASS : "px-3 w-full max-w-[${COMPOSER_COLUMN_MAX_PX}px] mx-auto";`,
+      `const composerColumnClass = composerFlat ? "px-0 w-full" : compact ? "px-1 w-full" : entrySheet ? entryColumnClass : "px-3 w-full max-w-[${COMPOSER_COLUMN_MAX_PX}px] mx-auto";`,
     );
-    expect(thread).toContain("const composerFlat = sidebarHidden || !!squeezed || isMobile || (sidekickPanel && messageCount > 0);");
+    expect(thread).toContain("const composerFlat = entrySheet ? isMobile : sidebarHidden || !!squeezed || isMobile || (sidekickPanel && messageCount > 0);");
     // The read-only note's column, which the dock takes in a read-only chat.
     expect(thread).toContain(`"mx-auto w-full max-w-[${COMPOSER_COLUMN_MAX_PX}px] px-3 pb-3 text-center text-xs text-muted-foreground"`);
   });

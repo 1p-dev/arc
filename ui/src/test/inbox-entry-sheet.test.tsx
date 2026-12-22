@@ -1,13 +1,12 @@
 /** @vitest-environment jsdom */
 
 /**
- * An Inbox entry and its reply box as one width and one shape (Frank, 18 Dec 2026: "two floating containers really -
- * maybe at least same width?"; option C of the mockups). The real Thread and composer, mounted as the entry view mounts
- * them (`entrySheet`, the card as `emptyNotice` and in `leading`):
- * - before any reply the card and the box are one sheet: the card's bottom square, the box its foot with square top
- *   corners under a hairline, both in the card's column (`min(720, pane - 32)`);
- * - once there is a conversation they split: the card is its own card again (D-1217, the conversation never inside it)
- *   and the box is a card of the same column and the card's 16px corners;
+ * An Inbox entry and its reply box sit flat in one column (21 Dec 2026 rework):
+ * - no card container (`rounded-2xl bg-card shadow-surface` dropped) and no vertical centring (`justify-start`);
+ * - the scroll area (`flex-1 min-h-0`) ends above the `shrink-0` composer area so the composer never overlaps content;
+ * - the reply box is a plain field (`rounded-xl border border-border bg-transparent shadow-none`) in the entry's column
+ *   (centred `max-w-[752px]` in the modal, left-aligned `pl-10 pr-6 max-w-[784px]` on the page), even when preview tabs
+ *   set `overrideHidden` behind the Inbox modal;
  * - the avatars stay inside the column, even where a chat would hang them outside it (the panel);
  * - the control: the same Thread outside an entry keeps the chat's raised pill in its 795px column, and its avatars.
  */
@@ -26,10 +25,19 @@ import { AudioRecordingProvider } from "@/contexts/AudioRecordingContext";
 import { ChatModelProvider } from "@/contexts/ChatModelContext";
 import { ProjectProvider } from "@/contexts/ProjectContext";
 import { SessionProvider } from "@/contexts/SessionContext";
+import { SIDEBAR_COLLAPSE_DEFAULT_VALUE } from "@/contexts/SidebarCollapseContext";
 import { VoiceSettingsProvider } from "@/contexts/VoiceSettingsContext";
 import type { EntryCard } from "@/lib/inbox/inbox-entry-thread";
 
+const sidebarState = vi.hoisted(() => ({ overrideHidden: false }));
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
+vi.mock("@/contexts/SidebarCollapseContext", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/contexts/SidebarCollapseContext")>();
+  return {
+    ...actual,
+    useSidebarCollapse: () => ({ ...actual.SIDEBAR_COLLAPSE_DEFAULT_VALUE, overrideHidden: sidebarState.overrideHidden }),
+  };
+});
 
 const NO_MESSAGES: ThreadMessageLike[] = [];
 const ONE_REPLY: ThreadMessageLike[] = [
@@ -47,7 +55,7 @@ const CARD: EntryCard = {
   recommendation: "",
 };
 
-function Card({ joined }: { joined: boolean }) {
+function Card({ align = "center" }: { align?: "left" | "center" }) {
   return (
     <InboxEntryCard
       card={CARD}
@@ -58,7 +66,7 @@ function Card({ joined }: { joined: boolean }) {
       canMarkUnread={false}
       onDismiss={() => {}}
       onMarkUnread={() => {}}
-      joined={joined}
+      align={align}
     />
   );
 }
@@ -79,22 +87,22 @@ function Chat({ messages, children }: { messages: ThreadMessageLike[]; children:
   );
 }
 
-async function mount(messages: ThreadMessageLike[], inEntry: boolean) {
+async function mount(messages: ThreadMessageLike[], inEntry: boolean, entryAlign: "left" | "center" = "center") {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const entryProps = inEntry
     ? {
-        centerOnEmpty: true,
         emptyNotice: (
-          <InboxEntryLeading conversation="none" messages={0} joined>
-            <Card joined />
+          <InboxEntryLeading conversation="none" messages={0} align={entryAlign}>
+            <Card align={entryAlign} />
           </InboxEntryLeading>
         ),
         leading: (
-          <InboxEntryLeading conversation="open" messages={messages.length}>
-            <Card joined={false} />
+          <InboxEntryLeading conversation="open" messages={messages.length} align={entryAlign}>
+            <Card align={entryAlign} />
           </InboxEntryLeading>
         ),
         entrySheet: true,
+        entryAlign,
         openAtTop: true,
       }
     : {};
@@ -136,6 +144,7 @@ const classes = (el: Element | null) => (el?.getAttribute("class") ?? "").split(
 const originalScrollTo = Object.getOwnPropertyDescriptor(Element.prototype, "scrollTo");
 const originalClientWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
 beforeEach(() => {
+  sidebarState.overrideHidden = SIDEBAR_COLLAPSE_DEFAULT_VALUE.overrideHidden;
   // jsdom has no scrollTo; the thread's viewport calls it from frame and observer callbacks.
   Element.prototype.scrollTo = vi.fn() as unknown as typeof Element.prototype.scrollTo;
   // The panel's width: room enough that a chat hangs its avatars outside the 720 column.
@@ -150,44 +159,81 @@ afterEach(async () => {
 });
 
 describe("an Inbox entry and its reply box, before any reply", () => {
-  it("are one sheet: the card's bottom square, the box its foot under a hairline, both in the card's column", async () => {
-    await mount(NO_MESSAGES, true);
+  it("sit flat from the top with a plain hairline reply box in the same column, never overlapping the scroll area", async () => {
+    await mount(NO_MESSAGES, true, "center");
 
     const card = screen.getByTestId("inbox-entry-card");
-    expect(card).toHaveAttribute("data-joined");
-    expect(classes(card)).toContain("rounded-b-none");
-    // The card's column: the thread's 720 inside 16px each side, as the box's.
-    expect(classes(screen.getByTestId("inbox-entry-leading"))).toContain("px-4");
-    expect(classes(screen.getByTestId("inbox-entry-leading"))).not.toContain("pb-4");
+    expect(classes(card)).toContain("max-w-[720px]");
+    expect(classes(card)).not.toContain("bg-card");
+    expect(classes(card)).not.toContain("shadow-surface");
+    expect(classes(card)).not.toContain("rounded-2xl");
+
+    // Top-aligned, not vertically centred, with the scroll viewport ending above a shrink-0 composer area.
+    const dropzone = document.querySelector<HTMLElement>(".dropzone-mesh");
+    expect(classes(dropzone)).toContain("justify-start");
+    expect(classes(dropzone)).not.toContain("justify-center");
+    const transcriptRegion = document.querySelector<HTMLElement>("[data-chat-transcript-region]");
+    expect(classes(transcriptRegion)).toEqual(expect.arrayContaining(["flex-1", "min-h-0"]));
+    const viewport = transcriptRegion?.querySelector<HTMLElement>(".overflow-y-auto");
+    expect(viewport).not.toBeNull();
+    expect(viewport?.style.flexGrow).toBe("1");
+    expect(classes(screen.getByTestId("inbox-entry-leading"))).toEqual(expect.arrayContaining(["shrink-0", "pb-4"]));
+    const composerArea = document.querySelector<HTMLElement>("[data-thread-composer-area]");
+    expect(classes(composerArea)).toContain("shrink-0");
 
     const root = box();
-    expect(classes(root)).toEqual(expect.arrayContaining(["rounded-2xl", "rounded-t-none", "border-t-border", "shadow-surface"]));
-    expect(classes(root)).not.toContain("rounded-[40px]");
+    expect(classes(root)).toEqual(expect.arrayContaining(["rounded-xl", "border", "border-border", "bg-transparent", "shadow-none"]));
+    expect(classes(root)).not.toContain("bg-card");
+    expect(classes(root)).not.toContain("shadow-surface");
     expect(classes(root)).not.toContain("shadow-raised");
-    expect(classes(column(root))).toEqual(expect.arrayContaining(["px-4", "max-w-[752px]"]));
+    expect(classes(root)).not.toContain("rounded-[40px]");
+    expect(classes(column(root))).toEqual(expect.arrayContaining(["px-4", "max-w-[752px]", "mx-auto"]));
     expect(classes(column(root))).not.toContain("max-w-[795px]");
+  });
+
+  it("keeps the entry and composer left-aligned on the desktop page", async () => {
+    await mount(NO_MESSAGES, true, "left");
+
+    const card = screen.getByTestId("inbox-entry-card");
+    expect(classes(card)).toContain("max-w-[720px]");
+    expect(classes(card)).not.toContain("mx-auto");
+
+    const root = box();
+    expect(classes(column(root))).toEqual(expect.arrayContaining(["pl-10", "pr-6", "max-w-[784px]"]));
+    expect(classes(column(root))).not.toContain("mx-auto");
+  });
+
+  it("keeps the composer in the entry column even when preview tabs hide the sidebar behind the modal", async () => {
+    sidebarState.overrideHidden = true;
+    await mount(NO_MESSAGES, true, "center");
+
+    const root = box();
+    expect(classes(root)).toEqual(expect.arrayContaining(["rounded-xl", "border-border", "bg-transparent", "shadow-none"]));
+    expect(classes(root)).not.toContain("border-t");
+    expect(classes(column(root))).toEqual(expect.arrayContaining(["px-4", "max-w-[752px]", "mx-auto"]));
+    expect(classes(column(root))).not.toContain("px-0");
   });
 });
 
 describe("an Inbox entry and its reply box, once there is a conversation", () => {
-  it("split: the card its own card again, the box a card of the same column and corners", async () => {
-    await mount(ONE_REPLY, true);
+  it("keeps both flat and aligned in the same column, with the conversation outside the entry", async () => {
+    await mount(ONE_REPLY, true, "center");
 
     const card = screen.getByTestId("inbox-entry-card");
-    expect(card).not.toHaveAttribute("data-joined");
-    expect(classes(card)).not.toContain("rounded-b-none");
-    // The conversation is never inside the card.
+    expect(classes(card)).not.toContain("bg-card");
+    expect(classes(card)).not.toContain("shadow-surface");
+    // The conversation is never inside the entry section.
     expect(card.closest("[data-message-id]")).toBeNull();
 
     const root = box();
-    expect(classes(root)).toEqual(expect.arrayContaining(["rounded-2xl", "shadow-surface"]));
+    expect(classes(root)).toEqual(expect.arrayContaining(["rounded-xl", "border", "border-border", "bg-transparent", "shadow-none"]));
     expect(classes(root)).not.toContain("rounded-t-none");
     expect(classes(root)).not.toContain("rounded-[40px]");
     expect(classes(column(root))).toContain("max-w-[752px]");
   });
 
-  it("keeps the avatars inside the card's column, where a chat of the same width hangs them outside it", async () => {
-    await mount(ONE_REPLY, true);
+  it("keeps the avatars inside the entry's column, where a chat of the same width hangs them outside it", async () => {
+    await mount(ONE_REPLY, true, "center");
     expect(screen.getByText("Hold it until Monday, please.")).toBeInTheDocument();
     expect(document.querySelector('[class*="-mr-11"]')).toBeNull();
   });
