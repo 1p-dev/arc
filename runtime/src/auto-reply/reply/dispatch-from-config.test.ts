@@ -161,7 +161,8 @@ vi.mock("../../acp/runtime/session-meta.js", () => ({
   readAcpSessionEntry: acpMocks.readAcpSessionEntry,
   upsertAcpSessionMeta: acpMocks.upsertAcpSessionMeta,
 }));
-vi.mock("../../acp/runtime/registry.js", () => ({
+vi.mock("../../acp/runtime/registry.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../acp/runtime/registry.js")>()),
   requireAcpRuntimeBackend: acpMocks.requireAcpRuntimeBackend,
 }));
 // Every harness session runs only through Arc's endpoint, or does not start (`acp/control-plane/harness-endpoint.ts`,
