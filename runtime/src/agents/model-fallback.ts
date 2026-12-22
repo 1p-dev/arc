@@ -75,6 +75,7 @@ import {
   shouldPreserveTransientCooldownProbeSlot,
   shouldUseTransientCooldownProbeSlot,
 } from "./failover-policy.js";
+import { fixtureProviderPassesPoolFence } from "./fixture-pool-fence.js";
 import type { ModelInputType } from "./model-catalog.js";
 import {
   createModelFallbackFailureError,
@@ -1989,10 +1990,12 @@ export async function runWithModelFallback<T>(params: {
         });
         break;
       }
+      // A fixture provider is passed over by the pool's fence alone (`fixture-pool-fence.ts`); a payer set, a turn
+      // refusal or a router-connection-only provider still applies to it.
+      const fixturePassesFence = fixtureProviderPassesPoolFence(candidate.provider, params.cfg);
       if (
         (candidateAllowedProfiles !== undefined ||
-          hasHardPoolFence ||
-          poolFenced ||
+          ((hasHardPoolFence || poolFenced) && !fixturePassesFence) ||
           offForTurn ||
           routerConnectionOnlyProvider) &&
         profileIds.length === 0

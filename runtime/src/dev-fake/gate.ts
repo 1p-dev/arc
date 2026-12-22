@@ -44,3 +44,19 @@ export function isKubernetesPod(env: Env = process.env): boolean {
 export function isDevFakeChannelEnabled(env: Env = process.env): boolean {
   return isDevFakeProviderEnabled(env) && !isKubernetesPod(env);
 }
+
+const LISTENING_PORT_KEY = Symbol.for("player-one.dev-fake.listeningPort");
+
+/**
+ * Record the port this process's own fake model server is listening on (`dev-fake/index.ts`, once `listen` succeeds).
+ * Kept on `globalThis` so every module graph in the process reads the same value.
+ */
+export function recordDevFakeListeningPort(port: number | undefined): void {
+  (globalThis as Record<symbol, unknown>)[LISTENING_PORT_KEY] = port;
+}
+
+/** The port this process's fake model server is listening on, or undefined when it is not listening. */
+export function devFakeListeningPort(): number | undefined {
+  const port = (globalThis as Record<symbol, unknown>)[LISTENING_PORT_KEY];
+  return typeof port === "number" ? port : undefined;
+}

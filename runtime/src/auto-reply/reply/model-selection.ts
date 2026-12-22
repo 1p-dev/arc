@@ -7,6 +7,7 @@ import {
 import { clearSessionAuthProfileOverride } from "../../agents/auth-profiles/session-override.js";
 import { resolveContextTokensForModel } from "../../agents/context.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../../agents/defaults.js";
+import { fixtureProviderPassesPoolFence } from "../../agents/fixture-pool-fence.js";
 import type { ModelCatalogEntry } from "../../agents/model-catalog.js";
 import {
   buildConfiguredModelCatalog,
@@ -551,7 +552,11 @@ export async function createModelSelectionState(params: {
       ? modelRefFor(storedOverride.provider || defaultProvider, parsedStored.model, cfg)
       : null;
     let storedPinOutsideHardPool = false;
-    if (normalizedStoredOverride && isPoolListFenced(activePoolId)) {
+    if (
+      normalizedStoredOverride &&
+      isPoolListFenced(activePoolId) &&
+      !fixtureProviderPassesPoolFence(normalizedStoredOverride.provider, cfg)
+    ) {
       const { ensureAuthProfileStore } = await import("../../agents/auth-profiles.runtime.js");
       const poolStore = ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
       const pinUse = storedPinOrderUse(
