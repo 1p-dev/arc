@@ -46,7 +46,10 @@ vi.mock("../../agents/providers/retarget/stores.js", async (importOriginal) => {
     liveRetargetStores: () => ({ readConfig: async () => await actual.liveRetargetStores().readConfig() }),
   };
 });
-vi.mock("../../agents/providers/retarget/retarget.js", () => ({
+vi.mock("../../agents/providers/retarget/retarget.js", async (importOriginal) => ({
+  // The removal's empty-order check runs for real on this test's 1p.json.
+  authOrderLeftEmpty: (await importOriginal<typeof import("../../agents/providers/retarget/retarget.js")>())
+    .authOrderLeftEmpty,
   checkDisconnect: vi.fn(async () => ({ from: "", counts: {}, total: 0, references: [], unread: [], fingerprint: "" })),
   disconnectCountsLine: () => "",
   // The account check: nothing depends on the account in these tests.
