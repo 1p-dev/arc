@@ -42,6 +42,7 @@ import {
 } from "../../agents/routing/active-pool.js";
 import { logJobIgnoresSubagentsModel, logModelRouteDecision } from "../../agents/routing/decision-log.js";
 import { resolvePoolAllowedHarnessesPolicy } from "../../agents/routing/pools-store.js";
+import { recommendedModelAfterRefusal } from "../../agents/routing/router.js";
 import { holdRunOperatorText, RUN_OPERATOR_WORDS_WHERE } from "../../agents/run-operator-text.js";
 import { countActiveDescendantRunsSince, listDescendantRunsForRequester } from "../../agents/subagent-registry.js";
 import { resolveAttemptThinking } from "../../agents/thinking-resolution.js";
@@ -455,20 +456,21 @@ export async function runCronIsolatedAgentTurn(params: {
   }
 
   const sessionProjectId = readSessionProjectId(agentSessionKey);
+  // What this fire is, for the router: its agent, its session and the cron
+  // scope, so its agent's own models and a rule for scheduled jobs decide its
+  // first model and its fallbacks alike (Frank, 2026-11-16).
+  const routingContext = cronRoutingContext({
+    agentId,
+    sessionKey: agentSessionKey,
+    fromScheduler: params.messageOrigin !== "hook",
+    ...sessionRowRoutingPoolInput(cronSession.sessionEntry),
+    ...(sessionProjectId ? { projectId: sessionProjectId } : {}),
+  });
   const resolvedModelSelection = await resolveCronModelSelection({
     cfg: params.cfg,
     cfgWithAgentDefaults,
     sessionEntry: cronSession.sessionEntry,
-    // What this fire is, for the router: its agent, its session and the cron
-    // scope, so its agent's own models and a rule for scheduled jobs decide its
-    // first model and its fallbacks alike (Frank, 2026-11-16).
-    routingContext: cronRoutingContext({
-      agentId,
-      sessionKey: agentSessionKey,
-      fromScheduler: params.messageOrigin !== "hook",
-      ...sessionRowRoutingPoolInput(cronSession.sessionEntry),
-      ...(sessionProjectId ? { projectId: sessionProjectId } : {}),
-    }),
+    routingContext,
     payload: params.job.payload,
     isGmailHook,
     runsInChat: params.job.sessionTarget === "current" || params.job.sessionTarget.startsWith("session:"),
@@ -844,6 +846,14 @@ export async function runCronIsolatedAgentTurn(params: {
       fallbackCompaction.includePendingInputTokens(estimateModelFallbackPendingInputTokens(promptText));
       let fallbackAttemptIndex = 0;
       let turnPersisted = false;
+      const nextRecommendedModel =
+        resolvedModelSelection.decidedBy === "route" && !payloadFallbacks
+          ? recommendedModelAfterRefusal({
+              cfg: cfgWithAgentDefaults,
+              context: routingContext,
+              ref: { provider, model },
+            })
+          : undefined;
       const fallbackResult = await runWithModelFallback({
         cfg: cfgWithAgentDefaults,
         provider,
@@ -870,6 +880,7 @@ export async function runCronIsolatedAgentTurn(params: {
         // its fallbacks follow it; when a pin chose it, the route's own first
         // model leads the fallbacks (the walk drops the one already tried).
         fallbacksOverride: payloadFallbacks ?? cronFallbacks(resolvedModelSelection),
+        ...(nextRecommendedModel ? { nextRecommendedModel } : {}),
         sessionInputTokens: fallbackCompaction.getProjectedInputTokens(),
         getProjectedInputTokens: fallbackCompaction.getProjectedInputTokens,
         // oxlint-disable-next-line typescript/unbound-method -- the compaction controller is a closure-backed object literal with no `this`.
@@ -1050,6 +1061,7 @@ export async function runCronIsolatedAgentTurn(params: {
             requireExplicitMessageTarget: toolPolicy.requireExplicitMessageTarget,
             disableMessageTool: toolPolicy.disableMessageTool,
             allowTransientCooldownProbe: runOptions?.allowTransientCooldownProbe,
+            ...(runOptions?.onModelRefusal ? { onModelRefusal: runOptions.onModelRefusal } : {}),
             abortSignal: combineModelFallbackAbortSignals(abortSignal, runOptions?.signal),
             // A run queued behind a busy chat must not start once the job has
             // timed out or been stopped: it would write the prompt into the

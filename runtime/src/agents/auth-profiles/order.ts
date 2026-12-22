@@ -27,7 +27,7 @@ import {
 } from "./credential-state.js";
 import { isAbsentDirectSubscriptionProfile, isCredentialExtensionInstalled } from "./extension-ready.js";
 import { getActiveModelCooldown, isProfileModelInCooldown } from "./model-cooldowns.js";
-import { dedupeProfileIds, listProfilesForProvider } from "./profiles.js";
+import { dedupeProfileIds, listProfilesForProvider } from "./provider-profiles.js";
 import { type AccountUse, type OnlyWhenPickedRefusal, partitionRoutableProfiles } from "./routability.js";
 import type { AuthProfileStore } from "./types.js";
 import { clearExpiredCooldowns, isProfileInCooldown, resolveProfileUnusableUntil } from "./usage.js";

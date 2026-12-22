@@ -150,7 +150,12 @@ import { formatRouteDropReason, routeDropCause } from "../agents/routing/drop-re
 import { resolveLiveSessionPoolId, sameActivePoolId } from "../agents/routing/live-session-pool.js";
 import { DEFAULT_ACCOUNT_POOL_ID, isPoolListFenced } from "../agents/routing/pools-store.js";
 import { deriveRoutingContextFromSessionKey } from "../agents/routing/providers.js";
-import { resolveRoute, resolveRouteFallbacksForTurn } from "../agents/routing/router.js";
+import {
+  recommendationNotOffered,
+  recommendedModelAfterRefusal,
+  resolveRoute,
+  resolveRouteFallbacksForTurn,
+} from "../agents/routing/router.js";
 import { resolvedPoolOfRoute, sessionRowRoutingPoolInput } from "../agents/routing/session-pool-rule.js";
 import { isAuthorizedSessionAgent } from "../agents/session-agent-authority.js";
 import { buildWorkspaceSkillSnapshot } from "../agents/skills.js";
@@ -160,7 +165,12 @@ import { normalizeSpawnedRunMetadata } from "../agents/spawned-context.js";
 import { resolveAgentTimeoutMs } from "../agents/timeout.js";
 import { readTurnOrigin } from "../agents/turn-origin.js";
 import { ensureAgentWorkspace } from "../agents/workspace.js";
-import { buildFallbackAttemptSummaries, buildFallbackReasonSummary } from "../auto-reply/fallback-state.js";
+import {
+  buildFallbackAttemptSummaries,
+  buildFallbackReasonSummary,
+  notOfferedAttempt,
+  notOfferedNotice,
+} from "../auto-reply/fallback-state.js";
 import { extractModelDirective } from "../auto-reply/model.js";
 import {
   runMemoryReminderIfNeeded,
@@ -250,7 +260,11 @@ import {
 import { buildTeamChatModelText } from "../sessions/team-chat.js";
 import { sanitizeForLog } from "../terminal/ansi.js";
 import { isChatGenerationTrashed } from "../trash/store.js";
-import { resolveGatewayMessageChannel, resolveMessageChannel } from "../utils/message-channel.js";
+import {
+  isInternalMessageChannel,
+  resolveGatewayMessageChannel,
+  resolveMessageChannel,
+} from "../utils/message-channel.js";
 import { isTelephonyRoutingScope } from "../voice/telephony/routing-scope.js";
 import {
   announceExternalTurnTranscript,
@@ -566,6 +580,7 @@ function runAgentAttempt(params: {
   storePath?: string;
   sessionGenerationWriteGuard: SessionGenerationWriteGuard;
   allowTransientCooldownProbe?: boolean;
+  onModelRefusal?: "leave" | "leave-after-accounts";
   allowedProfileIds?: readonly string[];
   /** The walk's `operatorPickedModel` for this attempt (`ModelFallbackRunOptions`). */
   operatorPickedModel?: boolean;
@@ -860,6 +875,7 @@ function runAgentAttempt(params: {
     agentDir: params.agentDir,
     allowGatewaySubagentBinding: params.opts.allowGatewaySubagentBinding,
     allowTransientCooldownProbe: params.allowTransientCooldownProbe,
+    ...(params.onModelRefusal ? { onModelRefusal: params.onModelRefusal } : {}),
     onAgentEvent: params.onAgentEvent,
     bootstrapPromptWarningSignaturesSeen,
     bootstrapPromptWarningSignature,
@@ -2939,6 +2955,11 @@ async function agentCommandInternalAdmitted(
         ...(isTelephonyRoutingScope(runContext.routing?.scope) ? { telephonyTurn: true } : {}),
       });
       opts.onTurnUseContext?.(runTurnContext);
+      // Only a turn on the recommendation moves to the provider's next model: a pin or a model named for this run stays.
+      const followsRecommendation = !pinRan && typeof opts.model !== "string" && typeof opts.provider !== "string";
+      const nextRecommendedModel = !followsRecommendation
+        ? undefined
+        : recommendedModelAfterRefusal({ cfg, context: routingContext, ref: { provider, model } });
       const fallbackResult = await runWithModelFallback({
         cfg,
         provider,
@@ -2972,6 +2993,7 @@ async function agentCommandInternalAdmitted(
             ? { namedProfileId: activePinnedProfileId }
             : {}),
         fallbacksOverride: effectiveFallbacksOverride,
+        ...(nextRecommendedModel ? { nextRecommendedModel } : {}),
         // The explainer's trace is the whole turn: what compile already
         // skipped (ignored by you, switched off by you, flagged) leads the
         // runtime walk's own skips and failures.
@@ -3063,6 +3085,7 @@ async function agentCommandInternalAdmitted(
             storePath,
             sessionGenerationWriteGuard,
             allowTransientCooldownProbe: runOptions?.allowTransientCooldownProbe,
+            ...(runOptions?.onModelRefusal ? { onModelRefusal: runOptions.onModelRefusal } : {}),
             ...(runOptions?.allowedProfileIds !== undefined ? { allowedProfileIds: runOptions.allowedProfileIds } : {}),
             ...(runOptions?.operatorPickedModel ? { operatorPickedModel: true } : {}),
             ...(!poolChangedOnSwitch && activePinnedProfileId ? { pinnedProfileId: activePinnedProfileId } : {}),
@@ -3144,10 +3167,47 @@ async function agentCommandInternalAdmitted(
       // for the attempt-level error card the fallbackPending suppression
       // withheld. The auto-reply runner (agent-runner.ts) emits the same
       // event for channel turns; this is the webchat/agent-RPC leg.
+      // A turn that started on the provider's next model, because the connection doesn't offer the recommended one,
+      // says the same, once per chat: the chat's row remembers what it was told.
+      const movedOnTheWay = fallbackProvider !== provider || fallbackModel !== model;
+      const notOffered =
+        followsRecommendation && !movedOnTheWay && !resolvedTerminalFailure
+          ? recommendationNotOffered({ cfg, context: routingContext, ref: { provider, model } })
+          : undefined;
+      const askedFor = notOffered ?? { provider, model };
+      const fallbackAttempts = notOffered ? [notOfferedAttempt(notOffered)] : fallbackResult.attempts;
+      const recommendationMoved = fallbackAttempts.some((attempt) => attempt.recommendationMoved);
+      const askedRef = `${askedFor.provider}/${askedFor.model}`;
+      const servedRef = `${fallbackProvider}/${fallbackModel}`;
+      const alreadyTold =
+        sessionEntry?.fallbackNoticeSelectedModel === askedRef && sessionEntry.fallbackNoticeActiveModel === servedRef;
+      if (recommendationMoved && !resolvedTerminalFailure && !alreadyTold && sessionKey && storePath) {
+        const told: Partial<SessionEntry> = {
+          fallbackNoticeSelectedModel: askedRef,
+          fallbackNoticeActiveModel: servedRef,
+          fallbackNoticeReason: buildFallbackReasonSummary(fallbackAttempts),
+          ...(isInternalMessageChannel(messageChannel)
+            ? {}
+            : {
+                repinNotice: notOfferedNotice({
+                  asked: askedFor,
+                  served: { provider: fallbackProvider, model: fallbackModel },
+                }),
+              }),
+        };
+        await mutateSessionStoreEntry({
+          storePath,
+          sessionKey,
+          mutate: (current) => (current ? { ...current, ...told } : undefined),
+        });
+        if (sessionEntry) {
+          Object.assign(sessionEntry, told);
+        }
+      }
       if (
         !resolvedTerminalFailure &&
-        (fallbackProvider !== provider || fallbackModel !== model) &&
-        fallbackResult.attempts.length > 0
+        (movedOnTheWay || (notOffered !== undefined && !alreadyTold)) &&
+        fallbackAttempts.length > 0
       ) {
         emitAgentEvent({
           runId,
@@ -3155,17 +3215,17 @@ async function agentCommandInternalAdmitted(
           stream: "lifecycle",
           data: {
             phase: "fallback",
-            selectedProvider: provider,
-            selectedModel: model,
+            selectedProvider: askedFor.provider,
+            selectedModel: askedFor.model,
             activeProvider: fallbackProvider,
             activeModel: fallbackModel,
             promoted: fallbackPromoted,
-            reasonSummary: buildFallbackReasonSummary(fallbackResult.attempts),
-            attemptSummaries: buildFallbackAttemptSummaries(fallbackResult.attempts, {
-              chosenRef: `${provider}/${model}`,
+            reasonSummary: buildFallbackReasonSummary(fallbackAttempts),
+            attemptSummaries: buildFallbackAttemptSummaries(fallbackAttempts, {
+              chosenRef: askedRef,
               priorTrace: routeDroppedTraceSteps(route.dropped),
             }),
-            attempts: fallbackResult.attempts,
+            attempts: fallbackAttempts,
           },
         });
       }

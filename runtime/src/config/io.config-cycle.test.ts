@@ -72,8 +72,11 @@ describe("config/io and config/config cycle guard", () => {
     expect(typeof config.readConfigFileSnapshotForWrite).toBe("function");
   });
 
-  it("does not import config/config.ts transitively from config/io.ts", async () => {
-    const chain = await shortestChain("src/config/io.ts", "src/config/config.ts");
-    expect(chain, `circular import back to config/config.ts: ${chain?.join(" -> ")}`).toBeNull();
-  });
+  it.each(["src/config/config.ts", "src/config/mutate.ts"])(
+    "does not import %s transitively from config/io.ts",
+    async (target) => {
+      const chain = await shortestChain("src/config/io.ts", target);
+      expect(chain, `circular import back to ${target}: ${chain?.join(" -> ")}`).toBeNull();
+    },
+  );
 });

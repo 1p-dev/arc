@@ -1,4 +1,5 @@
 import { formatFallbackAttemptReason } from "../agents/model-fallback.js";
+import { modelNotOfferedText } from "../agents/model-not-offered.js";
 import { explainDisplacement, formatFallbackNotice, type TraceReason, type TraceStep } from "../canon/displacement.js";
 import type { SessionEntry } from "../config/sessions.js";
 import { formatProviderModelRef } from "./model-runtime.js";
@@ -44,6 +45,34 @@ function attemptsToTraceSteps(
     steps.push({ ref: servedRef, outcome: "served" });
   }
   return steps;
+}
+
+/** The recommended model stood aside before the turn, its connection not offering it: told as the refusal it is. */
+export function notOfferedAttempt(ref: { provider: string; model: string }): RuntimeFallbackAttempt {
+  return {
+    provider: ref.provider,
+    model: ref.model,
+    error: modelNotOfferedText(ref.provider, ref.model),
+    reason: "model_not_found",
+    recommendationMoved: true,
+  };
+}
+
+/**
+ * The chat's one-time notice (`repinNotice`) for a recommended model its connection doesn't offer, for a channel or the
+ * API, whose replies carry that notice whatever the verbose level. The web app shows the fallback itself.
+ */
+export function notOfferedNotice(params: {
+  asked: { provider: string; model: string };
+  served: { provider: string; model: string };
+}): NonNullable<SessionEntry["repinNotice"]> {
+  const { asked, served } = params;
+  return {
+    oldModel: formatProviderModelRef(asked.provider, asked.model),
+    newModel: formatProviderModelRef(served.provider, served.model),
+    reason: modelNotOfferedText(asked.provider, asked.model),
+    at: Date.now(),
+  };
 }
 
 export function buildFallbackReasonSummary(attempts: RuntimeFallbackAttempt[]): string {

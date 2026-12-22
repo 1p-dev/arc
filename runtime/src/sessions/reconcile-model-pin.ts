@@ -25,6 +25,7 @@ import { ensureAuthProfileStore } from "../agents/auth-profiles/store.js";
 import type { AuthProfileStore } from "../agents/auth-profiles/types.js";
 import { evaluateAvailability, type EvaluateAvailabilityDeps } from "../agents/availability/evaluate.js";
 import { modelKey } from "../agents/model-key.js";
+import { modelNotOfferedText } from "../agents/model-not-offered.js";
 import { normalizeProviderIdForAuth } from "../agents/provider-id.js";
 import {
   discoveredRowsServingCanonical,
@@ -36,7 +37,12 @@ import {
 } from "../agents/providers/virtual-account-adapter.js";
 import { chatRoutingContext } from "../agents/routing/chat-context.js";
 import type { RepinNotice, TemporaryFallbackNotice } from "../agents/routing/route-decision.js";
-import { type ResolvedRoute, resolveProviderConnectivity, resolveRoute } from "../agents/routing/router.js";
+import {
+  nearestOfferedModel,
+  type ResolvedRoute,
+  resolveProviderConnectivity,
+  resolveRoute,
+} from "../agents/routing/router.js";
 import type { ResolvedPoolRef } from "../agents/routing/session-pool-rule.js";
 import { readOperatorIgnoredModelKeys } from "../agents/routing/store.js";
 import type { AvailabilityQuery, AvailabilityReasonCode, AvailabilityVerdict } from "../canon/availability-verdict.js";
@@ -592,6 +598,23 @@ export function reconcileSessionModelPinDetailed(params: {
             resolvedPool: params.resolvedPool,
             deps: params.deps,
           });
+          // A model the connection doesn't offer moves within its own provider while that has one to offer: the default
+          // may lead with another provider, which is not what the person picked.
+          if (
+            verdict.reason === "model_not_served_by_account" &&
+            defaultRoute.primary?.provider.toLowerCase() !== pin.provider.toLowerCase()
+          ) {
+            const nearest = nearestOfferedModel({
+              cfg: params.cfg,
+              store,
+              poolId: params.resolvedPool?.poolId ?? params.poolId,
+              provider: pin.provider,
+              model: pin.model,
+            });
+            if (nearest) {
+              return { ...nearest, profileId: undefined };
+            }
+          }
           if (defaultRoute.source === "none") {
             return undefined;
           }
@@ -618,7 +641,10 @@ export function reconcileSessionModelPinDetailed(params: {
         const repinNotice: RepinNotice = {
           oldModel: pinnedRef,
           newModel: nextRef,
-          reason: verdict.explanation,
+          reason:
+            verdict.reason === "model_not_served_by_account"
+              ? modelNotOfferedText(pin.provider, pin.model)
+              : verdict.explanation,
           at: params.persistRepin === false ? stableNoticeAt : now,
         };
         if (params.persistRepin === false && !sameModelTarget) {

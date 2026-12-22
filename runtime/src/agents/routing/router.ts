@@ -2,9 +2,11 @@ import type { AvailabilityReasonCode, AvailabilityVerdict } from "../../canon/av
 import { isProviderSwitchedOff, resolveOperatorDisabledProviderIds } from "../../canon/availability.js";
 import { type ChainEntryHarness, isChainEntryHarness, splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
 import { isFixtureProvider } from "../../canon/fixture-providers.js";
+import { MODEL_ACCOUNT_REFUSAL_TTL_MS } from "../../canon/model-account-refusal.js";
 import { rowDropReason } from "../../canon/model-routability.js";
 import { isProviderExtensionInstalled } from "../../canon/provider-extension-installed.js";
 import { isLiveDiscoveredChatProvider } from "../../canon/routing-kinds.js";
+import { blendedPricePerMillion } from "../../catalog/catalogue-format.js";
 import { curatedModelsForRole, isCuratedChatUnsupported } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { ModelRoutingConfig, RoutingListRef, RoutingNeed, RoutingRule } from "../../config/types.model-routing.js";
@@ -40,6 +42,7 @@ import {
 } from "../model-selection.js";
 import { normalizeProviderId } from "../provider-id.js";
 import { isDelegatedManualOnly } from "../providers/discovered-model-metadata.js";
+import { everyAccountDeclinesModel } from "../providers/model-declined-by-accounts.js";
 import { readProviders } from "../providers/store.js";
 import { isTestHarnessProviderEnabled, TEST_HARNESS_PROVIDER_ID } from "../test-harness/catalog.js";
 import {
@@ -51,7 +54,13 @@ import {
   UNREADABLE_ACTIVE_POOL_ID,
 } from "./active-pool.js";
 import { type ChainAccountFacts, readChainAccountFacts, resetChainAccountFacts } from "./chain-accounts.js";
-import { type ChatRowJudge, chatRowJudge, noteChatNeedsOk, readChatAccountFacts } from "./chat-row-routability.js";
+import {
+  type ChatRowJudge,
+  chatRowJudge,
+  noteChatNeedsOk,
+  readChatAccountFacts,
+  readChatRowJudge,
+} from "./chat-row-routability.js";
 import { emitRouteEvent } from "./events.js";
 import {
   type KeptOutProviders,
@@ -92,6 +101,7 @@ import {
   getRouteActivation,
   getSessionRouteEntry,
   maintainRoutingStore,
+  modelRefusedSince,
   purgeStaleUnavailable,
   readAllowedModelKeys,
   readNotRoutableModelKeys,
@@ -541,6 +551,10 @@ type PrimedCatalog = {
   rankedModelsByProvider?: Map<string, string[]>;
   /** Keys with catalogue grades (so flagship selection ranks graded generalists strictly above ungraded rows). */
   gradedKeys?: Set<string>;
+  /** Blended price per 1M tokens of each model whose price is known (canon of the cost grade). */
+  prices?: Map<string, number>;
+  /** How each graded model stands among its provider's: its power grade, then its release date. */
+  standings?: Map<string, { power: number; releasedAt: string }>;
   /** Keys whose price is unknown (must not rank ahead of graded, priced generalists). */
   costUnknownKeys?: Set<string>;
   /** Keys marked `manualOnly` in the catalogue (explicit selection only; excluded from implicit defaults). */
@@ -637,6 +651,8 @@ export async function primeRouterCatalog(cfg?: PlayerOneConfig): Promise<void> {
     const inputs = new Map<string, ModelInputType[]>();
     const firstModelByProvider = new Map<string, string>();
     const gradedKeys = new Set<string>();
+    const prices = new Map<string, number>();
+    const standings = new Map<string, { power: number; releasedAt: string }>();
     const costUnknownKeys = new Set<string>();
     const manualOnlyKeys = new Set<string>();
     // Flagship pick per provider, best tier wins: recommended (0) beats
@@ -652,9 +668,12 @@ export async function primeRouterCatalog(cfg?: PlayerOneConfig): Promise<void> {
       }
       if (entry.grades) {
         gradedKeys.add(key);
+        standings.set(key, { power: entry.grades.provider?.power ?? 0, releasedAt: entry.releasedAt ?? "" });
       }
       if (entry.costUnknown === true) {
         costUnknownKeys.add(key);
+      } else if (entry.cost) {
+        prices.set(key, blendedPricePerMillion(entry.cost));
       }
       if (Array.isArray(entry.input) && entry.input.length > 0) {
         inputs.set(key, entry.input);
@@ -709,6 +728,8 @@ export async function primeRouterCatalog(cfg?: PlayerOneConfig): Promise<void> {
         ]),
       ),
       gradedKeys,
+      prices,
+      standings,
       costUnknownKeys,
       manualOnlyKeys,
       signature,
@@ -1374,6 +1395,8 @@ function compileRoutes(cfg: PlayerOneConfig): CompiledRoutes {
 const IMPLICIT_DEFAULT_PREFERRED_PROVIDERS = ["anthropic", "openai-codex"] as const;
 const KEYLESS_CURATED_PROVIDER_IDS = new Set(["anthropic", "openai", "openai-codex"]);
 const IMPLICIT_DEFAULT_CHAIN_CAP = 3;
+/** How long the recommendation steps aside after its provider refused it, before one turn asks again. */
+const RECOMMENDATION_RETRY_MS = MODEL_ACCOUNT_REFUSAL_TTL_MS;
 
 /**
  * A config row is a connection of its own unless it is one of the keyless
@@ -2261,6 +2284,7 @@ function implicitDefaultChain(params: {
     store = null;
   }
   const unavailable = params.unavailable ?? NO_MODELS;
+  const refusedAtDispatch = compileRoutes(cfg).retryableUnavailable;
   const effectiveOrder = effectiveProviderOrderForPool(activePool, params.providerOrder, store);
   // Providers the active pool's own list holds, Default's included (D-1207). Outside a hard payer fence a provider
   // with no stored profile at all (keyless) also counts, as `providerServesChatInPool` says.
@@ -2300,16 +2324,189 @@ function implicitDefaultChain(params: {
         ...(topVerdict.level === "account" && topVerdict.needsOk ? { needsOk: true as const } : {}),
       });
     }
-    const flagship =
+    const lead =
       topVerdict && !topVerdict.routable && judge
         ? flagshipForProvider(cfg, providerId, (model) => !judge({ provider: providerId, model }).routable)
         : top;
-    if (!flagship || unavailable.has(modelKey(providerId, flagship))) {
+    // The provider refused its lead, or no account of it offers the model: its next model answers instead, before any
+    // other provider is asked. A model the operator ignored still rests the provider.
+    const declines = (model: string): boolean =>
+      connectionDeclinesModel({ cfg, store, provider: providerId, model, poolId: activePool?.id });
+    const leadDeclined = lead !== undefined && declines(lead);
+    const flagship =
+      lead && leadDeclined
+        ? (nextModelBelow(
+            providerId,
+            lead,
+            (model) =>
+              unavailable.has(modelKey(providerId, model)) ||
+              declines(model) ||
+              judge?.({ provider: providerId, model }).routable === false,
+          ) ?? lead)
+        : lead;
+    if (!flagship) {
+      continue;
+    }
+    // A refusal more than a day old no longer holds the lead back: this turn asks for it again.
+    const askAgain = flagship === lead && !leadDeclined && refusedAtDispatch.has(modelKey(providerId, flagship));
+    if (unavailable.has(modelKey(providerId, flagship)) && !askAgain) {
       continue;
     }
     refs.push({ provider: providerId, model: flagship });
   }
   return { refs, raw: refs.map((ref) => modelKey(ref.provider, ref.model)), dropped };
+}
+
+/** Whether the provider refused the model within the last day, or no account a chat may use by itself offers it. */
+function connectionDeclinesModel(params: {
+  cfg: PlayerOneConfig;
+  store: AuthProfileStore | null;
+  poolId?: string;
+  provider: string;
+  model: string;
+}): boolean {
+  const { cfg, store, poolId, provider, model } = params;
+  const key = modelKey(provider, model);
+  return (
+    (compileRoutes(cfg).retryableUnavailable.has(key) &&
+      modelRefusedSince(key, Date.now() - RECOMMENDATION_RETRY_MS)) ||
+    everyAccountDeclinesModel({ cfg, store, provider, modelId: model, poolId })
+  );
+}
+
+/**
+ * The recommended model that `ref` answers for, when the turn follows the recommendation and its connection doesn't
+ * offer that model: what the chat tells the person, once. Undefined when `ref` is the recommendation itself, or
+ * anyone's choice.
+ */
+export function recommendationNotOffered(params: {
+  cfg: PlayerOneConfig | undefined;
+  context: RoutingContext;
+  ref: { provider: string; model: string };
+}): ModelRef | undefined {
+  const { context, ref } = params;
+  const cfg = params.cfg ?? {};
+  const route = resolveRoute({ cfg, context });
+  if (
+    route.source !== "platform" ||
+    modelKey(route.primary.provider, route.primary.model) !== modelKey(ref.provider, ref.model)
+  ) {
+    return undefined;
+  }
+  const { provider } = route.primary;
+  const store = readAccountsOrNull();
+  // The operator's switches alone: an account that doesn't list the lead is the very thing asked about.
+  const judge = modelSwitchJudge(compileRoutes(cfg));
+  const lead = flagshipForProvider(cfg, provider, (model) => !judge({ provider, model }).routable);
+  return lead &&
+    lead !== route.primary.model &&
+    connectionDeclinesModel({ cfg, store, poolId: route.poolId, provider, model: lead })
+    ? { provider, model: lead }
+    : undefined;
+}
+
+/**
+ * The provider's model to use when its lead cannot serve: the most capable one that costs no more than the lead, the
+ * newer of two equals. Read from the catalogue's own grades and prices, never from the order of its rows. A model with
+ * no grade, no known price or no agent use is never picked for the operator.
+ */
+function nextModelBelow(providerId: string, lead: string, exclude: (model: string) => boolean): string | undefined {
+  const limit = primedCatalog?.prices?.get(modelKey(providerId, lead));
+  let best: { model: string; power: number; releasedAt: string } | undefined;
+  for (const model of primedCatalog?.rankedModelsByProvider?.get(providerId) ?? []) {
+    const key = modelKey(providerId, model);
+    const standing = primedCatalog?.standings?.get(key);
+    const price = primedCatalog?.prices?.get(key);
+    const capabilities = primedCatalog?.capabilities.get(key);
+    if (
+      model === lead ||
+      !standing ||
+      price === undefined ||
+      limit === undefined ||
+      price > limit ||
+      isNonAgentic(capabilities) ||
+      capabilities?.chat === "unsupported" ||
+      isCuratedChatUnsupported(providerId, model) ||
+      exclude(model)
+    ) {
+      continue;
+    }
+    if (
+      !best ||
+      standing.power > best.power ||
+      (standing.power === best.power && standing.releasedAt > best.releasedAt)
+    ) {
+      best = { model, ...standing };
+    }
+  }
+  return best?.model;
+}
+
+function readAccountsOrNull(): AuthProfileStore | null {
+  try {
+    return ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The nearest model the same provider's accounts do offer, for a pick none of them lists: as capable as can be had for
+ * no more money. Undefined when there is none, or the catalogue no longer prices the picked model.
+ */
+export function nearestOfferedModel(params: {
+  cfg: PlayerOneConfig | undefined;
+  store: AuthProfileStore | null;
+  poolId?: string;
+  provider: string;
+  model: string;
+}): ModelRef | undefined {
+  const { cfg, store, provider, poolId } = params;
+  const unavailable = compileRoutes(cfg ?? {}).unavailable;
+  const judge = readChatRowJudge({ store });
+  const model = nextModelBelow(
+    provider,
+    params.model,
+    (id) =>
+      unavailable.has(modelKey(provider, id)) ||
+      !judge({ provider, model: id }).routable ||
+      everyAccountDeclinesModel({ cfg, store, provider, modelId: id, poolId }),
+  );
+  return model ? { provider, model } : undefined;
+}
+
+/**
+ * The model that takes over when a turn followed the recommendation (the
+ * implicit default) and `ref`, its provider's lead, is refused. Undefined when
+ * the route or the turn's model is anyone's choice: a rule, a pool's strategy,
+ * a saved default, a pick; or when the provider has no other model to give. The
+ * answer is read after the refusal is recorded, so it is the same model the next
+ * turn's route leads with; it never names another provider.
+ */
+export function recommendedModelAfterRefusal(params: {
+  cfg: PlayerOneConfig | undefined;
+  context: RoutingContext;
+  ref: { provider: string; model: string };
+}): (() => ModelRef | undefined) | undefined {
+  const { cfg, context, ref } = params;
+  const lead = (): (ModelRef & { poolId?: string }) | undefined => {
+    const route = resolveRoute({ cfg, context });
+    return route.source === "platform" ? { ...route.primary, poolId: route.poolId } : undefined;
+  };
+  const first = lead();
+  if (!first || modelKey(first.provider, first.model) !== modelKey(ref.provider, ref.model)) {
+    return undefined;
+  }
+  const store = readAccountsOrNull();
+  if (!nearestOfferedModel({ cfg, store, poolId: first.poolId, provider: first.provider, model: first.model })) {
+    return undefined;
+  }
+  return () => {
+    const next = lead();
+    return next?.provider === first.provider && next.model !== first.model
+      ? { provider: next.provider, model: next.model }
+      : undefined;
+  };
 }
 
 /**

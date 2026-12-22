@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import { makeAbortReason } from "../../agents/abort-reason.js";
+import { resolveRecommendationNotOffered } from "../../agents/agent-scope.js";
 import { resolveContextTokensForModel } from "../../agents/context.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../../agents/defaults.js";
 import { resolveModelAuthMode } from "../../agents/model-auth.js";
@@ -51,6 +52,8 @@ import {
   buildFallbackNotice,
   resolveFallbackTransition,
   shouldPromoteFallback,
+  notOfferedAttempt,
+  notOfferedNotice,
 } from "../fallback-state.js";
 import type { OriginatingChannelType, TemplateContext } from "../templating.js";
 import { resolveResponseUsageMode, type VerboseLevel } from "../thinking.js";
@@ -770,7 +773,7 @@ export async function runReplyAgent(params: {
       return finalizeWithFollowup(runOutcome.payload, queueKey, runFollowupTurn);
     }
 
-    const { runId, runResult, fallbackProvider, fallbackModel, fallbackAttempts, directlySentBlockKeys } = runOutcome;
+    const { runId, runResult, fallbackProvider, fallbackModel, directlySentBlockKeys } = runOutcome;
     let { didLogSentryStrip, autoCompactionCount } = runOutcome;
 
     if (
@@ -824,8 +827,26 @@ export async function runReplyAgent(params: {
       });
     }
     const verboseEnabled = resolvedVerboseLevel !== "off";
-    const selectedProvider = followupRun.run.provider;
-    const selectedModel = followupRun.run.model;
+    // The model asked for: the recommended one when the turn started on its provider's next model because the
+    // connection doesn't offer it. The chat says so once, as it does for a refusal during the turn.
+    const notOffered =
+      !followupRun.run.pickedModel && providerUsed === followupRun.run.provider && modelUsed === followupRun.run.model
+        ? resolveRecommendationNotOffered({
+            cfg: followupRun.run.config,
+            agentId: followupRun.run.agentId,
+            sessionKey: followupRun.run.sessionKey,
+            provider: providerUsed,
+            model: modelUsed,
+            ...(followupRun.run.resolvedPool
+              ? { resolvedPool: followupRun.run.resolvedPool }
+              : followupRun.run.poolId
+                ? { poolId: followupRun.run.poolId }
+                : {}),
+          })
+        : undefined;
+    const selectedProvider = notOffered?.provider ?? followupRun.run.provider;
+    const selectedModel = notOffered?.model ?? followupRun.run.model;
+    const fallbackAttempts = notOffered ? [notOfferedAttempt(notOffered)] : runOutcome.fallbackAttempts;
     const priorTrace = resolveRunPriorTrace(followupRun.run);
     const fallbackStateEntry = activeSessionEntry ?? (sessionKey ? activeSessionStore?.[sessionKey] : undefined);
     const fallbackTransition = resolveFallbackTransition({
@@ -843,6 +864,8 @@ export async function runReplyAgent(params: {
         .filter((until): until is number => typeof until === "number" && Number.isFinite(until));
       const nextTemporaryFallback =
         fallbackTransition.fallbackActive &&
+        // Not a passing trouble with a time to come back: the chat is on what its connection offers.
+        !fallbackAttempts.some((attempt) => attempt.recommendationMoved) &&
         fallbackTransition.nextState.selectedModel &&
         fallbackTransition.nextState.activeModel
           ? {
@@ -853,6 +876,18 @@ export async function runReplyAgent(params: {
               ...(soonestUntil.length > 0 ? { retryAt: Math.min(...soonestUntil) } : {}),
             }
           : undefined;
+      const channelNotice =
+        fallbackTransition.fallbackTransitioned &&
+        fallbackAttempts.some((attempt) => attempt.recommendationMoved) &&
+        !isInternalMessageChannel(sessionCtx.Surface ?? sessionCtx.Provider)
+          ? notOfferedNotice({
+              asked: { provider: selectedProvider, model: selectedModel },
+              served: { provider: providerUsed, model: modelUsed },
+            })
+          : undefined;
+      if (fallbackStateEntry && channelNotice) {
+        fallbackStateEntry.repinNotice = channelNotice;
+      }
       if (fallbackStateEntry) {
         fallbackStateEntry.fallbackNoticeSelectedModel = fallbackTransition.nextState.selectedModel;
         fallbackStateEntry.fallbackNoticeActiveModel = fallbackTransition.nextState.activeModel;
@@ -873,6 +908,7 @@ export async function runReplyAgent(params: {
             fallbackNoticeActiveModel: fallbackTransition.nextState.activeModel,
             fallbackNoticeReason: fallbackTransition.nextState.reason,
             temporaryFallback: nextTemporaryFallback,
+            ...(channelNotice ? { repinNotice: channelNotice } : {}),
           }),
         });
       }

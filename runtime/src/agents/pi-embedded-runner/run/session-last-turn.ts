@@ -58,6 +58,7 @@ const PER_TURN_FIELDS = [
   "preDispatchFallbackTransition",
   "fallbackTransition",
   "allowTransientCooldownProbe",
+  "onModelRefusal",
   "authProfileProbe",
   "discardAbortedTurnWithoutReply",
   "deferAttemptTimeoutLifecycle",

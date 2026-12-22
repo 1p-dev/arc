@@ -23,6 +23,9 @@ export type FallbackAttempt = {
    * passed over before dispatch (cooldown, capability, fit). The explainer's
    * trace reads `failed` vs `skipped` from this, never from the error text. */
   dispatched?: true;
+  /** The recommended model was refused and its provider's next one took over: the chat keeps following the
+   * recommendation, so this attempt never pins the model that answered. */
+  recommendationMoved?: true;
   /** Earliest recovery (epoch ms) for a clocked skip: the soonest cooldown
    * expiry among the provider's profiles. */
   until?: number;

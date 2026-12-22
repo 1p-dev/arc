@@ -322,6 +322,11 @@ export function doesReasonStopWalk(reason: FailoverReason | null | undefined): b
   return reason != null && REASON_POLICY[reason].stopsWalk;
 }
 
+/** The refusal is of the model itself, by the provider or by the account: the account's other models still serve. */
+export function isModelRefusalReason(reason: FailoverReason | null | undefined): boolean {
+  return reason === "model_not_found" || reason === "model_unavailable_on_account";
+}
+
 /** The model-fallback walk's rule: skip the provider's whole model family. */
 export function isPersistentProviderAuthReason(reason: FailoverReason | null | undefined): boolean {
   return reason != null && REASON_POLICY[reason].persistentProviderSkip;

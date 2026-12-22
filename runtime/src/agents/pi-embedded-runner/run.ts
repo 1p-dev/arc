@@ -8,7 +8,7 @@ import { CONTEXT_OVERFLOW_NOTICE, formatImpossibleFitNotice } from "../../canon/
 import { profilesRefusingModel } from "../../canon/model-account-refusal.js";
 import { PLAYER_ONE_PLAN_REST_REASON } from "../../canon/player-one-plans.js";
 import { assessProviderResult, verdictFromAssessment } from "../../canon/provider-result.js";
-import { rotatesWithoutBenching } from "../../canon/reason-policy.js";
+import { isModelRefusalReason, rotatesWithoutBenching } from "../../canon/reason-policy.js";
 import { clampEffortLevel } from "../../catalog/curated-models.js";
 import { assertEngramExecutionAdmission } from "../../engram/admission.js";
 import { ensureRuntimePluginsLoadedForAgent, resolveGenericPluginHookRunner } from "../../engram/runtime-policy.js";
@@ -3392,7 +3392,11 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                     transientRetriedProfiles.add(attemptProfileId);
                     continue;
                   }
-                  if (promptFailoverFailure && (await advanceAuthProfile(promptFailoverReason))) {
+                  // A refused recommendation is answered on the connection that refused it, by its provider's next
+                  // model: asking the next connection for the same model could move a plan's turn onto a key that bills.
+                  const leavesModelAtOnce =
+                    params.onModelRefusal === "leave" && promptFailoverReason === "model_not_found";
+                  if (promptFailoverFailure && !leavesModelAtOnce && (await advanceAuthProfile(promptFailoverReason))) {
                     logPromptFailoverDecision("rotate_profile");
                     if (!promptOutboundError) {
                       await maybeBackoffBeforeOverloadFailover(promptFailoverReason);
@@ -3414,7 +3418,10 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   // Throw FailoverError for prompt-side failover reasons when fallbacks
                   // are configured so outer model fallback can continue on overload,
                   // rate-limit, auth, or billing failures.
-                  if (fallbackConfigured && promptFailoverFailure) {
+                  if (
+                    promptFailoverFailure &&
+                    (fallbackConfigured || (params.onModelRefusal && isModelRefusalReason(promptFailoverReason)))
+                  ) {
                     const status = resolveFailoverStatus(promptFailoverReason ?? "unknown");
                     const promptCooldownUntil = promptFailureVerdict.cooldownUntil;
                     const promptRetryAfterMs =
@@ -3617,7 +3624,10 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                     );
                   }
 
-                  const rotated = await advanceAuthProfile(assistantFailoverReason);
+                  // As on the prompt side: the recommendation's refusal stays on the connection that gave it.
+                  const leavesModelAtOnce =
+                    params.onModelRefusal === "leave" && assistantFailoverReason === "model_not_found";
+                  const rotated = !leavesModelAtOnce && (await advanceAuthProfile(assistantFailoverReason));
                   if (rotated) {
                     logAssistantFailoverDecision("rotate_profile");
                     if (!outboundTransportFailure) {
@@ -3626,7 +3636,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                     continue;
                   }
 
-                  if (fallbackConfigured) {
+                  if (fallbackConfigured || (params.onModelRefusal && isModelRefusalReason(assistantFailoverReason))) {
                     await maybeBackoffBeforeOverloadFailover(assistantFailoverReason);
                     // Prefer formatted error message (user-friendly) over raw errorMessage
                     const message =

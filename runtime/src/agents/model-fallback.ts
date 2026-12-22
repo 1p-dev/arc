@@ -7,7 +7,7 @@ import {
   type TraceStep,
 } from "../canon/displacement.js";
 import { isVoiceOnlyProvider } from "../canon/player-one-voice.js";
-import { doesReasonStopWalk, isPersistentProviderAuthReason } from "../canon/reason-policy.js";
+import { doesReasonStopWalk, isModelRefusalReason, isPersistentProviderAuthReason } from "../canon/reason-policy.js";
 import { capabilitiesDeclareNoToolUse } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { resolveAgentModelFallbackValues, resolveAgentModelPrimaryValue } from "../config/model-input.js";
@@ -86,6 +86,7 @@ import {
 import { logModelFallbackDecision } from "./model-fallback-observation.js";
 import { passOverNotRoutableFallbacks, resolveKeysThatCouldServe } from "./model-fallback-routable.js";
 import type { FallbackAttempt, ModelCandidate } from "./model-fallback.types.js";
+import { modelNotOfferedText } from "./model-not-offered.js";
 import {
   buildConfiguredAllowlistKeys,
   buildModelAliasIndex,
@@ -154,8 +155,10 @@ const STICKY_FALLBACK_REASONS: ReadonlySet<string> = new Set([
  * one-off/unknown blip. Structural attempt shape so both the agent-command and
  * auto-reply fallback-result types satisfy it.
  */
-export function shouldPromoteFallback(attempts: ReadonlyArray<{ reason?: string | null }>): boolean {
-  const first = attempts[0];
+export function shouldPromoteFallback(
+  attempts: ReadonlyArray<{ reason?: string | null; recommendationMoved?: true }>,
+): boolean {
+  const first = attempts.find((attempt) => attempt.recommendationMoved !== true);
   if (!first) {
     return false;
   }
@@ -238,6 +241,12 @@ export type ModelFallbackTransition = {
 
 export type ModelFallbackRunOptions = {
   allowTransientCooldownProbe?: boolean;
+  /**
+   * A refusal of the model alone must reach the walk, which has the provider's next model for it: at once for the
+   * recommended model, so its next one answers on the connection that refused it, and for the next ones once no
+   * account of the provider serves them.
+   */
+  onModelRefusal?: "leave" | "leave-after-accounts";
   /** Transition being attempted after the selected model failed. */
   fallbackTransition?: ModelFallbackTransition;
   /**
@@ -1517,6 +1526,11 @@ export async function runWithModelFallback<T>(params: {
    * turn are not counted, as the run itself leaves them out (T-1206).
    */
   turnContext?: TurnUseContext;
+  /**
+   * For a turn that follows the recommendation (`recommendedModelAfterRefusal`): the provider's next model once the
+   * recommended one is refused. It is tried before any other provider. Absent for a model anyone chose.
+   */
+  nextRecommendedModel?: () => ModelCandidate | undefined;
   run: ModelFallbackRunFn<T>;
   onError?: ModelFallbackErrorHandler;
 }): Promise<ModelFallbackRunResult<T>> {
@@ -1799,8 +1813,11 @@ export async function runWithModelFallback<T>(params: {
             })
           : [...candidate.allowedProfileIds]
         : undefined;
+    if (params.nextRecommendedModel && !params.pickedModel && candidate.provider === candidates[0]?.provider) {
+      runOptions = { onModelRefusal: isPrimary ? "leave" : "leave-after-accounts" };
+    }
     if (candidateAllowedProfiles && candidateAllowedProfiles.length > 0) {
-      runOptions = { allowedProfileIds: candidateAllowedProfiles };
+      runOptions = { ...runOptions, allowedProfileIds: candidateAllowedProfiles };
     }
     if (authStore) {
       const nowCheck = Date.now();
@@ -2586,6 +2603,20 @@ export async function runWithModelFallback<T>(params: {
           );
         }
       }
+      // A refused recommendation is answered by the same provider's next model, in this turn. Only a refusal of the
+      // model moves it: a limit or an outage walks the chain as it always has.
+      const nextRecommended =
+        !params.pickedModel && isModelRefusalReason(described.reason) ? params.nextRecommendedModel?.() : undefined;
+      const recommendationMoved =
+        nextRecommended !== undefined &&
+        nextRecommended.provider === candidate.provider &&
+        !candidates.some((entry) => sameModelCandidate(entry, nextRecommended));
+      if (recommendationMoved) {
+        candidates.splice(sourceCandidateIndex, 0, {
+          provider: nextRecommended.provider,
+          model: nextRecommended.model,
+        });
+      }
       // Refresh volatile usageStats written during this attempt (e.g. a per-model or
       // account cooldown recorded by the runner) so both the attempt metadata and later
       // candidates in this walk see the latest cooldown horizon.
@@ -2633,11 +2664,12 @@ export async function runWithModelFallback<T>(params: {
       const failedAttempt: FallbackAttempt = {
         provider: candidate.provider,
         model: candidate.model,
-        error: described.message,
+        error: recommendationMoved ? modelNotOfferedText(candidate.provider, candidate.model) : described.message,
         reason: described.reason ?? "unknown",
         status: described.status,
         code: described.code,
         dispatched: true,
+        ...(recommendationMoved ? { recommendationMoved: true as const } : {}),
         ...(failedUntil !== undefined ? { until: failedUntil } : {}),
         ...failedLimitMeta,
       };

@@ -36,6 +36,7 @@ import {
 } from "./oauth-refresh-failure.js";
 import { announceOAuthTerminalTransition } from "./oauth-terminal-events.js";
 import { announceOAuthTransientStreak } from "./oauth-transient-streak.js";
+import { dedupeProfileIds } from "./provider-profiles.js";
 import { writeNewAccountPlacements } from "./routability.js";
 import { publishAuthProfileCredentialUpdate } from "./runtime-credential-updates.js";
 import {
@@ -45,10 +46,6 @@ import {
 } from "./store.js";
 import type { AuthProfileCredential, AuthProfileStore, OAuthCredential, ResolvedOAuthCredential } from "./types.js";
 import { isVirtualAccountCredential } from "./virtual-account-fields.js";
-
-export function dedupeProfileIds(profileIds: string[]): string[] {
-  return [...new Set(profileIds)];
-}
 
 export async function setAuthProfileOrder(params: {
   agentDir?: string;
@@ -1285,7 +1282,7 @@ export async function refreshOAuthProfileWithLock(
   return { status: "exchange_failed", error: first.error };
 }
 
-export { listProfilesForProvider } from "./provider-profiles.js";
+export { dedupeProfileIds, listProfilesForProvider } from "./provider-profiles.js";
 
 export type DeletedAuthProfile = {
   profileId: string;

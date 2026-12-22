@@ -87,6 +87,8 @@ const READS_ONLY: Record<string, string> = {
   "src/agents/model-auth-label.ts": "the label of the account a session shows; sends nothing",
   "src/agents/models-config.providers.ts": "catalogue and discovery first-key shortcuts; no model call",
   "src/agents/providers/discovery-cache.ts": "reads a provider's model list with a key; no model call",
+  "src/agents/providers/model-declined-by-accounts.ts":
+    "whether the accounts the walk would use decline a model; picks none and sends nothing",
   "src/agents/session-model-authority.ts": "whether a provider is connected at all; sends nothing",
   "src/auto-reply/reply/directive-handling.auth.ts": "the /model status lines; sends nothing",
   "src/commands/auth-choice.apply.api-key-providers.ts": "setup: orders a just-added key; sends nothing",
