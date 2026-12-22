@@ -1801,7 +1801,8 @@ STUBC
 chmod +x "${SMK_PARSE_BIN}/curl"
 : > "${WORK_ROOT}/smk-parse-curl.log"
 set +e
-PATH="${SMK_PARSE_BIN}:$PATH" SMK_PARSE_CURL_LOG="${WORK_ROOT}/smk-parse-curl.log" SMOKE_TIMEOUT_S=0 SMOKE_UI_TIMEOUT_S=0 SMOKE_CHECK_DOCKER=0 \
+# A BASE_URL in the caller's environment would replace the port under test.
+env -u BASE_URL PATH="${SMK_PARSE_BIN}:$PATH" SMK_PARSE_CURL_LOG="${WORK_ROOT}/smk-parse-curl.log" SMOKE_TIMEOUT_S=0 SMOKE_UI_TIMEOUT_S=0 SMOKE_CHECK_DOCKER=0 \
   "${SMK_PARSE_DIR}/smoke-check.sh" >/dev/null 2>&1
 set -e
 assert_contains "$(cat "${WORK_ROOT}/smk-parse-curl.log")" "http://localhost:9292/health" "8g2: smoke-check.sh parses quoted HTTP_PORT with inline comment"
