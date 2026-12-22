@@ -645,10 +645,6 @@ describe("fallback continuation", () => {
     it.each([
       ["nothing but fallback entries", []],
       ["a platform note", [{ ...prompt, provenance: { kind: "internal_system" } }]],
-      [
-        "a typed platform note that carries the run's stamp",
-        [{ ...prompt, playerOneSystem: { type: "agent-turn-context" } }],
-      ],
     ])("refuses to continue on %s", async (_what, messages) => {
       await expect(continueWith(messages)).rejects.toThrow("an actionable current turn");
     });

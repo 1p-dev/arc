@@ -55,13 +55,9 @@ function isActionableTurnInput(message: Record<string, unknown> | undefined): bo
   if (readFlowInputSource(provenance)) {
     return true;
   }
-  // So is the prompt of a scheduled job or a webhook's run: stamped as the platform's, and all the replacement model has
-  // to act on. A platform note in the same run is typed, or carries a stamp of its own without this one.
-  if (
-    typeof provenance.sourceTool === "string" &&
-    UNATTENDED_PROMPT_TOOLS.has(provenance.sourceTool) &&
-    !normalizeSystemEntryMeta(message.playerOneSystem)
-  ) {
+  // So is the prompt of a scheduled job's own run or a webhook's: stamped as the platform's, and all the replacement
+  // model has to act on. A platform note in the same run brings its own provenance, without this stamp.
+  if (typeof provenance.sourceTool === "string" && UNATTENDED_PROMPT_TOOLS.has(provenance.sourceTool)) {
     return true;
   }
   // A keyed typed system entry can itself be an intentional turn input

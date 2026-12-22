@@ -31,13 +31,15 @@ const SECOND = realCatalogue.where(
   "another Claude chat model",
   (row) => row.provider === "anthropic" && row.id !== FIRST.id && row.alias !== undefined,
 );
-const OUTSIDE = realCatalogue.where(
-  "a Claude model the list does not name",
+const THIRD = realCatalogue.where(
+  "a third Claude chat model",
   (row) => row.provider === "anthropic" && row.id !== FIRST.id && row.id !== SECOND.id,
 );
 
 type Wire = { model: string; messages: Array<{ role: string; content: unknown }> };
 const requests: Array<Wire & { credential: string }> = [];
+/** The models at their limit. */
+let limited: Set<string> = new Set();
 /**
  * What the first model answers, request by request: its limit, or a tool call before it. A fresh install offers this
  * run no tool, so the call is answered with an error: what is counted is how often it is made and handed on.
@@ -77,7 +79,7 @@ async function providerFetch(input: RequestInfo | URL, init?: RequestInit): Prom
   }
   const wire = (await request.json()) as Wire;
   requests.push({ ...wire, credential: request.headers.get("x-api-key") ?? "" });
-  if (wire.model !== FIRST.id) {
+  if (!limited.has(wire.model)) {
     return stream(
       wire.model,
       { type: "text", text: "" },
@@ -85,7 +87,7 @@ async function providerFetch(input: RequestInfo | URL, init?: RequestInit): Prom
       "end_turn",
     );
   }
-  if (firstModel.shift() === "tool-call") {
+  if (wire.model === FIRST.id && firstModel.shift() === "tool-call") {
     return stream(
       wire.model,
       { type: "tool_use", id: "toolu_test", name: "write", input: {} },
@@ -126,7 +128,7 @@ describe("an unattended run whose first model fails", () => {
   }
 
   /** One run on the saved list, from the scheduler or a webhook; the tools it ran, and how it ended. */
-  async function run(from: "scheduler" | "webhook") {
+  async function run(from: "scheduler" | "webhook", fallbacks?: string[]) {
     runs += 1;
     const now = Date.now();
     const send = vi.fn();
@@ -155,7 +157,12 @@ describe("an unattended run whose first model fails", () => {
         schedule: { kind: "every", everyMs: 60_000 },
         sessionTarget: "isolated",
         wakeMode: "now",
-        payload: { kind: "agentTurn", message: "Send the daily report.", origin: "operator" },
+        payload: {
+          kind: "agentTurn",
+          message: "Send the daily report.",
+          origin: "operator",
+          ...(fallbacks ? { fallbacks } : {}),
+        },
         delivery: { mode: "none" },
         state: {},
       },
@@ -192,6 +199,7 @@ describe("an unattended run whose first model fails", () => {
     vi.stubGlobal("fetch", providerFetch);
     requests.length = 0;
     firstModel = [];
+    limited = new Set([FIRST.id]);
     const dir = fs.mkdtempSync(path.join(home, "install-"));
     modules.routing.setRoutingDbPathForTests(path.join(dir, "routing.db"));
     modules.providers.setProvidersDbPathForTests(path.join(dir, "providers.db"));
@@ -233,15 +241,17 @@ describe("an unattended run whose first model fails", () => {
     fs.rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });
   });
 
-  it.each(["scheduler", "webhook"] as const)(
-    "goes on with the second model of its list, on the same prompt and in its own pool: %s",
-    async (from) => {
-      const outcome = await run(from);
-      expect(outcome).toMatchObject({ status: "ok" });
+  it.each([
+    ["a scheduled job, down the list it was saved with", "scheduler", [THIRD.ref], THIRD.id],
+    ["a scheduled job with no list, down the default order", "scheduler", undefined, SECOND.id],
+    ["a webhook's run, down the default order", "webhook", undefined, SECOND.id],
+  ] as const)(
+    "goes on with the next model, on the same prompt and inside the pool: %s",
+    async (_name, from, fallbacks, next) => {
+      expect(await run(from, fallbacks ? [...fallbacks] : undefined)).toMatchObject({ status: "ok" });
       const models = requests.map((request) => request.model);
-      expect(models[0]).toBe(FIRST.id);
-      expect(models.at(-1)).toBe(SECOND.id);
-      expect(models).not.toContain(OUTSIDE.id);
+      expect([...new Set(models)]).toEqual([FIRST.id, next]);
+      expect(models.at(-1)).toBe(next);
       expect(JSON.stringify(requests.at(-1)?.messages)).toContain("Send the daily report.");
       expect(new Set(requests.map((request) => request.credential))).toEqual(new Set(["sk-ant-api03-in-pool"]));
     },
