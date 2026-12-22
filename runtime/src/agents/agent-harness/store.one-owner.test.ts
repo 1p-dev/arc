@@ -74,7 +74,7 @@ describe("the agent_harness table has one owner", () => {
     expect(schema).toContain(`CREATE TABLE IF NOT EXISTS ${AGENT_HARNESS_TABLE} (`);
   });
 
-  it("is written from no other place: the settling, the seeding, the one change of settings and the registry's selection of servers", () => {
+  it("is written from no other place: the settling, the seeding, the one change of settings, the registry's selection of servers and the removed-account clean-up", () => {
     const naming = (source: string) =>
       source.split("\n").some((line) => !line.trimStart().startsWith("import") && /\bsetAgentHarness\b/.test(line));
     const writing = sourceFiles(path.join(runtimeRoot, "src"))
@@ -88,6 +88,8 @@ describe("the agent_harness table has one owner", () => {
       "src/agents/agent-record/settle.ts",
       // Lane D's choice of a harness agent's MCP servers, which the change of settings goes through.
       "src/agents/harness-mcp-selection.ts",
+      // Removed accounts cleaned out of harness agents' models, written through setAgentHarness, with no SQL of its own.
+      "src/agents/routing/removed-account-harness-models.ts",
     ]);
   });
 });

@@ -1059,9 +1059,17 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // reconcile wrote die once with ConfigWriteConflictError (the 1.1 matrix's
   // F2: "Runtime failed to start" on the first boot of every token-less jump).
   coreBootMark("secrets-wiring");
+  if (!minimalTestGateway) {
+    const { checkAndDisarmOldClisAtBoot } = await import("./old-cli-disarm.js");
+    checkAndDisarmOldClisAtBoot({ log: log.child("old-cli-disarm") });
+  }
   const startupAuthConfigRead = await readConfigFileSnapshotForWrite({
     writerLabel: "gateway-startup-auth",
   });
+  if (!minimalTestGateway) {
+    const { healAuthProfileStoresAtBoot } = await import("../agents/auth-profiles/store-heal.js");
+    await healAuthProfileStoresAtBoot({ log: log.child("auth-store-heal") });
+  }
   const authBootstrap = await prepareGatewayStartupConfig({
     bootJobs,
     configSnapshot,
@@ -1362,7 +1370,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
 
   // Clients inside this process (a channel's exec-approval client) connect
   // back with exactly this credential rather than resolving the config again.
-  publishInProcessGatewayCredential(resolvedAuth);
+  publishInProcessGatewayCredential(resolvedAuth, port);
 
   // A bare-metal host shell's CLI cannot resolve a vault-held token (#786), so
   // under systemd the gateway leaves it a copy only the service user can read.
@@ -1845,6 +1853,8 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       await sleepWithAbort(ROUTABLE_KEYS_CHECK_DELAY_MS, signal);
       await announceKeptOutKeys();
       await announceAccountUse();
+      const { startStoreStripNoticeWatcher } = await import("./store-strip-notice.js");
+      await startStoreStripNoticeWatcher();
     });
   }
   // Each coding harness's own list of accounts, once: its pool as it stood before lists, so what served a harness
@@ -2940,6 +2950,12 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       registerExecWakeHandler();
       registerJournalWaitWakeHandler();
       registerSessionCooldownWakeHandler();
+      // Open journal waits on a session that ended while nothing could wake them: one bounded pass, a minute after
+      // the gateway is ready and quiet, never on the boot path (`gateway/session-wait-boot-check.ts`).
+      bootJobs.start("journal:session-wait-boot-check", async (signal) => {
+        const { runSessionWaitBootCheck } = await import("./session-wait-boot-check.js");
+        await runSessionWaitBootCheck(signal);
+      });
       // Scheduled, not run: the ledger waits for the readiness marker and a
       // quiet event loop before it opens a turn, and then paces what it sends.
       // Nothing here blocks boot.

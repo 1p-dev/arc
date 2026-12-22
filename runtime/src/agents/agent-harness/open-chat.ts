@@ -266,11 +266,35 @@ export async function openHarnessAgentChat(
       existingEntry?.sessionId?.trim() ||
       (storedTarget.status === "valid" && storedTarget.target.kind === "native")
     ) {
+      const resumeScope = resolveHarnessScopeForSession({ sessionKey: params.sessionKey, agentId });
+      const effectivePool = resolveEffectiveHarnessPool({
+        harness: "claude",
+        poolHarness: "arc",
+        ...(resumeScope ? { scope: resumeScope } : {}),
+        ...(deps.store ? { store: deps.store } : {}),
+        cfg: params.cfg,
+      });
+      const allowance = checkPoolAllowsHarness(effectivePool, "arc");
+      if (!allowance.ok) {
+        return { kind: "refused", message: allowance.error };
+      }
       return { kind: "none" };
     }
     // Non-person first messages (hooks, queued internal sends) cannot open a harness chat for an
     // ordinary agent; unless an explicit runOn pick was requested, keep them running natively on Arc.
     if (!params.byPerson && !params.requestedHarness) {
+      const startScope = withStartPoolScope(resolveHarnessScopeForSession({ sessionKey: params.sessionKey, agentId }));
+      const effectivePool = resolveEffectiveHarnessPool({
+        harness: "claude",
+        poolHarness: "arc",
+        ...(startScope ? { scope: startScope } : {}),
+        ...(deps.store ? { store: deps.store } : {}),
+        cfg: params.cfg,
+      });
+      const allowance = checkPoolAllowsHarness(effectivePool, "arc");
+      if (!allowance.ok) {
+        return { kind: "refused", message: allowance.error };
+      }
       return { kind: "none" };
     }
     const poolScope = withStartPoolScope(resolveHarnessScopeForSession({ sessionKey: params.sessionKey, agentId }));

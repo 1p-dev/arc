@@ -42,7 +42,9 @@ import {
   applyModelOverrideToSessionEntry,
   dropThinkingLevelDisplacedByPromotion,
 } from "../../sessions/model-overrides.js";
+import { buildRepinNoticePayload } from "../../sessions/repin-notice-delivery.js";
 import { CHAT_IN_TRASH_RESET_MESSAGE, isChatGenerationInTrash } from "../../trash/chat-in-trash.js";
+import { isInternalMessageChannel } from "../../utils/message-channel.js";
 import { estimateUsageCost, resolveModelCostConfig } from "../../utils/usage-format.js";
 import {
   buildFallbackClearedNotice,
@@ -1225,6 +1227,14 @@ export async function runReplyAgent(params: {
     }
     if (verboseNotices.length > 0) {
       finalPayloads = [...verboseNotices, ...finalPayloads];
+    }
+    // A repinned chat says so once, in the channel it is read in, whatever its verbose level. The web UI
+    // shows the same notice itself (chat.activity), so a web turn carries no line.
+    if (finalPayloads.length > 0 && !isInternalMessageChannel(sessionCtx.Surface ?? sessionCtx.Provider)) {
+      const repinPayload = buildRepinNoticePayload({ entry: activeSessionEntry, storePath, sessionKey });
+      if (repinPayload) {
+        finalPayloads = [repinPayload, ...finalPayloads];
+      }
     }
     if (responseUsageLine) {
       finalPayloads = appendUsageLine(finalPayloads, responseUsageLine);

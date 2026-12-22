@@ -594,11 +594,9 @@ describe("provider discovery contract", () => {
         "cloudflare-ai-gateway:default": {
           type: "api_key",
           provider: "cloudflare-ai-gateway",
-          keyRef: {
-            source: "env",
-            provider: "default",
-            id: "CLOUDFLARE_AI_GATEWAY_API_KEY",
-          },
+          // A key of its own: an account whose key only points at the environment is no connection, and a real store
+          // drops it on load (`environmentReferenceOf`).
+          key: "stored-key",
           metadata: {
             accountId: "acc-123",
             gatewayId: "gw-456",

@@ -278,4 +278,19 @@ describe("runHarnessTurn session-prompt steering usage and edge cases", () => {
     expect(events.at(-1)).toEqual({ type: "done", stopReason: "cancelled" });
     expect(fake.notifications).toEqual(["session/cancel"]);
   });
+
+  it("fails a turn whose connection was lost with the client's reason as a structured endReason", async () => {
+    const fake = makeFakeSession();
+    const eventsPromise = collect(runHarnessTurn({ session: fake.session, prompt: [{ type: "text", text: "work" }] }));
+
+    fake.emitLost("the link to Sidekick on Sam's Mac was lost");
+
+    const events = await eventsPromise;
+    expect(events.at(-1)).toEqual({
+      type: "error",
+      code: "ACP_TURN_FAILED",
+      message: `${ANTIGRAVITY_HARNESS.displayName} ended mid-turn: the link to Sidekick on Sam's Mac was lost.`,
+      endReason: "the link to Sidekick on Sam's Mac was lost",
+    });
+  });
 });

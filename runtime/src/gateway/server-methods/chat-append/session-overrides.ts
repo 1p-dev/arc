@@ -18,6 +18,14 @@ export type ChatSessionOverrides = {
   elevatedLevel?: string | null;
   /** Skills the new chat starts with (sessions/start-skills.ts). */
   skills?: string[];
+  /**
+   * The account pool a new chat starts on (`agent` RPC `SessionOverridesSchema.poolId`). Accepted only where the
+   * caller passes `allowPool`: the composer queue, which stamps it for an owner connection alone
+   * (`chat-queue.ts`). `chat.appendMessage` still refuses it.
+   */
+  poolId?: string | null;
+  /** Whether helpers started from the chat inherit `poolId`. Accepted with `poolId` only, as above. */
+  poolCoversChildren?: boolean;
 };
 
 const CHAT_SESSION_OVERRIDE_KEYS = new Set<keyof ChatSessionOverrides>([
@@ -31,8 +39,11 @@ const CHAT_SESSION_OVERRIDE_KEYS = new Set<keyof ChatSessionOverrides>([
   "skills",
 ]);
 
+const CHAT_SESSION_POOL_KEYS = new Set<keyof ChatSessionOverrides>(["poolId", "poolCoversChildren"]);
+
 export function parseChatSessionOverrides(
   raw: unknown,
+  options: { allowPool?: boolean } = {},
 ): { ok: true; value?: ChatSessionOverrides } | { ok: false; message: string } {
   if (raw === undefined) {
     return { ok: true };
@@ -43,8 +54,16 @@ export function parseChatSessionOverrides(
   const parsed: ChatSessionOverrides = {};
   for (const [rawKey, value] of Object.entries(raw)) {
     const key = rawKey as keyof ChatSessionOverrides;
-    if (!CHAT_SESSION_OVERRIDE_KEYS.has(key)) {
+    const poolKey = CHAT_SESSION_POOL_KEYS.has(key);
+    if (!CHAT_SESSION_OVERRIDE_KEYS.has(key) && !(poolKey && options.allowPool === true)) {
       return { ok: false, message: `sessionOverrides contains an unsupported field: ${rawKey}` };
+    }
+    if (key === "poolCoversChildren") {
+      if (typeof value !== "boolean") {
+        return { ok: false, message: "sessionOverrides.poolCoversChildren must be a boolean" };
+      }
+      parsed.poolCoversChildren = value;
+      continue;
     }
     if (key === "skills") {
       const skills = readStartSkills(value);

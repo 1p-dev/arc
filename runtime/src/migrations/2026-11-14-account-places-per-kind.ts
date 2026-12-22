@@ -50,9 +50,8 @@ import type { AccountPlace } from "../canon/account-routability.js";
 import { isOperatorDisableActive } from "../canon/availability.js";
 import type { ModelSwitch } from "../canon/model-routability.js";
 import { type RoutingKind } from "../canon/routing-kinds.js";
+import { ACCOUNT_PLACES_PER_KIND_MIGRATION_ID } from "./account-places-per-kind-id.js";
 import type { PlayerOneMigration, PlayerOneMigrationContext } from "./types.js";
-
-export const ACCOUNT_PLACES_PER_KIND_MIGRATION_ID = "2026-11-14-account-places-per-kind";
 
 type OtherKind = Exclude<RoutingKind, "chat">;
 export type UpgradedPlaces = Partial<Record<OtherKind, AccountPlace>>;

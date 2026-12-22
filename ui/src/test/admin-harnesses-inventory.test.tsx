@@ -52,6 +52,7 @@ import AdminHarnesses from "@/pages/admin/AdminHarnesses";
 import {
   canDirectReauthInDialog,
   canReauthSignInRow,
+  formatSignInQuotaLine,
   instancesForHarness,
   isHarnessInstalledOnMachine,
   isValidSignInHomeName,
@@ -591,6 +592,78 @@ describe("harness-inventory-model", () => {
     expect(instances[0].machineName).toBe("dev-wsl");
     expect(instances[0].signIns).toHaveLength(1);
   });
+
+  it("formats each sign-in quota figure as left and tones each figure by its own value", () => {
+    const mixedQuota: MachineQuotaSnapshot = {
+      status: "ok",
+      groups: [
+        {
+          id: "gemini",
+          name: "Gemini Models",
+          minRemainingPercent: 64,
+          holdingStarts: false,
+          buckets: [
+            { id: "gemini-weekly", name: "Weekly", window: "weekly", remainingPercent: 88, usedPercent: 12, remainingFraction: 0.88 },
+            { id: "gemini-5h", name: "5h", window: "5h", remainingPercent: 64, usedPercent: 36, remainingFraction: 0.64 },
+          ],
+        },
+        {
+          id: "claude-gpt",
+          name: "Claude and GPT models",
+          minRemainingPercent: 0,
+          holdingStarts: false,
+          buckets: [
+            { id: "cg-weekly", name: "Weekly", window: "weekly", remainingPercent: 47, usedPercent: 53, remainingFraction: 0.47 },
+            { id: "cg-5h", name: "5h", window: "5h", remainingPercent: 0, usedPercent: 100, remainingFraction: 0, resetAt: NOW + 3 * 3_600_000 },
+          ],
+        },
+      ],
+    };
+
+    const line = formatSignInQuotaLine(SIGN_INS[0], mixedQuota, true, NOW);
+    expect(line).not.toBeNull();
+    expect(line!.text).toBe(
+      "Gemini 88% left this week · 64% left in 5h · Claude & GPT 47% left this week · 0% left in 5h (resets in 3h)",
+    );
+
+    const toneFor = (needle: string) => line!.segments.find((s) => s.text.includes(needle))?.tone;
+    expect(toneFor("88% left this week")).toBe("quiet");
+    expect(toneFor("64% left in 5h")).toBe("quiet");
+    expect(toneFor("47% left this week")).toBe("quiet");
+    expect(toneFor("0% left in 5h")).toBe("alert");
+
+    // Warning at <= 20% left or when holding starts, without tainting healthy sibling buckets.
+    const lowAndHoldQuota: MachineQuotaSnapshot = {
+      status: "ok",
+      groups: [
+        {
+          id: "gemini",
+          name: "Gemini Models",
+          minRemainingPercent: 5,
+          holdingStarts: false,
+          buckets: [
+            { id: "gemini-weekly", name: "Weekly", window: "weekly", remainingPercent: 5, usedPercent: 95, remainingFraction: 0.05 },
+            { id: "gemini-5h", name: "5h", window: "5h", remainingPercent: 100, usedPercent: 0, remainingFraction: 1 },
+          ],
+        },
+        {
+          id: "claude-gpt",
+          name: "Claude and GPT models",
+          minRemainingPercent: 25,
+          holdingStarts: true,
+          buckets: [
+            { id: "cg-weekly", name: "Weekly", window: "weekly", remainingPercent: 25, usedPercent: 75, remainingFraction: 0.25 },
+            { id: "cg-5h", name: "5h", window: "5h", remainingPercent: 90, usedPercent: 10, remainingFraction: 0.9 },
+          ],
+        },
+      ],
+    };
+    const lowLine = formatSignInQuotaLine(SIGN_INS[0], lowAndHoldQuota, true, NOW);
+    expect(lowLine!.segments.find((s) => s.text.includes("5% left this week"))?.tone).toBe("automatic");
+    expect(lowLine!.segments.find((s) => s.text.includes("100% left in 5h"))?.tone).toBe("quiet");
+    expect(lowLine!.segments.find((s) => s.text.includes("25% left this week"))?.tone).toBe("automatic");
+    expect(lowLine!.segments.find((s) => s.text.includes("90% left in 5h"))?.tone).toBe("quiet");
+  });
 });
 
 describe("Harnesses inventory and Set up", () => {
@@ -620,8 +693,8 @@ describe("Harnesses inventory and Set up", () => {
     expect(wslInst.textContent).toContain("Installed · v1.5.30");
     expect(wslInst.textContent).toContain("1 running");
     expect(wslInst.querySelector('[data-add-signin-on-machine="dev-wsl"]')).not.toBeNull();
-    expect(wslInst.querySelector('[data-harness-signin-quota="antigravity:node-wsl:default"]')?.textContent).toContain("84% wk");
-    expect(wslInst.querySelector('[data-harness-signin-quota="antigravity:node-wsl:home:agy-d2"]')?.textContent).toContain("0% wk");
+    expect(wslInst.querySelector('[data-harness-signin-quota="antigravity:node-wsl:default"]')?.textContent).toContain("84% left this week");
+    expect(wslInst.querySelector('[data-harness-signin-quota="antigravity:node-wsl:home:agy-d2"]')?.textContent).toContain("0% left this week");
     expect(wslInst.querySelector('[data-harness-signin-quota="antigravity:node-wsl:home:agy-d2"]')?.textContent).toContain("2 limit hits today");
     expect(wslInst.querySelector('[data-harness-instance-signin="antigravity:node-wsl:home:agy-d3"]')?.textContent).toContain("Signed out");
     // Unused home:* sign-in rows (agentIds: []) disable Sign in again to match runtime homeInUse guard.
@@ -660,6 +733,76 @@ describe("Harnesses inventory and Set up", () => {
     );
     expect(claudeRow.textContent).toContain("Connectors:");
     expect(claudeRow.textContent).toContain("On");
+  });
+
+  it("renders per-figure tones in the Harnesses sign-in quota line so an empty bucket does not redden healthy figures", async () => {
+    const mixedQuota: MachineQuotaSnapshot = {
+      status: "ok",
+      groups: [
+        {
+          id: "gemini",
+          name: "Gemini Models",
+          minRemainingPercent: 64,
+          holdingStarts: false,
+          buckets: [
+            { id: "gemini-weekly", name: "Weekly", window: "weekly", remainingPercent: 88, usedPercent: 12, remainingFraction: 0.88 },
+            { id: "gemini-5h", name: "5h", window: "5h", remainingPercent: 64, usedPercent: 36, remainingFraction: 0.64 },
+          ],
+        },
+        {
+          id: "claude-gpt",
+          name: "Claude and GPT models",
+          minRemainingPercent: 0,
+          holdingStarts: false,
+          buckets: [
+            { id: "cg-weekly", name: "Weekly", window: "weekly", remainingPercent: 47, usedPercent: 53, remainingFraction: 0.47 },
+            { id: "cg-5h", name: "5h", window: "5h", remainingPercent: 0, usedPercent: 100, remainingFraction: 0, resetAt: NOW + 3 * 3_600_000 },
+          ],
+        },
+      ],
+    };
+
+    const source = makeSource({
+      getQuota: async () => ({
+        supported: true,
+        data: {
+          harness: "antigravity",
+          now: NOW,
+          hold: { thresholdPercent: 3 },
+          machines: [
+            { nodeId: "node-wsl", storeId: "default", displayName: "dev-wsl", online: true, quota: mixedQuota },
+          ],
+        },
+      }),
+    });
+
+    const { container } = render(
+      <MemoryRouter initialEntries={["/admin/harnesses?tab=harnesses"]}>
+        <HarnessManagerSourceProvider value={source}>
+          <AdminHarnesses />
+        </HarnessManagerSourceProvider>
+      </MemoryRouter>,
+    );
+
+    await screen.findByText("Main Ultra");
+    const quotaEl = container.querySelector('[data-harness-signin-quota="antigravity:node-wsl:default"]') as HTMLElement;
+    expect(quotaEl).not.toBeNull();
+    expect(quotaEl.className).not.toContain("text-destructive");
+
+    const spans = [...quotaEl.querySelectorAll("span[data-quota-tone]")];
+    const spanFor = (text: string) => spans.find((el) => el.textContent?.includes(text)) as HTMLElement | undefined;
+
+    const geminiWk = spanFor("88% left this week");
+    const gemini5h = spanFor("64% left in 5h");
+    const cgWk = spanFor("47% left this week");
+    const cg5h = spanFor("0% left in 5h");
+
+    expect(geminiWk?.getAttribute("data-quota-tone")).toBe("quiet");
+    expect(geminiWk?.className ?? "").not.toContain("text-destructive");
+    expect(gemini5h?.getAttribute("data-quota-tone")).toBe("quiet");
+    expect(cgWk?.getAttribute("data-quota-tone")).toBe("quiet");
+    expect(cg5h?.getAttribute("data-quota-tone")).toBe("alert");
+    expect(cg5h?.className).toContain("text-destructive");
   });
 
   it("wires per-sign-in Sign in again directly to harnesses.signIns.reauth", async () => {

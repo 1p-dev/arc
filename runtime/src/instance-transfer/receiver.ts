@@ -160,7 +160,9 @@ export class Receiver {
         };
         let cursor = 0;
         const worker = async () => {
-          while (cursor < pending.length && !signal.aborted) {
+          // The first busy answer ends the pass: the sender is full, so asking for each remaining
+          // file (up to the set's whole list, every pass) would only add load. The next pass retries.
+          while (cursor < pending.length && !signal.aborted && !hadBusy) {
             const file = pending[cursor++];
             try {
               const published = await downloadFile({

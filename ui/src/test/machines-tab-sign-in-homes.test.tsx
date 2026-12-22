@@ -221,14 +221,14 @@ describe("Machines tab with two Antigravity sign-in homes on one computer", () =
 
     expect(within(own).getByText("first@example.com")).toBeTruthy();
     expect(within(own).getByText("Isolated store")).toBeTruthy();
-    expect(within(own).getByText("81% wk")).toBeTruthy();
+    expect(within(own).getByText("81% left this week")).toBeTruthy();
     expect(own.textContent).not.toContain("limit hit");
 
     expect(within(home).getByText("second@example.com")).toBeTruthy();
     expect(within(home).getByText("Home ~/agy2-home")).toBeTruthy();
-    expect(within(home).getByText("37% wk")).toBeTruthy();
+    expect(within(home).getByText("37% left this week")).toBeTruthy();
     expect(home.textContent).toContain("2 limit hits today");
-    expect(home.textContent).not.toContain("81% wk");
+    expect(home.textContent).not.toContain("81% left this week");
   });
 
   it("re-signs in only the home its row names", async () => {

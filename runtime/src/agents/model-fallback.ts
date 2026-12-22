@@ -42,6 +42,7 @@ import {
   accountUseRefusalMessage,
   everyAccountOffInArc,
   firstTurnRefusalOf,
+  isRouterConnectionAccount,
 } from "./auth-profiles/account-use-refusal.js";
 import {
   evaluateStoredCredentialEligibility,
@@ -59,6 +60,7 @@ import { withAuthProfileStoreReadScope } from "./auth-profiles/store.js";
 import type { AuthProfileStore } from "./auth-profiles/types.js";
 import { describeUnavailableAccounts } from "./auth-profiles/unavailable-accounts.js";
 import { isProfileInUsageCooldown, usageAccountLabel } from "./auth-profiles/usage.js";
+import { isVirtualAccountCredential } from "./auth-profiles/virtual-account-fields.js";
 import { resolveContextTokensForModel } from "./context.js";
 import { createProviderAccountFailureReporter } from "./cooldown/provider-account-failure.js";
 import {
@@ -73,6 +75,7 @@ import {
   shouldPreserveTransientCooldownProbeSlot,
   shouldUseTransientCooldownProbeSlot,
 } from "./failover-policy.js";
+import { fixtureProviderPassesPoolFence } from "./fixture-pool-fence.js";
 import type { ModelInputType } from "./model-catalog.js";
 import {
   createModelFallbackFailureError,
@@ -89,6 +92,7 @@ import {
   buildModelAliasIndex,
   modelKey,
   normalizeProviderId,
+  normalizeProviderIdForAuth,
   normalizeModelRef,
   resolveConfiguredModelRef,
   resolveModelRefFromString,
@@ -262,6 +266,12 @@ export type ModelFallbackRunOptions = {
    * `ModelSwitchRequest`; callers forward it over their turn-start snapshot.
    */
   poolId?: string;
+  /**
+   * True when this attempt is the operator's own `<router>/<model>` pick that no synced account serves: the runner's
+   * own account order admits the plain router connection for it. Never set on automatic routes, fallback hops, or
+   * Auto's or an agent's pin.
+   */
+  operatorPickedModel?: boolean;
 };
 
 export type BeforeUndersizedCandidateParams = {
@@ -907,6 +917,15 @@ function resolveImageFallbackCandidates(params: {
  * subscription step can put a subscription ahead of it, and it stays a choice
  * on purpose there.
  */
+/** Auto's or an agent's pin on `<router>/<model>`, which only the operator's own pick may run. */
+function routerPinNeedsOperatorRefusal(provider: string, model: string): string {
+  return (
+    `Model "${provider}/${model}" runs only through the router itself, and only the operator's own pick may use it: ` +
+    `this chat's model was pinned by Auto or an agent. Pick the model by hand, or ask the operator to pick it. ` +
+    `No other model was tried in its place.`
+  );
+}
+
 function requestedCandidate(provider: string, model: string): ModelCandidate | undefined {
   const providerRaw = (provider ?? "").trim();
   const modelRaw = (model ?? "").trim();
@@ -1413,6 +1432,12 @@ export async function runWithModelFallback<T>(params: {
    * it, in the one Accounts order, before any other model (T-15b94974f8f3). A route's chain keeps its own order.
    */
   pickedModel?: boolean;
+  /**
+   * The pin is the operator's own pick (their picker or `/model`), not Auto's or an agent's (`isOperatorModelPin`).
+   * Only then may the requested `<router>/<model>` use the router connection itself or the synced accounts serving it;
+   * Auto's or an agent's pin there is refused plainly, never switched to another model.
+   */
+  operatorPickedModel?: boolean;
   runId?: string;
   agentDir?: string;
   /** Optional explicit fallbacks list; when provided (even empty), replaces the fallbacks the router gives for an empty context. */
@@ -1618,6 +1643,7 @@ export async function runWithModelFallback<T>(params: {
     ? declaresNoImageInput(getPrimedInputModalities(primaryCandidate.provider, primaryCandidate.model))
     : false;
 
+  const requestedRef = requestedCandidate(params.provider, params.model);
   while (sourceCandidateIndex < candidates.length || deferredCandidateIndex < deferredUndersizedCandidates.length) {
     const fromDeferredQueue = sourceCandidateIndex >= candidates.length;
     const deferred = fromDeferredQueue ? deferredUndersizedCandidates[deferredCandidateIndex++] : undefined;
@@ -1743,9 +1769,20 @@ export async function runWithModelFallback<T>(params: {
     }
 
     let runOptions: ModelFallbackRunOptions | undefined;
+    let dispatchProvider = candidate.provider;
     let attemptedDuringCooldown = false;
     let transientProbeProviderForAttempt: string | null = null;
     let activeCandidateProfileIds: string[] = [];
+    // The requested model itself (by its normalised ref too), never another candidate in its place.
+    const isRequestedCandidate =
+      requestedModel ||
+      (requestedRef !== undefined &&
+        requestedRef.provider === candidate.provider &&
+        requestedRef.model === candidate.model);
+    const explicitModelUse =
+      isRequestedCandidate && params.pickedModel === true && params.operatorPickedModel === true
+        ? ("on-purpose" as const)
+        : undefined;
     const candidateAllowedProfiles =
       candidate.allowedProfileIds && candidate.allowedProfileIds.length > 0
         ? authStore
@@ -1786,6 +1823,7 @@ export async function runWithModelFallback<T>(params: {
           ...(activePoolId ? { poolId: activePoolId } : {}),
           ...(candidateAllowedProfiles !== undefined ? { allowedProfiles: candidateAllowedProfiles } : {}),
           routableFor: "chat",
+          ...(explicitModelUse ? { use: explicitModelUse } : {}),
           ...(namedProfile ? { named: namedProfile } : {}),
           ...(params.turnContext ? { turnContext: params.turnContext } : {}),
         });
@@ -1801,6 +1839,7 @@ export async function runWithModelFallback<T>(params: {
           ...(activePoolId ? { poolId: activePoolId } : {}),
           ...(candidateAllowedProfiles !== undefined ? { allowedProfiles: candidateAllowedProfiles } : {}),
           routableFor: "chat",
+          ...(explicitModelUse ? { use: explicitModelUse } : {}),
           ...(namedProfile ? { named: namedProfile } : {}),
           ...(params.turnContext ? { turnContext: params.turnContext } : {}),
         });
@@ -1814,6 +1853,7 @@ export async function runWithModelFallback<T>(params: {
             ...(activePoolId ? { poolId: activePoolId } : {}),
             ...(candidateAllowedProfiles !== undefined ? { allowedProfiles: candidateAllowedProfiles } : {}),
             routableFor: "chat",
+            ...(explicitModelUse ? { use: explicitModelUse } : {}),
             ...(namedProfile ? { named: namedProfile } : {}),
             ...(params.turnContext ? { turnContext: params.turnContext } : {}),
           });
@@ -1897,10 +1937,50 @@ export async function runWithModelFallback<T>(params: {
           ...(activePoolId ? { poolId: activePoolId } : {}),
           ...(candidateAllowedProfiles !== undefined ? { allowedProfiles: candidateAllowedProfiles } : {}),
           routableFor: "chat",
+          ...(explicitModelUse ? { use: explicitModelUse } : {}),
           ...(namedProfile ? { named: namedProfile } : {}),
         }).length > 0;
+      const candidateProviderProfiles =
+        profileIds.length === 0 ? listProfilesForProvider(authStore, candidate.provider) : [];
+      const routerConnectionOnlyProvider =
+        candidateProviderProfiles.length > 0 &&
+        candidateProviderProfiles.every((id) => isRouterConnectionAccount(authStore, id));
       if (
-        (candidateAllowedProfiles !== undefined || hasHardPoolFence || poolFenced || offForTurn) &&
+        routerConnectionOnlyProvider &&
+        profileIds.length === 0 &&
+        isRequestedCandidate &&
+        params.pickedModel === true &&
+        params.operatorPickedModel !== true
+      ) {
+        // Auto's or an agent's pin on `<router>/<model>`: only the operator's own pick may use the router (D-1203 §6).
+        // Said plainly, and no other model is tried in its place.
+        const error = routerPinNeedsOperatorRefusal(candidate.provider, candidate.model);
+        attempts.push({ provider: candidate.provider, model: candidate.model, error, reason: "auth" });
+        logModelFallbackDecision({
+          decision: "skip_candidate",
+          runId: params.runId,
+          requestedProvider: params.provider,
+          requestedModel: params.model,
+          candidate,
+          attempt: i + 1,
+          total: candidates.length,
+          reason: "auth",
+          error,
+          isPrimary,
+          requestedModelMatched: requestedModel,
+          fallbackConfigured: hasFallbackCandidates,
+          profileCount: 0,
+        });
+        break;
+      }
+      // A fixture provider is passed over by the pool's fence alone (`fixture-pool-fence.ts`); a payer set, a turn
+      // refusal or a router-connection-only provider still applies to it.
+      const fixturePassesFence = fixtureProviderPassesPoolFence(candidate.provider, params.cfg);
+      if (
+        (candidateAllowedProfiles !== undefined ||
+          ((hasHardPoolFence || poolFenced) && !fixturePassesFence) ||
+          offForTurn ||
+          routerConnectionOnlyProvider) &&
         profileIds.length === 0
       ) {
         // Refused for this kind of turn (T-1207): one switch named, on the account it refuses, and classed as no account
@@ -1947,6 +2027,32 @@ export async function runWithModelFallback<T>(params: {
         continue;
       }
       activeCandidateProfileIds = [...profileIds];
+      if (explicitModelUse && profileIds.length > 0) {
+        const firstCred = authStore.profiles?.[profileIds[0]];
+        const candidateAuthKey = normalizeProviderIdForAuth(candidate.provider);
+        if (
+          firstCred &&
+          isVirtualAccountCredential(firstCred) &&
+          normalizeProviderIdForAuth(firstCred.provider) !== candidateAuthKey
+        ) {
+          // Explicit `<router>/<model>` served by synced via account(s): dispatch on the via accounts'
+          // canonical service, pinned strictly to those serving via accounts in pool order.
+          dispatchProvider = normalizeProviderIdForAuth(firstCred.provider);
+          const viaProfiles = profileIds.filter((id) => {
+            const cred = authStore.profiles?.[id];
+            return Boolean(
+              cred &&
+              isVirtualAccountCredential(cred) &&
+              normalizeProviderIdForAuth(cred.provider) === dispatchProvider,
+            );
+          });
+          runOptions = { ...runOptions, allowedProfileIds: viaProfiles };
+        } else if (profileIds.some((id) => isRouterConnectionAccount(authStore, id))) {
+          // The operator's `<router>/<model>` served by no synced copy: the runner's own account order admits the
+          // plain connection for this attempt only.
+          runOptions = { ...runOptions, operatorPickedModel: true };
+        }
+      }
       consideredCandidates.push({ model: candidate.model, profileIds: [...profileIds] });
       const isAnyProfileAvailable = profileIds.some(
         (id) =>
@@ -2259,7 +2365,8 @@ export async function runWithModelFallback<T>(params: {
     lastDispatchedCandidate = candidate;
     const attemptRun = await runFallbackAttempt({
       run: params.run,
-      ...candidate,
+      provider: dispatchProvider,
+      model: candidate.model,
       attempts,
       options: runOptions,
     });

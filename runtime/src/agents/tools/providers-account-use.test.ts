@@ -144,6 +144,8 @@ describe("providers account_use", () => {
     const turn = { sessionKey: "agent:main:main", agentId: "main", runId: "run-1" };
     await executeAccountUse(ON, { ...CTX, operatorDeviceTurn: turn }, { ...d, card: c.deps } as never);
     expect(c.deps.askOperator).toHaveBeenCalledWith(expect.objectContaining({ turn }));
+    // The yes is carried out after the call returns; its log line must not land in the next test.
+    await vi.waitFor(() => expect(c.notes).toHaveLength(1));
   });
 
   it.each([

@@ -39,6 +39,7 @@ function baseHarnessRow(overrides: Partial<AgentHarnessRow> = {}): AgentHarnessR
     mcpServers: [],
     routingProfile: null,
     modelSetBy: null,
+    seat: null,
     signInHome: null,
     ...overrides,
   };

@@ -33,7 +33,7 @@ import {
   resolveDevFakePort,
   type DevFakeModel,
 } from "./catalog.js";
-import { isDevFakeProviderEnabled } from "./gate.js";
+import { isDevFakeProviderEnabled, recordDevFakeListeningPort } from "./gate.js";
 import { reconcileDevFakeRouting } from "./routing.js";
 import { createDevFakeServer } from "./server.js";
 
@@ -404,6 +404,7 @@ export function startDevFakeServer(logger: Logger): void {
     logger.warn(`[dev-fake] server error: ${err instanceof Error ? err.message : String(err)}`),
   );
   server.listen(port, "127.0.0.1", () => {
+    recordDevFakeListeningPort(port);
     logger.info(`[dev-fake] test server listening on http://127.0.0.1:${port}`);
   });
   server.unref();

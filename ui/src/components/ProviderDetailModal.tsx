@@ -15,7 +15,11 @@ import type { ProviderAccountNotes } from "@/lib/providerConnectCards";
 import { getCachedProviderAccounts } from "@/gateway/providerAccounts";
 import { PROVIDER_PANEL_LINKS, safeExternalUrl, type ProviderPageLinks } from "@/lib/provider-links";
 import { cn } from "@/lib/utils";
-import { isPlayerOneTrialProvider, PLAYER_ONE_TRIAL_DISPLAY_NAME } from "@/components/add-account/playerOnePlans";
+import {
+  isPlayerOnePlanProvider,
+  isPlayerOneTrialProvider,
+  PLAYER_ONE_TRIAL_DISPLAY_NAME,
+} from "@/components/add-account/playerOnePlans";
 import {
   addressFact,
   buildAccountFacts,
@@ -54,6 +58,13 @@ import { ProviderAbout } from "@/components/provider-detail/ProviderAbout";
 import { RouterPanelSection } from "@/components/provider-detail/RouterPanelSection";
 import { managementHeldSentence } from "@/lib/routerManagementHold";
 import { isCliProxyRouterProviderId } from "@/gateway/routerPanelApi";
+
+const PLAYER_ONE_TRAINING_FALLBACK: AccountTrainingInfo = {
+  trains: "unknown",
+  note: "Player One doesn't train on your chats. The trial's AI company isn't named, so whether it does is not known.",
+  link: "https://1p.dev/terms/ai-trial/#section-4",
+  linkLabel: "AI Trial Terms",
+};
 
 /**
  * A provider's official status page, from its model catalogue file (the
@@ -348,7 +359,10 @@ export function ProviderDetailModal({
     !extensionRetired && Boolean((profileId && (accountUses?.arc || machineOnlyLine)) || routerConnectionLine);
   const fallbackDataPageUrl =
     safeExternalUrl(accountKind === "subscription" ? catalogueLinks?.subscriptionDataUse ?? catalogueLinks?.dataUse : catalogueLinks?.dataUse);
-  const hasTrainingSection = !extensionRetired && Boolean(training || fallbackDataPageUrl);
+  const effectiveTraining =
+    training ?? (isPlayerOnePlanProvider(providerId) ? PLAYER_ONE_TRAINING_FALLBACK : undefined);
+  const hasTrainingSection =
+    !extensionRetired && !isRouterConnection && Boolean(effectiveTraining || fallbackDataPageUrl || profileId);
   const effectiveOnSetOwnerBilling = extensionNotInstalled ? undefined : onSetOwnerBilling;
   const effectiveOnSetModelOwnerBilling = extensionNotInstalled ? undefined : onSetModelOwnerBilling;
   const effectiveOnClearModelOwnerBilling = extensionNotInstalled ? undefined : onClearModelOwnerBilling;
@@ -637,7 +651,7 @@ export function ProviderDetailModal({
                 {hasTrainingSection ? (
                   <AccountTrainingSection
                     vendorName={title}
-                    training={training}
+                    training={effectiveTraining}
                     fallbackDataPageUrl={fallbackDataPageUrl}
                   />
                 ) : null}

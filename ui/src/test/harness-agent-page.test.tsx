@@ -207,6 +207,65 @@ describe("a harness agent's tabs", () => {
     expect(state.request).not.toHaveBeenCalledWith("agent.harness.get", expect.anything());
   });
 
+  it.each([
+    ["null", null],
+    ["empty string", ""],
+    ["local", "local"],
+  ] as const)(
+    "show No computer set linking to Computer for an ownSignIn harness when stored machine is %s",
+    (_label, storedMachine) => {
+      state.agents = [
+        harnessAgent("robin", {
+          id: "antigravity",
+          displayName: "Antigravity CLI",
+          ownSignIn: true,
+          machine: storedMachine,
+          model: "google/gemini-pro",
+        }),
+      ];
+      const { container } = renderPage("/agents/robin");
+      const line = container.querySelector("[data-harness-runs-on]") as HTMLElement;
+      expect(within(line).getByRole("link", { name: "No computer set" })).toHaveAttribute(
+        "href",
+        "/agents/robin/settings/computer",
+      );
+      expect(within(line).queryByRole("link", { name: "Arc's own computer" })).toBeNull();
+    },
+  );
+
+  it("show the paired computer name for an ownSignIn harness when one is set", () => {
+    state.agents = [
+      harnessAgent("robin", {
+        id: "antigravity",
+        displayName: "Antigravity CLI",
+        ownSignIn: true,
+        machine: "runner-host",
+        model: "google/gemini-pro",
+      }),
+    ];
+    const { container } = renderPage("/agents/robin");
+    const line = container.querySelector("[data-harness-runs-on]") as HTMLElement;
+    expect(within(line).getByRole("link", { name: "runner-host" })).toHaveAttribute(
+      "href",
+      "/agents/robin/settings/computer",
+    );
+    expect(within(line).queryByRole("link", { name: "No computer set" })).toBeNull();
+  });
+
+  it.each([
+    ["empty string", ""],
+    ["local", "local"],
+  ] as const)("keep endpoint harnesses showing Arc's own computer when stored machine is %s", (_label, storedMachine) => {
+    state.agents = [harnessAgent("robin", { machine: storedMachine, model: "anthropic/claude-sonnet-5" })];
+    const { container } = renderPage("/agents/robin");
+    const line = container.querySelector("[data-harness-runs-on]") as HTMLElement;
+    expect(within(line).getByRole("link", { name: "Arc's own computer" })).toHaveAttribute(
+      "href",
+      "/agents/robin/settings/computer",
+    );
+    expect(within(line).queryByRole("link", { name: "No computer set" })).toBeNull();
+  });
+
   it("take the mark and the name from the roster, so a harness no table lists reads the same", () => {
     state.agents = [harnessAgent("robin", { id: "futurecode", displayName: "FutureCode", logo: undefined })];
     const { container } = renderPage("/agents/robin");

@@ -745,6 +745,20 @@ export async function resolveSessionStartTarget(
         return p.invalidThinking === undefined && p.invalidHarness === undefined && p.harness !== undefined;
       });
       if (!hasExplicitHarness) {
+        const effectivePool = resolveEffectiveHarnessPool(
+          {
+            harness: "claude",
+            poolHarness: "arc",
+            scope: poolScope,
+            ...(params.store ? { store: params.store } : {}),
+            cfg: params.cfg,
+          },
+          deps.poolDeps,
+        );
+        const poolCheck = checkPoolAllowsHarness(effectivePool, "arc");
+        if (!poolCheck.ok) {
+          return { kind: "refused", code: poolCheck.code, error: poolCheck.error };
+        }
         return { kind: "none" };
       }
     }

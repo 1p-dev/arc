@@ -31,6 +31,7 @@ export type GatewayComposerQueueService = {
     attachments?: unknown[];
     steerMode: SessionInputSteerMode;
     modelOverrideAuthorized?: true;
+    poolOverrideAuthorized?: true;
     ownerTurnAuthorized?: true;
     steerProvenance?: InputProvenance;
     composerAuthor?: ComposerRowAuthor;
@@ -58,6 +59,8 @@ export type GatewayComposerQueueService = {
     text: string;
     displayText?: string;
     steerProvenance?: InputProvenance;
+    keepsPoolStamp?: true;
+    keepsModelStamp?: true;
     editor: ComposerRowEditor;
   }):
     | { ok: true; item: ServerComposerQueueItem; queue: QueueSnapshot }

@@ -6,7 +6,7 @@ const TEST_GATEWAY_TOKEN = "test-gateway-token-1234567890";
 
 let cfg: Record<string, unknown> = {};
 const authMock = vi.fn(async () => ({ ok: true }) as { ok: boolean; rateLimited?: boolean });
-const isLocalDirectRequestMock = vi.fn(() => true);
+const isDirectLoopbackRequestMock = vi.fn(() => true);
 const loadSessionEntryMock = vi.fn();
 const getSubagentRunByChildSessionKeyMock = vi.fn();
 const resolveSubagentControllerMock = vi.fn();
@@ -20,8 +20,15 @@ vi.mock("../config/config.js", () => ({
 
 vi.mock("./auth.js", () => ({
   authorizeHttpGatewayConnect: authMock,
-  isLocalDirectRequest: isLocalDirectRequestMock,
 }));
+
+vi.mock("./net.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./net.js")>();
+  return {
+    ...actual,
+    isDirectLoopbackRequest: isDirectLoopbackRequestMock,
+  };
+});
 
 vi.mock("./session-utils.js", () => ({
   loadSessionEntry: loadSessionEntryMock,
@@ -80,8 +87,8 @@ beforeEach(() => {
   cfg = {};
   authMock.mockReset();
   authMock.mockResolvedValue({ ok: true });
-  isLocalDirectRequestMock.mockReset();
-  isLocalDirectRequestMock.mockReturnValue(true);
+  isDirectLoopbackRequestMock.mockReset();
+  isDirectLoopbackRequestMock.mockReturnValue(true);
   loadSessionEntryMock.mockReset();
   getSubagentRunByChildSessionKeyMock.mockReset();
   resolveSubagentControllerMock.mockReset();
@@ -186,7 +193,7 @@ describe("POST /sessions/:sessionKey/kill", () => {
   });
 
   it("allows remote admin kills with an authorized bearer token", async () => {
-    isLocalDirectRequestMock.mockReturnValue(false);
+    isDirectLoopbackRequestMock.mockReturnValue(false);
     loadSessionEntryMock.mockReturnValue({
       entry: { sessionId: "sess-worker", updatedAt: Date.now() },
       canonicalKey: "agent:main:subagent:worker",
@@ -212,7 +219,7 @@ describe("POST /sessions/:sessionKey/kill", () => {
       });
 
     beforeEach(() => {
-      isLocalDirectRequestMock.mockReturnValue(false);
+      isDirectLoopbackRequestMock.mockReturnValue(false);
       loadSessionEntryMock.mockReturnValue({
         entry: { sessionId: "sess-worker", updatedAt: Date.now() },
         canonicalKey: "agent:main:subagent:worker",
@@ -266,7 +273,7 @@ describe("POST /sessions/:sessionKey/kill", () => {
   });
 
   it("rejects remote kills without requester ownership or an authorized token", async () => {
-    isLocalDirectRequestMock.mockReturnValue(false);
+    isDirectLoopbackRequestMock.mockReturnValue(false);
     authMock.mockResolvedValueOnce({ ok: true });
     loadSessionEntryMock.mockReturnValue({
       entry: { sessionId: "sess-worker", updatedAt: Date.now() },
@@ -281,7 +288,7 @@ describe("POST /sessions/:sessionKey/kill", () => {
   });
 
   it("uses requester ownership checks when a requester session header is provided without admin bypass", async () => {
-    isLocalDirectRequestMock.mockReturnValue(false);
+    isDirectLoopbackRequestMock.mockReturnValue(false);
     authMock.mockResolvedValueOnce({ ok: true });
     loadSessionEntryMock.mockReturnValue({
       entry: { sessionId: "sess-worker", updatedAt: Date.now() },
@@ -307,7 +314,7 @@ describe("POST /sessions/:sessionKey/kill", () => {
   });
 
   it("prefers admin kill when a valid bearer token is present alongside requester headers", async () => {
-    isLocalDirectRequestMock.mockReturnValue(false);
+    isDirectLoopbackRequestMock.mockReturnValue(false);
     loadSessionEntryMock.mockReturnValue({
       entry: { sessionId: "sess-worker", updatedAt: Date.now() },
       canonicalKey: "agent:main:subagent:worker",

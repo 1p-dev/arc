@@ -1753,6 +1753,180 @@ describe("gateway agent handler", () => {
     );
   });
 
+  it("applies a queued row's pool as the operator's pick when the durable dispatch carries the row's pool stamp", async () => {
+    // The voice note path: `chat.queue.enqueue` stamped the pool on an owner connection, and the queue's dispatch
+    // calls this RPC on a write-scoped synthetic client with `internal.allowPoolOverride` for that row alone.
+    mockMainSessionEntry({ sessionId: "existing-session-id" });
+    let persisted: Record<string, Record<string, unknown>> = {};
+    mocks.updateSessionStoreKeys.mockImplementation(async ({ mutate: updater }) => {
+      const store: Record<string, Record<string, unknown>> = { "agent:main:main": buildExistingMainStoreEntry() };
+      const result = await updater(store);
+      persisted = store;
+      return result;
+    });
+    mocks.agentCommand.mockResolvedValue({ payloads: [{ text: "ok" }], meta: { durationMs: 100 } });
+
+    await invokeAgent(
+      {
+        message: "[voice note]",
+        agentId: "main",
+        sessionKey: "agent:main:main",
+        sessionOverrides: { poolId: "g1", poolCoversChildren: true },
+        idempotencyKey: "test-start-on-pool-queued-stamp",
+      },
+      {
+        client: {
+          connect: { scopes: ["operator.write"] },
+          internal: { allowPoolOverride: true },
+        } as AgentHandlerArgs["client"],
+      },
+    );
+
+    expect(persisted["agent:main:main"]).toMatchObject({
+      poolId: "g1",
+      poolAssignedBy: "operator",
+      poolCoversChildren: true,
+    });
+  });
+
+  it("refuses a queued row's pool when its dispatch carries no pool stamp", async () => {
+    const respond = vi.fn();
+    const callsBefore = mocks.agentCommand.mock.calls.length;
+    const writesBefore = mocks.updateSessionStoreKeys.mock.calls.length;
+
+    await invokeAgent(
+      {
+        message: "[voice note]",
+        agentId: "main",
+        sessionKey: "agent:main:main",
+        sessionOverrides: { poolId: "g1" },
+        idempotencyKey: "test-start-on-pool-queued-unstamped",
+      },
+      {
+        client: {
+          connect: { scopes: ["operator.write"] },
+          internal: { allowMessageOrigin: true, allowRemoteAuthorAttribution: true },
+        } as AgentHandlerArgs["client"],
+        respond,
+      },
+    );
+
+    expect(mocks.agentCommand).toHaveBeenCalledTimes(callsBefore);
+    expect(mocks.updateSessionStoreKeys).toHaveBeenCalledTimes(writesBefore);
+    expect(respond).toHaveBeenCalledWith(
+      false,
+      undefined,
+      expect.objectContaining({ message: "account pool overrides are not authorized for this caller." }),
+    );
+  });
+
+  const backendInfo = { id: "gateway-client", mode: "backend", version: "internal", platform: "node" };
+  it.each([
+    [
+      "a plugin route's client (admin scope, runtime backend)",
+      { connect: { role: "operator", scopes: ["operator.admin"], client: backendInfo } },
+    ],
+    [
+      "the loopback tool client (admin scope, runtime backend, the runtime's own device)",
+      {
+        connect: { role: "operator", scopes: ["operator.admin", "operator.write"], client: backendInfo },
+        internal: { allowMessageOrigin: true, allowEphemeralSessionDelete: true },
+      },
+    ],
+    [
+      "a backend client with admin scope and no internal mark",
+      { connect: { role: "operator", scopes: ["operator.admin"], client: { ...backendInfo, id: "cli-helper" } } },
+    ],
+    [
+      "a plugin run's synthetic client",
+      { connect: { role: "operator", scopes: ["operator.write"], client: backendInfo }, internal: {} },
+    ],
+    [
+      "a harness's API key",
+      {
+        connect: { role: "operator", scopes: ["operator.write"], client: backendInfo },
+        internal: { apiKeyCaller: { keyId: "k-1", displayName: "agy-pc" } },
+      },
+    ],
+    [
+      "the operator's own app (admin scope from its minting device)",
+      {
+        connect: { role: "operator", scopes: ["operator.admin"], client: { id: "webchat", mode: "webchat" } },
+        internal: { app: { source: "workspace", name: "my-app", credential: "cred-2", mintedByOwner: true } },
+      },
+    ],
+    [
+      "the loopback host-shell CLI",
+      {
+        connect: { role: "operator", scopes: ["operator.admin"], client: { id: "cli", mode: "cli" } },
+        internal: { localHostOperator: true },
+      },
+    ],
+    [
+      "a phone on a platform token",
+      {
+        connect: { role: "operator", scopes: ["operator.admin"], client: { id: "webchat", mode: "webchat" } },
+        internal: { platformToken: {} },
+      },
+    ],
+  ])("refuses a first-turn pool from %s", async (label, client) => {
+    const respond = vi.fn();
+    const callsBefore = mocks.agentCommand.mock.calls.length;
+    const writesBefore = mocks.updateSessionStoreKeys.mock.calls.length;
+
+    await invokeAgent(
+      {
+        message: "test start on a pool",
+        agentId: "main",
+        sessionKey: "agent:main:main",
+        sessionOverrides: { poolId: "g1" },
+        idempotencyKey: `test-start-on-pool-caller-${label}`,
+      },
+      { client: client as unknown as AgentHandlerArgs["client"], respond },
+    );
+
+    expect(mocks.agentCommand).toHaveBeenCalledTimes(callsBefore);
+    expect(mocks.updateSessionStoreKeys).toHaveBeenCalledTimes(writesBefore);
+    expect(respond).toHaveBeenCalledWith(
+      false,
+      undefined,
+      expect.objectContaining({ message: "account pool overrides are not authorized for this caller." }),
+    );
+  });
+
+  it("applies a first-turn pool from the operator's own browser connection", async () => {
+    mockMainSessionEntry({ sessionId: "existing-session-id" });
+    let persisted: Record<string, Record<string, unknown>> = {};
+    mocks.updateSessionStoreKeys.mockImplementation(async ({ mutate: updater }) => {
+      const store: Record<string, Record<string, unknown>> = { "agent:main:main": buildExistingMainStoreEntry() };
+      const result = await updater(store);
+      persisted = store;
+      return result;
+    });
+    mocks.agentCommand.mockResolvedValue({ payloads: [{ text: "ok" }], meta: { durationMs: 100 } });
+
+    await invokeAgent(
+      {
+        message: "Start this chat on G1",
+        agentId: "main",
+        sessionKey: "agent:main:main",
+        sessionOverrides: { poolId: "g1" },
+        idempotencyKey: "test-start-on-pool-browser",
+      },
+      {
+        client: {
+          connect: {
+            role: "operator",
+            scopes: ["operator.read", "operator.write", "operator.admin"],
+            client: { id: "player-one-control-ui", mode: "webchat" },
+          },
+        } as unknown as AgentHandlerArgs["client"],
+      },
+    );
+
+    expect(persisted["agent:main:main"]).toMatchObject({ poolId: "g1", poolAssignedBy: "operator" });
+  });
+
   it("refuses an empty first-turn poolId before anything runs", async () => {
     const respond = vi.fn();
     const callsBefore = mocks.agentCommand.mock.calls.length;

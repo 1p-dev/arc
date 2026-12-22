@@ -333,12 +333,12 @@ describe("gateway auth", () => {
     expect(limiter.recordFailure).toHaveBeenCalledWith("203.0.113.10", "shared-secret");
   });
 
-  it("ignores X-Real-IP fallback by default for rate-limit checks", async () => {
+  it("ignores X-Real-IP fallback by default for rate-limit checks, keying the client as unknown rather than the proxy", async () => {
     const limiter = await expectTokenMismatchWithLimiter({
       reqHeaders: { "x-real-ip": "203.0.113.77" },
     });
-    expect(limiter.check).toHaveBeenCalledWith("127.0.0.1", "shared-secret");
-    expect(limiter.recordFailure).toHaveBeenCalledWith("127.0.0.1", "shared-secret");
+    expect(limiter.check).toHaveBeenCalledWith(undefined, "shared-secret");
+    expect(limiter.recordFailure).toHaveBeenCalledWith(undefined, "shared-secret");
   });
 
   it("uses X-Real-IP when fallback is explicitly enabled", async () => {

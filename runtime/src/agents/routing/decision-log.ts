@@ -101,17 +101,17 @@ export type ModelRouteDecision = {
  * The fields of a chat-family decision line: the model, what decided it, the
  * route's tier and rule, the named account, and how many configured rows the
  * route passed over, with each reason counted. `model=` is what the run starts
- * on. `routed=` is the router's own pick, logged only when something above the
- * router decided (a pin, a caller): it is NOT the model that served, and its value
- * then ends in ` (overridden)` so the line says so (`routed="<model> (overridden)"`).
- * The key stays `routed` so a grep for `routed=` still finds it. `pinFrom=`
- * is the stored pin when this run's pin decided and the run moved it off a
- * superseded model.
+ * on. On pinned turns (`pin`, `job-pin`, `chat-pin`), `routed=` names the
+ * pinned model that runs; `routeWouldPick=` names the router's own pick when
+ * something above the router decided (a pin, a caller) and it differs from
+ * `model=`. `pinFrom=` is the stored pin when this run's pin decided and the
+ * run moved it off a superseded model.
  */
 export function modelRouteDecisionFields(input: ModelRouteDecision): LogFields {
   const route = input.route;
   const model = refKey(input.model);
-  const routed = refKey(route?.primary);
+  const isPin = input.by === "pin" || input.by === "job-pin" || input.by === "chat-pin";
+  const routePrimary = refKey(route?.primary);
   const dropped = route?.dropped ?? [];
   const pool = route?.poolId ?? (route?.poolSource ? "default" : undefined);
   return {
@@ -131,7 +131,8 @@ export function modelRouteDecisionFields(input: ModelRouteDecision): LogFields {
     ...(pool ? { pool } : {}),
     ...(route?.poolSource ? { poolSource: route.poolSource } : {}),
     ...(route?.voiceSpecific ? { voice: "on" } : {}),
-    ...(routed && routed !== model ? { routed: input.by === "route" ? routed : `${routed} (overridden)` } : {}),
+    ...(isPin && model ? { routed: model } : {}),
+    ...(routePrimary && routePrimary !== model ? { routeWouldPick: routePrimary } : {}),
     ...(input.account ? { account: redactIdentifier(input.account) } : {}),
     passed: dropped.length,
     ...(dropped.length > 0 ? { passedWhy: reasonCounts(dropped.map((row) => row.reason)) } : {}),

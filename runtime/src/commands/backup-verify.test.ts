@@ -125,6 +125,26 @@ describe("backupVerifyCommand", () => {
     }
   });
 
+  it("verifies a backup of state that is mostly zeros, which gzips past tar's default expansion limit", async () => {
+    const stateDir = path.join(tempHome.home, ".1p");
+    const archiveDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-backup-verify-out-"));
+    try {
+      await fs.writeFile(path.join(stateDir, "1p.json"), JSON.stringify({}), "utf8");
+      await fs.writeFile(path.join(stateDir, "empty.db"), Buffer.alloc(32 * 1024 * 1024));
+
+      const runtime = createBackupVerifyRuntime();
+      const created = await backupCreateCommand(runtime, { output: archiveDir, nowMs: Date.UTC(2026, 2, 9, 1, 0, 0) });
+      const archived = (await fs.stat(created.archivePath)).size;
+      // The case only proves something while the archive really is past tar's default of 1000x.
+      expect((32 * 1024 * 1024) / archived).toBeGreaterThan(1000);
+      const verified = await backupVerifyCommand(runtime, { archive: created.archivePath });
+
+      expect(verified.ok).toBe(true);
+    } finally {
+      await fs.rm(archiveDir, { recursive: true, force: true });
+    }
+  });
+
   it("fails when the archive does not contain a manifest", async () => {
     const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-backup-no-manifest-"));
     const archivePath = path.join(tempDir, "broken.tar.gz");

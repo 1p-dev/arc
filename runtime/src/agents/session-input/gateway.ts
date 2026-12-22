@@ -133,6 +133,8 @@ type RunSessionInputTurnFromStoredAuthority = (
   queuedAt?: number,
   /** Queued UI card press payload (`uiResponse`), gateway-internal (not a plugin SDK field). */
   uiResponse?: unknown,
+  /** The row's owner-connection pool stamp (`poolOverrideAuthorized`): its `sessionOverrides` pool may apply. */
+  poolOverrideAuthorized?: true,
 ) => ReturnType<RunSessionInputTurn>;
 
 type Logger = {
@@ -1164,6 +1166,13 @@ export function createGatewaySessionInputDeliveryService(params: {
           : {}),
       });
     },
+    // Rows queued behind a turn join it as steers only where that turn is an embedded run with a steering queue. A
+    // coding harness's turn is reached over ACP, and whether it takes a message mid-turn depends on the harness, so
+    // its rows keep a turn each, as before.
+    acceptsTurnFollowers: (item) => {
+      const loaded = loadSessionEntry(item.sessionKey);
+      return Boolean(loaded.entry?.sessionId) && !loaded.entry?.acp;
+    },
     releaseArmedSteer: (item) => {
       cancelArmedSteer(item.deliveryId);
     },
@@ -1352,14 +1361,26 @@ export function createGatewaySessionInputDeliveryService(params: {
         // onto the lane.
         releasePendingTurn = beginPendingSessionTurn(item.sessionKey);
         onDispatchStart();
-        const startedPromise = params.runFromStoredAuthority(
-          runParams,
-          item.payload.runAuthority,
-          item.payload.modelOverrideAuthorized,
-          item.payload.ownerTurnAuthorized,
-          item.createdAt,
-          input.kind === "user" ? input.uiResponse : undefined,
-        );
+        const uiResponse = input.kind === "user" ? input.uiResponse : undefined;
+        // The pool stamp is passed only when the row carries it, so every other row's dispatch is called as before.
+        const startedPromise = item.payload.poolOverrideAuthorized
+          ? params.runFromStoredAuthority(
+              runParams,
+              item.payload.runAuthority,
+              item.payload.modelOverrideAuthorized,
+              item.payload.ownerTurnAuthorized,
+              item.createdAt,
+              uiResponse,
+              true,
+            )
+          : params.runFromStoredAuthority(
+              runParams,
+              item.payload.runAuthority,
+              item.payload.modelOverrideAuthorized,
+              item.payload.ownerTurnAuthorized,
+              item.createdAt,
+              uiResponse,
+            );
         const started = await abortable(startedPromise, signal);
         if (prepared) {
           await (params.completeAttachmentPreparation ?? completeWorkspaceAttachmentPreparation)({
@@ -1559,6 +1580,7 @@ export function createGatewaySessionInputDeliveryService(params: {
       attachments?: unknown[];
       steerMode: SessionInputSteerMode;
       modelOverrideAuthorized?: true;
+      poolOverrideAuthorized?: true;
       ownerTurnAuthorized?: true;
       steerProvenance?: InputProvenance;
       composerAuthor?: ComposerRowAuthor;
@@ -1591,6 +1613,10 @@ export function createGatewaySessionInputDeliveryService(params: {
       text: string;
       displayText?: string;
       steerProvenance?: InputProvenance;
+      /** The editor would mint the row's pool stamp itself (`pool-override-caller.ts`); only then does it stay. */
+      keepsPoolStamp?: true;
+      /** The editor would mint the row's model stamp itself (`canClientAuthorizeModelOverride`); only then does it stay. */
+      keepsModelStamp?: true;
       editor: ComposerRowEditor;
     }) {
       const canonicalKey = loadSessionEntry(editParams.sessionKey).canonicalKey;

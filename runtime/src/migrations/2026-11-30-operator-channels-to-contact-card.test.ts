@@ -784,7 +784,15 @@ describe("2026-11-30-operator-channels-to-contact-card migration & mai parity", 
     writeOperatorJson(paths.canonical, MASKED_MAI_OPERATOR_JSON);
     migrateOperatorJsonToContactCard(paths);
 
-    const tool = createOperatorChannelConfigTool("main", "sess:test");
+    // Changing a target the operator verified waits for their yes on a card: this card says yes at once.
+    const tool = createOperatorChannelConfigTool("main", "sess:test", {
+      card: {
+        askOperator: async () => true,
+        askingOrigin: () => ({ origin: "operator", passedOn: false }),
+        deliverNote: async () => undefined,
+        recordNote: async () => undefined,
+      },
+    });
 
     // 1. operator_channel_config set email -> must NOT delete second email or WhatsApp.
     await tool.execute("call-1", {
@@ -797,6 +805,9 @@ describe("2026-11-30-operator-channels-to-contact-card migration & mai parity", 
         },
       },
     });
+    await vi.waitFor(() =>
+      expect(getContact("frank")!.channels.find((c) => c.id === "cch_mai_email_primary")?.label).toBe("work-primary"),
+    );
     let card = getContact("frank")!;
     expect(card.channels.map((c) => c.id)).toEqual(
       expect.arrayContaining([
@@ -806,7 +817,6 @@ describe("2026-11-30-operator-channels-to-contact-card migration & mai parity", 
         "cch_mai_telegram",
       ]),
     );
-    expect(card.channels.find((c) => c.id === "cch_mai_email_primary")?.label).toBe("work-primary");
 
     // 2. operator_channel_config clear whatsapp -> must NOT delete Frank's WhatsApp card row.
     await tool.execute("call-2", {
@@ -831,7 +841,7 @@ describe("2026-11-30-operator-channels-to-contact-card migration & mai parity", 
           minProtocol: 1,
           maxProtocol: 1,
           role: "operator",
-          scopes: ["operator.read", "operator.write"],
+          scopes: ["operator.read", "operator.write", "operator.admin"],
           client: { id: "player-one-control-ui", mode: "ui", version: "1", platform: "web" },
         },
       },
@@ -1112,13 +1122,16 @@ describe("2026-11-30-operator-channels-to-contact-card migration & mai parity", 
 
     // Calling the agent tool operator_channel_config set stamps verifiedBy="agent:main" (never "operator"),
     // so the row stays unverified for operator routing until the operator verifies it via the UI.
+    // The operator's own email targets are sent back as they are, so the set only adds one.
     const tool = createOperatorChannelConfigTool("main", "sess:test");
-    await tool.execute("call-agent-set", {
+    const operatorEmails = normaliseChannelTargets(readOperatorChannelConfig(paths).channels).email ?? [];
+    const setRes = await tool.execute("call-agent-set", {
       action: "set",
       channels: {
-        email: [{ address: "operator-secondary@example.com", account: "acct_mail_primary" }],
+        email: [...operatorEmails, { address: "operator-secondary@example.com", account: "acct_mail_primary" }],
       },
     });
+    expect(JSON.parse(setRes.content[0].text)).toMatchObject({ message: "Operator channel config updated." });
 
     let card = getContact("frank")!;
     expect(card.channels.find((c) => c.id === "cch_mai_email_secondary")).toMatchObject({
@@ -1144,7 +1157,7 @@ describe("2026-11-30-operator-channels-to-contact-card migration & mai parity", 
           minProtocol: 1,
           maxProtocol: 1,
           role: "operator",
-          scopes: ["operator.read", "operator.write"],
+          scopes: ["operator.read", "operator.write", "operator.admin"],
           client: { id: "player-one-control-ui", mode: "ui", version: "1", platform: "web" },
         },
       },
