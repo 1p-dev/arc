@@ -296,6 +296,8 @@ services:
       STANDIN_PORT: "3030"
       STANDIN_ROLE: "fold"
       ADMIN_API_KEY: ${FOLD_TOKEN:-} # secret-scan-ok: env interpolation only
+      ADMIN_BOOTSTRAP_TOKEN: ${FOLD_TOKEN:-} # secret-scan-ok: env interpolation only
+      LLM_PROVIDER_ARC_API_KEY: ${PLAYER_ONE_GATEWAY_TOKEN:-} # secret-scan-ok: env interpolation only
       GOOGLE_API_KEY: ${GOOGLE_API_KEY:-} # secret-scan-ok: env interpolation only
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-} # secret-scan-ok: env interpolation only
       OLLAMA_URL: ${OLLAMA_URL:-}
@@ -541,7 +543,7 @@ EOF
   local filtered_path
   # Symlink needed utilities into dabs_bin so we do not need real docker's dir in PATH.
   local util
-  for util in bash sh tar gzip gunzip openssl awk sed grep tr head cat cp mv rm mkdir chmod stat df uname id mktemp env find date dirname basename sha256sum python3 sleep; do
+  for util in bash sh tar gzip gunzip openssl awk sed grep tr head cat cp mv rm mkdir chmod stat df uname id mktemp env find date dirname basename sha256sum python3 sleep sort; do
     if command -v "$util" >/dev/null 2>&1; then
       ln -sf "$(command -v "$util")" "${dabs_bin}/${util}"
     fi
