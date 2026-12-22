@@ -163,12 +163,18 @@ describe("pool allowedHarnesses enforced on native Arc routing", () => {
       strategy: { kind: "inherit" },
       allowedHarnesses: ["claude"],
     });
-    const order = autoProvidersInRoutingOrder({}, { poolId: "claude-only" });
+    const order = autoProvidersInRoutingOrder(
+      {},
+      { resolvedPool: { poolId: "claude-only", source: "session_explicit" } },
+    );
     expect(order.providers).toEqual([]);
     expect(order.routable({ provider: "anthropic", model: "claude-sonnet-4-6" })).toBe(false);
 
     writeRawAllowedHarnesses("claude-only", "[]");
-    const brokenOrder = autoProvidersInRoutingOrder({}, { poolId: "claude-only" });
+    const brokenOrder = autoProvidersInRoutingOrder(
+      {},
+      { resolvedPool: { poolId: "claude-only", source: "session_explicit" } },
+    );
     expect(brokenOrder.providers).toEqual([]);
     expect(brokenOrder.routable({ provider: "anthropic", model: "claude-sonnet-4-6" })).toBe(false);
   });

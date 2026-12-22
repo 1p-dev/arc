@@ -91,7 +91,10 @@ describe("router provider candidates follow each pool's own list (D-1207)", () =
   });
 
   it("offers a G1 chat only G1's provider", () => {
-    const providers = autoProvidersInRoutingOrder({}, { poolId: "g1" }).providers;
+    const providers = autoProvidersInRoutingOrder(
+      {},
+      { resolvedPool: { poolId: "g1", source: "session_explicit" } },
+    ).providers;
     expect(providers).toContain("openai");
     expect(providers).not.toContain("anthropic");
   });

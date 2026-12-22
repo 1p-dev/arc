@@ -117,7 +117,10 @@ describe("an Auto pick in routing", () => {
       disabledKinds: { chat: true },
       strategy: { kind: "inherit" },
     });
-    const scoped = autoProvidersInRoutingOrder({}, { poolId: "image-only" });
+    const scoped = autoProvidersInRoutingOrder(
+      {},
+      { resolvedPool: { poolId: "image-only", source: "session_explicit" } },
+    );
     expect(scoped.providers).toEqual([]);
     expect(scoped.routable({ provider: FLAGSHIP.provider, model: FLAGSHIP.id })).toBe(false);
   });
