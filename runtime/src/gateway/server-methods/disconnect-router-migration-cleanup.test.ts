@@ -40,9 +40,13 @@ import { ADMIN_SCOPE } from "../method-scopes.js";
 import { GATEWAY_CLIENT_IDS } from "../protocol/client-info.js";
 import type { GatewayClient } from "./types.js";
 
-vi.mock("../../agents/providers/retarget/stores.js", () => ({
-  liveRetargetStores: () => ({}),
-}));
+// Only the 1p.json read is real: the removal's empty-order check reads this test's own 1p.json, as it does live.
+vi.mock("../../agents/providers/retarget/stores.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../agents/providers/retarget/stores.js")>();
+  return {
+    liveRetargetStores: () => ({ readConfig: async () => await actual.liveRetargetStores().readConfig() }),
+  };
+});
 vi.mock("../../agents/providers/retarget/retarget.js", () => ({
   checkDisconnect: vi.fn(async () => ({ from: "", counts: {}, total: 0, references: [], unread: [], fingerprint: "" })),
   disconnectCountsLine: () => "",

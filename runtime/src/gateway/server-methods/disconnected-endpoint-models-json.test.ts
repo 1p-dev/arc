@@ -36,9 +36,13 @@ import type { GatewayClient } from "./types.js";
 // Keep models.json, providers.db, routing.db, auth-profiles.json, 1p.json, model-catalog,
 // models.list, onboard.auth.remove, providers.delete, and config.patch real; stub only
 // process signals (SIGUSR2), external Vault/restart, plugin loader, and retarget scans.
-vi.mock("../../agents/providers/retarget/stores.js", () => ({
-  liveRetargetStores: () => ({}),
-}));
+// Only the 1p.json read is real: the removal's empty-order check reads this test's own 1p.json, as it does live.
+vi.mock("../../agents/providers/retarget/stores.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../agents/providers/retarget/stores.js")>();
+  return {
+    liveRetargetStores: () => ({ readConfig: async () => await actual.liveRetargetStores().readConfig() }),
+  };
+});
 vi.mock("../../agents/providers/retarget/retarget.js", () => ({
   checkDisconnect: vi.fn(async () => ({ from: "", counts: {}, total: 0, references: [], unread: [], fingerprint: "" })),
   disconnectCountsLine: () => "",
