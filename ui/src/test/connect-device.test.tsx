@@ -297,6 +297,8 @@ describe("the consent page", () => {
     expect(screen.getByRole("heading", { name: "Connect Sidekick on Ana's iPhone?" })).toBeInTheDocument();
     expect(screen.getByText(/signs the Sidekick app on this phone in to this instance/i)).toBeInTheDocument();
     expect(screen.queryByText(/reach this computer/i)).toBeNull();
+    expect(screen.queryByText(/Approve only if you just started this in Sidekick yourself/i)).toBeNull();
+    expect(screen.queryByText(/Never send anyone the address of this page\./i)).toBeNull();
     expect(screen.getByText("iPhone")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Approve" }));
     await waitFor(() => expect(state.navigate).toHaveBeenCalledTimes(1));
@@ -359,7 +361,11 @@ describe("the consent page", () => {
     expect(
       screen.getByRole("heading", { name: "Connect Sidekick in Brave on Windows?" }),
     ).toBeInTheDocument();
-    expect(screen.getByText(/lets agents on this instance reach this browser/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "This lets agents on this instance reach this browser, under the access you choose in Sidekick. Approve only if you just started this in Sidekick yourself. If someone sent you here, choose Cancel. Never send anyone the address of this page.",
+      ),
+    ).toBeInTheDocument();
     expect(screen.getByText("Browser extension")).toBeInTheDocument();
     // The name above it is only what the caller said; this is the browser's own.
     expect(screen.getByText(`Extension ${EXTENSION_ID}`)).toBeInTheDocument();
@@ -411,6 +417,8 @@ describe("the consent page", () => {
     expect(screen.getByRole("heading", { name: "Connect Sidekick on Frank's PC?" })).toBeInTheDocument();
     expect(screen.getByText(/reach this computer/i)).toBeInTheDocument();
     expect(screen.queryByText(/^Extension /)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Approve only if you just started this in Sidekick yourself/i)).toBeNull();
+    expect(screen.queryByText(/Never send anyone the address of this page\./i)).toBeNull();
   });
 
   it("refuses a request whose redirect is not this computer, and offers no Approve", () => {
@@ -430,7 +438,11 @@ describe("the browser coming back from its own approval", () => {
   it("says the sign in is finishing, and asks for no second approval", () => {
     renderPage("/connect-device?code=abc123&state=xyz");
     expect(screen.getByRole("heading", { name: "Sidekick is signing in" })).toBeTruthy();
-    expect(screen.getByText(/You can close this tab/)).toBeTruthy();
+    expect(
+      screen.getByText(
+        "You can close this tab. If Sidekick does not come back, open its panel and sign in again. Never send anyone the address of this page.",
+      ),
+    ).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Approve/ })).toBeNull();
   });
 
@@ -438,6 +450,7 @@ describe("the browser coming back from its own approval", () => {
     renderPage("/connect-device?error=access_denied&state=xyz");
     expect(screen.getByRole("heading", { name: "This sign in was not finished" })).toBeTruthy();
     expect(screen.getByText(/Nothing was granted/)).toBeTruthy();
+    expect(screen.queryByText(/Never send anyone the address of this page\./)).toBeNull();
   });
 });
 
@@ -504,6 +517,8 @@ describe("a computer that asks to come back to this page", () => {
     // the name out of the question it asks.
     expect(screen.getByRole("heading", { name: "Connect another computer?" })).toBeInTheDocument();
     expect(screen.getByText(/Approve only if you just ran/)).toHaveTextContent("sidekick login");
+    expect(screen.queryByText(/Approve only if you just started this in Sidekick yourself/i)).toBeNull();
+    expect(screen.queryByText(/Never send anyone the address of this page\./i)).toBeNull();
     expect(screen.getByText("web-01")).toBeInTheDocument();
 
     await act(async () => {
