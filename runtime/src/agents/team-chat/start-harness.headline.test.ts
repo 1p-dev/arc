@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closePlayerOneDb } from "../../player-one-db/database.js";
 import type { ArcTeamFields } from "../../sessions/arc-team.js";
 import type { SpawnAcpContext, SpawnAcpParams } from "../acp-spawn.js";
+import { claimGatewayUnfencedWarning } from "../agent-harness/gateway-unfenced-warning.js";
 import { defaultAgentHarnessRow, setAgentHarness } from "../agent-harness/store.js";
 import type { HarnessChatModels } from "../harness-chat-model/chat-models.js";
 import { HARNESS_START_KEEPS_NO_HEADLINE } from "./headline-warnings.js";
@@ -81,6 +82,9 @@ beforeEach(async () => {
   process.env.PLAYER_ONE_HOME = path.join(scratch, "home");
   closePlayerOneDb();
   await setAgentHarness(defaultAgentHarnessRow("claude", "claude"));
+  // The first start in a state folder also carries the one-time unfenced-gateway warning. Claimed here, so every
+  // warning these tests read is the start's own.
+  claimGatewayUnfencedWarning({ agentId: "claude", harness: "claude", agentKind: "harness-folder" });
 });
 
 afterEach(() => {
