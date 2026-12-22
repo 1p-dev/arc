@@ -18,6 +18,7 @@ import { isAdminPath } from "@/lib/admin-routes";
 import { SidebarCollapseProvider } from "@/contexts/SidebarCollapseContext";
 import { InboxSourcesProvider } from "@/components/inbox-unified/InboxSources";
 import { InboxPanelHost } from "@/components/inbox-unified/InboxSurfaces";
+import { PhoneInboxRouteFallback } from "@/components/inbox-unified/PhoneInboxRouteFallback";
 import { ADMIN_SIDEBAR_RAIL_WIDTH, useAdminSidebar } from "@/contexts/AdminSidebarContext";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { usePresentation } from "@/contexts/PresentationContext";
@@ -31,6 +32,7 @@ import { ShellSearch } from "./shell/ShellSearch";
 import { useShellSearch } from "./shell/useShellSearch";
 import { ShellCorner } from "./shell/ShellCorner";
 import { MAIN_CONTENT_ID, SkipToContent } from "./shell/SkipToContent";
+import { usePhoneShellRow } from "./shell/usePhoneShellRow";
 import { isFullCornerRoute } from "./shell/useShellCorner";
 import { ResponsiveTab } from "./ui/responsive-tab-header";
 import { useProject } from "@/contexts/ProjectContext";
@@ -239,6 +241,7 @@ function AppShellLayout() {
   // there is never a chat list and an Admin menu on screen together.
   
   const isAdminSurface = isAdminPath(location.pathname);
+  const phoneTopRow = usePhoneShellRow();
   // Tracks the operator's dragged width live, and narrows to the icon rail when
   // the menu is collapsed so the page reclaims the column.
   const { width: adminSidebarWidth, collapsed: adminSidebarCollapsed } = useAdminSidebar();
@@ -377,13 +380,15 @@ function AppShellLayout() {
   // A phone: the frame with its rows and the Menu (mobile/PhoneShell,
   // private-repo/1p/plans/mobile-shell/).
   if (isMobile) {
+    const hasPhoneCorner = !(isAdminSurface || offlineReadingMode);
     return (
       <SidebarCollapseProvider previewExpected={previewExpected}>
         <InboxSourcesProvider>
+        <PhoneInboxRouteFallback hasPhoneSheet={phoneTopRow && hasPhoneCorner} />
         <PhoneShell
-          corner={isAdminSurface || offlineReadingMode ? null : (
+          corner={hasPhoneCorner ? (
             <ShellCorner activeJobs={stats.runsActive} scheduledTasks={stats.scheduledTasksEnabled} />
-          )}
+          ) : null}
           banner={(
             <>
               <SkipToContent />
