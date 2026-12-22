@@ -14,6 +14,8 @@ const resolveCommitHashMock = vi.hoisted(() => vi.fn<() => string | null>(() => 
 const shouldSkipRespawnForArgvMock = vi.hoisted(() => vi.fn(() => true));
 
 vi.mock("./cli/argv.js", () => ({
+  // Read by the gateway thread-pool sizing at the top of the entry.
+  getPrimaryCommand: () => null,
   isRootHelpInvocation: isRootHelpInvocationMock,
   isRootVersionInvocation: isRootVersionInvocationMock,
 }));
