@@ -313,6 +313,11 @@ export type RunEmbeddedPiAgentParams = {
   /** `ModelFallbackRunOptions.onModelRefusal`: throw a refusal of this model with no fallback configured too. */
   onModelRefusal?: "leave" | "leave-after-accounts";
   /**
+   * `ModelFallbackRunOptions.tryFirstProfileId`: the account this attempt asks first, when it can serve and Arc may use
+   * it by itself. An order, not a choice: it is no pin, and the chat's row never learns of it.
+   */
+  tryFirstProfileId?: string;
+  /**
    * Assemble the turn and stop before the provider request (`run/prompt-dry-run.ts`):
    * the result carries the request as `promptDryRun`, no model is called, no
    * llm_input/llm_output/agent_end hook fires and no auth bookkeeping runs. The

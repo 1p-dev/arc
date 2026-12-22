@@ -578,6 +578,7 @@ function runAgentAttempt(params: {
   sessionGenerationWriteGuard: SessionGenerationWriteGuard;
   allowTransientCooldownProbe?: boolean;
   onModelRefusal?: "leave" | "leave-after-accounts";
+  tryFirstProfileId?: string;
   allowedProfileIds?: readonly string[];
   pinnedProfileId?: string;
   poolId?: string;
@@ -870,6 +871,7 @@ function runAgentAttempt(params: {
     allowGatewaySubagentBinding: params.opts.allowGatewaySubagentBinding,
     allowTransientCooldownProbe: params.allowTransientCooldownProbe,
     ...(params.onModelRefusal ? { onModelRefusal: params.onModelRefusal } : {}),
+    ...(params.tryFirstProfileId ? { tryFirstProfileId: params.tryFirstProfileId } : {}),
     onAgentEvent: params.onAgentEvent,
     bootstrapPromptWarningSignaturesSeen,
     bootstrapPromptWarningSignature,
@@ -3035,6 +3037,7 @@ async function agentCommandInternalAdmitted(
             sessionGenerationWriteGuard,
             allowTransientCooldownProbe: runOptions?.allowTransientCooldownProbe,
             ...(runOptions?.onModelRefusal ? { onModelRefusal: runOptions.onModelRefusal } : {}),
+            ...(runOptions?.tryFirstProfileId ? { tryFirstProfileId: runOptions.tryFirstProfileId } : {}),
             ...(runOptions?.allowedProfileIds !== undefined ? { allowedProfileIds: runOptions.allowedProfileIds } : {}),
             ...(!poolChangedOnSwitch && activePinnedProfileId ? { pinnedProfileId: activePinnedProfileId } : {}),
             ...(attemptPoolId ? { poolId: attemptPoolId } : {}),

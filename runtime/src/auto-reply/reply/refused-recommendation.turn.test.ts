@@ -77,6 +77,8 @@ const sent: string[] = [];
 /** The credential each request in `sent` carried. */
 const sentWith: string[] = [];
 let refusal: Refusal | undefined;
+/** A limit on one account, whatever model it is asked for: the credential it is on. */
+let limited: string | undefined;
 
 function answer(model: string): string {
   const event = (type: string, data: Record<string, unknown>) =>
@@ -110,6 +112,9 @@ async function providerFetch(input: RequestInfo | URL, init?: RequestInit): Prom
   const { model } = (await request.json()) as { model: string };
   sent.push(model);
   sentWith.push(request.headers.get("authorization") ?? request.headers.get("x-api-key") ?? "");
+  if (limited && sentWith.at(-1)?.endsWith(limited) && !model.endsWith(NEWEST.id)) {
+    return Response.json(RATE_LIMIT.body, { status: RATE_LIMIT.status });
+  }
   if (refusal && model.endsWith(NEWEST.id)) {
     return Response.json(refusal.body, { status: refusal.status });
   }
@@ -122,6 +127,13 @@ const SIGN_IN: AuthProfileCredential = {
   provider: "anthropic",
   access: "sk-ant-oat01-test", // secret-scan-ok: inert fixture
   refresh: "sk-ant-ort01-test", // secret-scan-ok: inert fixture
+  expires: Date.now() + 86_400_000,
+};
+const SECOND_SIGN_IN: AuthProfileCredential = {
+  type: "oauth",
+  provider: "anthropic",
+  access: "sk-ant-oat01-second", // secret-scan-ok: inert fixture
+  refresh: "sk-ant-ort01-second", // secret-scan-ok: inert fixture
   expires: Date.now() + 86_400_000,
 };
 const OTHER_PROVIDER: AuthProfileCredential = { type: "api_key", provider: "kimi", key: "sk-kimi-test" }; // secret-scan-ok: inert fixture
@@ -353,6 +365,7 @@ describe("a turn on the recommended model its connection refuses", () => {
     vi.stubGlobal("fetch", providerFetch);
     recommendNewest();
     refusal = undefined;
+    limited = undefined;
     sent.length = 0;
     sentWith.length = 0;
   });
@@ -427,6 +440,31 @@ describe("a turn on the recommended model its connection refuses", () => {
       const turn = await say(`two-connections-${installs}`);
       expect(turn.asked).toEqual([NEWEST.id, BEFORE.id]);
       expect(sentWith).toEqual(["Bearer sk-ant-oat01-test", "Bearer sk-ant-oat01-test"]);
+    },
+    TURN_BUDGET_MS,
+  );
+
+  it(
+    "goes on to the next connection when the one that refused is at its limit, and saves neither on the chat",
+    async () => {
+      await install({ "anthropic:first": SIGN_IN, "anthropic:second": SECOND_SIGN_IN });
+      refusal = NOT_FOUND;
+      limited = "oat01-test";
+      const chat = `limited-connection-${installs}`;
+      const before = modules.sessions.getSessionEntry(
+        modules.sessions.resolveStorePath(undefined, { agentId: "main" }),
+        `agent:main:webchat:${chat}`,
+      );
+      expect(before).toBeUndefined();
+      const turn = await say(chat);
+      expect(turn.text).toBe(`answer from ${BEFORE.id}`);
+      expect(turn.asked[0]).toBe(NEWEST.id);
+      expect(new Set(turn.asked.slice(1))).toEqual(new Set([BEFORE.id]));
+      // The first connection is asked first for both models; only then does the second answer.
+      expect(sentWith.slice(0, 2)).toEqual(["Bearer sk-ant-oat01-test", "Bearer sk-ant-oat01-test"]);
+      expect(sentWith.at(-1)).toBe("Bearer sk-ant-oat01-second");
+      expect(turn.row?.authProfileOverrideSource).not.toBe("user");
+      expect(turn.row?.modelOverride).toBeUndefined();
     },
     TURN_BUDGET_MS,
   );
