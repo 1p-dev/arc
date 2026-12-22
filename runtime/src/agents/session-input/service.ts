@@ -2885,6 +2885,8 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       text: string;
       displayText?: string;
       steerProvenance?: InputProvenance;
+      /** The editor would mint the row's pool stamp itself (`pool-override-caller.ts`); only then does it stay. */
+      keepsPoolStamp?: true;
       editor: ComposerRowEditor;
     }):
       | { ok: true; item: ServerComposerQueueItem; queue: QueueSnapshot }
@@ -2925,6 +2927,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         text: params.text,
         displayText: params.displayText,
         ...(params.steerProvenance ? { steerProvenance: params.steerProvenance } : {}),
+        ...(params.keepsPoolStamp ? { keepsPoolStamp: true as const } : {}),
         editor: params.editor,
         nonEditableDeliveryIds: nonEditableIds,
         now: now(),

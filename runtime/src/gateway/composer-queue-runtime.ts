@@ -61,6 +61,7 @@ export type GatewayComposerQueueService = {
     text: string;
     displayText?: string;
     steerProvenance?: InputProvenance;
+    keepsPoolStamp?: true;
     editor: ComposerRowEditor;
   }):
     | { ok: true; item: ServerComposerQueueItem; queue: QueueSnapshot }

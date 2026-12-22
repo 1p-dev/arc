@@ -2280,6 +2280,8 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
       displayText?: string;
       /** The editing connection's steer stamp (`steerProvenance`); absent removes the row's. */
       steerProvenance?: InputProvenance;
+      /** The editor would mint the row's pool stamp itself; without it any edit clears the stamp. */
+      keepsPoolStamp?: true;
       /** Who is editing, judged by the gateway from the connection (`composerRowEditableBy`). */
       editor: ComposerRowEditor;
       nonEditableDeliveryIds?: ReadonlySet<string>;
@@ -2332,9 +2334,9 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
         // The new text is the editor's word: its steer stamp is the editing connection's, never the author's. Except
         // where the edit keeps another author's voice note: the transcript replaces the text before the steer
         // (`service.ts`), so those words are still the voice note's author's, and they carry no stamp.
-        // The pool stamp goes with the author's steer stamp: only an editor that would mint it (an owner connection, the
-        // one kind that carries a steer stamp) keeps it. Anyone else's edit leaves the pool ask unstamped, so the
-        // dispatch refuses it rather than applying it as the owner's pick.
+        // The pool stamp stays only for an editor that would mint it (`keepsPoolStamp`, judged by the gateway with the
+        // mint's own rule), and only with that editor's steer stamp. Anyone else's edit leaves the pool ask unstamped,
+        // so the dispatch refuses it rather than applying it as the owner's pick.
         const { steerProvenance: authorsStamp, poolOverrideAuthorized: poolStamp, ...unstamped } = payload;
         const keepsAnotherAuthorsAudio = (payload.input.attachments?.length ?? 0) > 0 && authorsStamp === undefined;
         // An editor whose own rows state their provenance (an app) states it on the row it edits too, so an owner app's
@@ -2351,7 +2353,7 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
           ...(params.steerProvenance && nextInputProvenance === undefined && !keepsAnotherAuthorsAudio
             ? {
                 steerProvenance: params.steerProvenance,
-                ...(poolStamp ? { poolOverrideAuthorized: poolStamp } : {}),
+                ...(poolStamp && params.keepsPoolStamp ? { poolOverrideAuthorized: poolStamp } : {}),
               }
             : {}),
         };
