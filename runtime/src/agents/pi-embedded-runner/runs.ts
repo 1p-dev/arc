@@ -108,6 +108,13 @@ type EmbeddedSteerOptions = {
    */
   outsideMessage?: boolean;
   /**
+   * A job's stop to a running worker (`job-cancelled-stop`). It reaches a run that holds the owner's tools in the
+   * runtime's own fixed words (`ownerTurnMessages`), and only when those are given. Every other check still applies.
+   */
+  runtimeStop?: boolean;
+  /** What joins a run that holds the owner's tools in place of `messages`: the runtime's own fixed words. */
+  ownerTurnMessages?: readonly EmbeddedSteerMessage[];
+  /**
    * The message's stamp is positively inside (the operator's own word, or an inside agent's stamped one): a run whose
    * held origin is outside refuses it (`insideMessageRefusedBy`), so it takes a turn of its own, which holds its inside
    * origin, rather than joining a turn that may not act for the operator (A-1126-08).
@@ -168,8 +175,14 @@ type EmbeddedPiQueueHandle = {
  * known to be outside, it does. A run with no id, or one whose origin this process does not hold, refuses: nothing
  * shows the join is safe. Read from the run's own id, never the session's latest run, which a queued turn becomes at
  * enqueue.
+ *
+ * A run that holds the owner's tools (`ownerTurn`) refuses it too, whatever its turn's origin: outside input, a message
+ * or a notice, from whoever sent it, never joins such a run. It takes a turn of its own.
  */
-function outsideMessageRefusedBy(handle: EmbeddedPiQueueHandle): boolean {
+function outsideMessageRefusedBy(handle: EmbeddedPiQueueHandle, runtimeStop: boolean): boolean {
+  if (handle.ownerTurn === true && !runtimeStop) {
+    return true;
+  }
   const held = handle.runId ? readHeldRunTurnOrigin(handle.runId) : undefined;
   return held === undefined || turnIsInside(held);
 }
@@ -330,7 +343,7 @@ type EmbeddedSteerGateRefusal = {
 
 type EmbeddedSteerGateOptions = Pick<
   EmbeddedSteerOptions,
-  "origin" | "sessionKey" | "refuseOwnerTurn" | "outsideMessage" | "insideMessage"
+  "origin" | "sessionKey" | "refuseOwnerTurn" | "outsideMessage" | "runtimeStop" | "ownerTurnMessages" | "insideMessage"
 >;
 
 /**
@@ -350,8 +363,15 @@ function refusalForEmbeddedSteer(
   // First of the refusals that a caller may arm for a re-offer (`not_streaming`, `compacting`, `operator_waiting`):
   // an outside message is never armed, so it queues as a turn of its own at once, and never holds the session's place
   // ahead of the operator's later steers (the #208 second look, item 16, against #224b).
-  if (opts?.outsideMessage && outsideMessageRefusedBy(handle)) {
-    return { reason: "origin_mismatch", detail: " (outside input, inside or unknown turn)" };
+  const runtimeStop = opts?.runtimeStop === true && opts.ownerTurnMessages !== undefined;
+  if (opts?.outsideMessage && outsideMessageRefusedBy(handle, runtimeStop)) {
+    return {
+      reason: "origin_mismatch",
+      detail:
+        handle.ownerTurn === true && !runtimeStop
+          ? " (outside input, owner turn)"
+          : " (outside input, inside or unknown turn)",
+    };
   }
   // The converse: the operator's own word does not join a turn that may not act for the operator (A-1126-08: Frank's
   // message joined Mai's contact-held run at 00:36 and every send for him was refused). It takes a turn of its own.
@@ -459,7 +479,9 @@ export function steerEmbeddedPiMessages(
   if (!handle) {
     return refuse("no_active_run");
   }
-  const toPush = opts?.beforePush ? opts.beforePush(messages) : messages;
+  // A run that holds the owner's tools takes the runtime's own fixed words in place of the entry, when they are given.
+  const chosen = handle.ownerTurn === true && opts?.ownerTurnMessages ? opts.ownerTurnMessages : messages;
+  const toPush = opts?.beforePush ? opts.beforePush(chosen) : chosen;
   if (!toPush) {
     return null;
   }
