@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { archiveSessionTranscripts as archiveSessionTranscriptsLight } from "./session-archive.fs.js";
 import { createToolSummaryPreviewTranscriptLines } from "./session-preview.test-helpers.js";
+import { transcriptUsageScansSettledForTests } from "./session-transcript-usage.js";
 import {
   archiveSessionTranscripts,
   purgeSessionTranscripts,
@@ -1242,7 +1243,7 @@ describe("readLatestSessionUsageFromTranscript", () => {
     expect(snapshot?.costUsd).toBeCloseTo(0.0115, 8);
   });
 
-  test("reads earlier assistant usage outside the old tail window", () => {
+  test("reads earlier assistant usage beyond one bounded read, once it has been summed off the loop", async () => {
     const sessionId = "usage-full-transcript";
     const filler = "x".repeat(20_000);
     writeTranscript(tmpDir, sessionId, [
@@ -1276,6 +1277,14 @@ describe("readLatestSessionUsageFromTranscript", () => {
       },
     ]);
 
+    // The last model and total are known at once; the sums only when all of it was read.
+    expect(readLatestSessionUsageFromTranscript(sessionId, storePath, undefined, undefined, { scan: true })).toEqual({
+      modelProvider: "openai",
+      model: "gpt-5.4",
+      totalTokens: 550,
+      totalTokensFresh: true,
+    });
+    await transcriptUsageScansSettledForTests();
     const snapshot = readLatestSessionUsageFromTranscript(sessionId, storePath);
     expect(snapshot).toMatchObject({
       modelProvider: "openai",

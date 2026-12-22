@@ -78,11 +78,8 @@ import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { getTrashedChatCurrentSessionIds, trashStoreRevision } from "../trash/store.js";
 import { normalizeSessionDeliveryFields } from "../utils/delivery-context.js";
 import { estimateUsageCost, resolveModelCostConfig } from "../utils/usage-format.js";
-import {
-  readLatestSessionUsageFromTranscript,
-  readSessionTitleFieldsFromTranscript,
-  type TranscriptReadBudget,
-} from "./session-utils.fs.js";
+import type { TranscriptReadBudget } from "./session-transcript-usage.js";
+import { readLatestSessionUsageFromTranscript, readSessionTitleFieldsFromTranscript } from "./session-utils.fs.js";
 import {
   canonicalizeSessionKeyForAgent,
   canonicalizeSpawnedByForAgent,
@@ -355,6 +352,8 @@ function resolveTranscriptUsageFallback(params: {
   fallbackProvider?: string;
   fallbackModel?: string;
   budget?: TranscriptReadBudget;
+  /** The row's cost is unknown, so the transcript may be summed off the loop for it. */
+  scan?: boolean;
 }): {
   modelProvider?: string;
   model?: string;
@@ -369,13 +368,10 @@ function resolveTranscriptUsageFallback(params: {
   }
   const parsed = parseAgentSessionKey(params.key);
   const agentId = parsed?.agentId ? normalizeAgentId(parsed.agentId) : resolveDefaultAgentId(params.cfg);
-  const snapshot = readLatestSessionUsageFromTranscript(
-    entry.sessionId,
-    params.storePath,
-    entry.sessionFile,
-    agentId,
-    params.budget,
-  );
+  const snapshot = readLatestSessionUsageFromTranscript(entry.sessionId, params.storePath, entry.sessionFile, agentId, {
+    budget: params.budget,
+    scan: params.scan,
+  });
   if (!snapshot) {
     return null;
   }
@@ -1107,6 +1103,12 @@ export function buildGatewaySessionRow(params: {
    * this many uncached transcripts for the usage fallback.
    */
   transcriptUsageBudget?: TranscriptReadBudget;
+  /**
+   * Let a row whose cost is stored nowhere have its transcript summed off the
+   * event loop, for a later call to show. For listings, which run on demand. A
+   * broadcast leaves it off: it fires on every patch and turn start.
+   */
+  sumTranscriptUsage?: boolean;
   /** Bulk callers pass this to avoid per-row store and runs-snapshot scans. */
   relationshipIndex?: SessionRelationshipIndex;
   /**
@@ -1163,17 +1165,19 @@ export function buildGatewaySessionRow(params: {
     key,
   );
   const needsTranscriptModel = Boolean((entry?.acp || isAcpSessionKey(key)) && !entry?.model?.trim());
+  const needsTranscriptCost =
+    resolveEstimatedSessionCostUsd({
+      cfg,
+      provider: initialModel.provider,
+      model: initialModel.model,
+      entry,
+    }) === undefined;
   const transcriptUsage =
     params.includeTranscriptUsageFallback !== false &&
     (needsTranscriptModel ||
       resolvePositiveNumber(resolveFreshSessionTotalTokens(entry)) === undefined ||
       resolvePositiveNumber(entry?.contextTokens) === undefined ||
-      resolveEstimatedSessionCostUsd({
-        cfg,
-        provider: initialModel.provider,
-        model: initialModel.model,
-        entry,
-      }) === undefined)
+      needsTranscriptCost)
       ? resolveTranscriptUsageFallback({
           cfg,
           key,
@@ -1182,6 +1186,8 @@ export function buildGatewaySessionRow(params: {
           fallbackProvider: initialModel.provider,
           fallbackModel: initialModel.model,
           budget: params.transcriptUsageBudget,
+          // The cost is the only figure of a row that needs the whole file.
+          scan: params.sumTranscriptUsage === true && needsTranscriptCost,
         })
       : null;
   const resolvedModel = transcriptUsage?.model
@@ -2270,6 +2276,8 @@ type ListSessionsFromStoreParams = {
   storePath: string;
   store: Record<string, SessionEntry>;
   opts: import("./protocol/index.js").SessionsListParams;
+  /** False for a caller that never reads the usage fields, so no transcript is read for them. */
+  includeTranscriptUsageFallback?: boolean;
 };
 
 const sessionListLog = createSubsystemLogger("gateway/sessions-list");
@@ -2380,6 +2388,7 @@ function* generateSessionsListResult(params: ListSessionsFromStoreParams): Gener
   const rows: GatewaySessionRow[] = [];
   let rowsSinceYield = 0;
   for (const [key, entry] of orderedEntries) {
+    const budgetBefore = usageBudget.remaining;
     rows.push(
       buildGatewaySessionRow({
         cfg,
@@ -2390,13 +2399,15 @@ function* generateSessionsListResult(params: ListSessionsFromStoreParams): Gener
         now,
         includeDerivedTitles,
         includeLastMessage,
+        includeTranscriptUsageFallback: params.includeTranscriptUsageFallback,
         transcriptUsageBudget: usageBudget,
+        sumTranscriptUsage: true,
         relationshipIndex,
         agentDefaultModelCache,
       }),
     );
     rowsSinceYield += 1;
-    if (rowsSinceYield >= LIST_SESSIONS_ROWS_PER_YIELD) {
+    if (rowsSinceYield >= LIST_SESSIONS_ROWS_PER_YIELD || usageBudget.remaining !== budgetBefore) {
       rowsSinceYield = 0;
       yield;
     }
@@ -2582,7 +2593,7 @@ function firstTextSearchKeys(search: string, regex: boolean): string[] | undefin
  *
  * Bounds: a page is at most `SESSIONS_LIST_MAX_LIMIT` rows (no `limit` means
  * `SESSIONS_LIST_DEFAULT_LIMIT`), and the page's rows share one budget of
- * uncached transcript parses for the usage fallback. A caller that needs more
+ * uncached transcript reads for the usage fallback. A caller that needs more
  * rows follows `nextCursor`, a keyset position in the recency index, so a page
  * is a seek rather than an `OFFSET` walk and inserts never shift it.
  */
@@ -2610,6 +2621,7 @@ export async function listSessionsPageCooperatively(params: {
       storePath,
       store,
       opts,
+      includeTranscriptUsageFallback: params.includeTranscriptUsageFallback,
     });
   }
 
@@ -2640,6 +2652,8 @@ export async function listSessionsPageCooperatively(params: {
             now,
             includeDerivedTitles: opts.includeDerivedTitles === true,
             includeLastMessage: opts.includeLastMessage === true,
+            includeTranscriptUsageFallback: params.includeTranscriptUsageFallback,
+            sumTranscriptUsage: true,
             relationshipIndex: await buildPageRelationshipIndex(cfg, targets, [pointKey]),
           }),
         ]
@@ -2778,13 +2792,14 @@ export async function listSessionsPageCooperatively(params: {
         includeLastMessage: opts.includeLastMessage === true,
         includeTranscriptUsageFallback: params.includeTranscriptUsageFallback,
         transcriptUsageBudget: usageBudget,
+        sumTranscriptUsage: true,
         relationshipIndex,
         agentDefaultModelCache,
       }),
     );
     rowsSinceYield += 1;
-    // A whole-transcript parse is the costly stretch of a row, so a row that
-    // did one hands the loop back at once rather than at the batch boundary.
+    // A transcript read is the costly stretch of a row, so a row that did one
+    // hands the loop back at once rather than at the batch boundary.
     if (rowsSinceYield >= LIST_SESSIONS_ROWS_PER_YIELD || usageBudget.remaining !== budgetBefore) {
       rowsSinceYield = 0;
       await setImmediatePromise();
