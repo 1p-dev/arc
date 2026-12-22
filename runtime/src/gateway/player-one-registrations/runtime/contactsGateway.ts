@@ -688,13 +688,19 @@ export function registerContactsGateway(api: PlayerOnePluginApi): void {
     ok(respond, { deletedId: id });
   });
 
-  register("contacts.channels.reorder", async ({ params, respond }) => {
+  register("contacts.channels.reorder", async ({ params, respond, client }) => {
     const contactId = stringField(params, "contactId");
     if (!contactId) {
       return fail(respond, "missing_field", "contactId is required");
     }
     if (!Array.isArray(params?.orderedRowIds)) {
       return fail(respond, "missing_field", "orderedRowIds array is required");
+    }
+    // The operator card's order is which alert channel is tried first: only the owner's own connection changes it.
+    // Judged on the live contact, as `reorderChannels` resolves it.
+    const target = getContact(contactId);
+    if (target && isPrimaryOperatorContactId(target.id) && !isOwnerOperatorCaller(client)) {
+      return fail(respond, "owner_only", "Only the owner's own connection can reorder the operator's channels");
     }
     try {
       const channels = reorderChannels(contactId, params.orderedRowIds);
