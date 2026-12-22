@@ -13,6 +13,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import anthropicSubscriptionPlugin from "../../../extensions/anthropic-subscription/index.js";
 import anthropicPlugin from "../../../extensions/anthropic/index.js";
 import cliproxyPlugin from "../../../extensions/cliproxy/index.js";
+import { createCliProxyVirtualAccountAdapter } from "../../../extensions/cliproxy/src/virtual-account-adapter.js";
 import kimiPlugin from "../../../extensions/kimi-coding/index.js";
 import { useBundledProviderPlugins } from "../../../test/helpers/bundled-provider-plugins.js";
 import { realCatalogue } from "../../../test/helpers/models.js";
@@ -165,6 +166,8 @@ describe("a turn on the recommended model its connection refuses", () => {
       routing: await import("../../agents/routing/store.js"),
       pools: await import("../../agents/routing/pools-store.js"),
       router: await import("../../agents/routing/router.js"),
+      adapters: await import("../../agents/providers/virtual-account-adapter.js"),
+      modelCatalog: await import("../../agents/model-catalog.js"),
       providers: await import("../../agents/providers/store.js"),
       refusals: await import("../../canon/model-account-refusal.js"),
       pins: await import("../../sessions/model-overrides.js"),
@@ -233,6 +236,10 @@ describe("a turn on the recommended model its connection refuses", () => {
     if (saved) {
       routing.writeRoutingTable({ default: { models: saved } });
     }
+    // As connecting an account does: the model list holds the rows of the providers connected when it was read.
+    modules.modelCatalog.resetModelCatalogCacheForTest();
+    // A turn by the agent command loads the plugins again, and leaves the router's adapter unregistered for the next.
+    modules.adapters.registerVirtualAccountAdapter(createCliProxyVirtualAccountAdapter());
     router.flushRouterCaches();
     await router.primeRouterCatalog(cfg);
   }
@@ -240,6 +247,7 @@ describe("a turn on the recommended model its connection refuses", () => {
   /** One message in `chat`; the models asked, in order, what the person reads, and the chat's row after it. */
   async function say(
     chat: string,
+    surface = "webchat",
   ): Promise<{ asked: string[]; text: string; told: string[]; row: SessionEntry | undefined }> {
     const told: string[] = [];
     const stop = onAgentEvent((event) => {
@@ -256,8 +264,8 @@ describe("a turn on the recommended model its connection refuses", () => {
         CommandBody: "hello",
         BodyForAgent: "hello",
         SessionKey: sessionKey,
-        Provider: "webchat",
-        Surface: "webchat",
+        Provider: surface,
+        Surface: surface,
         ChatType: "direct",
         CommandAuthorized: true,
       } as MsgContext,
@@ -441,25 +449,55 @@ describe("a turn on the recommended model its connection refuses", () => {
     TURN_BUDGET_MS,
   );
 
+  it.each([
+    ["refused", () => ({ "anthropic:key": KEY }), NOT_FOUND],
+    [
+      "unlisted",
+      () => ({ "cliproxy:default": ROUTER, "anthropic:via:cliproxy:a1": routerAccount([BEFORE.id]) }),
+      undefined,
+    ],
+  ] as const)(
+    "leaves a channel chat the one-time notice its next reply carries: %s",
+    async (_name, profiles, refused) => {
+      await install(profiles());
+      refusal = refused;
+      const first = await say(`channel-${installs}`, "telegram");
+      expect(first.row?.repinNotice).toMatchObject({
+        oldModel: `anthropic/${NEWEST.id}`,
+        newModel: BEFORE.ref,
+        reason: `Your Claude connection doesn't offer ${NEWEST.name} yet.`,
+      });
+      const again = await say(`channel-${installs}`, "telegram");
+      expect(again.row?.repinNotice).toEqual(first.row?.repinNotice);
+      expect((await say(`web-${installs}`)).row?.repinNotice).toBeUndefined();
+    },
+    TURN_BUDGET_MS,
+  );
+
   it(
-    "answers and says so once by the agent command too, refused or unlisted, and pins nothing",
+    "says so once by the agent command when the router doesn't list it",
     async () => {
-      const notice = `Your Claude connection doesn't offer ${NEWEST.name} yet`;
+      await install({ "cliproxy:default": ROUTER, "anthropic:via:cliproxy:a1": routerAccount([BEFORE.id]) });
+      const unlisted = await sayByCommand("command-unlisted");
+      expect(unlisted.asked).toEqual([`a1/${BEFORE.id}`]);
+      expect(unlisted.told).toEqual([`Your Claude connection doesn't offer ${NEWEST.name} yet`]);
+      expect((await sayByCommand("command-unlisted")).told).toEqual([]);
+    },
+    TURN_BUDGET_MS,
+  );
+
+  it(
+    "answers and says so once by the agent command too, and pins nothing",
+    async () => {
       await install({ "anthropic:key": KEY });
       refusal = NOT_FOUND;
       const refused = await sayByCommand("command-refused");
       expect(refused.asked).toEqual([NEWEST.id, BEFORE.id]);
-      expect(refused.told).toEqual([notice]);
+      expect(refused.told).toEqual([`Your Claude connection doesn't offer ${NEWEST.name} yet`]);
       expect(refused.row?.modelOverride).toBeUndefined();
       const next = await sayByCommand("command-refused");
       expect(next.asked).toEqual([BEFORE.id]);
       expect(next.told).toEqual([]);
-
-      await install({ "cliproxy:default": ROUTER, "anthropic:via:cliproxy:a1": routerAccount([BEFORE.id]) });
-      const unlisted = await sayByCommand("command-unlisted");
-      expect(unlisted.asked).toEqual([`a1/${BEFORE.id}`]);
-      expect(unlisted.told).toEqual([notice]);
-      expect((await sayByCommand("command-unlisted")).told).toEqual([]);
     },
     TURN_BUDGET_MS,
   );

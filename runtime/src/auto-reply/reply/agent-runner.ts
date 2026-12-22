@@ -44,6 +44,7 @@ import {
   dropThinkingLevelDisplacedByPromotion,
 } from "../../sessions/model-overrides.js";
 import { CHAT_IN_TRASH_RESET_MESSAGE, isChatGenerationInTrash } from "../../trash/chat-in-trash.js";
+import { isInternalMessageChannel } from "../../utils/message-channel.js";
 import { estimateUsageCost, resolveModelCostConfig } from "../../utils/usage-format.js";
 import {
   buildFallbackClearedNotice,
@@ -51,6 +52,7 @@ import {
   resolveFallbackTransition,
   shouldPromoteFallback,
   notOfferedAttempt,
+  notOfferedNotice,
 } from "../fallback-state.js";
 import type { OriginatingChannelType, TemplateContext } from "../templating.js";
 import { resolveResponseUsageMode, type VerboseLevel } from "../thinking.js";
@@ -873,6 +875,18 @@ export async function runReplyAgent(params: {
               ...(soonestUntil.length > 0 ? { retryAt: Math.min(...soonestUntil) } : {}),
             }
           : undefined;
+      const channelNotice =
+        fallbackTransition.fallbackTransitioned &&
+        fallbackAttempts.some((attempt) => attempt.recommendationMoved) &&
+        !isInternalMessageChannel(sessionCtx.Surface ?? sessionCtx.Provider)
+          ? notOfferedNotice({
+              asked: { provider: selectedProvider, model: selectedModel },
+              served: { provider: providerUsed, model: modelUsed },
+            })
+          : undefined;
+      if (fallbackStateEntry && channelNotice) {
+        fallbackStateEntry.repinNotice = channelNotice;
+      }
       if (fallbackStateEntry) {
         fallbackStateEntry.fallbackNoticeSelectedModel = fallbackTransition.nextState.selectedModel;
         fallbackStateEntry.fallbackNoticeActiveModel = fallbackTransition.nextState.activeModel;
@@ -893,6 +907,7 @@ export async function runReplyAgent(params: {
             fallbackNoticeActiveModel: fallbackTransition.nextState.activeModel,
             fallbackNoticeReason: fallbackTransition.nextState.reason,
             temporaryFallback: nextTemporaryFallback,
+            ...(channelNotice ? { repinNotice: channelNotice } : {}),
           }),
         });
       }

@@ -58,6 +58,23 @@ export function notOfferedAttempt(ref: { provider: string; model: string }): Run
   };
 }
 
+/**
+ * The chat's one-time notice (`repinNotice`) for a recommended model its connection doesn't offer, for a channel or the
+ * API, whose replies carry that notice whatever the verbose level. The web app shows the fallback itself.
+ */
+export function notOfferedNotice(params: {
+  asked: { provider: string; model: string };
+  served: { provider: string; model: string };
+}): NonNullable<SessionEntry["repinNotice"]> {
+  const { asked, served } = params;
+  return {
+    oldModel: formatProviderModelRef(asked.provider, asked.model),
+    newModel: formatProviderModelRef(served.provider, served.model),
+    reason: modelNotOfferedText(asked.provider, asked.model),
+    at: Date.now(),
+  };
+}
+
 export function buildFallbackReasonSummary(attempts: RuntimeFallbackAttempt[]): string {
   const firstAttempt = attempts[0];
   const firstReason = firstAttempt ? formatFallbackAttemptReason(firstAttempt) : "Selected model unavailable";

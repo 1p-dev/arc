@@ -167,6 +167,7 @@ import {
   buildFallbackAttemptSummaries,
   buildFallbackReasonSummary,
   notOfferedAttempt,
+  notOfferedNotice,
 } from "../auto-reply/fallback-state.js";
 import { extractModelDirective } from "../auto-reply/model.js";
 import {
@@ -256,7 +257,11 @@ import {
 import { buildTeamChatModelText } from "../sessions/team-chat.js";
 import { sanitizeForLog } from "../terminal/ansi.js";
 import { isChatGenerationTrashed } from "../trash/store.js";
-import { resolveGatewayMessageChannel, resolveMessageChannel } from "../utils/message-channel.js";
+import {
+  isInternalMessageChannel,
+  resolveGatewayMessageChannel,
+  resolveMessageChannel,
+} from "../utils/message-channel.js";
 import { isTelephonyRoutingScope } from "../voice/telephony/routing-scope.js";
 import {
   announceExternalTurnTranscript,
@@ -3125,19 +3130,27 @@ async function agentCommandInternalAdmitted(
       const alreadyTold =
         sessionEntry?.fallbackNoticeSelectedModel === askedRef && sessionEntry.fallbackNoticeActiveModel === servedRef;
       if (recommendationMoved && !resolvedTerminalFailure && !alreadyTold && sessionKey && storePath) {
+        const told: Partial<SessionEntry> = {
+          fallbackNoticeSelectedModel: askedRef,
+          fallbackNoticeActiveModel: servedRef,
+          fallbackNoticeReason: buildFallbackReasonSummary(fallbackAttempts),
+          ...(isInternalMessageChannel(messageChannel)
+            ? {}
+            : {
+                repinNotice: notOfferedNotice({
+                  asked: askedFor,
+                  served: { provider: fallbackProvider, model: fallbackModel },
+                }),
+              }),
+        };
         await mutateSessionStoreEntry({
           storePath,
           sessionKey,
-          mutate: (current) =>
-            current
-              ? {
-                  ...current,
-                  fallbackNoticeSelectedModel: askedRef,
-                  fallbackNoticeActiveModel: servedRef,
-                  fallbackNoticeReason: buildFallbackReasonSummary(fallbackAttempts),
-                }
-              : undefined,
+          mutate: (current) => (current ? { ...current, ...told } : undefined),
         });
+        if (sessionEntry) {
+          Object.assign(sessionEntry, told);
+        }
       }
       if (
         !resolvedTerminalFailure &&
