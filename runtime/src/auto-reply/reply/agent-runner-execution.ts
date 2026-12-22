@@ -532,7 +532,6 @@ async function runAgentTurnWithFallbackUnchecked(
             runId,
             allowTransientCooldownProbe: runOptions?.allowTransientCooldownProbe,
             ...(runOptions?.onModelRefusal ? { onModelRefusal: runOptions.onModelRefusal } : {}),
-            ...(runOptions?.tryFirstProfileId ? { tryFirstProfileId: runOptions.tryFirstProfileId } : {}),
             model,
           });
           const attemptPoolId = runOptions && "poolId" in runOptions ? runOptions.poolId : liveRunPoolId;

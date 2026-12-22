@@ -1712,14 +1712,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   modelId,
                   ...(activePoolId ? { poolId: activePoolId } : {}),
                   ...(allowedProfileIds !== undefined ? { allowedProfiles: allowedProfileIds } : {}),
-                  // The account that refused the recommended model goes first for the one that answers for it. A named
-                  // account is the turn's own choice and stays; the row's account (`rowAccount`) is left as it was.
-                  preferredProfile:
-                    params.tryFirstProfileId &&
-                    preferredSource !== "user" &&
-                    !triedProfiles.has(params.tryFirstProfileId)
-                      ? params.tryFirstProfileId
-                      : effectivePreferredProfileId,
+                  preferredProfile: effectivePreferredProfileId,
                   preferredSource,
                   exclude: triedProfiles,
                   allowCooldownProbe: cooldownProbeAvailable,

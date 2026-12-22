@@ -244,8 +244,6 @@ export type ModelFallbackRunOptions = {
    * account of the provider serves them.
    */
   onModelRefusal?: "leave" | "leave-after-accounts";
-  /** The account that refused the recommended model: asked first for the model that answers for it, never alone. */
-  tryFirstProfileId?: string;
   /** Transition being attempted after the selected model failed. */
   fallbackTransition?: ModelFallbackTransition;
   /**
@@ -1569,8 +1567,6 @@ export async function runWithModelFallback<T>(params: {
   const switchQueued: SwitchQueued = new WeakSet();
   /** The effort a switch set, per queued candidate. */
   const switchThinkLevels = new WeakMap<ModelCandidate, ThinkLevel>();
-  /** The account a spliced next model asks first, per candidate. */
-  const firstAccounts = new WeakMap<ModelCandidate, string>();
   /** The target of the switch now dispatching: the hop is the agent's choice, not a fault. */
   let switchTarget: ModelCandidate | undefined;
   /** The last switch's target, kept after its dispatch for the hop back. */
@@ -1782,11 +1778,7 @@ export async function runWithModelFallback<T>(params: {
           : [...candidate.allowedProfileIds]
         : undefined;
     if (params.nextRecommendedModel && !params.pickedModel && candidate.provider === candidates[0]?.provider) {
-      const tryFirstProfileId = firstAccounts.get(candidate);
-      runOptions = {
-        onModelRefusal: isPrimary ? "leave" : "leave-after-accounts",
-        ...(tryFirstProfileId ? { tryFirstProfileId } : {}),
-      };
+      runOptions = { onModelRefusal: isPrimary ? "leave" : "leave-after-accounts" };
     }
     if (candidateAllowedProfiles && candidateAllowedProfiles.length > 0) {
       runOptions = { ...runOptions, allowedProfileIds: candidateAllowedProfiles };
@@ -2516,11 +2508,10 @@ export async function runWithModelFallback<T>(params: {
         nextRecommended.provider === candidate.provider &&
         !candidates.some((entry) => sameModelCandidate(entry, nextRecommended));
       if (recommendationMoved) {
-        const next: ModelCandidate = { provider: nextRecommended.provider, model: nextRecommended.model };
-        if (isFailoverError(normalized) && normalized.profileId) {
-          firstAccounts.set(next, normalized.profileId);
-        }
-        candidates.splice(sourceCandidateIndex, 0, next);
+        candidates.splice(sourceCandidateIndex, 0, {
+          provider: nextRecommended.provider,
+          model: nextRecommended.model,
+        });
       }
       // Refresh volatile usageStats written during this attempt (e.g. a per-model or
       // account cooldown recorded by the runner) so both the attempt metadata and later
