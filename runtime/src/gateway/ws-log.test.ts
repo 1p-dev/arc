@@ -1,5 +1,11 @@
-import { describe, expect, test } from "vitest";
-import { formatForLog, shortId, summarizeAgentEventForWsLog, wsResponseErrorCode } from "./ws-log.js";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { setVerbose } from "../globals.js";
+import { registerLogTransport, resetLogger, setLoggerOverride } from "../logging/logger.js";
+import { formatForLog, logWs, shortId, summarizeAgentEventForWsLog, wsResponseErrorCode } from "./ws-log.js";
+import { setGatewayWsLogStyle } from "./ws-logging.js";
 
 // A handler that refuses on purpose answers `{ error: <code>, message }` in the
 // payload, and the trace line named no code for it: mai's four refused
@@ -147,5 +153,56 @@ describe("gateway ws log helpers", () => {
       stream: "other",
       reason: "dropped",
     });
+  });
+});
+
+describe("logWs optimized mode always logs providers.connect replies", () => {
+  afterEach(() => {
+    setVerbose(false);
+    setGatewayWsLogStyle("auto");
+    setLoggerOverride(null);
+    resetLogger();
+    vi.restoreAllMocks();
+  });
+
+  test("logs fast providers.connect ok replies on first and repeated calls while keeping fast ordinary calls quiet", () => {
+    setVerbose(false);
+    setGatewayWsLogStyle("auto");
+    const logDir = fs.mkdtempSync(path.join(os.tmpdir(), "ws-log-test-"));
+    setLoggerOverride({ level: "info", file: path.join(logDir, "gateway.log") });
+    const logged: string[] = [];
+    const unsubscribe = registerLogTransport((record) => {
+      const msg = Object.values(record)
+        .filter((v): v is string => typeof v === "string")
+        .join(" ");
+      logged.push(msg);
+    });
+    let now = 1_700_000_000_000;
+    vi.spyOn(Date, "now").mockImplementation(() => now);
+    try {
+      // First connect: 66 ms (above slow threshold)
+      logWs("in", "req", { connId: "conn-1", id: "req-1", method: "providers.connect" });
+      now += 66;
+      logWs("out", "res", { connId: "conn-1", id: "req-1", ok: true, method: "providers.connect" });
+
+      // Later rotate / re-add: 8 ms (well below 50 ms DEFAULT_WS_SLOW_MS)
+      logWs("in", "req", { connId: "conn-1", id: "req-2", method: "providers.connect" });
+      now += 8;
+      logWs("out", "res", { connId: "conn-1", id: "req-2", ok: true, method: "providers.connect" });
+
+      // Fast ordinary call: 8 ms — stays suppressed in optimized mode
+      logWs("in", "req", { connId: "conn-1", id: "req-3", method: "sessions.list" });
+      now += 8;
+      logWs("out", "res", { connId: "conn-1", id: "req-3", ok: true, method: "sessions.list" });
+    } finally {
+      unsubscribe();
+      fs.rmSync(logDir, { recursive: true, force: true });
+    }
+
+    const connectLines = logged.filter((line) => line.includes("providers.connect"));
+    expect(connectLines).toHaveLength(2);
+    expect(connectLines[0]).toContain("66ms");
+    expect(connectLines[1]).toContain("8ms");
+    expect(logged.some((line) => line.includes("sessions.list"))).toBe(false);
   });
 });
