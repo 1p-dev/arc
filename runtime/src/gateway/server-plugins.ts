@@ -361,14 +361,20 @@ function canClientUseModelOverride(client: GatewayRequestOptions["client"]): boo
 }
 
 function withoutAmbientTrustedRunAuthority(client: GatewayRequestOptions["client"]): GatewayRequestOptions["client"] {
-  if (!client?.internal?.trustedRunAuthority && !client?.internal?.ownerTurnAuthority) {
+  if (
+    !client?.internal?.trustedRunAuthority &&
+    !client?.internal?.ownerTurnAuthority &&
+    !client?.internal?.allowPoolOverride
+  ) {
     return client;
   }
   // The owner's one turn is as un-inheritable as a trusted run: a nested
   // dispatch from inside it runs as the runtime, never as that turn.
+  // So is a queued row's pool stamp: it applies to that row's own `agent` call alone.
   const {
     trustedRunAuthority: _trustedRunAuthority,
     ownerTurnAuthority: _ownerTurnAuthority,
+    allowPoolOverride: _allowPoolOverride,
     ...internal
   } = client.internal;
   return {
@@ -406,6 +412,8 @@ async function dispatchGatewayMethod<T>(
     engramAdmission?: object;
     trustedRunAuthority?: "owner";
     ownerTurnAuthority?: true;
+    /** Only for a durable row's own dispatch whose pool override the gateway stamped (`poolOverrideAuthorized`). */
+    allowPoolOverride?: true;
     syntheticScopes?: string[];
     forceSyntheticClient?: boolean;
   },
@@ -440,7 +448,8 @@ async function dispatchGatewayMethod<T>(
     options?.allowMessageOrigin === true ||
     options?.engramAdmission !== undefined ||
     options?.trustedRunAuthority !== undefined ||
-    options?.ownerTurnAuthority !== undefined;
+    options?.ownerTurnAuthority !== undefined ||
+    options?.allowPoolOverride === true;
   const requestClient =
     addInternalPermission && baseClient
       ? {
@@ -454,6 +463,7 @@ async function dispatchGatewayMethod<T>(
             ...(options?.engramAdmission ? { engramAdmission: options.engramAdmission } : {}),
             ...(options?.trustedRunAuthority ? { trustedRunAuthority: options.trustedRunAuthority } : {}),
             ...(options?.ownerTurnAuthority ? { ownerTurnAuthority: options.ownerTurnAuthority } : {}),
+            ...(options?.allowPoolOverride ? { allowPoolOverride: true as const } : {}),
           },
         }
       : baseClient;
@@ -641,6 +651,8 @@ function createGatewaySubagentRuntime(options?: {
     runAuthority?: "owner";
     modelOverrideAuthorized?: true;
     ownerTurnAuthorized?: true;
+    /** The row's owner-connection pool stamp (`poolOverrideAuthorized`). */
+    poolOverrideAuthorized?: true;
     /** When the row was queued: a harness turn it starts cuts only an older turn (`AcpRunTurnInput.queuedAt`). */
     queuedAt?: number;
     /** Queued UI card press payload (`uiResponse`) from the server-held composer queue (T-1214). */
@@ -811,6 +823,15 @@ function createGatewaySubagentRuntime(options?: {
         storedSessionOverrideAllowed ||
         (hasRequestScopeClient && canClientUseModelOverride(requestScopeClient ?? null));
       let allowSyntheticModelOverride = storedSessionOverrideAllowed;
+      // A pool override is applied for a durable row only on its gateway stamp; with none the `agent` RPC refuses it,
+      // as it refuses any non-owner caller's.
+      const storedPoolOverrideAllowed =
+        durableSessionInput &&
+        options.sessionInputRow?.poolOverrideAuthorized === true &&
+        Boolean(
+          params.sessionOverrides &&
+          (params.sessionOverrides.poolId !== undefined || params.sessionOverrides.poolCoversChildren !== undefined),
+        );
       if (overrideRequested && !allowOverride && !hasRequestScopeClient && !durableSessionInput) {
         const fallbackAuth = authorizeFallbackModelOverride({
           pluginId: scope?.pluginId,
@@ -892,6 +913,7 @@ function createGatewaySubagentRuntime(options?: {
           engramAdmission: params.engramAdmission,
           trustedRunAuthority: options?.sessionInputRow?.runAuthority,
           ownerTurnAuthority: options?.sessionInputRow?.ownerTurnAuthorized,
+          ...(storedPoolOverrideAllowed ? { allowPoolOverride: true as const } : {}),
           // Only a validated durable row may carry a remote author, because
           // only a row the ingress wrote has an authenticated peer behind the
           // name. Ambient request scope grants nothing here.
@@ -952,11 +974,13 @@ export async function runGatewaySubagentFromSessionInput(
   ownerTurnAuthorized?: true,
   queuedAt?: number,
   uiResponse?: unknown,
+  poolOverrideAuthorized?: true,
 ): Promise<SubagentRunResult> {
   const sessionInputRow = {
     ...(runAuthority ? { runAuthority } : {}),
     ...(modelOverrideAuthorized ? { modelOverrideAuthorized: true as const } : {}),
     ...(ownerTurnAuthorized ? { ownerTurnAuthorized: true as const } : {}),
+    ...(poolOverrideAuthorized ? { poolOverrideAuthorized: true as const } : {}),
     ...(queuedAt !== undefined ? { queuedAt } : {}),
     ...(uiResponse !== undefined ? { uiResponse } : {}),
   };

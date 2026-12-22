@@ -44,7 +44,8 @@ vi.mock("../agents/agent-paths.js", () => ({
   resolvePlayerOneCodingAgentDir: () => "/tmp/test-agent-dir",
 }));
 
-vi.mock("../config/config.js", () => ({
+vi.mock("../config/config.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../config/config.js")>()),
   loadConfig: () => ({}),
 }));
 

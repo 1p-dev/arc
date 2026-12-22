@@ -342,6 +342,12 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   // (`ask_refused`). Nothing was changed.
   "outside_routing_off",
   "ask_refused",
+  // An app's approval card (`apps` showing an app across every project): the operator said no
+  // (`approval_denied`), did not answer in time (`approval_expired`), or another card from this chat is still
+  // open (`approval_busy`). Each says nothing was changed; it is the operator's answer, not a fault.
+  "approval_denied",
+  "approval_expired",
+  "approval_busy",
   // `models` allow or block on a model the operator turned off for the kind
   // (`turned_off`, `disabled_model_for_kind`, `disabled_provider`, `disabled_capability_for_pool`):
   // it serves nothing there, named or not, and the sentence says only the
@@ -357,6 +363,11 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   // of the main list; the sentence says to edit its name, description or
   // picture instead.
   "operator_card_protected",
+  // `contacts_manage` on the operator's own verified channel row: a sandboxed agent may not change it
+  // (`operator_row_protected`), and another card from this chat is already waiting (`operator_busy`). Each says
+  // nothing was changed.
+  "operator_row_protected",
+  "operator_busy",
   // `contacts_manage`: an agent's own card (its name) stays while the agent
   // does, and its `agent` link row is the runtime's to write; the sentence
   // says to edit the card's name instead.
@@ -787,6 +798,9 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
  */
 export const PLATFORM_FAULT_CODES: ReadonlySet<string> = new Set([
   "no_session",
+  // `contacts_manage`: the operator's card for a verified channel row could not be raised (the call had no chat,
+  // `no_session` above, or the waiting card could not be saved). Something went wrong; it is not an answer.
+  "operator_unavailable",
   // `memory_accounts`: a runtime method failed with no code of its own.
   "memory_accounts_failed",
   // `harness_pools`: a harness list method failed with no code of its own.

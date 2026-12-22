@@ -49,7 +49,7 @@ import type { PlayerOnePluginApi } from "../../../plugins/types.js";
 import { isIpInCidr, normalizeIpAddress } from "../../../shared/net/ip.js";
 import { getVaultService } from "../../../vault/runtime.js";
 import type { VaultRef } from "../../../vault/types.js";
-import { resolveRequestClientIp } from "../../net.js";
+import { resolveRequestClientIpOrDirectLoopback } from "../../net.js";
 import {
   createWebhookIngressGuardController,
   DEFAULT_WEBHOOK_INGRESS_LIMITS,
@@ -768,14 +768,23 @@ function sendJson(res: ServerResponse, statusCode: number, body: unknown): void 
   res.end(JSON.stringify(body));
 }
 
+/** Client address the per-IP guards and the allowlist key on; UNKNOWN_CLIENT_IP when it cannot be determined. */
+const UNKNOWN_CLIENT_IP = "unknown";
+
 function clientIp(req: IncomingMessage, cfg?: PlayerOneConfig): string {
-  const resolved =
-    resolveRequestClientIp(req, cfg?.gateway?.trustedProxies, cfg?.gateway?.allowRealIpFallback === true) ??
-    req.socket?.remoteAddress;
-  return normalizeIpAddress(resolved) ?? resolved?.trim() ?? "unknown";
+  const resolved = resolveRequestClientIpOrDirectLoopback(
+    req,
+    cfg?.gateway?.trustedProxies,
+    cfg?.gateway?.allowRealIpFallback === true,
+  );
+  return normalizeIpAddress(resolved) ?? resolved?.trim() ?? UNKNOWN_CLIENT_IP;
 }
 
 function isInAllowlist(ip: string, cidrs: string[]): boolean {
+  // An unknown client matches no allowlist, not even one that lists "unknown".
+  if (ip === UNKNOWN_CLIENT_IP) {
+    return false;
+  }
   return cidrs.some((entry) => entry === ip || isIpInCidr(ip, entry));
 }
 

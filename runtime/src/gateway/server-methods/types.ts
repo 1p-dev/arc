@@ -30,6 +30,11 @@ export type GatewayClient = {
   /** Internal-only auth context that cannot be supplied through runtime RPC payloads. */
   internal?: {
     allowModelOverride?: boolean;
+    /**
+     * In-process only. The durable queue is dispatching a row whose account pool override the gateway stamped on an
+     * owner connection (`poolOverrideAuthorized`): the `agent` RPC applies that one row's pool as the owner's pick.
+     */
+    allowPoolOverride?: true;
     allowInternalSystemEntry?: boolean;
     allowEphemeralSessionDelete?: boolean;
     /** Trusted ACP bridge may initialize a missing ACP session before metadata is attached. */

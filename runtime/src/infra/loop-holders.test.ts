@@ -15,6 +15,7 @@ import {
   recordLoopHolder,
   recordLoopHolderAround,
   takeBusiestLoopHolderSinceLastRead,
+  takeLoopHoldersSinceLastRead,
 } from "./loop-holders.js";
 
 beforeEach(() => {
@@ -36,6 +37,18 @@ describe("loop holders", () => {
       holds: 2,
       ms: 100,
     });
+  });
+
+  it("sums every holder, not only the busiest, and drains with it", () => {
+    recordLoopHolder("sqlite:session-input:enqueue", 20);
+    recordLoopHolder("system-entry:tail", 3);
+    recordLoopHolder("sqlite:session-input:enqueue", 8);
+
+    expect(takeLoopHoldersSinceLastRead()).toEqual({
+      busiest: { name: "sqlite:session-input:enqueue", holds: 2, ms: 28 },
+      totalMs: 31,
+    });
+    expect(takeLoopHoldersSinceLastRead()).toEqual({ busiest: null, totalMs: 0 });
   });
 
   it("drains on every read, so a window is the last window and not a running total", () => {

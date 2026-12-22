@@ -10,7 +10,12 @@ vi.mock("./profiles.js", () => profiles);
 vi.mock("../provider-oauth-refresh.js", () => exchange);
 vi.mock("./oauth-debug-log.js", () => diagnostics);
 vi.mock("../claude-cli-provision.js", () => cli);
-vi.mock("./constants.js", () => ({ log: logger }));
+// Only the logger is stood in: the real constants stay, since the projection's provider
+// runtime loads the auth store and its sidecar, which read them while they import.
+vi.mock("./constants.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./constants.js")>()),
+  log: logger,
+}));
 
 import { refreshProviderOAuthProfile } from "./provider-refresh.js";
 

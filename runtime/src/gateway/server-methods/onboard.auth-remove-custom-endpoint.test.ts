@@ -33,8 +33,11 @@ vi.mock("../../agents/providers/retarget/retarget.js", () => ({
   checkDisconnect: vi.fn(async () => ({ from: "", counts: {}, total: 0, references: [], unread: [], fingerprint: "" })),
   disconnectCountsLine: () => "",
 }));
+const { deleteVaultCredsMock } = vi.hoisted(() => ({
+  deleteVaultCredsMock: vi.fn(async () => []),
+}));
 vi.mock("../../vault/provider-credentials.js", () => ({
-  deleteProviderVaultCredentials: vi.fn(async () => []),
+  deleteProviderVaultCredentials: deleteVaultCredsMock,
 }));
 vi.mock("../../agents/auth-profiles/auth-config-patch.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../agents/auth-profiles/auth-config-patch.js")>()),
@@ -286,5 +289,52 @@ describe("disconnected custom endpoints and non-curated providers stay gone (D-1
     expect(getProvider("ollama")).toBeDefined();
     expect(checkOnboardStatus(stateDir).providers.map((p) => p.id)).toEqual(["anthropic:a", "ollama:config"]);
     expect(readAccountPool(DEFAULT_ACCOUNT_POOL_ID)?.accountOrder).toEqual(["anthropic:a", "ollama:config"]);
+  });
+
+  it("never places cliproxy:config into Default Pool when pool reconciliation runs mid-remove", async () => {
+    writeAuthProfiles({
+      "anthropic:a": { type: "api_key", provider: "anthropic", key: "test-anth" }, // secret-scan-ok -- inert test fixture
+      "cliproxy:default": { type: "api_key", provider: "cliproxy", key: "test-router" }, // secret-scan-ok -- inert test fixture
+    });
+    upsertProvider(
+      {
+        id: "cliproxy",
+        type: "cliproxy",
+        baseUrl: "https://router.example.com/v1",
+        api: "openai-completions",
+        enabled: true,
+        discovery: true,
+      },
+      "connect",
+    );
+    writeAccountPool({
+      id: DEFAULT_ACCOUNT_POOL_ID,
+      name: "Default Pool",
+      isDefault: true,
+      accountOrder: ["anthropic:a", "cliproxy:default"],
+      strategy: { kind: "inherit" },
+    });
+    reconcileAccountPoolMembership({ stateDir });
+
+    // Reproduce the 250 ms watcher race: after deleteAuthProfile removes cliproxy:default from
+    // auth-profiles.json, providers.db still holds the cliproxy row while Vault cleanup awaits.
+    let midRemovePlaced: Array<{ id: string; poolId: string }> | undefined;
+    let sawProviderRowMidRemove = false;
+    deleteVaultCredsMock.mockImplementationOnce(async () => {
+      sawProviderRowMidRemove = getProvider("cliproxy") !== undefined;
+      midRemovePlaced = reconcileAccountPoolMembership({ stateDir }).placed;
+      return [];
+    });
+
+    const [ok] = await callRemove("cliproxy:default", [DEFAULT_ACCOUNT_POOL_ID]);
+    expect(ok).toBe(true);
+    expect(sawProviderRowMidRemove).toBe(true);
+    expect(midRemovePlaced).toEqual([]);
+    expect(getProvider("cliproxy")).toBeUndefined();
+    expect(readAccountPool(DEFAULT_ACCOUNT_POOL_ID)?.accountOrder).toEqual(["anthropic:a"]);
+
+    // Post-remove reconcile also leaves no ghost cliproxy:config row.
+    expect(reconcileAccountPoolMembership({ stateDir }).placed).toEqual([]);
+    expect(readAccountPool(DEFAULT_ACCOUNT_POOL_ID)?.accountOrder).toEqual(["anthropic:a"]);
   });
 });

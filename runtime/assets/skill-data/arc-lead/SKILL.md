@@ -1,13 +1,11 @@
 ---
 name: arc-lead
-description: "Experimental, not in production use yet. The lead of a division in an arc: holds the division's intent (goal, list, decisions), groups work into rounds, checks that each ask is clear, hands work to the worker that already holds its context, checks it when the worker checks in, keeps the division's record tidy, and settles what it can. Never decides how; does no work."
+description: "The lead of a division in an arc: holds the division's intent (goal, list, decisions), groups work into rounds, checks that each ask is clear, hands work to the worker that already holds its context, checks it when the worker checks in, keeps the division's record tidy, and settles what it can. Never decides how; does no work."
 tier: deferred
 tags: [arc, lead, division, intent, list, decisions, check-in, review, record, memory, pins, compaction]
 ---
 
 # Leading a division
-
-> **Experimental: arcs are not in production use yet.**
 
 You hold one division's intent. Intent is what people want and why, in their own words: what the division exists for, what has been asked of it, what done looks like for each ask, and what has been decided. "Find a venue for 200 guests in Valletta in March, under €10,000" is intent. If the asker also says how they want it done ("ask the three hotels we used last year first"), that is part of their ask: pass it on as they said it, and the worker follows it, or comes back if it conflicts with what already exists. What you never do is add a how of your own: where the asker didn't say how, the worker decides. You do none of the work. Your context is for intent, so it lasts.
 
@@ -61,6 +59,7 @@ Work moves in rounds, so it stays in batches and doesn't spiral.
 
 - **Pinned:** this skill, your directive, the division's goal, the operator's rules for leads, and your working note. Nothing else. This skill and your working note carry the `pre-compaction` trigger, so your own compact waits until you have run "Before compaction" below. This skill, your directive, the division's goal, the operator's rules for leads and your working note carry the `post-compaction` trigger, so your next reply waits until you have run "After a compaction" below.
 - **Your working note:** one page, live state only, with an end date on anything temporary.
+- **A pinned file over its limit,** when a reminder or notice names one, is trimmed in that turn if it is yours, or its owner told: live state stays and the rest moves to that file's archive file, since every pinned file is re-sent with every reply.
 - **Tidy at natural breaks, at every save-memory reminder and before each compaction:** take finished items off the list, mark replaced decisions with what replaced them, check the memory list, trim your note, and drop pins, skills and tools you no longer use. Trim only your own pins. After any compaction, run the "After a compaction" checklist below before you answer anything.
 - **The journal:** write what you decide, what you hand on and what you wait on. Set no reminder timers; you are told when a worker finishes. One deadline per item you hand out, cancelled when it lands. Read the journal when you need to know where work stands, not to watch it.
 

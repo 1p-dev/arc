@@ -305,6 +305,68 @@ describe("the last 24 hours", () => {
     const [skipped] = finishedRunsFromCards([cronRun("backup", NOW - HOUR, "skipped", 0)], NOW);
     expect(viewFinishedRun(skipped).status).toBe("Skipped");
   });
+
+  it("names a deleted one-off timer by its message or Timer, never by raw UUID", () => {
+    const withMessage = fromCronRunLog({
+      ts: NOW - MIN,
+      jobId: "8ea58cd1-c061-489f-84ab-a4d92dd6f0f9",
+      action: "finished",
+      status: "ok",
+      durationMs: 13,
+      summary: "Check the gateway after the restart",
+    } as CronRunLogEntry);
+    expect(withMessage.title).toBe("Check the gateway after the restart");
+    expect(withMessage.description).toBeUndefined();
+
+    const multiLine = fromCronRunLog({
+      ts: NOW - MIN,
+      jobId: "698b76dc-d467-41cd-88fc-c0ddcc4454bf",
+      action: "finished",
+      status: "ok",
+      durationMs: 22,
+      summary: "Checkpoint check\nAll queues drained cleanly",
+    } as CronRunLogEntry);
+    expect(multiLine.title).toBe("Checkpoint check");
+    expect(multiLine.description).toBe("All queues drained cleanly");
+
+    const withoutMessage = fromCronRunLog({
+      ts: NOW - MIN,
+      jobId: "9a1c3f11-84c2-42d0-b110-4b887a123401",
+      action: "finished",
+      status: "ok",
+      durationMs: 4,
+    } as CronRunLogEntry);
+    expect(withoutMessage.title).toBe("Timer");
+    expect(withoutMessage.description).toBeUndefined();
+
+    const failedWithoutMessage = fromCronRunLog({
+      ts: NOW - MIN,
+      jobId: "60d14bde-c744-43a8-87b1-1de428902d95",
+      action: "finished",
+      status: "error",
+      durationMs: 8,
+      error: "Connection refused",
+    } as CronRunLogEntry);
+    expect(failedWithoutMessage.title).toBe("Timer");
+    expect(failedWithoutMessage.description).toBe("Connection refused");
+  });
+
+  it("falls back to the agent display name when session metadata has not arrived yet", () => {
+    const conversation = {
+      sessionKey: "agent:agy-pc-d2:acp:2a78e1fb-ae6d-4090-a3e3-ed91e40ab84",
+      sessionId: "s1",
+      agentId: "agy-pc-d2",
+      projectId: "p1",
+      startedAt: NOW - MIN,
+      runs: [],
+      session: null,
+      latestLine: null,
+      liveText: null,
+      liveUpdatedAt: null,
+    } as unknown as ActiveAgentConversation;
+    const run = liveRunFromConversation(conversation, { id: "agy-pc-d2", name: "Antigravity d2" } as never);
+    expect(run.title).toBe("Antigravity d2");
+  });
 });
 
 describe("links into the dashboard's list (B70)", () => {

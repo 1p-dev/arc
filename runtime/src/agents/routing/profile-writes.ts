@@ -10,6 +10,7 @@
  *   removed: the answer names who uses it.
  */
 
+import { describeChainEntryError, formatChainEntry, splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
 import { HARNESSES } from "../../canon/harnesses/index.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { ModelRoutingConfig, RoutingOnLimit, RoutingRule } from "../../config/types.model-routing.js";
@@ -86,10 +87,30 @@ export function routingProfileUses(
 }
 
 function checkedModels(models: unknown): string[] | string {
-  if (!Array.isArray(models) || models.some((model) => typeof model !== "string" || !model.includes("/"))) {
+  if (!Array.isArray(models) || models.some((model) => typeof model !== "string")) {
     return "models is a list of models written as provider/model.";
   }
-  const cleaned = [...new Set(models.map((model: string) => model.trim()).filter(Boolean))];
+  const cleaned: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of models as string[]) {
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      continue;
+    }
+    const parsed = splitTrailingThinkingLevel(trimmed);
+    const entryError = describeChainEntryError(trimmed, parsed);
+    if (entryError !== undefined) {
+      return entryError;
+    }
+    if (!parsed.ref.includes("/")) {
+      return "models is a list of models written as provider/model.";
+    }
+    const canonical = formatChainEntry(parsed.ref, parsed.thinking ?? null, parsed.harness ?? null);
+    if (!seen.has(canonical)) {
+      seen.add(canonical);
+      cleaned.push(canonical);
+    }
+  }
   if (cleaned.length === 0) {
     return "A routing profile needs at least one model.";
   }

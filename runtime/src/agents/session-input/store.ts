@@ -568,6 +568,31 @@ export function readComposerQueueState(db: DatabaseSync, sessionKey: string): Co
   };
 }
 
+/**
+ * The author facts of one waiting composer row (`composerRowTouchableBy`): its kind and its stored payload, or
+ * undefined when `(sessionKey, idempotencyKey)` names no composer row. For a door that removes a row by its key outside
+ * the composer queue's own methods (`chat.deliveryCancel`).
+ */
+export function readComposerRowAuthorship(
+  db: DatabaseSync,
+  sessionKey: string,
+  idempotencyKey: string,
+): { itemKind: ComposerQueueItemKind; payload: StoredSessionInputPayload } | undefined {
+  const row = db
+    .prepare(
+      `SELECT item_kind, payload_json FROM session_input_queue
+        WHERE session_key = ? AND idempotency_key = ? AND composer_item = 1 LIMIT 1`,
+    )
+    .get(sessionKey, idempotencyKey) as Pick<QueueRow, "item_kind" | "payload_json"> | undefined;
+  if (!row) {
+    return undefined;
+  }
+  return {
+    itemKind: row.item_kind === "session-settings" ? "session-settings" : "message",
+    payload: JSON.parse(row.payload_json) as StoredSessionInputPayload,
+  };
+}
+
 export function listComposerQueueItems(db: DatabaseSync, sessionKey: string): QueuedSessionInput[] {
   const rows = db
     .prepare(
@@ -1412,6 +1437,110 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
     },
 
     /**
+     * Peek the ready session heads that `claimReadyHeads` would claim next,
+     * without taking leases or consuming `consumeOnClaim` rows.
+     */
+    peekReadyHeads(params: {
+      now: number;
+      limit: number;
+      excludeSessionKeys?: readonly string[];
+      excludeDeliveryIds?: readonly string[];
+    }): Array<{
+      deliveryId: string;
+      sessionKey: string;
+      composerItem: boolean;
+      itemKind?: ComposerQueueItemKind;
+    }> {
+      if (params.limit <= 0) {
+        return [];
+      }
+      const excluded = [...new Set(params.excludeSessionKeys ?? [])];
+      const excludedIds = [...new Set(params.excludeDeliveryIds ?? [])];
+      const excludeSql =
+        excluded.length > 0 ? `AND current.session_key NOT IN (${excluded.map(() => "?").join(", ")})` : "";
+      const excludeIdSql =
+        excludedIds.length > 0 ? `AND current.delivery_id NOT IN (${excludedIds.map(() => "?").join(", ")})` : "";
+      const rows = db
+        .prepare(
+          `SELECT current.delivery_id, current.session_key, current.composer_item, current.item_kind
+             FROM session_input_queue current
+            WHERE current.available_at <= ?
+              AND (current.lease_expires_at IS NULL OR current.lease_expires_at <= ?)
+              ${excludeSql}
+              ${excludeIdSql}
+              AND NOT (
+                current.composer_item = 1
+                AND EXISTS (
+                  SELECT 1
+                    FROM session_composer_queue_state state
+                   WHERE state.session_key = current.session_key
+                     AND state.paused = 1
+                )
+              )
+              AND NOT (
+                current.composer_item = 1
+                AND current.item_kind = 'session-settings'
+                AND NOT EXISTS (
+                  SELECT 1
+                    FROM session_input_queue later
+                   WHERE later.session_key = current.session_key
+                     AND later.composer_item = 1
+                     AND later.item_kind = 'message'
+                     AND COALESCE(later.order_key, later.rowid) > COALESCE(current.order_key, current.rowid)
+                )
+              )
+              AND NOT EXISTS (
+                SELECT 1
+                  FROM session_input_queue earlier
+                 WHERE earlier.session_key = current.session_key
+                   AND ${earlierOrderSql("earlier", "current")}
+                   AND (current.composer_item = 1 OR earlier.composer_item = 0)
+                   AND NOT (
+                     ${ownerBypassSql("current")}
+                     AND NOT ${ownerBypassSql("earlier")}
+                     AND (earlier.lease_owner IS NULL OR earlier.lease_expires_at <= ?)
+                     AND (
+                       (earlier.cooldown_until IS NOT NULL AND earlier.available_at > ?)
+                       OR EXISTS (
+                         SELECT 1
+                           FROM session_input_queue parked
+                          WHERE parked.session_key = current.session_key
+                            AND parked.cooldown_until IS NOT NULL
+                            AND parked.available_at > ?
+                            AND (parked.lease_owner IS NULL OR parked.lease_expires_at <= ?)
+                            AND ${earlierOrderSql("parked", "earlier")}
+                       )
+                     )
+                   )
+              )
+            ORDER BY COALESCE(current.order_key, current.rowid) ASC, current.rowid ASC
+            LIMIT ?`,
+        )
+        .all(
+          params.now,
+          params.now,
+          ...excluded,
+          ...excludedIds,
+          params.now,
+          params.now,
+          params.now,
+          params.now,
+          params.limit,
+        ) as Array<{
+        delivery_id: string;
+        session_key: string;
+        composer_item: number | null;
+        item_kind: "message" | "session-settings" | null;
+      }>;
+      return rows.map((row) => ({
+        deliveryId: row.delivery_id,
+        sessionKey: row.session_key,
+        composerItem: row.composer_item === 1,
+        ...(row.item_kind ? { itemKind: row.item_kind } : {}),
+      }));
+    },
+
+    /**
      * How many session heads are ready to claim right now, excluding the given
      * sessions. Read-only: it claims nothing and takes no lease.
      *
@@ -1817,6 +1946,7 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
       attachments?: unknown[];
       steerMode: SessionInputSteerMode;
       modelOverrideAuthorized?: true;
+      poolOverrideAuthorized?: true;
       ownerTurnAuthorized?: true;
       steerProvenance?: InputProvenance;
       composerAuthor?: ComposerRowAuthor;
@@ -1839,6 +1969,7 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
         ...(params.delivery.delivery ? { delivery: params.delivery.delivery } : {}),
         steerMode: params.steerMode,
         ...(params.modelOverrideAuthorized ? { modelOverrideAuthorized: true } : {}),
+        ...(params.poolOverrideAuthorized ? { poolOverrideAuthorized: true } : {}),
         ...(params.ownerTurnAuthorized ? { ownerTurnAuthorized: true } : {}),
         ...(params.steerProvenance ? { steerProvenance: params.steerProvenance } : {}),
         ...(params.composerAuthor ? { composerAuthor: params.composerAuthor } : {}),
@@ -2059,6 +2190,10 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
       displayText?: string;
       /** The editing connection's steer stamp (`steerProvenance`); absent removes the row's. */
       steerProvenance?: InputProvenance;
+      /** The editor would mint the row's pool stamp itself; without it any edit clears the stamp. */
+      keepsPoolStamp?: true;
+      /** The editor would mint the row's model stamp itself; without it any edit clears the stamp. */
+      keepsModelStamp?: true;
       /** Who is editing, judged by the gateway from the connection (`composerRowEditableBy`). */
       editor: ComposerRowEditor;
       nonEditableDeliveryIds?: ReadonlySet<string>;
@@ -2111,13 +2246,25 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
         // The new text is the editor's word: its steer stamp is the editing connection's, never the author's. Except
         // where the edit keeps another author's voice note: the transcript replaces the text before the steer
         // (`service.ts`), so those words are still the voice note's author's, and they carry no stamp.
-        const { steerProvenance: authorsStamp, ...unstamped } = payload;
+        // The pool stamp stays only for an editor that would mint it (`keepsPoolStamp`, judged by the gateway with the
+        // mint's own rule), and only with that editor's steer stamp. Anyone else's edit leaves the pool ask unstamped,
+        // so the dispatch refuses it rather than applying it as the owner's pick.
+        // The model stamp likewise stays only for an editor that would mint it (`keepsModelStamp`, the gateway's model
+        // override rule), whoever's steer stamp the edit carries: without it the row's model ask runs unstamped and
+        // its dispatch refuses the override.
+        const {
+          steerProvenance: authorsStamp,
+          poolOverrideAuthorized: poolStamp,
+          modelOverrideAuthorized: modelStamp,
+          ...unstamped
+        } = payload;
         const keepsAnotherAuthorsAudio = (payload.input.attachments?.length ?? 0) > 0 && authorsStamp === undefined;
         // An editor whose own rows state their provenance (an app) states it on the row it edits too, so an owner app's
         // edit of the operator's row runs as the app's words, not the operator's. A same-kind edit restates the same.
         const nextInputProvenance = params.editor.statedProvenance ?? payload.input.inputProvenance;
         const nextPayload: StoredSessionInputPayload = {
           ...unstamped,
+          ...(modelStamp && params.keepsModelStamp ? { modelOverrideAuthorized: modelStamp } : {}),
           input: {
             ...payload.input,
             text: params.text,
@@ -2125,7 +2272,10 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
             ...(nextInputProvenance ? { inputProvenance: nextInputProvenance } : {}),
           },
           ...(params.steerProvenance && nextInputProvenance === undefined && !keepsAnotherAuthorsAudio
-            ? { steerProvenance: params.steerProvenance }
+            ? {
+                steerProvenance: params.steerProvenance,
+                ...(poolStamp && params.keepsPoolStamp ? { poolOverrideAuthorized: poolStamp } : {}),
+              }
             : {}),
         };
         db.prepare(

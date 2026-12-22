@@ -90,6 +90,7 @@ import {
   type QueueSnapshot,
   type SessionInputRouting,
   type SessionInputSteerMode,
+  type SessionInputStreamGate,
   hasTrustedOwnerTurnAuthorization,
   hasTrustedSteerProvenance,
   resolveSessionInputRunDispatchId,
@@ -132,6 +133,8 @@ type RunSessionInputTurnFromStoredAuthority = (
   queuedAt?: number,
   /** Queued UI card press payload (`uiResponse`), gateway-internal (not a plugin SDK field). */
   uiResponse?: unknown,
+  /** The row's owner-connection pool stamp (`poolOverrideAuthorized`): its `sessionOverrides` pool may apply. */
+  poolOverrideAuthorized?: true,
 ) => ReturnType<RunSessionInputTurn>;
 
 type Logger = {
@@ -392,6 +395,11 @@ function requiredTeamChatGuidanceKey(item: QueuedSessionInput): string | undefin
 
 /** A row whose turn may have started already: queued before this process (it crossed a restart), or tried and failed. */
 function mayHaveRun(item: QueuedSessionInput, processStartedAt: number): boolean {
+  // A consumeOnClaim row is deleted and settled in the same transaction that claims it, so one reaching
+  // processOne was claimed for the first time by this process and could not have run before a restart.
+  if (item.consumedOnClaim) {
+    return false;
+  }
   return item.createdAt < processStartedAt || item.attempts > 0;
 }
 
@@ -826,6 +834,8 @@ export function createGatewaySessionInputDeliveryService(params: {
   filterStillOpenWaits?: (entryIds: readonly number[]) => readonly number[];
   /** Test seam for clearing journal marks after a queued `open-wait` notice is dropped before delivery. */
   clearDroppedOpenWaitMarks?: (meta: OpenWaitNoticeMeta, stillOpenIds: readonly number[]) => Promise<void> | void;
+  /** Pre-claim stream-slot gate for paired-computer harnesses (`AcpSessionManager.createSessionInputStreamGate`). */
+  streamGate?: SessionInputStreamGate;
   /** Test seam for re-running open-wait checks after a superseded `open-wait` notice is dropped from the queue. */
   recheckOpenWaits?: (params: { sessionKey: string; row: SessionEndRow; runStartedAt?: number }) => Promise<void>;
 }) {
@@ -839,6 +849,7 @@ export function createGatewaySessionInputDeliveryService(params: {
     holdLoopForMethods(createSessionInputQueueStore(getPlayerOneDb()), "sqlite:session-input", [
       "enqueue",
       "claimReadyHeads",
+      "peekReadyHeads",
       "countReadyHeads",
       "claimExpiredLeases",
       "claimForInterrupt",
@@ -885,6 +896,7 @@ export function createGatewaySessionInputDeliveryService(params: {
     maxConcurrent: oneLimitWidth,
     isGatewayDraining,
     preHalt: createGatewayPreHaltGuard(),
+    ...(params.streamGate ? { streamGate: params.streamGate } : {}),
     ...(params.isComposerSessionBusy ? { isComposerSessionBusy: params.isComposerSessionBusy } : {}),
     ...(params.applyComposerSessionSettings
       ? { applyComposerSessionSettings: params.applyComposerSessionSettings }
@@ -1342,14 +1354,26 @@ export function createGatewaySessionInputDeliveryService(params: {
         // onto the lane.
         releasePendingTurn = beginPendingSessionTurn(item.sessionKey);
         onDispatchStart();
-        const startedPromise = params.runFromStoredAuthority(
-          runParams,
-          item.payload.runAuthority,
-          item.payload.modelOverrideAuthorized,
-          item.payload.ownerTurnAuthorized,
-          item.createdAt,
-          input.kind === "user" ? input.uiResponse : undefined,
-        );
+        const uiResponse = input.kind === "user" ? input.uiResponse : undefined;
+        // The pool stamp is passed only when the row carries it, so every other row's dispatch is called as before.
+        const startedPromise = item.payload.poolOverrideAuthorized
+          ? params.runFromStoredAuthority(
+              runParams,
+              item.payload.runAuthority,
+              item.payload.modelOverrideAuthorized,
+              item.payload.ownerTurnAuthorized,
+              item.createdAt,
+              uiResponse,
+              true,
+            )
+          : params.runFromStoredAuthority(
+              runParams,
+              item.payload.runAuthority,
+              item.payload.modelOverrideAuthorized,
+              item.payload.ownerTurnAuthorized,
+              item.createdAt,
+              uiResponse,
+            );
         const started = await abortable(startedPromise, signal);
         if (prepared) {
           await (params.completeAttachmentPreparation ?? completeWorkspaceAttachmentPreparation)({
@@ -1549,6 +1573,7 @@ export function createGatewaySessionInputDeliveryService(params: {
       attachments?: unknown[];
       steerMode: SessionInputSteerMode;
       modelOverrideAuthorized?: true;
+      poolOverrideAuthorized?: true;
       ownerTurnAuthorized?: true;
       steerProvenance?: InputProvenance;
       composerAuthor?: ComposerRowAuthor;
@@ -1581,6 +1606,10 @@ export function createGatewaySessionInputDeliveryService(params: {
       text: string;
       displayText?: string;
       steerProvenance?: InputProvenance;
+      /** The editor would mint the row's pool stamp itself (`pool-override-caller.ts`); only then does it stay. */
+      keepsPoolStamp?: true;
+      /** The editor would mint the row's model stamp itself (`canClientAuthorizeModelOverride`); only then does it stay. */
+      keepsModelStamp?: true;
       editor: ComposerRowEditor;
     }) {
       const canonicalKey = loadSessionEntry(editParams.sessionKey).canonicalKey;

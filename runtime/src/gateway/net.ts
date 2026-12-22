@@ -194,6 +194,34 @@ export function resolveRequestClientIp(
   });
 }
 
+/**
+ * The client address for an IP allowlist or a rate-limit key, or undefined when
+ * it cannot be determined.
+ *
+ * Same as `resolveRequestClientIp`, with one fallback: a request that
+ * `isDirectLoopbackRequest` reads as direct (loopback socket, loopback Host, no
+ * forwarding header of any kind) is taken as the local caller it is. That keeps
+ * a local process (CLI, curl to localhost) counted as loopback when loopback is
+ * itself a trusted proxy, as it was before.
+ *
+ * Every other unresolved case stays undefined, and callers must treat it as
+ * unknown: a request from a trusted proxy whose forwarding headers name no
+ * usable client is never read as the proxy's own address. Reading it that way
+ * let such a request pass an allowlist that lists the proxy (often loopback)
+ * and take loopback's rate-limit exemption.
+ */
+export function resolveRequestClientIpOrDirectLoopback(
+  req: IncomingMessage | undefined,
+  trustedProxies?: string[],
+  allowRealIpFallback = false,
+): string | undefined {
+  const resolved = resolveRequestClientIp(req, trustedProxies, allowRealIpFallback);
+  if (resolved || !req) {
+    return resolved;
+  }
+  return isDirectLoopbackRequest(req) ? req.socket?.remoteAddress : undefined;
+}
+
 export function isLocalGatewayAddress(ip: string | undefined): boolean {
   if (isLoopbackAddress(ip)) {
     return true;

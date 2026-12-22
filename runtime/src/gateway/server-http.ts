@@ -69,7 +69,7 @@ import {
   isLocalRuntimeGatewayCapabilityToken,
   resolveLocalRuntimeGatewayHttpOperation,
 } from "./local-runtime-capability.js";
-import { isDirectLoopbackRequest, resolveRequestClientIp } from "./net.js";
+import { isDirectLoopbackRequest, resolveRequestClientIpOrDirectLoopback } from "./net.js";
 import { handleOpenAiHttpRequest } from "./openai-http.js";
 import { handleOpenAiModelsHttpRequest } from "./openai-models-http.js";
 import { handleOpenResponsesHttpRequest } from "./openresponses-http.js";
@@ -555,9 +555,11 @@ export function createHooksRequestHandler(
 
   const resolveHookClientKey = (req: IncomingMessage): string => {
     const clientIpConfig = getClientIpConfig?.();
-    const clientIp =
-      resolveRequestClientIp(req, clientIpConfig?.trustedProxies, clientIpConfig?.allowRealIpFallback === true) ??
-      req.socket?.remoteAddress;
+    const clientIp = resolveRequestClientIpOrDirectLoopback(
+      req,
+      clientIpConfig?.trustedProxies,
+      clientIpConfig?.allowRealIpFallback === true,
+    );
     return normalizeRateLimitClientIp(clientIp);
   };
 
@@ -651,10 +653,13 @@ export function createHooksRequestHandler(
     const token = extractHookToken(req); // secret-scan-ok: reads the request auth header, not a literal secret
     const clientKey = resolveHookClientKey(req);
     const clientIpConfig = getClientIpConfig?.();
+    // Unknown stays null: `authenticateEndpoint` refuses it under any ipAllowlist.
     const clientIp =
-      resolveRequestClientIp(req, clientIpConfig?.trustedProxies, clientIpConfig?.allowRealIpFallback === true) ??
-      req.socket?.remoteAddress ??
-      null;
+      resolveRequestClientIpOrDirectLoopback(
+        req,
+        clientIpConfig?.trustedProxies,
+        clientIpConfig?.allowRealIpFallback === true,
+      ) ?? null;
     const now = Date.now();
 
     const result = await dispatchRegistryEndpoint(

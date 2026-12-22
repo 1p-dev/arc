@@ -1708,3 +1708,362 @@ describe("session input dispatch follows the one turn limit", () => {
     expect(order).toEqual(["agent:open:main:1", "agent:open:main:2", "agent:open:main:3"]);
   });
 });
+
+describe("pre-claim stream gate and restart durability", () => {
+  it("keeps a consumeOnClaim waking message unconsumed across a gateway restart while waiting for a stream slot, then delivers it once", async () => {
+    const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
+    migratePlayerOneDb(db);
+    const store = createSessionInputQueueStore(db);
+    let waitSignal: AbortSignal | undefined;
+    const waitEntered = deferred();
+    const runTurnBeforeRestart = vi.fn(async () => {});
+    const service1 = createSessionInputDeliveryService({
+      store,
+      hasPersisted: vi.fn(() => false),
+      trySteer: vi.fn(() => false),
+      runTurn: runTurnBeforeRestart,
+      appendFailureNotice: vi.fn(async () => {}),
+      logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn() },
+      pollMs: 60_000,
+      streamGate: {
+        check: (sessionKey) =>
+          sessionKey === "agent:coder:acp:restart-wake"
+            ? {
+                kind: "wait",
+                wait: (signal) => {
+                  waitSignal = signal;
+                  waitEntered.resolve();
+                  return new Promise((resolve) => {
+                    signal.addEventListener("abort", () => resolve({ outcome: "aborted" }), { once: true });
+                  });
+                },
+              }
+            : { kind: "proceed" },
+      },
+    });
+    service1.start();
+
+    const request = {
+      sessionKey: "agent:coder:acp:restart-wake",
+      idempotencyKey: "restart-wake-1",
+      consumeOnClaim: true as const,
+      input: {
+        kind: "system" as const,
+        type: "connection-status" as const,
+        text: "Resume after gateway restart",
+      },
+    };
+    expect(service1.deliver(request).status).toBe("queued");
+    await service1.drainNow();
+    await waitEntered.promise;
+
+    // While waiting on the stream cap, the row stays untouched in SQLite (not consumed, no processed receipt).
+    expect(runTurnBeforeRestart).not.toHaveBeenCalled();
+    expect(store.countQueued("agent:coder:acp:restart-wake")).toBe(1);
+    expect(service1.deliveryStatus(request).status).toBe("queued");
+
+    // Simulate a gateway restart: stop the old service (aborting the in-memory wait) and start a fresh one on the same DB.
+    service1.stop();
+    await service1.waitForIdle();
+    expect(waitSignal?.aborted).toBe(true);
+    expect(store.countQueued("agent:coder:acp:restart-wake")).toBe(1);
+    expect(store.deliveryStatus(request, { now: Date.now() }).status).toBe("queued");
+
+    const deliveredTexts: string[] = [];
+    const runTurnAfterRestart = vi.fn(async (item, _signal, onDispatchStart) => {
+      onDispatchStart();
+      deliveredTexts.push(item.payload.input.text);
+    });
+    const service2 = createSessionInputDeliveryService({
+      store,
+      hasPersisted: vi.fn(() => false),
+      trySteer: vi.fn(() => false),
+      runTurn: runTurnAfterRestart,
+      appendFailureNotice: vi.fn(async () => {}),
+      logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn() },
+      pollMs: 60_000,
+      streamGate: {
+        check: () => ({ kind: "proceed" }),
+      },
+    });
+    service2.start();
+    try {
+      await service2.drainNow();
+      await service2.waitForIdle();
+      expect(runTurnAfterRestart).toHaveBeenCalledTimes(1);
+      expect(deliveredTexts).toEqual(["Resume after gateway restart"]);
+      expect(store.countQueued("agent:coder:acp:restart-wake")).toBe(0);
+      expect(service2.deliveryStatus(request).status).toBe("processed");
+    } finally {
+      service2.stop();
+      db.close();
+    }
+  });
+
+  it("proceeds without blocking other sessions, cancels cleanly while waiting, and reports terminal wait failures", async () => {
+    let releaseWait: ((outcome: { outcome: "granted" } | { outcome: "timeout"; error: Error }) => void) | undefined;
+    let gateBlocked = true;
+    const ran: string[] = [];
+    const failureNotices: string[] = [];
+    const senderNotices: string[] = [];
+    const harness = createHarness({
+      maxConcurrent: 2,
+      runTurn: vi.fn(async (item, _signal, onDispatchStart) => {
+        onDispatchStart();
+        ran.push(`${item.sessionKey}:${item.idempotencyKey}`);
+      }),
+      appendFailureNotice: vi.fn(async (item) => {
+        failureNotices.push(item.idempotencyKey);
+      }),
+      notifySender: vi.fn(async (item) => {
+        senderNotices.push(item.idempotencyKey);
+      }),
+      streamGate: {
+        check: (sessionKey) => {
+          if (!gateBlocked || !sessionKey.includes(":acp:")) {
+            return { kind: "proceed" };
+          }
+          return {
+            kind: "wait",
+            wait: (signal) =>
+              new Promise((resolve) => {
+                releaseWait = (outcome) => resolve(outcome);
+                signal.addEventListener("abort", () => resolve({ outcome: "aborted" }), { once: true });
+              }),
+          };
+        },
+      },
+    });
+    harnesses.push(harness);
+
+    // Non-harness session proceeds immediately even while harness sessions are gated behind the stream cap.
+    const cancelTarget = {
+      sessionKey: "agent:coder:acp:cancel-me",
+      idempotencyKey: "wake-cancel",
+      input: { kind: "user" as const, text: "Cancel while waiting" },
+    };
+    harness.service.deliver(cancelTarget);
+    harness.service.deliver({
+      sessionKey: "agent:main:ordinary",
+      idempotencyKey: "ordinary-1",
+      input: { kind: "user" as const, text: "Runs immediately" },
+    });
+    await harness.service.drainNow();
+    await vi.waitFor(() => expect(ran).toEqual(["agent:main:ordinary:ordinary-1"]));
+    expect(harness.store.countQueued("agent:coder:acp:cancel-me")).toBe(1);
+
+    // Cancelling the waiting row aborts its stream wait and drops the row.
+    expect(harness.service.cancel(cancelTarget)).toMatchObject({ cancelled: true });
+    expect(harness.service.deliveryStatus(cancelTarget).status).toBe("dropped");
+
+    // A stream-wait timeout fails terminally without retrying the full wait budget again.
+    harness.service.deliver({
+      sessionKey: "agent:coder:acp:timeout-me",
+      idempotencyKey: "wake-timeout",
+      input: { kind: "user" as const, text: "Times out on full cap" },
+    });
+    await harness.service.drainNow();
+    await vi.waitFor(() => expect(releaseWait).toBeDefined());
+    releaseWait?.({
+      outcome: "timeout",
+      error: new NodeProcessStreamError(SIDEKICK_STREAM_LIMIT, "computer PC still has 16/16 streams"),
+    });
+    await harness.service.waitForIdle();
+    expect(failureNotices).toEqual(["wake-timeout"]);
+    expect(senderNotices).toEqual(["wake-timeout"]);
+    expect(
+      harness.service.deliveryStatus({ sessionKey: "agent:coder:acp:timeout-me", idempotencyKey: "wake-timeout" })
+        .status,
+    ).toBe("dropped");
+
+    // Once the gate opens, a new wake claims and delivers normally.
+    gateBlocked = false;
+    harness.service.deliver({
+      sessionKey: "agent:coder:acp:open-now",
+      idempotencyKey: "wake-open",
+      input: { kind: "user" as const, text: "Deliver now" },
+    });
+    await harness.service.drainNow();
+    await harness.service.waitForIdle();
+    expect(ran).toEqual(["agent:main:ordinary:ordinary-1", "agent:coder:acp:open-now:wake-open"]);
+  });
+
+  it("isolates a throwing streamGate.check so native and other sessions still deliver", async () => {
+    const ran: string[] = [];
+    const harness = createHarness({
+      maxConcurrent: 2,
+      runTurn: vi.fn(async (item, _signal, onDispatchStart) => {
+        onDispatchStart();
+        ran.push(`${item.sessionKey}:${item.idempotencyKey}`);
+      }),
+      streamGate: {
+        check: (sessionKey) => {
+          if (sessionKey === "agent:coder:acp:broken-gate") {
+            throw new Error("config read boom");
+          }
+          return { kind: "proceed" };
+        },
+      },
+    });
+    harnesses.push(harness);
+
+    harness.service.deliver({
+      sessionKey: "agent:coder:acp:broken-gate",
+      idempotencyKey: "acp-1",
+      input: { kind: "user" as const, text: "First head throws in gate" },
+    });
+    harness.service.deliver({
+      sessionKey: "agent:main:main",
+      idempotencyKey: "native-1",
+      input: { kind: "user" as const, text: "Native session must still run" },
+    });
+    await harness.service.drainNow();
+    await harness.service.waitForIdle();
+
+    expect(ran).toContain("agent:main:main:native-1");
+    expect(ran).toContain("agent:coder:acp:broken-gate:acp-1");
+    expect(harness.deps.logger.warn).toHaveBeenCalledWith(expect.stringContaining("stream gate check failed"));
+  });
+
+  it("retries a gated user message after a short Sidekick disconnect instead of dropping it immediately", async () => {
+    let disconnectedOnce = true;
+    const ran: string[] = [];
+    const failureNotices: string[] = [];
+    const harness = createHarness({
+      maxAttempts: 3,
+      retryDelayMs: () => 50,
+      runTurn: vi.fn(async (item, _signal, onDispatchStart) => {
+        onDispatchStart();
+        ran.push(item.idempotencyKey);
+      }),
+      appendFailureNotice: vi.fn(async (item) => {
+        failureNotices.push(item.idempotencyKey);
+      }),
+      streamGate: {
+        check: (sessionKey) => {
+          if (sessionKey !== "agent:coder:acp:flaky-pc" || !disconnectedOnce) {
+            return { kind: "proceed" };
+          }
+          return {
+            kind: "wait",
+            wait: async () => {
+              disconnectedOnce = false;
+              return { outcome: "disconnected", error: new Error("PC disconnected while waiting for a stream slot.") };
+            },
+          };
+        },
+      },
+    });
+    harnesses.push(harness);
+
+    const request = {
+      sessionKey: "agent:coder:acp:flaky-pc",
+      idempotencyKey: "disconnect-retry-1",
+      input: { kind: "user" as const, text: "Survive short disconnect" },
+    };
+    harness.service.deliver(request);
+    await harness.service.drainNow();
+    await harness.service.waitForIdle();
+
+    // First disconnect records a retryable failure instead of dropping the message.
+    expect(failureNotices).toEqual([]);
+    expect(ran).toEqual([]);
+    expect(harness.service.deliveryStatus(request)).toMatchObject({ status: "queued", attempts: 1 });
+
+    // Once the retry delay elapses and the PC is back, the message delivers cleanly.
+    harness.advance(100);
+    await harness.service.drainNow();
+    await harness.service.waitForIdle();
+    expect(ran).toEqual(["disconnect-retry-1"]);
+    expect(harness.service.deliveryStatus(request).status).toBe("processed");
+  });
+
+  it("releases a granted gate reservation if no turn runs, posts a failure notice on consumeOnClaim timeout, and awaits aborted cleanup in waitForIdle", async () => {
+    let cleanupFinished = false;
+    const abortWaitStarted = deferred();
+    const releaseReservation = vi.fn();
+    let gateMode: "persisted" | "timeout-coc" | "abort-cleanup" = "persisted";
+    const failureNotices: string[] = [];
+    const harness = createHarness({
+      hasPersisted: vi.fn((item) => item.idempotencyKey === "already-persisted"),
+      appendFailureNotice: vi.fn(async (item) => {
+        failureNotices.push(item.idempotencyKey);
+      }),
+      streamGate: {
+        check: () => {
+          if (gateMode === "persisted") {
+            return {
+              kind: "wait",
+              wait: async () => {
+                gateMode = "timeout-coc";
+                return { outcome: "granted", release: releaseReservation };
+              },
+            };
+          }
+          if (gateMode === "timeout-coc") {
+            return {
+              kind: "wait",
+              wait: async () => ({
+                outcome: "timeout",
+                error: new NodeProcessStreamError(SIDEKICK_STREAM_LIMIT, "computer PC still has 16/16 streams"),
+              }),
+            };
+          }
+          return {
+            kind: "wait",
+            wait: (signal) =>
+              new Promise((resolve) => {
+                abortWaitStarted.resolve();
+                signal.addEventListener(
+                  "abort",
+                  () => {
+                    setTimeout(() => {
+                      cleanupFinished = true;
+                      resolve({ outcome: "aborted" });
+                    }, 20);
+                  },
+                  { once: true },
+                );
+              }),
+          };
+        },
+      },
+    });
+    harnesses.push(harness);
+
+    // 1. Granted item already persisted -> no runTurn -> reservation released immediately.
+    harness.service.deliver({
+      sessionKey: "agent:coder:acp:persisted",
+      idempotencyKey: "already-persisted",
+      input: { kind: "user" as const, text: "Already persisted" },
+    });
+    await harness.service.drainNow();
+    await harness.service.waitForIdle();
+    expect(releaseReservation).toHaveBeenCalledOnce();
+    expect(harness.deps.runTurn).not.toHaveBeenCalled();
+
+    // 2. consumeOnClaim timeout leaves a visible failure notice in the chat.
+    harness.service.deliver({
+      sessionKey: "agent:coder:acp:coc-timeout",
+      idempotencyKey: "coc-timeout-1",
+      consumeOnClaim: true,
+      input: { kind: "system" as const, type: "connection-status" as const, text: "Wake" },
+    });
+    await harness.service.drainNow();
+    await harness.service.waitForIdle();
+    expect(failureNotices).toEqual(["coc-timeout-1"]);
+
+    // 3. waitForIdle awaits aborted stream-wait cleanup after stop().
+    gateMode = "abort-cleanup";
+    harness.service.deliver({
+      sessionKey: "agent:coder:acp:abort-cleanup",
+      idempotencyKey: "abort-cleanup-1",
+      input: { kind: "user" as const, text: "Stop while waiting" },
+    });
+    await harness.service.drainNow();
+    await abortWaitStarted.promise;
+    harness.service.stop();
+    await harness.service.waitForIdle();
+    expect(cleanupFinished).toBe(true);
+  });
+});

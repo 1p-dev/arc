@@ -4,6 +4,7 @@ import {
   explainOperatorRequest,
   getOperatorRequest,
   listOperatorRequests,
+  markOperatorNoticesRead,
   respondToOperatorRequest,
   setOperatorConfigReader,
   setOperatorOutboundSender,
@@ -304,6 +305,34 @@ describe("the questions tool, action by action", () => {
       cancelReason: "withdrawn by the asking chat: out of date",
     });
     expect((await call(mine, { action: "list" })).questions).toEqual([]);
+  });
+
+  it("list, update: the chat that filed an information entry sees and changes it until the operator reads it", async () => {
+    const mine = createQuestionsTool("main", CHAT);
+    const theirs = createQuestionsTool("main", OTHER_CHAT);
+    const informed = await call(mine, { action: "inform", question: "Build is green" });
+    expect(informed).toMatchObject({ ok: true, kind: "info" });
+
+    expect((await call(mine, { action: "list" })).questions).toEqual([
+      expect.objectContaining({ requestId: informed.requestId, kind: "info", question: "Build is green" }),
+    ]);
+    expect((await call(theirs, { action: "list" })).questions).toEqual([]);
+    expect(await call(theirs, { action: "update", requestId: informed.requestId, question: "Hijacked" })).toMatchObject(
+      { ok: false, error: "not_found" },
+    );
+
+    expect(
+      await call(mine, { action: "update", requestId: informed.requestId, question: "Build is green on main" }),
+    ).toMatchObject({ ok: true, revision: 2 });
+    expect(getOperatorRequest(informed.requestId)?.question).toBe("Build is green on main");
+
+    markOperatorNoticesRead([informed.requestId]);
+    expect((await call(mine, { action: "list" })).questions).toEqual([]);
+    expect(await call(mine, { action: "update", requestId: informed.requestId, question: "Again" })).toMatchObject({
+      ok: false,
+      error: "already_read",
+      message: expect.stringContaining("already read"),
+    });
   });
 
   it("withdraw: takes the reason it knows and refuses an unknown withdraw reason (N-08 P3-6)", async () => {

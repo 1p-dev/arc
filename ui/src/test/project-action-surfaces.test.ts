@@ -28,7 +28,11 @@ describe("All-projects action surface tripwire", () => {
   });
 
   it("keeps non-visual project writes guarded at their call sites", () => {
-    expect(source("components/assistant-ui/AgentRuntimeProvider.tsx")).toContain("!allProjects");
+    // New-chat project stamping returns early in All projects, before anything is written.
+    const runtime = source("components/assistant-ui/AgentRuntimeProvider.tsx");
+    const stamp = runtime.slice(runtime.indexOf("const stampNewChatProject"));
+    expect(stamp).toMatch(/^const stampNewChatProject = useCallback\(async[^]*?if \([^)]*\ballProjects \|\|[^)]*\)\s*\{\s*return;/);
+    expect(stamp.indexOf("allProjects")).toBeLessThan(stamp.indexOf("stampSessionProject"));
     expect(source("hooks/useAdoptChatProject.ts")).toContain("!enabled || allProjects");
   });
 });

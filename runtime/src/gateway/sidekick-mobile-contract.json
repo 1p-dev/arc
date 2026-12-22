@@ -153,6 +153,18 @@
           "orderBy": "lastTextAt",
           "order": "desc",
           "includeTotal": true,
+          "kinds": ["chat", "helper"],
+          "helpers": "include",
+          "excludeSessionKeyContains": [":flowdown:", ":cron:"]
+        },
+        {
+          "isArchived": false,
+          "limit": 30,
+          "offset": 0,
+          "orderBy": "lastTextAt",
+          "order": "desc",
+          "includeTotal": true,
+          "projectId": "p1",
           "kinds": ["chat", "api", "helper"],
           "helpers": "include",
           "excludeSessionKeyContains": [":flowdown:", ":cron:"]

@@ -33,15 +33,19 @@ vi.mock("@/gateway/hooks", () => ({
   useGatewayStatus: () => ({ status: "connected", error: null }),
 }));
 
-vi.mock("@/contexts/ProjectContext", () => ({
-  useProject: () => ({
+vi.mock("@/contexts/ProjectContext", () => {
+  const project = {
     enabled: true,
     ready: true,
     allProjects: false,
     scopeProjectId: "5c1f2a8e-3b4d-4e6f-8a9b-0c1d2e3f4a5b",
     projects: [{ id: "5c1f2a8e-3b4d-4e6f-8a9b-0c1d2e3f4a5b", name: "Player One" }],
-  }),
-}));
+  };
+  return {
+    useProject: () => project,
+    useProjectOptional: () => project,
+  };
+});
 
 vi.mock("@/components/apps/useArcTarget", () => ({
   ARC_LIVE_APP_NAME: "arc-live",
@@ -54,9 +58,27 @@ vi.mock("@/components/dashboard/DashboardHome", () => ({
 
 vi.mock("@/components/apps/AppView", () => ({
   AppInProject: ({ children }: { children: (projectId: string) => React.ReactNode }) => <>{children("5c1f2a8e-3b4d-4e6f-8a9b-0c1d2e3f4a5b")}</>,
-  AppView: ({ name, onCount }: { name: string; onCount?: (view: string, n: number) => void }) => {
+  AppView: ({
+    name,
+    initialQuery,
+    activeView,
+    onCount,
+  }: {
+    name: string;
+    initialQuery?: string;
+    activeView?: string | null;
+    onCount?: (view: string, n: number) => void;
+  }) => {
     state.lastOnCount = onCount ?? null;
-    return <div data-testid={`app-view-${name}`}>{name}</div>;
+    return (
+      <div
+        data-testid={`app-view-${name}`}
+        data-initial-query={initialQuery ?? ""}
+        data-active-view={activeView ?? ""}
+      >
+        {name}
+      </div>
+    );
   },
 }));
 
@@ -112,6 +134,14 @@ beforeEach(() => {
       onMenu: true,
       items: [
         { id: "spend", title: "Spend", scope: "project", what: { kind: "app", ref: { source: "project", projectId: "5c1f2a8e-3b4d-4e6f-8a9b-0c1d2e3f4a5b", name: "spend" } } },
+      ],
+    },
+    {
+      id: "arc-live",
+      title: "Live arc",
+      onMenu: true,
+      items: [
+        { id: "arc-live", title: "Live arc", scope: "project", what: { kind: "app", ref: { source: "arc", name: "arc-live" } } },
       ],
     },
   ];
@@ -172,5 +202,61 @@ describe("Dashboard stored pages, Tasks count on first load, and /pages/:pageId"
   it("renders own pages at /pages/:pageId through PageView", async () => {
     mount("/pages/ops");
     await screen.findByTestId("app-view-spend");
+  });
+
+  it("forwards ?tab=<tab> on /pages/arc-live to the Live arc frame without single=1", async () => {
+    state.arcTarget = {
+      settled: true,
+      failed: false,
+      notSetUp: false,
+      pretend: false,
+      chat: "agent:main:arc",
+    };
+
+    mount("/pages/arc-live?tab=tasks");
+    const frame = await screen.findByTestId("app-view-arc-live");
+    expect(frame).toHaveAttribute("data-initial-query", "?tab=tasks");
+    expect(frame).toHaveAttribute("data-active-view", "tasks");
+  });
+
+  it("keeps /pages/arc-live without ?tab= on an empty initial query", async () => {
+    state.arcTarget = {
+      settled: true,
+      failed: false,
+      notSetUp: false,
+      pretend: false,
+      chat: "agent:main:arc",
+    };
+
+    mount("/pages/arc-live");
+    const frame = await screen.findByTestId("app-view-arc-live");
+    expect(frame).toHaveAttribute("data-initial-query", "");
+    expect(frame).toHaveAttribute("data-active-view", "");
+  });
+
+  it("preserves ?tab=<tab> when /pages/arc-live is scoped to whole-site with a chat query", async () => {
+    state.arcTarget = {
+      settled: true,
+      failed: false,
+      notSetUp: false,
+      pretend: false,
+      chat: "agent:main:arc",
+    };
+    state.pages = [
+      ...state.pages.filter((entry) => entry.id !== "arc-live"),
+      {
+        id: "arc-live",
+        title: "Live arc",
+        onMenu: true,
+        items: [
+          { id: "arc-live", title: "Live arc", scope: "site", what: { kind: "app", ref: { source: "arc", name: "arc-live" } } },
+        ],
+      },
+    ];
+
+    mount("/pages/arc-live?tab=decisions");
+    const frame = await screen.findByTestId("app-view-arc-live");
+    expect(frame).toHaveAttribute("data-initial-query", "?chat=agent%3Amain%3Aarc&tab=decisions");
+    expect(frame).toHaveAttribute("data-active-view", "decisions");
   });
 });
