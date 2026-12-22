@@ -346,6 +346,16 @@ export const MACHINES_USER_RULE_SCHEMA_VERSION = API_KEY_POOL_AND_MODELS_SCHEMA_
 const SESSION_INPUT_COOLDOWN_WAIT_SCHEMA_VERSION = MACHINES_USER_RULE_SCHEMA_VERSION + 1;
 export const PLAYER_ONE_DB_SCHEMA_VERSION = SESSION_INPUT_COOLDOWN_WAIT_SCHEMA_VERSION;
 
+/**
+ * `player_one_meta` key holding when this install first ran a schema past
+ * `MACHINES_USER_RULE_SCHEMA_VERSION`, the last one before child chats carried
+ * the operator-cover mark (`poolInheritedFromOperator`). A chat whose catalogue
+ * `createdAt` is earlier was made before the mark existed
+ * (`gateway/inherited-operator-pool-proof.ts`). Written once, by the migration
+ * that leaves that version, and never moved; a fresh install has none.
+ */
+export const INHERITED_POOL_MARK_SINCE_META_KEY = "inherited_pool_mark_since";
+
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) {
     return null;
@@ -3078,6 +3088,14 @@ export function migratePlayerOneDb(db: DatabaseSync): void {
   }
   db.exec("BEGIN IMMEDIATE");
   try {
+    if (previousSchemaVersion > 0 && previousSchemaVersion <= MACHINES_USER_RULE_SCHEMA_VERSION) {
+      // Leaving a schema whose child chats predate the operator-cover mark: when
+      // that happened dates them, before any chat can start on this build.
+      db.prepare("INSERT OR IGNORE INTO player_one_meta (key, value) VALUES (?, ?)").run(
+        INHERITED_POOL_MARK_SINCE_META_KEY,
+        now,
+      );
+    }
     db.prepare(
       `INSERT INTO player_one_meta (key, value) VALUES ('schema_version', ?)
        ON CONFLICT(key) DO UPDATE SET value = excluded.value`,

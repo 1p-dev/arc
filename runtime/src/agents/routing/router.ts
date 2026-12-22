@@ -2036,7 +2036,13 @@ function autoProvidersInRoutingOrderInScope(
 function resolveEffectivePoolWithMeta(
   ctx: Pick<
     RoutingContext,
-    "resolvedPool" | "poolId" | "sessionPoolAssignedBy" | "sessionPoolInheritedFromOperator" | "agentId" | "projectId"
+    | "resolvedPool"
+    | "poolId"
+    | "sessionPoolAssignedBy"
+    | "sessionPoolInheritedFromOperator"
+    | "sessionPoolProofUnreadable"
+    | "agentId"
+    | "projectId"
   >,
 ): ResolvedActivePool {
   const explicitPoolId = (ctx.resolvedPool?.poolId ?? ctx.poolId)?.trim().toLowerCase();

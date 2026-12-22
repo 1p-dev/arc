@@ -65,7 +65,7 @@ import type { HaltedInput } from "../halted-inputs.js";
 import { harnessDriverStamp, isAuthorizedAcpSession } from "../harness-permissions/index.js";
 import { type HelperStarterAuthority, stampHelperOwnerAuthority } from "../helper-owner-authority.js";
 import { resolveInheritedPoolIdForChild } from "../routing/active-pool.js";
-import { rowPoolInheritedFromOperator } from "../routing/session-pool-rule.js";
+import { rowPoolInheritedFromOperator, sessionRowPoolInput } from "../routing/session-pool-rule.js";
 import type { ApplySessionHandOver, HandOverNotes } from "../session-hand-over-apply.js";
 import type { HaltedWake } from "../session-wakes.js";
 import { resolveSubagentReach, type SubagentReach } from "../subagent-reach.js";
@@ -838,6 +838,23 @@ async function createTeamChatSession(params: {
   const lead = founds && placed.team ? leadOf(placed.team) : null;
   if (lead && lead !== parentKey) {
     throw new Error(`${divisionIdTakenRefusal(placed.team ?? "", lead)} No session was created.`);
+  }
+  // A parent whose inherited pool can't be confirmed (its own starting chat
+  // couldn't be read) passes on no pool: the start is refused before
+  // `sessions.create`, never moved to another payer.
+  if (!params.poolId) {
+    const startParent = (() => {
+      try {
+        return (params.loadSessionEntry ?? loadSessionEntry)(parentKey).entry;
+      } catch {
+        return undefined;
+      }
+    })();
+    if (sessionRowPoolInput(startParent).sessionPoolProofUnreadable) {
+      throw new Error(
+        "The pool of the chat starting this one can't be confirmed right now (its starting chat couldn't be read), so nothing was started. Try again.",
+      );
+    }
   }
   let created = false;
   let projectRecorded = false;

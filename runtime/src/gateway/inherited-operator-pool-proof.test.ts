@@ -6,6 +6,7 @@ import {
   type ActivePoolResolutionDeps,
   resolveActivePoolForContext,
   resolveInheritedPoolIdForChild,
+  UNREADABLE_ACTIVE_POOL_ID,
 } from "../agents/routing/active-pool.js";
 import { type AccountPool, DEFAULT_ACCOUNT_POOL_ID } from "../agents/routing/pools-store.js";
 import {
@@ -28,6 +29,8 @@ import {
   createInheritedOperatorPoolProver,
   INHERITED_POOL_PROOF_TTL_MS,
   proveInheritedOperatorPool,
+  type ChatDatingDeps,
+  isChatMadeBeforeMark,
   readRowStrict,
   type ReadRowStrictDeps,
   type UnprovenPoolReportDeps,
@@ -207,14 +210,34 @@ async function settle(): Promise<void> {
   }
 }
 
+/** The upgrade from the 4.0.74 schema, and chat creation times either side of it. */
+const MARK_SINCE = "2026-12-22T00:30:00.000Z";
+const MADE_BEFORE = "2026-12-10T09:00:00.000Z";
+const MADE_AFTER = "2026-12-22T01:00:00.000Z";
+
+/** Dating as the gateway reads it: the install's upgrade time, and each chat's catalogue `createdAt`. */
+function dating(createdAt: Record<string, string> = {}, since: string | null = MARK_SINCE): ChatDatingDeps {
+  return {
+    markSince: () => since ?? undefined,
+    createdAtOf: (key) => createdAt[key],
+    keyOfSessionId: () => undefined,
+  };
+}
+
+/** Not dated: an install already past the schema (4.0.75 on Dev), or a chat made since. */
+const UNDATED = dating({}, null);
+
 function register(
   rows: Record<string, SessionEntry | Error>,
   report: ReportDouble = reportDeps(),
   now?: () => number,
   mark = markDouble(rows),
+  dates: ChatDatingDeps = UNDATED,
 ) {
   const readRow = rowsReader(rows);
-  setInheritedOperatorPoolProver(createInheritedOperatorPoolProver({ readRow, ...(now ? { now } : {}) }, report, mark));
+  setInheritedOperatorPoolProver(
+    createInheritedOperatorPoolProver({ readRow, ...(now ? { now } : {}) }, report, mark, dates),
+  );
   return { readRow, report, mark };
 }
 
@@ -305,11 +328,12 @@ describe("an older child chat after the update, through the shared rule", () => 
     expect(resolveForRow(subagentChild074(PARENT)).poolId).toBe("studio");
   });
 
-  it("stops the turn, rather than moving it, when the parent can't be read", () => {
+  it("stops the turn of a chat not dated as old, rather than moving it, when the parent can't be read", () => {
     register({ [PARENT]: new Error("sessions.db locked") });
     const resolved = resolveForRow(subagentChild074(PARENT));
-    // The unreadable-project stop: an empty, fenced Default, never another payer's accounts.
-    expect(resolved).toMatchObject({ poolId: DEFAULT_ACCOUNT_POOL_ID, storeUnavailableFenced: true });
+    // No pool at all, not Default: nothing later can read a real pool by this id and pay from it.
+    expect(resolved).toMatchObject({ poolId: UNREADABLE_ACTIVE_POOL_ID, exists: false });
+    expect(resolved.poolId).not.toBe(DEFAULT_ACCOUNT_POOL_ID);
     expect(resolved.pool?.accountOrder).toEqual([]);
   });
 
@@ -416,6 +440,143 @@ describe("an older child chat after the update, through the shared rule", () => 
   });
 });
 
+describe("a chat made before the mark existed (C)", () => {
+  const OLD = dating({ [CHILD]: MADE_BEFORE, [TEAM_CHILD]: MADE_BEFORE });
+
+  it("keeps the pool it already pays from when nothing proves it, and says so once", async () => {
+    const report = reportDeps();
+    register({}, report, undefined, undefined, OLD);
+    const child = { ...subagentChild074(PARENT), title: "Quarterly numbers" } as SessionEntry;
+
+    expect(resolveForRow(child, "proj-studio", { sessionKey: CHILD }).poolId).toBe("client-b");
+    await settle();
+    expect(resolveForRow(child, "proj-studio", { sessionKey: CHILD }).poolId).toBe("client-b");
+    await settle();
+
+    expect(report.notify).toHaveBeenCalledTimes(1);
+    expect(noticeAt(report).message).toContain('"Quarterly numbers" keeps paying from pool Client B');
+    expect(noticeAt(report).message).toContain("Nothing changed");
+    expect(report.notifyChat).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps it for every paying path: web chat, a channel message, a follow-up and a scheduled run", async () => {
+    const report = reportDeps();
+    register({}, report, undefined, undefined, OLD);
+    const row = subagentChildRanOn075(PARENT);
+    // The reply paths (web chat, channel messages, heartbeats, follow-ups) read the row with the turn's key.
+    expect(resolveForRow(row, "proj-studio", { sessionKey: CHILD }).poolId).toBe("client-b");
+    expect(
+      cronRoutingContext({
+        agentId: "main",
+        sessionKey: CHILD,
+        fromScheduler: true,
+        ...sessionRowRoutingPoolInput(row, { sessionKey: CHILD }),
+        projectId: "proj-studio",
+      }),
+    ).toMatchObject({ poolId: "client-b", sessionPoolInheritedFromOperator: true });
+    await settle();
+    expect(report.notify).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps it when the parent's pool was an agent's pick, and says so", async () => {
+    const report = reportDeps();
+    register(
+      { [PARENT]: { ...operatorParent(), poolAssignedBy: "agent" } as SessionEntry },
+      report,
+      undefined,
+      undefined,
+      OLD,
+    );
+    expect(resolveForRow(subagentChild074(PARENT), "proj-studio", { sessionKey: CHILD }).poolId).toBe("client-b");
+    await settle();
+    expect(noticeAt(report).message).toContain("chosen by an agent");
+  });
+
+  it("keeps it neutrally when the parent's own row never carried the pool (4.0.74 agent or project pool)", async () => {
+    const report = reportDeps();
+    const parentWithoutPool = { sessionId: "s-parent", updatedAt: 1 } as SessionEntry;
+    register({ [PARENT]: parentWithoutPool }, report, undefined, undefined, OLD);
+    expect(resolveForRow(subagentChild074(PARENT), "proj-studio", { sessionKey: CHILD }).poolId).toBe("client-b");
+    await settle();
+    expect(noticeAt(report).message).toContain("doesn't record that pool on itself");
+    expect(noticeAt(report).message).not.toContain("now uses another pool");
+  });
+
+  it("keeps it for the turn when the parent can't be read, telling no one and caching nothing", async () => {
+    const report = reportDeps();
+    const rows: Record<string, SessionEntry | Error> = { [PARENT]: new Error("sessions.db locked") };
+    const { readRow } = register(rows, report, undefined, undefined, OLD);
+    const child = subagentChild074(PARENT);
+    expect(resolveForRow(child, "proj-studio", { sessionKey: CHILD }).poolId).toBe("client-b");
+    resolveForRow(child, "proj-studio", { sessionKey: CHILD });
+    await settle();
+    expect(readRow).toHaveBeenCalledTimes(2);
+    expect(report.notify).not.toHaveBeenCalled();
+    expect(report.notifyChat).not.toHaveBeenCalled();
+  });
+
+  it("writes the mark and tells no one when the parents prove the operator's pick", async () => {
+    const rows: Record<string, SessionEntry | Error> = {
+      [PARENT]: operatorParent(),
+      [CHILD]: subagentChild074(PARENT),
+    };
+    const { mark, report } = register(rows, reportDeps(), undefined, undefined, OLD);
+    sessionRowPoolInput(rows[CHILD] as SessionEntry, { sessionKey: CHILD });
+    await settle();
+    expect(mark.write).toHaveBeenCalledTimes(1);
+    expect(report.notify).not.toHaveBeenCalled();
+  });
+});
+
+describe("dating a chat", () => {
+  const deps = (createdAt: string | undefined, since: string | null = MARK_SINCE): ChatDatingDeps => ({
+    markSince: () => since ?? undefined,
+    createdAtOf: () => createdAt,
+    keyOfSessionId: () => CHILD,
+  });
+
+  it("counts a chat made before the upgrade as old", () => {
+    expect(isChatMadeBeforeMark(subagentChild074(PARENT), CHILD, deps(MADE_BEFORE))).toBe(true);
+  });
+
+  it("finds the chat's key from its session id when the caller holds only the row", () => {
+    expect(isChatMadeBeforeMark(subagentChild074(PARENT), undefined, deps(MADE_BEFORE))).toBe(true);
+  });
+
+  it("never counts a chat made after the upgrade, one with no date, or an install with no upgrade time", () => {
+    expect(isChatMadeBeforeMark(subagentChild074(PARENT), CHILD, deps(MADE_AFTER))).toBe(false);
+    expect(isChatMadeBeforeMark(subagentChild074(PARENT), CHILD, deps(undefined))).toBe(false);
+    expect(isChatMadeBeforeMark(subagentChild074(PARENT), CHILD, deps(MADE_BEFORE, null))).toBe(false);
+  });
+
+  it("never counts a restored chat that brought an older creation time", () => {
+    const restored = { ...subagentChild074(PARENT), importedAt: Date.parse(MADE_AFTER) } as SessionEntry;
+    expect(isChatMadeBeforeMark(restored, CHILD, deps(MADE_BEFORE))).toBe(false);
+  });
+
+  it("moves a restored old chat on Mai's conditions, as any chat not dated", async () => {
+    const report = reportDeps();
+    register({}, report, undefined, undefined, dating({ [CHILD]: MADE_BEFORE }));
+    const restored = { ...subagentChild074(PARENT), importedAt: Date.parse(MADE_AFTER) } as SessionEntry;
+    expect(resolveForRow(restored, "proj-studio", { sessionKey: CHILD }).poolId).toBe("studio");
+    await settle();
+    expect(noticeAt(report).message).toContain("moved from pool Client B to Studio");
+  });
+
+  it("counts a chat as not dated when a date can't be read", async () => {
+    const report = reportDeps();
+    const failing: ChatDatingDeps = {
+      markSince: () => {
+        throw new Error("1p.db locked");
+      },
+      createdAtOf: () => MADE_BEFORE,
+      keyOfSessionId: () => CHILD,
+    };
+    register({}, report, undefined, undefined, failing);
+    expect(resolveForRow(subagentChild074(PARENT), "proj-studio", { sessionKey: CHILD }).poolId).toBe("studio");
+  });
+});
+
 describe("writing the mark once proven", () => {
   it("writes it on a paying turn, so the chat keeps its pool after the parent is deleted", async () => {
     const rows: Record<string, SessionEntry | Error> = {
@@ -509,14 +670,32 @@ describe("reading the parent from a real session store", () => {
     };
   }
 
-  function registerOnStore(deps: ReadRowStrictDeps, report = reportDeps()) {
+  function registerOnStore(deps: ReadRowStrictDeps, report = reportDeps(), dates: ChatDatingDeps = UNDATED) {
     setInheritedOperatorPoolProver(
-      createInheritedOperatorPoolProver({ readRow: (key) => readRowStrict(key, deps) }, report, {
-        write: async () => false,
-      }),
+      createInheritedOperatorPoolProver(
+        { readRow: (key) => readRowStrict(key, deps) },
+        report,
+        { write: async () => false },
+        dates,
+      ),
     );
     return report;
   }
+
+  it("keeps an old chat's pool for the turn when its parent row is corrupt, telling no one", async () => {
+    await SessionStore.upsert(storePath, PARENT, operatorParent());
+    closeSessionsDb();
+    const { DatabaseSync } = requireNodeSqlite();
+    const database = new DatabaseSync(databasePath);
+    database.prepare(`UPDATE sessions SET data_json = ? WHERE session_key = ?`).run("[]", PARENT);
+    database.close();
+
+    const report = registerOnStore(storeDeps(), reportDeps(), dating({ [CHILD]: MADE_BEFORE }));
+    expect(resolveForRow(subagentChild074(PARENT), "proj-studio", { sessionKey: CHILD }).poolId).toBe("client-b");
+    await settle();
+    expect(report.notify).not.toHaveBeenCalled();
+    expect(report.notifyChat).not.toHaveBeenCalled();
+  });
 
   it("proves from a parent row in the store", async () => {
     await SessionStore.upsert(storePath, PARENT, operatorParent());
@@ -535,7 +714,7 @@ describe("reading the parent from a real session store", () => {
     const report = registerOnStore(storeDeps());
     expect(() => readRowStrict(PARENT, storeDeps())).toThrow();
     expect(resolveForRow(subagentChild074(PARENT), "proj-studio", { sessionKey: CHILD })).toMatchObject({
-      storeUnavailableFenced: true,
+      poolId: UNREADABLE_ACTIVE_POOL_ID,
     });
     await settle();
     expect(report.notify).not.toHaveBeenCalled();
@@ -544,7 +723,7 @@ describe("reading the parent from a real session store", () => {
   it("stops when the store can't be read", async () => {
     const report = registerOnStore(storeDeps({ strict: () => ({ state: "unavailable" }) }));
     expect(resolveForRow(subagentChild074(PARENT), "proj-studio", { sessionKey: CHILD })).toMatchObject({
-      storeUnavailableFenced: true,
+      poolId: UNREADABLE_ACTIVE_POOL_ID,
     });
     await settle();
     expect(report.notify).not.toHaveBeenCalled();

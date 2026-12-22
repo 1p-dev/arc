@@ -296,7 +296,11 @@ async function replyToAcceptedMessage(
       sessionKey: sessionKey || agentSessionKey,
       messageChannel: ctx.OriginatingChannel ?? ctx.Surface ?? ctx.Provider,
       surface: "messaging",
-      ...sessionRowRoutingPoolInput(sessionEntry),
+      // A web chat or channel turn about to pay from this row.
+      ...sessionRowRoutingPoolInput(
+        sessionEntry,
+        sessionKey || agentSessionKey ? { sessionKey: sessionKey || agentSessionKey } : undefined,
+      ),
     });
     defaultProvider = poolResolved.defaultProvider;
     defaultModel = poolResolved.defaultModel;

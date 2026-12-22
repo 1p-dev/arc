@@ -139,7 +139,8 @@ function resolvePoolFromSessionRow(params: { sessionEntry?: SessionEntry; sessio
     params.agentId?.trim() || (params.sessionKey ? resolveAgentIdFromSessionKey(params.sessionKey) : undefined);
   const projectId = params.sessionKey ? readSessionProjectId(params.sessionKey) : undefined;
   const resolved = resolveActivePoolForContext({
-    ...sessionRowPoolInput(params.sessionEntry),
+    // The reply's turn (web chat, a channel message, a heartbeat) about to pay from this row.
+    ...sessionRowPoolInput(params.sessionEntry, params.sessionKey ? { sessionKey: params.sessionKey } : undefined),
     ...(agentId ? { agentId } : {}),
     ...(projectId ? { projectId } : {}),
   });

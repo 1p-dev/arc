@@ -39,14 +39,17 @@ import {
   type InheritedOperatorPoolProver,
   type SessionRowPoolFields,
 } from "../agents/routing/session-pool-rule.js";
-import { SessionStore, updateSessionStoreEntry } from "../config/sessions.js";
+import { loadConfig } from "../config/config.js";
+import { findSessionEntriesBySessionId, SessionStore, updateSessionStoreEntry } from "../config/sessions.js";
 import type { SessionEntry } from "../config/sessions/types.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { getPlayerOneDb } from "../player-one-db/database.js";
+import { INHERITED_POOL_MARK_SINCE_META_KEY } from "../player-one-db/schema.js";
 import { readProjectName } from "../projects/ancestry.js";
 import { DEFAULT_PROJECT_ID, readProjectPoolPolicyStrict, readSessionProjectIdStrict } from "../projects/pool-read.js";
 import { resolveAgentIdFromSessionKey } from "../routing/session-key.js";
 import { starterKeyOf } from "../sessions/session-lineage.js";
+import { resolveGatewaySessionStoreTargets } from "./session-utils.js";
 import { loadSessionEntry } from "./session-utils.lookup.js";
 import { appendSystemEntry } from "./system-entry.js";
 
@@ -96,7 +99,13 @@ function proveFrom(
   if (!parent) {
     return { kind: "unproven", cause: "parent_gone", parentKey };
   }
-  if (normalizePoolRuleRef(parent.poolId) !== poolId) {
+  const parentPoolId = normalizePoolRuleRef(parent.poolId);
+  if (!parentPoolId) {
+    // Up to 4.0.74 a child could inherit its parent's agent or project pool, which
+    // the parent's own row doesn't carry: not proof, and not a change either.
+    return { kind: "unproven", cause: "parent_pool_not_on_row", parentKey };
+  }
+  if (parentPoolId !== poolId) {
     return { kind: "unproven", cause: "parent_pool_changed", parentKey };
   }
   if (parent.poolCoversChildren === false) {
@@ -144,6 +153,60 @@ export function proveInheritedOperatorPool(
  * there is confirmed by a strict point read of the canonical key, so a locked
  * store or a corrupt row throws instead of reading as a parent that is gone.
  */
+export type ChatDatingDeps = {
+  /** When this install left the schema whose child chats predate the mark; none on a fresh or 4.0.75 install. */
+  markSince: () => string | undefined;
+  /** The chat's catalogue creation time (`session_index.createdAt`). */
+  createdAtOf: (sessionKey: string) => string | undefined;
+  /** The chat's key, from its session id, for a caller that holds only the row. */
+  keyOfSessionId: (sessionId: string) => string | undefined;
+};
+
+/**
+ * Was this chat made before the operator-cover mark existed? Only when both
+ * dates are known and its catalogue creation time is before the install left
+ * the pre-mark schema. A restored chat (`importedAt`) keeps an older creation
+ * time, so it never counts. Anything missing reads as not dated: the safe side.
+ */
+export function isChatMadeBeforeMark(
+  row: SessionRowPoolFields,
+  sessionKey: string | undefined,
+  deps: ChatDatingDeps,
+): boolean {
+  if (row.importedAt !== undefined) {
+    return false;
+  }
+  const since = Date.parse(deps.markSince() ?? "");
+  if (!Number.isFinite(since)) {
+    return false;
+  }
+  const key = sessionKey?.trim() || (row.sessionId ? deps.keyOfSessionId(row.sessionId) : undefined);
+  if (!key) {
+    return false;
+  }
+  const createdAt = Date.parse(deps.createdAtOf(key) ?? "");
+  return Number.isFinite(createdAt) && createdAt < since;
+}
+
+const DEFAULT_DATING_DEPS: ChatDatingDeps = {
+  markSince: () => {
+    const row = getPlayerOneDb()
+      .prepare("SELECT value FROM player_one_meta WHERE key = ?")
+      .get(INHERITED_POOL_MARK_SINCE_META_KEY) as { value?: string } | undefined;
+    return row?.value?.trim() || undefined;
+  },
+  createdAtOf: (sessionKey) => {
+    const row = getPlayerOneDb().prepare("SELECT createdAt FROM session_index WHERE sessionKey = ?").get(sessionKey) as
+      | { createdAt?: string }
+      | undefined;
+    return row?.createdAt?.trim() || undefined;
+  },
+  keyOfSessionId: (sessionId) => {
+    const matches = findSessionEntriesBySessionId(resolveGatewaySessionStoreTargets(loadConfig()), sessionId);
+    return matches.length === 1 ? matches[0]?.sessionKey : undefined;
+  },
+};
+
 export type ReadRowStrictDeps = {
   lenient: (sessionKey: string) => { entry?: SessionEntry; storePath: string; canonicalKey: string };
   strict: (storePath: string, sessionKey: string) => ReturnType<typeof SessionStore.getStrict>;
@@ -239,10 +302,14 @@ async function writeMarkToStore(sessionKey: string, still: (live: SessionEntry) 
   return written;
 }
 
+type ReportedProof = Extract<InheritedOperatorPoolProof, { kind: "unproven" | "not_operator" }>;
+
 export type UnprovenPoolReport = {
   sessionKey: string;
   poolId: string;
-  proof: Extract<InheritedOperatorPoolProof, { kind: "unproven" }>;
+  proof: ReportedProof;
+  /** True: the chat was made before the mark and keeps the pool. False: it follows the project's rule. */
+  kept: boolean;
   chatName?: string;
 };
 
@@ -265,11 +332,11 @@ export type UnprovenPoolReportDeps = {
 };
 
 /**
- * Does the shared rule set this inherited pool aside for this chat? Only a
- * project with pool settings whose list doesn't hold the pool; a project with
- * none keeps it for an ordinary chat (coding-harness chats never reach here).
+ * Is this inherited pool outside the chat's project's pools? Only a project
+ * with pool settings whose list doesn't hold it; a project with none keeps it
+ * for an ordinary chat (coding-harness chats never reach here).
  */
-function poolSetAside(
+function poolOutsideProject(
   sessionKey: string,
   poolId: string,
   deps: UnprovenPoolReportDeps,
@@ -286,57 +353,86 @@ function poolSetAside(
   return effectiveAllowedPoolsForProject(policy).includes(poolId) ? undefined : { projectId };
 }
 
-const CAUSE_TEXT: Record<UnprovenPoolReport["proof"]["cause"], string> = {
+const CAUSE_TEXT: Record<Extract<ReportedProof, { kind: "unproven" }>["cause"] | "not_operator", string> = {
   parent_gone: "the chat that started it no longer exists",
   parent_pool_changed: "the chat that started it now uses another pool",
+  parent_pool_not_on_row: "the chat that started it doesn't record that pool on itself",
   parent_unattributed: "the chat that started it has no record of who chose its pool",
   no_parent: "there is no record of the chat that started it",
   too_deep: "the chain of chats that started it is too long to follow",
+  not_operator: "its pool was chosen by an agent, or not passed on to the chats it starts",
 };
+
+function causeOf(proof: ReportedProof): string {
+  return CAUSE_TEXT[proof.kind === "not_operator" ? "not_operator" : proof.cause];
+}
 
 type NoticeParts = {
   chatName: string;
   oldPool: string;
   newPool: string;
   project: string;
-  cause: UnprovenPoolReport["proof"]["cause"];
+  cause: string;
 };
 
-/** The operator's inbox entry. What happens to an unproven pool is decided here and in Rule 2. */
-export function unprovenPoolInboxText(p: NoticeParts): string {
+/** The operator's inbox entry when an older chat keeps a pool nothing proves (made before the mark). */
+export function keptPoolInboxText(p: NoticeParts): string {
+  return (
+    `The chat "${p.chatName}" keeps paying from pool ${p.oldPool}, which it inherited from the chat that started it before Arc recorded who chose an inherited pool. ` +
+    `Arc can't confirm you chose ${p.oldPool} for it (${p.cause}), and ${p.oldPool} isn't among project ${p.project}'s pools. ` +
+    `Nothing changed. To move it, open the chat and set a pool the project allows; to keep it, set it to ${p.oldPool} yourself.`
+  );
+}
+
+/** The chat's own notice when it keeps that pool. */
+export function keptPoolChatText(p: NoticeParts): string {
+  return (
+    `This chat keeps paying from pool ${p.oldPool}, which isn't among project ${p.project}'s pools: ` +
+    `Arc can't confirm the operator chose it for this chat (${p.cause}). The operator has been told and can change it.`
+  );
+}
+
+/** The operator's inbox entry when a chat moves to a pool its project allows. */
+export function movedPoolInboxText(p: NoticeParts): string {
   return (
     `The chat "${p.chatName}" moved from pool ${p.oldPool} to ${p.newPool}. ` +
-    `It inherited ${p.oldPool} from the chat that started it, but Arc can't confirm you chose that pool (${CAUSE_TEXT[p.cause]}), and ${p.oldPool} isn't allowed in project ${p.project}. ` +
+    `It inherited ${p.oldPool} from the chat that started it, but Arc can't confirm you chose that pool (${p.cause}), and ${p.oldPool} isn't allowed in project ${p.project}. ` +
     `To put it back, open the chat and set its pool to ${p.oldPool}.`
   );
 }
 
-/** The notice in the chat itself, said once, before the turn's reply. */
-export function unprovenPoolChatText(p: NoticeParts): string {
+/** The chat's own notice when it moves, said before the turn's reply. */
+export function movedPoolChatText(p: NoticeParts): string {
   return (
     `This chat now pays from pool ${p.newPool}, not ${p.oldPool}: ${p.oldPool} isn't allowed in project ${p.project}, ` +
-    `and Arc can't confirm the operator chose it for this chat (${CAUSE_TEXT[p.cause]}). The operator has been told and can set it back.`
+    `and Arc can't confirm the operator chose it for this chat (${p.cause}). The operator has been told and can set it back.`
   );
 }
 
 /**
- * Tell the chat and the operator, once per chat and pool, that an unproven
- * inherited pool is set aside. The chat's notice is written first, before the
- * turn goes on (idempotent by key); the inbox entry follows, and the claim is
- * recorded only after it was raised, so a failed send is tried again on a later
- * paying turn. `inFlight` keeps two turns of one process from raising it twice.
+ * Tell the chat and the operator, once per chat and pool, about an inherited
+ * pool nothing proves that sits outside the project's pools: kept (an older
+ * chat) or set aside (any other). The chat's notice is written first, before
+ * the turn goes on (idempotent by key); the inbox entry follows, and the claim
+ * is recorded only after it was raised, so a failed send is tried again on a
+ * later paying turn. `inFlight` keeps two turns of one process from raising it
+ * twice.
  */
 export async function reportUnprovenInheritedPool(
   report: UnprovenPoolReport,
   deps: UnprovenPoolReportDeps,
   inFlight: Set<string> = new Set(),
 ): Promise<void> {
+  if (report.proof.kind === "not_operator" && !report.kept) {
+    // The project's rule, as designed, for a chat not dated as old.
+    return;
+  }
   const onceKey = `pool-set-aside:${report.sessionKey}:${report.poolId}`;
   if (inFlight.has(onceKey) || deps.isClaimed(onceKey)) {
     return;
   }
-  const aside = poolSetAside(report.sessionKey, report.poolId, deps);
-  if (!aside) {
+  const outside = poolOutsideProject(report.sessionKey, report.poolId, deps);
+  if (!outside) {
     return;
   }
   inFlight.add(onceKey);
@@ -344,15 +440,25 @@ export async function reportUnprovenInheritedPool(
     const parts: NoticeParts = {
       chatName: report.chatName?.trim() || report.sessionKey,
       oldPool: deps.poolName(report.poolId),
-      newPool: deps.newPoolOf(report.sessionKey, aside.projectId),
-      project: deps.projectName(aside.projectId),
-      cause: report.proof.cause,
+      newPool: report.kept ? deps.poolName(report.poolId) : deps.newPoolOf(report.sessionKey, outside.projectId),
+      project: deps.projectName(outside.projectId),
+      cause: causeOf(report.proof),
     };
-    deps.notifyChat({ sessionKey: report.sessionKey, text: unprovenPoolChatText(parts), idempotencyKey: onceKey });
-    await deps.notify({ sessionKey: report.sessionKey, dedupeKey: onceKey, message: unprovenPoolInboxText(parts) });
+    deps.notifyChat({
+      sessionKey: report.sessionKey,
+      text: report.kept ? keptPoolChatText(parts) : movedPoolChatText(parts),
+      idempotencyKey: onceKey,
+    });
+    await deps.notify({
+      sessionKey: report.sessionKey,
+      dedupeKey: onceKey,
+      message: report.kept ? keptPoolInboxText(parts) : movedPoolInboxText(parts),
+    });
     deps.claim(onceKey);
+    const cause = report.proof.kind === "not_operator" ? "not_operator" : report.proof.cause;
+    const parentKey = report.proof.kind === "unproven" ? report.proof.parentKey : undefined;
     deps.warn(
-      `evt=inherited-pool-set-aside session=${report.sessionKey} pool=${report.poolId} project=${aside.projectId} cause=${report.proof.cause}${report.proof.parentKey ? ` parent=${report.proof.parentKey}` : ""}`,
+      `evt=inherited-pool-${report.kept ? "kept" : "set-aside"} session=${report.sessionKey} pool=${report.poolId} project=${outside.projectId} cause=${cause}${parentKey ? ` parent=${parentKey}` : ""}`,
     );
   } finally {
     inFlight.delete(onceKey);
@@ -438,9 +544,11 @@ export function createInheritedOperatorPoolProver(
   deps: InheritedOperatorPoolProofDeps,
   reportDeps: UnprovenPoolReportDeps = DEFAULT_REPORT_DEPS,
   markDeps: MarkProvenDeps = DEFAULT_MARK_DEPS,
+  datingDeps: ChatDatingDeps = DEFAULT_DATING_DEPS,
 ): InheritedOperatorPoolProver {
   const now = deps.now ?? Date.now;
   const cache = new Map<string, { proof: InheritedOperatorPoolProof; at: number }>();
+  const dated = new Map<string, { old: boolean; at: number }>();
   const marksInFlight = new Set<string>();
   const reportsInFlight = new Set<string>();
   return {
@@ -462,17 +570,32 @@ export function createInheritedOperatorPoolProver(
       }
       return proof;
     },
+    isOldChat: (row, sessionKey) => {
+      const datedKey = `${sessionKey ?? ""}\u0000${row.sessionId ?? ""}\u0000${row.importedAt ?? ""}`;
+      const at = now();
+      const cached = dated.get(datedKey);
+      if (cached && at - cached.at < INHERITED_POOL_PROOF_TTL_MS) {
+        return cached.old;
+      }
+      // A read that fails here throws to the caller, which counts the chat as not dated.
+      const old = isChatMadeBeforeMark(row, sessionKey, datingDeps);
+      if (dated.size >= PROOF_CACHE_MAX) {
+        dated.clear();
+      }
+      dated.set(datedKey, { old, at });
+      return old;
+    },
     markProven: (params) => {
       markProvenInBackground(params, markDeps, marksInFlight);
     },
-    reportUnproven: ({ sessionKey, row, proof }) => {
+    reportUnproven: ({ sessionKey, row, proof, kept }) => {
       const poolId = normalizePoolRuleRef(row.poolId);
       if (!poolId) {
         return;
       }
       const chatName = chatNameOf(row);
       void reportUnprovenInheritedPool(
-        { sessionKey, poolId, proof, ...(chatName ? { chatName } : {}) },
+        { sessionKey, poolId, proof, kept, ...(chatName ? { chatName } : {}) },
         reportDeps,
         reportsInFlight,
       ).catch((error: unknown) => {

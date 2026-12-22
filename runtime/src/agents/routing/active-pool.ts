@@ -269,6 +269,20 @@ export function resolveActivePoolForContext(
   );
 
   if (choice.kind === "unreadable") {
+    if (choice.inheritedProofUnreadable) {
+      // The chain proving the chat's inherited pool couldn't be read: no pool at
+      // all, not Default, so nothing later (a pinned model, a follow-up, a side
+      // run, a new child) can read a real pool by its id and pay from it.
+      log.warn(
+        `evt=active-pool-inherited-proof-unread project=${projectId}${choice.error ? ` error=${choice.error}` : ""}`,
+      );
+      return {
+        poolId: UNREADABLE_ACTIVE_POOL_ID,
+        pool: emptyFailClosedPool(UNREADABLE_ACTIVE_POOL_ID),
+        source: "session_inherited",
+        exists: false,
+      };
+    }
     if (choice.source === "project") {
       log.warn(`evt=active-pool-project-unread project=${projectId}${choice.error ? ` error=${choice.error}` : ""}`);
       // An unreadable project database always reads as fenced.

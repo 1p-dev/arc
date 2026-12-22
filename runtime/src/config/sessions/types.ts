@@ -619,6 +619,12 @@ export type SessionEntry = {
    */
   poolInheritedFromOperator?: true;
   /**
+   * When this chat was put back from a backup or archive (`sessions/session-restore.ts`).
+   * Its catalogue keeps the original `createdAt`, so this tells a restored chat from
+   * one that was really made before an upgrade (`gateway/inherited-operator-pool-proof.ts`).
+   */
+  importedAt?: number;
+  /**
    * Whether an explicit session `poolId` propagates to spawned child sessions/teammates.
    * `false` means "this chat/task only" (set from a `pool-assign` card with `coversChildren: false`).
    * Absent or `true` propagates to children.

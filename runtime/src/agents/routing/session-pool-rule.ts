@@ -59,6 +59,8 @@ export type SessionRowPoolFields = {
   sessionId?: string;
   spawnedBy?: string;
   parentSessionKey?: string;
+  /** Set when the chat was restored from a backup: its catalogue keeps an older creation time. */
+  importedAt?: number;
 };
 
 /**
@@ -66,39 +68,59 @@ export type SessionRowPoolFields = {
  * `poolInheritedFromOperator` mark existed:
  * - `proven`: the parent chain shows the operator picked this pool for it;
  * - `not_operator`: the parent has this pool but nobody proves the operator
- *   picked it (an agent did, or it doesn't cover children): the project's rule
- *   applies, as designed;
+ *   picked it (an agent did, or it doesn't cover children);
  * - `unproven`: nothing proves it either way (the parent is gone, now uses
- *   another pool, records no one as having picked it, or there is no parent on
- *   record), `cause` says which;
- * - `unreadable`: a row in the chain couldn't be read. A passing fault must
- *   never move a chat to another payer, so the shared rule stops instead.
+ *   another pool or none on its own row, records no one as having picked it,
+ *   or there is no parent on record), `cause` says which;
+ * - `unreadable`: a row in the chain couldn't be read.
  */
 export type InheritedOperatorPoolProof =
   | { kind: "proven" }
   | { kind: "not_operator" }
   | {
       kind: "unproven";
-      cause: "parent_gone" | "parent_pool_changed" | "parent_unattributed" | "no_parent" | "too_deep";
+      cause:
+        | "parent_gone"
+        | "parent_pool_changed"
+        | "parent_pool_not_on_row"
+        | "parent_unattributed"
+        | "no_parent"
+        | "too_deep";
       parentKey?: string;
     }
   | { kind: "unreadable" };
 
+/**
+ * What the shared rule does with an older chat's unmarked inherited pool:
+ * - proven: kept, and the mark written on a paying turn;
+ * - not proven, chat made before the mark existed (`isOldChat`): kept, as it
+ *   always was, and the operator told once;
+ * - not proven, chat not dated as old: the project's rule (the pool is set
+ *   aside where the project doesn't allow it), and the chat and the operator
+ *   told once; a parent the agent picked is the project's rule with no notice;
+ * - unreadable: an old chat keeps its pool for that turn; any other stops.
+ */
+export type InheritedPoolOutcome = "keep_proven" | "keep_old" | "project_rule" | "stop";
+
 export type InheritedOperatorPoolProver = {
   prove: (row: SessionRowPoolFields) => InheritedOperatorPoolProof;
-  /**
-   * A turn of `sessionKey` is about to pay and its inherited pool is unproven:
-   * tell the operator (once) if the project sets that pool aside.
-   */
+  /** Was this chat made before the mark existed? `sessionKey` when the caller holds it. */
+  isOldChat?: (row: SessionRowPoolFields, sessionKey?: string) => boolean;
   /**
    * A turn of `sessionKey` is about to pay and its inherited pool was just
    * proven: write the mark on the row (in the background, outside any lock).
    */
   markProven?: (params: { sessionKey: string; row: SessionRowPoolFields }) => void;
+  /**
+   * A turn of `sessionKey` is about to pay from a pool nothing proves: tell the
+   * chat and the operator once. `kept` says whether the chat keeps the pool
+   * (made before the mark) or follows the project's rule.
+   */
   reportUnproven?: (params: {
     sessionKey: string;
     row: SessionRowPoolFields;
-    proof: Extract<InheritedOperatorPoolProof, { kind: "unproven" }>;
+    proof: Extract<InheritedOperatorPoolProof, { kind: "unproven" | "not_operator" }>;
+    kept: boolean;
   }) => void;
 };
 
@@ -113,10 +135,21 @@ export function setInheritedOperatorPoolProver(prover: InheritedOperatorPoolProv
   inheritedOperatorPoolProver = prover;
 }
 
-/** A turn about to pay from this row, so an unproven inherited pool may be reported. */
+/** A turn about to pay from this row, so a proof may be written or an unproven pool reported. */
 export type SessionRowPoolTurn = { sessionKey: string };
 
 type RowPoolProvenance = { fromOperator: boolean; proofUnreadable: boolean };
+
+/** The one place that decides an older chat's unmarked inherited pool (see `InheritedPoolOutcome`). */
+export function inheritedPoolOutcome(proof: InheritedOperatorPoolProof, old: boolean): InheritedPoolOutcome {
+  if (proof.kind === "proven") {
+    return "keep_proven";
+  }
+  if (old) {
+    return "keep_old";
+  }
+  return proof.kind === "unreadable" ? "stop" : "project_rule";
+}
 
 function rowPoolProvenance(row: SessionRowPoolFields, turn?: SessionRowPoolTurn): RowPoolProvenance {
   if (row.poolInheritedFromOperator) {
@@ -134,16 +167,33 @@ function rowPoolProvenance(row: SessionRowPoolFields, turn?: SessionRowPoolTurn)
   } catch {
     proof = { kind: "unreadable" };
   }
+  let old = false;
+  if (proof.kind !== "proven") {
+    try {
+      old = prover.isOldChat?.(row, turn?.sessionKey) === true;
+    } catch {
+      // Not dated: the safe side.
+      old = false;
+    }
+  }
+  const outcome = inheritedPoolOutcome(proof, old);
   try {
-    if (proof.kind === "proven" && turn?.sessionKey && prover.markProven) {
+    if (outcome === "keep_proven" && turn?.sessionKey && prover.markProven) {
       prover.markProven({ sessionKey: turn.sessionKey, row });
-    } else if (proof.kind === "unproven" && turn?.sessionKey && prover.reportUnproven) {
-      prover.reportUnproven({ sessionKey: turn.sessionKey, row, proof });
+    } else if (
+      turn?.sessionKey &&
+      prover.reportUnproven &&
+      (proof.kind === "unproven" || (proof.kind === "not_operator" && old))
+    ) {
+      prover.reportUnproven({ sessionKey: turn.sessionKey, row, proof, kept: outcome === "keep_old" });
     }
   } catch {
     // A mark or notice that can't be written never changes the payer.
   }
-  return { fromOperator: proof.kind === "proven", proofUnreadable: proof.kind === "unreadable" };
+  return {
+    fromOperator: outcome === "keep_proven" || outcome === "keep_old",
+    proofUnreadable: outcome === "stop",
+  };
 }
 
 /**
@@ -312,6 +362,8 @@ export type SessionPoolChoice =
   | {
       kind: "unreadable";
       source: "project" | "agent";
+      /** The chain proving an inherited pool couldn't be read (`sessionPoolProofUnreadable`). */
+      inheritedProofUnreadable?: true;
       error?: string;
     };
 
@@ -416,6 +468,7 @@ export function resolveSessionPoolChoice(
       return {
         kind: "unreadable",
         source: "project",
+        inheritedProofUnreadable: true,
         error: "the chat that started this one couldn't be read to confirm its inherited pool",
       };
     }
