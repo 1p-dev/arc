@@ -218,6 +218,13 @@ const emptyConfig = {} as PlayerOneConfig;
  * whose turn it is; the refusal for anyone else is pinned below.
  */
 const OPERATOR_IN_HARNESS_THREAD = { SessionOwnerAuthority: true } as const;
+/**
+ * A session row's harness data as `readAcpSessionEntry` returns it: the real reader takes `acp` from the stored entry,
+ * so the two are always the same object, and the session manager reads the entry's.
+ */
+function storedAcp<T extends object>(acp: T): { entry: { acp: T }; acp: T } {
+  return { entry: { acp }, acp };
+}
 let dispatchReplyFromConfig: typeof import("./dispatch-from-config.js").dispatchReplyFromConfig;
 let resetInboundDedupe: typeof import("./inbound-dedupe.js").resetInboundDedupe;
 let acpManagerTesting: typeof import("../../acp/control-plane/manager.js").__testing;
@@ -1163,15 +1170,14 @@ describe("dispatchReplyFromConfig", () => {
       storeSessionKey: "agent:codex-acp:session-1",
       cfg: {},
       storePath: "/tmp/mock-sessions.json",
-      entry: {},
-      acp: {
+      ...storedAcp({
         backend: "acpx",
         agent: "codex",
         runtimeSessionName: "runtime:1",
         mode: "persistent",
         state: "idle",
         lastActivityAt: Date.now(),
-      },
+      }),
     });
     acpMocks.requireAcpRuntimeBackend.mockReturnValue({
       id: "acpx",
@@ -1250,15 +1256,14 @@ describe("dispatchReplyFromConfig", () => {
       storeSessionKey: "agent:codex-acp:session-1",
       cfg: {},
       storePath: "/tmp/mock-sessions.json",
-      entry: {},
-      acp: {
+      ...storedAcp({
         backend: "acpx",
         agent: "codex",
         runtimeSessionName: "runtime:1",
         mode: "persistent",
         state: "idle",
         lastActivityAt: Date.now(),
-      },
+      }),
     });
     acpMocks.requireAcpRuntimeBackend.mockReturnValue({
       id: "acpx",
@@ -1335,8 +1340,7 @@ describe("dispatchReplyFromConfig", () => {
         storeSessionKey: "agent:codex-acp:session-1",
         cfg: {},
         storePath: "/tmp/mock-sessions.json",
-        entry: {},
-        acp: runTurnStarted ? resolvedAcp : pendingAcp,
+        ...storedAcp(runTurnStarted ? resolvedAcp : pendingAcp),
       };
     });
     acpMocks.requireAcpRuntimeBackend.mockReturnValue({
@@ -1404,8 +1408,7 @@ describe("dispatchReplyFromConfig", () => {
         storeSessionKey: "agent:codex-acp:session-1",
         cfg: {},
         storePath: "/tmp/mock-sessions.json",
-        entry: {},
-        acp: runTurnStarted ? resolvedAcp : pendingAcp,
+        ...storedAcp(runTurnStarted ? resolvedAcp : pendingAcp),
       };
     });
     acpMocks.requireAcpRuntimeBackend.mockReturnValue({
@@ -1462,15 +1465,14 @@ describe("dispatchReplyFromConfig", () => {
       storeSessionKey: "agent:codex-acp:session-1",
       cfg: {},
       storePath: "/tmp/mock-sessions.json",
-      entry: {},
-      acp: {
+      ...storedAcp({
         backend: "acpx",
         agent: "codex",
         runtimeSessionName: "runtime:1",
         mode: "persistent",
         state: "idle",
         lastActivityAt: Date.now(),
-      },
+      }),
     });
     acpMocks.requireAcpRuntimeBackend.mockReturnValue({
       id: "acpx",
@@ -1511,15 +1513,14 @@ describe("dispatchReplyFromConfig", () => {
       storeSessionKey: "agent:codex-acp:session-1",
       cfg: {},
       storePath: "/tmp/mock-sessions.json",
-      entry: {},
-      acp: {
+      ...storedAcp({
         backend: "acpx",
         agent: "codex",
         runtimeSessionName: "runtime:1",
         mode: "persistent",
         state: "idle",
         lastActivityAt: Date.now(),
-      },
+      }),
     });
     acpMocks.requireAcpRuntimeBackend.mockReturnValue({
       id: "acpx",
@@ -1565,15 +1566,14 @@ describe("dispatchReplyFromConfig", () => {
       storeSessionKey: "agent:codex-acp:session-1",
       cfg: {},
       storePath: "/tmp/mock-sessions.json",
-      entry: {},
-      acp: {
+      ...storedAcp({
         backend: "acpx",
         agent: "codex",
         runtimeSessionName: "runtime:1",
         mode: "persistent",
         state: "idle",
         lastActivityAt: Date.now(),
-      },
+      }),
     });
     acpMocks.requireAcpRuntimeBackend.mockReturnValue({
       id: "acpx",
@@ -1622,15 +1622,14 @@ describe("dispatchReplyFromConfig", () => {
       storeSessionKey: "agent:codex-acp:session-1",
       cfg: {},
       storePath: "/tmp/mock-sessions.json",
-      entry: {},
-      acp: {
+      ...storedAcp({
         backend: "acpx",
         agent: "codex",
         runtimeSessionName: "runtime:1",
         mode: "persistent",
         state: "idle",
         lastActivityAt: Date.now(),
-      },
+      }),
     });
     acpMocks.requireAcpRuntimeBackend.mockReturnValue({
       id: "acpx",
@@ -1675,15 +1674,14 @@ describe("dispatchReplyFromConfig", () => {
       storeSessionKey: "agent:codex-acp:session-1",
       cfg: {},
       storePath: "/tmp/mock-sessions.json",
-      entry: {},
-      acp: {
+      ...storedAcp({
         backend: "acpx",
         agent: "codex",
         runtimeSessionName: "runtime:1",
         mode: "persistent",
         state: "idle",
         lastActivityAt: Date.now(),
-      },
+      }),
     });
     acpMocks.requireAcpRuntimeBackend.mockReturnValue({
       id: "acpx",
@@ -1741,15 +1739,14 @@ describe("dispatchReplyFromConfig", () => {
       storeSessionKey: "agent:codex-acp:session-1",
       cfg: {},
       storePath: "/tmp/mock-sessions.json",
-      entry: {},
-      acp: {
+      ...storedAcp({
         backend: "acpx",
         agent: "codex",
         runtimeSessionName: "runtime:1",
         mode: "persistent",
         state: "idle",
         lastActivityAt: Date.now(),
-      },
+      }),
     });
     acpMocks.requireAcpRuntimeBackend.mockReturnValue({
       id: "acpx",
@@ -1790,15 +1787,14 @@ describe("dispatchReplyFromConfig", () => {
       storeSessionKey: "agent:codex-acp:session-1",
       cfg: {},
       storePath: "/tmp/mock-sessions.json",
-      entry: {},
-      acp: {
+      ...storedAcp({
         backend: "acpx",
         agent: "codex",
         runtimeSessionName: "runtime:1",
         mode: "persistent",
         state: "idle",
         lastActivityAt: Date.now(),
-      },
+      }),
     });
     acpMocks.requireAcpRuntimeBackend.mockReturnValue({
       id: "acpx",
@@ -1839,15 +1835,14 @@ describe("dispatchReplyFromConfig", () => {
       storeSessionKey: "agent:codex-acp:session-1",
       cfg: {},
       storePath: "/tmp/mock-sessions.json",
-      entry: {},
-      acp: {
+      ...storedAcp({
         backend: "acpx",
         agent: "codex",
         runtimeSessionName: "runtime:1",
         mode: "persistent",
         state: "idle",
         lastActivityAt: Date.now(),
-      },
+      }),
     });
     acpMocks.requireAcpRuntimeBackend.mockReturnValue({
       id: "acpx",
@@ -1895,15 +1890,14 @@ describe("dispatchReplyFromConfig", () => {
       storeSessionKey: "agent:codex-acp:oneshot-1",
       cfg: {},
       storePath: "/tmp/mock-sessions.json",
-      entry: {},
-      acp: {
+      ...storedAcp({
         backend: "acpx",
         agent: "codex",
         runtimeSessionName: "runtime:oneshot",
         mode: "oneshot",
         state: "idle",
         lastActivityAt: Date.now(),
-      },
+      }),
     });
     acpMocks.requireAcpRuntimeBackend.mockReturnValue({
       id: "acpx",
@@ -1941,15 +1935,14 @@ describe("dispatchReplyFromConfig", () => {
       storeSessionKey: "agent:codex-acp:session-1",
       cfg: {},
       storePath: "/tmp/mock-sessions.json",
-      entry: {},
-      acp: {
+      ...storedAcp({
         backend: "acpx",
         agent: "codex",
         runtimeSessionName: "runtime:1",
         mode: "persistent",
         state: "idle",
         lastActivityAt: Date.now(),
-      },
+      }),
     });
 
     const cfg = {
@@ -2013,15 +2006,14 @@ describe("dispatchReplyFromConfig", () => {
       storeSessionKey: "agent:codex-acp:session-1",
       cfg: {},
       storePath: "/tmp/mock-sessions.json",
-      entry: {},
-      acp: {
+      ...storedAcp({
         backend: "acpx",
         agent: "codex",
         runtimeSessionName: "runtime:1",
         mode: "persistent",
         state: "idle",
         lastActivityAt: Date.now(),
-      },
+      }),
     });
     acpMocks.requireAcpRuntimeBackend.mockImplementation(() => {
       throw new AcpRuntimeErrorClass(
@@ -2070,15 +2062,14 @@ describe("dispatchReplyFromConfig", () => {
       storeSessionKey: "agent:codex-acp:session-1",
       cfg: {},
       storePath: "/tmp/mock-sessions.json",
-      entry: {},
-      acp: {
+      ...storedAcp({
         backend: "acpx",
         agent: "codex",
         runtimeSessionName: "runtime:1",
         mode: "persistent",
         state: "idle",
         lastActivityAt: Date.now(),
-      },
+      }),
     });
     acpMocks.requireAcpRuntimeBackend.mockReturnValue({ id: "acpx", runtime });
     const cfg = { acp: { enabled: true, dispatch: { enabled: true } } } as PlayerOneConfig;
