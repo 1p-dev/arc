@@ -27,6 +27,13 @@ const wsInflightOptimized = new Map<string, number>();
 const wsInflightSince = new Map<string, number>();
 const wsLog = createSubsystemLogger("gateway/ws");
 
+/**
+ * Rare operator-triggered mutations whose response trace line must always be
+ * recorded even when the handler completes faster than `DEFAULT_WS_SLOW_MS`
+ * (for example, warm in-place key rotations or re-adds on `providers.connect`).
+ */
+const ALWAYS_LOG_WS_RES_METHODS = new Set<string>(["providers.connect"]);
+
 const WS_META_SKIP_KEYS = new Set(["connId", "id", "method", "ok", "event"]);
 
 function collectWsRestMeta(meta?: Record<string, unknown>): string[] {
@@ -355,7 +362,10 @@ function logWsOptimized(direction: "in" | "out", kind: string, meta?: Record<str
   }
   const durationMs = typeof startedAt === "number" ? Date.now() - startedAt : undefined;
 
-  const shouldLog = ok === false || (typeof durationMs === "number" && durationMs >= DEFAULT_WS_SLOW_MS);
+  const shouldLog =
+    ok === false ||
+    (method !== undefined && ALWAYS_LOG_WS_RES_METHODS.has(method)) ||
+    (typeof durationMs === "number" && durationMs >= DEFAULT_WS_SLOW_MS);
   if (!shouldLog) {
     return;
   }

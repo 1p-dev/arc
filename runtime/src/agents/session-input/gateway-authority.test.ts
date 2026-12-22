@@ -747,4 +747,80 @@ describe("trusted session input run authority", () => {
     );
     expect(mocks.steerIntoActiveRun).not.toHaveBeenCalled();
   });
+
+  describe("a composer row's pool stamp (poolOverrideAuthorized)", () => {
+    const OWNER_STEER = { kind: "external_user" as const, sourceChannel: "webchat", origin: "operator" as const };
+
+    function setUp() {
+      const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
+      databases.push(db);
+      migratePlayerOneDb(db);
+      const runs: Array<{ params: SubagentRunParams; poolOverrideAuthorized: unknown; argCount: number }> = [];
+      const service = createGatewaySessionInputDeliveryService({
+        store: createSessionInputQueueStore(db),
+        logger: { warn: vi.fn() },
+        subagent: { waitForRun: vi.fn(async () => ({ status: "ok" as const })) },
+        runFromStoredAuthority: async (...args: unknown[]) => {
+          const params = args[0] as SubagentRunParams;
+          runs.push({ params, poolOverrideAuthorized: args[6], argCount: args.length });
+          return { runId: params.idempotencyKey ?? "run" };
+        },
+      });
+      return { db, runs, service };
+    }
+
+    function queueVoiceNote(
+      service: ReturnType<typeof setUp>["service"],
+      key: string,
+      stamp: { poolOverrideAuthorized?: true; steerProvenance?: typeof OWNER_STEER },
+    ) {
+      return service.enqueueComposerMessage({
+        delivery: {
+          sessionKey: "agent:main:main",
+          idempotencyKey: key,
+          input: {
+            kind: "user",
+            text: "Voice transcript",
+            sessionOverrides: { poolId: "g1", poolCoversChildren: true },
+          },
+        },
+        steerMode: "defer",
+        ...stamp,
+      });
+    }
+
+    async function drain(service: ReturnType<typeof setUp>["service"]) {
+      service.start();
+      await service.drainNow();
+      await service.waitForIdle();
+      service.stop();
+    }
+
+    it("a stamped row's dispatch is told its pool may apply", async () => {
+      const { runs, service } = setUp();
+      expect(
+        queueVoiceNote(service, "voice:pool", { poolOverrideAuthorized: true, steerProvenance: OWNER_STEER }).status,
+      ).toBe("queued");
+      await drain(service);
+      expect(runs).toHaveLength(1);
+      expect(runs[0]?.params.sessionOverrides).toEqual({ poolId: "g1", poolCoversChildren: true });
+      expect(runs[0]?.poolOverrideAuthorized).toBe(true);
+    });
+
+    it("an unstamped row's dispatch is called exactly as before, with no pool permission", async () => {
+      const { runs, service } = setUp();
+      queueVoiceNote(service, "voice:unstamped", { steerProvenance: OWNER_STEER });
+      await drain(service);
+      expect(runs).toHaveLength(1);
+      expect(runs[0]?.poolOverrideAuthorized).toBeUndefined();
+      expect(runs[0]?.argCount).toBe(6);
+    });
+
+    it("a stamp without the owner connection's steer stamp is not trusted: the row never runs with it", async () => {
+      const { runs, service } = setUp();
+      queueVoiceNote(service, "voice:forged", { poolOverrideAuthorized: true });
+      await drain(service);
+      expect(runs.filter((run) => run.poolOverrideAuthorized === true)).toHaveLength(0);
+    });
+  });
 });

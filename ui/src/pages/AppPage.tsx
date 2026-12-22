@@ -1,15 +1,14 @@
 import { useCallback, useState } from "react";
-import { Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
+import { Navigate, useLocation, useParams } from "react-router-dom";
 import { AppInProject, AppView } from "@/components/apps/AppView";
 import { appPageMountKey } from "@/components/apps/app-frame-protocol";
-import { openInThisWindow } from "@/components/apps/app-open-actions";
+import { useAppOpenInThisWindow } from "@/components/apps/useAppOpenInThisWindow";
 import { appOwnProject, useAppProject } from "@/components/apps/useAppProject";
 import { isAppProjectId } from "@/lib/app-routes";
 import { ARC_LIVE_APP_NAME, useArcTarget } from "@/components/apps/useArcTarget";
 import { dashboardHrefForLiveArcTab, inboxHrefForOldLink } from "@/components/dashboard/dashboard-links";
 import type { AppSessionState } from "@/components/apps/useAppSession";
 import { useProject } from "@/contexts/ProjectContext";
-import { useIsMobile } from "@/hooks/use-mobile";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 
@@ -56,9 +55,7 @@ function AppPageBody({
   pretend = false,
   allowAllProjects = false,
 }: { name: string; search: string } & AppPageProject) {
-  const navigate = useNavigate();
-  // On a phone an app's ask for the Inbox opens its page rather than the panel (`openInThisWindow`).
-  const phone = useIsMobile();
+  const openApp = useAppOpenInThisWindow();
   // One of Arc's own opens in the chat's project, else the selected one; a project's app in its own project.
   const chatProject = useAppProject(appProjectId === undefined ? new URLSearchParams(search).get("chat") : null);
   const project = appProjectId === undefined ? chatProject : appOwnProject(appProjectId);
@@ -86,7 +83,7 @@ function AppPageBody({
               pretend={pretend}
               allowAllProjects={allowAllProjects}
               initialQuery={search}
-              onOpen={(ask) => openInThisWindow(ask, navigate, window, undefined, { phone })}
+              onOpen={(ask, info) => openApp(ask, { context: info?.context, verifiedAgentId: info?.verifiedAgentId, projectId })}
               onState={onState}
               menuInCorner
             />

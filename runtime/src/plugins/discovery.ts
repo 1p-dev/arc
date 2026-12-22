@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { isOptionalAddonId } from "../canon/optional-addons.js";
 import { resolvePluginManifestPathIn } from "../canon/plugin-manifest-filename.js";
 import { matchBoundaryFileOpenFailure, openBoundaryFileSync } from "../infra/boundary-file-read.js";
 import { resolveUserPath } from "../utils.js";
@@ -810,7 +811,7 @@ function discoverBundledMetadataInDirectory(params: {
   for (const entry of BUNDLED_PLUGIN_METADATA) {
     if (fs.existsSync(path.join(params.dir, entry.dirName))) {
       presentEntries.push(entry);
-    } else {
+    } else if (!isOptionalAddonId(entry.manifest.id) && !isOptionalAddonId(entry.dirName)) {
       missingEntries.push(entry);
     }
   }
@@ -820,8 +821,10 @@ function discoverBundledMetadataInDirectory(params: {
   // before the newest extensions existed, a half-copied image layer). Reporting
   // the absent ones by name is the only thing that separates that from a
   // healthy root: the answer is otherwise a smaller plugin count with no
-  // diagnostics at all. A root holding NONE of them is not a metadata-shaped
-  // bundled root (a test fixture, an operator override) and says nothing.
+  // diagnostics at all. Optional add-ons (`OPTIONAL_ADDON_IDS`) are expected to
+  // be absent on a public install and do not warn. A root holding NONE of them
+  // is not a metadata-shaped bundled root (a test fixture, an operator override)
+  // and says nothing.
   if (presentEntries.length > 0) {
     for (const entry of missingEntries) {
       params.diagnostics.push({

@@ -79,6 +79,18 @@ export function normalizeAcpErrorCode(code: string | undefined): AcpRuntimeError
   return "ACP_TURN_FAILED";
 }
 
+/**
+ * The error a runtime's `error` event fails its turn with: its code (normalised), its message, and a coding harness's
+ * structured mid-turn `endReason`, which only the harness client sets and the lead's notice carries.
+ */
+export function acpErrorFromTurnEvent(event: { code?: string; message?: string; endReason?: string }): AcpRuntimeError {
+  return new AcpRuntimeError(
+    normalizeAcpErrorCode(event.code),
+    event.message?.trim() || "ACP turn failed before completion.",
+    typeof event.endReason === "string" ? { endReason: event.endReason } : undefined,
+  );
+}
+
 export function createUnsupportedControlError(params: { backend: string; control: string }): AcpRuntimeError {
   return new AcpRuntimeError(
     "ACP_BACKEND_UNSUPPORTED_CONTROL",

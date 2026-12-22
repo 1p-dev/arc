@@ -7,7 +7,8 @@
 
 import { resolvePlayerOneStateDir } from "../../canon/paths.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import { normalizeProviderIdForAuth } from "../provider-id.js";
+import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
+import { normalizeProviderId, normalizeProviderIdForAuth } from "../provider-id.js";
 import {
   cleanupMachineSignInsFromPoolsOnce,
   reconcilePoolMembership,
@@ -50,6 +51,75 @@ export function listMachineSignInProfileIds(store: AuthProfileStore): string[] {
   return ids;
 }
 
+const removingProviders = resolveGlobalSingleton<Map<string, number>>(
+  Symbol.for("player-one.agents.auth-profiles.pool-members.removing-providers"),
+  () => new Map(),
+);
+
+function removalProviderKeys(providerIds: readonly string[]): string[] {
+  const keys = new Set<string>();
+  for (const raw of providerIds) {
+    const trimmed = raw.trim().toLowerCase();
+    if (!trimmed) {
+      continue;
+    }
+    keys.add(trimmed);
+    const normalized = normalizeProviderId(trimmed);
+    if (normalized) {
+      keys.add(normalized);
+    }
+    const authNormalized = normalizeProviderIdForAuth(trimmed);
+    if (authNormalized) {
+      keys.add(authNormalized);
+    }
+  }
+  return [...keys];
+}
+
+/**
+ * Mark a provider's removal as in flight so concurrent pool reconciliation (such as the 250 ms
+ * auth-store watcher firing after the auth profile is deleted but before `providers.db` drops
+ * the row) never places a transient `<provider>:config` candidate into Default Pool.
+ * Returns an idempotent release function; safe under nested or concurrent removals.
+ */
+export function beginProviderPoolRemoval(providerIds: readonly string[]): () => void {
+  const keys = removalProviderKeys(providerIds);
+  for (const key of keys) {
+    removingProviders.set(key, (removingProviders.get(key) ?? 0) + 1);
+  }
+  let released = false;
+  return () => {
+    if (released) {
+      return;
+    }
+    released = true;
+    let cleared = false;
+    for (const key of keys) {
+      const next = (removingProviders.get(key) ?? 0) - 1;
+      if (next <= 0) {
+        removingProviders.delete(key);
+        cleared = true;
+      } else {
+        removingProviders.set(key, next);
+      }
+    }
+    // A connect of the same provider inside the window was skipped by every reconcile it caused: place it now, as an
+    // account write would. Reconcile only adds, so a provider that is really gone places nothing. Only where account
+    // writes reconcile at all (the gateway starts the watcher): elsewhere a release must not place accounts by itself.
+    if (cleared && stopWatcher) {
+      scheduleAccountPoolMembershipReconcile();
+    }
+  };
+}
+
+/** Whether `providerId` is currently mid-removal and must be skipped by pool reconciliation. */
+export function isProviderBeingRemovedFromPools(providerId: string): boolean {
+  if (removingProviders.size === 0) {
+    return false;
+  }
+  return removalProviderKeys([providerId]).some((key) => (removingProviders.get(key) ?? 0) > 0);
+}
+
 /** Every account that belongs in some pool, from the same rows the Accounts page lists. */
 export function listPoolMemberCandidates(params?: {
   stateDir?: string;
@@ -61,6 +131,9 @@ export function listPoolMemberCandidates(params?: {
   const seen = new Set<string>();
   for (const row of rows) {
     if (row.source === "env" || seen.has(row.id)) {
+      continue;
+    }
+    if (isProviderBeingRemovedFromPools(row.provider)) {
       continue;
     }
     if (row.source === "profile" && !store.profiles?.[row.id]) {
@@ -143,21 +216,24 @@ export function reconcileAccountPoolMembership(params?: { stateDir?: string }): 
 let scheduled: ReturnType<typeof setTimeout> | undefined;
 let stopWatcher: (() => void) | undefined;
 
+/** One reconcile shortly from now, coalescing a burst (a sync writes many) into one run. */
+function scheduleAccountPoolMembershipReconcile(): void {
+  if (scheduled) {
+    return;
+  }
+  scheduled = setTimeout(() => {
+    scheduled = undefined;
+    reconcileAccountPoolMembership();
+  }, 250);
+  scheduled.unref?.();
+}
+
 /** Reconcile shortly after account writes, coalescing a burst (a sync writes many) into one run. Starts once. */
 export function startAccountPoolMembershipWatcher(): () => void {
   if (stopWatcher) {
     return stopWatcher;
   }
-  const off = onAuthProfileStoreSnapshotsCleared(() => {
-    if (scheduled) {
-      return;
-    }
-    scheduled = setTimeout(() => {
-      scheduled = undefined;
-      reconcileAccountPoolMembership();
-    }, 250);
-    scheduled.unref?.();
-  });
+  const off = onAuthProfileStoreSnapshotsCleared(scheduleAccountPoolMembershipReconcile);
   stopWatcher = () => {
     off();
     stopWatcher = undefined;

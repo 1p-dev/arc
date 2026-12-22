@@ -16,6 +16,7 @@ import {
   recordPendingHistoryEntryIfEnabled,
 } from "./history.js";
 import {
+  buildMemoryReminderText,
   DEFAULT_MEMORY_REMINDER_INITIAL_DELAY_MS,
   DEFAULT_MEMORY_REMINDER_REPEAT_INTERVAL_MS,
   DEFAULT_MEMORY_REMINDER_REPLY_THRESHOLD,
@@ -194,6 +195,11 @@ describe("memory reminder", () => {
   it("uses the common reminder marker", () => {
     expect(MEMORY_REMINDER_TEXT).toBe(
       "[system-message] Save any useful durable learning now, then continue the current turn. Remember: this is one of the most important things you do. Remember, or it's lost.",
+    );
+    expect(buildMemoryReminderText()).toBe(MEMORY_REMINDER_TEXT);
+    expect(buildMemoryReminderText([{ label: "arc/small.md", bytes: 4 * 1024 }])).toBe(MEMORY_REMINDER_TEXT);
+    expect(buildMemoryReminderText([{ label: "arc/note.md", bytes: 20 * 1024 }])).toBe(
+      `${MEMORY_REMINDER_TEXT}\nPinned over 16 KB: arc/note.md (20 KB). If it is yours, trim it in this turn: keep live state, move older material to an archive file beside it, or unpin it and search for it instead. If someone else owns it, tell them.`,
     );
   });
 

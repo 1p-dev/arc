@@ -36,11 +36,14 @@ export function AccountTrainingSection({
 }) {
   const [popupOpen, setPopupOpen] = useState(false);
 
-  if (!training && !fallbackDataPageUrl) return null;
-
   const summary = trainingSummaryLabel(training, vendorName);
+  const isUnknown = !training || training.trains === "unknown";
+  const note =
+    training?.note ??
+    (isUnknown ? "This provider hasn't published whether it trains on your data." : undefined);
   const checkedLabel = formatCheckedAt(training?.checkedAt);
   const linkUrl = training?.link ?? fallbackDataPageUrl;
+  const linkText = training?.linkLabel ?? (linkUrl ? displayLinkHost(linkUrl) : undefined);
   const hasTurnOffHelp =
     training !== undefined &&
     (training.trains === "yes" || training.trains === "if_on") &&
@@ -61,6 +64,12 @@ export function AccountTrainingSection({
             ) : null}
           </div>
 
+          {note ? (
+            <p className="text-muted-foreground" data-account-training-note>
+              {note}
+            </p>
+          ) : null}
+
           {hasTurnOffHelp || linkUrl ? (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               {hasTurnOffHelp ? (
@@ -80,7 +89,7 @@ export function AccountTrainingSection({
                   data-training-data-page
                   className="inline-flex items-center gap-1 text-muted-foreground underline underline-offset-2 hover:text-foreground"
                 >
-                  {displayLinkHost(linkUrl)}
+                  {linkText}
                   <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
                 </a>
               ) : null}

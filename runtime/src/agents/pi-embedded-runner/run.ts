@@ -983,6 +983,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 : undefined;
             let allProfileCandidates: string[];
             let poolFenced = false;
+            const explicitModelUse = params.operatorPickedModel === true ? ("on-purpose" as const) : undefined;
             if (preferredAbsentDirectSubCred) {
               allProfileCandidates = [];
             } else if (hasHardPoolFence) {
@@ -996,6 +997,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 // Chat picks an account by itself, so one kept out of automatic
                 // use leaves the order, unless the user named it for this chat.
                 routableFor: "chat",
+                ...(explicitModelUse ? { use: explicitModelUse } : {}),
                 ...(namedPreferred ? { named: namedPreferred } : {}),
                 turnContext,
               });
@@ -1012,6 +1014,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 // Chat picks an account by itself, so one kept out of automatic
                 // use leaves the order, unless the user named it for this chat.
                 routableFor: "chat",
+                ...(explicitModelUse ? { use: explicitModelUse } : {}),
                 ...(namedPreferred ? { named: namedPreferred } : {}),
                 turnContext,
               });
@@ -1029,6 +1032,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                     ...(activePoolId ? { poolId: activePoolId } : {}),
                     ...(allowedProfileIds !== undefined ? { allowedProfiles: allowedProfileIds } : {}),
                     routableFor: "chat",
+                    ...(explicitModelUse ? { use: explicitModelUse } : {}),
                     ...(namedPreferred ? { named: namedPreferred } : {}),
                     turnContext,
                   }).poolFenced === true;
@@ -1466,6 +1470,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   ? { preferredProfile: effectivePreferredProfileId ?? preferredProfileId }
                   : {}),
                 ...(candidate === undefined ? { routableFor: "chat" as const } : {}),
+                ...(explicitModelUse ? { use: explicitModelUse } : {}),
                 ...(activePoolId ? { poolId: activePoolId } : {}),
                 ...(allowedProfileIds !== undefined ? { allowedProfiles: allowedProfileIds } : {}),
                 turnContext,

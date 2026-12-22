@@ -6012,10 +6012,11 @@ export function useChatSync(
     text: string;
     displayText?: string;
     attachments?: RpcAttachment[];
+    runOn?: string;
     uiResponse?: UiResponseEnvelope;
     localVoiceJobIds: readonly string[];
   }): Promise<void> => {
-    const { id, sessionKey: key, text, displayText, uiResponse, localVoiceJobIds } = params;
+    const { id, sessionKey: key, text, displayText, runOn, uiResponse, localVoiceJobIds } = params;
     const attachments = params.attachments
       ?.filter((att) => att.content && (att.mimeType.startsWith("image/") || att.mimeType.startsWith("audio/")))
       .map((att) => ({ mimeType: att.mimeType, content: att.content!, fileName: att.fileName }));
@@ -6039,6 +6040,7 @@ export function useChatSync(
         message: text,
         idempotencyKey: id,
         ...(attachments?.length ? { attachments } : {}),
+        ...(runOn ? { runOn } : {}),
         ...(uiResponse ? { uiResponse } : {}),
       });
       if (isCompactCommand) compactSendInFlightRef.current = false;
@@ -6483,6 +6485,13 @@ export function useChatSync(
     } = params;
     try {
       const gatewayAttachments = queueGatewayAttachments(attachments);
+      let queueOverrides: Record<string, unknown> | undefined;
+      if (sessionOverrides) {
+        const rest = { ...sessionOverrides };
+        // `chat.queue.enqueue` rejects `runOn` (session-overrides.ts); never forward it on the queue path.
+        delete rest.runOn;
+        if (Object.keys(rest).length > 0) queueOverrides = rest;
+      }
       const res = await gateway.request("chat.queue.enqueue", {
         sessionKey: key,
         idempotencyKey: id,
@@ -6491,7 +6500,7 @@ export function useChatSync(
         ...(displayText ? { displayText } : {}),
         ...(gatewayAttachments.length ? { attachments: gatewayAttachments } : {}),
         ...(extraSystemPrompt ? { extraSystemPrompt } : {}),
-        ...(sessionOverrides ? { sessionOverrides } : {}),
+        ...(queueOverrides ? { sessionOverrides: queueOverrides } : {}),
         ...(uiResponse ? { uiResponse } : {}),
       });
       if (!res.ok) {
@@ -6642,6 +6651,15 @@ export function useChatSync(
 
       const queueState = composerQueueRef.current;
       const durableReferenceSend = isDurableAttachmentReferenceSend(preparedAttachments);
+      const rawRunOn = sendOptions?.sessionOverrides?.runOn;
+      const startRunOn =
+        typeof rawRunOn === "string" && rawRunOn.trim().length > 0 && rawRunOn.trim() !== "auto"
+          ? rawRunOn.trim()
+          : undefined;
+      // `chat.queue.enqueue` (and `agent.ts` when the queue is paused or has pending items)
+      // rejects `sessionOverrides.runOn`. Only an idle first-message durable voice note
+      // (`durableReferenceSend`) bypasses the queue to `agent`; every other queued or hosted
+      // state keeps `useServerQueue` and refuses `startRunOn` cleanly before enqueueing.
       const useServerQueue =
         isRunningRef.current ||
         liveCompactionOnRef.current ||
@@ -6651,9 +6669,14 @@ export function useChatSync(
         // An earlier send is still on its way to the queue: this one goes behind it, not around it.
         serverEnqueueTailsRef.current.has(key) ||
         hostedChatRef.current ||
-        durableReferenceSend;
+        (durableReferenceSend && !startRunOn);
 
       if (useServerQueue) {
+        if (startRunOn) {
+          const message = "Start-time Run on cannot be used on a hosted or queued chat.";
+          toast.error(message);
+          throw new SendPreAcceptError(message);
+        }
         // Shown as a queue row at once, in the same task as the composer empties, until the server's own row takes
         // its place. A typed stop is answered without a row, so it gets none here either.
         const gatewayAttachments = queueGatewayAttachments(preparedAttachments);
@@ -6712,6 +6735,7 @@ export function useChatSync(
           text: preparedText,
           displayText,
           attachments: preparedAttachments,
+          runOn: startRunOn,
           uiResponse: sendOptions?.uiResponse,
           localVoiceJobIds,
         });

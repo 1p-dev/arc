@@ -12,10 +12,10 @@
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { appendSystemEntry, entries, hasActiveVoiceCall, SessionStore } = vi.hoisted(() => {
+const { deliverModeEntry, entries, hasActiveVoiceCall, SessionStore } = vi.hoisted(() => {
   const entries = new Map<string, Record<string, unknown>>();
   return {
-    appendSystemEntry: vi.fn(() => ({ ok: true, messageId: "system-1" })),
+    deliverModeEntry: vi.fn(async () => "appended" as const),
     entries,
     hasActiveVoiceCall: vi.fn(() => false),
     SessionStore: {
@@ -52,7 +52,10 @@ vi.mock("../config/sessions.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../config/sessions.js")>()),
   SessionStore,
 }));
-vi.mock("../gateway/system-entry.js", () => ({ appendSystemEntry }));
+// The mode entry goes through the passive helper (steered into a running turn,
+// else appended in the session lane); `conversation-modes.delivery.test.ts`
+// runs the real one against a live transcript.
+vi.mock("../agents/session-input/passive-entry.runtime.js", () => ({ deliverPassiveSystemEntry: deliverModeEntry }));
 vi.mock("./sessions.js", () => ({ hasActiveVoiceCall }));
 
 // The store path is resolved through the canon, which reads the environment.
@@ -93,7 +96,7 @@ function uniqueKey(label: string): string {
 
 describe("speak-back mode contract", () => {
   beforeEach(() => {
-    appendSystemEntry.mockClear();
+    deliverModeEntry.mockClear();
     entries.clear();
     SessionStore.get.mockClear();
     SessionStore.update.mockClear();
@@ -133,7 +136,7 @@ describe("speak-back mode contract", () => {
     entries.set(sessionKey, { sessionId: "s" });
     await setSpeakBackMode({ agentId: "main", sessionKey, enabled: true, activationId: "act-on" });
 
-    expect(appendSystemEntry).toHaveBeenCalledWith({
+    expect(deliverModeEntry).toHaveBeenCalledWith({
       sessionKey,
       type: "mode-change",
       severity: "info",
@@ -163,7 +166,7 @@ describe("speak-back mode contract", () => {
     entries.set(sessionKey, { sessionId: "s", conversationModes: ["speak-back"] });
     await setSpeakBackMode({ agentId: "main", sessionKey, enabled: false, activationId: "act-off" });
 
-    expect(appendSystemEntry).toHaveBeenCalledWith(
+    expect(deliverModeEntry).toHaveBeenCalledWith(
       expect.objectContaining({
         text:
           "Speak back is off: replies in this chat will use text unless audio is requested. " +
@@ -230,12 +233,12 @@ describe("speak-back mode contract", () => {
       activationId: "act-present",
     });
     expect(result).toEqual({ enabled: true, changed: false, activationId: "act-present" });
-    expect(appendSystemEntry).not.toHaveBeenCalled();
+    expect(deliverModeEntry).not.toHaveBeenCalled();
     // Control: the same call on a chat that is OFF does write one.
     const fresh = uniqueKey("present-control");
     entries.set(fresh, { sessionId: "s" });
     await setSpeakBackMode({ agentId: "main", sessionKey: fresh, enabled: true });
-    expect(appendSystemEntry).toHaveBeenCalledTimes(1);
+    expect(deliverModeEntry).toHaveBeenCalledTimes(1);
   });
 
   it("reports off with no entry and no write when the chat was already off", async () => {
@@ -243,7 +246,7 @@ describe("speak-back mode contract", () => {
     entries.set(sessionKey, { sessionId: "s" });
     const result = await setSpeakBackMode({ agentId: "main", sessionKey, enabled: false });
     expect(result).toEqual({ enabled: false, changed: false });
-    expect(appendSystemEntry).not.toHaveBeenCalled();
+    expect(deliverModeEntry).not.toHaveBeenCalled();
     expect(SessionStore.update).not.toHaveBeenCalled();
   });
 

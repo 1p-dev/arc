@@ -57,7 +57,13 @@ import {
   type LocalRuntimeGatewayCapabilityMetadata,
 } from "../../local-runtime-capability.js";
 import { ADMIN_SCOPE, READ_SCOPE, WRITE_SCOPE } from "../../method-scopes.js";
-import { isLocalishHost, isLoopbackAddress, isTrustedProxyAddress, resolveClientIp } from "../../net.js";
+import {
+  isDirectLoopbackRequest,
+  isLocalishHost,
+  isLoopbackAddress,
+  isTrustedProxyAddress,
+  resolveClientIp,
+} from "../../net.js";
 import { resolveNodeCommandAllowlist } from "../../node-command-policy.js";
 import { checkBrowserOrigin } from "../../origin-check.js";
 import {
@@ -292,6 +298,15 @@ export function attachGatewayWsMessageHandler(params: {
   const hasUntrustedProxyHeaders = hasProxyHeaders && !remoteIsTrustedProxy;
   const hostIsLocalish = isLocalishHost(requestHost);
   const isLocalClient = isLocalDirectRequest(upgradeReq, trustedProxies, allowRealIpFallback);
+  // "This socket is a direct loopback connection from this host", read from
+  // the socket alone with a loopback Host and no forwarding header at all, so
+  // a loopback reverse proxy listed in `gateway.trustedProxies` (which makes
+  // `isLocalClient` false for every direct loopback socket) does not shut
+  // direct local callers out, while anything that proxy relays carries its
+  // forwarding headers and is not read as direct. Auth, identity, presence,
+  // and silent device pairing stay on `isLocalClient`.
+  const isDirectLoopback = isDirectLoopbackRequest(upgradeReq);
+  const isRuntimeSelfConnection = isDirectLoopback;
   const reportedClientIp =
     isLocalClient || hasUntrustedProxyHeaders
       ? undefined
@@ -480,7 +495,7 @@ export function attachGatewayWsMessageHandler(params: {
         const localRuntimeCapabilityAuth = authenticateLocalRuntimeGatewayCapability({
           token: connectParams.auth?.token,
           remoteAddress: remoteAddr,
-          isDirectConnection: isLocalClient && isLoopbackAddress(remoteAddr) && !hasProxyHeaders,
+          isDirectConnection: isRuntimeSelfConnection,
         });
         const localRuntimeCapability: LocalRuntimeGatewayCapabilityMetadata | undefined =
           localRuntimeCapabilityAuth.kind === "authenticated" ? localRuntimeCapabilityAuth.capability : undefined;
@@ -785,10 +800,15 @@ export function attachGatewayWsMessageHandler(params: {
             authOk,
             authMethod,
           });
+          // Plain-HTTP localhost Control UI (when `allowInsecureAuth` is on)
+          // still requires operator role, origin verification, and shared
+          // token/password auth (`roleCanSkipDeviceIdentity`). Reading direct
+          // loopback from the socket keeps localhost parity behind a loopback
+          // trusted proxy while rejecting every proxied request.
           const preserveInsecureLocalControlUiScopes =
             isControlUi &&
             controlUiAuthPolicy.allowInsecureAuthConfigured &&
-            isLocalClient &&
+            isDirectLoopback &&
             (authMethod === "token" || authMethod === "password");
           const decision = evaluateMissingDeviceIdentity({
             hasDeviceIdentity: Boolean(device),
@@ -799,7 +819,7 @@ export function attachGatewayWsMessageHandler(params: {
             sharedAuthOk,
             authOk,
             hasSharedAuth,
-            isLocalClient,
+            isLocalClient: isDirectLoopback,
           });
           // Shared token/password auth can bypass pairing for trusted operators.
           // Device-less clients only keep self-declared scopes on the explicit
@@ -1429,12 +1449,6 @@ export function attachGatewayWsMessageHandler(params: {
           auth: authMethod,
         });
 
-        if (isWebchatConnect(connectParams)) {
-          logWsControl.info(
-            `webchat connected conn=${connId} remote=${remoteAddr ?? "?"} client=${clientLabel} ${connectParams.client.mode} v${connectParams.client.version}`,
-          );
-        }
-
         if (presenceKey) {
           upsertPresence(presenceKey, {
             host: connectParams.client.displayName ?? connectParams.client.id ?? os.hostname(),
@@ -1606,9 +1620,7 @@ export function attachGatewayWsMessageHandler(params: {
           });
         }
         const localHostOperator =
-          isLocalClient &&
-          isLoopbackAddress(remoteAddr) &&
-          !hasProxyHeaders &&
+          isRuntimeSelfConnection &&
           !hasBrowserOriginHeader &&
           isGatewayCliClient(connectParams.client) &&
           role === "operator" &&

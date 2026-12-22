@@ -70,6 +70,7 @@ import {
   resolveAgentWorkspaceDir,
 } from "../agents/agent-scope.js";
 import { ensureAuthProfileStore } from "../agents/auth-profiles.js";
+import { storedPinOrderUse } from "../agents/auth-profiles/account-use-refusal.js";
 import { resolveAuthProfileOrder } from "../agents/auth-profiles/order.js";
 import {
   parsePinnedModelOverride,
@@ -144,6 +145,7 @@ import { isEmbeddedPiRunActive } from "../agents/pi-embedded-runner/runs.js";
 import { turnTimingEnabled } from "../agents/pi-embedded-runner/turn-timing.js";
 import { runEmbeddedPiAgent } from "../agents/pi-embedded.js";
 import { operatorTimeZoneForTurn } from "../agents/prompt/operator-section.js";
+import { isOperatorModelPin } from "../agents/routing/chosen-by.js";
 import { logModelRouteDecision } from "../agents/routing/decision-log.js";
 import { formatRouteDropReason, routeDropCause } from "../agents/routing/drop-reason.js";
 import { resolveLiveSessionPoolId, sameActivePoolId } from "../agents/routing/live-session-pool.js";
@@ -565,6 +567,8 @@ function runAgentAttempt(params: {
   sessionGenerationWriteGuard: SessionGenerationWriteGuard;
   allowTransientCooldownProbe?: boolean;
   allowedProfileIds?: readonly string[];
+  /** The walk's `operatorPickedModel` for this attempt (`ModelFallbackRunOptions`). */
+  operatorPickedModel?: boolean;
   pinnedProfileId?: string;
   poolId?: string;
 }) {
@@ -835,6 +839,7 @@ function runAgentAttempt(params: {
     preDispatchFallbackTransition: params.preDispatchFallbackTransition,
     ...authProfile,
     ...(params.allowedProfileIds !== undefined ? { allowedProfileIds: params.allowedProfileIds } : {}),
+    ...(params.operatorPickedModel ? { operatorPickedModel: true } : {}),
     ...(params.poolId ? { poolId: params.poolId } : {}),
     thinkLevel: params.resolvedThinkLevel,
     verboseLevel: params.resolvedVerboseLevel,
@@ -1647,6 +1652,7 @@ async function agentCommandInternalAdmitted(
         // Who this prompt is from, for a turn of the harness it cuts short:
         // the operator typing in the chat, or the session whose message it is.
         const sentBy = harnessPromptSender(opts);
+        const turnRequestedAt = Date.now();
         await acpManager.runTurn(
           withHarnessTurnOrigin(
             {
@@ -1719,20 +1725,42 @@ async function agentCommandInternalAdmitted(
         // harness reports) is exempt: Arc's team-chat guidance tells the harness
         // to stay silent when no reply is needed, so an empty turn is a normal
         // quiet end rather than a failed run (T-1203).
-        if (
+        const turnHasOutput = turnTranscript.hasOutput();
+        const quietEnd =
           stopReason !== "cancelled" &&
           !turnCancelled &&
           !turnSkipped &&
           opts.abortSignal?.aborted !== true &&
           !isToolsLoadContinuationInputProvenance(opts.inputProvenance) &&
-          !isReceivedSessionMessage(opts.inputProvenance) &&
-          opts.teamChat?.record.direction !== "incoming" &&
-          !turnTranscript.hasOutput()
-        ) {
+          !turnHasOutput;
+        const fromAnotherSession =
+          isReceivedSessionMessage(opts.inputProvenance) || opts.teamChat?.record.direction === "incoming";
+        if (quietEnd && !fromAnotherSession) {
           throw new AcpRuntimeError(
             "ACP_TURN_FAILED",
             `${acpAgent} finished the turn without replying or running any step. Send your message again.`,
           );
+        }
+        if (turnHasOutput) {
+          void import("../acp/harness-held-notice.js")
+            .then(({ noteHarnessTurnOutput }) => noteHarnessTurnOutput(sessionKey))
+            .catch(() => undefined);
+        } else if (quietEnd && !systemEntries) {
+          // Its own chat ends it quietly, as above, but a wedged harness ends every turn this way while each sender
+          // holds an "accepted" receipt: the sender is told, and after a few in a row the harness's lead
+          // (`acp/harness-held-notice.ts`).
+          const empty = {
+            sessionKey,
+            runId,
+            entry: turnTranscript.sessionEntry ?? sessionEntry,
+            ...(opts.inputProvenance ? { inputProvenance: opts.inputProvenance } : {}),
+            ...(opts.teamChat ? { teamChat: opts.teamChat } : {}),
+            ...(stopReason ? { stopReason } : {}),
+            durationMs: Date.now() - turnRequestedAt,
+          };
+          void import("../acp/harness-held-notice.js")
+            .then(({ tellOfEmptyHarnessTurn }) => tellOfEmptyHarnessTurn(empty))
+            .catch(() => undefined);
         }
       } catch (error) {
         // A turn that failed before it settled holds no chain past its end.
@@ -1805,6 +1833,8 @@ async function agentCommandInternalAdmitted(
           data: {
             phase: "error",
             error: acpError.message,
+            // The harness client's own words for a mid-turn end, which the lead's notice carries.
+            ...(acpError.endReason ? { harnessEndReason: acpError.endReason } : {}),
             endedAt: Date.now(),
           },
         });
@@ -2293,16 +2323,19 @@ async function agentCommandInternalAdmitted(
         allowedKeys: allowedModelKeys,
         inCatalog: modelCatalog?.some((entry) => modelKey(entry.provider, entry.id) === key) ?? false,
       });
+      const pinStore = ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false });
+      const pinUse = storedPinOrderUse(pinStore, normalizedStored.provider, isOperatorModelPin(sessionEntry));
       const storedPinOutsideHardPool =
         isPoolListFenced(effectiveTurnPoolId) &&
         !fixtureProviderPassesPoolFence(normalizedStored.provider, cfg) &&
         resolveAuthProfileOrder({
           cfg,
-          store: ensureAuthProfileStore(agentDir, { allowKeychainPrompt: false }),
+          store: pinStore,
           provider: normalizedStored.provider,
           modelId: normalizedStored.model,
           poolId: effectiveTurnPoolId,
           routableFor: "chat",
+          ...(pinUse ? { use: pinUse } : {}),
           ...(sessionEntry?.authProfileOverride && sessionEntry.authProfileOverrideSource === "user"
             ? { named: [sessionEntry.authProfileOverride] }
             : {}),
@@ -2379,14 +2412,14 @@ async function agentCommandInternalAdmitted(
       provider = explicitRef.provider;
       model = explicitRef.model;
     }
+    if (route.source === "none" && route.poolRefused) {
+      throw new Error(route.reason);
+    }
     // Nothing names a model: no route (no provider connected), no usable pin
     // and no explicit override. Refuse here, before anything is dispatched,
     // with the terminal failure's auth arm, naming no provider: the refusal an
     // unconnected turn already reached, without trying a model first.
     if (!model) {
-      if (route.source === "none" && route.poolRefused) {
-        throw new Error(route.reason);
-      }
       throw noModelToRunOnFailure(cfg);
     }
     if (
@@ -2898,6 +2931,8 @@ async function agentCommandInternalAdmitted(
         model,
         // The chat's own pin rotates through every account that serves it before another model (T-15b94974f8f3).
         ...(pinRan ? { pickedModel: true } : {}),
+        // Only the operator's own pick may use a router connection: never Auto's or an agent's pin.
+        ...(pinRan && isOperatorModelPin(sessionEntry) ? { operatorPickedModel: true } : {}),
         ...(primaryAllowedProfileIds ? { primaryAllowedProfileIds } : {}),
         ...(effectiveRunPoolId ? { poolId: effectiveRunPoolId } : {}),
         resolvePoolId: () => {
@@ -3015,6 +3050,7 @@ async function agentCommandInternalAdmitted(
             sessionGenerationWriteGuard,
             allowTransientCooldownProbe: runOptions?.allowTransientCooldownProbe,
             ...(runOptions?.allowedProfileIds !== undefined ? { allowedProfileIds: runOptions.allowedProfileIds } : {}),
+            ...(runOptions?.operatorPickedModel ? { operatorPickedModel: true } : {}),
             ...(!poolChangedOnSwitch && activePinnedProfileId ? { pinnedProfileId: activePinnedProfileId } : {}),
             ...(attemptPoolId ? { poolId: attemptPoolId } : {}),
             onAgentEvent: (evt) => {
@@ -3214,6 +3250,8 @@ async function agentCommandInternalAdmitted(
       sessionEntry,
       result,
       payloads,
+      storePath,
+      sessionKey,
     });
   } finally {
     clearAgentRunContext(runId);

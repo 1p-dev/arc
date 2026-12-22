@@ -343,7 +343,12 @@ export async function* runHarnessTurn(params: {
       events.finish(
         stopped
           ? { type: "done", stopReason: "cancelled" }
-          : { type: "error", code: "ACP_TURN_FAILED", message: `${definition.displayName} ended mid-turn: ${reason}.` },
+          : {
+              type: "error",
+              code: "ACP_TURN_FAILED",
+              message: `${definition.displayName} ended mid-turn: ${reason}.`,
+              endReason: reason,
+            },
       );
     },
     ...(usesSessionPromptSteering(definition) ? { steerPrompt } : {}),

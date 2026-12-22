@@ -402,8 +402,7 @@ describe("fixed machine sign-ins: account mapping, distinct homes, and agent-use
     ).toContain("~/home-missing");
   });
 
-  it("agent-use check reads the agent's own setup rather than a session's stored SessionTarget (pins today's behaviour; a known gap to be closed)", async () => {
-    // Pins today's behaviour; a known gap to be closed: the agent-use check reads the agent's own setup and ignores a session's stored fixed sign-in target.
+  it("agent-use check reads the session's stored SessionTarget fixed sign-in even for an ordinary agent", async () => {
     const mixedSessionKey = "agent:ordinary-worker:acp:mixed-1";
     await SessionStore.upsert(storePath, mixedSessionKey, {
       sessionId: "sid-mixed-1",
@@ -430,11 +429,11 @@ describe("fixed machine sign-ins: account mapping, distinct homes, and agent-use
     expect(write.ok).toBe(true);
     expect(readStoredSessionTarget({ sessionKey: mixedSessionKey, storePath }).status).toBe("valid");
     expect(await readHarnessAgentUseFacts("ordinary-worker")).toEqual({ kind: "untouched" });
-    expect(
-      await harnessAgentUseRefusal({
-        sessionKey: mixedSessionKey,
-        origin: { origin: "operator", passedOn: true },
-      }),
-    ).toBeUndefined();
+    const refusal = await harnessAgentUseRefusal({
+      sessionKey: mixedSessionKey,
+      origin: { origin: "operator", passedOn: true },
+    });
+    expect(refusal).toContain(COMPUTER_NAME);
+    expect(refusal).toContain("~/home-missing");
   });
 });

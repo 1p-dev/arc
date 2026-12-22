@@ -1,7 +1,9 @@
+import type { IncomingMessage } from "node:http";
 import os from "node:os";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { makeNetworkInterfacesSnapshot } from "../test-helpers/network-interfaces.js";
 import {
+  isDirectLoopbackRequest,
   isLocalishHost,
   isPrivateOrLoopbackAddress,
   isPrivateOrLoopbackHost,
@@ -11,6 +13,7 @@ import {
   resolveClientIp,
   resolveGatewayListenHosts,
   resolveHostName,
+  resolveRequestClientIpOrDirectLoopback,
 } from "./net.js";
 
 describe("resolveHostName", () => {
@@ -279,6 +282,97 @@ describe("resolveClientIp", () => {
   });
 });
 
+describe("resolveRequestClientIpOrDirectLoopback", () => {
+  const trusted = ["127.0.0.1", "::1", "10.0.0.0/8"];
+  const req = (remoteAddress: string | undefined, headers: Record<string, string | undefined> = {}) =>
+    ({ socket: { remoteAddress }, headers: { host: "127.0.0.1:18789", ...headers } }) as unknown as IncomingMessage;
+
+  it.each([
+    { name: "proxied, no XFF, non-loopback proxy", remote: "10.0.0.5", headers: {}, expected: undefined },
+    {
+      name: "proxied, XFF names only loopback",
+      remote: "127.0.0.1",
+      headers: { "x-forwarded-for": "127.0.0.1" },
+      expected: undefined,
+    },
+    {
+      name: "proxied, XFF names only trusted hops",
+      remote: "127.0.0.1",
+      headers: { "x-forwarded-for": "10.0.0.9, ::1" },
+      expected: undefined,
+    },
+    {
+      name: "proxied, XFF unparseable",
+      remote: "127.0.0.1",
+      headers: { "x-forwarded-for": "garbage" },
+      expected: undefined,
+    },
+    {
+      name: "proxied, X-Real-IP only, fallback off",
+      remote: "127.0.0.1",
+      headers: { "x-real-ip": "198.51.100.7" },
+      expected: undefined,
+    },
+    {
+      name: "proxied, X-Forwarded-Host only",
+      remote: "127.0.0.1",
+      headers: { "x-forwarded-host": "example.com" },
+      expected: undefined,
+    },
+    {
+      name: "proxied, RFC 7239 Forwarded only",
+      remote: "::1",
+      headers: { forwarded: "for=198.51.100.7" },
+      expected: undefined,
+    },
+    {
+      name: "proxied with XFF",
+      remote: "127.0.0.1",
+      headers: { "x-forwarded-for": "198.51.100.7" },
+      expected: "198.51.100.7",
+    },
+    { name: "proxied, Via only", remote: "127.0.0.1", headers: { via: "1.1 proxy" }, expected: undefined },
+    {
+      name: "proxied, X-Forwarded-Proto only",
+      remote: "127.0.0.1",
+      headers: { "x-forwarded-proto": "https" },
+      expected: undefined,
+    },
+    {
+      name: "loopback socket, no forwarding headers, public Host (a proxy that dropped its headers)",
+      remote: "127.0.0.1",
+      headers: { host: "gateway.example.com" },
+      expected: undefined,
+    },
+    { name: "direct loopback, no headers", remote: "127.0.0.1", headers: {}, expected: "127.0.0.1" },
+    {
+      name: "direct loopback, localhost Host",
+      remote: "127.0.0.1",
+      headers: { host: "localhost:18789" },
+      expected: "127.0.0.1",
+    },
+    { name: "direct IPv6 loopback, no headers", remote: "::1", headers: {}, expected: "::1" },
+    {
+      name: "direct mapped loopback, no headers",
+      remote: "::ffff:127.0.0.1",
+      headers: {},
+      expected: "::ffff:127.0.0.1",
+    },
+    { name: "no socket address", remote: undefined, headers: {}, expected: undefined },
+  ])("$name", ({ remote, headers, expected }) => {
+    expect(resolveRequestClientIpOrDirectLoopback(req(remote, headers), trusted)).toBe(expected);
+  });
+
+  it("returns a direct loopback caller as itself when loopback is not a trusted proxy", () => {
+    expect(resolveRequestClientIpOrDirectLoopback(req("127.0.0.1"), undefined)).toBe("127.0.0.1");
+    expect(resolveRequestClientIpOrDirectLoopback(req("127.0.0.1"), ["10.0.0.0/8"])).toBe("127.0.0.1");
+  });
+
+  it("returns undefined with no request", () => {
+    expect(resolveRequestClientIpOrDirectLoopback(undefined, trusted)).toBeUndefined();
+  });
+});
+
 describe("resolveGatewayListenHosts", () => {
   it("resolves listen hosts for non-loopback and loopback variants", async () => {
     const cases = [
@@ -532,5 +626,37 @@ describe("isSecureWebSocketUrl", () => {
     for (const input of disallowedWhenOptedIn) {
       expect(isSecureWebSocketUrl(input, { allowPrivateWs: true }), input).toBe(false);
     }
+  });
+});
+
+describe("isDirectLoopbackRequest", () => {
+  const req = (remoteAddress: string, headers: Record<string, string>) =>
+    ({ socket: { remoteAddress }, headers }) as unknown as import("node:http").IncomingMessage;
+
+  it("accepts a loopback socket with a loopback Host and no forwarding headers", () => {
+    expect(isDirectLoopbackRequest(req("127.0.0.1", { host: "127.0.0.1:18789" }))).toBe(true);
+    expect(isDirectLoopbackRequest(req("::1", { host: "[::1]:18789" }))).toBe(true);
+    expect(isDirectLoopbackRequest(req("::ffff:127.0.0.1", { host: "localhost:18789" }))).toBe(true);
+  });
+
+  it("refuses any forwarding header, a non-loopback socket or a non-loopback Host", () => {
+    for (const name of [
+      "forwarded",
+      "via",
+      "x-forwarded-for",
+      "x-forwarded-host",
+      "x-forwarded-proto",
+      "x-forwarded-port",
+      "x-real-ip",
+    ]) {
+      expect(isDirectLoopbackRequest(req("127.0.0.1", { host: "127.0.0.1:18789", [name]: "127.0.0.1" })), name).toBe(
+        false,
+      );
+    }
+    expect(isDirectLoopbackRequest(req("10.0.0.5", { host: "127.0.0.1:18789" }))).toBe(false);
+    expect(isDirectLoopbackRequest(req("127.0.0.1", { host: "gateway.example.com" }))).toBe(false);
+    expect(isDirectLoopbackRequest(req("127.0.0.1", { host: "box.tail1234.ts.net" }))).toBe(false);
+    expect(isDirectLoopbackRequest(req("127.0.0.1", {}))).toBe(false);
+    expect(isDirectLoopbackRequest(undefined)).toBe(false);
   });
 });

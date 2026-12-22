@@ -230,6 +230,14 @@ Authorisation is decided per method, from five operator scopes in `runtime/src/g
 
 Role sits above scope. A short list of methods is node-only and refused to operators; everything else is operator-only and refused to nodes.
 
+## Behind a reverse proxy on the same host
+
+`gateway.trustedProxies` lists the proxies whose forwarding headers the gateway believes. A request from a listed address is read as coming from the client its `X-Forwarded-For` names. A request from a listed address that carries no forwarding header is read as coming from no known address at all, so it is never treated as local.
+
+When the reverse proxy runs on the same host and loopback is listed, that trust reaches every process on the host. Any of them can connect over loopback, set `X-Forwarded-For` to an address of its choosing, and be read as that address. List loopback only on a host where every local process is trusted as much as the proxy is.
+
+The checks that ask whether a socket opened directly from this host do not use forwarded headers. These are the local runtime capability, the host command line's operator connection, the longer handshake window for loopback clients, the diagnostic detail on `/ready` and `/readyz`, local admin kills on `POST /sessions/:key/kill`, and plain-HTTP localhost Control UI sessions when `gateway.controlUi.allowInsecureAuth` is enabled. Each reads the socket's address and requires a loopback `Host` and no forwarding header of any kind (`Forwarded`, `Via`, `X-Real-IP` or any `X-Forwarded-*`). So listing a loopback proxy does not lock direct host callers out. Nor does it let anything the proxy relays pass as local, as long as the proxy adds a forwarding header (such as `X-Forwarded-For`) to every request it relays. A proxy that adds none and passes a loopback `Host` makes what it relays read as direct here, so configure it to set `X-Forwarded-For`. Each check still enforces its own gate: the capability token, gateway HTTP auth for session kills, the shared gateway credential plus operator role and origin checks for device-less localhost Control UI, or the gateway token or a paired device for the command line. Silent local device pairing stays on `isLocalClient` and continues to fail closed behind a loopback trusted proxy, because it mints a persistent paired device credential without approval; internal runtime identities are paired at boot, and browsers and companions pair through single-use bootstrap tokens or platform tokens instead.
+
 ## Related
 
 - [Protocol and connection](protocol.md)
