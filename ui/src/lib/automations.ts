@@ -116,6 +116,18 @@ export function compareActiveOrder(a: AutomationCard, b: AutomationCard): number
 // returning null so callers can `.filter(Boolean)`.
 // ---------------------------------------------------------------------------
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function looksLikeRawUuid(value: string | null | undefined): boolean {
+  return typeof value === "string" && UUID_RE.test(value.trim());
+}
+
+function readableTitleOrFallback(candidate: string | null | undefined, fallback: string): string {
+  const trimmed = candidate?.trim();
+  if (trimmed && !looksLikeRawUuid(trimmed)) return trimmed;
+  return fallback;
+}
+
 function parseMs(iso: string | null | undefined): number | undefined {
   if (!iso) return undefined;
   const ms = Date.parse(iso);
@@ -148,7 +160,7 @@ export function fromJob(job: JobSummary): AutomationCard | null {
     kind: "job",
     bucket: mapped.bucket,
     stateKey: mapped.stateKey,
-    title: job.title || job.id,
+    title: readableTitleOrFallback(job.title, readableTitleOrFallback(job.id, "Untitled job")),
     description: job.shortDescription?.trim() || undefined,
     statusLabel: state.label,
     statusTone: state.tone,
@@ -215,7 +227,7 @@ export function fromFlowRun(run: FlowRun): AutomationCard {
     kind: "flow",
     bucket,
     stateKey,
-    title: run.flowName || run.flowPath || run.id,
+    title: readableTitleOrFallback(run.flowName || run.flowPath, readableTitleOrFallback(run.id, "Flow run")),
     description,
     statusLabel,
     statusTone,
@@ -245,7 +257,7 @@ export function fromCronRunningJob(job: CronJob): AutomationCard {
     kind: "cron",
     bucket: "active",
     stateKey: "working",
-    title: job.name || job.id,
+    title: readableTitleOrFallback(job.name, readableTitleOrFallback(job.id, "Scheduled task")),
     description: job.description?.trim() || undefined,
     statusLabel: "Running",
     statusTone: "running",
@@ -264,6 +276,31 @@ export function fromCronRunLog(entry: CronRunLogEntry): AutomationCard {
   const skipped = entry.status === "skipped";
   const startedAtMs = entry.runAtMs ?? (entry.durationMs != null ? entry.ts - entry.durationMs : entry.ts);
   const endedAtMs = entry.ts;
+  const named = entry.jobName?.trim();
+  const hasName = Boolean(named && !looksLikeRawUuid(named));
+  const summaryLines = (entry.summary ?? "")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const errorText = entry.error?.trim() || undefined;
+
+  let title: string;
+  let description: string | undefined;
+  if (hasName) {
+    title = named!;
+    description = (entry.summary || entry.error)?.trim() || undefined;
+  } else if (summaryLines.length > 0 && !looksLikeRawUuid(summaryLines[0])) {
+    // Deleted one-off timers drop out of cron.list so cron.runs omits jobName,
+    // leaving the timer's own message on summary. Promote its first line to the
+    // title rather than falling back to the raw UUID jobId.
+    title = summaryLines[0];
+    const remainder = summaryLines.slice(1).join(" ").trim();
+    description = remainder || (errorText && errorText !== title ? errorText : undefined);
+  } else {
+    title = readableTitleOrFallback(entry.jobId, "Timer");
+    description = errorText || (summaryLines.join(" ").trim() || undefined);
+  }
+
   return {
     id: `cron-run:${entry.jobId}:${entry.ts}`,
     kind: "cron",
@@ -273,8 +310,8 @@ export function fromCronRunLog(entry: CronRunLogEntry): AutomationCard {
     // green success tick.
     bucket: failed ? "failed" : "completed",
     stateKey: failed ? "failed" : skipped ? "skipped" : "completed",
-    title: entry.jobName || entry.jobId,
-    description: (entry.summary || entry.error)?.trim() || undefined,
+    title,
+    description,
     statusLabel: failed ? "Failed" : skipped ? "Skipped" : "Completed",
     statusTone: failed ? "failed" : "muted",
     createdAtMs: startedAtMs,

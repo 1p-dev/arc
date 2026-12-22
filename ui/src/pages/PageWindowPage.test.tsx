@@ -55,6 +55,15 @@ const OPS_PAGE: AppPage = {
   ],
 };
 
+const LIVE_ARC_PAGE: AppPage = {
+  id: "arc-live",
+  title: "Live arc",
+  onMenu: true,
+  items: [
+    { id: "arc-live", title: "Live arc", scope: "project", what: { kind: "app", ref: { source: "arc", name: "arc-live" } } },
+  ],
+};
+
 function Where() {
   return <p data-testid="where">{useLocation().pathname}</p>;
 }
@@ -110,7 +119,7 @@ function openWindowRoute(
 let closeSpy: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
-  gw.pages = [DASHBOARD_PAGE, OPS_PAGE];
+  gw.pages = [DASHBOARD_PAGE, OPS_PAGE, LIVE_ARC_PAGE];
   arcState.settled = true;
   arcState.failed = false;
   arcState.notSetUp = false;
@@ -190,5 +199,11 @@ describe("PageWindowPage", () => {
     expect(await screen.findByText("This page is no longer here")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(closeSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("forwards ?tab=<tab> on /pages/window/arc-live to the whole-app slot", async () => {
+    openWindowRoute("/pages/window/arc-live?tab=tasks");
+    const app = await screen.findByTestId("app-arc-live");
+    expect(app).toHaveAttribute("data-view", "tasks");
   });
 });

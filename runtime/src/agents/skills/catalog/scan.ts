@@ -11,6 +11,7 @@
 import { createHash } from "node:crypto";
 import * as fsp from "node:fs/promises";
 import * as path from "node:path";
+import { resolveGlobalSingleton } from "../../../shared/global-singleton.js";
 import { parseFrontmatter } from "../frontmatter.js";
 import type { CatalogEntry, NoteHome, SkillSourceRef, SourceScan } from "./types.js";
 
@@ -26,6 +27,47 @@ function md5(text: string): string {
 export const SCAN_MAX_CANDIDATES_PER_ROOT = 300;
 export const SCAN_MAX_SKILL_FILE_BYTES = 256_000;
 const ROOT_STAMP_RACY_WINDOW_MS = 2_000;
+
+/**
+ * Most catalog filesystem calls in flight at once, across every source and
+ * child of a pass (boot validate, sweep, refresh), so a boot with hundreds of
+ * sources never opens more than this many handles (no EMFILE).
+ *
+ * The calls used to run one after another: about 2,100 awaits at boot on mai
+ * (242 sources, 772 entries), each waiting a whole event-loop turn behind the
+ * boot's other work, so a 240-of-242-reused warm boot took 32-50 s.
+ */
+export const SCAN_MAX_FS_IN_FLIGHT = 32;
+
+/**
+ * The slot count is per process, not per module graph: the plugin reaches
+ * this module through its own graph (see wiring.ts), and two limiters would
+ * double the cap.
+ */
+const fsLimiter = resolveGlobalSingleton(Symbol.for("player-one.agents.skills.catalog.fs-limiter"), () => ({
+  inFlight: 0,
+  waiters: [] as Array<() => void>,
+}));
+
+/** Runs one filesystem call inside the shared slot bound. */
+async function withFsSlot<T>(op: () => Promise<T>): Promise<T> {
+  if (fsLimiter.inFlight < SCAN_MAX_FS_IN_FLIGHT) {
+    fsLimiter.inFlight += 1;
+  } else {
+    // The releasing call hands its slot straight to us; inFlight is unchanged.
+    await new Promise<void>((resolve) => fsLimiter.waiters.push(resolve));
+  }
+  try {
+    return await op();
+  } finally {
+    const next = fsLimiter.waiters.shift();
+    if (next) {
+      next();
+    } else {
+      fsLimiter.inFlight -= 1;
+    }
+  }
+}
 
 /** Filesystem work counters for skill-catalog scan tests and probes. */
 export const skillCatalogScanCounters = {
@@ -50,7 +92,7 @@ export type RootDirStamp =
 export async function statSourceRoot(rootDir: string): Promise<RootDirStamp> {
   skillCatalogScanCounters.rootStats += 1;
   try {
-    const st = await fsp.stat(rootDir);
+    const st = await withFsSlot(() => fsp.stat(rootDir));
     if (!st.isDirectory()) {
       return { exists: false };
     }
@@ -95,7 +137,7 @@ export function sameRootDirStamp(
 /** Realpath containment: the resolved file must stay inside the root. */
 async function containedRealPath(rootReal: string, candidate: string): Promise<string | null> {
   try {
-    const real = await fsp.realpath(candidate);
+    const real = await withFsSlot(() => fsp.realpath(candidate));
     return real === rootReal || real.startsWith(rootReal + path.sep) ? real : null;
   } catch {
     return null;
@@ -117,14 +159,21 @@ export function normalizeTagList(raw: string | undefined): string[] {
     .filter(Boolean);
 }
 
-async function statOrNull(p: string): Promise<{ mtimeMs: number; size: number } | null> {
+async function statOrNull(p: string): Promise<FileStamp | null> {
   skillCatalogScanCounters.fileStats += 1;
   try {
-    const st = await fsp.stat(p);
+    const st = await withFsSlot(() => fsp.stat(p));
     return st.isFile() ? { mtimeMs: st.mtimeMs, size: st.size } : null;
   } catch {
     return null;
   }
+}
+
+type FileStamp = { mtimeMs: number; size: number };
+
+/** One child's part of a source signature; scan and signature share it so they cannot drift. */
+function signaturePart(name: string, skill: FileStamp | null, notes: FileStamp | null): string {
+  return `${name}:${skill ? `${skill.mtimeMs}:${skill.size}` : "-"}:${notes ? `${notes.mtimeMs}:${notes.size}` : "-"}`;
 }
 
 /**
@@ -136,7 +185,7 @@ export async function computeSourceSignature(rootDir: string): Promise<string> {
   let names: string[];
   skillCatalogScanCounters.rootReads += 1;
   try {
-    const dirents = await fsp.readdir(rootDir, { withFileTypes: true });
+    const dirents = await withFsSlot(() => fsp.readdir(rootDir, { withFileTypes: true }));
     names = dirents
       .filter((d) => d.isDirectory() && !d.name.startsWith("."))
       .map((d) => d.name)
@@ -145,14 +194,17 @@ export async function computeSourceSignature(rootDir: string): Promise<string> {
   } catch {
     return md5("absent");
   }
-  const parts: string[] = [];
-  for (const name of names) {
-    const skill = await statOrNull(path.join(rootDir, name, "SKILL.md"));
-    const notes = await statOrNull(path.join(rootDir, name, "NOTES.md"));
-    parts.push(
-      `${name}:${skill ? `${skill.mtimeMs}:${skill.size}` : "-"}:${notes ? `${notes.mtimeMs}:${notes.size}` : "-"}`,
-    );
-  }
+  // Children stat concurrently (bounded by withFsSlot); parts keep the sorted
+  // name order, so the signature is the same string the sequential walk made.
+  const parts = await Promise.all(
+    names.map(async (name) => {
+      const [skill, notes] = await Promise.all([
+        statOrNull(path.join(rootDir, name, "SKILL.md")),
+        statOrNull(path.join(rootDir, name, "NOTES.md")),
+      ]);
+      return signaturePart(name, skill, notes);
+    }),
+  );
   return md5(parts.join("|"));
 }
 
@@ -167,7 +219,7 @@ export async function scanSourceRoot(rootDir: string, ref: SkillSourceRef): Prom
   let names: string[] = [];
   skillCatalogScanCounters.rootReads += 1;
   try {
-    const dirents = await fsp.readdir(rootDir, { withFileTypes: true });
+    const dirents = await withFsSlot(() => fsp.readdir(rootDir, { withFileTypes: true }));
     names = dirents
       .filter((d) => d.isDirectory() && !d.name.startsWith("."))
       .map((d) => d.name)
@@ -178,57 +230,72 @@ export async function scanSourceRoot(rootDir: string, ref: SkillSourceRef): Prom
   }
   let rootReal: string | null = null;
   try {
-    rootReal = await fsp.realpath(rootDir);
+    rootReal = await withFsSlot(() => fsp.realpath(rootDir));
   } catch {
     rootReal = null;
   }
-  const sigParts: string[] = [];
-  for (const name of names) {
-    const dir = path.join(rootDir, name);
-    const skillFile = path.join(dir, "SKILL.md");
-    const skillStat = await statOrNull(skillFile);
-    const notesPath = path.join(dir, "NOTES.md");
-    const notesStat = await statOrNull(notesPath);
-    if (notesStat) {
-      noteHomes.set(name, { path: notesPath, mtimeMs: notesStat.mtimeMs, size: notesStat.size });
-    }
-    // Admission guards decide catalog ENTRY only; the signature parts below
-    // always use the raw stat, so computeSourceSignature (guard-free) and this
-    // scan can never desynchronize into a rescan loop over a guarded skill.
-    let admitted = skillStat;
-    if (admitted && admitted.size > SCAN_MAX_SKILL_FILE_BYTES) {
-      admitted = null;
-    }
-    if (admitted && rootReal && !(await containedRealPath(rootReal, skillFile))) {
-      admitted = null;
-    }
-    if (admitted) {
-      let content: string;
-      skillCatalogScanCounters.fileReads += 1;
-      try {
-        content = await fsp.readFile(skillFile, "utf8");
-      } catch {
-        content = "";
+  // Each child is read concurrently (bounded by withFsSlot), but within one
+  // child the steps stay in order: its SKILL.md is read only after its own
+  // size and realpath containment checks pass. Results are then folded in the
+  // sorted name order, so entries, note homes and the signature come out as
+  // the sequential walk made them.
+  const children = await Promise.all(
+    names.map(async (name) => {
+      const dir = path.join(rootDir, name);
+      const skillFile = path.join(dir, "SKILL.md");
+      const notesPath = path.join(dir, "NOTES.md");
+      const [skillStat, notesStat] = await Promise.all([statOrNull(skillFile), statOrNull(notesPath)]);
+      // Admission guards decide catalog ENTRY only; the signature part always
+      // uses the raw stat, so computeSourceSignature (guard-free) and this
+      // scan can never desynchronize into a rescan loop over a guarded skill.
+      let admitted = skillStat;
+      if (admitted && admitted.size > SCAN_MAX_SKILL_FILE_BYTES) {
+        admitted = null;
       }
-      const fm = parseFrontmatter(content);
-      entries.push({
-        name: fm.name?.trim() || name,
-        source: ref,
-        skillFile,
-        dir,
-        description: fm.description?.trim() ?? "",
-        emoji: fm.emoji?.trim() || undefined,
-        tags: normalizeTagList(fm.tags),
-        tier: fm.tier?.trim() || undefined,
-        parent: fm.parent?.trim() || undefined,
-        frontmatter: fm,
-        mtimeMs: admitted.mtimeMs,
-        size: admitted.size,
+      if (admitted && rootReal && !(await containedRealPath(rootReal, skillFile))) {
+        admitted = null;
+      }
+      let entry: CatalogEntry | null = null;
+      if (admitted) {
+        let content: string;
+        skillCatalogScanCounters.fileReads += 1;
+        try {
+          content = await withFsSlot(() => fsp.readFile(skillFile, "utf8"));
+        } catch {
+          content = "";
+        }
+        const fm = parseFrontmatter(content);
+        entry = {
+          name: fm.name?.trim() || name,
+          source: ref,
+          skillFile,
+          dir,
+          description: fm.description?.trim() ?? "",
+          emoji: fm.emoji?.trim() || undefined,
+          tags: normalizeTagList(fm.tags),
+          tier: fm.tier?.trim() || undefined,
+          parent: fm.parent?.trim() || undefined,
+          frontmatter: fm,
+          mtimeMs: admitted.mtimeMs,
+          size: admitted.size,
+        };
+      }
+      return { name, notesPath, notesStat, entry, sigPart: signaturePart(name, skillStat, notesStat) };
+    }),
+  );
+  const sigParts: string[] = [];
+  for (const child of children) {
+    if (child.notesStat) {
+      noteHomes.set(child.name, {
+        path: child.notesPath,
+        mtimeMs: child.notesStat.mtimeMs,
+        size: child.notesStat.size,
       });
     }
-    sigParts.push(
-      `${name}:${skillStat ? `${skillStat.mtimeMs}:${skillStat.size}` : "-"}:${notesStat ? `${notesStat.mtimeMs}:${notesStat.size}` : "-"}`,
-    );
+    if (child.entry) {
+      entries.push(child.entry);
+    }
+    sigParts.push(child.sigPart);
   }
   return { entries, noteHomes, signature: md5(sigParts.join("|")) };
 }

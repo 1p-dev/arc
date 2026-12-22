@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { SessionEntry } from "../../config/sessions.js";
-import { isAgentIdDerivedFromAcpSessionKey } from "./agent.js";
+import { agentHandlers, isAgentIdDerivedFromAcpSessionKey } from "./agent.js";
+import type { GatewayRequestHandlerOptions } from "./types.js";
 
 function acpEntry(agent: string): SessionEntry {
   return {
@@ -41,5 +42,33 @@ describe("isAgentIdDerivedFromAcpSessionKey", () => {
       false,
     );
     expect(isAgentIdDerivedFromAcpSessionKey("engram", "agent:engram:acp:abc", acpEntry("engram"))).toBe(false);
+  });
+
+  it("refuses sessionOverrides.runOn when agent request omits sessionKey rather than running natively", async () => {
+    const response = await new Promise<{ ok: boolean; error?: { message?: string } }>((resolve) => {
+      void agentHandlers.agent({
+        req: { type: "req", id: "1", method: "agent", params: {} },
+        params: {
+          message: "hello",
+          idempotencyKey: "idem-no-session-key",
+          sessionOverrides: { runOn: "claude" },
+        },
+        client: {
+          connect: {
+            client: { id: "player-one-control-ui", version: "1.0.0", platform: "web", mode: "ui" },
+            role: "operator",
+            scopes: ["operator.admin"],
+          },
+        } as unknown as GatewayRequestHandlerOptions["client"],
+        isWebchatConnect: () => false,
+        respond: (ok: boolean, _payload?: unknown, error?: { message?: string }) => resolve({ ok, error }),
+        context: {
+          dedupe: new Map(),
+          logGateway: { info: () => {}, warn: () => {}, error: () => {} },
+        } as unknown as GatewayRequestHandlerOptions["context"],
+      });
+    });
+    expect(response.ok).toBe(false);
+    expect(response.error?.message).toContain("Nothing was started");
   });
 });

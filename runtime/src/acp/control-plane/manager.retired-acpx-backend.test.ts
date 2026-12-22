@@ -16,19 +16,18 @@ const KEY = "agent:claude:acp:retired-acpx-1";
 vi.mock("../runtime/session-meta.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../runtime/session-meta.js")>()),
   listAcpSessionEntries: async () => [],
-  readAcpSessionEntry: (params: { sessionKey: string }) => ({
-    sessionKey: params.sessionKey,
-    storeSessionKey: params.sessionKey,
-    entry: {},
-    acp: {
+  readAcpSessionEntry: (params: { sessionKey: string }) => {
+    const acp = {
       backend: "acpx",
       agent: "claude",
       runtimeSessionName: "runtime-1",
       mode: "persistent",
       state: "idle",
       lastActivityAt: Date.now(),
-    } satisfies SessionAcpMeta,
-  }),
+    } satisfies SessionAcpMeta;
+    // The manager reads the row's `entry.acp` (`resolveSession`), as the real read returns it (`session-meta.ts`).
+    return { sessionKey: params.sessionKey, storeSessionKey: params.sessionKey, entry: { acp }, acp };
+  },
   upsertAcpSessionMeta: async () => null,
 }));
 
@@ -40,6 +39,7 @@ vi.mock("./harness-endpoint.runtime.js", () => ({
   readHarnessEndpointModels: async () => ({ main: "claude-opus-5-5", served: [] }),
   ensureHarnessSessionKey: async () => ({ keyId: "ak_test" }),
   endTakenHarnessSessionKey: async () => {},
+  checkHarnessSessionPoolAllowed: async () => ({ ok: true }),
 }));
 
 // The config as those installs hold it.

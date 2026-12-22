@@ -1,7 +1,17 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  recordNodeProcessStreamObservedLimit,
+  resetNodeProcessStreamsForTests,
+  resolveNodeProcessStreamLimit,
+} from "../infra/node-process-streams.js";
 import { harnessComputerDeps } from "./harness-computer-deps.js";
+import { teardownNodeConnection } from "./node-connection-teardown.js";
 import { NodeRegistry } from "./node-registry.js";
 import type { GatewayWsClient } from "./server/ws-types.js";
+
+afterEach(() => {
+  resetNodeProcessStreamsForTests();
+});
 
 /**
  * A node connection, reduced to what the registry reads: the connection id, the
@@ -91,6 +101,38 @@ describe("NodeRegistry reconnect window", () => {
 
     expect(row.connected).toBe(true);
     expect(row.caps).toContain("sidekick.mode:full");
+  });
+
+  it("clears a stale refusal-observed stream limit when a newer connection supersedes an old socket", () => {
+    const registry = new NodeRegistry();
+    const computerDeps = harnessComputerDeps(registry);
+
+    registry.register(
+      nodeClient({ connId: "conn-old", deviceId: "workstation1", caps: ["sidekick.process:stream"] }),
+      {},
+    );
+    recordNodeProcessStreamObservedLimit("workstation1", 8);
+    expect(resolveNodeProcessStreamLimit("workstation1", computerDeps.facts("workstation1").streamLimit)).toBe(8);
+
+    // Sidekick restarts on a new socket advertising a raised limit before the old socket closes.
+    registry.register(
+      nodeClient({
+        connId: "conn-new",
+        deviceId: "workstation1",
+        caps: ["sidekick.process:stream", "sidekick.process:stream-limit:48"],
+      }),
+      {},
+    );
+    expect(
+      teardownNodeConnection({
+        connId: "conn-old",
+        nodeRegistry: registry,
+        nodeUnsubscribeAll: () => {},
+      }),
+    ).toBeNull();
+
+    expect(computerDeps.facts("workstation1").streamLimit).toBe(48);
+    expect(resolveNodeProcessStreamLimit("workstation1", computerDeps.facts("workstation1").streamLimit)).toBe(48);
   });
 });
 

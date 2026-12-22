@@ -240,6 +240,17 @@ export type SignInReauthResponse = {
   message?: string;
 };
 
+export type ConfirmSignInIdentityRefused = { ok: false; code?: string; message: string };
+
+export type ConfirmSignInIdentityResponse = { ok: true } | ConfirmSignInIdentityRefused;
+
+/** Narrows a confirm response to its refusal (the UI builds without strictNullChecks, so `!res.ok` alone doesn't). */
+export function isConfirmSignInIdentityRefused(
+  res: ConfirmSignInIdentityResponse,
+): res is ConfirmSignInIdentityRefused {
+  return res.ok === false;
+}
+
 // ── Item 5: harnesses.quota.get / harnesses.quota.refresh (plan.md) ─────────
 
 export type MachineQuotaBucket = {
@@ -325,6 +336,11 @@ export interface HarnessManagerDataSource {
     nodeId?: string;
     storeId: string;
   }): Promise<SignInReauthResponse>;
+  confirmIdentity?(params: {
+    harness: string;
+    machine: string;
+    storeId: string;
+  }): Promise<ConfirmSignInIdentityResponse>;
   getQuota(
     harness: string,
     opts?: { nodeId?: string; storeId?: string },
@@ -409,6 +425,19 @@ export function createGatewayHarnessManagerSource(gw: RequestGateway): HarnessMa
         nodeId: "",
         storeId: params.storeId,
       }) as SignInReauthResponse;
+    },
+    async confirmIdentity(params) {
+      const res = await gw.request("harnesses.signIns.confirmIdentity", params);
+      if (!res?.ok) {
+        const code = (res?.payload as { code?: string } | undefined)?.code;
+        const msg = (res?.error as { message?: string } | undefined)?.message;
+        return {
+          ok: false as const,
+          ...(typeof code === "string" && code ? { code } : {}),
+          message: msg ?? "Could not confirm this account.",
+        };
+      }
+      return { ok: true as const };
     },
     getQuota: (harness, opts) =>
       requestOptional<HarnessesQuotaResponse>(gw, "harnesses.quota.get", {

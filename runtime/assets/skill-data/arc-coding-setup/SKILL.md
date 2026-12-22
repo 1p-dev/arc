@@ -1,13 +1,11 @@
 ---
 name: arc-coding-setup
-description: "Experimental: arcs are not in production use yet. Getting an arc's repos ready before any autonomous coding: who does it, sized to the work, what is missing, the audit of any rules and orchestration, the checklist each repo passes on evidence, and the readiness report that hands over to training. Load from arc-setup when the work is code."
+description: "Getting an arc's repos ready before any autonomous coding: who does it, sized to the work, what is missing, the audit of any rules and orchestration, the checklist each repo passes on evidence, and the readiness report that hands over to training. Load from arc-setup when the work is code."
 tier: deferred
 tags: [arc, coding, setup, readiness, repository, agents-md, dev-skills, build, ci, memory, audit, rules]
 ---
 
 # Getting repos ready for autonomous coding
-
-> **Experimental: arcs are not in production use yet.**
 
 Arc does not do autonomous coding on a repo until it is ready: a pass on every line of the checklist below. Every repo also waits for its index: testing it or coding in it before the index is finished and healthy is forbidden.
 
@@ -19,7 +17,7 @@ Arc does not do autonomous coding on a repo until it is ready: a pass on every l
 - The owner confirms before anything changes. Keep reports to them short, like a normal chat: no walls of text.
 - A repo passes on evidence, a link or result per line. A session that did not do the setup checks it and confirms the pass.
 - A repo not ready gets no coding division; the operator may still work on it.
-- **Creating a repo:** ask whoever owns indexing (usually Ops) to index it and connect its memory space before any code goes in.
+- **Creating a repo:** ask whoever owns indexing to index it and connect its memory space before any code goes in.
 - When every repo passes, the worker writes the readiness report (checklists with evidence, agreed rules, memory lists) and saves its lessons; setup ends. Training starts from that report. Only then, if its context is 70% full or more, the worker compacts: an Arc session with `subagents` `compact`; a harness, which cannot compact itself on demand, by its own automatic compaction.
 
 ## What's missing

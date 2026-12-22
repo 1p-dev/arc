@@ -264,6 +264,9 @@ export async function resolveCronModelSelection(
   // a Default order set to Auto pick serves its own first model here: a
   // scheduled job never asks the decision model (Frank, 2026-11-16).
   const route = resolveRoute({ cfg: params.cfgWithAgentDefaults, context: params.routingContext });
+  if (route.source === "none" && route.poolRefused) {
+    return { ok: false, error: route.reason };
+  }
   const resolvedDefault = route.primary;
   // The provider a bare pin is read against: the route's. With none (no
   // provider connected), a bare id resolves through the catalogue.

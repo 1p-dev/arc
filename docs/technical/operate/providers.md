@@ -331,7 +331,7 @@ To ask an installation what it can actually dispatch, without spending an agent 
 
 ## Add a provider the runtime does not know
 
-This is development work rather than configuration. The procedure lives in the `provider-onboarding` dev-skill, with the per-model rules in `models-runbook`. In outline:
+This is development work rather than configuration. In outline:
 
 1. Rescan the provider's own model and pricing pages before writing a row. The existing rows and your training data are both presumed stale.
 2. Add the provider's file under `runtime/src/catalog/models/` and list it in `index.jsonc`. It carries the provider's `links` and `account` block; `billing`, which agrees with the account block; `speedSource`, where its speeds come from; and rows with a complete `cost` in USD per million tokens, `contextWindow` as served on that surface, capability grades, `grades` with the row's `family`, an honest `effort` spec and exactly one `recommended: true` row. Raise the revision and relock, as the runbook says.

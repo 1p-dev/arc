@@ -604,6 +604,9 @@ export function startWorkspaceWatcher(
     },
   });
 
+  /** Fold projects this watcher found gone (`queueCatchupFoldReindexes`), by endpoint. */
+  const goneFoldProjects = new Set<string>();
+
   /**
    * Queue one bounded incremental (`force: false`) Fold reindex per affected
    * Fold project under `root`. When `failedBindings` is supplied (from a
@@ -682,7 +685,7 @@ export function startWorkspaceWatcher(
       return deps.queueIncrementalFoldReindex(root, ids);
     }
 
-    const { getFoldClient, isFoldConfigured } = await import("../knowledge/fold-client.js");
+    const { getFoldBaseUrl, getFoldClient, isFoldConfigured } = await import("../knowledge/fold-client.js");
     if (!isFoldConfigured()) {
       return true;
     }
@@ -691,25 +694,16 @@ export function startWorkspaceWatcher(
       return true;
     }
     const { reindexFoldProject } = await import("../knowledge/fold-runtime/reindex.js");
+    const { markFoldProjectSourcesMissing } = await import("../context-sources/availability.js");
 
-    let allQueued = true;
-    const CONCURRENCY = 2;
-    for (let i = 0; i < ids.length; i += CONCURRENCY) {
-      const slice = ids.slice(i, i + CONCURRENCY);
-      const results = await Promise.allSettled(
-        slice.map((projectId) => reindexFoldProject(client, projectId, { force: false })),
-      );
-      for (let j = 0; j < results.length; j++) {
-        const res = results[j];
-        if (res.status === "rejected") {
-          allQueued = false;
-          logger?.warn?.(
-            `[workspace-watcher] catch-up incremental reindex failed for project=${slice[j]}: ${res.reason instanceof Error ? res.reason.message : String(res.reason)}`,
-          );
-        }
-      }
-    }
-    return allQueued;
+    return queueCatchupFoldReindexes({
+      projectIds: ids,
+      endpointUrl: getFoldBaseUrl() ?? "",
+      reindex: (projectId) => reindexFoldProject(client, projectId, { force: false }),
+      goneProjects: goneFoldProjects,
+      markMissing: markFoldProjectSourcesMissing,
+      logger,
+    });
   }
 
   function rebuildWatcherIndex(root: string): void {
@@ -1528,4 +1522,72 @@ export function startWorkspaceWatcher(
       };
     },
   };
+}
+
+/**
+ * Did Fold answer that the project does not exist? Only its own "Project not
+ * found" 404 counts: an outage, a timeout or a route an older Fold lacks says
+ * nothing about whether the project is still there.
+ */
+function isFoldProjectNotFound(error: unknown): boolean {
+  return (
+    error instanceof Error && (error as { status?: unknown }).status === 404 && /project not found/i.test(error.message)
+  );
+}
+
+/**
+ * Queue one incremental Fold reindex per project for a watcher catch-up, two
+ * at a time. Returns false while any project still needs another try, which
+ * keeps the watcher's snapshot frozen and its retry (backing off to 10 min)
+ * running.
+ *
+ * A project Fold reports gone is not a failure to retry: before this, a
+ * workspace bound to a deleted Fold project was retried every backoff step
+ * for as long as the gateway ran. It is logged once, its sources on this
+ * endpoint are marked `missing` (`markFoldProjectSourcesMissing`), and later
+ * catch-ups skip it until a restart. The availability sweep still re-reads
+ * the project list and puts a source that comes back to `ok`.
+ */
+export async function queueCatchupFoldReindexes(params: {
+  projectIds: readonly string[];
+  /** The endpoint the reindex calls go to. */
+  endpointUrl: string;
+  reindex: (projectId: string) => Promise<unknown>;
+  /** Projects found gone so far, kept by the caller across catch-ups. */
+  goneProjects: Set<string>;
+  markMissing: (projectId: string, endpointUrl: string) => unknown;
+  logger?: PluginLogger;
+}): Promise<boolean> {
+  const goneKey = (projectId: string) => `${params.endpointUrl}\n${projectId}`;
+  const ids = params.projectIds.filter((projectId) => !params.goneProjects.has(goneKey(projectId)));
+  let allQueued = true;
+  const CONCURRENCY = 2;
+  for (let i = 0; i < ids.length; i += CONCURRENCY) {
+    const slice = ids.slice(i, i + CONCURRENCY);
+    const results = await Promise.allSettled(slice.map((projectId) => params.reindex(projectId)));
+    for (let j = 0; j < results.length; j++) {
+      const res = results[j];
+      if (res.status === "fulfilled") {
+        continue;
+      }
+      const projectId = slice[j];
+      if (isFoldProjectNotFound(res.reason)) {
+        params.goneProjects.add(goneKey(projectId));
+        try {
+          params.markMissing(projectId, params.endpointUrl);
+        } catch {
+          // Best effort: the availability sweep marks it on its next run.
+        }
+        params.logger?.warn?.(
+          `[workspace-watcher] Fold project=${projectId} no longer exists (404); catch-up reindex skips it until restart and its source is marked missing`,
+        );
+        continue;
+      }
+      allQueued = false;
+      params.logger?.warn?.(
+        `[workspace-watcher] catch-up incremental reindex failed for project=${projectId}: ${res.reason instanceof Error ? res.reason.message : String(res.reason)}`,
+      );
+    }
+  }
+  return allQueued;
 }

@@ -1,9 +1,9 @@
 import { useCallback } from "react";
-import { Navigate, useNavigate, useParams } from "react-router-dom";
+import { Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
 import { LayoutDashboard, Loader2 } from "lucide-react";
 import EmptyState from "@/components/EmptyState";
 import { EditablePageView } from "@/components/pages/EditablePageView";
-import { DEFAULT_DASHBOARD_PAGE_ID, pageHref } from "@/components/pages/page-types";
+import { DEFAULT_DASHBOARD_PAGE_ID, pageHref, readPageTabParam } from "@/components/pages/page-types";
 import { useAppPages } from "@/components/pages/useAppPages";
 import { Button } from "@/components/ui/button";
 
@@ -13,8 +13,10 @@ import { Button } from "@/components/ui/button";
  */
 export default function CustomPage() {
   const navigate = useNavigate();
+  const { search } = useLocation();
   const { pageId, itemId } = useParams<{ pageId?: string; itemId?: string }>();
   const { pages, ready, isPending } = useAppPages();
+  const initialTab = readPageTabParam(search);
 
   const page = pageId ? pages.find((entry) => entry.id === pageId) ?? null : null;
   const firstId = page?.items[0]?.id;
@@ -29,7 +31,7 @@ export default function CustomPage() {
   );
 
   if (pageId === DEFAULT_DASHBOARD_PAGE_ID) {
-    return <Navigate to={pageHref(DEFAULT_DASHBOARD_PAGE_ID, itemId)} replace />;
+    return <Navigate to={`${pageHref(DEFAULT_DASHBOARD_PAGE_ID, itemId)}${search}`} replace />;
   }
 
   if (!page) {
@@ -63,6 +65,7 @@ export default function CustomPage() {
       displayPage={page}
       storedPage={page}
       activeItemId={activeId}
+      initialTab={initialTab}
       onSelectItem={handleSelectItem}
     />
   );

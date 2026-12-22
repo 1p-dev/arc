@@ -6,6 +6,7 @@ import { NOT_AGENTIC_INFO } from "@/components/ModelCapabilityBadges";
 import { ModelInfoModal } from "@/components/ModelInfoModal";
 import { ModelPickerModal } from "@/components/ModelPickerModal";
 import { EffortButton } from "@/components/routing-list/EffortButton";
+import { RunOnButton } from "@/components/routing-list/RunOnButton";
 import { needsOkReason } from "@/components/routing-list/copy";
 import { NeedsOkBadge } from "@/components/routing-list/NeedsOkAllow";
 import { RoutingList } from "@/components/routing-list/RoutingList";
@@ -17,7 +18,12 @@ import { Button } from "@/components/ui/button";
 import { Notice, NoticeEnd, NoticeText, NoticeTitle } from "@/components/ui/notice";
 import { useGateway } from "@/gateway/hooks";
 import type { RoutingUnavailableModel } from "@/gateway/routing";
-import { formatChainEntry, isChainEntryThinkingLevel, splitTrailingThinkingLevel } from "@/lib/chainEntry";
+import {
+  formatChainEntry,
+  isChainEntryThinkingLevel,
+  splitTrailingThinkingLevel,
+  type ChainEntryHarness,
+} from "@/lib/chainEntry";
 import {
   findPinnedProviderRow,
   formatPinnedAccountLabel,
@@ -106,6 +112,12 @@ interface ModelRoutingEditorProps {
    * (a harness fails over between accounts) turns it off, since the notice would say the turn stops when it does not.
    */
   showNoFailoverNotice?: boolean;
+  /**
+   * Show the per-entry "Run on" harness selector beside effort on each row.
+   * Enabled only in Routing & Models rule entries; other callers omit it while
+   * existing harness preferences on entries remain preserved through every edit.
+   */
+  showRunOn?: boolean;
 }
 
 
@@ -140,6 +152,7 @@ export function ModelRoutingEditor({
   onRowDragMove,
   onRowDragRelease,
   showNoFailoverNotice = true,
+  showRunOn = false,
 }: ModelRoutingEditorProps) {
   const [showPicker, setShowPicker] = useState(false);
   // Models a change would have put where this chain refuses them, shown with the way on.
@@ -236,8 +249,22 @@ export function ModelRoutingEditor({
 
   const handlePickerSelect = (modelId: string) => {
     setShowPicker(false);
-    // Uniqueness by RESOLVED model: "provider/id" and a bare "id" naming one catalogue row never coexist.
-    if (modelList.some((existing) => keyOf(existing) === keyOf(modelId))) return;
+    // When Run on is enabled, the same model may appear more than once so each
+    // row can target a different harness in order. Otherwise deduplicate by
+    // resolved model + harness so distinct harnesses still coexist.
+    if (!showRunOn) {
+      const incomingHarness = splitTrailingThinkingLevel(modelId).harness ?? null;
+      const incomingKey = keyOf(modelId);
+      if (
+        modelList.some(
+          (existing) =>
+            keyOf(existing) === incomingKey &&
+            (splitTrailingThinkingLevel(existing).harness ?? null) === incomingHarness,
+        )
+      ) {
+        return;
+      }
+    }
     const next = [...modelList, modelId];
     // The default order uses every row by itself, so adding a model there is the operator's yes for it.
     if (chainKind === "default" && onSetSwitch && allowWrite(resolveModel(modelId)) !== undefined) {
@@ -455,11 +482,22 @@ export function ModelRoutingEditor({
   const rawById = new Map(rows.map((row, index) => [row.id, modelList[index]]));
 
   const setLevel = (index: number, level: string | null) => {
-    const entry = splitTrailingThinkingLevel(modelList[index]);
     onChange(
       modelList.map((raw, j) =>
-        j === index ? formatChainEntry(entry.ref, level && isChainEntryThinkingLevel(level) ? level : null) : raw,
+        j === index
+          ? formatChainEntry(raw, level && isChainEntryThinkingLevel(level) ? level : null)
+          : raw,
       ),
+    );
+  };
+
+  const setHarness = (index: number, harness: ChainEntryHarness | null) => {
+    onChange(
+      modelList.map((raw, j) => {
+        if (j !== index) return raw;
+        const entry = splitTrailingThinkingLevel(raw);
+        return formatChainEntry(raw, entry.thinking ?? null, harness);
+      }),
     );
   };
 
@@ -473,6 +511,19 @@ export function ModelRoutingEditor({
         spec={resolveModel(raw)?.effort}
         level={entry.thinking ?? null}
         onChange={(level) => setLevel(index, level)}
+        disabled={saving}
+      />
+    );
+  };
+
+  const runOnControl = (row: RoutingRow, index: number) => {
+    const raw = modelList[index];
+    const entry = splitTrailingThinkingLevel(raw);
+    return (
+      <RunOnButton
+        modelName={row.name}
+        harness={entry.harness ?? null}
+        onChange={(harness) => setHarness(index, harness)}
         disabled={saving}
       />
     );
@@ -525,7 +576,18 @@ export function ModelRoutingEditor({
           onDragMove={onRowDragMove ? (row, pointer) => onRowDragMove(rawById.get(row.id) as string, pointer) : undefined}
           onDragRelease={onRowDragRelease ? (row, pointer) => onRowDragRelease(rawById.get(row.id) as string, pointer) : undefined}
           onChange={(next) => commit(next.map((row) => rawById.get(row.id) as string))}
-          renderControls={(row, context) => (notConnectedIds.has(row.id) ? null : effortControl(row, context.index))}
+          renderControls={(row, context) => {
+            const effort = notConnectedIds.has(row.id) ? null : effortControl(row, context.index);
+            const runOn = showRunOn ? runOnControl(row, context.index) : null;
+            if (!runOn) return effort;
+            if (!effort) return runOn;
+            return (
+              <>
+                {runOn}
+                {effort}
+              </>
+            );
+          }}
           onOpen={(row) => setInfoModelId(rawById.get(row.id) ?? null)}
           onRemove={(row) => {
             const index = rows.findIndex((r) => r.id === row.id);

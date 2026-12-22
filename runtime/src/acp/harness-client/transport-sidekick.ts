@@ -57,6 +57,43 @@ export class SidekickTransportRefusal extends Error {
   }
 }
 
+/**
+ * Why a harness's process stream ended, for the failure its turn reports, when the exit code alone would read
+ * "code none": the link to the computer was lost, or Sidekick there ended it. Undefined for an exit with a code, and
+ * for an end this gateway asked for (`killed`) or one it cannot name, which keep the exit-code wording. Only the
+ * computer's display name goes in, never a node, stream or lease id.
+ */
+/** Longest computer name an end reason carries. */
+const MAX_COMPUTER_NAME_CHARS = 80;
+
+/** The computer's display name for an end reason: one line, at most 80 characters, "the computer" when empty. */
+export function computerNameForReason(displayName: string): string {
+  const name = displayName.replace(/\s+/g, " ").trim();
+  if (!name) {
+    return "the computer";
+  }
+  return name.length > MAX_COMPUTER_NAME_CHARS ? `${name.slice(0, MAX_COMPUTER_NAME_CHARS - 1)}…` : name;
+}
+
+export function describeSidekickStreamEnd(reason: string | undefined, computer: string): string | undefined {
+  switch (reason) {
+    case "lost":
+    case "stream-unknown":
+      return `the link to Sidekick on ${computer} was lost`;
+    case "broken":
+      return `the process stream from Sidekick on ${computer} broke`;
+    case "lease-expired":
+      return `Sidekick on ${computer} ended it: its lease expired (the gateway stopped renewing it)`;
+    case "access-withdrawn":
+      return `Sidekick on ${computer} ended it: Full access was withdrawn`;
+    case "disowned":
+    case "stopped":
+      return `Sidekick on ${computer} ended it (${reason})`;
+    default:
+      return undefined;
+  }
+}
+
 export class SidekickTransport implements AcpTransport {
   constructor(
     private readonly nodeId: string,
@@ -129,6 +166,7 @@ export class SidekickTransport implements AcpTransport {
         stdout: stream.stdout,
         stop: stream.stop,
         exited: stream.exited,
+        describeEnd: () => describeSidekickStreamEnd(stream.endReason(), computerNameForReason(name)),
         stderrTail: stream.stderrTail,
         keyFiles: { putKey: stream.putKey, removeKey: stream.removeKey },
         ...(stream.relayPath ? { relayPath: stream.relayPath } : {}),

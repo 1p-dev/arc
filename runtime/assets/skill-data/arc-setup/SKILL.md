@@ -1,6 +1,6 @@
 ---
 name: arc-setup
-description: "Experimental: arcs are not in production use yet. Setting up an arc, only once the operator has asked for one: confirming the work fits, agreeing the divisions with the operator, making the arc's repos, folders and memory spaces, finding the memory spaces they already have, and starting the operator's chat and the leads. Read arc-router first."
+description: "Setting up an arc, only once the operator has asked for one: confirming the work fits, agreeing the divisions with the operator, making the arc's repos, folders and memory spaces, finding the memory spaces they already have, and starting the operator's chat and the leads. Read arc-router first."
 tier: deferred
 tags: [arc, setup, start, interview, divisions, leads, memory, arc-repo, operator]
 disable-model-invocation: true
@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 # Setting up an arc
 
-> **Experimental: arcs are not in production use yet.** Set one up only where the operator asked for it, and tell them plainly that it is experimental before you build anything.
+Before you build anything, tell the operator plainly what it will run and cost: a check-up session every 4 days, long-lived lead sessions, coder seats where the work is code, and the accounts it draws on. Stopping an arc undoes nothing it has done. Build on their yes.
 
 You set up an arc so that it starts right, then step aside. Read `arc-router` first: you have to judge the shape from the operator's work.
 
@@ -24,7 +24,7 @@ You set up an arc so that it starts right, then step aside. Read `arc-router` fi
 ## Checklists
 
 Talking with the operator
-- [ ] Told it is experimental
+- [ ] Told what it will run and cost, and that stopping it undoes nothing
 - [ ] What they are starting, what kind of work, what finished looks like, and for how long
 - [ ] How many divisions: the parts that run side by side and keep their own list, one or many
 - [ ] Who else works on it, on their own arcs: only if so, load `arc-team-room`
@@ -41,14 +41,14 @@ The layout, confirmed before anything is built
 - [ ] The project it belongs in
 
 Building
-- [ ] When the work is code, get each repo ready first (`arc-coding-setup`); no coding division until each repo is ready.
+- [ ] When the work is code, agree where it is checked (`arc-coding`) and get each repo ready first (`arc-coding-setup`); no coding division until each repo is ready.
 - [ ] Each arc-repo made, with a README and an instructions file at its root for anyone who opens it from outside
 - [ ] Each arc-repo cloned into the project's own workspace and connected to the project as a repository memory space, so Live arc can read its tasks and decisions
 - [ ] A folder per division in it: goal (half a page), list and decisions
 - [ ] The arc's map of divisions and its decisions, at its root
 - [ ] Each new memory space made, saying what it holds
 - [ ] The memory list for each division: every space it uses, with what it is for
-- [ ] The operator's rules written, short, where each role will see them
+- [ ] The operator's rules written, short, where each role will see them, each with an empty history file beside it, where replaced rules go
 
 Starting
 - [ ] The operator's chat started, pinned with `arc-operator-chat` (`pre-compaction` and `post-compaction`), the map and the operator's rules (both `post-compaction`)

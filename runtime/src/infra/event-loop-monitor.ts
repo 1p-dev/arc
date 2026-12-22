@@ -27,7 +27,7 @@ import { takeBusiestLaneSinceLastRead } from "../process/command-queue.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { observeBootLoopLag } from "./boot-cpu-profiler.js";
 import { openLateBootStepNames } from "./boot-profiler.js";
-import { type LoopHolderActivity, takeBusiestLoopHolderSinceLastRead } from "./loop-holders.js";
+import { type LoopHolderActivity, takeLoopHoldersSinceLastRead } from "./loop-holders.js";
 import { takePeriodicTasksSinceLastRead } from "./periodic-tasks.js";
 import { maybeRollQueueReport, recordLoopBlock } from "./queue-metrics-report.js";
 import { deepestQueue } from "./queue-metrics.js";
@@ -140,6 +140,35 @@ function describeHolder(holder: LoopHolderActivity | null): string {
     return "";
   }
   return `; busiest synchronous section: ${holder.name} (${holder.holds} hold(s), ${Math.round(holder.ms)}ms)`;
+}
+
+/**
+ * How much of the block the named lane and sections account for, and how much
+ * nobody tracked, as two fields of their own.
+ *
+ * Printed only when a lane or a section was named, because that is the line that
+ * misleads: `blocked for 2231ms ... busiest synchronous section:
+ * sqlite:session-input:enqueue (2 hold(s), 28ms)` read as the enqueue's block,
+ * and the enqueue held 28 ms of it. A line that names nobody already says so.
+ *
+ * Tracked is the larger of the lane's synchronous share and the sum of every
+ * section, not their sum, because a section that ran inside a lane task is
+ * charged to both. So it is a floor, and the untracked figure a ceiling: the
+ * time no instrument can vouch for. Both are against the lag, the part of the
+ * window that was the block; sections that ran in the ordinary 200 ms of the
+ * window can push tracked past it, and untracked then reads 0.
+ */
+function describeTracked(params: {
+  lagMs: number;
+  lane: ReturnType<typeof takeBusiestLaneSinceLastRead>;
+  holders: { busiest: LoopHolderActivity | null; totalMs: number };
+}): string {
+  if (!params.lane && !params.holders.busiest) {
+    return "";
+  }
+  const trackedMs = Math.round(Math.max(params.lane?.syncMs ?? 0, params.holders.totalMs));
+  const untrackedMs = Math.max(0, params.lagMs - trackedMs);
+  return `; tracked synchronous time: ${trackedMs}ms; untracked: ${untrackedMs}ms of the ${params.lagMs}ms block`;
 }
 
 /**
@@ -280,7 +309,8 @@ export function startEventLoopMonitor(log: Pick<PluginLogger, "warn" | "info">):
     // last sampling window, not everything since the last block -- and draining
     // only the one that would have won leaves the other accumulating.
     const busiestLane = takeBusiestLaneSinceLastRead();
-    const busiestHolder = takeBusiestLoopHolderSinceLastRead();
+    const holders = takeLoopHoldersSinceLastRead();
+    const busiestHolder = holders.busiest;
     const periodicTasks = takePeriodicTasksSinceLastRead();
     const blocked = lag > EVENT_LOOP_BLOCKED_THRESHOLD_MS;
     // Both windows above are recorded at exactly two turn-time call sites, so
@@ -329,7 +359,7 @@ export function startEventLoopMonitor(log: Pick<PluginLogger, "warn" | "info">):
       // for the window to record. Where the window records one, its clause
       // already names every open step, late ones included.
       const late = boot === "" ? describeLateSteps(openLateBootStepNames()) : "";
-      const suspect = `${describeCpu({ userMs, systemMs, windowMs })}${describeLane(busiestLane)}${describeHolder(busiestHolder)}${describePeriodic(periodicTasks)}${describeDeepestQueue(guardQueueMetrics(log, now, deepestQueue, null))}${boot}${late}${steady}`;
+      const suspect = `${describeCpu({ userMs, systemMs, windowMs })}${describeLane(busiestLane)}${describeHolder(busiestHolder)}${describeTracked({ lagMs: lag, lane: busiestLane, holders })}${describePeriodic(periodicTasks)}${describeDeepestQueue(guardQueueMetrics(log, now, deepestQueue, null))}${boot}${late}${steady}`;
       log.warn(`[event-loop] blocked for ${lag}ms (check interval: ${EVENT_LOOP_CHECK_MS}ms${suspect})`);
       guardQueueMetrics(
         log,
