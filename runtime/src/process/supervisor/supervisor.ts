@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { getShellConfig } from "../../agents/shell-utils.js";
+import { isValidExecScopeUnitName, stopExecSystemdScope } from "../../infra/exec-systemd-scope.js";
 import { maskSecretShapes } from "../../infra/redact-command-text.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { createGuardedTreeSampler, type GuardedTreeSample, type TreeMemoryMeasure } from "../process-tree-memory.js";
@@ -13,6 +14,8 @@ const log = createSubsystemLogger("process/supervisor");
 type ActiveRun = {
   run: ManagedRun;
   scopeKey?: string;
+  systemdScopeUnit?: string;
+  stopByScopeUnit?: () => Promise<boolean>;
 };
 
 function clampTimeout(value?: number): number | undefined {
@@ -85,18 +88,52 @@ export function createProcessSupervisor(options?: {
     }
   };
 
+  const stopScopedRuns = async (opts?: { waitMs?: number }): Promise<string[]> => {
+    const waitMs = Math.max(0, Math.floor(opts?.waitMs ?? 2_000));
+    const entries: Array<{ scopeUnit: string; stop: () => Promise<boolean> }> = [];
+    for (const entry of active.values()) {
+      if (entry.systemdScopeUnit && entry.stopByScopeUnit) {
+        entries.push({ scopeUnit: entry.systemdScopeUnit, stop: entry.stopByScopeUnit });
+      }
+    }
+    if (entries.length === 0) {
+      return [];
+    }
+    const stopAll = Promise.allSettled(entries.map((entry) => entry.stop()));
+    if (waitMs > 0) {
+      let timer: NodeJS.Timeout | undefined;
+      try {
+        await Promise.race([
+          stopAll,
+          new Promise<void>((resolve) => {
+            timer = setTimeout(resolve, waitMs);
+            timer.unref?.();
+          }),
+        ]);
+      } finally {
+        if (timer) {
+          clearTimeout(timer);
+        }
+      }
+    }
+    return entries.map((entry) => entry.scopeUnit);
+  };
+
   const spawn = async (input: SpawnInput): Promise<ManagedRun> => {
     const runId = input.runId?.trim() || crypto.randomUUID();
     if (input.replaceExistingScope && input.scopeKey?.trim()) {
       cancelScope(input.scopeKey, "manual-cancel");
     }
     const startedAtMs = Date.now();
+    const validScopeUnit = isValidExecScopeUnitName(input.systemdScopeUnit) ? input.systemdScopeUnit : undefined;
+    const stopScope = input.stopSystemdScope ?? stopExecSystemdScope;
     const record: RunRecord = {
       runId,
       sessionId: input.sessionId,
       backendId: input.backendId,
       scopeKey: input.scopeKey?.trim() || undefined,
       commandLabel: input.commandLabel?.trim() || undefined,
+      ...(validScopeUnit ? { systemdScopeUnit: validScopeUnit } : {}),
       memoryLimitBytes: clampTimeout(input.memoryLimitBytes),
       state: "starting",
       startedAtMs,
@@ -206,11 +243,22 @@ export function createProcessSupervisor(options?: {
       const adapter =
         input.mode === "pty"
           ? await (async () => {
-              const { shell, args: shellArgs } = getShellConfig();
               const ptyCommand = input.ptyCommand.trim();
               if (!ptyCommand) {
                 throw new Error("PTY command cannot be empty");
               }
+              if (input.ptyArgv && input.ptyArgv.length > 0) {
+                const [ptyExecutable, ...ptyArgs] = input.ptyArgv;
+                if (ptyExecutable) {
+                  return await createPtyAdapter({
+                    shell: ptyExecutable,
+                    args: ptyArgs,
+                    cwd: input.cwd,
+                    env: input.env,
+                  });
+                }
+              }
+              const { shell, args: shellArgs } = getShellConfig();
               return await createPtyAdapter({
                 shell,
                 args: [...shellArgs, ptyCommand],
@@ -253,7 +301,26 @@ export function createProcessSupervisor(options?: {
           return;
         }
         adapter.kill("SIGKILL");
+        if (validScopeUnit) {
+          void stopScope(validScopeUnit).catch(() => false);
+        }
       };
+
+      const stopByScopeUnit = validScopeUnit
+        ? async (): Promise<boolean> => {
+            if (settled) {
+              return true;
+            }
+            if (!forcedReason) {
+              logForcedStop("manual-cancel", `scope=${validScopeUnit}`);
+            }
+            setForcedReason("manual-cancel");
+            // Stop strictly by systemd scope unit (never by PID/PGID) so any
+            // nested scope such as `ops-scope.sh` (`ops-*.scope`) that moved
+            // out of this unit survives gateway shutdown untouched.
+            return await stopScope(validScopeUnit).catch(() => false);
+          }
+        : undefined;
 
       if (overallTimeoutMs) {
         timeoutTimer = setTimeout(() => {
@@ -390,6 +457,7 @@ export function createProcessSupervisor(options?: {
       active.set(runId, {
         run: managedRun,
         scopeKey: input.scopeKey?.trim() || undefined,
+        ...(validScopeUnit ? { systemdScopeUnit: validScopeUnit, stopByScopeUnit } : {}),
       });
       return managedRun;
     } catch (err) {
@@ -408,6 +476,7 @@ export function createProcessSupervisor(options?: {
     cancel,
     cancelScope,
     cancelAll,
+    stopScopedRuns,
     reconcileOrphans: async () => {
       // Deliberate no-op: this supervisor uses in-memory ownership only.
       // Active runs are not recovered after process restart in the current model.

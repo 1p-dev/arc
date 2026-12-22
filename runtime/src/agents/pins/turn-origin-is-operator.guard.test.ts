@@ -30,6 +30,7 @@ const SETTINGS_CHECK_READERS = new Set([
 const INSIDE_TURN_READERS = new Set([
   "agents/subagent-spawn.ts",
   "agents/team-chat/teammate-move.ts",
+  "agents/tools/apps-site-wide-card.ts", // Only raises the operator's card; saves on their yes.
   "agents/tools/apps-tool.ts",
   "agents/tools/compaction-settings-param.ts",
   "agents/tools/compaction-tool.ts",

@@ -7,6 +7,7 @@ import type {
   SessionAcpMeta,
   SessionEntry,
 } from "../../config/sessions/types.js";
+import type { HarnessSeatWaitInfo } from "../harness-seat.js";
 import type { AcpRuntimeError } from "../runtime/errors.js";
 import { requireAcpRuntimeBackend } from "../runtime/registry.js";
 import { listAcpSessionEntries, readAcpSessionEntry, type upsertAcpSessionMeta } from "../runtime/session-meta.js";
@@ -72,7 +73,15 @@ export type AcpInitializeSessionInput = {
   effort?: string;
   /** True when `effort` was seeded from the agent's `harness.effort` default rather than explicitly picked. */
   effortFromAgentDefault?: true;
+  /** Paired computer name chosen from the settled pool for an ordinary agent's machine-signed-in harness start. */
+  machine?: string;
+  /** Sign-in home chosen from the settled pool for a switched machine-signed-in harness start. */
+  signInHome?: string;
   backendId?: string;
+  /** Optional abort signal to cancel a queued explicit-resume stream/seat wait. */
+  signal?: AbortSignal;
+  /** Optional callback invoked when an explicit-resume open waits for a machine seat or Sidekick stream slot. */
+  onWaiting?: (wait: HarnessSeatWaitInfo) => Promise<void> | void;
 };
 
 /**
@@ -237,7 +246,33 @@ export type AcpSessionManagerDeps = {
    * (`manager.hand-over.ts`). Absent, the real one, loaded on a harness session's first route.
    */
   harnessAgentRouting?: (sessionKey: string) => Promise<HarnessAgentRouting | undefined>;
+  /** Optional fallback wait cap in ms for paired-computer stream-slot queueing when no `seat.waitMinutes` is set (tests). */
+  streamSlotWaitMs?: number;
+  /** Optional poll interval in ms for paired-computer stream-slot queueing (tests). */
+  streamSlotPollMs?: number;
 };
+
+type ArcTreeRuntimeModule = typeof import("./arc-tree.runtime.js");
+type ArcWorkerSkillModule = typeof import("./arc-worker-skill.js");
+
+let arcTreeRuntimePromise: Promise<ArcTreeRuntimeModule> | null = null;
+let arcWorkerSkillPromise: Promise<ArcWorkerSkillModule> | null = null;
+
+function loadArcTreeRuntime(): Promise<ArcTreeRuntimeModule> {
+  arcTreeRuntimePromise ??= import("./arc-tree.runtime.js").catch((err: unknown) => {
+    arcTreeRuntimePromise = null;
+    throw err;
+  });
+  return arcTreeRuntimePromise;
+}
+
+function loadArcWorkerSkillModule(): Promise<ArcWorkerSkillModule> {
+  arcWorkerSkillPromise ??= import("./arc-worker-skill.js").catch((err: unknown) => {
+    arcWorkerSkillPromise = null;
+    throw err;
+  });
+  return arcWorkerSkillPromise;
+}
 
 export const DEFAULT_DEPS: AcpSessionManagerDeps = {
   listAcpSessions: listAcpSessionEntries,
@@ -245,8 +280,8 @@ export const DEFAULT_DEPS: AcpSessionManagerDeps = {
   upsertSessionMeta: upsertAcpSessionMetaAndKind,
   requireRuntimeBackend: requireAcpRuntimeBackend,
   // Loaded on a harness's first prompt only: it reads the session tree, which no later turn needs.
-  isInArc: async (sessionKey) => (await import("./arc-tree.runtime.js")).isHarnessInArc(sessionKey),
-  loadArcWorkerSkill: async (sessionKey) => (await import("./arc-worker-skill.js")).loadArcWorkerSkill(sessionKey),
+  isInArc: async (sessionKey) => (await loadArcTreeRuntime()).isHarnessInArc(sessionKey),
+  loadArcWorkerSkill: async (sessionKey) => (await loadArcWorkerSkillModule()).loadArcWorkerSkill(sessionKey),
   harnessEndpoint: DEFAULT_HARNESS_ENDPOINT_DEPS,
 };
 

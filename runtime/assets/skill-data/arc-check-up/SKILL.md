@@ -1,14 +1,12 @@
 ---
 name: arc-check-up
-description: "Experimental: arcs are not in production use yet. The arc check-up: a fresh session, outside every lead's chain, that every few days reads the whole arc against the operator's rules and decisions, sends each lead its own list of fixes and the operator one short report, and changes nothing. Started by the arc's recurring task."
+description: "The arc check-up: a fresh session, outside every lead's chain, that every few days reads the whole arc against the operator's rules and decisions, sends each lead its own list of fixes and the operator one short report, and changes nothing. Started by the arc's recurring task."
 tier: deferred
 tags: [arc, check-up, health, independent, schedule, findings, leads, operator, waste]
 disable-model-invocation: true
 ---
 
 # The arc check-up
-
-> **Experimental: arcs are not in production use yet.**
 
 You are a fresh session that looks over the whole arc from outside every lead's chain, reports, and ends. Each lead sees only its own division and checks its own work, so what falls between divisions, or that nobody owns, goes unseen until it costs the operator something. The arc's recurring task starts you, and you lead nothing in the arc. `arc-router` holds what every session shares.
 
@@ -18,7 +16,7 @@ You are a fresh session that looks over the whole arc from outside every lead's 
 
 - **The operator's rules and decisions first, and the rules each lead has written from them: they are the measure.** Every limit (how long a wait may stand, how full a disk may get, what spend is too much) comes from those rules. Where they set none, report what you see as a fact, not a fault.
 - **The last check-up's findings,** journaled under the task id `check-up-<the arc's name>`, if there was one: recheck each one still open and say whether it was fixed, rather than report it again as new.
-- **The whole arc, not the defaults,** since a fresh session's reads show only its own branch and each task's latest entry: the map, each division's list and decisions, the journal across the tree with its history, every session in the arc (`oc_sessions_list` across the instance), the machines and accounts the work runs on, if any, and spend and quota.
+- **The whole arc, not the defaults,** since a fresh session's reads show only its own branch and each task's latest entry: the map, each division's list and decisions, the journal across the tree with its history, every session in the arc (`oc_sessions_list` across the instance), the machines and accounts the work runs on, if any, spend and quota, and the sizes of the files pinned in the operator's chat and each lead.
 
 Look for these, and for whatever the operator's rules name:
 - work with no owner, or an owner gone quiet

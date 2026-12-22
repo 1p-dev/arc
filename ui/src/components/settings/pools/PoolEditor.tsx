@@ -15,6 +15,11 @@ import { PoolAllowedHarnessesRow } from "./PoolAllowedHarnessesRow";
 import { PoolBoundKeysSection } from "./PoolBoundKeysSection";
 import { PoolConflictBanner, PoolUnreadableRevisionNotice } from "./PoolConflictBanner";
 import type { PoolConflictFormatContext, PoolConflictState } from "./poolConflict";
+import type {
+  SignInConfirmRefusal,
+  SignInIdentityActionTarget,
+  SignInUsageInfo,
+} from "@/components/settings/machine-sign-in/sign-in-identity-helpers";
 import { PoolHarnessSignInsSection } from "./PoolHarnessSignInsSection";
 import {
   PoolUsedBySection,
@@ -52,10 +57,21 @@ export interface PoolEditorProps {
   harnessQuotaByKey?: Readonly<Record<string, MachineQuotaSnapshot>>;
   usageSnapshots?: readonly ProviderUsageSnapshot[];
   reauthingSignInId?: string | null;
+  confirmingSignInId?: string | null;
+  refreshingSignInId?: string | null;
+  confirmSignInErrors?: Readonly<Record<string, SignInConfirmRefusal>>;
   onAddSignInToPool?: (profileId: string) => Promise<void> | void;
   onRemoveSignInFromPool?: (profileId: string) => Promise<void> | void;
   onRenameSignIn?: (profileId: string, name: string) => Promise<void>;
   onSignInAgain?: (signIn: MachineSignInRecord) => Promise<void> | void;
+  onConfirmSignInIdentity?: (
+    signIn: SignInIdentityActionTarget,
+    usageSignIn?: SignInUsageInfo,
+  ) => Promise<void> | void;
+  onRefreshSignIn?: (
+    signIn: SignInIdentityActionTarget,
+    usageSignIn?: SignInUsageInfo,
+  ) => Promise<void> | void;
   onChangeAllowedHarnesses?: (next: string[] | null) => Promise<void> | void;
   projects: readonly PoolUsedByProjectRef[];
   harnesses?: readonly PoolUsedByHarnessRef[];
@@ -110,10 +126,15 @@ export function PoolEditor({
   harnessQuotaByKey = {},
   usageSnapshots = [],
   reauthingSignInId = null,
+  confirmingSignInId = null,
+  refreshingSignInId = null,
+  confirmSignInErrors,
   onAddSignInToPool,
   onRemoveSignInFromPool,
   onRenameSignIn,
   onSignInAgain,
+  onConfirmSignInIdentity,
+  onRefreshSignIn,
   onChangeAllowedHarnesses,
   projects,
   harnesses = [],
@@ -292,10 +313,15 @@ export function PoolEditor({
           usageSnapshots={usageSnapshots}
           busy={savesDisabled}
           reauthingId={reauthingSignInId}
+          confirmingId={confirmingSignInId}
+          refreshingId={refreshingSignInId}
+          confirmErrors={confirmSignInErrors}
           onAddSignIn={onAddSignInToPool}
           onRemoveSignIn={onRemoveSignInFromPool}
           onRenameSignIn={onRenameSignIn}
           onSignInAgain={onSignInAgain}
+          onConfirmIdentity={onConfirmSignInIdentity}
+          onRefreshSignIn={onRefreshSignIn}
         />
       ) : (
         harnessSignInsSlot

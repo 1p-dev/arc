@@ -15,7 +15,7 @@ The npm package is `player-one` and the directory is `runtime/`. Import the plug
 
 - Install: `pnpm install` (Node 22+; pnpm version pinned via `packageManager`).
 - Build: `pnpm build`. Type-check: `pnpm tsgo` (one checker unless `PLAYER_ONE_TSGO_CHECKERS` says otherwise; it runs in CI, not as a routine step on the dev box). Lint/format: `pnpm check`, `pnpm format:fix`.
-- **General rule: prefer the lightest mechanism that answers the question.** Heavy operations (`pnpm build`, whole test suites, anything that runs for minutes) are the exception, not the routine: verify with the type-aware lint and type check on the changed files, tests included (`npx oxlint --type-aware --type-check <files>`; without `--type-check` compiler errors pass) plus the specific test files a change touches (batched into one vitest invocation) and reach for a build only when something genuinely consumes `dist/` -- plugin-loader paths picking up bundled-extension edits (they execute `dist/extensions/*`, see dev-skills/router-testing) and release/deploy flows.
+- **General rule: prefer the lightest mechanism that answers the question.** Heavy operations (`pnpm build`, whole test suites, anything that runs for minutes) are the exception, not the routine: verify with the type-aware lint and type check on the changed files, tests included (`npx oxlint --type-aware --type-check <files>`; without `--type-check` compiler errors pass) plus the specific test files a change touches (batched into one vitest invocation) and reach for a build only when something genuinely consumes `dist/` -- plugin-loader paths picking up bundled-extension edits (they execute `dist/extensions/*`) and release/deploy flows.
 - Tests: `pnpm test` (vitest). Targeted: `pnpm test -- <path> [-t "name"]` — use the wrapper, not raw vitest (it routes config/profile/pools). Memory pressure: `PLAYER_ONE_TEST_PROFILE=low PLAYER_ONE_TEST_SERIAL_GATEWAY=1 pnpm test`.
 - Run runtime from source: `pnpm gateway:dev` (or `gateway:watch`).
 - If you change the config schema or the public plugin SDK surface, regenerate the matching baseline: `pnpm config:docs:gen` / `pnpm plugin-sdk:api:gen`.
@@ -23,7 +23,7 @@ The npm package is `player-one` and the directory is `runtime/`. Import the plug
 ## Code rules (kept from upstream — they still hold)
 
 - TypeScript ESM, strict typing, no `@ts-nocheck`, no `no-explicit-any` disables. Oxlint + Oxfmt.
-- Code shape (types, validation at the boundary, effects in deps, failures) is in [code-shape](../dev-skills/code-shape/SKILL.md), and which logger gateway code uses is in [logging](../dev-skills/logging/SKILL.md).
+- Code conventions are in [Conventions and contributing](../docs/technical/develop/contributing.md#conventions). Gateway code logs through a subsystem logger, `createSubsystemLogger("gateway/<area>")` from `src/logging/subsystem.ts`.
 - American spelling in code, comments and docs inside `runtime/` (matches the existing half-million LOC; the rest of the repository uses British English).
 - Do not mix `await import("x")` and static `import ... from "x"` for the same module in production paths; use a `*.runtime.ts` boundary for lazy loading, and check `pnpm build` output for `[INEFFECTIVE_DYNAMIC_IMPORT]` warnings.
 - Extension boundaries: extension production code imports only `player-one/plugin-sdk/<subpath>` plus its own local barrels — never core `src/**`, `src/plugin-sdk-internal/**`, or another extension's `src/**`. Add a public SDK subpath when a new seam is needed.

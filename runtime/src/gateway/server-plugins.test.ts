@@ -965,6 +965,85 @@ describe("loadGatewayPlugins", () => {
     });
   });
 
+  test("forwards a pool override only for a durable row the gateway stamped (poolOverrideAuthorized)", async () => {
+    const scope = {
+      context: createTestContext("durable-pool-override"),
+      client: { connect: { scopes: ["operator.write"] } } as GatewayRequestOptions["client"],
+      isWebchatConnect: () => false,
+    } satisfies PluginRuntimeGatewayRequestScope;
+    const voiceNote = {
+      sessionKey: "agent:main:new-chat",
+      message: "Voice transcript",
+      deliver: false,
+      sessionOverrides: { poolId: "g1", poolCoversChildren: true },
+      clientMessageId: "voice-pool-1",
+    };
+
+    await gatewayRequestScopeModule.withPluginRuntimeGatewayRequestScope(scope, () =>
+      serverPluginsModule.runGatewaySubagentFromSessionInput(
+        voiceNote,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        true,
+      ),
+    );
+    expect(getLastDispatchedParams()).toMatchObject({ sessionOverrides: { poolId: "g1", poolCoversChildren: true } });
+    expect(getLastDispatchedClientScopes()).toEqual(["operator.write"]);
+    expect(getLastDispatchedClientInternal()).toMatchObject({ allowPoolOverride: true });
+    expect(getLastDispatchedClientInternal()).not.toHaveProperty("allowModelOverride", true);
+
+    // The same row with no stamp: no permission, so the `agent` RPC refuses the pool.
+    await gatewayRequestScopeModule.withPluginRuntimeGatewayRequestScope(scope, () =>
+      serverPluginsModule.runGatewaySubagentFromSessionInput({ ...voiceNote, clientMessageId: "voice-pool-2" }),
+    );
+    expect(getLastDispatchedClientInternal()).not.toHaveProperty("allowPoolOverride");
+
+    // A stamp on a row that asks for no pool grants nothing.
+    await gatewayRequestScopeModule.withPluginRuntimeGatewayRequestScope(scope, () =>
+      serverPluginsModule.runGatewaySubagentFromSessionInput(
+        { ...voiceNote, sessionOverrides: { thinkingLevel: "high" }, clientMessageId: "voice-pool-3" },
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        true,
+      ),
+    );
+    expect(getLastDispatchedClientInternal()).not.toHaveProperty("allowPoolOverride");
+  });
+
+  test("a nested run inside a stamped row's turn does not inherit its pool permission", async () => {
+    const runtime = await createSubagentRuntime(serverPluginsModule);
+    const scope = {
+      context: createTestContext("ambient-pool-override"),
+      client: {
+        connect: { role: "operator", scopes: ["operator.write"] },
+        internal: { allowPoolOverride: true, allowInternalSystemEntry: true },
+      } as GatewayRequestOptions["client"],
+      isWebchatConnect: () => false,
+    } satisfies PluginRuntimeGatewayRequestScope;
+
+    await gatewayRequestScopeModule.withPluginRuntimeGatewayRequestScope(scope, () =>
+      runtime.run({
+        sessionKey: "agent:main:other",
+        message: "Nested callback",
+        deliver: false,
+        inputSystemEntry: {
+          type: "connection-status",
+          text: "Nested callback",
+          idempotencyKey: "nested-pool-status:attempt-1",
+        },
+        clientMessageId: "nested-pool-status:attempt-1",
+      }),
+    );
+
+    expect(getLastDispatchedClientInternal()).not.toHaveProperty("allowPoolOverride");
+  });
+
   test("a queued row's queuedAt reaches the agent request, so its harness turn cuts only an older turn", async () => {
     const scope = {
       context: createTestContext("queued-at-session-input"),

@@ -513,6 +513,10 @@ describe("the most specific census entry decides", () => {
   it("on bare metal, where the three roots are one directory, lets the deeper entry win", () => {
     const all: InstanceRoot[] = ["state", "home", "cfg"];
     expect(ownerOf(all, "agents/default/agent/auth-profiles.json")).toMatchObject({ owner: "instance", secret: false });
+    expect(ownerOf(all, "agents/default/agent/auth-profiles.arc.json")).toMatchObject({
+      owner: "rebuild",
+      secret: false,
+    });
     expect(ownerOf(all, "agents/main/agent")?.owner).toBe("keepTarget");
     expect(ownerOf(all, "workspaces")).toMatchObject({ owner: "packer", packer: "workspace" });
     expect(ownerOf(all, "extensions")?.owner).toBe("instance");

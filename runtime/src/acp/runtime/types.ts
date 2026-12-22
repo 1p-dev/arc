@@ -231,6 +231,12 @@ export type AcpRuntimeEvent =
       message: string;
       code?: string;
       retryable?: boolean;
+      /**
+       * Why a coding harness's turn ended mid-turn, in the harness client's own words (a lost Sidekick link, the
+       * adapter's exit): set only by the harness client, never from an adapter's or model's text, so the lead's
+       * notice may carry it (`journal/lifecycle-events.ts`).
+       */
+      endReason?: string;
     };
 
 export interface AcpRuntime {
@@ -351,6 +357,15 @@ export interface AcpRuntime {
    * answer is called, so nothing that lets idle processes go takes it meanwhile. Absent, nothing is held.
    */
   holdForTurn?(input: { handle: AcpRuntimeHandle }): () => void;
+
+  /** Whether `sessionKey` already holds a live open process stream (needs no new stream slot). */
+  hasLiveSessionStream?(input: { sessionKey: string }): boolean;
+
+  /** Whether paired computer `nodeId` is currently connected. */
+  isComputerConnected?(nodeId: string): boolean;
+
+  /** Per-computer Sidekick process stream cap used for FIFO queue admission (observed refusal > advertised cap > 16). */
+  streamLimitCap?(nodeId?: string): number;
 
   close(input: { handle: AcpRuntimeHandle; reason: string }): Promise<void>;
 }

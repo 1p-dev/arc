@@ -29,6 +29,7 @@ import {
   LOOPBACK_HANDSHAKE_RETRY_BACKOFF_MS,
   LOOPBACK_HANDSHAKE_RETRY_MAX,
 } from "./handshake-retry.js";
+import { readInProcessGatewayUpgradeToken } from "./in-process-credential.js";
 import {
   CLI_DEFAULT_OPERATOR_SCOPES,
   resolveLeastPrivilegeOperatorScopesForMethod,
@@ -36,6 +37,7 @@ import {
 } from "./method-scopes.js";
 import { isLoopbackHost, isSecureWebSocketUrl } from "./net.js";
 import { PROTOCOL_VERSION } from "./protocol/index.js";
+import { getLoopbackHandshakeTimeoutMs } from "./server-constants.js";
 
 type CallGatewayBaseOptions = {
   url?: string;
@@ -853,6 +855,9 @@ function ensureGatewaySupportsRequiredMethods(params: {
 
 class PreConnectHandshakeTimeoutError extends Error {}
 
+/** How far past the gateway's loopback handshake window an in-process call waits for hello. */
+const IN_PROCESS_PRE_HELLO_MARGIN_MS = 5_000;
+
 async function executeGatewayRequestWithScopes<T>(params: {
   opts: CallGatewayBaseOptions;
   scopes: OperatorScope[];
@@ -865,6 +870,17 @@ async function executeGatewayRequestWithScopes<T>(params: {
   connectionDetails: GatewayConnectionDetails;
 }): Promise<T> {
   const { opts, scopes, url, token, password, tlsFingerprint, timeoutMs, safeTimerTimeoutMs } = params;
+  // A call from inside the gateway back to its own loopback port gets the
+  // gateway's longer loopback handshake window (in-process-credential.ts), so
+  // its own timer must not end the handshake first: until hello it waits just
+  // past that window, and the caller's timeout counts from hello. Every other
+  // caller keeps one timer over the whole call, so a probe still fails fast.
+  const preHelloTimeoutMs = readInProcessGatewayUpgradeToken(url) // secret-scan-ok: presence check, value unused
+    ? Math.min(
+        Math.max(safeTimerTimeoutMs, getLoopbackHandshakeTimeoutMs() + IN_PROCESS_PRE_HELLO_MARGIN_MS),
+        2_147_483_647,
+      )
+    : undefined;
   return await new Promise<T>((resolve, reject) => {
     let settled = false;
     let ignoreClose = false;
@@ -904,6 +920,10 @@ async function executeGatewayRequestWithScopes<T>(params: {
         // Flip BEFORE any request frame is sent so a post-connect close can never retry
         // a request that may already have been dispatched or processed.
         helloAccepted = true;
+        if (preHelloTimeoutMs !== undefined && !settled) {
+          clearTimeout(timer);
+          timer = setTimeout(onTimeout(timeoutMs), safeTimerTimeoutMs);
+        }
         try {
           ensureGatewaySupportsRequiredMethods({
             requiredMethods: opts.requiredMethods,
@@ -938,11 +958,12 @@ async function executeGatewayRequestWithScopes<T>(params: {
       },
     });
 
-    const timer = setTimeout(() => {
+    const onTimeout = (elapsedMs: number) => () => {
       ignoreClose = true;
       client.stop();
-      stop(new Error(formatGatewayTimeoutError(timeoutMs, params.connectionDetails)));
-    }, safeTimerTimeoutMs);
+      stop(new Error(formatGatewayTimeoutError(elapsedMs, params.connectionDetails)));
+    };
+    let timer = setTimeout(onTimeout(preHelloTimeoutMs ?? timeoutMs), preHelloTimeoutMs ?? safeTimerTimeoutMs);
 
     client.start();
   });

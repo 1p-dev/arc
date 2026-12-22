@@ -236,7 +236,8 @@ describe("startEventLoopMonitor", () => {
         lagMs: 700,
         suspect:
           `; busiest lane in that window: ${lane} (1 task(s), 900ms, 900ms of it synchronous)` +
-          "; busiest synchronous section: system-entry:tail (1 hold(s), 4ms)",
+          "; busiest synchronous section: system-entry:tail (1 hold(s), 4ms)" +
+          "; tracked synchronous time: 900ms; untracked: 0ms of the 700ms block",
       }),
     );
   });
@@ -266,7 +267,9 @@ describe("startEventLoopMonitor", () => {
     expect(log.warn.mock.calls[0]?.[0]).toBe(
       blockedLine({
         lagMs: 700,
-        suspect: "; busiest lane in that window: session:agent:main:awaiting (1 task(s), 900ms, 0ms of it synchronous)",
+        suspect:
+          "; busiest lane in that window: session:agent:main:awaiting (1 task(s), 900ms, 0ms of it synchronous)" +
+          "; tracked synchronous time: 0ms; untracked: 700ms of the 700ms block",
       }),
     );
 
@@ -282,7 +285,8 @@ describe("startEventLoopMonitor", () => {
       blockedLine({
         lagMs: 700,
         suspect:
-          "; busiest lane in that window: session:agent:main:holding (1 task(s), 900ms, 900ms of it synchronous)",
+          "; busiest lane in that window: session:agent:main:holding (1 task(s), 900ms, 900ms of it synchronous)" +
+          "; tracked synchronous time: 900ms; untracked: 0ms of the 700ms block",
       }),
     );
   });
@@ -308,7 +312,9 @@ describe("startEventLoopMonitor", () => {
     expect(log.warn.mock.calls[0]?.[0]).toBe(
       blockedLine({
         lagMs: 700,
-        suspect: "; busiest synchronous section: system-entry:whole-file:header_not_current (1 hold(s), 850ms)",
+        suspect:
+          "; busiest synchronous section: system-entry:whole-file:header_not_current (1 hold(s), 850ms)" +
+          "; tracked synchronous time: 890ms; untracked: 0ms of the 700ms block",
       }),
     );
   });
@@ -344,7 +350,60 @@ describe("startEventLoopMonitor", () => {
         systemMs: 21,
         suspect:
           "; busiest synchronous section: timer:vault-secret-sweep (1 hold(s), 421ms)" +
+          "; tracked synchronous time: 421ms; untracked: 0ms of the 221ms block" +
           "; periodic tasks in that window: vault-secret-sweep",
+      }),
+    );
+  });
+
+  it("keeps the busiest section's own time apart from the time nobody tracked", () => {
+    // mai, 21 Dec: `blocked for 2231ms ... busiest synchronous section:
+    // sqlite:session-input:enqueue (2 hold(s), 28ms)` read as the enqueue's
+    // block, and the enqueue held 28 ms of it. The tracked sum and the untracked
+    // remainder are fields of their own, so nobody pins 2,203 ms on 28.
+    takeBusiestLaneSinceLastRead();
+    takeBusiestLoopHolderSinceLastRead();
+    startEventLoopMonitor(log);
+    clock += EVENT_LOOP_CHECK_MS;
+    ticks[0]?.(); // baseline
+
+    recordLoopHolder("sqlite:session-input:enqueue", 20);
+    recordLoopHolder("sqlite:session-input:enqueue", 8);
+    cpuUserUs += 772_000;
+    cpuSystemUs += 432_000;
+    clock += EVENT_LOOP_CHECK_MS + 2231;
+    ticks[0]?.();
+
+    expect(log.warn.mock.calls[0]?.[0]).toBe(
+      blockedLine({
+        lagMs: 2231,
+        userMs: 772,
+        systemMs: 432,
+        suspect:
+          "; busiest synchronous section: sqlite:session-input:enqueue (2 hold(s), 28ms)" +
+          "; tracked synchronous time: 28ms; untracked: 2203ms of the 2231ms block",
+      }),
+    );
+  });
+
+  it("counts every section in the tracked time, not only the busiest", () => {
+    takeBusiestLaneSinceLastRead();
+    takeBusiestLoopHolderSinceLastRead();
+    startEventLoopMonitor(log);
+    clock += EVENT_LOOP_CHECK_MS;
+    ticks[0]?.(); // baseline
+
+    recordLoopHolder("session-store:read-all:main", 300);
+    recordLoopHolder("system-entry:tail", 100);
+    clock += EVENT_LOOP_CHECK_MS + 1000;
+    ticks[0]?.();
+
+    expect(log.warn.mock.calls[0]?.[0]).toBe(
+      blockedLine({
+        lagMs: 1000,
+        suspect:
+          "; busiest synchronous section: session-store:read-all:main (1 hold(s), 300ms)" +
+          "; tracked synchronous time: 400ms; untracked: 600ms of the 1000ms block",
       }),
     );
   });
@@ -376,6 +435,7 @@ describe("startEventLoopMonitor", () => {
         lagMs: 300,
         suspect:
           "; busiest synchronous section: session-store:read-all:main (1 hold(s), 260ms)" +
+          "; tracked synchronous time: 260ms; untracked: 40ms of the 300ms block" +
           "; periodic tasks in that window: flow-cron-scan",
       }),
     );

@@ -364,6 +364,32 @@ describe("account-picking pool boundary sweep (all 7 paths + sibling-expansion g
     ).rejects.toThrow(/isn't in this chat's account pool/i);
   });
 
+  it("Path 2b (Default pin hits 429): the walk offers only the pinned Default account, never a same-router sibling in G1 or unplaced", async () => {
+    // Default = [a9], G1 = [g9], a10 unplaced, all copies on one router connection and all ready. A Default turn
+    // pinned to a9 gets a 429: every attempt the walk makes is offered a9 alone.
+    writeAgentStore(makeRouterStore());
+    const attempted: Array<readonly string[] | undefined> = [];
+    await expect(
+      runWithModelFallback({
+        cfg: {},
+        provider: "anthropic",
+        model: MODEL_ID,
+        agentDir,
+        poolId: "default",
+        primaryAllowedProfileIds: [A9],
+        fallbacksOverride: [],
+        run: async (_p, _m, runOpts) => {
+          attempted.push(runOpts?.allowedProfileIds);
+          throw Object.assign(new Error("429 rate_limit_error"), { status: 429 });
+        },
+      }),
+    ).rejects.toThrow();
+    expect(attempted.length).toBeGreaterThan(0);
+    for (const offered of attempted) {
+      expect(offered).toEqual([A9]);
+    }
+  });
+
   it("Path 3 (btw and model-selection): sibling expansion and single-pin getApiKeyForModel never leak outside Default Pool", async () => {
     writeAgentStore(makeRouterStore());
 

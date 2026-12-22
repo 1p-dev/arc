@@ -17,7 +17,7 @@ import type {
   SessionInputAttachmentReference,
   SessionInputSteerMode,
 } from "../../agents/session-input/types.js";
-import { resolveSessionOwnerAuthority } from "../../agents/session-owner-authority.js";
+import { connectionCarriesOwnerAuthority, resolveSessionOwnerAuthority } from "../../agents/session-owner-authority.js";
 import { appHostedChatRefusal, appSenderFields } from "../../apps/permissions/index.js";
 import { resolveTextCommand } from "../../auto-reply/commands-registry.js";
 import { stampSteerProvenance } from "../../auto-reply/reply/steer-origin.js";
@@ -70,6 +70,7 @@ import {
 import { parseChatSessionOverrides } from "./chat-append/session-overrides.js";
 import { resolveTranscriptPath } from "./chat-transcript-append.js";
 import { abortSessionRunsForComposerStop } from "./chat.js";
+import { isOwnerConnectionForPoolPick } from "./pool-override-caller.js";
 import { rejectReservedEngramSessionMutation } from "./reserved-engram-session.js";
 import { rejectUnregisteredAgentSession, rejectWebchatSessionMutation } from "./sessions.js";
 import type { GatewayRequestHandlerOptions, GatewayRequestHandlers } from "./types.js";
@@ -368,7 +369,8 @@ function composerSteerProvenance(
 /**
  * The provenance a composer row this connection queues states on its input, in the one place both the enqueue and the
  * edit's author check read it: a hosted chat's owner, an app (`appSenderFields`) or a software caller
- * (`platformCallerSenderFields`), the later winning as the enqueue's spreads always did; none for anyone else.
+ * (`platformCallerSenderFields`), the later winning as the enqueue's spreads always did; none for anyone else. In a
+ * hosted chat an app that acts as the owner states the hosted owner's provenance, as the owner's own page does.
  */
 function composerStatedProvenance(
   client: GatewayRequestHandlerOptions["client"],
@@ -378,9 +380,15 @@ function composerStatedProvenance(
   if (platformStated) {
     return platformStated;
   }
-  const appStated = appSenderFields(client).queuedInput.inputProvenance;
+  const appSender = appSenderFields(client);
+  const appStated = appSender.queuedInput.inputProvenance;
   if (appStated) {
-    return appStated;
+    // In a chat another instance opened, an app that acts as the owner is the owner writing, as their UI is: its row
+    // states the hosted owner's provenance, the one the owner-turn stamp is held to (`hasTrustedOwnerTurnAuthorization`).
+    // Any other app keeps its own.
+    return appSender.ownerConnection.ownerApp === true && isA2aHostedChat(canonicalKey)
+      ? A2A_HOSTED_OWNER_PROVENANCE
+      : appStated;
   }
   return isA2aHostedChat(canonicalKey) ? A2A_HOSTED_OWNER_PROVENANCE : undefined;
 }
@@ -393,20 +401,30 @@ function composerStatedProvenance(
  * Arc lead, 16 Dec 2026). So the operator's other tabs and devices on an admin connection and the operator's own apps
  * edit any row, and any other app or a write-only connection edits only rows of its own kind. Other runtime-internal
  * connections stay outside the owner arm here as in the stamp (`composerSteerProvenance`): that leaves out the operator's
- * phone on a platform-token sign-in and the loopback CLI, which keep editing only their own kind of row.
+ * phone on a platform-token sign-in and the loopback CLI, which keep editing only their own kind of row. In a hosted chat
+ * the owner arm is the connection's owner flag (`hostedOwnerTurn`), the same check that gives a row the owner-turn stamp,
+ * so every connection whose rows carry that stamp may touch them, and no other.
  */
-function composerRowEditor(
+export function composerRowEditor(
   client: GatewayRequestHandlerOptions["client"],
   canonicalKey: string,
-): { editor: ComposerRowEditor; steerProvenance: InputProvenance | undefined } {
+): { editor: ComposerRowEditor; steerProvenance: InputProvenance | undefined; hostedOwnerTurn: boolean } {
   const steerProvenance = composerSteerProvenance(client, canonicalKey);
   const statedProvenance = composerStatedProvenance(client, canonicalKey);
+  const appSender = appSenderFields(client);
+  // The owner's authority for the turn a hosted-chat row starts follows the connection's owner flag, as at
+  // `chat.appendMessage`'s door (`deliverA2aHostedOwnerSessionInput`), never "not a software caller".
+  const hostedOwnerTurn =
+    !isPlatformCallerClient(client) &&
+    isA2aHostedChat(canonicalKey) &&
+    connectionCarriesOwnerAuthority({ scopes: client?.connect?.scopes, ...appSender.ownerConnection });
   return {
     editor: {
-      ownerAuthority: steerProvenance !== undefined || appSenderFields(client).ownerConnection.ownerApp === true,
+      ownerAuthority: steerProvenance !== undefined || appSender.ownerConnection.ownerApp === true || hostedOwnerTurn,
       ...(statedProvenance ? { statedProvenance } : {}),
     },
     steerProvenance,
+    hostedOwnerTurn,
   };
 }
 
@@ -468,7 +486,9 @@ export async function enqueueComposerQueueMessage(params: {
     };
   }
 
-  const parsedSessionOverrides = parseChatSessionOverrides(params.sessionOverrides);
+  // A pool rides here as it rides the `agent` RPC (`agent.ts`): a new chat's first message carries the pick, a voice
+  // note included. Accepted by the parser, then held to the owner-connection bar below.
+  const parsedSessionOverrides = parseChatSessionOverrides(params.sessionOverrides, { allowPool: true });
   if (!parsedSessionOverrides.ok) {
     return {
       ok: false,
@@ -544,6 +564,31 @@ export async function enqueueComposerQueueMessage(params: {
     };
   }
 
+  // The account pool a chat starts on is the operator's own choice (`poolAssignedBy: "operator"`), so it is stamped
+  // only for the connection that carries owner authority by itself: the same bar as the owner steer stamp
+  // (`composerSteerProvenance`), which no client the runtime marked meets (the queue's own dispatch, a harness's API key,
+  // an app, a phone on a platform token), and no runtime backend client either (`isOwnerConnectionForPoolPick`: the
+  // loopback tool client, a plugin route's). Anyone else's pool is refused here, and an unstamped pool is refused again
+  // at dispatch.
+  const requestsPool =
+    parsedSessionOverrides.value !== undefined &&
+    (parsedSessionOverrides.value.poolId !== undefined ||
+      parsedSessionOverrides.value.poolCoversChildren !== undefined);
+  const {
+    editor: composerAuthor,
+    steerProvenance: editorSteerProvenance,
+    hostedOwnerTurn,
+  } = composerRowEditor(params.client, canonicalKey);
+  if (
+    requestsPool &&
+    (editorSteerProvenance === undefined || hostedOwner || !isOwnerConnectionForPoolPick(params.client))
+  ) {
+    return {
+      ok: false,
+      error: errorShape(ErrorCodes.INVALID_REQUEST, "account pool overrides are not authorized for this caller"),
+    };
+  }
+
   const requiresDedicatedTurn =
     isSlashCommand ||
     params.steer === false ||
@@ -559,12 +604,9 @@ export async function enqueueComposerQueueMessage(params: {
 
   // A row that already states its provenance (hosted owner, app, software caller) keeps exactly that, and no stamp.
   const statedProvenance = composerStatedProvenance(params.client, canonicalKey);
-  const { editor, steerProvenance: editorSteerProvenance } = composerRowEditor(params.client, canonicalKey);
+  // A write-only connection's hosted-chat row is queued under the hosted owner's provenance, without the owner-turn
+  // stamp, and edits only rows of its own kind.
   const steerProvenance = hostedOwner ? undefined : editorSteerProvenance;
-  const composerAuthor = {
-    ...editor,
-    ownerAuthority: editor.ownerAuthority || hostedOwner,
-  };
 
   const service = resolveComposerQueueService();
   const enqueued = service.enqueueComposerMessage({
@@ -590,7 +632,8 @@ export async function enqueueComposerQueueMessage(params: {
     ...(rawAttachments && rawAttachments.length > 0 ? { attachments: rawAttachments } : {}),
     steerMode,
     ...(hasModelOverride ? { modelOverrideAuthorized: true as const } : {}),
-    ...(hostedOwner ? { ownerTurnAuthorized: true as const } : {}),
+    ...(requestsPool ? { poolOverrideAuthorized: true as const } : {}),
+    ...(hostedOwnerTurn ? { ownerTurnAuthorized: true as const } : {}),
     ...(steerProvenance ? { steerProvenance } : {}),
     composerAuthor,
   });
@@ -831,6 +874,12 @@ export const chatQueueHandlers: GatewayRequestHandlers = {
       text: p.text,
       ...(p.displayText !== undefined ? { displayText: p.displayText } : {}),
       ...(steerProvenance ? { steerProvenance } : {}),
+      // The keep rule is the mint rule (`enqueueComposerQueueMessage`): the owner's steer stamp and the owner's own
+      // connection, never a runtime backend client that happens to meet the steer bar.
+      ...(steerProvenance && isOwnerConnectionForPoolPick(client) ? { keepsPoolStamp: true as const } : {}),
+      // So is the model stamp's (`enqueueComposerQueueMessage`): an editor that could not queue the override itself
+      // leaves it unstamped.
+      ...(canClientAuthorizeModelOverride(client) ? { keepsModelStamp: true as const } : {}),
       editor,
     });
     if (!res.ok && res.reason === COMPOSER_QUEUE_NOT_AUTHOR_REASON) {

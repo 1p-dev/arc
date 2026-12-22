@@ -20,6 +20,8 @@
   var REREAD_DELAY_MS = 400;
   /** The clock's step: the lanes glide, and every time the page says ("5 min ago", "last entry") moves on. */
   var STEP_MS = 15000;
+  var START_ARC_PROMPT = "Help me start an arc.";
+  var START_ARC_SKILLS = ["arc-router"];
 
   var byId = function (id) {
     return document.getElementById(id);
@@ -149,11 +151,19 @@
     return "Live arc";
   }
 
-  /** Switches arc-only tabs on or off and refreshes the header title. */
+  /** Switches arc-only tabs on or off, toggles the standalone no-arc empty state, and refreshes the header title. */
   function applyHasArc(flag) {
     hasArc = !!flag;
     if (tabs && typeof tabs.setHasArc === "function") tabs.setHasArc(hasArc);
     if (hasArc && wantedView) tabs.show(wantedView);
+    var showEmpty = !hasArc && !tabs.single;
+    var emptyEl = byId("no-arc-empty");
+    if (emptyEl) emptyEl.hidden = !showEmpty;
+    var activityPanel = byId("panel-activity");
+    if (activityPanel) {
+      if (showEmpty) activityPanel.hidden = true;
+      else if (tabs.current() === "activity") activityPanel.hidden = false;
+    }
     if (window.PlayerOne && typeof window.PlayerOne.setCount === "function") {
       window.PlayerOne.setCount("arc", hasArc ? 1 : 0);
     }
@@ -417,6 +427,15 @@
     dom.retime(document, now);
   });
   window.setInterval(tick, STEP_MS);
+
+  var startArcBtn = byId("start-arc-btn");
+  if (startArcBtn) {
+    startArcBtn.addEventListener("click", function () {
+      if (gw && typeof gw.open === "function") {
+        gw.open("new-chat", "", { prompt: START_ARC_PROMPT, skills: START_ARC_SKILLS });
+      }
+    });
+  }
 
   if (!window.PlayerOne) return;
   liveText(Date.now());

@@ -1,6 +1,6 @@
 import type { AvailabilityReasonCode, AvailabilityVerdict } from "../../canon/availability-verdict.js";
 import { isProviderSwitchedOff, resolveOperatorDisabledProviderIds } from "../../canon/availability.js";
-import { splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
+import { type ChainEntryHarness, isChainEntryHarness, splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
 import { isFixtureProvider } from "../../canon/fixture-providers.js";
 import { rowDropReason } from "../../canon/model-routability.js";
 import { isProviderExtensionInstalled } from "../../canon/provider-extension-installed.js";
@@ -24,6 +24,7 @@ import { ensureAuthProfileStore, withAuthProfileStoreReadScope } from "../auth-p
 import { providersWithStoredAccounts } from "../auth-profiles/stored-providers.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { createBatchAvailabilityEvaluator } from "../availability/evaluate.js";
+import { HARNESS_SCOPE_PREFIX } from "../harness-scope.js";
 import type { ModelInputType } from "../model-catalog.js";
 import { NEED_CHAIN_CAP, type NeedPick, type NeedPicked, pickChainEntries, pickFor } from "../model-picks.js";
 import { splitTrailingAuthProfile } from "../model-ref-profile.js";
@@ -74,6 +75,7 @@ import {
   listAccountPools,
   readAccountPool,
   readDefaultAccountPool,
+  resolvePoolAllowedHarnessesPolicy,
 } from "./pools-store.js";
 import {
   type CompiledPredicate,
@@ -253,6 +255,13 @@ export type RoutedRoute = {
    * never widens a migrated router choice onto a direct or other-router account.
    */
   primaryProfileId?: string;
+  /** Optional harness preference carried on the winning primary chain entry (`[harness=<id>]`), absent for Auto. */
+  primaryHarness?: ChainEntryHarness;
+  /**
+   * Optional per-entry harness preferences parallel to `[primary, ...fallbacks]`,
+   * present only when at least one surviving entry carried a `harness=` preference.
+   */
+  entryHarnesses?: ReadonlyArray<ChainEntryHarness | undefined>;
   refused?: undefined;
   /**
    * The rule or default that serves this context is an Auto pick: a chat with
@@ -292,6 +301,8 @@ export type NoRoute = {
   needPick?: undefined;
   authProfile?: undefined;
   primaryProfileId?: undefined;
+  primaryHarness?: undefined;
+  entryHarnesses?: undefined;
   autoPick?: undefined;
   /** Why there is no model, in words: every empty answer says why, Simulate's included. */
   reason: string;
@@ -407,6 +418,8 @@ type CompiledChain = {
   raw: string[];
   /** Optional per-entry pinned profile IDs parallel to `refs` (present only when at least one entry carried `@profileId`). */
   profiles?: Array<string | undefined>;
+  /** Optional per-entry harness preferences parallel to `refs` (present only when at least one entry carried `harness=`). */
+  harnesses?: Array<ChainEntryHarness | undefined>;
   /** Configured entries this chain lost at compile time. */
   dropped: RouteDroppedModel[];
   /**
@@ -955,12 +968,14 @@ function compileChain(params: {
   const refs: ModelRef[] = [];
   const raw: string[] = [];
   const profiles: Array<string | undefined> = [];
+  const harnesses: Array<ChainEntryHarness | undefined> = [];
   const dropped: RouteDroppedModel[] = [];
   const thinking = new Map<string, ThinkLevel>();
   const seen = new Set<string>();
   const skipped: SkippedModel[] = [];
   let firstEntryKey: string | undefined;
   let hasProfiles = false;
+  let hasHarnesses = false;
   for (const [index, value] of params.models.entries()) {
     // The entry's own thinking level comes off first (canon/chain-entry.ts),
     // so aliasing, dedupe and every drop reason below see the plain ref. A
@@ -992,13 +1007,15 @@ function compileChain(params: {
     }
     const key = modelKey(resolved.ref.provider, resolved.ref.model);
     const entryRaw = profileId ? `${key}@${profileId}` : key;
+    const harness = entry.harness;
+    const dedupeKey = harness ? `${entryRaw}\u0000harness=${harness}` : entryRaw;
     if (index === 0) {
       firstEntryKey = entryRaw;
     }
-    if (seen.has(entryRaw)) {
+    if (seen.has(dedupeKey)) {
       continue;
     }
-    seen.add(entryRaw);
+    seen.add(dedupeKey);
     if (entry.thinking && !thinking.has(key)) {
       thinking.set(key, entry.thinking);
     }
@@ -1076,8 +1093,12 @@ function compileChain(params: {
     refs.push(resolved.ref);
     raw.push(entryRaw);
     profiles.push(profileId);
+    harnesses.push(harness);
     if (profileId) {
       hasProfiles = true;
+    }
+    if (harness) {
+      hasHarnesses = true;
     }
   }
   // One line for the whole order, after the loop, naming each skipped model and why (skipped-models.ts).
@@ -1089,6 +1110,7 @@ function compileChain(params: {
     refs,
     raw,
     ...(hasProfiles ? { profiles } : {}),
+    ...(hasHarnesses ? { harnesses } : {}),
     dropped,
     ...(firstEntryKey ? { firstEntryKey } : {}),
     ...(thinking.size > 0 ? { thinking } : {}),
@@ -1501,19 +1523,26 @@ function filterChain(params: {
   const refs: ModelRef[] = [];
   const raw: string[] = [];
   const profiles: Array<string | undefined> = [];
+  const harnesses: Array<ChainEntryHarness | undefined> = [];
   let hasProfiles = false;
+  let hasHarnesses = false;
   const dropped: RouteDroppedModel[] = [...params.chain.dropped];
   const reported = new Set<string>();
   for (const [index, ref] of params.chain.refs.entries()) {
     const key = params.chain.raw[index];
     const profileId = params.chain.profiles?.[index];
+    const harness = params.chain.harnesses?.[index];
     const drop = params.drop(ref, key, index, profileId);
     if (!drop) {
       refs.push(ref);
       raw.push(key);
       profiles.push(profileId);
+      harnesses.push(harness);
       if (profileId) {
         hasProfiles = true;
+      }
+      if (harness) {
+        hasHarnesses = true;
       }
       continue;
     }
@@ -1535,6 +1564,7 @@ function filterChain(params: {
         refs,
         raw,
         ...(hasProfiles ? { profiles } : {}),
+        ...(hasHarnesses ? { harnesses } : {}),
         dropped,
         ...(params.chain.firstEntryKey ? { firstEntryKey: params.chain.firstEntryKey } : {}),
         ...(params.chain.thinking ? { thinking: params.chain.thinking } : {}),
@@ -1897,7 +1927,7 @@ function autoProvidersInRoutingOrderInScope(
   const poolMeta = activePool
     ? { id: activePool.id, name: activePool.name, isDefault: activePool.isDefault }
     : undefined;
-  if (activePool?.disabledKinds?.chat === true) {
+  if (activePool?.disabledKinds?.chat === true || (activePool && poolAllowedHarnessesRefusal(activePool, "arc"))) {
     return {
       providers: [],
       routable: () => false,
@@ -2058,7 +2088,31 @@ function resolveEffectivePoolWithMeta(
   }
 }
 
-function formatPoolRefusalReason(resolved: ResolvedActivePool): string | undefined {
+function routingTargetHarness(scope: string | undefined): ChainEntryHarness | null {
+  const normalized = scope?.trim().toLowerCase();
+  if (!normalized || !normalized.startsWith(HARNESS_SCOPE_PREFIX)) {
+    return "arc";
+  }
+  const raw = normalized.slice(HARNESS_SCOPE_PREFIX.length);
+  return isChainEntryHarness(raw) ? raw : null;
+}
+
+function poolAllowedHarnessesRefusal(pool: AccountPool, harness: ChainEntryHarness): string | undefined {
+  const policy = resolvePoolAllowedHarnessesPolicy(pool);
+  if (policy.mode === "invalid") {
+    return `Account pool "${pool.name}" has an invalid allowed harnesses setting. Update the pool's Allowed harnesses setting or choose another pool.`;
+  }
+  if (policy.mode === "restricted" && !policy.harnesses.includes(harness)) {
+    const label = harness === "arc" ? "Arc" : harness;
+    return `Account pool "${pool.name}" does not allow ${label} (allowed harnesses: ${policy.harnesses.join(", ")}). Update the pool's Allowed harnesses setting or choose another pool.`;
+  }
+  return undefined;
+}
+
+function formatPoolRefusalReason(
+  resolved: ResolvedActivePool,
+  harness: ChainEntryHarness | null = "arc",
+): string | undefined {
   const pool = resolved.pool;
   if (!pool) {
     return undefined;
@@ -2074,6 +2128,12 @@ function formatPoolRefusalReason(resolved: ResolvedActivePool): string | undefin
       return ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL;
     }
     return `Account pool "${pool.name}" could not be found, so chat paused instead of falling back to another payer's accounts. Choose an active pool or restore it.`;
+  }
+  if (harness !== null) {
+    const harnessRefusal = poolAllowedHarnessesRefusal(pool, harness);
+    if (harnessRefusal) {
+      return harnessRefusal;
+    }
   }
   // Default's empty list may still serve a keyless provider (no stored profile) through its payer policy.
   if (isHardPoolFenceId(pool.id) && pool.accountOrder.length === 0) {
@@ -2583,6 +2643,7 @@ function resolveNeedChain(params: {
       refs: chain.refs.slice(0, NEED_CHAIN_CAP),
       raw: chain.raw.slice(0, NEED_CHAIN_CAP),
       ...(chain.profiles ? { profiles: chain.profiles.slice(0, NEED_CHAIN_CAP) } : {}),
+      ...(chain.harnesses ? { harnesses: chain.harnesses.slice(0, NEED_CHAIN_CAP) } : {}),
       dropped: [],
       ...(chain.thinking ? { thinking: chain.thinking } : {}),
     },
@@ -2676,6 +2737,8 @@ function toResolved(params: {
   const chain = params.chain;
   const primary = chain.refs[0];
   const primaryProfileId = chain.profiles?.[0];
+  const primaryHarness = chain.harnesses?.[0];
+  const entryHarnesses = chain.harnesses?.some(Boolean) ? chain.harnesses : undefined;
   const route: RoutedRoute = {
     primary,
     fallbacks: chain.raw.slice(1),
@@ -2688,6 +2751,8 @@ function toResolved(params: {
     ...(chain.dropped.length > 0 ? { dropped: chain.dropped } : {}),
     ...(chain.thinking && chain.thinking.size > 0 ? { thinking: Object.fromEntries(chain.thinking) } : {}),
     ...(primaryProfileId ? { primaryProfileId } : {}),
+    ...(primaryHarness ? { primaryHarness } : {}),
+    ...(entryHarnesses ? { entryHarnesses } : {}),
     ...(params.needPick
       ? {
           needPick: {
@@ -3072,7 +3137,7 @@ function resolveRouteTier(params: {
   const ctx = params.context;
   const { connected, judge, checkAvailability } = facts;
 
-  const poolRefusal = formatPoolRefusalReason(resolvedPool);
+  const poolRefusal = formatPoolRefusalReason(resolvedPool, routingTargetHarness(ctx.scope));
   if (poolRefusal) {
     return { ...noRoute([], poolRefusal), poolRefused: true as const };
   }

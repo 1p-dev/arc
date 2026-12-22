@@ -164,7 +164,8 @@ export class HarnessConnection {
     });
     void this.channel.exited.then((code) => {
       this.channelExited = true;
-      this.end(`the adapter exited (code ${code ?? "none"})`);
+      // A lost Sidekick link and an adapter's own exit both come back as code null: the transport names which.
+      this.end(this.channel.describeEnd?.() ?? `the adapter exited (code ${code ?? "none"})`);
     });
     void this.peer.closed.then(() => {
       const alreadyEnded = this.ended !== undefined;

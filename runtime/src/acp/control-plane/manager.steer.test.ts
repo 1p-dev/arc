@@ -22,7 +22,15 @@ const hoisted = vi.hoisted(() => ({
 
 vi.mock("../runtime/session-meta.js", () => ({
   listAcpSessionEntries: async () => [],
-  readAcpSessionEntry: (params: unknown) => hoisted.readAcpSessionEntryMock(params),
+  // The real read returns the stored row as `entry` with its `acp` beside it (`session-meta.ts`), and the manager reads
+  // `entry` (`resolveSession`). Fixtures here give only `acp`, so fill `entry` from it the way the real read would.
+  readAcpSessionEntry: (params: unknown) => {
+    const read = hoisted.readAcpSessionEntryMock(params) as { acp?: unknown; entry?: unknown } | null | undefined;
+    if (!read || read.entry !== undefined || read.acp === undefined) {
+      return read;
+    }
+    return { ...read, entry: { acp: read.acp } };
+  },
   upsertAcpSessionMeta: (params: unknown) => hoisted.upsertAcpSessionMetaMock(params),
 }));
 
@@ -34,6 +42,7 @@ vi.mock("./harness-endpoint.runtime.js", () => ({
   readHarnessEndpointModels: async () => ({ main: "claude-opus-5-5", served: [] }),
   ensureHarnessSessionKey: async () => ({ keyId: "ak_test" }),
   endTakenHarnessSessionKey: async () => {},
+  checkHarnessSessionPoolAllowed: async () => ({ ok: true }),
 }));
 
 vi.mock("../runtime/registry.js", async (importOriginal) => ({

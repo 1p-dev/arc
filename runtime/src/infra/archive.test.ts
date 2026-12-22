@@ -300,6 +300,37 @@ describe("archive utils", () => {
     });
   });
 
+  it("rejects a tar holding a symlink and writes nothing", async () => {
+    await withArchiveCase("tar", async ({ workDir, archivePath, extractDir }) => {
+      const archiveRoot = path.join(workDir, "archive-root");
+      await fs.mkdir(archiveRoot, { recursive: true });
+      await fs.writeFile(path.join(workDir, "secret.txt"), "outside");
+      await fs.writeFile(path.join(archiveRoot, "readme.txt"), "inside");
+      await fs.symlink(path.join(workDir, "secret.txt"), path.join(archiveRoot, "escape"));
+      await tar.c({ cwd: archiveRoot, file: archivePath }, ["readme.txt", "escape"]);
+
+      await expect(
+        extractArchive({ archivePath, destDir: extractDir, timeoutMs: ARCHIVE_EXTRACT_TIMEOUT_MS }),
+      ).rejects.toThrow("tar entry is a link: escape");
+      expect(await fs.readdir(extractDir)).toEqual([]);
+    });
+  });
+
+  it("rejects a tar holding a hard link and writes nothing", async () => {
+    await withArchiveCase("tar", async ({ workDir, archivePath, extractDir }) => {
+      const archiveRoot = path.join(workDir, "archive-root");
+      await fs.mkdir(archiveRoot, { recursive: true });
+      await fs.writeFile(path.join(archiveRoot, "first.txt"), "shared");
+      await fs.link(path.join(archiveRoot, "first.txt"), path.join(archiveRoot, "second.txt"));
+      await tar.c({ cwd: archiveRoot, file: archivePath }, ["first.txt", "second.txt"]);
+
+      await expect(
+        extractArchive({ archivePath, destDir: extractDir, timeoutMs: ARCHIVE_EXTRACT_TIMEOUT_MS }),
+      ).rejects.toThrow("tar entry is a link: second.txt");
+      expect(await fs.readdir(extractDir)).toEqual([]);
+    });
+  });
+
   it.each([{ ext: "zip" as const }, { ext: "tar" as const }])(
     "rejects $ext archives that exceed extracted size budget",
     async ({ ext }) => {

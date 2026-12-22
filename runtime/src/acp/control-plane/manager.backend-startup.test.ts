@@ -21,19 +21,18 @@ const KEY = "agent:claude:acp:restart-1";
 vi.mock("../runtime/session-meta.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../runtime/session-meta.js")>()),
   listAcpSessionEntries: async () => [],
-  readAcpSessionEntry: (params: { sessionKey: string }) => ({
-    sessionKey: params.sessionKey,
-    storeSessionKey: params.sessionKey,
-    entry: {},
-    acp: {
+  readAcpSessionEntry: (params: { sessionKey: string }) => {
+    const acp = {
       backend: "acpx",
       agent: "claude",
       runtimeSessionName: "runtime-1",
       mode: "persistent",
       state: "idle",
       lastActivityAt: Date.now(),
-    } satisfies SessionAcpMeta,
-  }),
+    } satisfies SessionAcpMeta;
+    // The manager reads the row's `entry.acp` (`resolveSession`), as the real read returns it (`session-meta.ts`).
+    return { sessionKey: params.sessionKey, storeSessionKey: params.sessionKey, entry: { acp }, acp };
+  },
   upsertAcpSessionMeta: async () => null,
 }));
 
@@ -45,6 +44,7 @@ vi.mock("./harness-endpoint.runtime.js", () => ({
   readHarnessEndpointModels: async () => ({ main: "claude-opus-5-5", served: [] }),
   ensureHarnessSessionKey: async () => ({ keyId: "ak_test" }),
   endTakenHarnessSessionKey: async () => {},
+  checkHarnessSessionPoolAllowed: async () => ({ ok: true }),
 }));
 
 vi.mock("../runtime/registry.js", async (importOriginal) => ({
@@ -146,10 +146,12 @@ describe("an ACP turn at boot and its backend", () => {
       requestId: "restart-run",
       signal: controller.signal,
     });
+    // The turn forwards its own seat-wait signal, which the caller's signal aborts (`manager.core.ts`, runTurn), not the
+    // caller's signal object itself.
     expect(ensureSession).toHaveBeenCalledWith(
       expect.objectContaining({
         sessionKey: KEY,
-        waitForComputer: { signal: controller.signal },
+        waitForComputer: { signal: expect.any(AbortSignal) },
       }),
     );
 
