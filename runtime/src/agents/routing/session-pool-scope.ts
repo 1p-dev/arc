@@ -13,6 +13,7 @@ import { SessionStore } from "../../config/sessions.js";
 import { resolveStorePath } from "../../config/sessions/paths.js";
 import { readSessionProjectId } from "../../projects/pool-read.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
+import { isAcpSessionKey } from "../../sessions/session-key-utils.js";
 import {
   type ResolvedActivePool,
   type ResolvedPoolRef,
@@ -20,6 +21,7 @@ import {
   sessionRowPoolInput,
 } from "./active-pool.js";
 import { UNREADABLE_ACCOUNT_POOL_ID } from "./pools-store.js";
+import { sessionRowPoolInputStored } from "./session-pool-rule.js";
 
 export type SessionPoolScopeInput = {
   agentId: string;
@@ -58,7 +60,9 @@ export function resolveSessionPoolScope(ctx: SessionPoolScopeInput): {
     try {
       const cfg = ctx.config ?? loadConfig();
       const storePath = resolveStorePath(cfg.session?.store, { agentId: ctx.agentId });
-      sessionPoolInput = sessionRowPoolInput(SessionStore.get(storePath, ctx.sessionKey));
+      const row = SessionStore.get(storePath, ctx.sessionKey);
+      // A coding-harness session reads its stored mark only (`rowPoolMarkStored`).
+      sessionPoolInput = isAcpSessionKey(ctx.sessionKey) ? sessionRowPoolInputStored(row) : sessionRowPoolInput(row);
     } catch {
       // Session store unavailable (e.g. unit tests with minimal config): continue with agent/project pool resolution.
     }

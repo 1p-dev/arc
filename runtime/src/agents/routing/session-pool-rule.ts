@@ -69,14 +69,19 @@ export type SessionRowPoolFields = {
  *   picked it (an agent did, or it doesn't cover children): the project's rule
  *   applies, as designed;
  * - `unproven`: nothing proves it either way (the parent is gone, now uses
- *   another pool, or there is no parent on record), `cause` says which;
+ *   another pool, records no one as having picked it, or there is no parent on
+ *   record), `cause` says which;
  * - `unreadable`: a row in the chain couldn't be read. A passing fault must
  *   never move a chat to another payer, so the shared rule stops instead.
  */
 export type InheritedOperatorPoolProof =
   | { kind: "proven" }
   | { kind: "not_operator" }
-  | { kind: "unproven"; cause: "parent_gone" | "parent_pool_changed" | "no_parent" | "too_deep"; parentKey?: string }
+  | {
+      kind: "unproven";
+      cause: "parent_gone" | "parent_pool_changed" | "parent_unattributed" | "no_parent" | "too_deep";
+      parentKey?: string;
+    }
   | { kind: "unreadable" };
 
 export type InheritedOperatorPoolProver = {
@@ -85,6 +90,11 @@ export type InheritedOperatorPoolProver = {
    * A turn of `sessionKey` is about to pay and its inherited pool is unproven:
    * tell the operator (once) if the project sets that pool aside.
    */
+  /**
+   * A turn of `sessionKey` is about to pay and its inherited pool was just
+   * proven: write the mark on the row (in the background, outside any lock).
+   */
+  markProven?: (params: { sessionKey: string; row: SessionRowPoolFields }) => void;
   reportUnproven?: (params: {
     sessionKey: string;
     row: SessionRowPoolFields;
@@ -113,7 +123,9 @@ function rowPoolProvenance(row: SessionRowPoolFields, turn?: SessionRowPoolTurn)
     return { fromOperator: true, proofUnreadable: false };
   }
   const prover = inheritedOperatorPoolProver;
-  if (row.poolAssignedBy !== "inherited" || !row.poolId?.trim() || !prover) {
+  // A coding-harness session reads its stored mark only (`rowPoolMarkStored`).
+  const harnessTurn = turn?.sessionKey ? /:acp:/i.test(turn.sessionKey) : false;
+  if (row.poolAssignedBy !== "inherited" || !row.poolId?.trim() || !prover || harnessTurn) {
     return { fromOperator: false, proofUnreadable: false };
   }
   let proof: InheritedOperatorPoolProof;
@@ -122,12 +134,14 @@ function rowPoolProvenance(row: SessionRowPoolFields, turn?: SessionRowPoolTurn)
   } catch {
     proof = { kind: "unreadable" };
   }
-  if (proof.kind === "unproven" && turn?.sessionKey && prover.reportUnproven) {
-    try {
+  try {
+    if (proof.kind === "proven" && turn?.sessionKey && prover.markProven) {
+      prover.markProven({ sessionKey: turn.sessionKey, row });
+    } else if (proof.kind === "unproven" && turn?.sessionKey && prover.reportUnproven) {
       prover.reportUnproven({ sessionKey: turn.sessionKey, row, proof });
-    } catch {
-      // A notice that can't be raised never changes the payer.
     }
+  } catch {
+    // A mark or notice that can't be written never changes the payer.
   }
   return { fromOperator: proof.kind === "proven", proofUnreadable: proof.kind === "unreadable" };
 }
@@ -140,6 +154,34 @@ function rowPoolProvenance(row: SessionRowPoolFields, turn?: SessionRowPoolTurn)
  */
 export function rowPoolInheritedFromOperator(row: SessionRowPoolFields | null | undefined): boolean {
   return row ? rowPoolProvenance(row).fromOperator : false;
+}
+
+/**
+ * The stored mark only, with no proof from the parent chain: what every
+ * coding-harness path reads. Before the mark existed a harness session already
+ * set an inherited pool aside when its project didn't allow it, so a proof
+ * would move a proven harness chat onto its parent's pool; those rows read
+ * exactly as stored.
+ */
+export function rowPoolMarkStored(row: SessionRowPoolFields | null | undefined): boolean {
+  return row?.poolInheritedFromOperator === true;
+}
+
+/** `sessionRowPoolInput` for coding-harness paths: the stored mark only (see `rowPoolMarkStored`). */
+export function sessionRowPoolInputStored(row: SessionRowPoolFields | null | undefined): {
+  sessionPoolId?: string;
+  sessionPoolAssignedBy?: SessionPoolAssignedBy;
+  sessionPoolInheritedFromOperator?: true;
+} {
+  const sessionPoolId = row?.poolId?.trim();
+  if (!row || !sessionPoolId) {
+    return {};
+  }
+  return {
+    sessionPoolId,
+    ...(row.poolAssignedBy ? { sessionPoolAssignedBy: row.poolAssignedBy } : {}),
+    ...(rowPoolMarkStored(row) ? { sessionPoolInheritedFromOperator: true as const } : {}),
+  };
 }
 
 /** Extract a session row's pool and provenance for `resolveActivePoolForContext` / `HarnessPoolScope`. */

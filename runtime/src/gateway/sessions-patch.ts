@@ -34,7 +34,7 @@ import {
   readAccountPool,
 } from "../agents/routing/pools-store.js";
 import { isKnownRole } from "../agents/routing/roles.js";
-import { rowPoolInheritedFromOperator } from "../agents/routing/session-pool-rule.js";
+import { rowPoolInheritedFromOperator, rowPoolMarkStored } from "../agents/routing/session-pool-rule.js";
 import { readPoolSpawnGrant, redeemPoolSpawnGrant } from "../agents/routing/store.js";
 import { noteVoiceRoutingModelSelection } from "../agents/routing/voice-session.js";
 import {
@@ -1140,6 +1140,10 @@ export async function applySessionsPatchToStore(params: {
       let verifiedInheritedFromOperator = false;
       if (requestedAssignedBy === "inherited" && isNewChildWithParentage && parentKey) {
         const parentEntry = readAncestorEntryForArcCompaction({ cfg, store, sessionKey: parentKey });
+        // A coding-harness child reads its parent's stored mark only, as before the parent-chain proof.
+        const parentFromOperator = isAcpSessionKey(storeKey)
+          ? rowPoolMarkStored(parentEntry)
+          : rowPoolInheritedFromOperator(parentEntry);
         const parentParsed = parseAgentSessionKey(parentKey);
         const parentAgentId = normalizeAgentId(parentParsed?.agentId ?? resolveDefaultAgentId(cfg));
         const { projectId: parentProjectId, project: parentProject } = readSessionProject(parentKey);
@@ -1147,9 +1151,7 @@ export async function applySessionsPatchToStore(params: {
           {
             parentSessionPoolId: parentEntry?.poolId,
             parentSessionPoolAssignedBy: parentEntry?.poolAssignedBy,
-            parentSessionPoolInheritedFromOperator: rowPoolInheritedFromOperator(parentEntry)
-              ? (true as const)
-              : undefined,
+            parentSessionPoolInheritedFromOperator: parentFromOperator ? (true as const) : undefined,
             parentSessionPoolCoversChildren: parentEntry?.poolCoversChildren,
             parentAgentId,
             parentProjectId,
@@ -1161,7 +1163,7 @@ export async function applySessionsPatchToStore(params: {
         verifiedInheritedFromOperator =
           verifiedInherited &&
           parentPoolNorm === normalizedPoolId &&
-          (parentEntry?.poolAssignedBy === "operator" || rowPoolInheritedFromOperator(parentEntry)) &&
+          (parentEntry?.poolAssignedBy === "operator" || parentFromOperator) &&
           parentEntry?.poolCoversChildren !== false;
       }
       let assignedBy: "operator" | "agent" | "inherited" =

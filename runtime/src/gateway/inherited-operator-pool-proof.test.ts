@@ -1,4 +1,7 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   type ActivePoolResolutionDeps,
   resolveActivePoolForContext,
@@ -10,17 +13,23 @@ import {
   rowPoolInheritedFromOperator,
   type SessionRowPoolFields,
   sessionRowPoolInput,
+  sessionRowPoolInputStored,
   sessionRowRoutingPoolInput,
   setInheritedOperatorPoolProver,
 } from "../agents/routing/session-pool-rule.js";
 import { resolveSessionPoolIdForSideRun } from "../agents/routing/session-side-run-pool.js";
+import { SessionStore } from "../config/sessions/session-store.js";
+import { closeSessionsDb, setSessionsDbPathForTests } from "../config/sessions/sessions-db.js";
 import type { SessionEntry } from "../config/sessions/types.js";
 import { cronRoutingContext } from "../cron/isolated-agent/model-selection.js";
+import { requireNodeSqlite } from "../infra/node-sqlite.js";
 import type { ProjectPoolPolicyReadResult } from "../projects/pool-read.js";
 import {
   createInheritedOperatorPoolProver,
   INHERITED_POOL_PROOF_TTL_MS,
   proveInheritedOperatorPool,
+  readRowStrict,
+  type ReadRowStrictDeps,
   type UnprovenPoolReportDeps,
 } from "./inherited-operator-pool-proof.js";
 
@@ -141,31 +150,72 @@ const POOL_DEPS: ActivePoolResolutionDeps = {
   isPoolFenceSeen: () => true,
 };
 
-function reportDeps(overrides: Partial<UnprovenPoolReportDeps> = {}) {
+type ReportDouble = UnprovenPoolReportDeps & {
+  notify: ReturnType<typeof vi.fn>;
+  notifyChat: ReturnType<typeof vi.fn>;
+  warn: ReturnType<typeof vi.fn>;
+  claimed: Set<string>;
+};
+
+function reportDeps(overrides: Partial<UnprovenPoolReportDeps> = {}): ReportDouble {
   const claimed = new Set<string>();
-  const deps: UnprovenPoolReportDeps & { notify: ReturnType<typeof vi.fn>; warn: ReturnType<typeof vi.fn> } = {
+  return {
     readSessionProjectId: () => "proj-studio",
     readProjectPolicy: (id) => POLICIES[id] ?? { status: "absent" },
-    claimOnce: (key) => {
-      if (claimed.has(key)) {
-        return false;
-      }
+    isClaimed: (key) => claimed.has(key),
+    claim: (key) => {
       claimed.add(key);
-      return true;
     },
+    newPoolOf: () => "Studio",
     warn: vi.fn(),
-    notify: vi.fn(),
+    notifyChat: vi.fn(),
+    notify: vi.fn(async () => {}),
     poolName: (id) => POOLS[id]?.name ?? id,
     projectName: (id) => (id === "proj-studio" ? "Studio Work" : id),
+    claimed,
     ...overrides,
-  } as UnprovenPoolReportDeps & { notify: ReturnType<typeof vi.fn>; warn: ReturnType<typeof vi.fn> };
-  return deps;
+  } as ReportDouble;
 }
 
-function register(rows: Record<string, SessionEntry | Error>, report = reportDeps(), now?: () => number) {
+/** A mark writer over the test's rows, standing in for the session store's guarded update. */
+function markDouble(rows: Record<string, SessionEntry | Error>) {
+  const write = vi.fn(async (sessionKey: string, still: (live: SessionEntry) => boolean) => {
+    const live = rows[sessionKey];
+    if (!live || live instanceof Error || !still(live)) {
+      return false;
+    }
+    rows[sessionKey] = { ...live, poolInheritedFromOperator: true };
+    return true;
+  });
+  return { write };
+}
+
+type Notice = { message: string; sessionKey: string; dedupeKey: string };
+
+function noticeAt(report: ReportDouble, index = 0): Notice {
+  const call = report.notify.mock.calls[index];
+  if (!call) {
+    throw new Error(`no notice ${index}`);
+  }
+  return call[0] as Notice;
+}
+
+/** Let the background mark and notice settle. */
+async function settle(): Promise<void> {
+  for (let i = 0; i < 5; i += 1) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+}
+
+function register(
+  rows: Record<string, SessionEntry | Error>,
+  report: ReportDouble = reportDeps(),
+  now?: () => number,
+  mark = markDouble(rows),
+) {
   const readRow = rowsReader(rows);
-  setInheritedOperatorPoolProver(createInheritedOperatorPoolProver({ readRow, ...(now ? { now } : {}) }, report));
-  return { readRow, report };
+  setInheritedOperatorPoolProver(createInheritedOperatorPoolProver({ readRow, ...(now ? { now } : {}) }, report, mark));
+  return { readRow, report, mark };
 }
 
 afterEach(() => {
@@ -268,19 +318,39 @@ describe("an older child chat after the update, through the shared rule", () => 
     expect(resolveForRow(subagentChild074(PARENT, "studio")).poolId).toBe("studio");
   });
 
-  it("keeps a coding-harness child on the operator's pool, also in a project with no pool settings", () => {
-    register({ [PARENT]: operatorParent() });
+  it("leaves a coding-harness child exactly as stored: no proof, no mark, no notice", async () => {
+    const rows: Record<string, SessionEntry | Error> = {
+      [PARENT]: operatorParent(),
+      [HARNESS_CHILD]: harnessChild074(PARENT),
+    };
+    const { mark, report, readRow } = register(rows);
+    const stored = sessionRowPoolInputStored(rows[HARNESS_CHILD] as SessionEntry);
+    expect(stored.sessionPoolInheritedFromOperator).toBeUndefined();
+    // Even on a shared turn path, a harness key reads its stored mark only.
+    const onTurn = sessionRowPoolInput(rows[HARNESS_CHILD] as SessionEntry, { sessionKey: HARNESS_CHILD });
+    expect(onTurn.sessionPoolInheritedFromOperator).toBeUndefined();
     for (const projectId of ["proj-studio", "proj-bare"]) {
       const choice = resolveSessionPoolChoice(
-        { ...sessionRowPoolInput(harnessChild074(PARENT)), projectId, fenceUnconfiguredProjectSessionPool: true },
+        { ...stored, projectId, fenceUnconfiguredProjectSessionPool: true },
         {
           readProjectPoolPolicyStrict: (id) => POLICIES[id] ?? { status: "absent" },
           readAgentPoolStrict: () => ({ status: "absent" }),
           isPoolFenceSeen: () => true,
         },
       );
-      expect(choice, projectId).toEqual({ kind: "selected", poolId: "client-b", source: "session_inherited" });
+      // As on 4.0.74: the inherited pool is set aside, never moved onto.
+      expect(choice, projectId).not.toMatchObject({ kind: "selected", poolId: "client-b" });
     }
+    await settle();
+    expect(readRow).not.toHaveBeenCalled();
+    expect(mark.write).not.toHaveBeenCalled();
+    expect(report.notify).not.toHaveBeenCalled();
+    expect(report.notifyChat).not.toHaveBeenCalled();
+  });
+
+  it("keeps a stored mark on a coding-harness child as it is", () => {
+    const marked = { ...harnessChild074(PARENT), poolInheritedFromOperator: true } as SessionEntry;
+    expect(sessionRowPoolInputStored(marked).sessionPoolInheritedFromOperator).toBe(true);
   });
 
   it("lets an older child pass the operator's pool on to a child it starts now", () => {
@@ -346,80 +416,265 @@ describe("an older child chat after the update, through the shared rule", () => 
   });
 });
 
-describe("telling the operator", () => {
-  it("tells him once, on a turn, when an unproven pool is set aside", () => {
-    const report = reportDeps();
-    register({}, report);
-    const child = subagentChild074(PARENT);
+describe("writing the mark once proven", () => {
+  it("writes it on a paying turn, so the chat keeps its pool after the parent is deleted", async () => {
+    const rows: Record<string, SessionEntry | Error> = {
+      [PARENT]: operatorParent(),
+      [CHILD]: subagentChild074(PARENT),
+    };
+    const { mark } = register(rows);
 
-    expect(resolveForRow(child, "proj-studio", { sessionKey: CHILD }).poolId).toBe("studio");
-    resolveForRow(child, "proj-studio", { sessionKey: CHILD });
+    sessionRowPoolInput(rows[CHILD] as SessionEntry, { sessionKey: CHILD });
+    await settle();
+    expect(mark.write).toHaveBeenCalledTimes(1);
+    expect((rows[CHILD] as SessionEntry).poolInheritedFromOperator).toBe(true);
 
-    expect(report.notify).toHaveBeenCalledTimes(1);
-    expect(report.notify.mock.calls[0]?.[0]).toMatchObject({
-      sessionKey: CHILD,
-      dedupeKey: `pool-set-aside:${CHILD}:client-b`,
-    });
-    expect(report.notify.mock.calls[0]?.[0].message).toContain("no longer exists");
-    expect(report.warn).toHaveBeenCalledTimes(1);
+    delete rows[PARENT];
+    expect(resolveForRow(rows[CHILD] as SessionEntry).poolId).toBe("client-b");
   });
 
-  it("says nothing when the pool is only read, not paid from", () => {
-    const report = reportDeps();
-    register({}, report);
-    resolveForRow(subagentChild074(PARENT));
+  it("writes nothing on a read that doesn't pay", async () => {
+    const rows: Record<string, SessionEntry | Error> = {
+      [PARENT]: operatorParent(),
+      [CHILD]: subagentChild074(PARENT),
+    };
+    const { mark } = register(rows);
+    expect(resolveForRow(rows[CHILD] as SessionEntry).poolId).toBe("client-b");
+    await settle();
+    expect(mark.write).not.toHaveBeenCalled();
+  });
+
+  it("leaves a row that changed in the meantime alone", async () => {
+    const rows: Record<string, SessionEntry | Error> = {
+      [PARENT]: operatorParent(),
+      [CHILD]: subagentChild074(PARENT),
+    };
+    const { mark } = register(rows);
+    sessionRowPoolInput(rows[CHILD] as SessionEntry, { sessionKey: CHILD });
+    rows[CHILD] = { ...(rows[CHILD] as SessionEntry), poolId: "studio", poolAssignedBy: "operator" };
+    await settle();
+    expect(mark.write).toHaveBeenCalledTimes(1);
+    expect((rows[CHILD] as SessionEntry).poolInheritedFromOperator).toBeUndefined();
+    expect((rows[CHILD] as SessionEntry).poolId).toBe("studio");
+  });
+
+  it("writes once while a write is still on its way, and changes nothing for the turn if it fails", async () => {
+    const rows: Record<string, SessionEntry | Error> = {
+      [PARENT]: operatorParent(),
+      [CHILD]: subagentChild074(PARENT),
+    };
+    const failing = { write: vi.fn(async () => Promise.reject(new Error("sessions.db locked"))) };
+    register(rows, reportDeps(), undefined, failing);
+    const child = rows[CHILD] as SessionEntry;
+    expect(sessionRowPoolInput(child, { sessionKey: CHILD }).sessionPoolInheritedFromOperator).toBe(true);
+    expect(sessionRowPoolInput(child, { sessionKey: CHILD }).sessionPoolInheritedFromOperator).toBe(true);
+    await settle();
+    expect(failing.write).toHaveBeenCalledTimes(1);
+    sessionRowPoolInput(child, { sessionKey: CHILD });
+    await settle();
+    expect(failing.write).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("reading the parent from a real session store", () => {
+  let root = "";
+  let storePath = "";
+  let databasePath = "";
+
+  beforeEach(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), "inherited-pool-proof-"));
+    databasePath = path.join(root, "sessions.db");
+    setSessionsDbPathForTests(databasePath);
+    const dir = path.join(root, "agents", "main", "sessions");
+    fs.mkdirSync(dir, { recursive: true });
+    storePath = path.join(dir, "sessions.json");
+  });
+
+  afterEach(() => {
+    closeSessionsDb();
+    setSessionsDbPathForTests(null);
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  function storeDeps(overrides: Partial<ReadRowStrictDeps> = {}): ReadRowStrictDeps {
+    return {
+      // The lenient read the gateway uses swallows faults, as `resolveSessionEntryByKey` does.
+      lenient: (sessionKey) => ({
+        entry: SessionStore.get(storePath, sessionKey),
+        storePath,
+        canonicalKey: sessionKey,
+      }),
+      strict: (at, sessionKey) => SessionStore.getStrict(at, sessionKey),
+      ...overrides,
+    };
+  }
+
+  function registerOnStore(deps: ReadRowStrictDeps, report = reportDeps()) {
+    setInheritedOperatorPoolProver(
+      createInheritedOperatorPoolProver({ readRow: (key) => readRowStrict(key, deps) }, report, {
+        write: async () => false,
+      }),
+    );
+    return report;
+  }
+
+  it("proves from a parent row in the store", async () => {
+    await SessionStore.upsert(storePath, PARENT, operatorParent());
+    registerOnStore(storeDeps());
+    expect(resolveForRow(subagentChild074(PARENT)).poolId).toBe("client-b");
+  });
+
+  it("stops on a corrupt parent row instead of calling it gone", async () => {
+    await SessionStore.upsert(storePath, PARENT, operatorParent());
+    closeSessionsDb();
+    const { DatabaseSync } = requireNodeSqlite();
+    const database = new DatabaseSync(databasePath);
+    database.prepare(`UPDATE sessions SET data_json = ? WHERE session_key = ?`).run("[]", PARENT);
+    database.close();
+
+    const report = registerOnStore(storeDeps());
+    expect(() => readRowStrict(PARENT, storeDeps())).toThrow();
+    expect(resolveForRow(subagentChild074(PARENT), "proj-studio", { sessionKey: CHILD })).toMatchObject({
+      storeUnavailableFenced: true,
+    });
+    await settle();
     expect(report.notify).not.toHaveBeenCalled();
   });
 
-  it("names a parent that now uses another pool", () => {
+  it("stops when the store can't be read", async () => {
+    const report = registerOnStore(storeDeps({ strict: () => ({ state: "unavailable" }) }));
+    expect(resolveForRow(subagentChild074(PARENT), "proj-studio", { sessionKey: CHILD })).toMatchObject({
+      storeUnavailableFenced: true,
+    });
+    await settle();
+    expect(report.notify).not.toHaveBeenCalled();
+  });
+
+  it("calls a parent that really has no row gone, and tells the operator", async () => {
+    await SessionStore.upsert(storePath, "agent:main:aa:someone-else", operatorParent());
+    const report = registerOnStore(storeDeps());
+    expect(readRowStrict(PARENT, storeDeps())).toBeUndefined();
+    expect(resolveForRow(subagentChild074(PARENT), "proj-studio", { sessionKey: CHILD }).poolId).toBe("studio");
+    await settle();
+    expect(noticeAt(report).message).toContain("no longer exists");
+  });
+});
+
+describe("telling the operator", () => {
+  it("tells him once, on a turn, when an unproven pool is set aside", async () => {
+    const report = reportDeps();
+    register({}, report);
+    const child = { ...subagentChild074(PARENT), title: "Quarterly numbers" } as SessionEntry;
+
+    expect(resolveForRow(child, "proj-studio", { sessionKey: CHILD }).poolId).toBe("studio");
+    await settle();
+    resolveForRow(child, "proj-studio", { sessionKey: CHILD });
+    await settle();
+
+    expect(report.notify).toHaveBeenCalledTimes(1);
+    const notice = noticeAt(report);
+    expect(notice).toMatchObject({ sessionKey: CHILD, dedupeKey: `pool-set-aside:${CHILD}:client-b` });
+    expect(notice.message).toContain('"Quarterly numbers" moved from pool Client B to Studio');
+    expect(notice.message).toContain("no longer exists");
+    expect(notice.message).toContain("set its pool to Client B");
+    expect(report.warn).toHaveBeenCalledTimes(1);
+    // The chat says so itself, once, before the inbox entry is raised.
+    expect(report.notifyChat).toHaveBeenCalledTimes(1);
+    expect(report.notifyChat.mock.calls[0]).toEqual([
+      expect.objectContaining({ sessionKey: CHILD, idempotencyKey: `pool-set-aside:${CHILD}:client-b` }),
+    ]);
+    expect(String((report.notifyChat.mock.calls[0] as [{ text: string }])[0].text)).toContain(
+      "now pays from pool Studio, not Client B",
+    );
+    expect(report.notifyChat.mock.invocationCallOrder[0]).toBeLessThan(report.notify.mock.invocationCallOrder[0] ?? 0);
+  });
+
+  it("tries a notice again on a later paying turn when it couldn't be raised", async () => {
+    const report = reportDeps();
+    report.notify.mockRejectedValueOnce(new Error("inbox unavailable"));
+    register({}, report);
+    const child = subagentChild074(PARENT);
+
+    resolveForRow(child, "proj-studio", { sessionKey: CHILD });
+    await settle();
+    expect(report.claimed.size).toBe(0);
+    resolveForRow(child, "proj-studio", { sessionKey: CHILD });
+    await settle();
+
+    expect(report.notify).toHaveBeenCalledTimes(2);
+    expect([...report.claimed]).toEqual([`pool-set-aside:${CHILD}:client-b`]);
+  });
+
+  it("says nothing when the pool is only read, not paid from", async () => {
+    const report = reportDeps();
+    register({}, report);
+    resolveForRow(subagentChild074(PARENT));
+    await settle();
+    expect(report.notify).not.toHaveBeenCalled();
+  });
+
+  it("names a parent that now uses another pool", async () => {
     const report = reportDeps();
     register({ [PARENT]: operatorParent("studio") }, report);
     resolveForRow(subagentChild074(PARENT), "proj-studio", { sessionKey: CHILD });
-    expect(report.notify.mock.calls[0]?.[0].message).toContain("now uses another pool");
+    await settle();
+    expect(noticeAt(report).message).toContain("now uses another pool");
   });
 
-  it("says nothing for a parent whose pool an agent picked, or when the project allows the pool", () => {
+  it("treats a parent pool nobody is recorded as picking as unproven, and tells him", async () => {
+    const report = reportDeps();
+    const unattributed = { sessionId: "s-parent", updatedAt: 1, poolId: "client-b" } as SessionEntry;
+    register({ [PARENT]: unattributed }, report);
+    expect(resolveForRow(subagentChild074(PARENT), "proj-studio", { sessionKey: CHILD }).poolId).toBe("studio");
+    await settle();
+    expect(noticeAt(report).message).toContain("has no record of who chose its pool");
+  });
+
+  it("says nothing for a parent whose pool an agent picked, or when the project allows the pool", async () => {
     const report = reportDeps();
     register({ [PARENT]: { ...operatorParent(), poolAssignedBy: "agent" } as SessionEntry }, report);
     resolveForRow(subagentChild074(PARENT), "proj-studio", { sessionKey: CHILD });
     register({}, report);
     resolveForRow(subagentChild074(PARENT, "studio"), "proj-studio", { sessionKey: CHILD });
+    await settle();
     expect(report.notify).not.toHaveBeenCalled();
   });
 
-  it("says nothing for an unreadable parent", () => {
+  it("says nothing for an unreadable parent", async () => {
     const report = reportDeps();
     register({ [PARENT]: new Error("sessions.db locked") }, report);
     resolveForRow(subagentChild074(PARENT), "proj-studio", { sessionKey: CHILD });
+    await settle();
     expect(report.notify).not.toHaveBeenCalled();
   });
 
-  it("in a project with no pool settings, tells only about a coding-harness chat", () => {
+  it("says nothing in a project with no pool settings, where the chat keeps its pool", async () => {
     const report = reportDeps({ readSessionProjectId: () => "proj-bare" });
     register({}, report);
     sessionRowPoolInput(subagentChild074(PARENT), { sessionKey: CHILD });
+    await settle();
     expect(report.notify).not.toHaveBeenCalled();
-    sessionRowPoolInput(harnessChild074(PARENT), { sessionKey: HARNESS_CHILD });
-    expect(report.notify).toHaveBeenCalledTimes(1);
-    expect(report.notify.mock.calls[0]?.[0].sessionKey).toBe(HARNESS_CHILD);
+    expect(report.notifyChat).not.toHaveBeenCalled();
   });
 
-  it("doesn't tell him again after the notice was claimed, even in a new process", () => {
-    const claimed = new Set<string>([`pool-set-aside:${TEAM_CHILD}:client-b`]);
-    const report = reportDeps({ claimOnce: (key) => !claimed.has(key) && Boolean(claimed.add(key)) });
+  it("doesn't tell him again once a notice was raised, even from a new process", async () => {
+    const report = reportDeps();
+    report.claimed.add(`pool-set-aside:${TEAM_CHILD}:client-b`);
     register({}, report);
     sessionRowPoolInput(teammate074(PARENT), { sessionKey: TEAM_CHILD });
+    await settle();
     expect(report.notify).not.toHaveBeenCalled();
   });
 
-  it("never lets a failing notice change the payer", () => {
+  it("never lets a failing notice change the payer", async () => {
     const report = reportDeps({
-      claimOnce: () => {
+      isClaimed: () => {
         throw new Error("1p.db locked");
       },
     });
     register({}, report);
     expect(resolveForRow(subagentChild074(PARENT), "proj-studio", { sessionKey: CHILD }).poolId).toBe("studio");
+    await settle();
   });
 
   it("reads rows as stored when no prover is registered", () => {

@@ -14,7 +14,6 @@
 
 import { harnessWaitOf } from "../../acp/harness-wait.js";
 import { getAgentHarness } from "../../agents/agent-harness/store.js";
-import { sessionRowPoolInput } from "../../agents/routing/session-pool-rule.js";
 import { isHarnessId } from "../../canon/harnesses/index.js";
 import type { SessionEntry, SessionPoolAssignedBy } from "../../config/sessions/types.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -47,8 +46,6 @@ export type HarnessCaller = {
   sessionPoolId?: string;
   sessionPoolAssignedBy?: SessionPoolAssignedBy;
   sessionPoolInheritedFromOperator?: true;
-  /** See `SessionPoolChoiceInput.sessionPoolProofUnreadable`. */
-  sessionPoolProofUnreadable?: true;
   /**
    * True when the session carries a runtime-recorded harness `sessionTarget` for an ordinary Arc agent
    * (no `agent_harness` row), so Rule 5 pool settlement stays on Default Pool rather than `harnessPool:<harness>`.
@@ -132,10 +129,8 @@ export function resolveHarnessCaller(
     const projectId = liveProjectId || seat.projectId?.trim() || undefined;
     const sessionPoolId = entry?.poolId?.trim() || undefined;
     const sessionPoolAssignedBy = sessionPoolId ? entry?.poolAssignedBy : undefined;
-    // Every model call of the harness pays from here, so it is a turn that may report an unproven pool.
-    const rowPool = sessionRowPoolInput(entry, { sessionKey: seat.sessionKey });
-    const sessionPoolInheritedFromOperator = rowPool.sessionPoolInheritedFromOperator;
-    const sessionPoolProofUnreadable = rowPool.sessionPoolProofUnreadable;
+    const sessionPoolInheritedFromOperator =
+      sessionPoolId && entry?.poolInheritedFromOperator === true ? true : undefined;
     const waiting = harnessWaitOf(seat.sessionKey, entry?.acp);
     const pins = Object.entries(harnessAccountsOf(entry));
     const accounts = Object.fromEntries(pins.map(([provider, pin]) => [provider, pin.profileId]));
@@ -157,7 +152,6 @@ export function resolveHarnessCaller(
       ...(sessionPoolId ? { sessionPoolId } : {}),
       ...(sessionPoolAssignedBy ? { sessionPoolAssignedBy } : {}),
       ...(sessionPoolInheritedFromOperator ? { sessionPoolInheritedFromOperator: true as const } : {}),
-      ...(sessionPoolProofUnreadable ? { sessionPoolProofUnreadable: true as const } : {}),
       ...(ordinaryAgentHarnessSession ? { ordinaryAgentHarnessSession } : {}),
       ...(waiting ? { waitingUntil: waiting.until } : {}),
       ...(Object.keys(accounts).length > 0 ? { accounts } : {}),

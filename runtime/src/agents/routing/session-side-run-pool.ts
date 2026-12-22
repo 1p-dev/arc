@@ -3,8 +3,9 @@ import { SessionStore } from "../../config/sessions.js";
 import { resolveStorePath } from "../../config/sessions/paths.js";
 import { getSessionProjectId } from "../../projects/store.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
+import { isAcpSessionKey } from "../../sessions/session-key-utils.js";
 import { resolveActivePoolForContext, sessionRowPoolInput, type ActivePoolResolutionDeps } from "./active-pool.js";
-import type { SessionRowPoolFields } from "./session-pool-rule.js";
+import { type SessionRowPoolFields, sessionRowPoolInputStored } from "./session-pool-rule.js";
 
 /**
  * The account pool a one-shot model run made for a chat pays from: the chat's own, as its turns resolve it (session,
@@ -36,7 +37,8 @@ export function resolveSessionPoolIdForSideRun(
   const projectId = (deps?.readSessionProjectId ?? getSessionProjectId)(sessionKey);
   const resolved = resolveActivePoolForContext(
     {
-      ...sessionRowPoolInput(entry),
+      // A coding-harness session reads its stored mark only (`rowPoolMarkStored`).
+      ...(isAcpSessionKey(sessionKey) ? sessionRowPoolInputStored(entry) : sessionRowPoolInput(entry)),
       agentId,
       projectId,
     },
