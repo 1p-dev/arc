@@ -38,12 +38,7 @@ import {
   normalizeRateLimitClientIp,
   type AuthRateLimiter,
 } from "./auth-rate-limit.js";
-import {
-  authorizeHttpGatewayConnect,
-  isLocalDirectRequest,
-  type GatewayAuthResult,
-  type ResolvedGatewayAuth,
-} from "./auth.js";
+import { authorizeHttpGatewayConnect, type GatewayAuthResult, type ResolvedGatewayAuth } from "./auth.js";
 import { normalizeCanvasScopedUrl } from "./canvas-capability.js";
 import { answerContentHostRequest, isContentHostRequest } from "./content-origin.js";
 import { handleControlUiAvatarRequest, handleControlUiHttpRequest, type ControlUiRootState } from "./control-ui.js";
@@ -74,7 +69,7 @@ import {
   isLocalRuntimeGatewayCapabilityToken,
   resolveLocalRuntimeGatewayHttpOperation,
 } from "./local-runtime-capability.js";
-import { resolveRequestClientIpOrDirectLoopback } from "./net.js";
+import { isDirectLoopbackRequest, resolveRequestClientIpOrDirectLoopback } from "./net.js";
 import { handleOpenAiHttpRequest } from "./openai-http.js";
 import { handleOpenAiModelsHttpRequest } from "./openai-models-http.js";
 import { handleOpenResponsesHttpRequest } from "./openresponses-http.js";
@@ -229,7 +224,11 @@ async function canRevealReadinessDetails(params: {
   trustedProxies: string[];
   allowRealIpFallback: boolean;
 }): Promise<boolean> {
-  if (isLocalDirectRequest(params.req, params.trustedProxies, params.allowRealIpFallback)) {
+  // Direct host readiness probes carry no bearer token and must still see
+  // failing channels and uptime when a loopback reverse proxy is in
+  // `gateway.trustedProxies`. Any proxied request carries forwarding headers
+  // (or a non-loopback Host) and falls through to bearer auth below.
+  if (isDirectLoopbackRequest(params.req)) {
     return true;
   }
   if (params.resolvedAuth.mode === "none") {
