@@ -505,7 +505,9 @@ export const TURN_BATCH_MAX_CHARS = 32_000;
  * A row that may share a turn with the rows around it: another session's plain message, queued to interrupt, with
  * nothing that needs a turn of its own. Anything else (the operator's composer rows, system entries, remote or hosted
  * owners' messages, attachments, session overrides, channel origins or deliveries, owner, model or pool authority
- * stamps) keeps its own turn, as before.
+ * stamps) keeps its own turn, as before. So does a message sent on behalf of a scheduled job (`scheduledJobs` or
+ * `scheduledJobMakers` in its provenance, present at all): its own turn reads them (`agents/turn-origin.ts`, which can
+ * keep the turn outside when an outsider set the job), and a turn it was steered into would not.
  */
 export function isTurnBatchRow(item: QueuedSessionInput): boolean {
   const payload = item.payload;
@@ -516,6 +518,8 @@ export function isTurnBatchRow(item: QueuedSessionInput): boolean {
     payload.steerMode === "interrupt" &&
     input.kind === "user" &&
     input.inputProvenance?.kind === "inter_session" &&
+    !Object.hasOwn(input.inputProvenance, "scheduledJobs") &&
+    !Object.hasOwn(input.inputProvenance, "scheduledJobMakers") &&
     !input.attachments?.length &&
     !input.composerAttachments?.length &&
     input.sessionOverrides === undefined &&

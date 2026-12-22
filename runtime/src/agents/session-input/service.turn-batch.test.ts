@@ -448,6 +448,68 @@ describe("rows with a stamp of their own never share a turn", () => {
   });
 });
 
+/**
+ * A message sent on behalf of a scheduled job: its provenance names the job, or the maker the runtime stamped as it
+ * fired. Its own turn reads them (`agents/turn-origin.ts`), so it never joins another's turn.
+ */
+const SCHEDULED_JOB_STAMPS: Array<{ name: string; provenance: Partial<InputProvenance> }> = [
+  { name: "scheduledJobs", provenance: { scheduledJobs: ["job-1"] } },
+  {
+    name: "scheduledJobMakers",
+    provenance: { scheduledJobMakers: { "job-1": { makerSessionKey: "agent:main:telegram:group:g1" } } },
+  },
+];
+
+function scheduledRow(key: string, provenance: Partial<InputProvenance>) {
+  const row = agentRow(key);
+  return { ...row, input: { ...row.input, inputProvenance: { ...row.input.inputProvenance, ...provenance } } };
+}
+
+describe("a message sent on behalf of a scheduled job keeps its own turn", () => {
+  it("refuses a row with either scheduled-job stamp, even a key with no value", () => {
+    const plain = plainBatchRow();
+    expect(isTurnBatchRow(plain)).toBe(true);
+    const provenance = plain.payload.input.kind === "user" ? plain.payload.input.inputProvenance : undefined;
+    for (const stamp of [
+      ...SCHEDULED_JOB_STAMPS,
+      { name: "scheduledJobs key only", provenance: { scheduledJobs: undefined } },
+      { name: "scheduledJobMakers key only", provenance: { scheduledJobMakers: undefined } },
+    ]) {
+      const row = {
+        ...plain,
+        payload: {
+          ...plain.payload,
+          input: { ...plain.payload.input, inputProvenance: { ...provenance, ...stamp.provenance } },
+        },
+      } as QueuedSessionInput;
+      expect({ stamp: stamp.name, joins: isTurnBatchRow(row) }).toEqual({ stamp: stamp.name, joins: false });
+    }
+  });
+
+  for (const stamp of SCHEDULED_JOB_STAMPS) {
+    it(`gives a ${stamp.name} follower a turn of its own, and a ${stamp.name} head takes no follower`, async () => {
+      const asFollower = fakeRuns();
+      const follower = createHarness(asFollower);
+      follower.queue([agentRow("a1"), scheduledRow("job-message", stamp.provenance), agentRow("a2")]);
+      follower.service.start();
+      await follower.runUntilEmpty();
+      expect(asFollower.turns).toEqual(["a1", "job-message", "a2"]);
+      expect([...asFollower.offers.values()].flat()).toEqual([]);
+
+      // The plain row after the stamped head still starts a batch of its own, so the head's empty turn is the rule.
+      const asHead = fakeRuns();
+      const head = createHarness(asHead);
+      head.queue([scheduledRow("job-message", stamp.provenance), agentRow("a1"), agentRow("a2")]);
+      head.service.start();
+      await head.runUntilEmpty();
+      expect(asHead.turns).toEqual(["job-message", "a1"]);
+      expect(asHead.offers.get(1)).toEqual([]);
+      expect(asHead.offers.get(2)).toEqual(["a2"]);
+      expect(asHead.drained).toEqual(["a2"]);
+    });
+  }
+});
+
 /** Write a stamp onto a queued row's stored payload, as a row queued with it would hold it. */
 function stampStoredRow(
   harness: ReturnType<typeof createHarness>,
