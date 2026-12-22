@@ -18,26 +18,140 @@ set -euo pipefail
 
 SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)"
 
+# Parse one value from a KEY=VALUE .env line the way Docker Compose (compose-go) does:
+# a quoted value ends at its closing quote; an unquoted value ends at whitespace + '#'.
+parse_env_value() {
+  local val="$1"
+  local val_trimmed="${val#"${val%%[![:space:]]*}"}"
+  if [[ "$val_trimmed" == \'* ]]; then
+    local rest="${val_trimmed:1}"
+    if [[ "$rest" == *\'* ]]; then
+      printf '%s' "${rest%%\'*}"
+      return 0
+    fi
+    printf '%s' "$val_trimmed"
+    return 0
+  elif [[ "$val_trimmed" == \"* ]]; then
+    local out="" ch next i=1 len=${#val_trimmed} closed=0
+    while (( i < len )); do
+      ch="${val_trimmed:i:1}"
+      if [[ "$ch" == "\\" && $((i + 1)) -lt len ]]; then
+        next="${val_trimmed:i+1:1}"
+        case "$next" in
+          '"'|'$'|"\\") out+="$next" ;;
+          *) out+="\\$next" ;;
+        esac
+        i=$((i + 2))
+      elif [[ "$ch" == '"' ]]; then
+        closed=1
+        break
+      else
+        out+="$ch"
+        i=$((i + 1))
+      fi
+    done
+    if (( closed == 1 )); then
+      printf '%s' "$out"
+      return 0
+    fi
+    printf '%s' "$val_trimmed"
+    return 0
+  else
+    if [[ "$val_trimmed" == \#* ]]; then
+      printf ''
+      return 0
+    fi
+    val="${val_trimmed%%[[:space:]]#*}"
+    val="${val%"${val##*[![:space:]]}"}"
+    printf '%s' "$val"
+    return 0
+  fi
+}
+
+read_env_value() {
+  local file="$1"
+  local target_key="$2"
+  local line trimmed_line key val last_val="" found=0
+  [[ -f "$file" ]] || return 1
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%$'\r'}"
+    trimmed_line="${line#"${line%%[![:space:]]*}"}"
+    case "$trimmed_line" in
+      ''|\#*) continue ;;
+    esac
+    if [[ "$trimmed_line" == *=* ]]; then
+      key="${trimmed_line%%=*}"
+      val="${trimmed_line#*=}"
+      if [[ "$key" =~ ^export[[:space:]]+(.+)$ ]]; then
+        key="${BASH_REMATCH[1]}"
+      fi
+      key="${key#"${key%%[![:space:]]*}"}"
+      key="${key%"${key##*[![:space:]]}"}"
+      if [[ "$key" == "$target_key" ]]; then
+        last_val="$(parse_env_value "$val")"
+        found=1
+      fi
+    fi
+  done < "$file"
+  if (( found == 1 )); then
+    printf '%s' "$last_val"
+    return 0
+  fi
+  return 1
+}
+
+# Warn (without failing) if shell COMPOSE_* steering exports differ from .env:
+# this script strips them before calling docker compose, but a manual
+# `docker compose` the user runs in the same shell would inherit them.
+warn_shell_compose_vars() {
+  local env_file="$1"
+  local var shell_val env_val env_has
+  for var in COMPOSE_PROFILES COMPOSE_PROJECT_NAME COMPOSE_FILE; do
+    if [[ -z "${!var+x}" ]]; then
+      continue
+    fi
+    shell_val="${!var}"
+    env_has=0
+    env_val=""
+    if [[ -f "$env_file" ]] && env_val="$(read_env_value "$env_file" "$var")"; then
+      env_has=1
+    fi
+    if (( env_has == 0 )); then
+      [[ -n "$shell_val" ]] || continue
+    elif [[ "$shell_val" == "$env_val" ]]; then
+      continue
+    fi
+    # shellcheck disable=SC2016  # backticks are literal text
+    printf 'Note: %s is set in your shell; this script ignores it, but a plain `docker compose` you run yourself in this shell would use it. Run `unset %s` first.\n' "$var" "$var" >&2
+  done
+}
+
 # Read HTTP_PORT from deploy/.env (takes precedence over a shell HTTP_PORT)
 # and optional SMOKE_* flags without exporting secrets from .env.
 ENV_HTTP_PORT=""
 if [[ -f "$SCRIPT_DIR/.env" ]]; then
   while IFS= read -r line || [[ -n "$line" ]]; do
     line="${line%$'\r'}"
-    [[ -z "$line" || "$line" == \#* ]] && continue
-    if [[ "$line" =~ ^([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]]; then
-      key="${BASH_REMATCH[1]}"
-      val="${BASH_REMATCH[2]}"
-      val="${val#\"}" ; val="${val%\"}"
-      val="${val#\'}" ; val="${val%\'}"
+    trimmed_line="${line#"${line%%[![:space:]]*}"}"
+    [[ -z "$trimmed_line" || "$trimmed_line" == \#* ]] && continue
+    if [[ "$trimmed_line" == *=* ]]; then
+      key="${trimmed_line%%=*}"
+      val="${trimmed_line#*=}"
+      if [[ "$key" =~ ^export[[:space:]]+(.+)$ ]]; then
+        key="${BASH_REMATCH[1]}"
+      fi
+      key="${key#"${key%%[![:space:]]*}"}"
+      key="${key%"${key##*[![:space:]]}"}"
       if [[ "$key" == "HTTP_PORT" ]]; then
-        ENV_HTTP_PORT="$val"
-      elif [[ "$key" == SMOKE_* && -z "${!key+x}" ]]; then
-        export "$key=$val"
+        ENV_HTTP_PORT="$(parse_env_value "$val")"
+      elif [[ "$key" =~ ^SMOKE_[A-Za-z0-9_]*$ && -z "${!key+x}" ]]; then
+        export "$key=$(parse_env_value "$val")"
       fi
     fi
   done < "$SCRIPT_DIR/.env"
 fi
+
+warn_shell_compose_vars "$SCRIPT_DIR/.env"
 
 # Variables owned by .env (secrets, service wiring, and Compose steering).
 # Unset before calling `docker compose` so host shell exports never redirect
@@ -93,6 +207,141 @@ run_compose() {
   )
 }
 
+# Print ONLY the non-empty variable names from the fold service's environment:
+# block in docker-compose.yml. Returns non-zero if the file is missing or the
+# fold-scoped parse yields no names (other services such as ui are ignored).
+fold_compose_env_names() {
+  local compose_file="$1"
+  local names=""
+  if [[ -f "$compose_file" ]]; then
+    names="$(awk '
+      { sub(/\r$/, "") }
+      /^  fold:$/ { in_fold = 1; next }
+      in_fold && (/^  [a-zA-Z0-9_-]+:/ || /^[^[:space:]#]/) { exit }
+      in_fold && /^    environment:$/ { in_env = 1; next }
+      in_env && /^    [a-zA-Z0-9_-]+:/ { exit }
+      in_env {
+        if ($0 ~ /^[[:space:]]*#/ || $0 ~ /^[[:space:]]*$/) next
+        if ($0 ~ /^      [A-Za-z_][A-Za-z0-9_]*:[[:space:]]*/) {
+          line = $0
+          sub(/^      /, "", line)
+          colon = index(line, ":")
+          key = substr(line, 1, colon - 1)
+          val = substr(line, colon + 1)
+          sub(/^[[:space:]]+/, "", val)
+          if (substr(val, 1, 1) == "\"") {
+            rest = substr(val, 2)
+            q = index(rest, "\"")
+            val = (q > 0) ? substr(rest, 1, q - 1) : val
+          } else if (substr(val, 1, 1) == "\047") {
+            rest = substr(val, 2)
+            q = index(rest, "\047")
+            val = (q > 0) ? substr(rest, 1, q - 1) : val
+          } else {
+            sub(/[[:space:]]+#.*$/, "", val)
+            sub(/[[:space:]]+$/, "", val)
+          }
+          if (val != "") print key
+        }
+      }
+    ' "$compose_file" | sort -u)"
+  fi
+  [[ -n "$names" ]] || return 1
+  printf '%s\n' "$names"
+}
+
+# Print ONLY the variable names (never values) expected in Fold's PID 1
+# environment: always the non-empty names from fold's environment: block in
+# docker-compose.yml plus the entrypoint-derived admin tokens, plus
+# LLM_PROVIDER_ARC_API_KEY when .env sets PLAYER_ONE_GATEWAY_TOKEN, plus any
+# non-empty Fold LLM or embedding provider settings configured in .env.
+# Gateway-only/excluded keys (OPENAI_API_KEY cleared in compose's fold
+# environment:, ANTHROPIC_API_KEY, ANTHROPIC_OAUTH_TOKEN, ANTHROPIC_MODEL,
+# GEMINI_API_KEY) stay excluded from .env expectations.
+fold_expected_env_names() {
+  local env_file="$1"
+  local compose_file="$2"
+  local compose_names
+  compose_names="$(fold_compose_env_names "$compose_file")" || return 1
+  {
+    printf '%s\n' ADMIN_API_KEY ADMIN_BOOTSTRAP_TOKEN
+    printf '%s\n' "$compose_names"
+    if [[ -f "$env_file" ]]; then
+      awk '
+        {
+          sub(/\r$/, "")
+          if ($0 ~ /^[[:space:]]*$/ || $0 ~ /^[[:space:]]*#/) next
+          line = $0
+          sub(/^[[:space:]]*export[[:space:]]+/, "", line)
+          eq = index(line, "=")
+          if (eq == 0) next
+          key = substr(line, 1, eq - 1)
+          val = substr(line, eq + 1)
+          gsub(/^[[:space:]]+|[[:space:]]+$/, "", key)
+          if (key !~ /^[A-Za-z_][A-Za-z0-9_]*$/) next
+          if (substr(val, 1, 1) == "\"") {
+            rest = substr(val, 2)
+            out = ""
+            closed = 0
+            for (i = 1; i <= length(rest); i++) {
+              c = substr(rest, i, 1)
+              if (c == "\\" && i < length(rest)) {
+                out = out substr(rest, i + 1, 1)
+                i++
+              } else if (c == "\"") {
+                closed = 1
+                break
+              } else {
+                out = out c
+              }
+            }
+            val = closed ? out : val
+          } else if (substr(val, 1, 1) == "\047") {
+            rest = substr(val, 2)
+            q = index(rest, "\047")
+            if (q > 0) {
+              val = substr(rest, 1, q - 1)
+            }
+          } else {
+            # Unquoted values follow Docker Compose .env rules: strip inline
+            # comments (# at start of value or preceded by whitespace) and trim.
+            sub(/^[[:space:]]+/, "", val)
+            if (substr(val, 1, 1) == "#") {
+              val = ""
+            } else {
+              sub(/[[:space:]]+#.*$/, "", val)
+              sub(/[[:space:]]+$/, "", val)
+            }
+          }
+          seen[key] = (val != "")
+        }
+        END {
+          if (seen["PLAYER_ONE_GATEWAY_TOKEN"]) {
+            print "LLM_PROVIDER_ARC_API_KEY"
+          }
+          for (k in seen) {
+            if (!seen[k]) continue
+            if (k ~ /^LLM_PROVIDER_/ || \
+                k == "GOOGLE_API_KEY" || \
+                k == "GEMINI_EMBEDDING_BASE_URL" || k == "GEMINI_EMBEDDING_MODEL" || \
+                k == "OPENROUTER_API_KEY" || k == "OPENROUTER_MODEL" || \
+                k == "OPENROUTER_EMBEDDING_MODEL" || k == "OPENROUTER_EMBEDDING_ENABLED" || \
+                k == "OPENROUTER_LLM_ENABLED" || \
+                k == "OLLAMA_URL" || k == "OLLAMA_EMBEDDING_MODEL" || \
+                k == "OLLAMA_PRIORITY" || k == "OLLAMA_SEARCH_PRIORITY" || \
+                k == "OPENAI_MODEL" || k == "OPENAI_EMBEDDING_MODEL" || \
+                k == "OPENAI_COMPAT_API_KEY" || k == "OPENAI_COMPAT_BASE_URL" || \
+                k == "OPENAI_COMPAT_EXTRA_HEADERS" || k == "OPENAI_COMPAT_MODEL" || \
+                k == "OPENAI_COMPAT_PRIORITY") {
+              print k
+            }
+          }
+        }
+      ' "$env_file"
+    fi
+  } | sort -u
+}
+
 EFFECTIVE_HTTP_PORT="${ENV_HTTP_PORT:-${HTTP_PORT:-8080}}"
 BASE_URL="${1:-${BASE_URL:-http://localhost:${EFFECTIVE_HTTP_PORT}}}"
 BASE_URL="${BASE_URL%/}"
@@ -117,6 +366,148 @@ fail() {
 warn() {
   WARN=$((WARN + 1))
   printf '[WARN] %s\n' "$1" >&2
+}
+
+# Parse GET /health/ready's "embeddings" row from checks[].
+# Prints "<status>\t<message>" (or empty if absent / older Fold / non-JSON).
+# POSIX/mawk-compatible.
+parse_fold_ready_embeddings() {
+  local body="$1"
+  [[ -n "$body" ]] || return 0
+  # shellcheck disable=SC2016  # awk program
+  printf '%s\n' "$body" | awk '
+function scan_str(s, pos, n,   i, ch, esc) {
+  esc = 0
+  for (i = pos + 1; i <= n; i++) {
+    ch = substr(s, i, 1)
+    if (esc) { esc = 0; continue }
+    if (ch == "\\") { esc = 1; continue }
+    if (ch == "\"") return i
+  }
+  return 0
+}
+function top_val(s, k,   n, i, ch, b, a, ke, key, vs, ve, bd, ad, q, esc) {
+  n = length(s)
+  b = 0; a = 0
+  for (i = 1; i <= n; i++) {
+    ch = substr(s, i, 1)
+    if (ch == "\"") {
+      ke = scan_str(s, i, n)
+      if (ke == 0) return ""
+      if (b == 1 && a == 0) {
+        key = substr(s, i + 1, ke - i - 1)
+        vs = ke + 1
+        while (vs <= n && substr(s, vs, 1) ~ /[ \t\r\n]/) vs++
+        if (substr(s, vs, 1) == ":") {
+          vs++
+          while (vs <= n && substr(s, vs, 1) ~ /[ \t\r\n]/) vs++
+          if (key == k) {
+            ch = substr(s, vs, 1)
+            if (ch == "{" || ch == "[") {
+              bd = 0; ad = 0; q = 0; esc = 0
+              for (ve = vs; ve <= n; ve++) {
+                ch = substr(s, ve, 1)
+                if (q) {
+                  if (esc) { esc = 0; continue }
+                  if (ch == "\\") { esc = 1; continue }
+                  if (ch == "\"") q = 0
+                  continue
+                }
+                if (ch == "\"") q = 1
+                else if (ch == "{") bd++
+                else if (ch == "}") { bd--; if (bd == 0 && ad == 0) return substr(s, vs, ve - vs + 1) }
+                else if (ch == "[") ad++
+                else if (ch == "]") { ad--; if (bd == 0 && ad == 0) return substr(s, vs, ve - vs + 1) }
+              }
+              return ""
+            } else if (ch == "\"") {
+              ve = scan_str(s, vs, n)
+              if (ve == 0) return ""
+              return substr(s, vs, ve - vs + 1)
+            } else {
+              for (ve = vs; ve <= n; ve++) {
+                ch = substr(s, ve, 1)
+                if (ch ~ /[],}[ \t\r\n]/) break
+              }
+              return substr(s, vs, ve - vs)
+            }
+          }
+          i = vs - 1
+          continue
+        }
+      }
+      i = ke
+    } else if (ch == "{") b++
+    else if (ch == "}") b--
+    else if (ch == "[") a++
+    else if (ch == "]") a--
+  }
+  return ""
+}
+function unquote(v,   n, i, ch, nx, hex, out) {
+  n = length(v)
+  if (n < 2 || substr(v, 1, 1) != "\"" || substr(v, n, 1) != "\"") return ""
+  out = ""
+  for (i = 2; i < n; i++) {
+    ch = substr(v, i, 1)
+    if (ch == "\\" && i + 1 < n) {
+      i++
+      nx = substr(v, i, 1)
+      if (nx == "\"" || nx == "\\" || nx == "/") out = out nx
+      else if (nx == "t" || nx == "r" || nx == "n") out = out " "
+      else if (nx == "b" || nx == "f") continue
+      else if (nx == "u" && i + 4 < n) {
+        hex = substr(v, i + 1, 4)
+        if (hex ~ /^[0-9a-fA-F]{4}$/) {
+          i += 4
+          if (hex ~ /^00[01][0-9a-fA-F]$/ || hex ~ /^007[fF]$/) continue
+          out = out "\\u" hex
+        } else {
+          out = out "\\u"
+        }
+      }
+      else out = out "\\" nx
+    } else {
+      out = out ch
+    }
+  }
+  return out
+}
+{ s = s $0 "\n" }
+END {
+  arr = top_val(s, "checks")
+  if (substr(arr, 1, 1) != "[") exit 0
+  n = length(arr); q = 0; esc = 0; d = 0; start = 0
+  for (i = 1; i <= n; i++) {
+    ch = substr(arr, i, 1)
+    if (q) {
+      if (esc) { esc = 0; continue }
+      if (ch == "\\") { esc = 1; continue }
+      if (ch == "\"") q = 0
+      continue
+    }
+    if (ch == "\"") { q = 1; continue }
+    if (ch == "{") {
+      if (d == 0) start = i
+      d++
+    } else if (ch == "}") {
+      d--
+      if (d == 0 && start > 0) {
+        it = substr(arr, start, i - start + 1)
+        if (unquote(top_val(it, "name")) == "embeddings") {
+          st = unquote(top_val(it, "status"))
+          msg = unquote(top_val(it, "message"))
+          gsub(/[\t\r\n]+/, " ", msg)
+          sub(/^[ ]+/, "", msg)
+          sub(/[ ]+$/, "", msg)
+          if (st != "") printf "%s\t%s\n", st, msg
+          exit 0
+        }
+        start = 0
+      }
+    }
+  }
+}'
 }
 
 # The key placeholder is named in words, never as NAME=<value>: log redactors eat that shape.
@@ -314,8 +705,8 @@ if [[ "$CHECK_DOCKER" == "1" ]] && command -v docker >/dev/null 2>&1 && [[ -f "$
           providers_body="$("${fold_compose[@]}" exec -T fold sh -c 'tok="${ADMIN_API_KEY:-}"; [ -n "$tok" ] || tok="${FOLD_TOKEN:-}"; [ -n "$tok" ] || tok="$(cat /run/fold-secret/token 2>/dev/null)"; printf "header = \"Authorization: Bearer %s\"\n" "$tok" | curl -s --max-time 10 -K - http://127.0.0.1:3030/providers/embedding' 2>/dev/null || true)"
           fold_has_embedding=0
           if [[ "$providers_body" != \[* ]]; then
-            warn "$MSG_FOLD_PROVIDERS_UNREADABLE"
-          elif ! grep -q '"enabled":true' <<<"$providers_body"; then
+            fail "$MSG_FOLD_PROVIDERS_UNREADABLE"
+          elif ! grep -Eq '"enabled"[[:space:]]*:[[:space:]]*true' <<<"$providers_body"; then
             fail "$MSG_FOLD_NO_EMBEDDING"
           elif grep -q '"last_error":"' <<<"$providers_body"; then
             fold_has_embedding=1
@@ -324,6 +715,79 @@ if [[ "$CHECK_DOCKER" == "1" ]] && command -v docker >/dev/null 2>&1 && [[ -f "$
           else
             fold_has_embedding=1
             ok "Fold has an embedding provider"
+            # Fold 0.6.3+ reports cached embedding probe state in /health/ready's
+            # embeddings row: "degraded" (with message) or "unknown" (probe in flight).
+            fold_ready_timeout_s="${SMOKE_FOLD_READY_TIMEOUT_S:-15}"
+            fold_ready_poll_s="${SMOKE_FOLD_READY_POLL_S:-2}"
+            fold_ready_deadline=$((SECONDS + fold_ready_timeout_s))
+            fold_embed_status=""
+            fold_embed_msg=""
+            while :; do
+              fold_ready_remaining=$((fold_ready_deadline - SECONDS))
+              if (( fold_ready_remaining <= 0 )); then
+                break
+              fi
+              fold_ready_curl_max="$fold_ready_remaining"
+              if (( fold_ready_curl_max > 10 )); then
+                fold_ready_curl_max=10
+              fi
+              ready_body="$("${fold_compose[@]}" exec -T fold curl -s --max-time "$fold_ready_curl_max" http://127.0.0.1:3030/health/ready 2>/dev/null || true)"
+              fold_embed_parsed="$(parse_fold_ready_embeddings "$ready_body")"
+              fold_embed_status="${fold_embed_parsed%%$'\t'*}"
+              fold_embed_msg=""
+              if [[ "$fold_embed_parsed" == *$'\t'* ]]; then
+                fold_embed_msg="${fold_embed_parsed#*$'\t'}"
+              fi
+              if [[ "$fold_embed_status" != "unknown" ]]; then
+                break
+              fi
+              fold_ready_remaining=$((fold_ready_deadline - SECONDS))
+              if (( fold_ready_remaining <= 0 )); then
+                break
+              fi
+              fold_ready_sleep="$fold_ready_poll_s"
+              if (( fold_ready_sleep > fold_ready_remaining )); then
+                fold_ready_sleep="$fold_ready_remaining"
+              fi
+              sleep "$fold_ready_sleep"
+            done
+            if [[ "$fold_embed_status" == "degraded" ]]; then
+              if [[ -n "$fold_embed_msg" ]]; then
+                fold_embed_msg="$(printf '%s' "$fold_embed_msg" | LC_ALL=C tr -d '[:cntrl:]')"
+                fold_embed_msg="${fold_embed_msg:0:300}"
+              fi
+              if [[ -n "$fold_embed_msg" ]]; then
+                warn "${MSG_FOLD_EMBEDDING_ERRORS} (${fold_embed_msg})"
+              else
+                warn "$MSG_FOLD_EMBEDDING_ERRORS"
+              fi
+            fi
+          fi
+          # Verify that Compose-set Fold wiring and every Fold provider setting
+          # configured in .env actually reached Fold's PID 1 environment after the
+          # allowlisted start. Compare variable names only: values never leave the
+          # container or reach logs.
+          expected_fold_env_names=""
+          if ! expected_fold_env_names="$(fold_expected_env_names "$SCRIPT_DIR/.env" "$SCRIPT_DIR/docker-compose.yml")"; then
+            fail "Could not read expected Fold environment names from $SCRIPT_DIR/docker-compose.yml"
+          else
+            fold_pid1_env_names="$("${fold_compose[@]}" exec -T fold sh -c 'tr "\n\0" " \n" < /proc/1/environ 2>/dev/null | grep -E "^[A-Za-z_][A-Za-z0-9_]*=" | cut -d= -f1 | sort -u' 2>/dev/null || true)"
+            if [[ -z "$fold_pid1_env_names" ]]; then
+              fail "Could not read Fold process environment names (/proc/1/environ) to verify required settings reached Fold"
+            else
+              missing_fold_env_names=()
+              while IFS= read -r expected_name; do
+                [[ -z "$expected_name" ]] && continue
+                if ! grep -qxF "$expected_name" <<<"$fold_pid1_env_names"; then
+                  missing_fold_env_names+=("$expected_name")
+                fi
+              done <<<"$expected_fold_env_names"
+              if (( ${#missing_fold_env_names[@]} > 0 )); then
+                fail "Fold process environment is missing expected setting(s): ${missing_fold_env_names[*]}"
+              else
+                ok "Fold process environment received all expected Fold and provider settings"
+              fi
+            fi
           fi
           if (( fold_has_embedding == 1 )); then
             # Ask the gateway's own models.list RPC (as uid node, using PLAYER_ONE_GATEWAY_TOKEN

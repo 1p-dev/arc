@@ -51,7 +51,8 @@ Pass a backup taken on v%s, or run ./restore.sh %s directly to restore v%s.'
 MSG_HEADER_ARC_FMT='Arc upgrade: v%s -> v%s'
 MSG_INTERRUPTED_FMT='Interrupted: nothing was replaced; Arc v%s is as it was.'
 MSG_INTERRUPTED_RESTARTED_FMT='Interrupted during the backup: nothing was replaced, and Arc v%s was started again. The unfinished backup folder is marked incomplete and cannot be restored.'
-MSG_INTERRUPTED_AFTER_APPLY_FMT='Interrupted: Arc v%s was already applied and started, so that step was finished; the smoke check was skipped. Check it with: ./smoke-check.sh'
+MSG_INTERRUPTED_AFTER_APPLY_FMT='Interrupted: Arc v%s was already applied and started, so that step was finished; the smoke check was skipped. Check it with: ./smoke-check.sh
+Your previous .env was saved at: %s'
 
 MSG_FOLD_EMBEDDING_MISSING_FMT='Error: this Arc has no embedding provider for its memory search (Fold), so the upgrade stops here. Nothing was changed.
 Re-run with one:
@@ -272,6 +273,7 @@ UPGRADE_CURRENT_VER=""
 UPGRADE_STACK_STOPPED=0
 UPGRADE_SIGNAL_PENDING=0
 UPGRADE_TARGET_VER=""
+UPGRADE_PRE_UPGRADE_ENV=""
 # Run "$@" inside directory $1 in its own process group (Bash job control
 # `set -m`, portable to Linux and macOS Bash 3.2 with no external tools such as
 # setsid). Terminal Ctrl-C / process-group TERM hits only the parent's process
@@ -357,7 +359,7 @@ on_upgrade_signal() {
   trap '' INT TERM
   if [[ "$UPGRADE_PHASE" == "post-apply" ]]; then
     # shellcheck disable=SC2059
-    printf "\n$MSG_INTERRUPTED_AFTER_APPLY_FMT\n" "$UPGRADE_TARGET_VER" >&2
+    printf "\n$MSG_INTERRUPTED_AFTER_APPLY_FMT\n" "$UPGRADE_TARGET_VER" "$UPGRADE_PRE_UPGRADE_ENV" >&2
     exit 130
   fi
   if (( UPGRADE_STACK_STOPPED == 1 )) && [[ -n "$UPGRADE_DIR" ]]; then
@@ -484,6 +486,56 @@ parse_env_key() {
   printf '%s' "$raw_key"
 }
 
+# Parse one value from a KEY=VALUE .env line the way Docker Compose (compose-go) does:
+# a quoted value ends at its closing quote; an unquoted value ends at whitespace + '#'.
+parse_env_value() {
+  local val="$1"
+  local val_trimmed="${val#"${val%%[![:space:]]*}"}"
+  if [[ "$val_trimmed" == \'* ]]; then
+    local rest="${val_trimmed:1}"
+    if [[ "$rest" == *\'* ]]; then
+      printf '%s' "${rest%%\'*}"
+      return 0
+    fi
+    printf '%s' "$val_trimmed"
+    return 0
+  elif [[ "$val_trimmed" == \"* ]]; then
+    local out="" ch next i=1 len=${#val_trimmed} closed=0
+    while (( i < len )); do
+      ch="${val_trimmed:i:1}"
+      if [[ "$ch" == "\\" && $((i + 1)) -lt len ]]; then
+        next="${val_trimmed:i+1:1}"
+        case "$next" in
+          '"'|'$'|"\\") out+="$next" ;;
+          *) out+="\\$next" ;;
+        esac
+        i=$((i + 2))
+      elif [[ "$ch" == '"' ]]; then
+        closed=1
+        break
+      else
+        out+="$ch"
+        i=$((i + 1))
+      fi
+    done
+    if (( closed == 1 )); then
+      printf '%s' "$out"
+      return 0
+    fi
+    printf '%s' "$val_trimmed"
+    return 0
+  else
+    if [[ "$val_trimmed" == \#* ]]; then
+      printf ''
+      return 0
+    fi
+    val="${val_trimmed%%[[:space:]]#*}"
+    val="${val%"${val##*[![:space:]]}"}"
+    printf '%s' "$val"
+    return 0
+  fi
+}
+
 read_env_value() {
   local file="$1"
   local target_key="$2"
@@ -499,26 +551,7 @@ read_env_value() {
       key="$(parse_env_key "${trimmed_line%%=*}")"
       val="${trimmed_line#*=}"
       if [[ "$key" == "$target_key" ]]; then
-        if [[ "$val" == \'*\' && ${#val} -ge 2 ]]; then
-          val="${val:1:${#val}-2}"
-          val="${val//\\\'/\'}"
-        elif [[ "$val" == \"*\" && ${#val} -ge 2 ]]; then
-          val="${val:1:${#val}-2}"
-          val="${val//\\\"/\"}"
-          val="${val//\\\$/\$}"
-          val="${val//\\\\/\\}"
-        else
-          # Unquoted value: strip inline comment (# preceded by whitespace, or leading #)
-          # and trailing whitespace, matching compose-go's dotenv parser.
-          local val_trimmed="${val#"${val%%[![:space:]]*}"}"
-          if [[ "$val_trimmed" == \#* ]]; then
-            val=""
-          else
-            val="${val%%[[:space:]]#*}"
-            val="${val%"${val##*[![:space:]]}"}"
-          fi
-        fi
-        last_val="$val"
+        last_val="$(parse_env_value "$val")"
         found=1
       fi
     fi
@@ -528,6 +561,32 @@ read_env_value() {
     return 0
   fi
   return 1
+}
+
+# Warn (without failing) if shell COMPOSE_* steering exports differ from .env:
+# this script strips them before calling docker compose, but a manual
+# `docker compose` the user runs in the same shell would inherit them.
+warn_shell_compose_vars() {
+  local env_file="$1"
+  local var shell_val env_val env_has
+  for var in COMPOSE_PROFILES COMPOSE_PROJECT_NAME COMPOSE_FILE; do
+    if [[ -z "${!var+x}" ]]; then
+      continue
+    fi
+    shell_val="${!var}"
+    env_has=0
+    env_val=""
+    if [[ -f "$env_file" ]] && env_val="$(read_env_value "$env_file" "$var")"; then
+      env_has=1
+    fi
+    if (( env_has == 0 )); then
+      [[ -n "$shell_val" ]] || continue
+    elif [[ "$shell_val" == "$env_val" ]]; then
+      continue
+    fi
+    # shellcheck disable=SC2016  # backticks are literal text
+    printf 'Note: %s is set in your shell; this script ignores it, but a plain `docker compose` you run yourself in this shell would use it. Run `unset %s` first.\n' "$var" "$var" >&2
+  done
 }
 
 format_env_value() {
@@ -551,8 +610,9 @@ set_env_value() {
   local raw_val="$3"
   local formatted
   formatted="$(format_env_value "$raw_val")"
+  local tmp_dir="${TMP_WORK_DIR:-$(dirname -- "$file")}"
   local tmp_file
-  tmp_file="$(mktemp)"
+  tmp_file="$(umask 077 && mktemp "${tmp_dir}/.env-set.XXXXXX")"
   local found=0
   local line trimmed_line key
   (
@@ -2252,7 +2312,7 @@ switch_embedding_provider() {
   ts="$(date -u +%Y%m%dT%H%M%SZ)"
   previous="${install_dir}/.env.pre-switch.${ts}"
   TMP_ENV_NEW="${install_dir}/.env.switch.$$"
-  (umask 077 && cp -p "$env_file" "$previous" && chmod 600 "$previous" && cp "$env_file" "$TMP_ENV_NEW" && chmod 600 "$TMP_ENV_NEW")
+  (umask 077 && install -m 600 "$env_file" "$previous" && install -m 600 "$env_file" "$TMP_ENV_NEW")
   apply_fold_embedding "$TMP_ENV_NEW"
   # shellcheck disable=SC2059
   printf "$MSG_SWITCH_STEP_ENV_FMT\n" "$env_file" "$previous"
@@ -2596,6 +2656,7 @@ main() {
     local switch_dir
     switch_dir="$(CDPATH='' cd -- "${OPT_DIR%/}" && pwd)"
     [[ -f "${switch_dir}/.env" ]] || die "Cannot find ${switch_dir}/.env. Pass --dir <install-dir>." 1
+    warn_shell_compose_vars "${switch_dir}/.env"
     if (( OPT_SWITCH_EMBEDDING == 1 )); then
       switch_embedding_provider "$switch_dir"
     else
@@ -2611,6 +2672,7 @@ main() {
   install_dir="$(CDPATH='' cd -- "${OPT_DIR%/}" && pwd)"
   local env_file="${install_dir}/.env"
   [[ -f "$env_file" ]] || die "Cannot find ${env_file}. Run install.sh first or pass --dir <install-dir>." 1
+  warn_shell_compose_vars "$env_file"
 
   local current_ver
   current_ver="$(read_env_value "$env_file" "ARC_VERSION" || true)"
@@ -2897,10 +2959,10 @@ main() {
   if (
     trap '' INT TERM
     umask 077 &&
-      cp -p "$env_file" "$pre_upgrade_candidate" &&
-      chmod 600 "$pre_upgrade_candidate"
+      install -m 600 "$env_file" "$pre_upgrade_candidate"
   ); then
     pre_upgrade_env="$pre_upgrade_candidate"
+    UPGRADE_PRE_UPGRADE_ENV="$pre_upgrade_candidate"
   else
     rm -f "$pre_upgrade_candidate"
     upgrade_ok=0
@@ -2959,13 +3021,15 @@ main() {
     fi
   fi
   # The new version is in place: a stop from here on says so, not "nothing was replaced".
-  UPGRADE_PHASE="post-apply"
-  UPGRADE_TARGET_VER="$target_ver"
-  UPGRADE_STACK_STOPPED=0
-  if (( UPGRADE_SIGNAL_PENDING == 1 && upgrade_ok == 1 )); then
-    # shellcheck disable=SC2059
-    printf "\n$MSG_INTERRUPTED_AFTER_APPLY_FMT\n" "$target_ver" >&2
-    exit 130
+  if (( upgrade_ok == 1 )); then
+    UPGRADE_PHASE="post-apply"
+    UPGRADE_TARGET_VER="$target_ver"
+    UPGRADE_STACK_STOPPED=0
+    if (( UPGRADE_SIGNAL_PENDING == 1 )); then
+      # shellcheck disable=SC2059
+      printf "\n$MSG_INTERRUPTED_AFTER_APPLY_FMT\n" "$target_ver" "$pre_upgrade_env" >&2
+      exit 130
+    fi
   fi
 
   if (( upgrade_ok == 1 && OPT_SKIP_SMOKE == 0 )); then
@@ -2994,11 +3058,22 @@ main() {
     die "$fail_msg" 1
   fi
 
+  if (( OPT_SKIP_SMOKE == 0 )); then
+    if [[ -n "$pre_upgrade_env" && -f "$pre_upgrade_env" ]]; then
+      rm -f "$pre_upgrade_env"
+      UPGRADE_PRE_UPGRADE_ENV=""
+    fi
+  fi
+
   # shellcheck disable=SC2059
   printf "$MSG_UPGRADE_SUCCESS_FMT\n" "$current_ver" "$target_ver" "$public_url"
   if [[ -n "$backup_dir" ]]; then
     # shellcheck disable=SC2059
     printf "$MSG_UPGRADE_SUCCESS_BACKUP_LINE_FMT\n" "$backup_dir"
+  fi
+  if (( OPT_SKIP_SMOKE == 1 )) && [[ -n "$pre_upgrade_env" && -f "$pre_upgrade_env" ]]; then
+    # shellcheck disable=SC2059
+    printf "$MSG_UPGRADE_FAIL_ENV_BACKUP_FMT\n" "$pre_upgrade_env"
   fi
 }
 

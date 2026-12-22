@@ -44,11 +44,19 @@ Free up space or choose another folder with --dir, or re-run with --force-prefli
 MSG_MISSING_CMD_FMT='Missing required command: %s.
 Install %s and run the installer again.'
 
-MSG_NATIVE_WINDOWS_REFUSED='Native Windows shells are not supported directly.
-Install WSL2 and run this same command inside Ubuntu on WSL2:
+MSG_NATIVE_WINDOWS_REFUSED='This installer doesn'\''t run on Windows itself (Git Bash, MSYS2 or Cygwin).
+Use WSL2 with Ubuntu instead:
 
   1. Open PowerShell as Administrator and run: wsl --install
-  2. Restart if prompted, open Ubuntu, and run the installer command again.'
+  2. Restart your PC, then open "Ubuntu" from the Start menu.
+     The first time, it asks you to create a Linux user name and password.
+     Remember that password, because the installer asks for it when it sets up Docker.
+  3. In the Ubuntu window, run the installer command again.
+
+If wsl --install fails with error 0x80370102, make sure virtualisation is
+enabled in your PC'\''s BIOS (usually under the CPU options), then run it again.
+Arc needs 8 GB of memory inside WSL2, which gets half of the PC'\''s memory by default.
+More help: https://github.com/1p-dev/arc/blob/main/deploy/README.md#windows-wsl2'
 
 MSG_DOCKER_PROMPT_LINUX_FMT='Docker is not installed.
 Install Docker Engine using Docker'\''s official script (https://get.docker.com) and add %s to the docker group (docker group members can gain root access on this machine)? [Y/n] '
@@ -334,38 +342,113 @@ die() {
   exit "${2:-1}"
 }
 
+# Parse one value from a KEY=VALUE .env line the way Docker Compose (compose-go) does:
+# a quoted value ends at its closing quote; an unquoted value ends at whitespace + '#'.
+parse_env_value() {
+  local val="$1"
+  local val_trimmed="${val#"${val%%[![:space:]]*}"}"
+  if [[ "$val_trimmed" == \'* ]]; then
+    local rest="${val_trimmed:1}"
+    if [[ "$rest" == *\'* ]]; then
+      printf '%s' "${rest%%\'*}"
+      return 0
+    fi
+    printf '%s' "$val_trimmed"
+    return 0
+  elif [[ "$val_trimmed" == \"* ]]; then
+    local out="" ch next i=1 len=${#val_trimmed} closed=0
+    while (( i < len )); do
+      ch="${val_trimmed:i:1}"
+      if [[ "$ch" == "\\" && $((i + 1)) -lt len ]]; then
+        next="${val_trimmed:i+1:1}"
+        case "$next" in
+          '"'|'$'|"\\") out+="$next" ;;
+          *) out+="\\$next" ;;
+        esac
+        i=$((i + 2))
+      elif [[ "$ch" == '"' ]]; then
+        closed=1
+        break
+      else
+        out+="$ch"
+        i=$((i + 1))
+      fi
+    done
+    if (( closed == 1 )); then
+      printf '%s' "$out"
+      return 0
+    fi
+    printf '%s' "$val_trimmed"
+    return 0
+  else
+    if [[ "$val_trimmed" == \#* ]]; then
+      printf ''
+      return 0
+    fi
+    val="${val_trimmed%%[[:space:]]#*}"
+    val="${val%"${val##*[![:space:]]}"}"
+    printf '%s' "$val"
+    return 0
+  fi
+}
+
 # Read a single key from a KEY=VALUE file without executing shell code.
 read_env_value() {
   local file="$1"
   local target_key="$2"
-  local line key val
+  local line trimmed_line key val last_val="" found=0
   [[ -f "$file" ]] || return 1
   while IFS= read -r line || [[ -n "$line" ]]; do
     line="${line%$'\r'}"
-    case "$line" in
+    trimmed_line="${line#"${line%%[![:space:]]*}"}"
+    case "$trimmed_line" in
       ''|\#*) continue ;;
     esac
-    if [[ "$line" == *=* ]]; then
-      key="${line%%=*}"
-      val="${line#*=}"
+    if [[ "$trimmed_line" == *=* ]]; then
+      key="${trimmed_line%%=*}"
+      val="${trimmed_line#*=}"
+      if [[ "$key" =~ ^export[[:space:]]+(.+)$ ]]; then
+        key="${BASH_REMATCH[1]}"
+      fi
       key="${key#"${key%%[![:space:]]*}"}"
       key="${key%"${key##*[![:space:]]}"}"
       if [[ "$key" == "$target_key" ]]; then
-        if [[ "$val" == \'*\' && ${#val} -ge 2 ]]; then
-          val="${val:1:${#val}-2}"
-          val="${val//\\\'/\'}"
-        elif [[ "$val" == \"*\" && ${#val} -ge 2 ]]; then
-          val="${val:1:${#val}-2}"
-          val="${val//\\\"/\"}"
-          val="${val//\\\$/\$}"
-          val="${val//\\\\/\\}"
-        fi
-        printf '%s' "$val"
-        return 0
+        last_val="$(parse_env_value "$val")"
+        found=1
       fi
     fi
   done < "$file"
+  if (( found == 1 )); then
+    printf '%s' "$last_val"
+    return 0
+  fi
   return 1
+}
+
+# Warn (without failing) if shell COMPOSE_* steering exports differ from .env:
+# this script strips them before calling docker compose, but a manual
+# `docker compose` the user runs in the same shell would inherit them.
+warn_shell_compose_vars() {
+  local env_file="$1"
+  local var shell_val env_val env_has
+  for var in COMPOSE_PROFILES COMPOSE_PROJECT_NAME COMPOSE_FILE; do
+    if [[ -z "${!var+x}" ]]; then
+      continue
+    fi
+    shell_val="${!var}"
+    env_has=0
+    env_val=""
+    if [[ -f "$env_file" ]] && env_val="$(read_env_value "$env_file" "$var")"; then
+      env_has=1
+    fi
+    if (( env_has == 0 )); then
+      [[ -n "$shell_val" ]] || continue
+    elif [[ "$shell_val" == "$env_val" ]]; then
+      continue
+    fi
+    # shellcheck disable=SC2016  # backticks are literal text
+    printf 'Note: %s is set in your shell; this script ignores it, but a plain `docker compose` you run yourself in this shell would use it. Run `unset %s` first.\n' "$var" "$var" >&2
+  done
 }
 
 # Format a value safely for compose-go's .env parser.
@@ -665,8 +748,9 @@ get_free_disk_gib() {
   [[ -d "$probe" ]] || probe="/"
   local avail_kb
   avail_kb="$(df -Pk "$probe" 2>/dev/null | awk 'NR==2 {print $4}')"
+  # -1 when df can't say; under 1 GiB free reads as 0, which is checked.
   if [[ -z "$avail_kb" || ! "$avail_kb" =~ ^[0-9]+$ ]]; then
-    echo 0
+    echo -1
   else
     echo $(( avail_kb / 1024 / 1024 ))
   fi
@@ -702,7 +786,7 @@ run_preflight() {
 
   local disk_gib
   disk_gib="$(get_free_disk_gib "$dir")"
-  if (( disk_gib > 0 && disk_gib < MIN_DISK_GIB )); then
+  if (( disk_gib >= 0 && disk_gib < MIN_DISK_GIB )); then
     if (( OPT_FORCE_PREFLIGHT == 0 )); then
       # shellcheck disable=SC2059
       die "$(printf "$MSG_PREFLIGHT_DISK_FMT" "$disk_gib" "$dir")" 1
@@ -2074,6 +2158,7 @@ main() {
   # shellcheck disable=SC2059
   printf "$MSG_STEP_WRITE_ENV_FMT\n" "$install_dir"
   write_env_file "$install_dir" "$target_version" "$username" "$password" "$public_url" "$http_port" "$with_voice"
+  warn_shell_compose_vars "${install_dir}/.env"
   if [[ "$FOLD_EMBED_VAR" == "OLLAMA_URL" ]]; then
     check_fold_ollama "$FOLD_EMBED_VALUE"
   fi
