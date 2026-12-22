@@ -2,6 +2,7 @@ import os from "node:os";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { makeNetworkInterfacesSnapshot } from "../test-helpers/network-interfaces.js";
 import {
+  isDirectLoopbackRequest,
   isLocalishHost,
   isPrivateOrLoopbackAddress,
   isPrivateOrLoopbackHost,
@@ -532,5 +533,37 @@ describe("isSecureWebSocketUrl", () => {
     for (const input of disallowedWhenOptedIn) {
       expect(isSecureWebSocketUrl(input, { allowPrivateWs: true }), input).toBe(false);
     }
+  });
+});
+
+describe("isDirectLoopbackRequest", () => {
+  const req = (remoteAddress: string, headers: Record<string, string>) =>
+    ({ socket: { remoteAddress }, headers }) as unknown as import("node:http").IncomingMessage;
+
+  it("accepts a loopback socket with a loopback Host and no forwarding headers", () => {
+    expect(isDirectLoopbackRequest(req("127.0.0.1", { host: "127.0.0.1:18789" }))).toBe(true);
+    expect(isDirectLoopbackRequest(req("::1", { host: "[::1]:18789" }))).toBe(true);
+    expect(isDirectLoopbackRequest(req("::ffff:127.0.0.1", { host: "localhost:18789" }))).toBe(true);
+  });
+
+  it("refuses any forwarding header, a non-loopback socket or a non-loopback Host", () => {
+    for (const name of [
+      "forwarded",
+      "via",
+      "x-forwarded-for",
+      "x-forwarded-host",
+      "x-forwarded-proto",
+      "x-forwarded-port",
+      "x-real-ip",
+    ]) {
+      expect(isDirectLoopbackRequest(req("127.0.0.1", { host: "127.0.0.1:18789", [name]: "127.0.0.1" })), name).toBe(
+        false,
+      );
+    }
+    expect(isDirectLoopbackRequest(req("10.0.0.5", { host: "127.0.0.1:18789" }))).toBe(false);
+    expect(isDirectLoopbackRequest(req("127.0.0.1", { host: "gateway.example.com" }))).toBe(false);
+    expect(isDirectLoopbackRequest(req("127.0.0.1", { host: "box.tail1234.ts.net" }))).toBe(false);
+    expect(isDirectLoopbackRequest(req("127.0.0.1", {}))).toBe(false);
+    expect(isDirectLoopbackRequest(undefined)).toBe(false);
   });
 });

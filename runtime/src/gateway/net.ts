@@ -355,6 +355,36 @@ export function isLocalishHost(hostHeader?: string): boolean {
   return isLoopbackHost(host) || host.endsWith(".ts.net");
 }
 
+/** Whether a request carries any header a proxy adds when it relays one: `Forwarded`, `Via`, `X-Real-IP` or any `X-Forwarded-*`. */
+export function hasForwardingHeaders(req: IncomingMessage): boolean {
+  return Object.keys(req.headers ?? {}).some(
+    (name) => name === "forwarded" || name === "via" || name === "x-real-ip" || name.startsWith("x-forwarded-"),
+  );
+}
+
+/**
+ * A request opened straight to this process from this host: a loopback peer
+ * socket, a loopback Host header, and no forwarding header of any kind.
+ *
+ * For checks about the runtime talking to itself (such as the loopback
+ * handshake window), not for auth or identity, which keep
+ * `isLocalDirectRequest`. Unlike that check it does not consult
+ * `gateway.trustedProxies`: a reverse proxy on loopback always adds its
+ * forwarding headers, so anything it relays reads as not direct here, while
+ * the runtime's own loopback sockets (which carry none) read as direct even
+ * when loopback is a trusted proxy.
+ */
+export function isDirectLoopbackRequest(req?: IncomingMessage): boolean {
+  if (!req || !isLoopbackAddress(req.socket?.remoteAddress)) {
+    return false;
+  }
+  if (hasForwardingHeaders(req)) {
+    return false;
+  }
+  const host = resolveHostName(req.headers?.host);
+  return Boolean(host) && isLoopbackHost(host);
+}
+
 /**
  * Check if a hostname or IP refers to a private or loopback address.
  * Handles the same hostname formats as isLoopbackHost, but also accepts

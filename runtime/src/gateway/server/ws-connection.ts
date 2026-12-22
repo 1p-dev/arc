@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import type { WebSocket, WebSocketServer } from "ws";
-import { loadConfig } from "../../config/config.js";
 import { resolveCanvasHostUrl } from "../../infra/canvas-host-url.js";
 import { markDevicePairingDisconnected } from "../../infra/device-pairing.js";
 import { retirePlatformDeviceToken } from "../../infra/platform-device-binding.js";
@@ -19,8 +18,8 @@ import { truncateUtf16Safe } from "../../utils.js";
 import { isWebchatClient } from "../../utils/message-channel.js";
 import { closeDictationSessionsForConn } from "../../voice/dictation/sessions.js";
 import type { AuthRateLimiter } from "../auth-rate-limit.js";
-import { isLocalDirectRequest, type ResolvedGatewayAuth } from "../auth.js";
-import { isLoopbackAddress } from "../net.js";
+import type { ResolvedGatewayAuth } from "../auth.js";
+import { isDirectLoopbackRequest, isLoopbackAddress } from "../net.js";
 import { teardownNodeConnection } from "../node-connection-teardown.js";
 import { closeRetiresPlatformDeviceToken } from "../platform-token-connection.js";
 import { getHandshakeTimeoutMs, getLoopbackHandshakeTimeoutMs } from "../server-constants.js";
@@ -83,13 +82,14 @@ export type AttachGatewayWsConnectionHandlerParams = GatewayWsSharedHandlerParam
 export function isLoopbackGatewayTokenUpgrade(params: {
   upgradeReq: IncomingMessage;
   resolvedAuth: ResolvedGatewayAuth;
-  trustedProxies?: string[];
-  allowRealIpFallback?: boolean;
 }): boolean {
   if (params.resolvedAuth.mode !== "token" || !params.resolvedAuth.token) {
     return false;
   }
-  if (!isLocalDirectRequest(params.upgradeReq, params.trustedProxies, params.allowRealIpFallback)) {
+  // Not `isLocalDirectRequest`: with a loopback reverse proxy in
+  // `gateway.trustedProxies` it reads every direct loopback socket as not
+  // local (it fails closed for auth), which kept in-process clients short.
+  if (!isDirectLoopbackRequest(params.upgradeReq)) {
     return false;
   }
   const rawAuth = params.upgradeReq.headers.authorization;
@@ -357,13 +357,7 @@ export function attachGatewayWsConnectionHandler(params: AttachGatewayWsConnecti
       close();
     });
 
-    const gatewayCfg = loadConfig().gateway;
-    const handshakeTimeoutMs = isLoopbackGatewayTokenUpgrade({
-      upgradeReq,
-      resolvedAuth,
-      trustedProxies: gatewayCfg?.trustedProxies,
-      allowRealIpFallback: gatewayCfg?.allowRealIpFallback === true,
-    })
+    const handshakeTimeoutMs = isLoopbackGatewayTokenUpgrade({ upgradeReq, resolvedAuth })
       ? getLoopbackHandshakeTimeoutMs()
       : getHandshakeTimeoutMs();
     const handshakeTimer = setTimeout(() => {
