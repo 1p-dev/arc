@@ -657,6 +657,12 @@ export function ModelPickerModal({
                     accountKindFor(providerRow(providerMetaMap, provider)),
                   ),
                 );
+              const familyProviderList = [...new Set(providerModels.map((entry) => entry.provider))];
+              const familyOffInArc =
+                !familyOperatorOff &&
+                familyProviderList.length > 0 &&
+                familyProviderList.every((provider) => providerRow(providerMetaMap, provider)?.uses?.arc?.allowed === false) &&
+                !providerModels.some((entry) => !isModelSwitchedOff(entry) && Boolean(entry.servedBy));
               // Catalogue models first; the ones it does not know behind a "More models" fold, muted (Frank, 30 Nov).
               // A model in use is never folded, and a search opens every fold so no match is hidden.
               const { main: mainModels, folded: foldedModels } = splitUnclassified(
@@ -850,7 +856,11 @@ export function ModelPickerModal({
                               )}
                               <ModelCapabilityBadges
                                 capabilities={m.capabilities}
-                                accountKind={served?.kind === "refused" ? undefined : cardAccountKind}
+                                accountKind={
+                                  served?.kind === "refused" || (familyOffInArc && switchedOff && !m.servedBy)
+                                    ? undefined
+                                    : cardAccountKind
+                                }
                                 onBadgeClick={() => setInfoModel(m)}
                               />
                             </div>
@@ -897,7 +907,7 @@ export function ModelPickerModal({
                             )}
                             {served?.kind === "refused" && (
                               <p data-serving-refusal className="mt-1.5 text-[11px] leading-[1.4] text-muted-foreground">
-                                {served.message}
+                                {familyOffInArc ? "Off in Arc. Switch it on in Accounts to use it." : served.message}
                               </p>
                             )}
                             {!served && switchedOff && m.verdict?.explanation && (
@@ -977,6 +987,15 @@ export function ModelPickerModal({
                             className={`shrink-0 text-[10px] font-semibold px-2 py-0.5 rounded-md ${availabilityToneClasses("intent")}`}
                           >
                             Off
+                          </span>
+                        )}
+                        {familyOffInArc && (
+                          <span
+                            data-group-off-in-arc
+                            title="The placed account for this group is switched off in Arc. Turn it back on in Admin → Accounts."
+                            className={`shrink-0 text-[10px] font-semibold px-2 py-0.5 rounded-md ${availabilityToneClasses("intent")}`}
+                          >
+                            Off in Arc
                           </span>
                         )}
                       </div>

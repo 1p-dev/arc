@@ -51,6 +51,7 @@ export function ModelRow({
   routerPicks,
   hideUpstream,
   muted,
+  groupOffInArc,
 }: {
   model: ModelChoice;
   facts: ModelRowFacts;
@@ -77,12 +78,18 @@ export function ModelRow({
   hideUpstream?: boolean;
   /** A model the catalogue doesn't know: shown greyer, still selectable (Frank, 30 Nov). */
   muted?: boolean;
+  /** The provider group's placed account is switched off in Arc. */
+  groupOffInArc?: boolean;
 }) {
   const detailsId = useId();
-  const chips = capabilityChips(model, accountKind, { routerPicks, hideUpstream, harness: facts.harness });
+  const chips = capabilityChips(model, accountKind, { routerPicks, hideUpstream, harness: facts.harness, groupOffInArc });
   const compactCta = facts.tooSmall && !!onCompact;
   const unusable = facts.disabled;
   const notRoutable = modelNotRoutablePresentation(model);
+  const servingRefusalText =
+    facts.servingRefusal && groupOffInArc
+      ? "Off in Arc. Switch it on in Accounts to use it."
+      : facts.servingRefusal;
 
   const onRowKeyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
     if (e.key === "Enter") {
@@ -236,12 +243,12 @@ export function ModelRow({
             {facts.switchedOffReason}
           </span>
         )}
-        {facts.servingRefusal && !facts.switchedOffReason && (
+        {servingRefusalText && !facts.switchedOffReason && (
           <span
             data-serving-refusal
             className="text-xs leading-[1.4] text-muted-foreground"
           >
-            {facts.servingRefusal}
+            {servingRefusalText}
           </span>
         )}
         {model.tagline && !facts.switchedOffReason && !facts.servingRefusal && (

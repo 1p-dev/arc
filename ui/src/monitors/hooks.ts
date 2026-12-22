@@ -863,6 +863,9 @@ export interface ProviderMeta {
   catalogueIncluded?: boolean;
   /** Canonical account kind computed by the runtime (`"api" | "subscription" | "included"`). */
   accountKind?: AccountKind;
+  /** Whether Player One may pick this account by itself for chat (`onboard.status`). */
+  place?: "routable" | "not_routable";
+  routable?: boolean;
   /** How the account bills, as the runtime's phrase (read it through `billingPhraseFromWire`). */
   billing?: unknown;
   /** Optional operator-assigned connection name from onboard.status. */

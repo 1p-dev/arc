@@ -63,15 +63,16 @@ export function modelNotRoutablePresentation(model: {
   if (model.verdict) {
     if (
       model.verdict.enabled &&
-      model.verdict.pickable &&
+      (model.verdict.pickable || model.verdict.reason === "only_when_picked_model") &&
       !model.verdict.automatic &&
       !NON_PICK_ONLY_VERDICT_REASONS.has(model.verdict.reason)
     ) {
       return {
         chip: NOT_ROUTABLE_CHIP,
         title:
-          model.verdict.explanation ||
-          "Player One does not use it by itself. It still works when you pick it.",
+          model.verdict.pickable && model.verdict.explanation
+            ? model.verdict.explanation
+            : "Player One does not use it by itself: you switched it off for automatic use.",
       };
     }
     return undefined;
