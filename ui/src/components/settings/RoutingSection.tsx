@@ -12,6 +12,7 @@ import {
   Plus,
   RotateCcw,
   Route,
+  Sparkles,
   Trash2,
   TriangleAlert,
   Wand2,
@@ -52,7 +53,13 @@ import {
 } from "@/components/settings/model-tabs";
 import { Switch } from "@/components/ui/switch";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
-import { formatChainRefDisplay, resolveChainEntryModel } from "@/lib/chainEntryDisplay";
+import { formatChainRefDisplay, parseChainEntryRef, resolveChainEntryModel } from "@/lib/chainEntryDisplay";
+import { chainHarnesses, runOnOption } from "@/lib/chainEntryHarness";
+import {
+  HARNESS_PILL_BASE,
+  HARNESS_STATUS_MUTED_CLASS,
+  HarnessLogo,
+} from "@/pages/admin/harnesses/HarnessVisualParts";
 import { AssistPromptButton } from "@/site-assist/AssistPrompt";
 import { defineAssist } from "@/site-assist/schema";
 import type { AccountKind } from "@/lib/accountKind";
@@ -179,18 +186,20 @@ export function ChainRefs({
   accountKindOf,
   models,
   providers,
+  stripHarness = false,
 }: {
   refs: readonly string[];
   accountKindOf: (raw: string) => AccountKind | undefined;
   models?: readonly ModelChoice[];
   providers?: readonly ProviderMeta[];
+  stripHarness?: boolean;
 }) {
   return (
     <>
       {refs.map((raw, i) => (
         <Fragment key={`${i}-${raw}`}>
           {i > 0 ? " → " : null}
-          {formatChainRefDisplay(raw, { models, providers })}
+          {formatChainRefDisplay(raw, { models, providers, stripHarness })}
           <AccountKindLabel kind={accountKindOf(raw)} className="ml-1 font-sans align-middle" />
         </Fragment>
       ))}
@@ -446,14 +455,14 @@ function RuleEditModal(props: {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape" && !e.defaultPrevented) onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
   return createPortal(
-    <div className="fixed inset-0 z-[200] flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div className="absolute inset-0 bg-background/80 backdrop-blur-sm" onClick={onClose} />
       <div className="relative w-full max-w-2xl max-h-[85vh] overflow-y-auto bg-card border border-border rounded-xl shadow-xl animate-in fade-in zoom-in-95 duration-150">
         <div className="sticky top-0 z-10 flex items-center gap-2 px-5 py-3.5 border-b border-border bg-card/95 backdrop-blur">
@@ -615,31 +624,50 @@ function RuleEditModal(props: {
               to edit the models here.
             </p>
           ) : (
-            <>
-            <AutoPickToggle
-              on={isAutoPick(draft.use)}
-              onChange={(on) => setDraft({ ...draft, use: withAutoPick(chain, on) })}
-            />
-            <ModelRoutingEditor
-              compact
-              label="Models"
-              subtitle={
-                isAutoPick(draft.use)
-                  ? "Optional: Auto chooses among these, and they serve until it picks."
-                  : "Tried in order: the first that can serve answers, the next when it cannot."
-              }
-              modelList={chain}
-              onChange={(models) => setDraft({ ...draft, use: withAutoPick(models, isAutoPick(draft.use)) })}
-              connectedModels={connectedModels}
-              connectedProviders={connectedProviders}
-              role={draft.role}
-              unavailableModels={props.unavailableModels}
-              // An Auto pick chooses among its models, so every one is an automatic pick.
-              chainKind={isAutoPick(draft.use) ? "default" : "rule"}
-              switches={props.switches}
-              onSetSwitch={props.onSetSwitch}
-            />
-            </>
+            <div className="space-y-5">
+              <div className="space-y-2" data-routing-choose-model>
+                <div>
+                  <div className="text-base font-semibold text-foreground mb-0.5">Choose a model</div>
+                  <p className="text-xs text-muted-foreground">
+                    {isAutoPick(draft.use)
+                      ? "Auto pick chooses a model on a chat's first message."
+                      : "Set the model order below, or turn on Auto pick when a decision model is connected."}
+                  </p>
+                </div>
+                <AutoPickToggle
+                  on={isAutoPick(draft.use)}
+                  onChange={(on) => setDraft({ ...draft, use: withAutoPick(chain, on) })}
+                />
+              </div>
+
+              <div className="space-y-1.5" data-routing-choose-run-on>
+                <div className="text-base font-semibold text-foreground mb-0.5">Choose where to run</div>
+                <p className="text-xs text-muted-foreground">
+                  Optional Run on beside each model (default Auto), separate from model Auto pick.
+                </p>
+              </div>
+
+              <ModelRoutingEditor
+                compact
+                showRunOn
+                label="Models"
+                subtitle={
+                  isAutoPick(draft.use)
+                    ? "Optional: Auto chooses among these, and they serve until it picks."
+                    : "Tried in order: the first that can serve answers, the next when it cannot."
+                }
+                modelList={chain}
+                onChange={(models) => setDraft({ ...draft, use: withAutoPick(models, isAutoPick(draft.use)) })}
+                connectedModels={connectedModels}
+                connectedProviders={connectedProviders}
+                role={draft.role}
+                unavailableModels={props.unavailableModels}
+                // An Auto pick chooses among its models, so every one is an automatic pick.
+                chainKind={isAutoPick(draft.use) ? "default" : "rule"}
+                switches={props.switches}
+                onSetSwitch={props.onSetSwitch}
+              />
+            </div>
           )}
         </div>
 
@@ -1985,6 +2013,11 @@ export function RoutingSection({
                   // "enabled" empty rule can't masquerade as active.
                   const emptyChain = chain.length === 0 && catalogueRoute === undefined;
                   const enabled = rule.enabled !== false && !emptyChain;
+                  const ruleHarnesses = chainHarnesses(chain);
+                  const singleUniformHarness =
+                    ruleHarnesses.length === 1 &&
+                    chain.length > 0 &&
+                    chain.every((raw) => parseChainEntryRef(raw).harness === ruleHarnesses[0]);
                   const isDraggingThis = dragging === i;
                   const isOver = overIdx === i && dragging !== null && dragging !== i;
                   return (
@@ -2026,7 +2059,7 @@ export function RoutingSection({
                       </span>
 
                       <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <span className="text-sm font-medium text-foreground truncate">
                             {(() => {
                               // Lead with the human scenario name where the
@@ -2062,6 +2095,23 @@ export function RoutingSection({
                               {rule.role}
                             </span>
                           )}
+                          {ruleHarnesses.map((harnessId) => {
+                            const opt = runOnOption(harnessId);
+                            return (
+                              <span
+                                key={harnessId}
+                                data-rule-run-on-badge={harnessId}
+                                className={cn(HARNESS_PILL_BASE, HARNESS_STATUS_MUTED_CLASS)}
+                              >
+                                {opt.logoId ? (
+                                  <HarnessLogo id={opt.logoId} name={opt.label} className="h-3 w-3" />
+                                ) : (
+                                  <Sparkles className="h-3 w-3 shrink-0" aria-hidden="true" />
+                                )}
+                                <span>Run on: {opt.badgeLabel}</span>
+                              </span>
+                            );
+                          })}
                         </div>
                         <div className="flex items-center gap-2 mt-0.5">
                           <span className="text-[11px] text-muted-foreground font-mono truncate">
@@ -2072,6 +2122,7 @@ export function RoutingSection({
                                   accountKindOf={chainAccountKind}
                                   models={connectedModels}
                                   providers={connectedProviders}
+                                  stripHarness={singleUniformHarness}
                                 />
                               ) : (
                                 "(no models)"
