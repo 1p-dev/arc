@@ -397,7 +397,7 @@ function composerStatedProvenance(
  * the owner arm is the connection's owner flag (`hostedOwnerTurn`), the same check that gives a row the owner-turn stamp,
  * so every connection whose rows carry that stamp may touch them, and no other.
  */
-function composerRowEditor(
+export function composerRowEditor(
   client: GatewayRequestHandlerOptions["client"],
   canonicalKey: string,
 ): { editor: ComposerRowEditor; steerProvenance: InputProvenance | undefined; hostedOwnerTurn: boolean } {
