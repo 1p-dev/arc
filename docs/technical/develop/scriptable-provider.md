@@ -2,7 +2,7 @@
 
 `player-one-test-harness` is the runtime's own model provider for tests that need a model to do something particular. It runs in this process, over loopback, with no credential and no network, and it does exactly what the test tells it to do, turn by turn.
 
-Enable it with `PLAYER_ONE_TEST_HARNESS_PROVIDER=1`. With the gate off the provider is absent from discovery, nothing listens, and the turn path does not know it exists, so an unselected fixture costs nothing.
+Enable it with `PLAYER_ONE_TEST_HARNESS_PROVIDER=1` in the process or service unit environment; config `env.vars`, a skill's env and the state dir's `.env` refuse it. With the gate off the provider is absent from discovery, nothing listens, and the turn path does not know it exists, so an unselected fixture costs nothing.
 
 ## What it is
 

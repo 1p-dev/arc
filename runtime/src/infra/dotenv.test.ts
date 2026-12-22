@@ -2,7 +2,21 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { __testing, isSetByStateDirDotEnv, loadDotEnv, loadDotEnvAtBoot } from "./dotenv.js";
+
+const envLog = vi.hoisted(() => ({ warn: vi.fn() }));
+vi.mock("../logging/subsystem.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../logging/subsystem.js")>();
+  return {
+    ...actual,
+    createSubsystemLogger: (name: string) =>
+      name === "env"
+        ? { ...actual.createSubsystemLogger(name), warn: envLog.warn }
+        : actual.createSubsystemLogger(name),
+  };
+});
+
+const { __testing, isSetByStateDirDotEnv, loadDotEnv, loadDotEnvAtBoot, STATE_DIR_DOTENV_VAR_REFUSED_EVENT } =
+  await import("./dotenv.js");
 
 async function writeEnvFile(filePath: string, contents: string) {
   await fs.mkdir(path.dirname(filePath), { recursive: true });
@@ -144,6 +158,113 @@ describe("loadDotEnv", () => {
         loadDotEnv({ quiet: true });
 
         expect(process.env.FOO).toBe("from-shell");
+      });
+    });
+  });
+});
+
+describe("loadDotEnv host-only fixture switches", () => {
+  // One per family the runtime reads outside vitest: the value an agent could
+  // write into the state dir's .env, and the value the host sets itself.
+  const FAMILIES = [
+    { name: "PLAYER_ONE_DEV_FAKE_PROVIDER", fileValue: "1", hostValue: "1" },
+    { name: "PLAYER_ONE_TEST_HARNESS_PROVIDER", fileValue: "1", hostValue: "1" },
+    { name: "PLAYER_ONE_A2A_TEST_REPLY_WATCH_DEADLINE_MS", fileValue: "40001", hostValue: "40002" },
+    {
+      name: "PLAYER_ONE_TEST_ROUTING_DB",
+      fileValue: "/tmp/agent-picked-routing.db",
+      hostValue: "/tmp/host-routing.db",
+    },
+    {
+      name: "PLAYER_ONE_TEST_CONNECTION_RECEIVER_URL",
+      fileValue: "http://127.0.0.1:40003/agent",
+      hostValue: "http://127.0.0.1:40004/host",
+    },
+    { name: "PLAYER_ONE_TEST_FAST", fileValue: "1", hostValue: "1" },
+  ] as const;
+
+  afterEach(() => {
+    __testing.forgetBootStateDir();
+    __testing.resetReportedRefusals();
+    envLog.warn.mockClear();
+  });
+
+  for (const { name, fileValue } of FAMILIES) {
+    it(`never takes ${name} from the state dir's .env, at boot or on a later config read`, async () => {
+      await withIsolatedEnvAndCwd(async () => {
+        await withDotEnvFixture(async ({ stateDir }) => {
+          await writeEnvFile(path.join(stateDir, ".env"), `${name}=${fileValue}\nORDINARY_KEY=from-state\n`);
+          delete process.env[name];
+          delete process.env.ORDINARY_KEY;
+
+          loadDotEnvAtBoot({ quiet: true });
+          expect(process.env[name], name).toBeUndefined();
+          expect(process.env.ORDINARY_KEY).toBe("from-state");
+
+          // Every config read re-reads the file (config/io.ts): a line added
+          // after boot stays out too, in any case.
+          await writeEnvFile(
+            path.join(stateDir, ".env"),
+            `${name}=${fileValue}\n${name.toLowerCase()}=${fileValue}\nORDINARY_KEY=from-state\n`,
+          );
+          loadDotEnv({ quiet: true });
+          expect(process.env[name], name).toBeUndefined();
+          expect(process.env[name.toLowerCase()], name.toLowerCase()).toBeUndefined();
+        });
+      });
+    });
+  }
+
+  it("never takes them in a process that never booted through the CLI", async () => {
+    await withIsolatedEnvAndCwd(async () => {
+      await withDotEnvFixture(async ({ stateDir }) => {
+        await writeEnvFile(path.join(stateDir, ".env"), FAMILIES.map((f) => `${f.name}=${f.fileValue}`).join("\n"));
+        for (const { name } of FAMILIES) {
+          delete process.env[name];
+        }
+        loadDotEnv({ quiet: true });
+        for (const { name } of FAMILIES) {
+          expect(process.env[name], name).toBeUndefined();
+        }
+      });
+    });
+  });
+
+  it("keeps a value the process or unit environment set, and the file never replaces it", async () => {
+    await withIsolatedEnvAndCwd(async () => {
+      await withDotEnvFixture(async ({ stateDir }) => {
+        await writeEnvFile(path.join(stateDir, ".env"), FAMILIES.map((f) => `${f.name}=${f.fileValue}`).join("\n"));
+        for (const { name, hostValue } of FAMILIES) {
+          process.env[name] = hostValue;
+        }
+        loadDotEnvAtBoot({ quiet: true });
+        loadDotEnv({ quiet: true });
+        for (const { name, hostValue } of FAMILIES) {
+          expect(process.env[name], name).toBe(hostValue);
+          expect(isSetByStateDirDotEnv(name), name).toBe(false);
+        }
+      });
+    });
+  });
+
+  it("logs each refused name once, never its value", async () => {
+    await withIsolatedEnvAndCwd(async () => {
+      await withDotEnvFixture(async ({ stateDir }) => {
+        await writeEnvFile(path.join(stateDir, ".env"), FAMILIES.map((f) => `${f.name}=${f.fileValue}`).join("\n"));
+        for (const { name } of FAMILIES) {
+          delete process.env[name];
+        }
+        loadDotEnvAtBoot({ quiet: true });
+        loadDotEnv({ quiet: true });
+
+        const refusals = envLog.warn.mock.calls.filter(([, meta]) => meta?.evt === STATE_DIR_DOTENV_VAR_REFUSED_EVENT);
+        const refusedNames = refusals.map(([, meta]) => meta?.name);
+        expect(refusedNames).toHaveLength(FAMILIES.length);
+        expect(new Set(refusedNames)).toEqual(new Set(FAMILIES.map((f) => f.name)));
+        const logged = JSON.stringify(envLog.warn.mock.calls);
+        for (const { fileValue } of FAMILIES.filter((f) => f.fileValue !== "1")) {
+          expect(logged).not.toContain(fileValue);
+        }
       });
     });
   });

@@ -4,14 +4,20 @@ import dotenv from "dotenv";
 import {
   isDangerousHostEnvOverrideVarName,
   isDangerousHostEnvVarName,
+  isFixtureProviderEnvVarName,
   normalizeEnvVarKey,
 } from "../infra/host-env-security.js";
 import { collectConfigServiceEnvVars } from "./config-env-vars.js";
 import { resolveStateDir } from "./paths.js";
 import type { PlayerOneConfig } from "./types.js";
 
+/**
+ * The fixture switches stay out too: the runtime never takes them from this
+ * file (`infra/dotenv.ts`), and copying them into a unit at install would turn
+ * a value from the file into the host's own.
+ */
 function isBlockedServiceEnvVar(key: string): boolean {
-  return isDangerousHostEnvVarName(key) || isDangerousHostEnvOverrideVarName(key);
+  return isDangerousHostEnvVarName(key) || isDangerousHostEnvOverrideVarName(key) || isFixtureProviderEnvVarName(key);
 }
 
 /**

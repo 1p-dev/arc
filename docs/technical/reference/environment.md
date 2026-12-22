@@ -311,7 +311,7 @@ How the runtime finds the search, voice, memory and flow components.
 | `PLAYER_ONE_APNS_RELAY_BASE_URL` | Push relay endpoint. |  | `runtime/src/infra/push-apns.relay.ts` |
 | `PLAYER_ONE_APNS_RELAY_TIMEOUT_MS` | Push relay request timeout. | from config | `runtime/src/infra/push-apns.relay.ts` |
 | `PLAYER_ONE_APNS_TEAM_ID` | Push notification team id. |  | `runtime/src/infra/push-apns.ts` |
-| `PLAYER_ONE_EXTRA_PROXY_HOSTS` | Comma-separated additional HTTPS hostnames allowed for Player One provider and trial proxies beside the built-in `providers.1p.dev`. Strict hostnames only (optional `:443`; no IP literals, wildcards, schemes, paths or userinfo); invalid entries are ignored with one warning line. Host-only (`isOutboundTrustEnvVarName`): refused in config `env.vars` and skill env. | unset (`providers.1p.dev` only) | `runtime/src/agents/providers/player-one-proxy-hosts.ts` |
+| `PLAYER_ONE_EXTRA_PROXY_HOSTS` | Comma-separated additional HTTPS hostnames allowed for Player One provider and trial proxies beside the built-in `providers.1p.dev`. Strict hostnames only (optional `:443`; no IP literals, wildcards, schemes, paths or userinfo); invalid entries are ignored with one warning line. Host-only (`isOutboundTrustEnvVarName`): refused in config `env.vars`, skill env and the state dir's `.env`. | unset (`providers.1p.dev` only) | `runtime/src/agents/providers/player-one-proxy-hosts.ts` |
 | `PLAYER_ONE_FCM_RELAY_ALLOW_HTTP` | Allow an unencrypted relay endpoint for Android notifications, on loopback only. | off | `runtime/src/infra/push-fcm.relay.ts` |
 | `PLAYER_ONE_FCM_RELAY_BASE_URL` | Relay endpoint for Android notifications. | from config | `runtime/src/infra/push-fcm.relay.ts` |
 | `PLAYER_ONE_FCM_RELAY_TIMEOUT_MS` | Android notification relay request timeout. | from config | `runtime/src/infra/push-fcm.relay.ts` |
@@ -377,9 +377,9 @@ Developer and packaging switches. Setting one on a live installation is not supp
 | `PLAYER_ONE_DEV_FAKE_COMPACTION_V2_TRANSPORT_OK` | Let that scenario report a healthy transport. | off | `runtime/src/dev-fake/server.ts` |
 | `PLAYER_ONE_DEV_FAKE_PROVIDER_FAIL_EVERY` | Fail every nth request. | never | `runtime/src/dev-fake/failure-modes.ts` |
 | `PLAYER_ONE_DEV_FAKE_PROVIDER_FAIL_MODE` | Failure mode it simulates. | none | `runtime/src/dev-fake/failure-modes.ts` |
-| `PLAYER_ONE_DEV_FAKE_PROVIDER_PORT` | Port for that provider. Host or unit environment only (`isFixtureProviderEnvVarName`): refused in config `env.vars` and skill env. | `19790` | `runtime/src/dev-fake/catalog.ts` |
+| `PLAYER_ONE_DEV_FAKE_PROVIDER_PORT` | Port for that provider. Host or unit environment only (`isFixtureProviderEnvVarName`): refused in config `env.vars`, skill env and the state dir's `.env`. | `19790` | `runtime/src/dev-fake/catalog.ts` |
 | `PLAYER_ONE_DEV_FAKE_PROVIDER_STREAM_FAIL_AFTER` | Break the stream after this many chunks. | never | `runtime/src/dev-fake/failure-modes.ts` |
-| `PLAYER_ONE_DEV_FAKE_PROVIDER` | Start the loopback echo provider used to exercise compaction and overflow. Leave unset on a live installation. Host or unit environment only (`isFixtureProviderEnvVarName`): refused in config `env.vars` and skill env. | off | `runtime/src/dev-fake/index.ts` |
+| `PLAYER_ONE_DEV_FAKE_PROVIDER` | Start the loopback echo provider used to exercise compaction and overflow. Leave unset on a live installation. Host or unit environment only (`isFixtureProviderEnvVarName`): refused in config `env.vars`, skill env and the state dir's `.env`. | off | `runtime/src/dev-fake/index.ts` |
 | `PLAYER_ONE_DOCKER_APT_PACKAGES` | Extra Debian packages baked into the image. | none | install and container scripts |
 | `PLAYER_ONE_DOCKER_APT_UPGRADE` | Set to `0` to skip the package upgrade during the image build. | on | install and container scripts |
 | `PLAYER_ONE_DOCKER_GPG_FINGERPRINT` | Expected fingerprint of the Docker signing key during the image build. | pinned in the Dockerfile | install and container scripts |
