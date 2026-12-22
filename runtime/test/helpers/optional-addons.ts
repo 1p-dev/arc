@@ -63,6 +63,9 @@ export async function loadOptionalAddonPlugins<T extends { id: string }>(): Prom
  */
 export const ADDON_DEPENDENT_TESTS: Readonly<Record<string, readonly OptionalAddonId[]>> = {
   "extensions/cliproxy/integration.test.ts": ["player-one-provider"],
+  "src/agents/agent-harness/ordinary-agent-harness.test.ts": ["anthropic-subscription"],
+  "src/agents/agent-harness/pool-sign-ins.test.ts": ["anthropic-subscription"],
+  "src/agents/agent-harness/run-on-doors.test.ts": ["anthropic-subscription"],
   "src/agents/auth-profiles.resolve-auth-profile-order.orders-by-lastused-no-explicit-order-exists.test.ts": [
     "anthropic-subscription",
   ],
@@ -111,6 +114,7 @@ export const ADDON_DEPENDENT_TESTS: Readonly<Record<string, readonly OptionalAdd
   "src/gateway/protocol-proxy-anthropic-strict.sign-in-walk.test.ts": ["anthropic-subscription"],
   "src/gateway/server-methods/models-verdict-and-refusals.test.ts": ["anthropic-subscription"],
   "src/gateway/server-methods/player-one-plans.running-gateway.test.ts": ["player-one-provider", "player-one-trial"],
+  "src/gateway/server-methods/routing.eligible-harnesses.test.ts": ["anthropic-subscription"],
   "src/infra/provider-usage.auth.multi-account.test.ts": ["anthropic-subscription"],
   "src/infra/provider-usage.auth.multi-agent.test.ts": ["anthropic-subscription"],
   "src/infra/provider-usage.read-skip.sweep.test.ts": ["anthropic-subscription"],
