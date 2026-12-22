@@ -538,12 +538,14 @@ export function isTurnBatchRow(item: QueuedSessionInput): boolean {
 }
 
 /**
- * Which side of the trust line a batch row's stamp is on: positively inside (the operator's origin) or not, as the
- * steer gate reads it (`steerInputIsOutside`, `agents/steering.ts`). Rows on different sides never share a turn.
+ * A batch row's origin stamp, as its own turn would read it (`agents/turn-origin.ts`). A follower joins only a turn
+ * whose first row has the same origin (both none counts as the same), with no ranking: outside origins are judged
+ * apart (a remote peer, a contact, a hook), and the operator's never meets an outside one, so no row runs under rules
+ * its own turn would not have.
  */
-function isInsideStampedRow(item: QueuedSessionInput): boolean {
+function batchRowOrigin(item: QueuedSessionInput): string | undefined {
   const input = item.payload.input;
-  return input.kind === "user" && input.inputProvenance?.origin === "operator";
+  return input.kind === "user" ? input.inputProvenance?.origin : undefined;
 }
 
 function normalizeDelivery(params: DeliverSessionInputParams): DeliverSessionInputParams {
@@ -2223,7 +2225,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         return;
       }
       const at = now();
-      const inside = isInsideStampedRow(head);
+      const origin = batchRowOrigin(head);
       let chars = head.payload.input.text.length;
       const followers: QueuedSessionInput[] = [];
       for (const row of deps.store.listQueuedAfter({
@@ -2235,7 +2237,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         if (
           chars > TURN_BATCH_MAX_CHARS ||
           !isTurnBatchRow(row) ||
-          isInsideStampedRow(row) !== inside ||
+          batchRowOrigin(row) !== origin ||
           row.availableAt > at ||
           (row.leaseExpiresAt !== undefined && row.leaseExpiresAt > at) ||
           inFlightInterrupts.has(row.deliveryId)

@@ -460,7 +460,7 @@ const SCHEDULED_JOB_STAMPS: Array<{ name: string; provenance: Partial<InputProve
   },
 ];
 
-function scheduledRow(key: string, provenance: Partial<InputProvenance>) {
+function provenanceRow(key: string, provenance: Partial<InputProvenance>) {
   const row = agentRow(key);
   return { ...row, input: { ...row.input, inputProvenance: { ...row.input.inputProvenance, ...provenance } } };
 }
@@ -490,7 +490,7 @@ describe("a message sent on behalf of a scheduled job keeps its own turn", () =>
     it(`gives a ${stamp.name} follower a turn of its own, and a ${stamp.name} head takes no follower`, async () => {
       const asFollower = fakeRuns();
       const follower = createHarness(asFollower);
-      follower.queue([agentRow("a1"), scheduledRow("job-message", stamp.provenance), agentRow("a2")]);
+      follower.queue([agentRow("a1"), provenanceRow("job-message", stamp.provenance), agentRow("a2")]);
       follower.service.start();
       await follower.runUntilEmpty();
       expect(asFollower.turns).toEqual(["a1", "job-message", "a2"]);
@@ -499,7 +499,7 @@ describe("a message sent on behalf of a scheduled job keeps its own turn", () =>
       // The plain row after the stamped head still starts a batch of its own, so the head's empty turn is the rule.
       const asHead = fakeRuns();
       const head = createHarness(asHead);
-      head.queue([scheduledRow("job-message", stamp.provenance), agentRow("a1"), agentRow("a2")]);
+      head.queue([provenanceRow("job-message", stamp.provenance), agentRow("a1"), agentRow("a2")]);
       head.service.start();
       await head.runUntilEmpty();
       expect(asHead.turns).toEqual(["job-message", "a1"]);
@@ -508,6 +508,37 @@ describe("a message sent on behalf of a scheduled job keeps its own turn", () =>
       expect(asHead.drained).toEqual(["a2"]);
     });
   }
+});
+
+describe("a follower joins only a turn whose first row has the same origin", () => {
+  it("keeps outside rows of different origins apart, and batches rows that both carry none", async () => {
+    const runs = fakeRuns();
+    const harness = createHarness(runs);
+    harness.queue([
+      provenanceRow("direct-1", { origin: "direct" }),
+      provenanceRow("remote-1", { origin: "remote" }),
+      provenanceRow("direct-2", { origin: "direct" }),
+      agentRow("none-1"),
+      agentRow("none-2"),
+    ]);
+    harness.service.start();
+    await harness.runUntilEmpty();
+    // Every one of them is outside, so a trust-side check alone would put all four after the first into its turn.
+    expect(runs.turns).toEqual(["direct-1", "remote-1", "direct-2", "none-1"]);
+    expect([1, 2, 3].map((run) => runs.offers.get(run))).toEqual([[], [], []]);
+    expect(runs.offers.get(4)).toEqual(["none-2"]);
+    expect(runs.drained).toEqual(["none-2"]);
+  });
+
+  it("batches rows of one outside origin", async () => {
+    const runs = fakeRuns();
+    const harness = createHarness(runs);
+    harness.queue([provenanceRow("remote-1", { origin: "remote" }), provenanceRow("remote-2", { origin: "remote" })]);
+    harness.service.start();
+    await harness.runUntilEmpty();
+    expect(runs.turns).toEqual(["remote-1"]);
+    expect(runs.offers.get(1)).toEqual(["remote-2"]);
+  });
 });
 
 /** Write a stamp onto a queued row's stored payload, as a row queued with it would hold it. */
