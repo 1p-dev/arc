@@ -1878,7 +1878,7 @@ export class AcpSessionManager {
           }
         };
 
-        if (streamTarget) {
+        if (streamTarget && streamTarget.isConnected()) {
           await awaitStreamSlot({ forceQueue: false, waitMs: Math.max(0, turnWaitDeadlineAt - Date.now()) });
         }
 
