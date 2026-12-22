@@ -66,6 +66,7 @@ const PAGES: Record<string, PageLoader> = {
   "/debug/sessions": () => import("../src/pages/DebugSessions"),
   "/search": () => import("../src/pages/Search"),
   "/project/default": () => import("../src/pages/Projects"),
+  "/inbox/top-bar": () => import("./gallery-inbox-top-bar"),
 };
 
 const requested = params.get("route") ?? "/trash?scope=all";
