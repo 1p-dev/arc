@@ -2050,6 +2050,13 @@ export class AcpSessionManager {
         // A hand-over carries the skill itself, so it is loaded here only for the first-prompt brief.
         const arcSkill =
           carriesOperatorPrompt && !handOver ? await this.harnessArcSkillOf(sessionKey, connectedToPlayerOneMcp) : {};
+        // The last step before the harness may read the prompt: the queue's proof of delivery waits for it
+        // (`session-input/store.ts` `markHarnessPromptPending`). A runtime that opens its session inside the turn says
+        // when the prompt really goes; for any other it is now, unless the turn was already aborted.
+        const promptSending = () => runTurnHook(sessionKey, "prompt-sending", () => input.onPromptSending?.());
+        if (!runtime.reportsPromptSending && !combinedSignal.aborted) {
+          await promptSending();
+        }
         for await (const event of runtime.runTurn({
           handle,
           text: handOver
@@ -2084,6 +2091,7 @@ export class AcpSessionManager {
           mode: input.mode,
           requestId: input.requestId,
           signal: combinedSignal,
+          ...(runtime.reportsPromptSending ? { onPromptSending: promptSending } : {}),
           // Stored before the prompt goes, so a restart inside this turn resumes the conversation it starts. A oneshot
           // session closes after its turn and is never resumed, as the post-turn reconcile skips it too.
           ...(meta.mode === "oneshot"

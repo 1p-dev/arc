@@ -1,8 +1,8 @@
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { getPlayerOneDb } from "../../player-one-db/database.js";
-import { isGatewayDrainingError } from "../../process/command-queue.js";
+import { isGatewayDraining, isGatewayDrainingError } from "../../process/command-queue.js";
 import { isFailoverError } from "../failover-error.js";
-import { isSessionInputPending } from "./store.js";
+import { isSessionInputPending, markHarnessPromptPending } from "./store.js";
 
 const log = createSubsystemLogger("gateway/session-input");
 
@@ -60,4 +60,47 @@ export function isDrainRefusalHeldByQueue(params: {
     );
     return false;
   }
+}
+
+/**
+ * The not-yet-sent mark of one harness turn's queued message (`markHarnessPromptPending` in `store.ts`): `set` as the
+ * turn begins, `sent` just before its prompt goes to the harness, and `settle` when the turn ends. A turn that ends
+ * with the prompt unsent takes the mark off, so it settles as before, unless the gateway is draining: then the mark
+ * stays, and the next process runs the message again, once. A hard crash runs no `settle`, and the mark stays too.
+ *
+ * Without a client message id (a message sent straight, not from the queue, or a system turn) it does nothing. A
+ * mark that cannot be written is logged and never fails the turn: the transcript then decides, as before.
+ */
+export function createHarnessPromptMark(params: {
+  sessionKey: string;
+  clientMessageId?: string;
+  draining?: () => boolean;
+}): { set: () => void; sent: () => void; settle: () => void } {
+  const idempotencyKey = params.clientMessageId?.trim();
+  const draining = params.draining ?? isGatewayDraining;
+  let promptSent = false;
+  const write = (pending: boolean) => {
+    if (!idempotencyKey) {
+      return;
+    }
+    try {
+      markHarnessPromptPending(getPlayerOneDb(), { sessionKey: params.sessionKey, idempotencyKey, pending });
+    } catch (error) {
+      log.warn(
+        `evt=session-input-harness-prompt-mark-failed sessionKey=${params.sessionKey} pending=${pending}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  };
+  return {
+    set: () => write(true),
+    sent: () => {
+      promptSent = true;
+      write(false);
+    },
+    settle: () => {
+      if (!promptSent && !draining()) {
+        write(false);
+      }
+    },
+  };
 }
