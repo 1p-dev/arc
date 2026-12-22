@@ -185,7 +185,7 @@ describe("runWithModelFallback: an agent's mid-turn model switch", () => {
               sessionKey,
               update: async () => ({
                 poolId: "g1",
-                poolAssignedBy: "agent",
+                poolAssignedBy: "operator",
                 updatedAt: Date.now(),
               }),
             });
@@ -310,7 +310,7 @@ describe("runWithModelFallback: an agent's mid-turn model switch", () => {
               sessionKey,
               update: async () => ({
                 poolId: "g1-kept-out",
-                poolAssignedBy: "agent",
+                poolAssignedBy: "operator",
                 updatedAt: Date.now(),
               }),
             });
