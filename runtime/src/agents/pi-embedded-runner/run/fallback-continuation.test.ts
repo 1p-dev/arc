@@ -613,6 +613,43 @@ describe("fallback continuation", () => {
     expect(harness.continueRun).toHaveBeenCalledOnce();
   });
 
+  describe.each([
+    ["a scheduled job", { sourceChannel: "cron", sourceTool: "cron.isolated_agent", origin: "operator" }],
+    ["a webhook's run", { sourceChannel: "hook", sourceTool: "gateway.hooks.agent", origin: "hook" }],
+  ])("%s", (_name, stamp) => {
+    const prompt = {
+      role: "user",
+      content: [{ type: "text", text: "Send the daily report." }],
+      provenance: { kind: "internal_system", ...stamp },
+    };
+    const continueWith = async (messages: unknown[]) => {
+      const harness = createHarness(messages as never);
+      const append = (attempt: number) =>
+        appendFallbackTransitionSystemEntry({
+          session: harness.session,
+          sessionManager: harness.sessionManager,
+          transition: { ...transition, attempt },
+          runId: "run-unattended",
+          resumeFailedTurn: true,
+        });
+      append(1);
+      const entry = append(2);
+      await continueFailedTurn(harness.session, entry.idempotencyKey);
+      return harness;
+    };
+
+    it("continues on its own prompt", async () => {
+      expect((await continueWith([prompt, failedAssistant])).continueRun).toHaveBeenCalledOnce();
+    });
+
+    it.each([
+      ["nothing but fallback entries", []],
+      ["a platform note", [{ ...prompt, provenance: { kind: "internal_system" } }]],
+    ])("refuses to continue on %s", async (_what, messages) => {
+      await expect(continueWith(messages)).rejects.toThrow("an actionable current turn");
+    });
+  });
+
   it("refuses to continue when the fallback entry is the only turn input", async () => {
     const harness = createHarness([]);
     const entry = appendFallbackTransitionSystemEntry({
