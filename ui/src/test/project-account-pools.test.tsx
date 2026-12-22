@@ -104,7 +104,8 @@ describe("ProjectAccountPoolsCard", () => {
     await waitFor(() => {
       expect(screen.getByRole("checkbox", { name: "Allow G1" })).toBeTruthy();
     });
-    expect(screen.getByText("Default Pool + G1")).toBeTruthy();
+    expect(screen.getByText("G1 only")).toBeTruthy();
+    expect(screen.queryByText("Default Pool + G1")).toBeNull();
 
     const saveBtn = document.querySelector<HTMLButtonElement>("[data-project-pools-save]");
     expect(saveBtn?.disabled).toBe(true);
@@ -150,7 +151,7 @@ describe("ProjectAccountPoolsCard", () => {
     });
   });
 
-  it("labels an empty allowed-pools list as Default Pool only when inheriting Default Pool", async () => {
+  it("labels an empty allowed-pools list as Default Pool only when inheriting Default Pool, keeping unconfigured copy", async () => {
     render(
       <MemoryRouter>
         <ProjectAccountPoolsCard project={makeProject()} gateway={state.gateway} />
@@ -160,7 +161,44 @@ describe("ProjectAccountPoolsCard", () => {
     await waitFor(() => {
       expect(screen.getByText("Default Pool only")).toBeTruthy();
     });
+    expect(
+      screen.getByText(
+        "Choose which account pool chats in Example Org use by default, and which pools agents here may use without asking.",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "New chats and tasks in this project start on this pool unless the chat or agent has its own pool.",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "No explicit list saved — agents may use Default Pool without asking. Any other pool requires operator confirmation.",
+      ),
+    ).toBeTruthy();
     expect(screen.queryByText(/Unrestricted/i)).toBeNull();
+  });
+
+  it("explains that only the chosen default pool is allowed when no explicit list is saved", async () => {
+    render(
+      <MemoryRouter>
+        <ProjectAccountPoolsCard project={makeProject({ defaultPoolId: "g1" })} gateway={state.gateway} />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("G1 only")).toBeTruthy();
+    });
+    expect(
+      screen.getByText(
+        "Chats and tasks in this project use this pool, unless the chat or its agent has another pool that this project allows, or you picked one for the chat yourself.",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "No explicit list saved, so agents may use only G1 without asking. Any other pool requires operator confirmation. Tick only the pools you want to allow.",
+      ),
+    ).toBeTruthy();
   });
 
   it("stacks the Default pool label above its dropdown rather than sitting flush inline", async () => {
@@ -182,7 +220,7 @@ describe("ProjectAccountPoolsCard", () => {
     expect(dropdown.className.split(/\s+/)).not.toContain("inline-flex");
   });
 
-  it("warns when Inherit (Default Pool) is outside ticked Allowed pools, and clears the tip once Default matches", async () => {
+  it("explains that chats use the first allowed pool when pools are ticked with no default pool, and names it in Inherit", async () => {
     render(
       <MemoryRouter>
         <ProjectAccountPoolsCard project={makeProject()} gateway={state.gateway} />
@@ -190,19 +228,248 @@ describe("ProjectAccountPoolsCard", () => {
     );
 
     const g1Checkbox = await screen.findByRole("checkbox", { name: "Allow G1" });
-    expect(document.querySelector("[data-project-default-outside-allowed]")).toBeNull();
+    expect(screen.queryByText(/No default pool is set/)).toBeNull();
 
     fireEvent.click(g1Checkbox);
-    const tip = document.querySelector("[data-project-default-outside-allowed]");
-    expect(tip?.textContent).toContain("Default Pool");
-    expect(tip?.textContent).toContain("not ticked under Allowed pools");
+    expect(
+      screen.getByText(
+        "No default pool is set, so chats use G1, the first allowed pool. To use another, choose it as the Default pool.",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Chats and tasks in this project use this pool, unless the chat or its agent has another pool that this project allows, or you picked one for the chat yourself.",
+      ),
+    ).toBeTruthy();
 
     const dropdown = document.querySelector<HTMLButtonElement>("[data-project-default-pool-select]")!;
+    expect(dropdown.textContent).toContain("G1");
     fireEvent.click(dropdown);
+    const inheritOption = await screen.findByRole("option", { name: /Inherit/ });
+    expect(inheritOption.textContent).toContain("G1");
+
     const g1Option = await screen.findByRole("option", { name: /^G1\b/ });
     fireEvent.click(g1Option);
 
-    expect(document.querySelector("[data-project-default-outside-allowed]")).toBeNull();
+    expect(screen.queryByText(/No default pool is set/)).toBeNull();
+  });
+
+  it("shows the first-allowed-pool note even when Default Pool is ticked with no default pool set", async () => {
+    render(
+      <MemoryRouter>
+        <ProjectAccountPoolsCard
+          project={makeProject({ allowedPools: ["default"] })}
+          gateway={state.gateway}
+        />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(
+          "No default pool is set, so chats use Default Pool, the first allowed pool. To use another, choose it as the Default pool.",
+        ),
+      ).toBeTruthy();
+    });
+    expect(
+      screen.getByText(
+        "Chats and tasks in this project use this pool, unless the chat or its agent has another pool that this project allows, or you picked one for the chat yourself.",
+      ),
+    ).toBeTruthy();
+    const dropdown = document.querySelector<HTMLButtonElement>("[data-project-default-pool-select]")!;
+    expect(dropdown.textContent).toContain("Default Pool");
+  });
+
+  it("keeps the tip when a chosen default pool is not ticked under Allowed pools", async () => {
+    render(
+      <MemoryRouter>
+        <ProjectAccountPoolsCard
+          project={makeProject({ defaultPoolId: "g1", allowedPools: ["default"] })}
+          gateway={state.gateway}
+        />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      const tip = document.querySelector("[data-project-default-outside-allowed]");
+      expect(tip?.textContent).toBe(
+        "Tip: G1 is chosen as the default pool but is not ticked under Allowed pools.",
+      );
+    });
+  });
+
+  it("names the first saved allowed pool even when listed in another order, including after unticking and reticking it", async () => {
+    state.request.mockImplementation(async (method: string) => {
+      if (method === "pools.list") {
+        return {
+          ok: true,
+          payload: {
+            defaultPoolId: "default",
+            pools: [
+              {
+                id: "default",
+                name: "Default Pool",
+                isDefault: true,
+                accountOrder: ["openai:default"],
+                strategy: { kind: "inherit" },
+                accountCount: 1,
+              },
+              {
+                id: "alpha",
+                name: "Alpha",
+                isDefault: false,
+                accountOrder: ["anthropic:alpha"],
+                strategy: { kind: "inherit" },
+                accountCount: 1,
+              },
+              {
+                id: "beta",
+                name: "Beta",
+                isDefault: false,
+                accountOrder: ["anthropic:beta"],
+                strategy: { kind: "inherit" },
+                accountCount: 1,
+              },
+            ],
+          },
+        };
+      }
+      if (method === "pools.assignProject") {
+        return { ok: true, payload: { ok: true } };
+      }
+      return { ok: false, error: { message: `unknown method: ${method}` } };
+    });
+
+    render(
+      <MemoryRouter>
+        <ProjectAccountPoolsCard
+          project={makeProject({ allowedPools: ["beta", "alpha"] })}
+          gateway={state.gateway}
+        />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(
+          "No default pool is set, so chats use Beta, the first allowed pool. To use another, choose it as the Default pool.",
+        ),
+      ).toBeTruthy();
+    });
+    const dropdown = document.querySelector<HTMLButtonElement>("[data-project-default-pool-select]")!;
+    expect(dropdown.textContent).toContain("Beta");
+
+    // Unticking Beta changes the draft to Alpha only; reticking Beta restores the saved set so Save stays disabled and Beta stays first.
+    const betaCheckbox = screen.getByRole("checkbox", { name: "Allow Beta" });
+    fireEvent.click(betaCheckbox);
+    expect(
+      screen.getByText(
+        "No default pool is set, so chats use Alpha, the first allowed pool. To use another, choose it as the Default pool.",
+      ),
+    ).toBeTruthy();
+    expect(dropdown.textContent).toContain("Alpha");
+
+    fireEvent.click(betaCheckbox);
+    const saveBtn = document.querySelector<HTMLButtonElement>("[data-project-pools-save]")!;
+    expect(saveBtn.disabled).toBe(true);
+    expect(
+      screen.getByText(
+        "No default pool is set, so chats use Beta, the first allowed pool. To use another, choose it as the Default pool.",
+      ),
+    ).toBeTruthy();
+    expect(dropdown.textContent).toContain("Beta");
+  });
+
+  it("uses the draft order when dirty: A and B saved with default X, untick/retick A and set Inherit names B", async () => {
+    state.request.mockImplementation(async (method: string) => {
+      if (method === "pools.list") {
+        return {
+          ok: true,
+          payload: {
+            defaultPoolId: "default",
+            pools: [
+              {
+                id: "default",
+                name: "Default Pool",
+                isDefault: true,
+                accountOrder: ["openai:default"],
+                strategy: { kind: "inherit" },
+                accountCount: 1,
+              },
+              {
+                id: "alpha",
+                name: "Alpha",
+                isDefault: false,
+                accountOrder: ["anthropic:alpha"],
+                strategy: { kind: "inherit" },
+                accountCount: 1,
+              },
+              {
+                id: "beta",
+                name: "Beta",
+                isDefault: false,
+                accountOrder: ["anthropic:beta"],
+                strategy: { kind: "inherit" },
+                accountCount: 1,
+              },
+              {
+                id: "xpool",
+                name: "Pool X",
+                isDefault: false,
+                accountOrder: ["anthropic:x"],
+                strategy: { kind: "inherit" },
+                accountCount: 1,
+              },
+            ],
+          },
+        };
+      }
+      if (method === "pools.assignProject") {
+        return { ok: true, payload: { ok: true } };
+      }
+      return { ok: false, error: { message: `unknown method: ${method}` } };
+    });
+
+    render(
+      <MemoryRouter>
+        <ProjectAccountPoolsCard
+          project={makeProject({ defaultPoolId: "xpool", allowedPools: ["alpha", "beta"] })}
+          gateway={state.gateway}
+        />
+      </MemoryRouter>,
+    );
+
+    const alphaCheckbox = await screen.findByRole("checkbox", { name: "Allow Alpha" });
+    // Untick A, tick A again (draft is now ["beta", "alpha"]), then set Default pool to Inherit (dirty is now true).
+    fireEvent.click(alphaCheckbox);
+    fireEvent.click(alphaCheckbox);
+
+    const dropdown = document.querySelector<HTMLButtonElement>("[data-project-default-pool-select]")!;
+    fireEvent.click(dropdown);
+    const inheritBeforePick = await screen.findByRole("option", { name: /Inherit/ });
+    // Still dirty=false before picking Inherit, wait: clicking Inherit makes dirty=true and updates the card to Beta.
+    fireEvent.click(inheritBeforePick);
+
+    const saveBtn = document.querySelector<HTMLButtonElement>("[data-project-pools-save]")!;
+    expect(saveBtn.disabled).toBe(false);
+    const tip = document.querySelector("[data-project-default-outside-allowed]");
+    expect(tip?.textContent).toBe(
+      "No default pool is set, so chats use Beta, the first allowed pool. To use another, choose it as the Default pool.",
+    );
+    expect(dropdown.textContent).toContain("Beta");
+
+    fireEvent.click(dropdown);
+    const inheritAfterPick = await screen.findByRole("option", { name: /Inherit/ });
+    expect(inheritAfterPick.textContent).toContain("Beta");
+
+    fireEvent.click(saveBtn);
+    await waitFor(() => {
+      expect(state.request).toHaveBeenCalledWith("pools.assignProject", {
+        projectId: "proj-local-one",
+        defaultPoolId: null,
+        allowedPools: ["beta", "alpha"],
+      });
+    });
   });
 
   it("saves both Default pool and Allowed pools in one save regardless of click order", async () => {
