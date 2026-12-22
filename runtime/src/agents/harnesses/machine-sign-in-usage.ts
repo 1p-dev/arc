@@ -12,14 +12,15 @@ import {
   type MachineSignInProvider,
   type MachineSignInTarget,
   machineSignInProfileId,
+  machineSignInProviderOfHarness,
   machineSignInTargetKey,
 } from "../../canon/machine-sign-in.js";
 import type { ProviderUsageSnapshot } from "../../infra/provider-usage.types.js";
-import { readMachine } from "../../machines/store.js";
+import { listMachines, readMachine } from "../../machines/store.js";
 import type { MachineRecord } from "../../machines/types.js";
 import { DEFAULT_PROJECT_ID, listProjectIdsForEntities } from "../../projects/store.js";
 import { listAgentHarnesses, type AgentHarnessRow } from "../agent-harness/store.js";
-import { isMachineSignInCredential } from "../auth-profiles/machine-sign-in-credential.js";
+import { isMachineSignInCredential, storedSignInHomes } from "../auth-profiles/machine-sign-in-credential.js";
 import { loadAuthProfileStore } from "../auth-profiles/store.js";
 import type { AuthProfileStore, MachineSignInCredential } from "../auth-profiles/types.js";
 import type { HarnessSignInComputer, HarnessSignInRest, OwnSignInUsageEntry } from "./types.js";
@@ -117,6 +118,8 @@ export type MachineSignInUsageDeps = {
   readMachine: (name: string) => MachineRecord | undefined;
   store: () => AuthProfileStore;
   now: () => number;
+  /** The homes the store keeps an account for, on their paired computers (`liveStoredHomes`); none when absent. */
+  storedHomes?: (harness: string) => HarnessSignInComputer[];
 };
 
 const liveDeps: MachineSignInUsageDeps = {
@@ -124,16 +127,47 @@ const liveDeps: MachineSignInUsageDeps = {
   readMachine,
   store: () => loadAuthProfileStore(),
   now: Date.now,
+  storedHomes: liveStoredHomes,
 };
 
 /**
- * The sign-ins in use by harness agents on `harness`: one per paired Sidekick computer and home there (a vendor CLI keeps
- * one sign-in per home, shared by every agent that runs in it), the account's own home for an agent with none.
- * A home no agent uses is not listed.
+ * The sign-in homes of `harness` the store keeps an account for, each on the paired computer that holds it: a home is
+ * known by its account as well as by the agents that use it. A home whose computer is no paired one is left out.
+ */
+function liveStoredHomes(harness: string): HarnessSignInComputer[] {
+  const provider = machineSignInProviderOfHarness(harness);
+  if (!provider) {
+    return [];
+  }
+  try {
+    const homes = storedSignInHomes(loadAuthProfileStore(), provider);
+    if (homes.length === 0) {
+      return [];
+    }
+    const byNode = new Map(
+      listMachines().flatMap((machine) =>
+        machine.kind === "sidekick" && machine.nodeId ? [[machine.nodeId, machine] as const] : [],
+      ),
+    );
+    return homes.flatMap(({ nodeId, home }) => {
+      const machine = byNode.get(nodeId);
+      return machine ? [{ name: machine.name, nodeId, home }] : [];
+    });
+  } catch {
+    // An unreadable store or machines list never hides the homes the agents name.
+    return [];
+  }
+}
+
+/**
+ * The sign-ins of `harness`: one per paired Sidekick computer and home there (a vendor CLI keeps one sign-in per home,
+ * shared by every agent that runs in it), the account's own home for an agent with none. A home is listed while an
+ * agent uses it or the store keeps its account (`storedHomes`), so it is read and maintained with no agent on it; such a
+ * home has no `agentIds`.
  */
 export function listHarnessSidekickComputers(
   harness: string,
-  deps: Pick<MachineSignInUsageDeps, "agents" | "readMachine"> = liveDeps,
+  deps: Pick<MachineSignInUsageDeps, "agents" | "readMachine" | "storedHomes"> = liveDeps,
 ): Array<{ harness: string; computer: HarnessSignInComputer; agentIds: string[] }> {
   const target = harness.trim().toLowerCase();
   const byTarget = new Map<string, { harness: string; computer: HarnessSignInComputer; agentIds: string[] }>();
@@ -156,6 +190,12 @@ export function listHarnessSidekickComputers(
         computer: { name: machine.name, nodeId: machine.nodeId, ...(home ? { home } : {}) },
         agentIds: [agent.agentId],
       });
+    }
+  }
+  for (const computer of deps.storedHomes?.(target) ?? []) {
+    const key = machineSignInTargetKey({ nodeId: computer.nodeId, ...(computer.home ? { home: computer.home } : {}) });
+    if (computer.home && !byTarget.has(key)) {
+      byTarget.set(key, { harness: target, computer, agentIds: [] });
     }
   }
   return [...byTarget.values()];

@@ -43,6 +43,7 @@ import {
 } from "../../vault/harness-key-files-remote.js";
 import { ensureHarnessKeyFiles, releaseHarnessKeyFiles } from "../../vault/harness-key-files.js";
 import { readHarnessKeyRefs, type HarnessKeyRef } from "../../vault/harness-key-refs.js";
+import { decodeHarnessHandle } from "../harness-client/handle.js";
 import { harnessResumeStillDue, type HarnessResumeOf } from "../harness-heartbeat.js";
 import { harnessManagerName } from "../harness-manager.js";
 import {
@@ -254,6 +255,21 @@ export class AcpSessionManager {
       }
     }
     return cancelled;
+  }
+
+  /**
+   * The sessions open now on a paired computer's sign-in home: each live runtime whose handle runs on that computer in
+   * that home. Reads only the open runtimes in memory, never the stored sessions.
+   */
+  liveHarnessSessionsOn(target: { nodeId: string; home: string }): string[] {
+    const keys: string[] = [];
+    for (const { state } of this.runtimeCache.snapshot()) {
+      const computer = decodeHarnessHandle(state.handle.runtimeSessionName)?.computer;
+      if (computer?.nodeId === target.nodeId && computer.home === target.home) {
+        keys.push(state.handle.sessionKey);
+      }
+    }
+    return keys;
   }
 
   /**

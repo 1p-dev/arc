@@ -1308,6 +1308,15 @@ export async function deleteAuthProfile(params: {
    */
   withDerivedCount?: number;
   /**
+   * What happens after the delete to the routing chains, harness agents' models and pools' account order that name
+   * the account: `clean` (the default) takes the entries out, as every removal does; `report` leaves them in place and
+   * only logs a warning naming what would have changed. `report` is for a caller that refused while anything named the
+   * account (`forgetSignInHome`, D-1221: never move anything silently), so a reference that appeared after its check
+   * stays visible, and dangling: an `@account` entry whose account is gone is dropped at compile (`account_removed`)
+   * and pins an empty account list at a harness start, never another account.
+   */
+  afterwards?: "clean" | "report";
+  /**
    * Why it goes, for the removal record the run-time reads (`routing/removed-accounts.ts`); default `operator`.
    * `false` records nothing: an account the same call has just created (a connect rolled back) has nothing that
    * depends on it.
@@ -1377,8 +1386,33 @@ export async function deleteAuthProfile(params: {
   }
   // Outside the store's lock: routing entries naming the removed accounts go too (Use in Arc, T-1206). Never throws.
   await recordRemoval([params.profileId, ...derivedRemoved], params.removedBy ?? "operator");
-  await cleanRoutingAfterRemoval([params.profileId, ...derivedRemoved]);
+  if (params.afterwards === "report") {
+    await reportReferencesAfterRemoval([params.profileId, ...derivedRemoved]);
+  } else {
+    await cleanRoutingAfterRemoval([params.profileId, ...derivedRemoved]);
+  }
   return { status: "deleted", profile: deleted };
+}
+
+/**
+ * The `report` side of a removal: nothing is rewritten; a warning names each place that still names a removed account
+ * (by list, rule, agent and pool id; never an address), for the operator to tidy by hand. Never throws.
+ */
+async function reportReferencesAfterRemoval(profileIds: readonly string[]): Promise<void> {
+  try {
+    const { findAccountReferences, hasNoAccountReferences } = await import("../routing/account-references.js");
+    for (const profileId of profileIds) {
+      const refs = findAccountReferences(profileId);
+      if (hasNoAccountReferences(refs)) {
+        continue;
+      }
+      log.warn(
+        `evt=removed-account-references-left profile=${profileId} lists=${refs.routingLists.join(",")} rules=${refs.routingRules.join(",")} default=${refs.defaultChain} agents=${refs.harnessAgents.join(",")} pools=${[...refs.pools, ...refs.unreadablePools].join(",")} redirects=${refs.redirects}`,
+      );
+    }
+  } catch (err) {
+    log.warn(`evt=removed-account-references-unread error=${err instanceof Error ? err.name : "Error"}`);
+  }
 }
 
 /**

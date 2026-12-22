@@ -3,6 +3,7 @@ import { signInHomeEnv } from "../../acp/harness-client/place/sign-in-home-env.j
 import type { HarnessPlace } from "../../acp/harness-client/place/types.js";
 import { listAgentHarnesses, type AgentHarnessRow } from "../../agents/agent-harness/store.js";
 import { resolvePlayerOneCodingAgentDir } from "../../agents/agent-paths.js";
+import { storedSignInHomes } from "../../agents/auth-profiles/machine-sign-in-credential.js";
 import { ensureAuthProfileStore } from "../../agents/auth-profiles/store.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { machineSignInAccountOf, recordMachineSignIn } from "../../agents/harnesses/machine-sign-in-account.js";
@@ -392,13 +393,19 @@ async function runStoreProbe(params: {
       };
       probeCache.set(key, entry);
       const provider = ownSignInProviderOf(harness);
-      if (home && provider && parsed.probeStatus === "ok" && parsed.signedIn) {
-        // A home seen signed in gets its account if it has none (the writer's `probed` change only ever creates
-        // one), so it is not refused as "agent use off" for want of it. Never throws.
+      // A home seen signed in gets its account if it has none, so it is not refused as "agent use off" for want of
+      // it. The account's own coder store (never the desktop app's) keeps the email it showed on an existing account
+      // (`seenEmail`), which is how two sign-ins of one account are told to share its quota. Never throws.
+      if (
+        provider &&
+        parsed.probeStatus === "ok" &&
+        parsed.signedIn &&
+        (home !== undefined || (store.reauthAllowed && parsed.email))
+      ) {
         await (deps.recordProbedHome ?? recordMachineSignIn)({
           provider,
           nodeId,
-          home,
+          ...(home !== undefined ? { home } : {}),
           computerName: machineName,
           now,
           change: { kind: "probed", ...(parsed.email ? { email: parsed.email } : {}) },
@@ -500,6 +507,7 @@ async function resolveTargetStores(
     agentsByMachine.set(key, list);
   }
 
+  const storedHomes = storedSignInHomes(authStore, provider);
   const nodes = deps.listNodes ? await Promise.resolve(deps.listNodes()).catch((): NodeListNode[] => []) : [];
   const nodesById = new Map(nodes.map((node) => [node.nodeId, node]));
 
@@ -513,7 +521,17 @@ async function resolveTargetStores(
       continue;
     }
     const assignedAgents = agentsByMachine.get(machineKey) ?? [];
-    const homes = homesByMachine.get(machineKey) ?? new Map<string, string[]>();
+    const homes = new Map(homesByMachine.get(machineKey) ?? []);
+    // A home the store keeps an account for is read with no agent on it: it is maintained on its own.
+    // Sign-in homes are POSIX only: a Windows computer never gets one read from its account alone.
+    const posix =
+      platformOf(deps.nodeRegistry?.get?.(machine.nodeId)?.platform ?? nodesById.get(machine.nodeId)?.platform) !==
+      "windows";
+    for (const stored of posix ? storedHomes : []) {
+      if (stored.nodeId === machine.nodeId && !homes.has(stored.home)) {
+        homes.set(stored.home, []);
+      }
+    }
     const storedAccount = authStore
       ? machineSignInAccountOf(authStore, { nodeId: machine.nodeId }, provider)
       : undefined;
@@ -538,7 +556,7 @@ async function resolveTargetStores(
         });
       }
     }
-    // Each home of its own an agent uses there, with only that home's agents. A home no agent uses is never read.
+    // Each home of its own there, an agent's or one the store keeps an account for, with only that home's agents.
     for (const [home, agentIds] of homes) {
       targets.push({
         machineName: machine.name,

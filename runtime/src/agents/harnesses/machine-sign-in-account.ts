@@ -143,9 +143,21 @@ export function applyMachineSignIn(
   if (existing && !isMachineSignInCredential(existing)) {
     return false;
   }
-  // A probe makes a home's missing account and nothing else: never the account's own home's, never one that exists.
-  if (change.kind === "probed" && (existing || !home)) {
+  // A probe makes a home's missing account, never the account's own home's. On an account that exists it only keeps
+  // the email it saw (`seenEmail`): never its status, its told email or its switch.
+  if (change.kind === "probed" && !existing && !home) {
     return false;
+  }
+  if (change.kind === "probed" && existing) {
+    const seen = toldEmail(change.email);
+    if (!seen || existing.metadata?.[MACHINE_SIGN_IN_METADATA.seenEmail] === seen) {
+      return false;
+    }
+    store.profiles[profileId] = {
+      ...existing,
+      metadata: { ...existing.metadata, [MACHINE_SIGN_IN_METADATA.seenEmail]: seen },
+    };
+    return true;
   }
   const status = nextStatus(existing?.status, change);
   if (!status) {
@@ -177,6 +189,7 @@ export function applyMachineSignIn(
   if (probedEmail) {
     // Seen on the computer, on a new account: kept as seen, not as told.
     email = probedEmail;
+    metadata[MACHINE_SIGN_IN_METADATA.seenEmail] = probedEmail;
   }
   const next: MachineSignInCredential = {
     type: "machine",

@@ -383,3 +383,73 @@ describe("no read on the computer", () => {
     }
   });
 });
+
+describe("a probe on an account that exists", () => {
+  const HOME_ACCOUNT_ID = machineSignInProfileId(NODE, GOOGLE_ANTIGRAVITY_PROVIDER, "agy2-home");
+
+  it("keeps only the email it saw, never the status, the told email or the time", () => {
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        [ID]: {
+          type: "machine",
+          provider: GOOGLE_ANTIGRAVITY_PROVIDER,
+          nodeId: NODE,
+          status: "expired",
+          statusAt: NOW - 5_000,
+          email: "told@example.test", // pii-ok
+          metadata: { emailTold: "1" },
+        },
+      },
+    };
+    const changed = applyMachineSignIn(store, {
+      provider: GOOGLE_ANTIGRAVITY_PROVIDER,
+      nodeId: NODE,
+      now: NOW,
+      change: { kind: "probed", email: "seen@example.test" }, // pii-ok
+    });
+    expect(changed).toBe(true);
+    expect(store.profiles[ID]).toEqual({
+      type: "machine",
+      provider: GOOGLE_ANTIGRAVITY_PROVIDER,
+      nodeId: NODE,
+      status: "expired",
+      statusAt: NOW - 5_000,
+      email: "told@example.test", // pii-ok
+      metadata: { emailTold: "1", seenEmail: "seen@example.test" }, // pii-ok
+    });
+    // The same email again changes nothing.
+    expect(
+      applyMachineSignIn(store, {
+        provider: GOOGLE_ANTIGRAVITY_PROVIDER,
+        nodeId: NODE,
+        now: NOW + 1,
+        change: { kind: "probed", email: "seen@example.test" }, // pii-ok
+      }),
+    ).toBe(false);
+  });
+
+  it("never makes the account's own home's account, and keeps the seen email on a new home's", () => {
+    const store = empty();
+    expect(
+      applyMachineSignIn(store, {
+        provider: GOOGLE_ANTIGRAVITY_PROVIDER,
+        nodeId: NODE,
+        now: NOW,
+        change: { kind: "probed", email: "seen@example.test" }, // pii-ok
+      }),
+    ).toBe(false);
+    expect(store.profiles[ID]).toBeUndefined();
+    applyMachineSignIn(store, {
+      provider: GOOGLE_ANTIGRAVITY_PROVIDER,
+      nodeId: NODE,
+      home: "agy2-home",
+      now: NOW,
+      change: { kind: "probed", email: "seen@example.test" }, // pii-ok
+    });
+    expect(store.profiles[HOME_ACCOUNT_ID]).toMatchObject({
+      email: "seen@example.test", // pii-ok
+      metadata: { seenEmail: "seen@example.test" }, // pii-ok
+    });
+  });
+});

@@ -264,3 +264,49 @@ describe("an existing no-home Antigravity coder", () => {
     expect((await facts(HOME))?.quotaHold).toBeUndefined();
   });
 });
+
+describe("two sign-ins of one account (the same email a probe saw)", () => {
+  const seen = (email: string, home?: string) => ({ ...signedIn(home), metadata: { seenEmail: email } });
+  const toldOnly = (email: string, home?: string) => ({
+    ...signedIn(home),
+    email,
+    metadata: { emailTold: "1" },
+  });
+
+  it("share the account's rest: the default home resting refuses the home's start too", async () => {
+    writeStore({
+      profiles: { [DEFAULT_ID]: seen("coder@example.test"), [HOME_ID]: seen("CODER@example.test", HOME) }, // pii-ok
+      resting: [DEFAULT_ID],
+    });
+    expect((await facts(HOME))?.account?.restingUntil).toBe(UNTIL);
+    await expect(start(HOME)).rejects.toThrow(/is at its limit until/u);
+  });
+
+  it("share the account's quota: a low read of one holds the other", async () => {
+    writeStore({
+      profiles: { [DEFAULT_ID]: seen("coder@example.test"), [HOME_ID]: seen("coder@example.test", HOME) }, // pii-ok
+    });
+    cacheLow({ nodeId: NODE });
+    expect((await facts(HOME))?.quotaHold?.message).toContain("Gemini 5-hour quota is at 2%");
+    await expect(start(HOME)).rejects.toThrow(/Gemini 5-hour quota is at 2%/u);
+  });
+
+  it("stay apart when their seen emails differ", async () => {
+    writeStore({
+      profiles: { [DEFAULT_ID]: seen("one@example.test"), [HOME_ID]: seen("two@example.test", HOME) }, // pii-ok
+      resting: [DEFAULT_ID],
+    });
+    cacheLow({ nodeId: NODE });
+    expect(await refusal(HOME)).toBeUndefined();
+    expect(await start(HOME)).toBe(false);
+  });
+
+  it("never match on a told email: two homes told the same address stay apart", async () => {
+    writeStore({
+      profiles: { [DEFAULT_ID]: toldOnly("coder@example.test"), [HOME_ID]: toldOnly("coder@example.test", HOME) }, // pii-ok
+      resting: [DEFAULT_ID],
+    });
+    cacheLow({ nodeId: NODE });
+    expect(await refusal(HOME)).toBeUndefined();
+  });
+});

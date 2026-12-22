@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { MachineRecord } from "../../machines/types.js";
+import { sameAccountSignIns, storedSignInHomes } from "../auth-profiles/machine-sign-in-credential.js";
 import type { AuthProfileStore, MachineSignInCredential } from "../auth-profiles/types.js";
-import { buildMachineSignInUsageEntries, type MachineSignInUsageDeps } from "./machine-sign-in-usage.js";
+import {
+  buildMachineSignInUsageEntries,
+  listHarnessSidekickComputers,
+  type MachineSignInUsageDeps,
+} from "./machine-sign-in-usage.js";
 
 /**
  * The status corner's tile for a vendor CLI's own sign-in: one entry per harness agent on that harness with a
@@ -163,5 +168,70 @@ describe("machine sign-in CLI usage entries", () => {
       }),
     )[0];
     expect(unnamed.signIn).not.toHaveProperty("customName");
+  });
+});
+
+describe("sign-in homes kept on their own", () => {
+  const machine: MachineRecord = { name: "dev-wsl", kind: "sidekick", nodeId: "node-wsl", setup: [], notes: "" };
+  const home = (nodeId: string, h: string, seenEmail?: string): MachineSignInCredential => ({
+    type: "machine",
+    provider: "google-antigravity",
+    nodeId,
+    home: h,
+    status: "signed-in",
+    statusAt: 1,
+    ...(seenEmail ? { metadata: { seenEmail } } : {}),
+  });
+
+  it("lists a stored home with no agent beside the agents' own, once each", () => {
+    const listed = listHarnessSidekickComputers("antigravity", {
+      agents: () => [
+        { agentId: "agy-a", harness: "antigravity", machine: "dev-wsl", signInHome: null },
+        { agentId: "agy-b", harness: "antigravity", machine: "dev-wsl", signInHome: "agy2-home" },
+      ],
+      readMachine: (name) => (name === "dev-wsl" ? machine : undefined),
+      storedHomes: () => [
+        { name: "dev-wsl", nodeId: "node-wsl", home: "agy2-home" },
+        { name: "dev-wsl", nodeId: "node-wsl", home: "agy3-home" },
+      ],
+    });
+    expect(listed).toEqual([
+      { harness: "antigravity", computer: { name: "dev-wsl", nodeId: "node-wsl" }, agentIds: ["agy-a"] },
+      {
+        harness: "antigravity",
+        computer: { name: "dev-wsl", nodeId: "node-wsl", home: "agy2-home" },
+        agentIds: ["agy-b"],
+      },
+      { harness: "antigravity", computer: { name: "dev-wsl", nodeId: "node-wsl", home: "agy3-home" }, agentIds: [] },
+    ]);
+  });
+
+  it("reads stored homes only from machine entries of the provider whose id matches", () => {
+    const store: Pick<AuthProfileStore, "profiles"> = {
+      profiles: {
+        "google-antigravity:node-wsl~agy3-home": home("node-wsl", "agy3-home"),
+        "google-antigravity:node-wsl~wrong-home": home("node-wsl", "agy4-home"),
+        "google-antigravity:node-wsl": { ...home("node-wsl", "x"), home: undefined },
+        "other:node-wsl~agy5-home": { ...home("node-wsl", "agy5-home"), provider: "other" },
+      },
+    };
+    expect(storedSignInHomes(store, "google-antigravity")).toEqual([{ nodeId: "node-wsl", home: "agy3-home" }]);
+  });
+
+  it("pairs sign-ins of one account by the seen email only, in any case", () => {
+    const store: Pick<AuthProfileStore, "profiles"> = {
+      profiles: {
+        "google-antigravity:node-wsl~agy2-home": home("node-wsl", "agy2-home", "Coder@example.test"), // pii-ok
+        "google-antigravity:node-wsl~agy3-home": home("node-wsl", "agy3-home", "coder@example.test"), // pii-ok
+        "google-antigravity:node-wsl~agy4-home": {
+          ...home("node-wsl", "agy4-home"),
+          email: "coder@example.test", // pii-ok
+        },
+      },
+    };
+    expect(sameAccountSignIns(store, "google-antigravity:node-wsl~agy2-home").map((s) => s.profileId)).toEqual([
+      "google-antigravity:node-wsl~agy3-home",
+    ]);
+    expect(sameAccountSignIns(store, "google-antigravity:node-wsl~agy4-home")).toEqual([]);
   });
 });

@@ -35,6 +35,7 @@ import {
 import { readSidekickModeFromCaps } from "../../infra/sidekick-mode.js";
 import { sidekickNodeServesProcessStreams } from "../../infra/sidekick-process-stream.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { platformOf } from "../../machines/platform.js";
 import { listMachines } from "../../machines/store.js";
 import type { MachineRecord } from "../../machines/types.js";
 import type { ProviderHarnessQuotaGroup } from "../../plugins/types.js";
@@ -174,8 +175,8 @@ function recordFailureEntry(params: {
 
 /**
  * Lists the sign-ins on paired Sidekick computers to read for `harness`: each computer and home that an agent on
- * `harness` uses, OR a computer whose account's own home holds a stored machine sign-in account for it. A home of its
- * own that no agent uses is never read, whatever account was kept for it.
+ * `harness` uses, OR a computer or home the store keeps a machine sign-in account for. A home is read with no agent on
+ * it, so its quota is kept while it waits for one; never on a Windows computer.
  */
 export function listEligibleQuotaTargets(
   harness: string,
@@ -209,8 +210,12 @@ export function listEligibleQuotaTargets(
       const store = (deps.store ?? (() => loadAuthProfileStore()))();
       for (const profileId of Object.keys(store.profiles)) {
         const target = machineSignInTargetOfProfile(profileId);
-        // A home's account alone is not read: only a home an agent uses is.
-        if (!target || target.home || byTarget.has(machineSignInTargetKey(target))) {
+        // A home's account is read with no agent on it (it is maintained on its own), but only on a computer that
+        // is not Windows, where sign-in homes do not exist.
+        if (!target || byTarget.has(machineSignInTargetKey(target))) {
+          continue;
+        }
+        if (target.home && platformOf(deps.getNode(target.nodeId)?.platform) === "windows") {
           continue;
         }
         const account = machineSignInAccountOf(store, target, provider);

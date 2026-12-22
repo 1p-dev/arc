@@ -1,4 +1,5 @@
 import {
+  MACHINE_SIGN_IN_METADATA,
   isMachineSignInHome,
   isMachineSignInProvider,
   isMachineSignInStatus,
@@ -89,6 +90,68 @@ export function resolveMachineSignInRef(
     return undefined;
   }
   return cred;
+}
+
+/**
+ * The sign-in homes the store keeps an account for, of `provider`: each `<provider>:<nodeId>~<home>` entry. A home's
+ * account is its record, so a home stays known, read and maintained after the last agent that used it goes.
+ */
+export function storedSignInHomes(
+  store: Pick<AuthProfileStore, "profiles"> | null | undefined,
+  provider: string,
+): Array<{ nodeId: string; home: string }> {
+  const wanted = provider.trim().toLowerCase();
+  const homes: Array<{ nodeId: string; home: string }> = [];
+  for (const [profileId, entry] of Object.entries(store?.profiles ?? {})) {
+    if (
+      isMachineSignInCredential(entry) &&
+      entry.provider === wanted &&
+      entry.home !== undefined &&
+      isMachineSignInHome(entry.home) &&
+      machineSignInIdMatches(profileId, entry)
+    ) {
+      homes.push({ nodeId: entry.nodeId, home: entry.home });
+    }
+  }
+  return homes;
+}
+
+/** The email a status probe last saw for this sign-in (`metadata.seenEmail`), lower case; none when never seen. */
+export function seenEmailOf(account: MachineSignInCredential | undefined): string | undefined {
+  const seen = account?.metadata?.[MACHINE_SIGN_IN_METADATA.seenEmail]?.trim().toLowerCase();
+  return seen || undefined;
+}
+
+/**
+ * The other sign-ins of the same account as `profileId`: same provider and the same email a probe saw, on any computer
+ * or home. Two homes signed into one account do not make more quota, so they share its rest and its quota hold. A told
+ * email is never matched: only one the computer showed.
+ */
+export function sameAccountSignIns(
+  store: Pick<AuthProfileStore, "profiles"> | null | undefined,
+  profileId: string,
+): Array<{ profileId: string; account: MachineSignInCredential }> {
+  const self = store?.profiles?.[profileId];
+  if (!isMachineSignInCredential(self)) {
+    return [];
+  }
+  const seen = seenEmailOf(self);
+  if (!seen) {
+    return [];
+  }
+  const siblings: Array<{ profileId: string; account: MachineSignInCredential }> = [];
+  for (const [id, entry] of Object.entries(store?.profiles ?? {})) {
+    if (
+      id !== profileId &&
+      isMachineSignInCredential(entry) &&
+      entry.provider === self.provider &&
+      machineSignInIdMatches(id, entry) &&
+      seenEmailOf(entry) === seen
+    ) {
+      siblings.push({ profileId: id, account: entry });
+    }
+  }
+  return siblings;
 }
 
 /**

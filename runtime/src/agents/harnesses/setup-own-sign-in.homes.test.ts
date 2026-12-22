@@ -257,7 +257,7 @@ describe("harness_setup records a sign-in home's account", () => {
     expect(world.store.agentUse?.[HOME_ID]).toEqual(off);
   });
 
-  it("a probe never changes an existing home account: an expired one stays expired, with no email put on it", async () => {
+  it("a probe changes no existing home account's status or email: it only keeps the email it saw beside them", async () => {
     await ownSignIn(true);
     applyMachineSignIn(world.store, {
       provider: GOOGLE_ANTIGRAVITY_PROVIDER,
@@ -268,7 +268,17 @@ describe("harness_setup records a sign-in home's account", () => {
     });
     const before = structuredClone(world.store);
     const { read } = await setup(row(HOME), { signedIn: true, email: "sam@example.com" });
-    expect(world.store).toEqual(before);
+    // The account stays expired with no email; the probe keeps only what it saw (`seenEmail`), and nothing else moves.
+    expect(world.store).toEqual({
+      ...before,
+      profiles: {
+        ...before.profiles,
+        [HOME_ID]: {
+          ...before.profiles[HOME_ID],
+          metadata: { ...before.profiles[HOME_ID]?.metadata, seenEmail: "sam@example.com" },
+        },
+      },
+    });
     expect(read?.account).toMatchObject({ status: "expired" });
     expect(read?.account?.email).toBeUndefined();
   });
