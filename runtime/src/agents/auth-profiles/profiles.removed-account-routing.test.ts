@@ -26,6 +26,18 @@ vi.mock("../routing/removed-account-harness-models.js", () => ({
   },
 }));
 
+const harnessPools = vi.hoisted(() => ({ calls: [] as string[][], fail: false }));
+vi.mock("../routing/store.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../routing/store.js")>()),
+  removeProfilesFromHarnessPoolValues: async (ids: readonly string[]) => {
+    harnessPools.calls.push([...ids]);
+    if (harnessPools.fail) {
+      throw new Error("database is locked");
+    }
+    return 0;
+  },
+}));
+
 const { deleteAuthProfile, deleteAuthProfilesForProvider } = await import("./profiles.js");
 const { clearRuntimeAuthProfileStoreSnapshots } = await import("./store.js");
 
@@ -51,6 +63,8 @@ describe("an account removal cleans routing of it", () => {
     cleanup.calls = [];
     cleanup.fail = false;
     harnessCleanup.calls = [];
+    harnessPools.calls = [];
+    harnessPools.fail = false;
   });
 
   afterEach(() => {
@@ -69,12 +83,23 @@ describe("an account removal cleans routing of it", () => {
     expect(cleanup.calls).toEqual([["vendor:work"]]);
     // Harness agents' model lists are cleaned in the same removal, also when the routing cleanup fails.
     expect(harnessCleanup.calls).toEqual([["vendor:work"]]);
+    // And every harness's own list.
+    expect(harnessPools.calls).toEqual([["vendor:work"]]);
   });
 
   it("after a provider's accounts are deleted", async () => {
     const result = await deleteAuthProfilesForProvider({ provider: "vendor", agentDir });
     expect(result.status).toBe("updated");
     expect(cleanup.calls.map((ids) => ids.toSorted())).toEqual([["vendor:home", "vendor:work"]]);
+    expect(harnessPools.calls.map((ids) => ids.toSorted())).toEqual([["vendor:home", "vendor:work"]]);
+  });
+
+  it("a routing.db failure in the harness-list cleanup never fails the removal", async () => {
+    harnessPools.fail = true;
+    expect((await deleteAuthProfile({ profileId: "vendor:work", agentDir })).status).toBe("deleted");
+    expect(harnessPools.calls).toEqual([["vendor:work"]]);
+    expect((await deleteAuthProfilesForProvider({ provider: "other", agentDir })).status).toBe("updated");
+    expect(harnessPools.calls).toEqual([["vendor:work"], ["other:default"]]);
   });
 
   it("not when nothing was removed, and a failed cleanup never fails the removal", async () => {
