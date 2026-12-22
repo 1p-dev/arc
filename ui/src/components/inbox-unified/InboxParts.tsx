@@ -477,7 +477,9 @@ export function InboxTopBar({
       data-inbox-top-bar-row={wrapControls ? "wrap" : "single"}
       className={cn(
         "flex shrink-0 items-center gap-2 px-3",
-        wrapControls ? "min-h-14 flex-wrap py-2 sm:h-14 sm:flex-nowrap sm:py-0" : "h-14",
+        wrapControls
+          ? "min-h-14 flex-wrap py-2 sm:h-14 sm:flex-nowrap sm:py-0 sm:pr-[calc(var(--shell-corner-w,0px)+0.75rem)]"
+          : "h-14",
       )}
     >
       {onBack ? (

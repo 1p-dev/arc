@@ -294,6 +294,30 @@ describe("the Inbox page side by side", () => {
     expect(panelRow).not.toHaveClass("flex-wrap");
   });
 
+  it("clears the floating status corner on the single-column page entry bar, not in the panel", async () => {
+    view.width = 1000;
+    const singlePage = render(<App path="/inbox/newer" />);
+    await waitFor(() => expect(entry()).not.toBeNull());
+    const pageRow = document.querySelector("[data-inbox-top-bar-row]");
+    expect(pageRow).toHaveAttribute("data-inbox-top-bar-row", "wrap");
+    expect(pageRow).toHaveClass("sm:pr-[calc(var(--shell-corner-w,0px)+0.75rem)]");
+    singlePage.unmount();
+
+    view.width = 1440;
+    render(<App path="/somewhere" />);
+    press(document.querySelector<HTMLElement>("[data-inbox-tray]")!);
+    const panel = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>("[data-inbox-panel]");
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    press(row("newer", panel)!);
+    await waitFor(() => expect(entry()).not.toBeNull());
+    const panelRow = panel.querySelector("[data-inbox-top-bar-row]");
+    expect(panelRow).toHaveAttribute("data-inbox-top-bar-row", "single");
+    expect(panelRow).not.toHaveClass("sm:pr-[calc(var(--shell-corner-w,0px)+0.75rem)]");
+  });
+
   it("the panel stays one column on a wide page", async () => {
     render(<App path="/somewhere" />);
     press(document.querySelector<HTMLElement>("[data-inbox-tray]")!);
