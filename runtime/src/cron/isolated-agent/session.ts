@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
-import { bindPayingSessionRowKey } from "../../agents/routing/session-pool-rule.js";
 import { sessionAccountSource } from "../../agents/auth-profiles/place-session-account.js";
 import { clearBootstrapSnapshotOnSessionRollover } from "../../agents/bootstrap-cache.js";
+import { bindPayingSessionRowKey } from "../../agents/routing/session-pool-rule.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import {
   CURRENT_PLAYER_ONE_SESSION_VERSION,
