@@ -34,6 +34,7 @@ import {
   readAccountPool,
 } from "../agents/routing/pools-store.js";
 import { isKnownRole } from "../agents/routing/roles.js";
+import { rowPoolInheritedFromOperator } from "../agents/routing/session-pool-rule.js";
 import { readPoolSpawnGrant, redeemPoolSpawnGrant } from "../agents/routing/store.js";
 import { noteVoiceRoutingModelSelection } from "../agents/routing/voice-session.js";
 import {
@@ -1146,7 +1147,9 @@ export async function applySessionsPatchToStore(params: {
           {
             parentSessionPoolId: parentEntry?.poolId,
             parentSessionPoolAssignedBy: parentEntry?.poolAssignedBy,
-            parentSessionPoolInheritedFromOperator: parentEntry?.poolInheritedFromOperator,
+            parentSessionPoolInheritedFromOperator: rowPoolInheritedFromOperator(parentEntry)
+              ? (true as const)
+              : undefined,
             parentSessionPoolCoversChildren: parentEntry?.poolCoversChildren,
             parentAgentId,
             parentProjectId,
@@ -1158,7 +1161,7 @@ export async function applySessionsPatchToStore(params: {
         verifiedInheritedFromOperator =
           verifiedInherited &&
           parentPoolNorm === normalizedPoolId &&
-          (parentEntry?.poolAssignedBy === "operator" || parentEntry?.poolInheritedFromOperator === true) &&
+          (parentEntry?.poolAssignedBy === "operator" || rowPoolInheritedFromOperator(parentEntry)) &&
           parentEntry?.poolCoversChildren !== false;
       }
       let assignedBy: "operator" | "agent" | "inherited" =

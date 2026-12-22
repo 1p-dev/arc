@@ -67,6 +67,8 @@ export type RoutingContext = {
   sessionPoolAssignedBy?: SessionPoolAssignedBy;
   /** Internal provenance flag carried from `SessionEntry.poolInheritedFromOperator`. */
   sessionPoolInheritedFromOperator?: true;
+  /** The live rows that would prove that flag couldn't be read (`sessionRowRoutingPoolInput`). */
+  sessionPoolProofUnreadable?: true;
   /** Active project id for project-scoped routing rules. */
   projectId?: string;
   /**

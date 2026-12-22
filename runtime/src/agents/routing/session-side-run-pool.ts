@@ -1,10 +1,10 @@
 import { loadConfig } from "../../config/config.js";
 import { SessionStore } from "../../config/sessions.js";
 import { resolveStorePath } from "../../config/sessions/paths.js";
-import type { SessionPoolAssignedBy } from "../../config/sessions/types.js";
 import { getSessionProjectId } from "../../projects/store.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { resolveActivePoolForContext, sessionRowPoolInput, type ActivePoolResolutionDeps } from "./active-pool.js";
+import type { SessionRowPoolFields } from "./session-pool-rule.js";
 
 /**
  * The account pool a one-shot model run made for a chat pays from: the chat's own, as its turns resolve it (session,
@@ -22,9 +22,7 @@ import { resolveActivePoolForContext, sessionRowPoolInput, type ActivePoolResolu
 export function resolveSessionPoolIdForSideRun(
   params: { sessionKey?: string; agentId?: string },
   deps?: {
-    readSessionPool?: (
-      sessionKey: string,
-    ) => { poolId?: string; poolAssignedBy?: SessionPoolAssignedBy; poolInheritedFromOperator?: true } | undefined;
+    readSessionPool?: (sessionKey: string) => SessionRowPoolFields | undefined;
     readSessionProjectId?: (sessionKey: string) => string;
     poolDeps?: ActivePoolResolutionDeps;
   },
@@ -47,17 +45,19 @@ export function resolveSessionPoolIdForSideRun(
   return resolved.source === "default" ? undefined : resolved.poolId;
 }
 
-function readSessionPoolEntry(
-  sessionKey: string,
-  agentId: string,
-): { poolId?: string; poolAssignedBy?: SessionPoolAssignedBy; poolInheritedFromOperator?: true } | undefined {
+function readSessionPoolEntry(sessionKey: string, agentId: string): SessionRowPoolFields | undefined {
   const storePath = resolveStorePath(loadConfig().session?.store, { agentId });
   const entry = SessionStore.get(storePath, sessionKey);
+  // The lineage rides along so an older child chat's inherited pool is proved
+  // (or stopped on an unreadable chain) by `sessionRowPoolInput`, as on a turn.
   return entry
     ? {
         poolId: entry.poolId,
         poolAssignedBy: entry.poolAssignedBy,
         ...(entry.poolInheritedFromOperator ? { poolInheritedFromOperator: true as const } : {}),
+        sessionId: entry.sessionId,
+        ...(entry.spawnedBy ? { spawnedBy: entry.spawnedBy } : {}),
+        ...(entry.parentSessionKey ? { parentSessionKey: entry.parentSessionKey } : {}),
       }
     : undefined;
 }

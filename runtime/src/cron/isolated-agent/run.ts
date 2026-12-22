@@ -465,7 +465,8 @@ export async function runCronIsolatedAgentTurn(params: {
       agentId,
       sessionKey: agentSessionKey,
       fromScheduler: params.messageOrigin !== "hook",
-      ...sessionRowRoutingPoolInput(cronSession.sessionEntry),
+      // A scheduled run about to pay: reports an unproven inherited pool on an older child chat.
+      ...sessionRowRoutingPoolInput(cronSession.sessionEntry, { sessionKey: agentSessionKey }),
       ...(sessionProjectId ? { projectId: sessionProjectId } : {}),
     }),
     payload: params.job.payload,

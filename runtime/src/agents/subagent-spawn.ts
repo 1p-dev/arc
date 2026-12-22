@@ -32,6 +32,7 @@ import { stampHelperOwnerAuthority } from "./helper-owner-authority.js";
 import { AGENT_LANE_SUBAGENT } from "./lanes.js";
 import { resolveInheritedPoolIdForChild } from "./routing/active-pool.js";
 import { isKnownRole } from "./routing/roles.js";
+import { rowPoolInheritedFromOperator } from "./routing/session-pool-rule.js";
 import { resolveSandboxRuntimeStatus } from "./sandbox/runtime-status.js";
 import { isAuthorizedSessionAgent } from "./session-agent-authority.js";
 import { modelRefusalFromResolverError, resolveSessionModelChoice } from "./session-model-authority.js";
@@ -847,7 +848,7 @@ export async function spawnSubagentDirect(
   const inheritedPoolId = resolveInheritedPoolIdForChild({
     parentSessionPoolId: requesterEntry?.poolId,
     parentSessionPoolAssignedBy: requesterEntry?.poolAssignedBy,
-    parentSessionPoolInheritedFromOperator: requesterEntry?.poolInheritedFromOperator,
+    parentSessionPoolInheritedFromOperator: rowPoolInheritedFromOperator(requesterEntry) ? (true as const) : undefined,
     parentSessionPoolCoversChildren: requesterEntry?.poolCoversChildren,
     parentAgentId: requesterAgentId,
     parentProjectId: (() => {

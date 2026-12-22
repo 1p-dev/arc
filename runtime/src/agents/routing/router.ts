@@ -2047,6 +2047,7 @@ function resolveEffectivePoolWithMeta(
         sessionPoolId: ctx.poolId,
         sessionPoolAssignedBy: ctx.sessionPoolAssignedBy,
         ...(ctx.sessionPoolInheritedFromOperator ? { sessionPoolInheritedFromOperator: true as const } : {}),
+        ...(ctx.sessionPoolProofUnreadable ? { sessionPoolProofUnreadable: true as const } : {}),
         agentId: ctx.agentId,
         projectId: ctx.projectId,
       },

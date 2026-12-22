@@ -55,40 +55,128 @@ export type SessionRowPoolFields = {
   poolId?: string;
   poolAssignedBy?: SessionPoolAssignedBy;
   poolInheritedFromOperator?: true;
+  /** Read only by the inherited-pool prover, for a row that predates the mark. */
+  sessionId?: string;
+  spawnedBy?: string;
+  parentSessionKey?: string;
 };
 
+/**
+ * What the live rows say about an inherited pool on a row written before the
+ * `poolInheritedFromOperator` mark existed:
+ * - `proven`: the parent chain shows the operator picked this pool for it;
+ * - `not_operator`: the parent has this pool but nobody proves the operator
+ *   picked it (an agent did, or it doesn't cover children): the project's rule
+ *   applies, as designed;
+ * - `unproven`: nothing proves it either way (the parent is gone, now uses
+ *   another pool, or there is no parent on record), `cause` says which;
+ * - `unreadable`: a row in the chain couldn't be read. A passing fault must
+ *   never move a chat to another payer, so the shared rule stops instead.
+ */
+export type InheritedOperatorPoolProof =
+  | { kind: "proven" }
+  | { kind: "not_operator" }
+  | { kind: "unproven"; cause: "parent_gone" | "parent_pool_changed" | "no_parent" | "too_deep"; parentKey?: string }
+  | { kind: "unreadable" };
+
+export type InheritedOperatorPoolProver = {
+  prove: (row: SessionRowPoolFields) => InheritedOperatorPoolProof;
+  /**
+   * A turn of `sessionKey` is about to pay and its inherited pool is unproven:
+   * tell the operator (once) if the project sets that pool aside.
+   */
+  reportUnproven?: (params: {
+    sessionKey: string;
+    row: SessionRowPoolFields;
+    proof: Extract<InheritedOperatorPoolProof, { kind: "unproven" }>;
+  }) => void;
+};
+
+/**
+ * Registered by the gateway at start (`gateway/inherited-operator-pool-proof.ts`)
+ * so this module stays light. With none registered, a row reads as stored.
+ */
+let inheritedOperatorPoolProver: InheritedOperatorPoolProver | undefined;
+
+/** Register (or with `undefined`, clear) the prover the row helpers below consult. */
+export function setInheritedOperatorPoolProver(prover: InheritedOperatorPoolProver | undefined): void {
+  inheritedOperatorPoolProver = prover;
+}
+
+/** A turn about to pay from this row, so an unproven inherited pool may be reported. */
+export type SessionRowPoolTurn = { sessionKey: string };
+
+type RowPoolProvenance = { fromOperator: boolean; proofUnreadable: boolean };
+
+function rowPoolProvenance(row: SessionRowPoolFields, turn?: SessionRowPoolTurn): RowPoolProvenance {
+  if (row.poolInheritedFromOperator) {
+    return { fromOperator: true, proofUnreadable: false };
+  }
+  const prover = inheritedOperatorPoolProver;
+  if (row.poolAssignedBy !== "inherited" || !row.poolId?.trim() || !prover) {
+    return { fromOperator: false, proofUnreadable: false };
+  }
+  let proof: InheritedOperatorPoolProof;
+  try {
+    proof = prover.prove(row);
+  } catch {
+    proof = { kind: "unreadable" };
+  }
+  if (proof.kind === "unproven" && turn?.sessionKey && prover.reportUnproven) {
+    try {
+      prover.reportUnproven({ sessionKey: turn.sessionKey, row, proof });
+    } catch {
+      // A notice that can't be raised never changes the payer.
+    }
+  }
+  return { fromOperator: proof.kind === "proven", proofUnreadable: proof.kind === "unreadable" };
+}
+
+/**
+ * Does this row carry the operator's choice for its inherited pool? The stored
+ * mark, or, for an inherited row without one, what the registered prover finds
+ * in the live rows. An unreadable chain reads as no proof here; the row helpers
+ * below also carry it to the rule, which stops rather than move the chat.
+ */
+export function rowPoolInheritedFromOperator(row: SessionRowPoolFields | null | undefined): boolean {
+  return row ? rowPoolProvenance(row).fromOperator : false;
+}
+
 /** Extract a session row's pool and provenance for `resolveActivePoolForContext` / `HarnessPoolScope`. */
-export function sessionRowPoolInput(row: SessionRowPoolFields | null | undefined): {
+export function sessionRowPoolInput(
+  row: SessionRowPoolFields | null | undefined,
+  turn?: SessionRowPoolTurn,
+): {
   sessionPoolId?: string;
   sessionPoolAssignedBy?: SessionPoolAssignedBy;
   sessionPoolInheritedFromOperator?: true;
+  sessionPoolProofUnreadable?: true;
 } {
   const sessionPoolId = row?.poolId?.trim();
-  if (!sessionPoolId) {
+  if (!row || !sessionPoolId) {
     return {};
   }
+  const provenance = rowPoolProvenance(row, turn);
   return {
     sessionPoolId,
-    ...(row?.poolAssignedBy ? { sessionPoolAssignedBy: row.poolAssignedBy } : {}),
-    ...(row?.poolInheritedFromOperator ? { sessionPoolInheritedFromOperator: true as const } : {}),
+    ...(row.poolAssignedBy ? { sessionPoolAssignedBy: row.poolAssignedBy } : {}),
+    ...(provenance.fromOperator ? { sessionPoolInheritedFromOperator: true as const } : {}),
+    ...(provenance.proofUnreadable ? { sessionPoolProofUnreadable: true as const } : {}),
   };
 }
 
 /** Extract a session row's pool and provenance for `RoutingContext` / reply / cron helpers. */
-export function sessionRowRoutingPoolInput(row: SessionRowPoolFields | null | undefined): {
+export function sessionRowRoutingPoolInput(
+  row: SessionRowPoolFields | null | undefined,
+  turn?: SessionRowPoolTurn,
+): {
   poolId?: string;
   sessionPoolAssignedBy?: SessionPoolAssignedBy;
   sessionPoolInheritedFromOperator?: true;
+  sessionPoolProofUnreadable?: true;
 } {
-  const poolId = row?.poolId?.trim();
-  if (!poolId) {
-    return {};
-  }
-  return {
-    poolId,
-    ...(row?.poolAssignedBy ? { sessionPoolAssignedBy: row.poolAssignedBy } : {}),
-    ...(row?.poolInheritedFromOperator ? { sessionPoolInheritedFromOperator: true as const } : {}),
-  };
+  const { sessionPoolId, ...rest } = sessionRowPoolInput(row, turn);
+  return sessionPoolId ? { poolId: sessionPoolId, ...rest } : {};
 }
 
 export function normalizePoolRuleRef(value: string | undefined): string | undefined {
@@ -132,6 +220,13 @@ export type SessionPoolChoiceInput = {
   sessionPoolId?: string;
   sessionPoolAssignedBy?: SessionPoolAssignedBy;
   sessionPoolInheritedFromOperator?: true;
+  /**
+   * The live rows that would prove an inherited session pool came from the
+   * operator couldn't be read (`sessionRowPoolInput`). If the project would
+   * otherwise set that pool aside, the rule stops as for an unreadable project
+   * instead of moving the chat to another payer.
+   */
+  sessionPoolProofUnreadable?: true;
   /** Parent pool passed before a child session row exists. */
   parentPoolId?: string;
   agentId?: string;
@@ -273,6 +368,13 @@ export function resolveSessionPoolChoice(
         kind: "selected",
         poolId: sessionPoolId,
         source: input.sessionPoolAssignedBy === "inherited" ? "session_inherited" : "session_explicit",
+      };
+    }
+    if (input.sessionPoolProofUnreadable && input.sessionPoolAssignedBy === "inherited") {
+      return {
+        kind: "unreadable",
+        source: "project",
+        error: "the chat that started this one couldn't be read to confirm its inherited pool",
       };
     }
     deps.onPoolIgnored?.({

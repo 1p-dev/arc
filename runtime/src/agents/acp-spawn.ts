@@ -59,6 +59,7 @@ import {
 } from "./harness-permissions/index.js";
 import { stampHelperOwnerAuthority } from "./helper-owner-authority.js";
 import { resolveInheritedPoolIdForChild } from "./routing/active-pool.js";
+import { rowPoolInheritedFromOperator } from "./routing/session-pool-rule.js";
 import { isAuthorizedSessionAgent } from "./session-agent-authority.js";
 import type { SessionOwnerAuthoritySource } from "./session-owner-authority.js";
 import type { OperatorDeviceTurn } from "./tools/policy/operator-devices.js";
@@ -370,7 +371,7 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
   const inheritedPoolId = resolveInheritedPoolIdForChild({
     parentSessionPoolId: requesterEntry?.poolId,
     parentSessionPoolAssignedBy: requesterEntry?.poolAssignedBy,
-    parentSessionPoolInheritedFromOperator: requesterEntry?.poolInheritedFromOperator,
+    parentSessionPoolInheritedFromOperator: rowPoolInheritedFromOperator(requesterEntry) ? (true as const) : undefined,
     parentSessionPoolCoversChildren: requesterEntry?.poolCoversChildren,
     parentAgentId: resolveAgentIdFromSessionKey(requesterInternalKey),
     parentProjectId: effectiveProjectId,

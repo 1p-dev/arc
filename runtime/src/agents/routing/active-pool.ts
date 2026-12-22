@@ -143,6 +143,8 @@ export function resolveActivePoolForContext(
     sessionPoolId?: string;
     sessionPoolAssignedBy?: SessionPoolAssignedBy;
     sessionPoolInheritedFromOperator?: true;
+    /** See `SessionPoolChoiceInput.sessionPoolProofUnreadable`. */
+    sessionPoolProofUnreadable?: true;
     parentPoolId?: string;
     agentId?: string;
     projectId?: string;
@@ -249,6 +251,7 @@ export function resolveActivePoolForContext(
       ...(params.sessionPoolId ? { sessionPoolId: params.sessionPoolId } : {}),
       ...(params.sessionPoolAssignedBy ? { sessionPoolAssignedBy: params.sessionPoolAssignedBy } : {}),
       ...(params.sessionPoolInheritedFromOperator ? { sessionPoolInheritedFromOperator: true as const } : {}),
+      ...(params.sessionPoolProofUnreadable ? { sessionPoolProofUnreadable: true as const } : {}),
       ...(params.parentPoolId ? { parentPoolId: params.parentPoolId } : {}),
       ...(params.agentId ? { agentId: params.agentId } : {}),
       projectId,

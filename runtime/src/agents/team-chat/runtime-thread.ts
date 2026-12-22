@@ -65,6 +65,7 @@ import type { HaltedInput } from "../halted-inputs.js";
 import { harnessDriverStamp, isAuthorizedAcpSession } from "../harness-permissions/index.js";
 import { type HelperStarterAuthority, stampHelperOwnerAuthority } from "../helper-owner-authority.js";
 import { resolveInheritedPoolIdForChild } from "../routing/active-pool.js";
+import { rowPoolInheritedFromOperator } from "../routing/session-pool-rule.js";
 import type { ApplySessionHandOver, HandOverNotes } from "../session-hand-over-apply.js";
 import type { HaltedWake } from "../session-wakes.js";
 import { resolveSubagentReach, type SubagentReach } from "../subagent-reach.js";
@@ -914,7 +915,7 @@ async function createTeamChatSession(params: {
       resolveInheritedPoolIdForChild({
         parentSessionPoolId: parentEntry?.poolId,
         parentSessionPoolAssignedBy: parentEntry?.poolAssignedBy,
-        parentSessionPoolInheritedFromOperator: parentEntry?.poolInheritedFromOperator,
+        parentSessionPoolInheritedFromOperator: rowPoolInheritedFromOperator(parentEntry) ? (true as const) : undefined,
         parentSessionPoolCoversChildren: parentEntry?.poolCoversChildren,
         parentAgentId: params.oriented.senderAgentId,
         parentProjectId,
