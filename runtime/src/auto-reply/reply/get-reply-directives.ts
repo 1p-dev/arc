@@ -442,18 +442,19 @@ export async function resolveReplyDirectives(params: {
     route,
   });
   provider = modelState.provider;
+  if (route?.source === "none" && route.poolRefused) {
+    typing.cleanup();
+    return {
+      kind: "reply",
+      reply: { text: route.reason, isError: true },
+    };
+  }
   // Nothing names a model: no route (no provider connected), no chat pin, no
   // channel or sentry override. Refuse here, before any directive or command
   // runs against a model and before anything is dispatched, with the terminal
   // failure every other turn path gives (the auth arm, naming no provider).
   if (!modelState.model) {
     typing.cleanup();
-    if (route?.source === "none" && route.poolRefused) {
-      return {
-        kind: "reply",
-        reply: { text: route.reason, isError: true },
-      };
-    }
     return {
       kind: "reply",
       reply: { text: formatTerminalModelFailureForUser(noModelToRunOnFailure(cfg)), isError: true },

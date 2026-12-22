@@ -135,6 +135,16 @@ export interface ModelEffortState {
   needsSelection: boolean;
   /** The chat has not started, so it can be set to Auto. */
   canStartOnAuto: boolean;
+  /** True while the chat has not started yet (enables start-time Run on selection). */
+  isNewChat?: boolean;
+  /** The agent this chat is with, when known. */
+  agentId?: string | null;
+  /** Concrete project scope for a blank new chat, if any. */
+  projectId?: string | null;
+  /** Start-time Run on harness pick for a new chat (`arc`, `claude`, `codex`, `antigravity`), or null for Auto. */
+  runOn?: string | null;
+  /** Choose which harness runs this new chat (null clears back to Auto). */
+  pickRunOn?: (harness: string | null) => void;
   /** This chat's route is an Auto pick and the chat has not started: Follow routing means Auto. */
   routeIsAutoPick: boolean;
   /** Set this new chat to Auto. */
@@ -490,6 +500,8 @@ export function useModelEffortState(harness?: HarnessChatModels | null): ModelEf
   }, [repinNewLookup.model, repinOldLookup.model, repinRaw]);
 
   if (!ctx) return null;
+  const isNewChat = ctx.isChatStarted?.() === false;
+  const pickRunOn = (next: string | null) => ctx.selectRunOn?.(next);
   if (onHarness) {
     const harnessSpec = harnessEffortSpec(harness, effectiveModel);
     const harnessLevel = harnessEffortOn(harness, effectiveModel, harnessOwnEffort);
@@ -497,6 +509,7 @@ export function useModelEffortState(harness?: HarnessChatModels | null): ModelEf
       effectiveModel,
       activeModel,
       routingModel,
+      poolId: ctx.poolId ?? null,
       current,
       ready: !modelId || lookup.settled || interim !== null,
       label,
@@ -522,6 +535,11 @@ export function useModelEffortState(harness?: HarnessChatModels | null): ModelEf
       autoModel: false,
       needsSelection: false,
       canStartOnAuto: false,
+      isNewChat,
+      agentId: ctx.agentId ?? null,
+      projectId: ctx.blankChatProjectId ?? null,
+      runOn: ctx.runOn ?? null,
+      pickRunOn,
       routeIsAutoPick: false,
       pickAuto: () => {},
       chosenBy: null,
@@ -577,8 +595,13 @@ export function useModelEffortState(harness?: HarnessChatModels | null): ModelEf
     setFast: (on) => selectFast?.(on),
     autoModel,
     needsSelection: ctx.needsModelSelection === true && activeModel === null,
-    canStartOnAuto: ctx.isChatStarted?.() === false,
-    routeIsAutoPick: ctx.routeIsAutoPick === true && ctx.isChatStarted?.() === false,
+    canStartOnAuto: isNewChat,
+    isNewChat,
+    agentId: ctx.agentId ?? null,
+    projectId: ctx.blankChatProjectId ?? null,
+    runOn: ctx.runOn ?? null,
+    pickRunOn,
+    routeIsAutoPick: ctx.routeIsAutoPick === true && isNewChat,
     pickAuto: () => ctx.selectAuto?.(),
     chosenBy: chosenByFor({
       autoModel,

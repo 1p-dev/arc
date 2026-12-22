@@ -37,13 +37,14 @@ import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { normalizeProviderIdForAuth } from "../../agents/provider-id.js";
 import { UNREADABLE_ACCOUNT_POOL_ID } from "../../agents/routing/pools-store.js";
 import { isProviderStatedUsageWindowReason } from "../../canon/availability.js";
-import { harnessDefinitionOf } from "../../canon/harnesses/index.js";
+import { harnessDefinitionOf, isHarnessId } from "../../canon/harnesses/index.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { DEFAULT_ON_LIMIT, type RoutingOnLimit } from "../../config/types.model-routing.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { harnessSessionModelsOfKey } from "../../seat-keys/harness-session-registry.js";
 import type { TurnUseContext } from "../../sessions/turn-use-context.js";
+import { checkPoolAllowsHarness } from "./allowed-harnesses.js";
 import type { PoolLimit } from "./answer.js";
 import { resolveApiKeyPolicy } from "./api-key-policy.js";
 import { type HarnessCaller, resolveHarnessCaller } from "./caller.js";
@@ -302,6 +303,7 @@ export function openHarnessPool(params: {
       };
       const resolvedBinding = readHarnessListedAndPool({
         harness: caller.harness,
+        ...(caller.ordinaryAgentHarnessSession ? { ordinaryAgentHarnessSession: true as const } : {}),
         scope,
         store,
         provider,
@@ -515,6 +517,7 @@ function harnessDeclaresConversation(harness: string | undefined): boolean {
  */
 function readHarnessListedAndPool(params: {
   harness: string;
+  ordinaryAgentHarnessSession?: true;
   scope?: HarnessPoolScope;
   store: AuthProfileStore;
   provider: string;
@@ -524,7 +527,8 @@ function readHarnessListedAndPool(params: {
   turnContext: TurnUseContext;
   pinnedAccounts: readonly string[] | undefined;
 }): { unreadable: true; poolId?: string } | { unreadable: false; listed: string[]; poolId?: string } {
-  const { harness, scope, store, provider, cfg, ownChat, turnContext, pinnedAccounts } = params;
+  const { harness, ordinaryAgentHarnessSession, scope, store, provider, cfg, ownChat, turnContext, pinnedAccounts } =
+    params;
   let offForTurn = 0;
   const servesTurn = (profileId: string): boolean => {
     if (accountUseRefusal(store, profileId, turnContext) === undefined) {
@@ -541,12 +545,24 @@ function readHarnessListedAndPool(params: {
   };
   const effective = resolveEffectiveHarnessPool({
     harness,
+    ...(ordinaryAgentHarnessSession ? { poolHarness: "arc" } : {}),
     ...(scope ? { scope } : {}),
     store,
     ...(cfg ? { cfg } : {}),
   });
   if (effective.unreadable) {
     return { unreadable: true, ...(effective.poolId ? { poolId: effective.poolId } : {}) };
+  }
+  if (isHarnessId(harness)) {
+    const allowance = checkPoolAllowsHarness(effective, harness);
+    if (!allowance.ok) {
+      if (allowance.code === "pool_harness_not_allowed") {
+        const poolId = effective.source !== "legacy" ? effective.poolId : undefined;
+        return { unreadable: false, listed: [], ...(poolId ? { poolId } : {}) };
+      }
+      const poolId = effective.source !== "legacy" ? effective.poolId : undefined;
+      return { unreadable: true, ...(poolId ? { poolId } : {}) };
+    }
   }
   if (effective.source !== "legacy") {
     const { pool, poolId, record } = effective;

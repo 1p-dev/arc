@@ -96,7 +96,7 @@ describe.skipIf(!BROWSER_EXECUTABLE)("upload through a real browser", () => {
 
   const facts = async (): Promise<PageFacts> => {
     const page = await getPageForTargetId({ cdpUrl, targetId });
-    return (await page.evaluate("({ attached: window.attached, changes: window.changes })")) as PageFacts;
+    return await page.evaluate<PageFacts>("({ attached: window.attached, changes: window.changes })");
   };
 
   beforeAll(async () => {

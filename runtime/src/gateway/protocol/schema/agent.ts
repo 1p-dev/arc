@@ -124,6 +124,11 @@ export const SessionOverridesSchema = Type.Object(
     poolId: Type.Optional(Type.Union([NonEmptyString, Type.Null()])),
     /** Whether helpers started from this chat inherit `poolId` (the default); `false` keeps it to this chat. */
     poolCoversChildren: Type.Optional(Type.Boolean()),
+    /**
+     * Start-time-only harness selection for a new chat (`arc`, `claude`, `codex`, `antigravity`, ... or `"auto"`).
+     * Refused if the agent/pool cannot honor it or if the chat has already started (no mid-chat move).
+     */
+    runOn: Type.Optional(Type.Union([NonEmptyString, Type.Null()])),
   },
   { additionalProperties: false },
 );

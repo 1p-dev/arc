@@ -37,6 +37,8 @@ const INSTANCE_FILES_READERS: Readonly<Record<string, string>> = {
   "backup/restore-builtins.ts": "the built-in Spaces whose files a full restore replaces",
   "context-sources/service.ts": "where each Space's indexed files are on disk, and the one-time legacy import",
   "events/workspace-watcher.ts": "watches the Spaces' files",
+  "knowledge/fold-first-model-reindex.ts":
+    "each Space's Fold project, to queue a reindex once a chat model connects or when files failed to index",
   "knowledge/fold-heal.ts": "heals each Space's Fold index",
   "knowledge/fold-runtime/service.ts": "each Space's index on the bundled Fold Community",
   "knowledge/memory-space-provider.ts": "opens one Space's files by its id, for Engram",

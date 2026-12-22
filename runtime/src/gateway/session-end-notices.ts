@@ -306,13 +306,23 @@ export async function noticeGatewaySessionEnd(
         "told a manager that a session below it ended",
       );
     }
-    if (facts.outcome === "died" || facts.outcome === "closed") {
+    // A coding harness is idle between turns, so its turn's clean end is the end a session wait on it waits for;
+    // any other session's run ending is not, and wakes nothing, as before.
+    const waitOutcome =
+      facts.outcome === "died" || facts.outcome === "closed"
+        ? facts.outcome
+        : facts.outcome === "ended" &&
+            !facts.cut &&
+            readSafely(() => isHarnessSession(facts.sessionKey, facts.row), false)
+          ? facts.outcome
+          : undefined;
+    if (waitOutcome) {
       try {
-        // Loaded lazily on a death or close: keeps journal wait wakes out of the static lifecycle import graph.
+        // Loaded lazily on an end: keeps journal wait wakes out of the static lifecycle import graph.
         const { wakeSessionEndWaiters } = await import("./wait-wakes.runtime.js");
         await wakeSessionEndWaiters({
           sessionKey: facts.sessionKey,
-          outcome: facts.outcome,
+          outcome: waitOutcome,
           ...(facts.row?.label ? { label: facts.row.label } : {}),
           ...(facts.died ? { died: facts.died } : {}),
         });

@@ -339,6 +339,12 @@ export const CENSUS: readonly CensusEntry[] = [
   pathOwner(
     "keepTarget",
     "state",
+    "store-strip-notice.json",
+    "The legacy-CLI auth-store strip alerts this instance already sent to its operator; the target tracks its own.",
+  ),
+  pathOwner(
+    "keepTarget",
+    "state",
     "call-answers-upgrade.json",
     "Whether this instance's call-answers upgrade has run, and the bell lines it still owes; the target runs and announces its own, so a restored copy never stops it.",
   ),
@@ -672,6 +678,12 @@ export const CENSUS: readonly CensusEntry[] = [
     "home",
     "agents/default/agent/auth-profiles.json",
     "The canonical auth store: provider accounts with values redacted and vault references intact unless secrets are ticked.",
+  ),
+  pathOwner(
+    "rebuild",
+    "home",
+    "agents/default/agent/auth-profiles.arc.json",
+    "Non-secret Arc sections and machine sign-ins sidecar; rebuilt on the next auth store save.",
   ),
   pathOwner("leave", "home", "agents/default/agent/*.lock.sqlite", "An auth-store lock file."),
   carry("home", "credentials", "Legacy credentials folder.", { secret: true }),

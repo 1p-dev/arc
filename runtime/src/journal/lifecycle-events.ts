@@ -240,6 +240,22 @@ export type LifecycleEnd =
     }
   | { outcome: "waiting"; waitingUntil: number };
 
+/** Longest harness end reason a notice carries; a computer's display name is the only part a person chose. */
+const MAX_HARNESS_END_REASON_CHARS = 200;
+
+/**
+ * A coding harness's mid-turn end reason, from the run's structured `harnessEndReason`, which only the harness
+ * client sets (`acp/harness-client/turn.ts`, through `AcpRuntimeError.endReason`): never parsed out of error text, so
+ * an adapter's or model's words cannot reach the lead's notice this way. One line, at most 200 characters.
+ */
+function harnessEndReasonOf(value: unknown): string | undefined {
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  const reason = value.replace(/\s+/g, " ").trim();
+  return reason && reason.length <= MAX_HARNESS_END_REASON_CHARS ? reason : undefined;
+}
+
 /**
  * The same reading of a run's end, for its manager: a clean finish ended its
  * work, a stop stopped it, a failure or a timeout killed it. A start, a
@@ -278,10 +294,12 @@ export function lifecycleEndOf(event: LifecycleEventLike): LifecycleEnd | null {
         return { outcome: "died", died: "output-spent-on-thinking" };
       }
       const failure = extractLifecycleFailureDetail(event.data);
+      // A coding harness cut mid-turn: whether its computer's link was lost or its adapter exited.
+      const detail = failure.detail ?? harnessEndReasonOf(event.data?.harnessEndReason);
       return {
         outcome: "died",
         died: "run-failed",
-        ...(failure.detail ? { detail: failure.detail } : {}),
+        ...(detail ? { detail } : {}),
         ...(failure.cooldownUntil !== undefined ? { cooldownUntil: failure.cooldownUntil } : {}),
       };
     }

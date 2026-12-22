@@ -40,6 +40,7 @@ import { createOperatorAskTool } from "../../runtime/src/agents/tools/operator/a
 import { createOperatorChannelConfigTool } from "../../runtime/src/agents/tools/operator/channel-config.js";
 import { createOperatorNotifyTool } from "../../runtime/src/agents/tools/operator/notify.js";
 import { createOperatorOpenChatTool } from "../../runtime/src/agents/tools/operator/open-chat.js";
+import type { TakeOnCardPendingDeps } from "../../runtime/src/agents/tools/policy/take-on-card.js";
 import {
   clearOperatorChannelAdapters,
   getOperatorRequest,
@@ -570,23 +571,63 @@ describe("operator_channel_config (B4)", () => {
     });
   });
 
-  it("set deletes a channel given null", async () => {
+  /** The operator's card, answered by hand, and the notes the asking chat got (as channel-config-verifier.test.ts). */
+  function cardRig() {
+    const answers: Array<(yes: boolean | null) => void> = [];
+    const notes: string[] = [];
+    const deps: TakeOnCardPendingDeps = {
+      askOperator: () => new Promise<boolean | null>((resolve) => answers.push(resolve)),
+      askingOrigin: () => ({ origin: "operator", passedOn: false }),
+      deliverNote: async (params) => {
+        notes.push(String((params.input as { text?: unknown }).text));
+      },
+      recordNote: async (params) => {
+        notes.push(params.text);
+      },
+    };
+    const answer = async (yes: boolean | null) => {
+      answers.shift()?.(yes);
+      await vi.waitFor(() => expect(notes.length).toBeGreaterThan(0));
+    };
+    return { deps, notes, answer };
+  }
+
+  it("set deletes a channel given null, on the operator's yes", async () => {
     mocks.readOperatorChannelConfig.mockReturnValue({
       channels: { telegram: [{ chat_id: "1" }] },
     });
-    expect(payload(await tool().execute("id", { action: "set", channels: { telegram: null } }))).toMatchObject({
-      channels: {},
+    const rig = cardRig();
+    const cardTool = createOperatorChannelConfigTool("main", "agent:main:main", { card: rig.deps });
+
+    expect(payload(await cardTool.execute("id", { action: "set", channels: { telegram: null } }))).toMatchObject({
+      pending: true,
     });
+    expect(mocks.writeOperatorChannelConfig).not.toHaveBeenCalled();
+
+    await rig.answer(true);
+    expect(rig.notes[0]).toContain("the change to the alert channels is made");
+    expect(mocks.writeOperatorChannelConfig).toHaveBeenCalledTimes(1);
+    expect(mocks.writeOperatorChannelConfig.mock.calls[0]?.[0]).toMatchObject({ channels: {} });
   });
 
-  it("clear drops the channel AND filters it out of every routing tier", async () => {
+  it("clear drops the channel AND filters it out of every routing tier, on the operator's yes", async () => {
     mocks.readOperatorChannelConfig.mockReturnValue({
       channels: { telegram: [{ chat_id: "1" }], slack: [{ user_id: "u" }] },
       routing: { default: ["telegram", "slack"], critical: ["telegram"] },
     });
+    const rig = cardRig();
+    const cardTool = createOperatorChannelConfigTool("main", "agent:main:main", { card: rig.deps });
 
-    expect(payload(await tool().execute("id", { action: "clear", channel: "telegram" }))).toEqual({
-      removed: "telegram",
+    expect(payload(await cardTool.execute("id", { action: "clear", channel: "telegram" }))).toMatchObject({
+      channel: "telegram",
+      pending: true,
+    });
+    expect(mocks.writeOperatorChannelConfig).not.toHaveBeenCalled();
+
+    await rig.answer(true);
+    expect(rig.notes[0]).toContain('the change to the "telegram" channel is made');
+    expect(mocks.writeOperatorChannelConfig).toHaveBeenCalledTimes(1);
+    expect(mocks.writeOperatorChannelConfig.mock.calls[0]?.[0]).toEqual({
       channels: { slack: [{ user_id: "u" }] },
       routing: { default: ["slack"], urgent: [] },
     });

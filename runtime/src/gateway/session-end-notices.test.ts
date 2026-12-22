@@ -418,7 +418,7 @@ describe("a coding harness's run that ends without a resume", () => {
 });
 
 describe("waking sessions waiting on a session (S3)", () => {
-  it("calls wakeSessionEndWaiters for died and closed, and not for ended, stopped or resumed", async () => {
+  it("calls wakeSessionEndWaiters for died and closed, and not for a non-harness ended, stopped or resumed", async () => {
     await noticeGatewaySessionEnd(
       { sessionKey: WORKER, outcome: "ended", at: 200, runId: nextRun(), row: ROW },
       deps(),
@@ -452,6 +452,49 @@ describe("waking sessions waiting on a session (S3)", () => {
       outcome: "closed",
       label: "w1",
     });
+  });
+
+  it("wakes waiters when a coding harness's turn ends cleanly, by its key or its row, and not when it is stopped", async () => {
+    const HARNESS_KEY = "agent:claude:acp:h-wait";
+    const harnessRow = { spawnedBy: LEAD, label: "coder" };
+    mocks.rows = { [LEAD]: {}, [HARNESS_KEY]: harnessRow };
+
+    await noticeGatewaySessionEnd(
+      { sessionKey: HARNESS_KEY, outcome: "ended", at: 300, runId: nextRun(), row: harnessRow },
+      deps(),
+    );
+    expect(mocks.wakeSessionEnd).toHaveBeenCalledTimes(1);
+    expect(mocks.wakeSessionEnd).toHaveBeenLastCalledWith({
+      sessionKey: HARNESS_KEY,
+      outcome: "ended",
+      label: "coder",
+    });
+
+    // A harness known by its row's acp meta under a non-acp key counts the same.
+    const rowHarness = { ...ROW, acp: { agent: "codex" } as never };
+    await noticeGatewaySessionEnd(
+      { sessionKey: WORKER, outcome: "ended", at: 301, runId: nextRun(), row: rowHarness },
+      deps(),
+    );
+    expect(mocks.wakeSessionEnd).toHaveBeenCalledTimes(2);
+    expect(mocks.wakeSessionEnd).toHaveBeenLastCalledWith({ sessionKey: WORKER, outcome: "ended", label: "w1" });
+
+    await noticeGatewaySessionEnd(
+      {
+        sessionKey: HARNESS_KEY,
+        outcome: "stopped",
+        stoppedBy: "operator",
+        at: 302,
+        runId: nextRun(),
+        row: harnessRow,
+      },
+      deps(),
+    );
+    await noticeGatewaySessionEnd(
+      { sessionKey: HARNESS_KEY, outcome: "resumed", resumed: "orphan", at: 303, runId: nextRun(), row: harnessRow },
+      deps(),
+    );
+    expect(mocks.wakeSessionEnd).toHaveBeenCalledTimes(2);
   });
 
   it("wakes waiters for every session moved to the Trash, including ones moved alongside their lead", async () => {

@@ -146,7 +146,7 @@ describe("harness-session MCP door between turns by how the session was opened (
         },
       },
     );
-    expect(opened).toEqual({ kind: "opened" });
+    expect(opened).toMatchObject({ kind: "opened" });
     expect(SessionStore.get(storePath, DASHBOARD_SESSION)?.messageOrigin).toBe("operator");
 
     ensureHarnessSessionCredential({ sessionKey: DASHBOARD_SESSION, agent: "claude" });

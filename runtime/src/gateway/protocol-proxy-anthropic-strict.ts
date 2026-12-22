@@ -704,7 +704,8 @@ async function tryAnthropicAccounts(params: {
         try {
           response = await fetch(virtualUrl, {
             method: "POST",
-            headers: buildVirtualAnthropicHeaders(params.req, vt),
+            // `pool.caller` comes from the authenticated key's seat row, never from the request.
+            headers: buildVirtualAnthropicHeaders(params.req, vt, { harnessKey: pool.caller?.harness !== undefined }),
             body: virtualBody,
             redirect: "error",
             signal: params.scope.signal,

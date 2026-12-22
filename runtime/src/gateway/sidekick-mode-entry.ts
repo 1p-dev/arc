@@ -1,4 +1,5 @@
 import { sidekickLinesWithheld } from "../agents/prompt/sidekick-lines.js";
+import { deliverPassiveSystemEntry } from "../agents/session-input/passive-entry.js";
 import { listRecentNodeSessions, NODE_USE_RECENT_MS } from "../infra/node-usage.js";
 import {
   sidekickModeLabel,
@@ -14,7 +15,6 @@ import {
   type SidekickAnnouncedLine,
 } from "../infra/sidekick-node-prompt.js";
 import { sidekickDisconnectedText, sidekickModeRollupKey } from "../infra/sidekick-session-lines.js";
-import { appendSystemEntry } from "./system-entry.js";
 
 /**
  * Tell the conversations that were using a computer that its mode just changed.
@@ -27,10 +27,14 @@ import { appendSystemEntry } from "./system-entry.js";
  * into the sessions that were actually driving that computer. It carries the
  * new line, so that next turn finds it said and writes nothing more.
  *
- * Deliberately a passive `appendSystemEntry`, not a `deliverSystemSessionInput`
- * turn (dev-skills/system-entry-turns): a person flipping the tray menu is not
+ * Deliberately a passive entry, not a `deliverSystemSessionInput` turn
+ * (dev-skills/system-entry-turns): a person flipping the tray menu is not
  * asking the agent to do anything, and a mode change is context for the next
- * turn, not a reason to start one.
+ * turn, not a reason to start one. Passive through `deliverPassiveSystemEntry`,
+ * not a plain `appendSystemEntry`: a chat that is mid-turn has pi's live
+ * session manager on its transcript, and a direct file append there lands on
+ * a side branch the model never reads. The helper steers the entry into the
+ * running turn, or appends it in the session's lane when nothing runs.
  *
  * Keyed per computer with `modelContextLimit: 1`. Since 2026-08-27 that limit
  * is display grouping only and the model reads every entry, so the newest one
@@ -235,7 +239,7 @@ export function announceSidekickModeChange(params: {
   }:${ticks}${Math.floor(now / 1000)}`;
 
   for (const sessionKey of sessionKeys) {
-    appendSystemEntry({
+    void deliverPassiveSystemEntry({
       sessionKey,
       type: "sidekick-mode-changed",
       text,
@@ -257,7 +261,7 @@ export function announceSidekickModeChange(params: {
           ? { closedShellSessions: params.closedShellSessions }
           : {}),
       },
-    });
+    }).catch(() => undefined);
   }
 
   return { sessionKeys, text };
@@ -338,7 +342,7 @@ export function announceSidekickConnectionChange(params: {
   const idempotencyKey = `sidekick-conn:${params.nodeId}:${params.connected ? "up" : "down"}:${Math.floor(now / 1000)}`;
 
   for (const sessionKey of sessionKeys) {
-    appendSystemEntry({
+    void deliverPassiveSystemEntry({
       sessionKey,
       type: "sidekick-mode-changed",
       text,
@@ -353,7 +357,7 @@ export function announceSidekickConnectionChange(params: {
         mode: params.mode,
         ...(line ? { line } : {}),
       },
-    });
+    }).catch(() => undefined);
   }
 
   return { sessionKeys, text };

@@ -450,8 +450,8 @@ describe("Admin > Harnesses real gateway wire contract (PRs #1377, #1381, #1383,
     expect(screen.getByText("remote-box")).toBeTruthy();
 
     // #1381 quota rendered per sign-in.
-    expect(screen.getByText("55% wk")).toBeTruthy();
-    expect(screen.getByText("85% 5h")).toBeTruthy();
+    expect(screen.getByText("55% left this week")).toBeTruthy();
+    expect(screen.getByText("85% left in 5h")).toBeTruthy();
     expect(screen.getByText(/Quota not reported by this computer yet\./)).toBeTruthy();
 
     // #1386 D-1215: Windows shows only the coders' own isolated file store (never any desktop app sign-in).

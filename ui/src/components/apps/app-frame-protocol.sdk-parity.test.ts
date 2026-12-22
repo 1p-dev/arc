@@ -172,6 +172,16 @@ describe("the frame SDK speaks the page's frame protocol", () => {
     expect(sdk.port.postMessage.mock.calls).toEqual([[{ t: APP_PORT_KINDS.open, kind: "link", ref: "https://example.com/a?b=1#c" }]]);
   });
 
+  it("asks the page to start a new chat with a prompt and pinned skills, allowing an empty ref for the default agent", async () => {
+    const { sdk, gw } = await connected();
+    gw.open("new-chat", "", { prompt: "Help me start an arc.", skills: ["arc-router"] });
+    gw.open("new-chat", "nova", { prompt: "Help me start an arc.", skills: ["arc-router", 42, ""] });
+    expect(sdk.port.postMessage.mock.calls).toEqual([
+      [{ t: APP_PORT_KINDS.open, kind: "new-chat", ref: "", prompt: "Help me start an arc.", skills: ["arc-router"] }],
+      [{ t: APP_PORT_KINDS.open, kind: "new-chat", ref: "nova", prompt: "Help me start an arc.", skills: ["arc-router"] }],
+    ]);
+  });
+
   it("sends every kind the page reads", async () => {
     const { sdk, gw } = await connected();
     for (const kind of APP_OPEN_KINDS) gw.open(kind, "x");
@@ -359,6 +369,7 @@ describe("the frame SDK's page context", () => {
     for (const name of [
       "connect", "request", "on", "onStatus", "onTheme", "open", "canOpen", "openChat", "setView", "popout",
       "captureVoice", "onNavigate", "context", "onContextChange", "onShow", "setCount", "ContextSnapshot", "instanceId", "theme", "status",
+      "new-chat", "prompt", "skills",
     ]) {
       expect(dts, name).toMatch(new RegExp(`\\b${name}\\b`));
     }

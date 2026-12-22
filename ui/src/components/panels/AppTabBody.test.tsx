@@ -24,6 +24,7 @@ const gw = vi.hoisted(() => ({
   on: vi.fn(() => () => {}),
   socketUrl: "wss://arc.example.com/ws",
 }));
+const viewport = vi.hoisted(() => ({ phone: false }));
 type FakePort = { postMessage: ReturnType<typeof vi.fn>; onmessage: null | ((event: { data: unknown }) => void); close: () => void };
 /** A new port each test: a host the last test left closing never holds this test's. */
 const newPort = (): FakePort => ({ postMessage: vi.fn(), onmessage: null, close: () => {} });
@@ -34,6 +35,7 @@ vi.mock("@/gateway/hooks", async (importOriginal) => ({
   useGateway: () => gw,
   useGatewayStatus: () => ({ status: "connected", error: null }),
 }));
+vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => viewport.phone }));
 vi.mock("@/components/apps/useAppProject", () => ({ useAppProject: () => ({ status: "ready", projectId: "proj-a" }) }));
 /** The pane's opener (`useOpenAppInPanel`), stood in: what the app menu asks the pane to show (A-1126-02). */
 const paneOpen = vi.hoisted(() => vi.fn(async (_name: string, _title: string, _view?: unknown) => true));
@@ -257,6 +259,18 @@ describe("an app tab's body", () => {
     await settle();
     expect(panels.close).not.toHaveBeenCalled();
     expect(screen.getByTestId("app-frame")).toBeInTheDocument();
+  });
+
+  it("navigates to /inbox/<id> when an app asks for the Inbox on a phone width", async () => {
+    viewport.phone = true;
+    try {
+      openTab();
+      await appReady();
+      fromApp({ t: "open", kind: "inbox", ref: "op_live_1" });
+      await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/inbox/op_live_1"));
+    } finally {
+      viewport.phone = false;
+    }
   });
 });
 

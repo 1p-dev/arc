@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { MAX_PINS } from "./pinned-files.js";
 import {
+  formatOversizedPinsTrimPrompt,
   formatOversizedPinsWarning,
   MAX_PIN_TEXT_BYTES,
   newPinId,
@@ -135,6 +136,30 @@ describe("the size check when a pin is added", () => {
     expect(forOperator.ok && forOperator.warning).not.toMatch(/\b(un)?pins?\b/i);
 
     expect(formatOversizedPinsWarning([])).toBeUndefined();
+  });
+
+  it("formats a one-line trim prompt for oversized files and notes without changing add-time warnings", () => {
+    expect(formatOversizedPinsTrimPrompt([])).toBeUndefined();
+    expect(
+      formatOversizedPinsTrimPrompt([
+        { label: "arc/at-limit.md", bytes: PIN_FILE_WARNING_BYTES },
+        { id: "skill:handbook", label: "skill handbook", bytes: 24 * 1024 },
+      ]),
+    ).toBeUndefined();
+
+    expect(formatOversizedPinsTrimPrompt([{ label: "arc/working-note.md", bytes: 20 * 1024 }])).toBe(
+      "Pinned over 16 KB: arc/working-note.md (20 KB). If it is yours, trim it in this turn: keep live state, move older material to an archive file beside it, or unpin it and search for it instead. If someone else owns it, tell them.",
+    );
+
+    expect(
+      formatOversizedPinsTrimPrompt([
+        { label: "arc/working-note.md", bytes: 36 * 1024 },
+        { label: "arc/rules.md", bytes: 37 * 1024 },
+        { label: "arc/small.md", bytes: 4 * 1024 },
+      ]),
+    ).toBe(
+      "Pinned over 16 KB: arc/rules.md (37 KB), arc/working-note.md (36 KB). If they are yours, trim them in this turn: keep live state, move older material to an archive file beside each, or unpin them and search for them instead. If someone else owns them, tell their owners.",
+    );
   });
 
   it("past 64 KB, warns with the total and the largest three, and advises reorganizing", () => {

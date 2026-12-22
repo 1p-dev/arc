@@ -67,7 +67,7 @@ function mountLiveArc(initialContext: ContextSnapshot, handler: FakeHandler) {
   const ctxListeners: Array<(c: ContextSnapshot) => void> = [];
   const statusListeners: Array<(s: string) => void> = [];
   const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
-  const opened: Array<{ kind: string; ref: string }> = [];
+  const opened: Array<{ kind: string; ref: string; options?: unknown }> = [];
 
   const gw = {
     status: "connected",
@@ -80,7 +80,7 @@ function mountLiveArc(initialContext: ContextSnapshot, handler: FakeHandler) {
       statusListeners.push(fn);
       return () => {};
     }),
-    open: vi.fn((kind: string, ref: string) => opened.push({ kind, ref })),
+    open: vi.fn((kind: string, ref: string, options?: unknown) => opened.push({ kind, ref, options })),
     openChat: vi.fn((ref: string) => opened.push({ kind: "chat", ref })),
     setView: vi.fn(),
   };
@@ -129,8 +129,8 @@ describe("Live arc without an arc and shell project scope", () => {
     vi.restoreAllMocks();
   });
 
-  it("hides Organization, Tasks, Decisions and the Activity timeline when a project has no arc, and reads no chat list", async () => {
-    const { calls, setCount } = mountLiveArc(BASE_CTX, async (method) => {
+  it("shows the Start an arc empty state when a project has no arc, hides arc-only tabs and reads no chat list", async () => {
+    const { calls, opened, setCount } = mountLiveArc(BASE_CTX, async (method) => {
       if (method === "journal.query") return { ok: true, payload: { entries: [] } };
       return { ok: true, payload: {} };
     });
@@ -144,23 +144,60 @@ describe("Live arc without an arc and shell project scope", () => {
     expect(document.getElementById("notice")?.textContent).toBe("");
     expect((document.getElementById("choose") as HTMLElement).hidden).toBe(true);
 
-    // Only Activity is visible; Organization, Tasks and Decisions are hidden; there is no Now, Chats or Inbox tab.
+    // Only Activity tab stays unhidden internally (row hidden because <2 tabs), while the no-arc empty state stands in
+    // for the standalone Live arc page.
     expect(document.getElementById("tab-inbox")).toBeNull();
     expect(document.getElementById("tab-now")).toBeNull();
     expect(document.getElementById("tab-chats")).toBeNull();
     expect((document.getElementById("tab-activity") as HTMLElement).hidden).toBe(false);
     expect(document.getElementById("tab-activity")?.getAttribute("aria-selected")).toBe("true");
-    expect((document.getElementById("panel-activity") as HTMLElement).hidden).toBe(false);
+    expect((document.getElementById("panel-activity") as HTMLElement).hidden).toBe(true);
     expect((document.getElementById("tab-organization") as HTMLElement).hidden).toBe(true);
     expect((document.getElementById("tab-tasks") as HTMLElement).hidden).toBe(true);
     expect((document.getElementById("tab-decisions") as HTMLElement).hidden).toBe(true);
     // With only one visible tab, the tab row itself is hidden.
     expect((document.querySelector(".tabs") as HTMLElement).hidden).toBe(true);
 
-    // Activity's arc-only timeline is hidden in no-arc mode.
-    expect((document.querySelector(".act-lanes") as HTMLElement).hidden).toBe(true);
+    // Standalone Live arc shows the no-arc empty state with plain copy and a Start an arc CTA.
+    const empty = document.getElementById("no-arc-empty") as HTMLElement;
+    expect(empty).not.toBeNull();
+    expect(empty.hidden).toBe(false);
+    expect(document.getElementById("no-arc-heading")?.textContent).toBe("No arc yet");
+    expect(empty.querySelector(".no-arc-desc")?.textContent).toBe(
+      "A team of agents for long-running work across several areas.",
+    );
+    expect(empty.textContent).not.toMatch(/experimental|preview|\u2014/i);
+
+    const startButton = document.getElementById("start-arc-btn") as HTMLButtonElement;
+    expect(startButton).not.toBeNull();
+    expect(startButton.textContent).toBe("Start an arc");
+    startButton.click();
+
+    // Opens a new chat with the install's main agent (empty ref, never hardcoded "main" or "Mai"), sending the prompt
+    // with arc-router pinned.
+    expect(opened).toEqual([
+      {
+        kind: "new-chat",
+        ref: "",
+        options: { prompt: "Help me start an arc.", skills: ["arc-router"] },
+      },
+    ]);
 
     expect(calls.map((c) => c.method).filter((m) => m === "session_index.list" || m === "sessions.list")).toEqual([]);
+  });
+
+  it("keeps Activity visible and hides the no-arc empty state in single-tab mode (e.g. Dashboard Activity tab)", async () => {
+    window.history.replaceState(null, "", "/?tab=activity&single=1");
+    mountLiveArc(BASE_CTX, async (method) => {
+      if (method === "journal.query") return { ok: true, payload: { entries: [] } };
+      return { ok: true, payload: {} };
+    });
+
+    await flush();
+
+    expect((document.getElementById("no-arc-empty") as HTMLElement).hidden).toBe(true);
+    expect((document.getElementById("panel-activity") as HTMLElement).hidden).toBe(false);
+    expect((document.querySelector(".act-lanes") as HTMLElement).hidden).toBe(true);
   });
 
   it("shows arc tabs when switching to a project with an arc, and falls back from Tasks to Activity when switching back to a no-arc project", async () => {
@@ -205,18 +242,20 @@ describe("Live arc without an arc and shell project scope", () => {
     emitContext({ ...BASE_CTX, projectId: "proj-home", projectName: "Home" });
     await flush();
 
-    // Arc tabs hide and active tab falls back to Activity (the sole visible tab).
+    // Arc tabs hide, the no-arc empty state appears, and Activity panel hides behind it.
     expect((document.getElementById("tab-tasks") as HTMLElement).hidden).toBe(true);
     expect(document.getElementById("tab-activity")?.getAttribute("aria-selected")).toBe("true");
-    expect((document.getElementById("panel-activity") as HTMLElement).hidden).toBe(false);
+    expect((document.getElementById("panel-activity") as HTMLElement).hidden).toBe(true);
+    expect((document.getElementById("no-arc-empty") as HTMLElement).hidden).toBe(false);
     expect((document.querySelector(".act-lanes") as HTMLElement).hidden).toBe(true);
     expect(document.getElementById("arc-title")?.textContent).toBe("Home");
     expect(arcReports()).toEqual([1, 0]);
 
-    // Switch back to Player One: arc tabs and timeline return.
+    // Switch back to Player One: arc tabs and timeline return and no-arc empty state hides.
     activeProject = "proj-p1";
     emitContext({ ...BASE_CTX, projectId: "proj-p1", projectName: "Player One" });
     await flush();
+    expect((document.getElementById("no-arc-empty") as HTMLElement).hidden).toBe(true);
     expect((document.getElementById("tab-tasks") as HTMLElement).hidden).toBe(false);
     expect((document.querySelector(".act-lanes") as HTMLElement).hidden).toBe(false);
     expect(arcReports()).toEqual([1, 0, 1]);

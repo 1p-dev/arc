@@ -1,3 +1,4 @@
+import type { StartChatOptions } from "@/hooks/useStartChat";
 import { offerChatDraft } from "@/lib/chat-draft-handoff";
 import { openInbox } from "@/lib/inbox/inbox-open";
 import { parseWorkspaceHref, type WorkspaceOpenTarget } from "@/lib/workspace-link";
@@ -54,17 +55,61 @@ export function openWorkspace(
   openLink(workspaceLinkRoute(target), win);
 }
 
+export type AppOpenPlace = {
+  phone?: boolean;
+  /** Current project scope passed through to `startChat` when starting a `new-chat`. */
+  projectId?: string;
+  /**
+   * Agent id already verified against `agents.list` for this `new-chat` ask (e.g. by `pageOpenCheck` in
+   * `useAppSession`). Used only when `ask.ref === ""` or `verifiedAgentId === ask.ref`.
+   */
+  verifiedAgentId?: string;
+  /**
+   * Checks a `new-chat` ask's `ref` (`""` for the install's default agent, or a named agent id) against
+   * `agents.list`, returning the validated agent id or `null` (fail closed) if unlisted or hidden.
+   */
+  resolveAgentId?: (ref: string) => Promise<string | null>;
+  /** Opens a fresh chat with a starting prompt and optional pinned skills (`useStartChat`). */
+  startChat?: (options: StartChatOptions) => Promise<void>;
+};
+
 export function openInThisWindow(
   ask: AppOpenAsk,
   navigate: (path: string) => void,
   win: Window = window,
   onWorkspaceOpen?: (target: WorkspaceOpenTarget) => void,
-  place: { phone?: boolean } = {},
+  place: AppOpenPlace = {},
 ): void {
   if (ask.kind === "link") return openLink(ask.ref, win);
   if (ask.kind === "workspace") return openWorkspace(ask.ref, win, onWorkspaceOpen);
   if (ask.kind === "inbox" && place.phone) return navigate(appOpenPath({ kind: "inbox", ref: ask.ref }));
   if (ask.kind === "inbox") return openInbox(ask.ref || null);
+  if (ask.kind === "new-chat") {
+    const runWithAgent = (agentId: string | null | undefined) => {
+      if (!agentId) return;
+      if (ask.prompt !== undefined) {
+        if (!place.startChat) return;
+        void place.startChat({
+          prompt: ask.prompt,
+          agentId,
+          projectId: place.projectId,
+          skills: ask.skills,
+        }).catch(() => undefined);
+        return;
+      }
+      navigate(appOpenPath({ kind: "new-chat", ref: agentId }));
+    };
+    const preverified =
+      place.verifiedAgentId && (ask.ref === "" || place.verifiedAgentId === ask.ref)
+        ? place.verifiedAgentId
+        : null;
+    if (preverified) {
+      runWithAgent(preverified);
+    } else if (place.resolveAgentId) {
+      void place.resolveAgentId(ask.ref).then(runWithAgent, () => undefined);
+    }
+    return;
+  }
   if (ask.draft !== undefined) offerChatDraft(ask.ref, ask.draft);
   navigate(appOpenPath({ kind: ask.kind, ref: ask.ref }));
 }
