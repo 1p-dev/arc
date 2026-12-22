@@ -179,7 +179,12 @@ import {
 import { isAuthoritativeRouterOperator } from "../router-panel/rpc.js";
 import { forgetRouterPanelSessions } from "../router-panel/signin.js";
 import { isInternalLoopbackToolCaller, isOperatorCaller } from "./agent-config-writer.js";
-import { disconnectGate } from "./disconnect-references.js";
+import {
+  disconnectGate,
+  leavesNoAccount,
+  removalLeavesEmpty,
+  removalLeavesEmptyRefusal,
+} from "./disconnect-references.js";
 import { forgetProviderOrders } from "./kind-positions.js";
 import { confirmedLinkCallerProblem } from "./providers-confirmed-link.js";
 import { mintedKeyMoveProblem } from "./providers-minted-binding.js";
@@ -1274,6 +1279,7 @@ export const providersHandlers: GatewayRequestHandlers = {
       const configEntriesPending =
         needsConfigConfirm && !matchesConfirmedConfigEntries(configScan.entries, confirmConfigEntries);
       return {
+        goingProfiles: [...ownProfiles, ...derivedProfiles, `${id}:config`, `${normalizedId}:config`],
         planProfiles,
         planPending,
         livePools,
@@ -1295,10 +1301,13 @@ export const providersHandlers: GatewayRequestHandlers = {
       // What still names it is checked first: with anything left and no acknowledgement of that exact list, nothing
       // is removed and the answer lists it (`disconnect-references.ts`). Pending plan, pool, and 1p.json confirms
       // ride on the same answer, so one confirm covers all of them.
-      const gate = await disconnectGate(id, acknowledgeReferences);
+      const gate = await disconnectGate(id, acknowledgeReferences, {
+        noAccountLeft: leavesNoAccount(initial.goingProfiles),
+      });
       // Re-read auth profiles, live pools, and raw 1p.json AFTER `await disconnectGate` so a concurrent edit during
       // the references scan cannot slip past the guard (T-1208 review P3-1 / T-1209).
       const {
+        goingProfiles,
         planProfiles,
         planPending,
         livePools,
@@ -1325,6 +1334,13 @@ export const providersHandlers: GatewayRequestHandlers = {
           },
           undefined,
         );
+        return;
+      }
+      // A pool or account order this removal would leave empty refuses, with no confirm: the owner adds another
+      // account there (or moves what uses it) first. Every account the removal takes counts, synced router ones too.
+      const leavesEmpty = removalLeavesEmptyRefusal(id, await removalLeavesEmpty(goingProfiles));
+      if (leavesEmpty) {
+        respond(false, undefined, leavesEmpty);
         return;
       }
       if (planPending) {

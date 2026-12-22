@@ -31,7 +31,13 @@ import { operatorExtensionCallerId } from "../plugins/operator-callers.js";
 import { deleteOperatorSecret, generateOperatorSecret, isOperatorSecretOwnedBy } from "../vault/operator-secrets.js";
 import { registerPlatformCallerCheckerFor } from "./platform-caller.js";
 import { isCliProxyProviderRecord, readRouterPanelMeta } from "./router-panel/config.js";
-import { disconnectGate } from "./server-methods/disconnect-references.js";
+import {
+  disconnectGate,
+  leavesNoAccount,
+  providerRemovalProfiles,
+  removalLeavesEmpty,
+  removalLeavesEmptyRefusal,
+} from "./server-methods/disconnect-references.js";
 import { removeProviderAfterGates } from "./server-methods/providers.js";
 
 const log = createSubsystemLogger("gateway/host-apps-operator");
@@ -43,7 +49,24 @@ export type HostAppsOperatorDeps = {
   removeProvider?: typeof removeProviderAfterGates;
   getProvider?: typeof getProvider;
   ownsItem?: (pluginId: string, itemId: string) => Promise<boolean | "unavailable">;
+  /** What removing the provider would leave empty (pools, account orders); the real check by default. */
+  leavesEmpty?: (provider: string) => Promise<ReturnType<typeof removalLeavesEmptyRefusal>>;
 };
+
+async function liveLeavesEmpty(provider: string): Promise<ReturnType<typeof removalLeavesEmptyRefusal>> {
+  let going: string[];
+  try {
+    going = providerRemovalProfiles(provider);
+  } catch {
+    // The accounts the removal takes cannot be read: refuse rather than remove unchecked.
+    return removalLeavesEmptyRefusal(provider, {
+      pools: [],
+      authOrder: [],
+      unread: ["the account store cannot be read"],
+    });
+  }
+  return removalLeavesEmptyRefusal(provider, await removalLeavesEmpty(going));
+}
 
 function operatorOnly(): HostAppOperatorRefusal<"operator_only"> {
   return { ok: false, code: "operator_only", message: OPERATOR_ONLY_MESSAGE };
@@ -110,9 +133,22 @@ export async function disconnectRouterAsOperatorFor(
     };
   }
   const gateOf = deps.disconnectGate ?? disconnectGate;
-  let gate = await gateOf(provider, undefined);
+  let going: string[] = [];
+  try {
+    going = providerRemovalProfiles(provider);
+  } catch {
+    going = [];
+  }
+  const noAccountLeft = going.length > 0 && leavesNoAccount(going);
+  let gate = await gateOf(provider, undefined, { noAccountLeft });
+  // While a routing rule, an agent, a harness list, a cron job or a setting still uses the router, it stays: the
+  // extension cannot acknowledge that away, and its message names what to change first. Only chats pinned to
+  // it are acknowledged here (what they do on their next turn is the gate's answer to say).
+  if (!gate.go && gate.payload.refuses !== false) {
+    return { ok: false, code: "unavailable", message: gate.payload.message };
+  }
   if (!gate.go) {
-    gate = await gateOf(provider, gate.payload.check.fingerprint);
+    gate = await gateOf(provider, gate.payload.check.fingerprint, { noAccountLeft });
     if (!gate.go) {
       return {
         ok: false,
@@ -120,6 +156,11 @@ export async function disconnectRouterAsOperatorFor(
         message: `What names ${provider} changed while it was being disconnected; nothing was removed. Try again.`,
       };
     }
+  }
+  // A pool or account order the removal would leave empty stays, as it does for the operator's own removal.
+  const leavesEmpty = await (deps.leavesEmpty ?? liveLeavesEmpty)(provider);
+  if (leavesEmpty) {
+    return { ok: false, code: "unavailable", message: leavesEmpty.message };
   }
   const removal = await (deps.removeProvider ?? removeProviderAfterGates)(provider, {
     isPlanProvider: false,

@@ -37,6 +37,8 @@ const remove = vi.hoisted(() => ({
 const refs = vi.hoisted(() => ({
   lastAccountProvider: vi.fn((_profileId: string): string | undefined => undefined),
   disconnectGate: vi.fn(async (_from: string, _ack: unknown): Promise<unknown> => ({ go: true })),
+  leavesNoAccount: vi.fn((_going: Iterable<string>) => false),
+  accountDependentsGate: vi.fn(async (_ids: readonly string[], _ack: unknown): Promise<unknown> => ({ go: true })),
 }));
 const authStoreMock = vi.hoisted(() => ({
   store: { version: 1, profiles: {} } as AuthProfileStore,
@@ -110,6 +112,7 @@ beforeEach(() => {
   remove.removeProviderConfigEntries.mockClear();
   refs.lastAccountProvider.mockReset().mockReturnValue(undefined);
   refs.disconnectGate.mockReset().mockResolvedValue({ go: true });
+  refs.accountDependentsGate.mockReset().mockResolvedValue({ go: true });
   authStoreMock.store = { version: 1, profiles: {} };
   authStoreMock.loadError = undefined;
   authStoreMock.deleteProviderError = undefined;
@@ -124,11 +127,44 @@ afterEach(() => {
 });
 
 describe("onboard.auth.remove and the disconnect check", () => {
-  it("removes one of several accounts with no check", async () => {
+  it("removes nothing while the account check answers, and passes the answer's acknowledgement on", async () => {
+    const payload = { error: "account_dependents_left", refuses: true, message: "m", check: {} };
+    refs.accountDependentsGate.mockResolvedValue({ go: false, payload });
+    const {
+      call: [ok, answered],
+    } = await removeAccount({ profileId: "anthropic:a", acknowledgeDependents: "fp" });
+    expect(ok).toBe(false);
+    expect(answered).toEqual(payload);
+    expect(refs.accountDependentsGate).toHaveBeenCalledWith(["anthropic:a"], "fp");
+    expect(remove.handleOnboardAuthRemove).not.toHaveBeenCalled();
+  });
+
+  it("checks a router account together with the synced accounts that go with it", async () => {
+    authStoreMock.store = {
+      version: 1,
+      profiles: {
+        "cliproxy:default": { type: "api_key", provider: "cliproxy", key: "k" }, // secret-scan-ok -- inert test fixture
+        "anthropic:via:cliproxy:a2": {
+          type: "api_key",
+          provider: "anthropic",
+          keyRef: { source: "vault", provider: "player-one", id: "item" },
+          via: { adapter: "cliproxy", connectionProfileId: "cliproxy:default", prefix: "a2", ref: "r", label: "A2" },
+        },
+      },
+    } as unknown as AuthProfileStore;
+    await removeAccount({ profileId: "cliproxy:default" });
+    expect(refs.accountDependentsGate).toHaveBeenCalledWith(
+      ["cliproxy:default", "anthropic:via:cliproxy:a2"],
+      undefined,
+    );
+  });
+
+  it("checks what depends on one of several accounts, and not the provider", async () => {
     const {
       call: [ok],
     } = await removeAccount({ profileId: "anthropic:a" });
     expect(ok).toBe(true);
+    expect(refs.accountDependentsGate).toHaveBeenCalledWith(["anthropic:a"], undefined);
     expect(refs.disconnectGate).not.toHaveBeenCalled();
     expect(remove.handleOnboardAuthRemove).toHaveBeenCalledTimes(1);
   });
@@ -140,7 +176,7 @@ describe("onboard.auth.remove and the disconnect check", () => {
     const {
       call: [ok, body],
     } = await removeAccount({ profileId: "cliproxy:default" });
-    expect(refs.disconnectGate).toHaveBeenCalledWith("cliproxy", undefined);
+    expect(refs.disconnectGate).toHaveBeenCalledWith("cliproxy", undefined, { noAccountLeft: false });
     expect(ok).toBe(false);
     expect(body).toEqual(payload);
     expect(remove.handleOnboardAuthRemove).not.toHaveBeenCalled();
@@ -151,7 +187,7 @@ describe("onboard.auth.remove and the disconnect check", () => {
     const {
       call: [ok],
     } = await removeAccount({ profileId: "cliproxy:default", acknowledgeReferences: "fp" });
-    expect(refs.disconnectGate).toHaveBeenCalledWith("cliproxy", "fp");
+    expect(refs.disconnectGate).toHaveBeenCalledWith("cliproxy", "fp", { noAccountLeft: false });
     expect(ok).toBe(true);
     expect(remove.handleOnboardAuthRemove).toHaveBeenCalledTimes(1);
   });

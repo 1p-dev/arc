@@ -162,6 +162,28 @@ describe("a chat keeps its account for life", () => {
     });
   });
 
+  // Pins what an account removal relies on: the session's own record of a removed account is not cleaned at removal,
+  // its next turn re-places it.
+  it("moves on its next turn when its auto account was removed", async () => {
+    await withStateDirEnv("player-one-auth-", async ({ stateDir }) => {
+      const agentDir = path.join(stateDir, "agent");
+      await fs.mkdir(agentDir, { recursive: true });
+      await writeAnthropicStore(agentDir);
+      const sessionEntry: SessionEntry = {
+        sessionId: "s1",
+        updatedAt: Date.now(),
+        authProfileOverride: "anthropic:removed",
+        authProfileOverrideSource: "auto",
+        authProfileOverrideCompactionCount: 0,
+        compactionCount: 0,
+      };
+
+      const moved = await resolveFor(agentDir, sessionEntry);
+      expect(ids).toContain(moved);
+      expect(sessionEntry).toMatchObject({ authProfileOverride: moved, authProfileOverrideSource: "auto" });
+    });
+  });
+
   it("moves when its account is at a usage limit, and only then", async () => {
     await withStateDirEnv("player-one-auth-", async ({ stateDir }) => {
       const agentDir = path.join(stateDir, "agent");

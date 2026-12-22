@@ -53,6 +53,8 @@ function err(code: string, message: string, extra: Record<string, unknown> = {})
 function referencesLeftOf(error: unknown):
   | {
       message: string;
+      /** True when something other than chats still names it: refused, and no confirm lets it through. */
+      refuses: boolean;
       check: ReferencesCheck;
       planProfiles?: string[];
       pools?: AccountPoolRef[];
@@ -66,6 +68,7 @@ function referencesLeftOf(error: unknown):
   const body = refusal.details as
     | {
         message?: unknown;
+        refuses?: unknown;
         check?: ReferencesCheck;
         playerOnePlan?: { planProfiles?: unknown };
         pools?: unknown;
@@ -81,6 +84,8 @@ function referencesLeftOf(error: unknown):
   const configEntries = normalizeConfigEntryPaths(body?.configEntries);
   return {
     message: typeof body?.message === "string" ? body.message : "",
+    // An answer without the flag (an older gateway) is read as refusing: never confirm past what it did not say.
+    refuses: body?.refuses !== false,
     check,
     ...(planProfiles.length > 0 ? { planProfiles } : {}),
     ...(pools.length > 0 ? { pools } : {}),
@@ -355,6 +360,10 @@ export async function executeDisconnect(
     if (!left && !plan && !pools && !configEntries) {
       throw error;
     }
+  }
+  // Something other than chats still names it: refused with the list and what to change, and no confirm is offered.
+  if (left?.refuses) {
+    return err("references_left", left.message, { references: left.check });
   }
   // One confirm covers what still names the connection, its pools, Player One AI's plan accounts, and 1p.json entries together.
   const check = left?.check;

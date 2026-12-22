@@ -34,7 +34,10 @@ const authProfiles = vi.hoisted(() => ({
 const gate = vi.hoisted(() => ({
   disconnectGate: vi.fn(async (_from: string, _ack: unknown): Promise<unknown> => ({ go: true })),
 }));
-vi.mock("./disconnect-references.js", () => gate);
+vi.mock("./disconnect-references.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./disconnect-references.js")>()),
+  ...gate,
+}));
 const vaultCleanup = vi.hoisted(() => ({
   calls: [] as Array<{ provider: string; labels: string[]; profileIds: string[] }>,
 }));
@@ -247,7 +250,11 @@ describe("providers.* handlers", () => {
     const del = call("providers.delete", { id: "a" });
     await del.run();
 
-    expect(gate.disconnectGate).toHaveBeenCalledWith("a", undefined);
+    expect(gate.disconnectGate).toHaveBeenCalledWith(
+      "a",
+      undefined,
+      expect.objectContaining({ noAccountLeft: expect.any(Boolean) }),
+    );
     expect(ok(del.respond)?.[0]).toBe(false);
     expect(ok(del.respond)?.[1]).toEqual(payload);
     expect(getProvider("a")).toBeDefined();
@@ -261,7 +268,11 @@ describe("providers.* handlers", () => {
     }).run();
     const del = call("providers.delete", { id: "a", acknowledgeReferences: "fp1" });
     await del.run();
-    expect(gate.disconnectGate).toHaveBeenCalledWith("a", "fp1");
+    expect(gate.disconnectGate).toHaveBeenCalledWith(
+      "a",
+      "fp1",
+      expect.objectContaining({ noAccountLeft: expect.any(Boolean) }),
+    );
     expect(ok(del.respond)?.[0]).toBe(true);
     expect(getProvider("a")).toBeUndefined();
   });

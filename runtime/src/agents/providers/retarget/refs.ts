@@ -19,6 +19,19 @@ export type RetargetIds = {
   to: string;
   /** The target's accounts (`to:label`), as the auth store lists them now. */
   targetProfiles: readonly string[];
+  /**
+   * Checks only (never a write): accounts that count as `from`'s beyond its own `from:label` ids. A router's synced
+   * accounts are stored under the upstream's provider (`anthropic:via:cliproxy:a2`), so the router's disconnect check
+   * names them here to count the chats and settings that pin them.
+   */
+  accounts?: ReadonlySet<string>;
+  /**
+   * Checks only: count exactly the references that name one of `accounts` (`provider/model@account`, an account id),
+   * and nothing that names a provider alone. Removing one account leaves the provider's other accounts serving
+   * `provider/model`, so only what is pinned to the account depends on it. `from` is then a placeholder that names
+   * no provider.
+   */
+  accountsOnly?: true;
 };
 
 export function sameProvider(a: string, b: string): boolean {
@@ -34,7 +47,16 @@ export function refProvider(ref: string): string | undefined {
 /** True when `ref` is `from/<something>`. */
 export function namesProviderRef(ids: RetargetIds, ref: string): boolean {
   const provider = refProvider(ref.trim());
-  return provider !== undefined && sameProvider(provider, ids.from);
+  if (provider === undefined) {
+    return false;
+  }
+  if (ids.accounts) {
+    const account = splitTrailingAuthProfile(splitTrailingThinkingLevel(ref).ref).profile;
+    if (account && ids.accounts.has(account)) {
+      return true;
+    }
+  }
+  return !ids.accountsOnly && sameProvider(provider, ids.from);
 }
 
 function labelOf(profileId: string): string {
@@ -44,6 +66,12 @@ function labelOf(profileId: string): string {
 
 /** True when `profileId` is one of `from`'s accounts (`from:label`). */
 export function namesProfile(ids: RetargetIds, profileId: string): boolean {
+  if (ids.accounts?.has(profileId.trim())) {
+    return true;
+  }
+  if (ids.accountsOnly) {
+    return false;
+  }
   const colon = profileId.indexOf(":");
   return colon > 0 && sameProvider(profileId.slice(0, colon), ids.from);
 }
@@ -163,7 +191,8 @@ export function retargetHarnessPool(ids: RetargetIds, value: unknown): unknown {
   const record = value as { accounts?: unknown; out?: unknown };
   let changed = false;
   const next: Record<string, unknown> = { ...(value as Record<string, unknown>) };
-  if (Array.isArray(record.out)) {
+  // An account taken out of a harness list depends on nothing: removing it leaves the list as the owner set it.
+  if (Array.isArray(record.out) && !ids.accountsOnly) {
     const out: string[] = [];
     for (const id of record.out) {
       if (typeof id === "string" && namesProfile(ids, id)) {

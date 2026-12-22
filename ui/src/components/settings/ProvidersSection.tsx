@@ -67,7 +67,12 @@ import {
   configEntriesConfirmOf,
   type DisconnectConfigEntriesAsk,
 } from "@/gateway/disconnectConfigEntries";
-import { referencesLeftOf, type ReferencesLeft } from "@/gateway/disconnectReferences";
+import {
+  accountDependentsLeftOf,
+  referencesLeftOf,
+  type AccountDependentsLeft,
+  type ReferencesLeft,
+} from "@/gateway/disconnectReferences";
 import { RoutingList } from "@/components/routing-list/RoutingList";
 import type { RoutingMove, RoutingRow } from "@/components/routing-list/types";
 import { ProvidersBillLine } from "@/components/settings/used-for/ProvidersBillLine";
@@ -1993,6 +1998,18 @@ export function ProvidersSection({
     profileId: string;
     name: string;
     left: ReferencesLeft;
+    acknowledgeDependents?: string;
+    removeDerivedCount?: number;
+    confirmPoolIds?: string[];
+    confirmConfigEntries?: string[];
+  } | null>(null);
+  // Removing any account while things depend on it answers first with the list: only chats pinned to it ask
+  // once, and "Remove" sends the same removal with its fingerprint, carried through every later ask; anything else
+  // refuses, and the window only closes.
+  const [dependentsAsk, setDependentsAsk] = useState<{
+    profileId: string;
+    name: string;
+    left: AccountDependentsLeft;
     removeDerivedCount?: number;
     confirmPoolIds?: string[];
     confirmConfigEntries?: string[];
@@ -2002,6 +2019,7 @@ export function ProvidersSection({
     profileId: string;
     name: string;
     syncedCount: number;
+    acknowledgeDependents?: string;
     acknowledgeReferences?: string;
     confirmPoolIds?: string[];
     confirmConfigEntries?: string[];
@@ -2013,6 +2031,7 @@ export function ProvidersSection({
     profileId: string;
     name: string;
     ask: PlayerOnePlanRemoveAsk;
+    acknowledgeDependents?: string;
     acknowledgeReferences?: string;
     confirmPoolIds?: string[];
     confirmConfigEntries?: string[];
@@ -2023,6 +2042,7 @@ export function ProvidersSection({
     profileId: string;
     name: string;
     ask: DisconnectConfigEntriesAsk;
+    acknowledgeDependents?: string;
     acknowledgeReferences?: string;
     confirmPlayerOnePlanRemove?: boolean;
     confirmPoolIds?: string[];
@@ -2032,6 +2052,7 @@ export function ProvidersSection({
   const removeAccount = useCallback((
     profileId: string,
     opts: {
+      acknowledgeDependents?: string;
       acknowledgeReferences?: string;
       removeDerivedCount?: number;
       confirmPlayerOnePlanRemove?: boolean;
@@ -2044,7 +2065,10 @@ export function ProvidersSection({
       try {
         const provider = providers.find(p => p.id === profileId);
         const isConfigProvider = profileId.endsWith(":config");
+        // The dependents answer, once given, rides along with every later ask of the same removal.
+        const carried = opts.acknowledgeDependents ? { acknowledgeDependents: opts.acknowledgeDependents } : {};
         const ack = {
+          ...carried,
           ...(opts.acknowledgeReferences ? { acknowledgeReferences: opts.acknowledgeReferences } : {}),
           ...(opts.removeDerivedCount !== undefined ? { removeDerivedCount: opts.removeDerivedCount } : {}),
           ...(opts.confirmPlayerOnePlanRemove ? { confirmPlayerOnePlanRemove: true } : {}),
@@ -2053,6 +2077,21 @@ export function ProvidersSection({
             ? { confirmConfigEntries: opts.confirmConfigEntries }
             : {}),
         };
+        const askAboutDependents = (res: { ok: boolean; payload?: unknown }): boolean => {
+          const left = accountDependentsLeftOf(res);
+          if (!left) return false;
+          setDependentsAsk({
+            profileId,
+            name: provider ? accountName(provider) : profileId,
+            left,
+            ...(opts.removeDerivedCount !== undefined ? { removeDerivedCount: opts.removeDerivedCount } : {}),
+            ...(opts.confirmPoolIds && opts.confirmPoolIds.length > 0 ? { confirmPoolIds: opts.confirmPoolIds } : {}),
+            ...(opts.confirmConfigEntries && opts.confirmConfigEntries.length > 0
+              ? { confirmConfigEntries: opts.confirmConfigEntries }
+              : {}),
+          });
+          return true;
+        };
         const askAbout = (res: { ok: boolean; payload?: unknown }): boolean => {
           const left = referencesLeftOf(res);
           if (!left) return false;
@@ -2060,6 +2099,7 @@ export function ProvidersSection({
             profileId,
             name: provider ? accountName(provider) : providerDisplayName(left.from),
             left,
+            ...carried,
             ...(opts.removeDerivedCount !== undefined ? { removeDerivedCount: opts.removeDerivedCount } : {}),
             ...(opts.confirmPoolIds && opts.confirmPoolIds.length > 0 ? { confirmPoolIds: opts.confirmPoolIds } : {}),
             ...(opts.confirmConfigEntries && opts.confirmConfigEntries.length > 0
@@ -2091,6 +2131,7 @@ export function ProvidersSection({
             profileId,
             name: provider ? accountName(provider) : providerDisplayName(cfgAsk.provider || profileId),
             ask: cfgAsk,
+            ...carried,
             ...(opts.acknowledgeReferences ? { acknowledgeReferences: opts.acknowledgeReferences } : {}),
             ...(opts.confirmPlayerOnePlanRemove ? { confirmPlayerOnePlanRemove: true } : {}),
             ...(opts.confirmPoolIds && opts.confirmPoolIds.length > 0 ? { confirmPoolIds: opts.confirmPoolIds } : {}),
@@ -2106,6 +2147,7 @@ export function ProvidersSection({
           // entries (after confirm); keep the fallback config.patch only if a
           // config copy somehow remains.
           const deleted = await gw.request("providers.delete", { id: provider.provider, ...ack }).catch(() => undefined);
+          if (deleted && askAboutDependents(deleted)) return;
           if (deleted && askAbout(deleted)) return;
           if (deleted && askAboutPools(deleted)) return;
           if (deleted && askAboutConfigEntries(deleted)) return;
@@ -2116,6 +2158,7 @@ export function ProvidersSection({
               profileId,
               name: accountName(provider),
               ask: plan,
+              ...carried,
               ...(opts.acknowledgeReferences ? { acknowledgeReferences: opts.acknowledgeReferences } : {}),
               ...(opts.confirmPoolIds && opts.confirmPoolIds.length > 0 ? { confirmPoolIds: opts.confirmPoolIds } : {}),
               ...(opts.confirmConfigEntries && opts.confirmConfigEntries.length > 0
@@ -2162,6 +2205,7 @@ export function ProvidersSection({
           }
         } else {
           const res = await gw.request("onboard.auth.remove", { profileId, ...ack });
+          if (askAboutDependents(res)) return;
           if (askAbout(res)) return;
           if (askAboutPools(res)) return;
           if (askAboutConfigEntries(res)) return;
@@ -2171,6 +2215,7 @@ export function ProvidersSection({
               profileId,
               name: provider ? accountName(provider) : profileId,
               ask: plan,
+              ...carried,
               ...(opts.acknowledgeReferences ? { acknowledgeReferences: opts.acknowledgeReferences } : {}),
               ...(opts.confirmPoolIds && opts.confirmPoolIds.length > 0 ? { confirmPoolIds: opts.confirmPoolIds } : {}),
               ...(opts.confirmConfigEntries && opts.confirmConfigEntries.length > 0
@@ -2185,6 +2230,7 @@ export function ProvidersSection({
               profileId,
               name: provider ? accountName(provider) : profileId,
               syncedCount,
+              ...carried,
               ...(opts.acknowledgeReferences ? { acknowledgeReferences: opts.acknowledgeReferences } : {}),
               ...(opts.confirmPoolIds && opts.confirmPoolIds.length > 0 ? { confirmPoolIds: opts.confirmPoolIds } : {}),
               ...(opts.confirmConfigEntries && opts.confirmConfigEntries.length > 0
@@ -2327,7 +2373,8 @@ export function ProvidersSection({
         },
         asksOwnQuestion: (res) =>
           Boolean(
-            referencesLeftOf(res) ||
+            accountDependentsLeftOf(res) ||
+              referencesLeftOf(res) ||
               playerOnePlanRemoveAskOf(res) ||
               configEntriesConfirmOf(res) ||
               connectionDisconnectCountOf(res) !== undefined,
@@ -4060,7 +4107,28 @@ export function ProvidersSection({
           }}
         />
       )}
-      {/* A disconnect that would leave things naming the provider asks once, with the counts. */}
+      {/* Removing an account while things depend on it: chats only ask once; anything else refuses with the list. */}
+      <DisconnectReferencesDialog
+        mode="account"
+        name={dependentsAsk?.name ?? ""}
+        left={dependentsAsk?.left ?? null}
+        onCancel={() => setDependentsAsk(null)}
+        onConfirm={(left) => {
+          const target = dependentsAsk;
+          setDependentsAsk(null);
+          if (target && !left.refuses) {
+            removeAccount(target.profileId, {
+              acknowledgeDependents: left.fingerprint,
+              ...(target.removeDerivedCount !== undefined ? { removeDerivedCount: target.removeDerivedCount } : {}),
+              ...(target.confirmPoolIds && target.confirmPoolIds.length > 0 ? { confirmPoolIds: target.confirmPoolIds } : {}),
+              ...(target.confirmConfigEntries && target.confirmConfigEntries.length > 0
+                ? { confirmConfigEntries: target.confirmConfigEntries }
+                : {}),
+            });
+          }
+        }}
+      />
+      {/* A disconnect that would leave things naming the provider asks once (chats only) or refuses, with the counts. */}
       <DisconnectReferencesDialog
         name={referencesAsk?.name ?? ""}
         left={referencesAsk?.left ?? null}
@@ -4068,9 +4136,10 @@ export function ProvidersSection({
         onConfirm={(left) => {
           const target = referencesAsk;
           setReferencesAsk(null);
-          if (target) {
+          if (target && !left.refuses) {
             removeAccount(target.profileId, {
               acknowledgeReferences: left.fingerprint,
+              ...(target.acknowledgeDependents ? { acknowledgeDependents: target.acknowledgeDependents } : {}),
               ...(target.removeDerivedCount !== undefined ? { removeDerivedCount: target.removeDerivedCount } : {}),
               ...(target.confirmPoolIds && target.confirmPoolIds.length > 0 ? { confirmPoolIds: target.confirmPoolIds } : {}),
               ...(target.confirmConfigEntries && target.confirmConfigEntries.length > 0
@@ -4091,6 +4160,7 @@ export function ProvidersSection({
           if (target) {
             removeAccount(target.profileId, {
               confirmPlayerOnePlanRemove: true,
+              ...(target.acknowledgeDependents ? { acknowledgeDependents: target.acknowledgeDependents } : {}),
               ...(target.acknowledgeReferences ? { acknowledgeReferences: target.acknowledgeReferences } : {}),
               ...(target.confirmPoolIds && target.confirmPoolIds.length > 0 ? { confirmPoolIds: target.confirmPoolIds } : {}),
               ...(target.confirmConfigEntries && target.confirmConfigEntries.length > 0
@@ -4111,6 +4181,7 @@ export function ProvidersSection({
           if (target) {
             removeAccount(target.profileId, {
               confirmConfigEntries: configEntries,
+              ...(target.acknowledgeDependents ? { acknowledgeDependents: target.acknowledgeDependents } : {}),
               ...(target.acknowledgeReferences ? { acknowledgeReferences: target.acknowledgeReferences } : {}),
               ...(target.confirmPlayerOnePlanRemove ? { confirmPlayerOnePlanRemove: true } : {}),
               ...(target.confirmPoolIds && target.confirmPoolIds.length > 0 ? { confirmPoolIds: target.confirmPoolIds } : {}),
@@ -4149,6 +4220,7 @@ export function ProvidersSection({
                 if (target) {
                   removeAccount(target.profileId, {
                     removeDerivedCount: target.syncedCount,
+                    ...(target.acknowledgeDependents ? { acknowledgeDependents: target.acknowledgeDependents } : {}),
                     ...(target.acknowledgeReferences ? { acknowledgeReferences: target.acknowledgeReferences } : {}),
                     ...(target.confirmPoolIds && target.confirmPoolIds.length > 0 ? { confirmPoolIds: target.confirmPoolIds } : {}),
                     ...(target.confirmConfigEntries && target.confirmConfigEntries.length > 0

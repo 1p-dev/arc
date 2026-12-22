@@ -243,6 +243,8 @@ async function rollbackConnectThroughRuntime(params: {
     const removed = await deleteAuthProfile({
       profileId: params.profileId,
       agentDir: resolvePlayerOneCodingAgentDir(),
+      // Created by this same call: nothing depends on it, so it is not recorded as a removal.
+      removedBy: false,
     });
     if (removed.status === "store_unavailable") {
       problems.push("the auth profile store could not be updated");

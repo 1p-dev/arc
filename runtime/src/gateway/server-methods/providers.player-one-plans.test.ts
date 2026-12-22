@@ -30,7 +30,10 @@ vi.mock("../../agents/auth-profiles/store.js", async (importOriginal) => ({
 const gate = vi.hoisted(() => ({
   disconnectGate: vi.fn(async (_from: string, _ack: unknown): Promise<unknown> => ({ go: true })),
 }));
-vi.mock("./disconnect-references.js", () => gate);
+vi.mock("./disconnect-references.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./disconnect-references.js")>()),
+  ...gate,
+}));
 const authProfiles = vi.hoisted(() => ({
   deleteForProvider: vi.fn(async () => {
     // As the real removal does: the accounts leave the store.

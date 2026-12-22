@@ -21,6 +21,7 @@
 
 import { createHash } from "node:crypto";
 import type { SessionEntry } from "../../../config/sessions/types.js";
+import { resolveAgentIdFromSessionKey } from "../../../routing/session-key.js";
 import type { RoutingReferenceRewrite, RoutingReferenceScan } from "../../routing/store.js";
 import { retargetConfig } from "./config.js";
 import {
@@ -33,7 +34,7 @@ import {
   sameProvider,
   type RetargetIds,
 } from "./refs.js";
-import { retargetSessionEntry } from "./session-entry.js";
+import { isEndedSpawnedChat, retargetSessionEntry } from "./session-entry.js";
 import {
   planFingerprint,
   referenceKey,
@@ -153,6 +154,8 @@ type Collected = {
   kept: RetargetKept[];
   blockers: string[];
   pinnedModels: string[];
+  /** Chats with a reference that were spawned by another chat: session key -> the spawner's session key. */
+  spawnedChats?: Map<string, string>;
 };
 
 /** The dry run's pass over every store. Changes nothing. */
@@ -204,6 +207,10 @@ async function collectPasses(stores: RetargetStores, ids: RetargetIds, found: Co
       continue;
     }
     found.references.push(...moved.references);
+    const spawnedBy = entry.spawnedBy?.trim();
+    if (spawnedBy) {
+      (found.spawnedChats ??= new Map()).set(sessionKey, spawnedBy);
+    }
     // A pinned chat's model sits beside its provider, not in a `from/model` value.
     if (moved.references.some((ref) => ref.kind === "chat-pin") && entry.modelOverride) {
       const model = entry.modelOverride;
@@ -225,8 +232,15 @@ async function collectPasses(stores: RetargetStores, ids: RetargetIds, found: Co
     }
   }
 
-  // Cron jobs are the cron service's to write: listed, never written here.
-  for (const job of await stores.cronJobs()) {
+  // Cron jobs are the cron service's to write: listed, never written here. A store that cannot be read is named as
+  // unread, never taken as "no cron jobs".
+  let jobs: RetargetCronJob[] = [];
+  try {
+    jobs = await stores.cronJobs();
+  } catch {
+    found.blockers.push("the cron store cannot be read");
+  }
+  for (const job of jobs) {
     const named = [job.model, ...(job.fallbacks ?? [])].filter(
       (ref): ref is string => typeof ref === "string" && namesProviderRef(ids, ref),
     );
@@ -452,9 +466,23 @@ function chatOf(where: string): string {
   return rest.split(" ")[0] ?? rest;
 }
 
-export async function checkDisconnect(stores: RetargetStores, fromRaw: string): Promise<DisconnectCheck> {
+export async function checkDisconnect(
+  stores: RetargetStores,
+  fromRaw: string,
+  /**
+   * Accounts that go with the connection but are stored under another provider: a router's synced accounts
+   * (`anthropic:via:cliproxy:a2`), whose chats, settings and routing entries depend on the router too.
+   */
+  alsoAccounts: readonly string[] = [],
+): Promise<DisconnectCheck> {
   const from = fromRaw.trim();
-  const ids: RetargetIds = { from, to: NO_TARGET, targetProfiles: [`${NO_TARGET}:default`] };
+  const accounts = new Set(alsoAccounts.map((id) => id.trim()).filter(Boolean));
+  const ids: RetargetIds = {
+    from,
+    to: NO_TARGET,
+    targetProfiles: [`${NO_TARGET}:default`],
+    ...(accounts.size > 0 ? { accounts } : {}),
+  };
   const found: Collected = { ids, targetAccounts: [], references: [], kept: [], blockers: [], pinnedModels: [] };
   if (from) {
     await collectPasses(stores, ids, found);
@@ -508,6 +536,262 @@ export function disconnectCountsLine(check: Pick<DisconnectCheck, "counts">): st
   const parts = DISCONNECT_GROUPS.filter((group) => check.counts[group] > 0).map((group) => {
     const n = check.counts[group];
     return `${n} ${GROUP_WORDS[group][n === 1 ? 0 : 1]}`;
+  });
+  return parts.length <= 1 ? (parts[0] ?? "") : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
+}
+
+/**
+ * What depends on accounts about to be removed. The
+ * same passes as the disconnect check, in account mode: only what names one of the accounts counts (an owner's chat
+ * pin, a model pinned with `@account`, a routing entry, a setting, a harness agent's model, a harness list entry, a
+ * cron job), never a provider-wide `provider/model` that the provider's other accounts keep serving. Two more groups
+ * come from outside the passes: a config `auth.order` list the removal would leave empty, and an account pool it would
+ * leave with no account.
+ */
+export const ACCOUNT_DEPENDENT_GROUPS = [
+  "chats",
+  "spawnedChats",
+  "harnessAgents",
+  "cronJobs",
+  "routing",
+  "settings",
+  "authOrder",
+  "pools",
+  "emptiedPools",
+] as const;
+export type AccountDependentGroup = (typeof ACCOUNT_DEPENDENT_GROUPS)[number];
+
+/**
+ * One place that depends on the accounts. `sessionKey` is set on chat references, so a later operator-chosen action
+ * on a whole group (moving its chats to an account the operator picks) can act on exactly the listed chats.
+ */
+export type AccountDependentReference = {
+  group: AccountDependentGroup;
+  where: string;
+  sessionKey?: string;
+  /** A spawned chat's spawning agent, so the confirm can group spawned chats by who started them. */
+  spawnerAgentId?: string;
+};
+
+export type AccountDependentsCheck = {
+  /** The accounts checked, sorted. */
+  accounts: string[];
+  references: AccountDependentReference[];
+  /** Per group: chats, harness agents and cron jobs counted once each; the rest per place. */
+  counts: Record<AccountDependentGroup, number>;
+  total: number;
+  /** A store the check could not read, so its group may be short. */
+  unread: string[];
+  /** Binds an answer to this exact list: anything that changes asks again. */
+  fingerprint: string;
+};
+
+export type AccountDependentsExtras = {
+  /** Every account pool with its accounts; a pool these accounts would leave empty is listed. */
+  pools?: () => ReadonlyArray<{ id: string; name: string; accountOrder: readonly string[] }>;
+  /**
+   * Pools the removal would leave with no account, already judged (takes the place of `pools`): `refusing` ones block
+   * (a named pool something is bound to; Default while other accounts remain), `informing` ones go in the confirm (a
+   * pool nothing uses; Default when no account remains at all). Each is a place line.
+   */
+  emptiedPools?: (going: ReadonlySet<string>) => {
+    refusing: string[];
+    informing: string[];
+    /** The informing pools' ids: chats placed on them are listed as pinned chats are. */
+    informingPoolIds?: string[];
+  };
+  /**
+   * Whether `provider` keeps a stored account outside the ones being removed. An `auth.order` list left empty only
+   * matters then: with no account left the order goes with the provider, but with others left an empty list would let
+   * every one of them in.
+   */
+  keepsOtherAccounts?: (provider: string) => boolean;
+};
+
+const ACCOUNT_CHECK_PROVIDER = "\u0000account-check";
+
+const ACCOUNT_GROUP_OF: Partial<Record<RetargetReference["kind"], AccountDependentGroup>> = {
+  "routing-list": "routing",
+  "routing-rule": "routing",
+  "routing-default": "routing",
+  "harness-pool": "routing",
+  "chat-pin": "chats",
+  "chat-account": "chats",
+  "config-model": "settings",
+  "config-model-key": "settings",
+};
+
+export function authOrderLeftEmpty(
+  config: Record<string, unknown>,
+  accounts: ReadonlySet<string>,
+  keepsOtherAccounts: (provider: string) => boolean,
+): string[] {
+  const auth = config.auth;
+  const order =
+    auth && typeof auth === "object" && !Array.isArray(auth) ? (auth as { order?: unknown }).order : undefined;
+  if (!order || typeof order !== "object" || Array.isArray(order)) {
+    return [];
+  }
+  const out: string[] = [];
+  for (const [provider, list] of Object.entries(order as Record<string, unknown>)) {
+    if (!Array.isArray(list)) {
+      continue;
+    }
+    const ids = list.filter((id): id is string => typeof id === "string" && id.trim().length > 0);
+    if (
+      ids.some((id) => accounts.has(id.trim())) &&
+      ids.every((id) => accounts.has(id.trim())) &&
+      keepsOtherAccounts(provider)
+    ) {
+      out.push(`1p.json auth.order[${provider}]`);
+    }
+  }
+  return out;
+}
+
+export async function checkAccountDependents(
+  stores: RetargetStores,
+  profileIds: readonly string[],
+  extras: AccountDependentsExtras = {},
+): Promise<AccountDependentsCheck> {
+  const accounts = [...new Set(profileIds.map((id) => id.trim()).filter(Boolean))].toSorted();
+  const accountSet = new Set(accounts);
+  const ids: RetargetIds = {
+    from: ACCOUNT_CHECK_PROVIDER,
+    to: NO_TARGET,
+    targetProfiles: [`${NO_TARGET}:default`],
+    accounts: accountSet,
+    accountsOnly: true,
+  };
+  const found: Collected = { ids, targetAccounts: [], references: [], kept: [], blockers: [], pinnedModels: [] };
+  const references: AccountDependentReference[] = [];
+  if (accounts.length > 0) {
+    await collectPasses(stores, ids, found);
+    for (const ref of found.references) {
+      const group = ACCOUNT_GROUP_OF[ref.kind];
+      if (!group) {
+        continue;
+      }
+      if (group === "chats") {
+        const sessionKey = chatOf(ref.where);
+        const spawner = found.spawnedChats?.get(sessionKey);
+        references.push(
+          spawner
+            ? {
+                group: "spawnedChats",
+                where: ref.where,
+                sessionKey,
+                spawnerAgentId: resolveAgentIdFromSessionKey(spawner),
+              }
+            : { group: "chats", where: ref.where, sessionKey },
+        );
+      } else {
+        references.push({ group, where: ref.where });
+      }
+    }
+    for (const entry of found.kept) {
+      if (entry.subject === "harness-agent") {
+        references.push({ group: "harnessAgents", where: entry.where });
+      } else if (entry.subject === "cron-job") {
+        references.push({ group: "cronJobs", where: entry.where });
+      }
+    }
+    try {
+      for (const where of authOrderLeftEmpty(
+        await stores.readConfig(),
+        accountSet,
+        extras.keepsOtherAccounts ?? (() => true),
+      )) {
+        references.push({ group: "authOrder", where });
+      }
+    } catch {
+      found.blockers.push("1p.json cannot be read");
+    }
+    if (extras.emptiedPools) {
+      try {
+        const judged = extras.emptiedPools(accountSet);
+        for (const where of judged.refusing) {
+          references.push({ group: "pools", where });
+        }
+        for (const where of judged.informing) {
+          references.push({ group: "emptiedPools", where });
+        }
+        const emptiedIds = new Set(judged.informingPoolIds ?? []);
+        if (emptiedIds.size > 0) {
+          const listed = new Set(references.map((ref) => ref.sessionKey).filter(Boolean));
+          for (const { sessionKey, entry } of stores.sessions()) {
+            const poolId = entry.poolId?.trim();
+            if (!poolId || !emptiedIds.has(poolId) || listed.has(sessionKey) || isEndedSpawnedChat(entry)) {
+              continue;
+            }
+            const spawner = entry.spawnedBy?.trim();
+            const where = `chat ${sessionKey} poolId`;
+            references.push(
+              spawner
+                ? { group: "spawnedChats", where, sessionKey, spawnerAgentId: resolveAgentIdFromSessionKey(spawner) }
+                : { group: "chats", where, sessionKey },
+            );
+          }
+        }
+      } catch {
+        found.blockers.push("the account pools cannot be read");
+      }
+    } else if (extras.pools) {
+      try {
+        for (const pool of extras.pools()) {
+          const holds = pool.accountOrder.some((id) => accountSet.has(id));
+          if (holds && pool.accountOrder.every((id) => accountSet.has(id))) {
+            references.push({ group: "pools", where: `account pool ${pool.name} (${pool.id})` });
+          }
+        }
+      } catch {
+        found.blockers.push("the account pools cannot be read");
+      }
+    }
+  }
+  const counts = Object.fromEntries(ACCOUNT_DEPENDENT_GROUPS.map((group) => [group, 0])) as Record<
+    AccountDependentGroup,
+    number
+  >;
+  for (const group of ["chats", "spawnedChats"] as const) {
+    counts[group] = new Set(references.filter((ref) => ref.group === group).map((ref) => ref.sessionKey)).size;
+  }
+  for (const ref of references) {
+    if (ref.group !== "chats" && ref.group !== "spawnedChats") {
+      counts[ref.group] += 1;
+    }
+  }
+  const sorted = references.map((ref) => `${ref.group}\n${ref.where}`).toSorted((a, b) => a.localeCompare(b));
+  return {
+    accounts,
+    references,
+    counts,
+    total: ACCOUNT_DEPENDENT_GROUPS.reduce((sum, group) => sum + counts[group], 0),
+    unread: found.blockers,
+    fingerprint: createHash("sha256")
+      .update(JSON.stringify(["accounts", accounts, sorted]))
+      .digest("hex")
+      .slice(0, 32),
+  };
+}
+
+const ACCOUNT_GROUP_WORDS: Record<AccountDependentGroup, [one: string, many: string]> = {
+  chats: ["chat pinned to it", "chats pinned to it"],
+  spawnedChats: ["spawned chat pinned to it", "spawned chats pinned to it"],
+  harnessAgents: ["harness agent", "harness agents"],
+  cronJobs: ["cron job", "cron jobs"],
+  routing: ["routing chain or fallback", "routing chains and fallbacks"],
+  settings: ["model setting", "model settings"],
+  authOrder: ["account order it would leave empty", "account orders it would leave empty"],
+  pools: ["account pool it would leave empty", "account pools it would leave empty"],
+  emptiedPools: ["account pool left empty", "account pools left empty"],
+};
+
+/** The counts in words: "3 chats pinned to it and 1 routing chain or fallback", or "" when nothing depends on it. */
+export function accountDependentsCountsLine(check: Pick<AccountDependentsCheck, "counts">): string {
+  const parts = ACCOUNT_DEPENDENT_GROUPS.filter((group) => check.counts[group] > 0).map((group) => {
+    const n = check.counts[group];
+    return `${n} ${ACCOUNT_GROUP_WORDS[group][n === 1 ? 0 : 1]}`;
   });
   return parts.length <= 1 ? (parts[0] ?? "") : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
 }
