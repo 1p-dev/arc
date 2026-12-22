@@ -201,7 +201,7 @@ describe("defaultFrom: claims that follow a build capability", () => {
       const resolved = resolveCatalogueInheritance([anthropic.value, provider.value]);
       expect(resolved.ok, JSON.stringify(resolved)).toBe(true);
       if (resolved.ok) {
-        const inherited = row(resolved.value[1] as ProviderFile, "inheriting-test-row");
+        const inherited = row(resolved.value[1], "inheriting-test-row");
         expect(inherited.defaultFrom).toBeUndefined();
         expect(inherited.recommended).toBeUndefined();
         expect(inherited.alias).toBeUndefined();

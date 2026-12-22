@@ -1993,7 +1993,7 @@ export function applyDefaultFrom(rows: readonly CatalogueRow[], has: (capability
     if (block === undefined || !has(block.requires)) {
       return;
     }
-    const target = out[i] as CatalogueRow;
+    const target = out[i];
     out.forEach((other, j) => {
       if (j === i) {
         return;
