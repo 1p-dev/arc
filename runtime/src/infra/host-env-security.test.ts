@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import {
   isDangerousHostEnvOverrideVarName,
   isDangerousHostEnvVarName,
+  isFixtureProviderEnvVarName,
   isOutboundTrustEnvVarName,
   normalizeEnvVarKey,
   sanitizeHostExecEnv,
@@ -87,6 +88,36 @@ describe("isOutboundTrustEnvVarName (#14)", () => {
     }
     // A command an agent runs may still be handed a proxy: only its own child sees it.
     expect(isDangerousHostEnvVarName("HTTPS_PROXY")).toBe(false);
+  });
+});
+
+describe("isFixtureProviderEnvVarName", () => {
+  it("matches dev-fake, test-harness, and A2A test switches and ports in any case", () => {
+    for (const name of [
+      "PLAYER_ONE_DEV_FAKE_PROVIDER",
+      "player_one_dev_fake_provider",
+      " PLAYER_ONE_DEV_FAKE_PROVIDER_PORT ",
+      "PLAYER_ONE_DEV_FAKE_PROVIDER_FAIL_MODE",
+      "PLAYER_ONE_DEV_FAKE_PROVIDER_FAIL_EVERY",
+      "PLAYER_ONE_DEV_FAKE_PROVIDER_STREAM_FAIL_AFTER",
+      "PLAYER_ONE_DEV_FAKE_COMPACTION_V2_FIXTURE",
+      "PLAYER_ONE_TEST_HARNESS_PROVIDER",
+      "player_one_test_harness_provider",
+      "PLAYER_ONE_TEST_HARNESS_PROVIDER_PORT",
+      "PLAYER_ONE_A2A_TEST_REPLY_WATCH_DEADLINE_MS",
+      "player_one_a2a_test_reply_watch_deadline_ms",
+    ]) {
+      expect(isFixtureProviderEnvVarName(name), name).toBe(true);
+    }
+  });
+
+  it("leaves ordinary names alone and stays out of the exec policy", () => {
+    for (const name of ["PLAYER_ONE_RESTART_AT", "PLAYER_ONE_PUBLIC_URL", "OPENROUTER_API_KEY", "", "  "]) {
+      expect(isFixtureProviderEnvVarName(name), name).toBe(false);
+    }
+    expect(isDangerousHostEnvVarName("PLAYER_ONE_DEV_FAKE_PROVIDER")).toBe(false);
+    expect(isDangerousHostEnvVarName("PLAYER_ONE_TEST_HARNESS_PROVIDER")).toBe(false);
+    expect(isDangerousHostEnvVarName("PLAYER_ONE_A2A_TEST_REPLY_WATCH_DEADLINE_MS")).toBe(false);
   });
 });
 

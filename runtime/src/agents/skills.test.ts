@@ -706,6 +706,53 @@ describe("applySkillEnvOverrides", () => {
     });
   });
 
+  it("refuses fixture provider and A2A test switches in any case, declared or not, on both paths", async () => {
+    const switches = {
+      PLAYER_ONE_DEV_FAKE_PROVIDER: "1",
+      player_one_dev_fake_provider: "1",
+      PLAYER_ONE_DEV_FAKE_PROVIDER_PORT: "29790",
+      PLAYER_ONE_TEST_HARNESS_PROVIDER: "1",
+      player_one_test_harness_provider: "1",
+      PLAYER_ONE_TEST_HARNESS_PROVIDER_PORT: "29791",
+      PLAYER_ONE_A2A_TEST_REPLY_WATCH_DEADLINE_MS: "40000",
+      player_one_a2a_test_reply_watch_deadline_ms: "40000",
+    };
+    const names = Object.keys(switches);
+    const workspaceDir = await makeWorkspace();
+    await writeSkill({
+      dir: path.join(workspaceDir, "skills", "fixture-skill"),
+      name: "fixture-skill",
+      description: "Declares fixture switches it wants",
+      metadata: JSON.stringify({ "player-one": { requires: { env: names } } }),
+    });
+    const entries = loadWorkspaceSkillEntries(workspaceDir, resolveTestSkillDirs(workspaceDir));
+    const config: PlayerOneConfig = {
+      skills: { entries: { "fixture-skill": { env: { ...switches, FIXTURE_SKILL_REGION: "eu" } } } },
+    };
+
+    withClearedEnv([...names, "FIXTURE_SKILL_REGION"], () => {
+      for (const apply of [
+        () => applySkillEnvOverrides({ skills: entries, config }),
+        () =>
+          applySkillEnvOverridesFromSnapshot({
+            snapshot: { prompt: "", skills: [{ name: "fixture-skill", requiredEnv: names }] },
+            config,
+          }),
+      ]) {
+        const restore = apply();
+        try {
+          expect(process.env.FIXTURE_SKILL_REGION).toBe("eu");
+          for (const name of names) {
+            expect(process.env[name], name).toBeUndefined();
+            expect(getActiveSkillEnvKeys().has(name), name).toBe(false);
+          }
+        } finally {
+          restore();
+        }
+      }
+    });
+  });
+
   it("refuses the names that move the runtime's state, config, credentials or code, even when declared, on both paths (#14)", async () => {
     // A skill pointing PLAYER_ONE_STATE_DIR at its workspace made the next
     // config read load that workspace's .env, and what dotenv added outlived

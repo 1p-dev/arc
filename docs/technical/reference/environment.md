@@ -377,9 +377,9 @@ Developer and packaging switches. Setting one on a live installation is not supp
 | `PLAYER_ONE_DEV_FAKE_COMPACTION_V2_TRANSPORT_OK` | Let that scenario report a healthy transport. | off | `runtime/src/dev-fake/server.ts` |
 | `PLAYER_ONE_DEV_FAKE_PROVIDER_FAIL_EVERY` | Fail every nth request. | never | `runtime/src/dev-fake/failure-modes.ts` |
 | `PLAYER_ONE_DEV_FAKE_PROVIDER_FAIL_MODE` | Failure mode it simulates. | none | `runtime/src/dev-fake/failure-modes.ts` |
-| `PLAYER_ONE_DEV_FAKE_PROVIDER_PORT` | Port for that provider. | `19790` | `runtime/src/dev-fake/catalog.ts` |
+| `PLAYER_ONE_DEV_FAKE_PROVIDER_PORT` | Port for that provider. Host or unit environment only (`isFixtureProviderEnvVarName`): refused in config `env.vars` and skill env. | `19790` | `runtime/src/dev-fake/catalog.ts` |
 | `PLAYER_ONE_DEV_FAKE_PROVIDER_STREAM_FAIL_AFTER` | Break the stream after this many chunks. | never | `runtime/src/dev-fake/failure-modes.ts` |
-| `PLAYER_ONE_DEV_FAKE_PROVIDER` | Start the loopback echo provider used to exercise compaction and overflow. Leave unset on a live installation. | off | `runtime/src/dev-fake/index.ts` |
+| `PLAYER_ONE_DEV_FAKE_PROVIDER` | Start the loopback echo provider used to exercise compaction and overflow. Leave unset on a live installation. Host or unit environment only (`isFixtureProviderEnvVarName`): refused in config `env.vars` and skill env. | off | `runtime/src/dev-fake/index.ts` |
 | `PLAYER_ONE_DOCKER_APT_PACKAGES` | Extra Debian packages baked into the image. | none | install and container scripts |
 | `PLAYER_ONE_DOCKER_APT_UPGRADE` | Set to `0` to skip the package upgrade during the image build. | on | install and container scripts |
 | `PLAYER_ONE_DOCKER_GPG_FINGERPRINT` | Expected fingerprint of the Docker signing key during the image build. | pinned in the Dockerfile | install and container scripts |

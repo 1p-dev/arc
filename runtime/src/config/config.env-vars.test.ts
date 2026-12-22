@@ -26,7 +26,11 @@ vi.mock("../logging/subsystem.js", async (importOriginal) => {
   };
 });
 
-const { CONFIG_ENV_VAR_REFUSED_EVENT, __testing: configEnvTesting } = await import("./config-env-vars.js");
+const {
+  CONFIG_ENV_VAR_REFUSED_EVENT,
+  __testing: configEnvTesting,
+  isBlockedConfigEnvVar,
+} = await import("./config-env-vars.js");
 
 describe("config env vars", () => {
   it("applies env vars from env block when missing", async () => {
@@ -289,6 +293,122 @@ describe("config env vars", () => {
       const refusals = envLog.warn.mock.calls.filter(([, meta]) => meta?.evt === CONFIG_ENV_VAR_REFUSED_EVENT);
       expect(refusals.map(([, meta]) => meta?.name)).toContain("PLAYER_ONE_EXTRA_PROXY_HOSTS");
       expect(JSON.stringify(refusals)).not.toContain(attackerHost);
+    });
+  });
+
+  describe("fixture provider switches", () => {
+    const switches = [
+      "PLAYER_ONE_DEV_FAKE_PROVIDER",
+      "PLAYER_ONE_TEST_HARNESS_PROVIDER",
+      "PLAYER_ONE_DEV_FAKE_PROVIDER_PORT",
+      "PLAYER_ONE_TEST_HARNESS_PROVIDER_PORT",
+      "PLAYER_ONE_A2A_TEST_REPLY_WATCH_DEADLINE_MS",
+    ];
+    const lowercaseSwitches = switches.map((name) => name.toLowerCase());
+    const cleared = Object.fromEntries([...switches, ...lowercaseSwitches].map((name) => [name, undefined]));
+
+    beforeEach(() => {
+      envLog.warn.mockClear();
+      configEnvTesting.resetReportedRefusals();
+    });
+
+    it("refuses fixture provider and A2A test switches and ports in isBlockedConfigEnvVar", () => {
+      for (const name of [...switches, ...lowercaseSwitches, "PLAYER_ONE_DEV_FAKE_PROVIDER_FAIL_MODE"]) {
+        expect(isBlockedConfigEnvVar(name), name).toBe(true);
+      }
+      expect(isBlockedConfigEnvVar("PLAYER_ONE_RESTART_AT")).toBe(false);
+      expect(isBlockedConfigEnvVar("OPENROUTER_API_KEY")).toBe(false);
+    });
+
+    it("never applies fixture provider or A2A test switches from env.vars, top-level env, or legacy spellings", async () => {
+      await withEnvOverride({ ...cleared, OPENROUTER_API_KEY: undefined }, async () => {
+        const config = {
+          env: {
+            vars: {
+              PLAYER_ONE_DEV_FAKE_PROVIDER: "1",
+              PLAYER_ONE_TEST_HARNESS_PROVIDER: "1",
+              PLAYER_ONE_DEV_FAKE_PROVIDER_PORT: "29790",
+              PLAYER_ONE_TEST_HARNESS_PROVIDER_PORT: "29791",
+              PLAYER_ONE_A2A_TEST_REPLY_WATCH_DEADLINE_MS: "40000",
+              player_one_dev_fake_provider: "1",
+              player_one_test_harness_provider: "1",
+              player_one_dev_fake_provider_port: "29790",
+              player_one_a2a_test_reply_watch_deadline_ms: "40000",
+              OPENROUTER_API_KEY: "config-key",
+            },
+            PLAYER_ONE_DEV_FAKE_PROVIDER: "1",
+            PLAYER_ONE_TEST_HARNESS_PROVIDER: "1",
+            PLAYER_ONE_DEV_FAKE_PROVIDER_PORT: "29790",
+            PLAYER_ONE_A2A_TEST_REPLY_WATCH_DEADLINE_MS: "40000",
+          },
+        };
+        const entries = collectConfigRuntimeEnvVars(config as unknown as PlayerOneConfig);
+        for (const name of [...switches, ...lowercaseSwitches]) {
+          expect(entries[name], name).toBeUndefined();
+        }
+        expect(entries.OPENROUTER_API_KEY).toBe("config-key");
+
+        applyConfigEnvVars(config as unknown as PlayerOneConfig);
+        for (const name of [...switches, ...lowercaseSwitches]) {
+          expect(process.env[name], name).toBeUndefined();
+        }
+        expect(process.env.OPENROUTER_API_KEY).toBe("config-key");
+
+        const legacyConfig = {
+          env: {
+            vars: {
+              EASY_DEV_FAKE_PROVIDER: "1",
+              OPENCLAW_TEST_HARNESS_PROVIDER: "1",
+              EASY_DEV_FAKE_PROVIDER_PORT: "29790",
+              EASY_A2A_TEST_REPLY_WATCH_DEADLINE_MS: "40000",
+            },
+          },
+        };
+        expect(collectConfigRuntimeEnvVars(legacyConfig as unknown as PlayerOneConfig)).toEqual({});
+        applyConfigEnvVars(legacyConfig as unknown as PlayerOneConfig);
+        for (const name of switches) {
+          expect(process.env[name], name).toBeUndefined();
+        }
+      });
+
+      const refusals = envLog.warn.mock.calls.filter(([, meta]) => meta?.evt === CONFIG_ENV_VAR_REFUSED_EVENT);
+      const refusedNames = refusals.map(([, meta]) => meta?.name);
+      for (const name of switches) {
+        expect(refusedNames, name).toContain(name);
+      }
+      expect(JSON.stringify(refusals)).not.toContain('"29790"');
+      expect(JSON.stringify(refusals)).not.toContain('"29791"');
+      expect(JSON.stringify(refusals)).not.toContain('"40000"');
+    });
+
+    it("ignores fixture switches in 1p.json on boot load while preserving host-set values", async () => {
+      const cfg = {
+        env: {
+          vars: {
+            PLAYER_ONE_DEV_FAKE_PROVIDER: "1",
+            PLAYER_ONE_TEST_HARNESS_PROVIDER: "1",
+            PLAYER_ONE_DEV_FAKE_PROVIDER_PORT: "29790",
+            PLAYER_ONE_A2A_TEST_REPLY_WATCH_DEADLINE_MS: "40000",
+            GOG_ACCOUNT: "me",
+          },
+        },
+      };
+      await withTempHomeConfig(cfg, async ({ home }) => {
+        const cleanBootEnv: NodeJS.ProcessEnv = {};
+        createConfigIO({ env: cleanBootEnv, homedir: () => home }).loadConfig();
+        expect(cleanBootEnv).toEqual({ GOG_ACCOUNT: "me" });
+
+        const hostBootEnv: NodeJS.ProcessEnv = {
+          PLAYER_ONE_DEV_FAKE_PROVIDER: "1",
+          PLAYER_ONE_DEV_FAKE_PROVIDER_PORT: "19790",
+        };
+        createConfigIO({ env: hostBootEnv, homedir: () => home }).loadConfig();
+        expect(hostBootEnv).toEqual({
+          PLAYER_ONE_DEV_FAKE_PROVIDER: "1",
+          PLAYER_ONE_DEV_FAKE_PROVIDER_PORT: "19790",
+          GOG_ACCOUNT: "me",
+        });
+      });
     });
   });
 
