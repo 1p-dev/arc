@@ -49,6 +49,7 @@ export const EXEC_APPROVAL_EXPIRED_ERROR = "approval_expired";
 const EXEC_APPROVAL_EXPIRED_MESSAGE =
   "This approval expired and the command was not run. Ask the agent to run it again.";
 const EXEC_APPROVAL_UNKNOWN_MESSAGE = "unknown or expired approval id";
+const TAKE_ON_CARD_RESTARTED_MESSAGE = "This card expired: Arc restarted. Nothing was changed. Ask the agent again.";
 
 /**
  * Under a permission mode the request and resolution entries are the card's
@@ -133,7 +134,7 @@ export function createExecApprovalHandlers(
     if (expired) {
       respond(false, {
         error: EXEC_APPROVAL_EXPIRED_ERROR,
-        message: EXEC_APPROVAL_EXPIRED_MESSAGE,
+        message: expired.restarted ? TAKE_ON_CARD_RESTARTED_MESSAGE : EXEC_APPROVAL_EXPIRED_MESSAGE,
         expiredAtMs: expired.expiredAtMs,
       });
       return;

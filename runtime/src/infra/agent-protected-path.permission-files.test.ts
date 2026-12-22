@@ -56,6 +56,8 @@ describe("the file tools and the permission files", () => {
       path.join(stateDir, "plugin-state.json"),
       path.join(stateDir, "permission-requests-pending.json"),
       path.join(stateDir, "permission-requests-pending.json.1234.abc.tmp"),
+      path.join(stateDir, "take-on-cards.json"),
+      path.join(stateDir, "take-on-cards.json.1234.abc.tmp"),
     ]) {
       await fs.writeFile(target, "{}\n");
       for (const operation of ["write", "edit"] as const) {

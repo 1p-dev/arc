@@ -24,7 +24,7 @@
  */
 
 import fs from "node:fs/promises";
-import { formatChainEntry, splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
+import { chainEntryDedupeKey, formatChainEntry, splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
 import { resolvePlayerOneConfigPath } from "../../canon/paths.js";
 import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -463,14 +463,14 @@ export function buildMigratedModelRefPlan(params: {
 }
 
 function normalizeEntryDedupKey(entry: string): string {
-  return splitTrailingThinkingLevel(entry).ref.trim().toLowerCase();
+  return chainEntryDedupeKey(entry);
 }
 
 /**
- * Rewrite one saved model entry (`provider/model[@profile][thinking]`), preserving its
- * trailing thinking level and payer affinity (`@<viaProfileId>`).
+ * Rewrite one saved model entry (`provider/model[@profile][thinking,harness]`), preserving its
+ * trailing thinking level, harness preference, and payer affinity (`@<viaProfileId>`).
  *
- * Returns undefined when the entry is untouched (including malformed thinking levels,
+ * Returns undefined when the entry is untouched (including malformed thinking levels/harnesses,
  * unserved router models, unmapped parent pins, or bare-only slots whose upstream is not
  * exclusive to the source router connection).
  */
@@ -480,8 +480,8 @@ export function rewriteMigratedModelEntry(
   profileMap: ReadonlyMap<string, string>,
   opts?: { expandChain?: boolean; bareOnly?: boolean },
 ): string[] | undefined {
-  const { ref, thinking, invalidThinking } = splitTrailingThinkingLevel(entry);
-  if (invalidThinking !== undefined) {
+  const { ref, thinking, harness, invalidThinking, invalidHarness } = splitTrailingThinkingLevel(entry);
+  if (invalidThinking !== undefined || invalidHarness !== undefined) {
     return undefined;
   }
   const trimmedRef = ref.trim();
@@ -509,7 +509,7 @@ export function rewriteMigratedModelEntry(
     if (!bareSafe) {
       return undefined;
     }
-    const formatted = formatChainEntry(bareSafe, thinking);
+    const formatted = formatChainEntry(bareSafe, thinking, harness ?? null);
     return formatted === entry ? undefined : [formatted];
   }
 
@@ -542,7 +542,7 @@ export function rewriteMigratedModelEntry(
       }
       targetEntries = [`${bareModel}@${remappedProfile}`];
     }
-    const formatted = targetEntries.map((item) => formatChainEntry(item, thinking));
+    const formatted = targetEntries.map((item) => formatChainEntry(item, thinking, harness ?? null));
     return formatted.length === 1 && formatted[0] === entry ? undefined : formatted;
   }
 
@@ -559,7 +559,7 @@ export function rewriteMigratedModelEntry(
     if (!connTargets || connTargets.length === 0) {
       return undefined;
     }
-    const formatted = connTargets.map((item) => formatChainEntry(item, thinking));
+    const formatted = connTargets.map((item) => formatChainEntry(item, thinking, harness ?? null));
     return formatted.length === 1 && formatted[0] === entry ? undefined : formatted;
   }
 
@@ -578,7 +578,7 @@ export function rewriteMigratedModelEntry(
     if (profile) {
       return undefined;
     }
-    const formatted = targetEntries.map((item) => formatChainEntry(item, thinking));
+    const formatted = targetEntries.map((item) => formatChainEntry(item, thinking, harness ?? null));
     return formatted.length === 1 && formatted[0] === entry ? undefined : formatted;
   }
 
@@ -591,7 +591,7 @@ export function rewriteMigratedModelEntry(
           return single ? [single] : undefined;
         })();
     if (tightened && tightened.length > 0) {
-      const formatted = tightened.map((item) => formatChainEntry(item, thinking));
+      const formatted = tightened.map((item) => formatChainEntry(item, thinking, harness ?? null));
       return formatted.length === 1 && formatted[0] === entry ? undefined : formatted;
     }
   }

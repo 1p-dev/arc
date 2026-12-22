@@ -292,13 +292,9 @@ export const shownText = (root: Element) => {
   copy.querySelectorAll("style").forEach((style) => style.remove());
   return copy.textContent ?? "";
 };
-/** The words of every button on the page that opens something by name, as an "Open" button would. */
-/**
- * Buttons that say "Open…": none, since a title or a name is the way in (Frank, 25 Nov 2026). Now's and Decisions'
- * "Open Inbox" is the way to what waits on the operator (Mai, 17 Dec 2026), not into a row, so it is not one of them.
- */
+/** Buttons that say "Open…": none, since a title or a name is the way in (Frank, 25 Nov 2026). */
 export const openButtons = (root: ParentNode) =>
-  [...root.querySelectorAll("button:not([data-testid$='-open-inbox'])")].map((b) => b.textContent ?? "").filter((words) => /^\s*open\b/i.test(words));
+  [...root.querySelectorAll("button")].map((b) => b.textContent ?? "").filter((words) => /^\s*open\b/i.test(words));
 
 export function typeIn(page: Page, words: string) {
   const input = page.el.querySelector(".org-search") as HTMLInputElement;

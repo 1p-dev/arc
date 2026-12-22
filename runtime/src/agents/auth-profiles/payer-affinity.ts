@@ -17,7 +17,11 @@ import { isVirtualAccountProfileId, parseVirtualAccountProfileId } from "../prov
 import { DEFAULT_ACCOUNT_POOL_ID, isPoolListFenced, readAccountPool } from "../routing/pools-store.js";
 import { accountUsableInArc } from "./account-use-refusal.js";
 import type { AuthProfileStore } from "./types.js";
-import { isVirtualAccountCredential, virtualAccountServesModel } from "./virtual-account-fields.js";
+import {
+  isProfileDisabledUpstream,
+  isVirtualAccountCredential,
+  virtualAccountServesModel,
+} from "./virtual-account-fields.js";
 
 export type ParsedPinnedModelOverride = {
   /** Bare model string (or `provider/model`) with any trailing `[thinking]` and `@profileId` stripped. */
@@ -67,8 +71,7 @@ function siblingMayJoin(store: AuthProfileStore, profileId: string, now: number)
   if (isOperatorDisableActive(store.operatorDisabled?.[profileId], now)) {
     return false;
   }
-  const cred = store.profiles[profileId];
-  return !(isVirtualAccountCredential(cred) && cred.display?.status === "disabled_upstream");
+  return !isProfileDisabledUpstream(store, profileId);
 }
 
 export function resolvePayerAffinityProfiles(params: {
@@ -199,12 +202,12 @@ export function resolvePayerAffinityProfilesForSet(params: {
  * - When the session has an active pool fence (`isPoolListFenced(poolId)` —
  *   every named pool, and Default Pool once created):
  *     - If `pinned` belongs to that pool, return the pool's own accounts, the
- *       pin first, less router copies the router switched off
- *       (`disabled_upstream`). The order then intersects `allowedProfiles` with
- *       the pool's list and applies `routableFor: "chat"` + `named: [pinned]`:
- *       healthy routable siblings in the same pool (direct or `:via:`) can take
- *       over at a limit, while accounts outside the pool, `only-when-picked`, or
- *       switched-off remain excluded.
+ *       pin first. The shared order path (`order.ts`) then intersects
+ *       `allowedProfiles` with the pool's list and applies `routableFor: "chat"`,
+ *       `named: [pinned]`, Use in Arc, router-paused (`disabled_upstream`), and
+ *       cooldowns: healthy routable siblings in the same pool (direct or `:via:`)
+ *       can take over at a limit, while accounts outside the pool,
+ *       `only-when-picked`, paused in the router, or switched-off remain excluded.
  *     - If the pool is missing/unreadable or `pinned` is outside the pool,
  *       return `[pinned]` so `order.ts`'s strict pool intersection fails closed
  *       for both named pools and Default Pool.
@@ -248,15 +251,9 @@ export function resolvePinnedTurnAllowedProfiles(params: {
   if (!accountOrder?.includes(pinned)) {
     return [pinned];
   }
-  // The pool's own accounts, the pin first, less router copies the router itself switched off: base's pin dropped those
-  // through `siblingMayJoin`, and the pool's order keeps them (#1211 review P2-1; the unpinned order's same gap is its
-  // own item). The order applies the rest of the fence: routable for chat, the switches, cooldowns.
-  const store = params.store;
-  const offInRouter = (id: string) => {
-    const candidate = store?.profiles?.[id];
-    return isVirtualAccountCredential(candidate) && candidate.display?.status === "disabled_upstream";
-  };
-  return [pinned, ...accountOrder.filter((id) => id !== pinned && !offInRouter(id))];
+  // The pool's own accounts, the pin first. The shared order path (`order.ts`) applies the rest of the fence:
+  // routable for chat, Use in Arc, router-paused (`disabled_upstream`), and cooldowns.
+  return [pinned, ...accountOrder.filter((id) => id !== pinned)];
 }
 
 /**

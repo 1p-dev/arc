@@ -125,17 +125,17 @@ for (const theme of ["light", "dark"]) {
     await page.close();
   }
 
-  // Pool settings checklist with "Not in any pool" mark (open G1 Pool settings)
+  // Pool Add account popover with "Not in any pool" mark (open G1 Add account)
   {
     const { page, errors } = await open(context, `mode=after&theme=${theme}&layout=desktop`);
     await page.locator('[data-pool-tab="g1"]').click();
     await page.waitForTimeout(150);
-    await page.locator("[data-pool-settings-trigger]").click();
-    await page.locator("[data-pool-settings-modal]").waitFor({ timeout: 10000 });
+    await page.locator("[data-pool-add-account]").click();
+    await page.locator("[data-pool-add-account-popover]").waitFor({ timeout: 10000 });
     await page.locator(`[data-pool-account-unpooled="${UNPLACED_1}"]`).waitFor({ timeout: 10000 });
     await page.waitForTimeout(300);
-    await shoot(page, `pool-settings-${theme}.png`);
-    if (errors.length > 0) failures.push(`pool-settings-${theme}: ${errors.join(" | ")}`);
+    await shoot(page, `pool-add-account-${theme}.png`);
+    if (errors.length > 0) failures.push(`pool-add-account-${theme}: ${errors.join(" | ")}`);
     await page.close();
   }
 

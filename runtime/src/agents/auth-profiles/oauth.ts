@@ -597,6 +597,7 @@ async function refreshOAuthTokenOwned(
       retryAt: failureState.retryAt,
       code: refreshNotSupported ? "refresh_not_supported" : diagnostic.code,
       httpStatus: diagnostic.httpStatus,
+      providerMessage: diagnostic.detail,
     });
     clearRuntimeAuthProfileStoreSnapshots();
     if (failureState.kind === "terminal") {

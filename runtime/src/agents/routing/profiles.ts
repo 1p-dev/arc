@@ -170,6 +170,9 @@ export function resolveProfileEntryThinking(
     }
     for (const entry of profile.models) {
       const parsed = splitTrailingThinkingLevel(entry);
+      if (parsed.invalidThinking !== undefined || parsed.invalidHarness !== undefined) {
+        continue;
+      }
       const bare = splitTrailingAuthProfile(parsed.ref).model.trim();
       const entrySlash = bare.indexOf("/");
       if (entrySlash <= 0 || entrySlash >= bare.length - 1) {

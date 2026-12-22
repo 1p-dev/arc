@@ -24,6 +24,12 @@ import {
   type GatewayRemoteCredentialPrecedence,
 } from "./credentials.js";
 import {
+  isLoopbackGatewayUrl,
+  isPreConnectHandshakeTimeoutClose,
+  LOOPBACK_HANDSHAKE_RETRY_BACKOFF_MS,
+  LOOPBACK_HANDSHAKE_RETRY_MAX,
+} from "./handshake-retry.js";
+import {
   CLI_DEFAULT_OPERATOR_SCOPES,
   resolveLeastPrivilegeOperatorScopesForMethod,
   type OperatorScope,
@@ -85,6 +91,7 @@ const defaultGatewayCallDeps = {
   resolveConfigPath,
   resolveStateDir,
   loadGatewayTlsRuntime,
+  handshakeRetryBackoffMs: LOOPBACK_HANDSHAKE_RETRY_BACKOFF_MS,
 };
 const gatewayCallDeps = {
   ...defaultGatewayCallDeps,
@@ -98,6 +105,8 @@ export const __testing = {
     gatewayCallDeps.resolveConfigPath = deps?.resolveConfigPath ?? defaultGatewayCallDeps.resolveConfigPath;
     gatewayCallDeps.resolveStateDir = deps?.resolveStateDir ?? defaultGatewayCallDeps.resolveStateDir;
     gatewayCallDeps.loadGatewayTlsRuntime = deps?.loadGatewayTlsRuntime ?? defaultGatewayCallDeps.loadGatewayTlsRuntime;
+    gatewayCallDeps.handshakeRetryBackoffMs =
+      deps?.handshakeRetryBackoffMs ?? defaultGatewayCallDeps.handshakeRetryBackoffMs;
   },
   setCreateGatewayClientForTests(createGatewayClient?: typeof defaultCreateGatewayClient): void {
     gatewayCallDeps.createGatewayClient = createGatewayClient ?? defaultGatewayCallDeps.createGatewayClient;
@@ -109,6 +118,7 @@ export const __testing = {
     gatewayCallDeps.resolveConfigPath = defaultGatewayCallDeps.resolveConfigPath;
     gatewayCallDeps.resolveStateDir = defaultGatewayCallDeps.resolveStateDir;
     gatewayCallDeps.loadGatewayTlsRuntime = defaultGatewayCallDeps.loadGatewayTlsRuntime;
+    gatewayCallDeps.handshakeRetryBackoffMs = defaultGatewayCallDeps.handshakeRetryBackoffMs;
   },
 };
 
@@ -841,6 +851,8 @@ function ensureGatewaySupportsRequiredMethods(params: {
   }
 }
 
+class PreConnectHandshakeTimeoutError extends Error {}
+
 async function executeGatewayRequestWithScopes<T>(params: {
   opts: CallGatewayBaseOptions;
   scopes: OperatorScope[];
@@ -856,6 +868,7 @@ async function executeGatewayRequestWithScopes<T>(params: {
   return await new Promise<T>((resolve, reject) => {
     let settled = false;
     let ignoreClose = false;
+    let helloAccepted = false;
     const stop = (err?: Error, value?: T) => {
       if (settled) {
         return;
@@ -888,6 +901,9 @@ async function executeGatewayRequestWithScopes<T>(params: {
       minProtocol: opts.minProtocol ?? PROTOCOL_VERSION,
       maxProtocol: opts.maxProtocol ?? PROTOCOL_VERSION,
       onHelloOk: async (hello) => {
+        // Flip BEFORE any request frame is sent so a post-connect close can never retry
+        // a request that may already have been dispatched or processed.
+        helloAccepted = true;
         try {
           ensureGatewaySupportsRequiredMethods({
             requiredMethods: opts.requiredMethods,
@@ -913,7 +929,12 @@ async function executeGatewayRequestWithScopes<T>(params: {
         }
         ignoreClose = true;
         client.stop();
-        stop(new Error(formatGatewayCloseError(code, reason, params.connectionDetails)));
+        const message = formatGatewayCloseError(code, reason, params.connectionDetails);
+        const closeError =
+          !helloAccepted && isPreConnectHandshakeTimeoutClose(code, reason)
+            ? new PreConnectHandshakeTimeoutError(message)
+            : new Error(message);
+        stop(closeError);
       },
     });
 
@@ -955,17 +976,31 @@ async function callGatewayWithScopes<T = Record<string, unknown>>(
   const url = connectionDetails.url;
   const tlsFingerprint = await resolveGatewayTlsFingerprint({ opts, context, url });
   const { token, password } = resolvedCredentials;
-  return await executeGatewayRequestWithScopes<T>({
-    opts,
-    scopes,
-    url,
-    token,
-    password,
-    tlsFingerprint,
-    timeoutMs,
-    safeTimerTimeoutMs,
-    connectionDetails,
-  });
+  const maxAttempts = isLoopbackGatewayUrl(url) ? 1 + LOOPBACK_HANDSHAKE_RETRY_MAX : 1;
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await executeGatewayRequestWithScopes<T>({
+        opts,
+        scopes,
+        url,
+        token,
+        password,
+        tlsFingerprint,
+        timeoutMs,
+        safeTimerTimeoutMs,
+        connectionDetails,
+      });
+    } catch (err) {
+      if (err instanceof PreConnectHandshakeTimeoutError && attempt + 1 < maxAttempts) {
+        const backoffMs = gatewayCallDeps.handshakeRetryBackoffMs;
+        if (backoffMs > 0) {
+          await new Promise<void>((resolve) => setTimeout(resolve, backoffMs));
+        }
+        continue;
+      }
+      throw err;
+    }
+  }
 }
 
 export async function callGatewayScoped<T = Record<string, unknown>>(opts: CallGatewayScopedOptions): Promise<T> {

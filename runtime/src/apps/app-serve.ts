@@ -15,10 +15,10 @@
  *   lets only the UI's own origin frame it.
  * - A page gets the instance id and the SDK in its head (`app-head.ts`); `__sdk.js`, in any folder of the app, is
  *   the shipped SDK (`runtime/assets/apps/sdk.js`), never a file of the app's own. Shipped `__ui/` files
- *   (`APP_UI_FILES` in `app-ui-assets.ts`: `org-chart.js`/`.css`, `chat-thread.js`/`.css`) are served in the same way,
- *   loaded by the page's own tags, with a content-hash `ETag` and `Cache-Control: private, no-cache` (304 on matching
- *   `If-None-Match`) so reloads don't re-transfer ~430 KB while keeping every security header (`CSP`, `nosniff`) and
- *   leaving every file of the app's own on `Cache-Control: no-store`.
+ *   (`APP_UI_FILES` in `app-ui-assets.ts`: `org-chart.js`/`.css`) are served in the same way, loaded by the page's own
+ *   tags, with a content-hash `ETag` and `Cache-Control: private, no-cache` (304 on matching `If-None-Match`) so
+ *   reloads don't re-transfer the shipped bundle while keeping every security header (`CSP`, `nosniff`) and leaving
+ *   every file of the app's own on `Cache-Control: no-store`.
  * - GET and HEAD only.
  */
 

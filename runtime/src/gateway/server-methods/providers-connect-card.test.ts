@@ -358,6 +358,21 @@ describe("providers.available, the connectable list", () => {
     expect(byId.get(api)).not.toHaveProperty("description");
   });
 
+  it("a router row's new account serves no image generation; the custom endpoint's still does", async () => {
+    state.plugins = [{ id: "cliproxy", label: "CLIProxyAPI", authKinds: ["api_key"] }];
+    const [okay, payload] = await call("providers.available", {});
+    expect(okay).toBe(true);
+    const rows = (payload as { providers: Array<Record<string, unknown>> }).providers;
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    const router = byId.get("cliproxy")?.newAccount as { key: { serves: string[] }; signIn: { serves: string[] } };
+    // The catalogue alone would say a key on an unlisted provider makes images; a router connection never does.
+    expect(newAccountPreview("cliproxy").key.serves).toContain("image-generation");
+    expect(router.key.serves).toEqual(["chat"]);
+    expect(router.signIn.serves).not.toContain("image-generation");
+    expect(byId.get("custom")?.newAccount).toEqual(newAccountPreview("custom"));
+    expect(newAccountPreview("custom").key.serves).toContain("image-generation");
+  });
+
   it("forwards extension provenance and description on providers.available rows when supplied", async () => {
     state.plugins = [
       {

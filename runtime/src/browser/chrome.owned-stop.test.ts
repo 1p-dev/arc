@@ -16,7 +16,18 @@ const processMocks = vi.hoisted(() => ({
   readOwner: vi.fn(),
   isAlive: vi.fn(),
   groupHasLive: vi.fn(),
+  readScopeUnit: vi.fn(),
+  stopScope: vi.fn<(scopeUnit: string) => Promise<boolean>>(async () => true),
 }));
+
+vi.mock("./chrome-scope.js", async (importOriginal) => {
+  const original = await importOriginal<typeof import("./chrome-scope.js")>();
+  return {
+    ...original,
+    readProcessBrowserScopeUnit: processMocks.readScopeUnit,
+    stopBrowserSystemdScope: processMocks.stopScope,
+  };
+});
 
 vi.mock("./chrome.process-singleton.js", async (importOriginal) => {
   const original = await importOriginal<typeof import("./chrome.process-singleton.js")>();
@@ -31,6 +42,7 @@ vi.mock("./chrome.process-singleton.js", async (importOriginal) => {
 let closeOwnedChromeByCdp: typeof import("./chrome.js").closeOwnedChromeByCdp;
 let isOwnedChromeByCdp: typeof import("./chrome.js").isOwnedChromeByCdp;
 let stopPlayerOneChrome: typeof import("./chrome.js").stopPlayerOneChrome;
+let reapUntrackedBrowserProfiles: typeof import("./server-lifecycle.js").reapUntrackedBrowserProfiles;
 
 async function withOwnedChromeCdpServer(params: {
   browserPid?: number;
@@ -117,6 +129,7 @@ async function withOwnedChromeCdpServer(params: {
 
 beforeEach(async () => {
   ({ closeOwnedChromeByCdp, isOwnedChromeByCdp, stopPlayerOneChrome } = await import("./chrome.js"));
+  ({ reapUntrackedBrowserProfiles } = await import("./server-lifecycle.js"));
   processMocks.ownerPid = 42;
   processMocks.alivePids.clear();
   processMocks.alivePids.add(42);
@@ -129,6 +142,10 @@ beforeEach(async () => {
   processMocks.groupHasLive.mockReset();
   // No process table by default: the group signal alone decides, as off Linux.
   processMocks.groupHasLive.mockReturnValue(null);
+  processMocks.readScopeUnit.mockReset();
+  processMocks.readScopeUnit.mockReturnValue(undefined);
+  processMocks.stopScope.mockReset();
+  processMocks.stopScope.mockResolvedValue(true);
 });
 
 afterEach(() => {
@@ -430,5 +447,183 @@ describe("owned Chromium recovery", () => {
     });
 
     expect(closeCalls).toBe(0);
+  });
+
+  it("does not stop the systemd scope when CDP close and root SIGTERM exit cleanly", async () => {
+    const platformDescriptor = Object.getOwnPropertyDescriptor(process, "platform");
+    Object.defineProperty(process, "platform", { value: "linux" });
+    let alive = true;
+    const killSpy = vi.spyOn(process, "kill").mockImplementation(((pid: number, signal?: NodeJS.Signals | number) => {
+      if (signal === "SIGTERM" && pid === processMocks.ownerPid) {
+        alive = false;
+        processMocks.alivePids.clear();
+        return true;
+      }
+      if (signal === 0 && alive) {
+        return true;
+      }
+      const err = new Error("process exited") as NodeJS.ErrnoException;
+      err.code = "ESRCH";
+      throw err;
+    }) as typeof process.kill);
+    processMocks.readOwner.mockReturnValue(null);
+
+    try {
+      const running: RunningChrome = {
+        pid: processMocks.ownerPid,
+        exe: { kind: "chromium", path: "/usr/bin/chromium" },
+        userDataDir: "/tmp/owned-profile",
+        cdpPort: 18891,
+        startedAt: Date.now(),
+        scopeUnit: "player-one-browser-player-one-a1b2c3d4.scope",
+        proc: {
+          exitCode: null,
+          signalCode: null,
+          kill: vi.fn(),
+        } as unknown as RunningChrome["proc"],
+      };
+
+      await stopPlayerOneChrome(running, 200);
+
+      expect(killSpy).toHaveBeenCalledWith(processMocks.ownerPid, "SIGTERM");
+      expect(killSpy).not.toHaveBeenCalledWith(-processMocks.ownerPid, "SIGKILL");
+      expect(processMocks.stopScope).not.toHaveBeenCalled();
+    } finally {
+      if (platformDescriptor) {
+        Object.defineProperty(process, "platform", platformDescriptor);
+      }
+    }
+  });
+
+  it("stops the systemd scope only on SIGKILL escalation after root SIGTERM fails to stop the tree", async () => {
+    const platformDescriptor = Object.getOwnPropertyDescriptor(process, "platform");
+    Object.defineProperty(process, "platform", { value: "linux" });
+    let alive = true;
+    const events: string[] = [];
+    vi.spyOn(process, "kill").mockImplementation(((pid: number, signal?: NodeJS.Signals | number) => {
+      if (signal === "SIGTERM" || signal === "SIGKILL") {
+        events.push(`${pid}:${signal}`);
+      }
+      if (signal === 0 && alive) {
+        return true;
+      }
+      if (signal === 0) {
+        const err = new Error("process exited") as NodeJS.ErrnoException;
+        err.code = "ESRCH";
+        throw err;
+      }
+      return true;
+    }) as typeof process.kill);
+    processMocks.readOwner.mockReturnValue(null);
+    processMocks.stopScope.mockImplementation(async (unit: string) => {
+      events.push(`scope-stop:${unit}`);
+      alive = false;
+      processMocks.alivePids.clear();
+      return true;
+    });
+
+    try {
+      const running: RunningChrome = {
+        pid: processMocks.ownerPid,
+        exe: { kind: "chromium", path: "/usr/bin/chromium" },
+        userDataDir: "/tmp/owned-profile",
+        cdpPort: 18892,
+        startedAt: Date.now(),
+        scopeUnit: "player-one-browser-player-one-deadbeef.scope",
+        proc: {
+          exitCode: null,
+          signalCode: null,
+          kill: vi.fn(),
+        } as unknown as RunningChrome["proc"],
+      };
+
+      await stopPlayerOneChrome(running, 60);
+
+      expect(events).toEqual([
+        `${processMocks.ownerPid}:SIGTERM`,
+        `${-processMocks.ownerPid}:SIGKILL`,
+        "scope-stop:player-one-browser-player-one-deadbeef.scope",
+      ]);
+    } finally {
+      if (platformDescriptor) {
+        Object.defineProperty(process, "platform", platformDescriptor);
+      }
+    }
+  });
+
+  it("reaps a surviving scoped orphan at startup through stopBrowserSystemdScope on SIGKILL escalation even if root exits on Browser.close", async () => {
+    const scopeUnit = "player-one-browser-owned-orphan12.scope";
+    const events: string[] = [];
+    let rootExited = false;
+    processMocks.readScopeUnit.mockImplementation((pid: number) => {
+      // Simulate /proc/<rootPid>/cgroup disappearing as soon as Browser.close kills the root.
+      events.push(`read-scope:${pid}:${rootExited ? "gone" : "alive"}`);
+      return rootExited ? undefined : scopeUnit;
+    });
+    vi.spyOn(process, "kill").mockImplementation(((pid: number, signal?: NodeJS.Signals | number) => {
+      if (signal === "SIGTERM" || signal === "SIGKILL") {
+        events.push(`${pid}:${signal}`);
+      }
+      if (signal === "SIGKILL") {
+        processMocks.alivePids.delete(pid);
+      }
+      return true;
+    }) as typeof process.kill);
+    processMocks.stopScope.mockImplementation(async (unit: string) => {
+      events.push(`scope-stop:${unit}`);
+      processMocks.alivePids.clear();
+      return true;
+    });
+
+    await withOwnedChromeCdpServer({
+      onClose: () => {
+        events.push("Browser.close");
+        // Root exits cleanly on Browser.close, but renderer 43 hangs in the scope.
+        rootExited = true;
+        processMocks.alivePids.delete(42);
+      },
+      run: async (baseUrl) => {
+        const cdpPort = Number(new URL(baseUrl).port);
+        await reapUntrackedBrowserProfiles({
+          resolved: {
+            enabled: true,
+            evaluateEnabled: true,
+            controlPort: 18791,
+            cdpPortRangeStart: 18800,
+            cdpPortRangeEnd: 18899,
+            cdpProtocol: "http",
+            cdpHost: "127.0.0.1",
+            cdpIsLoopback: true,
+            remoteCdpTimeoutMs: 1500,
+            remoteCdpHandshakeTimeoutMs: 3000,
+            color: "#FF4500",
+            headless: true,
+            noSandbox: true,
+            attachOnly: false,
+            defaultProfile: "owned",
+            profiles: {
+              owned: {
+                cdpPort,
+                cdpUrl: baseUrl,
+                userDataDir: "/tmp/owned-profile",
+                driver: "player-one",
+                color: "#FF4500",
+              },
+            },
+            idleFailsafe: { enabled: true, idleMs: 3_600_000 },
+            extraArgs: [],
+          },
+          onWarn: vi.fn(),
+        });
+      },
+    });
+
+    expect(events).toEqual([
+      "read-scope:42:alive",
+      "Browser.close",
+      "43:SIGTERM",
+      "43:SIGKILL",
+      `scope-stop:${scopeUnit}`,
+    ]);
   });
 });
