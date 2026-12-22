@@ -11,8 +11,13 @@
  *
  * Operations:
  *   - get: return current operator config
- *   - set: merge operator-owned channel targets and/or routing
- *   - clear: remove operator-owned targets and routing for a channel
+ *   - set: merge operator-owned channel targets and/or routing. A set that
+ *     would remove or change a target the operator verified waits for the
+ *     operator's yes on the same card as clear.
+ *   - clear: remove operator-owned targets and routing for a channel. Targets
+ *     the operator verified are removed only on the operator's yes on a card
+ *     (`policy/take-on-card.ts`): an agent must not quietly drop the
+ *     operator's own alert channels.
  *   - test: send a fixed test message on one channel, to check the channel
  *     is configured and delivering. It carries no text of the caller's and is
  *     not a way to message the operator: that is operator_notify or
@@ -35,10 +40,14 @@ import { readOperatorChannelConfig, writeOperatorChannelConfig } from "../../../
 import { agentVerifier } from "../../../flowdown/runtime/contacts.js";
 import {
   canonicalizeOperatorRouting,
+  extractNotificationTargetFields,
   mergeOperatorRouting,
+  normalizeNotificationChannelId,
   readNotificationChannelDeclaration,
 } from "../../../notifications/index.js";
 import { textFromUnknown } from "../../../shared/unknown-text.js";
+import { visibleOnCard } from "../policy/card-text.js";
+import { raiseTakeOnCardPending, type TakeOnCardPendingDeps } from "../policy/take-on-card.js";
 
 const OperatorChannelConfigInput = {
   type: "object",
@@ -90,7 +99,141 @@ async function writeConfig(c: ConfigShape, agentId: string | undefined): Promise
   await writeOperatorChannelConfig(c, undefined, { verifiedBy: agentVerifier(agentId) });
 }
 
-export function createOperatorChannelConfigTool(agentId?: string, sessionKey?: string) {
+/** The config with one channel's targets and routing removed. */
+function withoutChannel(config: ConfigShape, channelId: string): ConfigShape {
+  const channels = { ...config.channels };
+  delete channels[channelId];
+  const routing: Record<string, string[]> = {};
+  for (const [k, v] of Object.entries(canonicalizeOperatorRouting(config.routing))) {
+    routing[k] = v.filter((c) => c !== channelId);
+  }
+  return { channels, routing };
+}
+
+/** The card's sentence for clearing a channel the operator verified. */
+export function clearChannelCardLine(agentId: string | undefined, channelId: string, targets: number): string {
+  return (
+    `Let agent "${visibleOnCard(agentId ?? "unknown")}" remove your "${visibleOnCard(channelId)}" alert channel ` +
+    `(${targets} target${targets === 1 ? "" : "s"} you verified)? Alerts will stop going there.`
+  );
+}
+
+/** A target as the store reads it: its address, and its other fields as one comparable string. */
+function storedFields(channelId: string, target: OperatorChannelTarget): { address: string; rest: string } | null {
+  const fields = extractNotificationTargetFields(channelId, target, readNotificationChannelDeclaration(channelId));
+  if (!fields) {
+    return null;
+  }
+  const meta = fields.targetMetadata
+    ? Object.entries(fields.targetMetadata).toSorted(([a], [b]) => a.localeCompare(b))
+    : null;
+  return { address: fields.address, rest: JSON.stringify([fields.account, fields.label, meta]) };
+}
+
+/**
+ * The operator-verified targets `next` would remove or change, per channel, read as the store reads them (by address,
+ * `writeOperatorChannelConfig`). `before.channels` holds only targets the operator verified. A target survives only if
+ * every target `next` gives at its address has its fields unchanged: the store restamps a changed row as the agent's,
+ * so it stops being the operator's, even when an unchanged copy is sent beside it.
+ */
+function droppedOperatorTargets(before: ConfigShape, next: ConfigShape): Record<string, number> {
+  const dropped: Record<string, number> = {};
+  for (const [channelId, targets] of Object.entries(before.channels)) {
+    const sent = (next.channels[channelId] ?? []).map((t) => storedFields(channelId, t));
+    let lost = 0;
+    for (const target of targets) {
+      const want = storedFields(channelId, target);
+      if (!want) {
+        continue;
+      }
+      const same = sent.filter((f) => f?.address === want.address);
+      if (same.length === 0 || same.some((f) => f?.rest !== want.rest)) {
+        lost += 1;
+      }
+    }
+    if (lost > 0) {
+      dropped[channelId] = lost;
+    }
+  }
+  return dropped;
+}
+
+/** The card's sentence for a set that removes or changes targets the operator verified. */
+export function setChannelsCardLine(agentId: string | undefined, dropped: Record<string, number>): string {
+  const count = Object.values(dropped).reduce((a, b) => a + b, 0);
+  const names = Object.keys(dropped)
+    .map((c) => `"${visibleOnCard(c)}"`)
+    .join(", ");
+  return (
+    `Let agent "${visibleOnCard(agentId ?? "unknown")}" remove or change ${count} alert target${count === 1 ? "" : "s"} ` +
+    `you verified on ${names}? Alerts may stop going there.`
+  );
+}
+
+export function createOperatorChannelConfigTool(
+  agentId?: string,
+  sessionKey?: string,
+  opts: { runId?: string; card?: TakeOnCardPendingDeps } = {},
+) {
+  /**
+   * Raise the take-on card for a change to targets the operator verified and answer at once. On the operator's yes
+   * the change is built again on the config as it is then, and written only if the operator's targets are still as
+   * the card showed them.
+   */
+  async function askOnCard(ask: {
+    line: string;
+    what: string;
+    asked: ConfigShape;
+    build: (now: ConfigShape) => ConfigShape;
+    pending: string;
+    result?: Record<string, unknown>;
+  }) {
+    const raised = await raiseTakeOnCardPending(
+      {
+        line: ask.line,
+        turn: {
+          sessionKey: sessionKey ?? null,
+          agentId: agentId ?? null,
+          ...(opts.runId ? { runId: opts.runId } : {}),
+        },
+        ...(agentId ? { agentId } : {}),
+      },
+      async (answer) => {
+        if (answer !== "yes") {
+          return {
+            event: answer === "expired" ? "expired" : "denied",
+            text:
+              answer === "expired"
+                ? `The operator did not answer the card in time. Nothing was changed in ${ask.what}.`
+                : `The operator said no on the card. Nothing was changed in ${ask.what}.`,
+          };
+        }
+        const now = await readConfig();
+        if (JSON.stringify(now.channels) !== JSON.stringify(ask.asked.channels)) {
+          return {
+            event: "denied",
+            text: `The operator said yes on the card, but ${ask.what} changed since you asked, so nothing was changed. Check with action=get before asking again.`,
+          };
+        }
+        await writeConfig(ask.build(now), agentId);
+        return {
+          event: "completed",
+          text: `The operator said yes on the card, and the change to ${ask.what} is made. Continue the task.`,
+        };
+      },
+      opts.card,
+    );
+    if (!raised.ok) {
+      return err(raised.error === "busy" ? "operator_busy" : "operator_unavailable", raised.message);
+    }
+    return ok({
+      ...ask.result,
+      pending: true,
+      approvalId: raised.approvalId,
+      message: `${ask.pending}; nothing is changed until they say yes. Carry on with the rest of your work: you will be told in this chat when they answer. Do not ask again meanwhile.`,
+    });
+  }
+
   return {
     name: "operator_channel_config",
     label: "Configure Operator Channels",
@@ -113,39 +256,63 @@ export function createOperatorChannelConfigTool(agentId?: string, sessionKey?: s
           const incomingChannels = (params.channels ?? {}) as Record<string, unknown>;
           const incomingRouting = (params.routing ?? {}) as Record<string, string[]>;
 
-          const merged: Record<string, OperatorChannelTarget[]> = { ...config.channels };
-          for (const [chId, value] of Object.entries(incomingChannels)) {
-            if (value === null) {
-              delete merged[chId];
-            } else if (Array.isArray(value)) {
-              merged[chId] = value
-                .filter((v): v is Record<string, unknown> => v !== null && typeof v === "object")
-                .map(coerceTarget);
-            } else if (value && typeof value === "object") {
-              merged[chId] = [coerceTarget(value as Record<string, unknown>)];
+          const build = (base: ConfigShape): ConfigShape => {
+            const merged: Record<string, OperatorChannelTarget[]> = { ...base.channels };
+            for (const [rawId, value] of Object.entries(incomingChannels)) {
+              // Keyed as the store keys it, so "Telegram" cannot change the operator's "telegram" targets unseen.
+              const chId = normalizeNotificationChannelId(rawId) || rawId;
+              if (value === null) {
+                delete merged[chId];
+              } else if (Array.isArray(value)) {
+                merged[chId] = value
+                  .filter((v): v is Record<string, unknown> => v !== null && typeof v === "object")
+                  .map(coerceTarget);
+              } else if (value && typeof value === "object") {
+                merged[chId] = [coerceTarget(value as Record<string, unknown>)];
+              }
             }
-          }
+            return { channels: merged, routing: mergeOperatorRouting(base.routing, incomingRouting) };
+          };
 
-          const newRouting = mergeOperatorRouting(config.routing, incomingRouting);
-          const next: ConfigShape = { channels: merged, routing: newRouting };
-          await writeConfig(next, agentId);
-          return ok({ ...next, message: "Operator channel config updated." });
+          const next = build(config);
+          const dropped = droppedOperatorTargets(config, next);
+          if (Object.keys(dropped).length === 0) {
+            await writeConfig(next, agentId);
+            return ok({ ...next, message: "Operator channel config updated." });
+          }
+          // Removing or changing targets the operator verified waits for their yes, as clear does.
+          return await askOnCard({
+            line: setChannelsCardLine(agentId, dropped),
+            what: "the alert channels",
+            asked: config,
+            build,
+            pending: `This change removes or changes targets the operator verified (${Object.keys(dropped).join(", ")}), so I asked the operator on a card`,
+          });
         }
 
         case "clear": {
-          const channelId = params.channel as string | undefined;
+          // Keyed as the store keys it, so "Telegram" finds the operator's "telegram" targets.
+          const rawChannel = typeof params.channel === "string" ? params.channel : "";
+          const channelId = normalizeNotificationChannelId(rawChannel);
           if (!channelId) {
             return err("missing_param", "channel is required for action=clear");
           }
-          const newChannels = { ...config.channels };
-          delete newChannels[channelId];
-          const newRouting: Record<string, string[]> = {};
-          for (const [k, v] of Object.entries(canonicalizeOperatorRouting(config.routing))) {
-            newRouting[k] = v.filter((c) => c !== channelId);
+          // `config.channels` holds only rows the operator verified, so any targets here are theirs: removing them
+          // waits for the operator's yes on a card. With none, there is no verified target to ask about.
+          const asked = config.channels[channelId] ?? [];
+          if (asked.length === 0) {
+            const next = withoutChannel(config, channelId);
+            await writeConfig(next, agentId);
+            return ok({ removed: channelId, ...next });
           }
-          const next: ConfigShape = { channels: newChannels, routing: newRouting };
-          await writeConfig(next, agentId);
-          return ok({ removed: channelId, ...next });
+          return await askOnCard({
+            line: clearChannelCardLine(agentId, channelId, asked.length),
+            what: `the "${channelId}" channel`,
+            asked: config,
+            build: (now) => withoutChannel(now, channelId),
+            result: { channel: channelId },
+            pending: `The "${channelId}" channel holds targets the operator verified, so I asked the operator on a card to remove it`,
+          });
         }
 
         case "test": {
