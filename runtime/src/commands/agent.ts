@@ -1832,6 +1832,8 @@ async function agentCommandInternalAdmitted(
           data: {
             phase: "error",
             error: acpError.message,
+            // The harness client's own words for a mid-turn end, which the lead's notice carries.
+            ...(acpError.endReason ? { harnessEndReason: acpError.endReason } : {}),
             endedAt: Date.now(),
           },
         });

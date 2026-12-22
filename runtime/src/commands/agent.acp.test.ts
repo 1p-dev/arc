@@ -597,6 +597,48 @@ describe("agentCommand ACP runtime routing", () => {
     });
   });
 
+  it("puts a harness's structured end reason on its lifecycle error, and none for a plain failure", async () => {
+    await withAcpSessionEnvInfo(async () => {
+      const { AcpRuntimeError: RuntimeError } = await import("../acp/runtime/errors.js");
+      const errors: Array<Record<string, unknown>> = [];
+      const stopAgent = onAgentEvent((event) => {
+        if (event.stream === "lifecycle" && event.data.phase === "error") {
+          errors.push(event.data);
+        }
+      });
+      try {
+        mockAcpManager({
+          runTurn: vi.fn(async () => {
+            throw new RuntimeError(
+              "ACP_TURN_FAILED",
+              "Claude Code ended mid-turn: the link to Sidekick on Box was lost.",
+              {
+                endReason: "the link to Sidekick on Box was lost",
+              },
+            );
+          }),
+        });
+        await expect(
+          agentCommand({ message: "lost turn", sessionKey: "agent:codex:acp:test", runId: "acp-lost-run" }, runtime),
+        ).rejects.toMatchObject({ code: "ACP_TURN_FAILED" });
+        mockAcpManager({
+          runTurn: vi.fn(async () => {
+            throw new Error("x ended mid-turn: the link to Sidekick on Box was lost.");
+          }),
+        });
+        await expect(
+          agentCommand({ message: "plain turn", sessionKey: "agent:codex:acp:test", runId: "acp-plain-run" }, runtime),
+        ).rejects.toMatchObject({ code: "ACP_TURN_FAILED" });
+      } finally {
+        stopAgent();
+      }
+
+      expect(errors).toHaveLength(2);
+      expect(errors[0]?.harnessEndReason).toBe("the link to Sidekick on Box was lost");
+      expect(errors[1]).not.toHaveProperty("harnessEndReason");
+    });
+  });
+
   it("persists a failed ACP user turn before its terminal lifecycle error", async () => {
     await withAcpSessionEnvInfo(async ({ storePath }) => {
       mockAcpManager({

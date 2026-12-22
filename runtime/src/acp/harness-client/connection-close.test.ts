@@ -10,7 +10,7 @@ import type { AcpChannel, AcpTransport } from "./transport.js";
 type Event = string;
 
 /** An adapter in memory: it answers ACP as `options` say and records, in order, what it was sent and the stop. */
-function adapter(options: { close: boolean; answerClose: boolean }) {
+function adapter(options: { close: boolean; answerClose: boolean; describeEnd?: () => string | undefined }) {
   const events: Event[] = [];
   const toClient = new TransformStream<Uint8Array, Uint8Array>();
   const clientWriter = toClient.writable.getWriter();
@@ -53,6 +53,7 @@ function adapter(options: { close: boolean; answerClose: boolean }) {
     stdin,
     stdout: toClient.readable,
     exited,
+    ...(options.describeEnd ? { describeEnd: options.describeEnd } : {}),
     stop: async () => {
       events.push("stop");
       await clientWriter.close().catch(() => {});
@@ -144,5 +145,35 @@ describe("a harness connection whose RPC peer closes before the process exits", 
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(connection.alive).toBe(false);
     expect(events).toEqual(["initialize"]);
+  });
+});
+
+describe("a harness connection whose process ends on its own", () => {
+  /** Ends the adapter's process mid-turn and answers the reason a listening session hears. */
+  async function lostReason(options: { code: number | null; describeEnd?: () => string | undefined }) {
+    const { transport, exitChannelOnly } = adapter({
+      close: true,
+      answerClose: true,
+      ...(options.describeEnd ? { describeEnd: options.describeEnd } : {}),
+    });
+    const connection = await connect(transport);
+    const reasons: string[] = [];
+    connection.listen("s-1", { update: () => {}, lost: (reason) => reasons.push(reason), readOnly: true });
+    exitChannelOnly(options.code);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    return reasons;
+  }
+
+  it("names the transport's reason when it gives one, such as a lost Sidekick link", async () => {
+    expect(await lostReason({ code: null, describeEnd: () => "the link to Sidekick on Sam's Mac was lost" })).toEqual([
+      "the link to Sidekick on Sam's Mac was lost",
+    ]);
+  });
+
+  it("keeps the exit-code wording byte for byte where the transport has nothing to add", async () => {
+    expect(await lostReason({ code: null })).toEqual(["the adapter exited (code none)"]);
+    expect(await lostReason({ code: 1 })).toEqual(["the adapter exited (code 1)"]);
+    expect(await lostReason({ code: 1, describeEnd: () => undefined })).toEqual(["the adapter exited (code 1)"]);
+    expect(await lostReason({ code: null, describeEnd: () => undefined })).toEqual(["the adapter exited (code none)"]);
   });
 });
