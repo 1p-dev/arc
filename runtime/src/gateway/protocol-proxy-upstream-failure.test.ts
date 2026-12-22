@@ -1,6 +1,7 @@
 /**
  * Fixture tests for upstream failure preservation on the protocol proxy raw-call path:
- * upstream HTTP status, semantic reason, redacted body excerpt, and 429 + Retry-After passthrough.
+ * upstream HTTP status, semantic reason, provider error code, and 429 + Retry-After passthrough. The
+ * failure line never carries the upstream's own error text, which can quote what a person sent.
  */
 import { IncomingMessage, type ServerResponse } from "node:http";
 import { Socket } from "node:net";
@@ -204,6 +205,9 @@ function failedCallLines(): string[] {
   return logger.warn.mock.calls.map((call) => String(call[0])).filter((line) => line.includes("raw proxy call failed"));
 }
 
+/** Words an upstream might quote back from the person's message. */
+const QUOTED_MESSAGE = "please book the zanzibar trip for my sister";
+
 const originalFetch = globalThis.fetch;
 
 beforeEach(() => {
@@ -222,7 +226,7 @@ describe("protocol proxy upstream failure preservation (fixtures)", () => {
       type: "error",
       error: {
         type: "rate_limit_error",
-        message: `Too many requests for Bearer ${UPSTREAM_SECRET}. Retry-After: 45`,
+        message: `Too many requests for Bearer ${UPSTREAM_SECRET}: "${QUOTED_MESSAGE}". Retry-After: 45`,
       },
     });
     const failedMessage = errorAssistant(`429 ${rawBody}`);
@@ -251,8 +255,11 @@ describe("protocol proxy upstream failure preservation (fixtures)", () => {
     expect(line).toContain("profile=kimi:default");
     expect(line).toContain("upstreamStatus=429");
     expect(line).toContain("reason=rate_limit");
+    expect(line).toContain("code=rate_limit_error");
     expect(line).not.toContain("reason=unknown");
     expect(line).not.toContain(UPSTREAM_SECRET);
+    expect(line).not.toContain("Too many requests");
+    expect(line).not.toContain(QUOTED_MESSAGE);
   });
 
   it("captures HTTP Retry-After header from live fetch on upstream 429 even when pi-ai drops headers", async () => {
@@ -301,10 +308,9 @@ describe("protocol proxy upstream failure preservation (fixtures)", () => {
     expect(line).not.toContain("reason=unknown");
   });
 
-  it("logs upstream 401 as upstreamStatus=401 reason=auth, redacts secrets, caps body, and keeps 502 client status", async () => {
-    const longNoise = "x".repeat(600);
+  it("logs upstream 401 as upstreamStatus=401 reason=auth, leaves out the error text, and keeps 502 client status", async () => {
     const failedMessage = errorAssistant(
-      `401 {"type":"error","error":{"type":"authentication_error","message":"Invalid API key ${UPSTREAM_SECRET} ${longNoise}"}}`,
+      `401 {"type":"error","error":{"type":"authentication_error","message":"Invalid API key ${UPSTREAM_SECRET} for: ${QUOTED_MESSAGE}"}}`,
     );
     inference.run.mockReturnValue(fakeEventStream({ result: failedMessage }));
 
@@ -321,10 +327,10 @@ describe("protocol proxy upstream failure preservation (fixtures)", () => {
     expect(line).toContain("reason=auth");
     expect(line).not.toContain("reason=unknown");
     expect(line).not.toContain(UPSTREAM_SECRET);
-    const bodyMatch = /body=("(?:[^"\\]|\\.)*")/.exec(line);
-    expect(bodyMatch).not.toBeNull();
-    const loggedBody = JSON.parse(bodyMatch![1]) as string;
-    expect(loggedBody.length).toBeLessThanOrEqual(301);
+    expect(line).toContain("code=authentication_error");
+    expect(line).not.toContain("Invalid API key");
+    expect(line).not.toContain(QUOTED_MESSAGE);
+    expect(line).not.toContain("body=");
   });
 
   it("logs upstream 500 as upstreamStatus=500 reason=upstream_5xx and keeps 502 client status", async () => {
@@ -344,7 +350,8 @@ describe("protocol proxy upstream failure preservation (fixtures)", () => {
     expect(line).toBeDefined();
     expect(line).toContain("upstreamStatus=500");
     expect(line).toContain("reason=upstream_5xx");
-    expect(line).toContain("Internal server error");
+    expect(line).toContain("code=api_error");
+    expect(line).not.toContain("Internal server error");
     expect(line).not.toContain("reason=unknown");
   });
 
@@ -365,6 +372,8 @@ describe("protocol proxy upstream failure preservation (fixtures)", () => {
     expect(line).toBeDefined();
     expect(line).toContain("upstreamStatus=-");
     expect(line).toContain("reason=network_error:ECONNRESET");
+    expect(line).not.toContain("fetch failed");
+    expect(line).not.toContain("read ECONNRESET");
     expect(line).not.toContain("reason=unknown");
   });
 
@@ -408,8 +417,8 @@ describe("protocol proxy upstream failure preservation (fixtures)", () => {
     }
   });
 
-  it("redacts bearer tokens and API keys in direct recordProxyCall failure bodies before capping", () => {
-    const secretNearCap = `${"a".repeat(290)} Bearer sk-ant-api03-secretvalue1234567890abcdef`; // secret-scan-ok: test fixture, not a credential
+  it("keeps a direct recordProxyCall failure body out of the line, tokens and words alike", () => {
+    const failureBody = `${QUOTED_MESSAGE} Bearer sk-ant-api03-secretvalue1234567890abcdef`; // secret-scan-ok: test fixture, not a credential
     recordProxyCall({
       apiKey: API_KEY,
       resolved: resolvedKimi() as unknown as Parameters<typeof recordProxyCall>[0]["resolved"],
@@ -420,16 +429,43 @@ describe("protocol proxy upstream failure preservation (fixtures)", () => {
         status: 429,
         destination: "https://api.kimi.com",
         profileId: "kimi:default",
-        body: secretNearCap,
+        body: failureBody,
       },
     });
     const [line] = failedCallLines();
     expect(line).toContain("upstreamStatus=429");
     expect(line).toContain("reason=rate_limit");
     expect(line).not.toContain("secretvalue1234567890abcdef");
+    expect(line).not.toContain(QUOTED_MESSAGE);
   });
 
-  it("redacts API keys placed in error.code as well as body", () => {
+  it("never lets an error's own name or code carry text into the reason", () => {
+    const failWith = (error: Error) =>
+      recordProxyCall({
+        apiKey: API_KEY,
+        resolved: resolvedKimi() as unknown as Parameters<typeof recordProxyCall>[0]["resolved"],
+        outcome: "error",
+        streaming: false,
+        startedAt: Date.now(),
+        failure: { profileId: "kimi:default", error },
+      });
+    failWith(Object.assign(new Error("failed"), { name: "ProviderError", code: QUOTED_MESSAGE }));
+    failWith(Object.assign(new Error("failed"), { name: QUOTED_MESSAGE }));
+    failWith(Object.assign(new Error("failed"), { name: "ProviderError", code: "stream_closed" }));
+    // Refused before anything was sent: the same check holds.
+    failWith(Object.assign(new Error("failed"), { name: "ProtocolRequestError", code: QUOTED_MESSAGE }));
+
+    const lines = failedCallLines();
+    expect(lines.map((line) => /reason=(.*)$/.exec(line)?.[1])).toEqual([
+      "ProviderError:[redacted]",
+      "[redacted]",
+      "ProviderError:stream_closed",
+      "ProtocolRequestError:[redacted]",
+    ]);
+    expect(lines.join("\n")).not.toContain("zanzibar");
+  });
+
+  it("redacts API keys placed in error.code, and leaves out the message beside it", () => {
     const fiftyOneCharKey = "sk-kimi-1234567890abcdef1234567890abcdef12345678901"; // secret-scan-ok: test fixture, not a credential
     expect(fiftyOneCharKey.length).toBe(51);
 
@@ -469,6 +505,7 @@ describe("protocol proxy upstream failure preservation (fixtures)", () => {
       expect(line).not.toContain(UPSTREAM_SECRET);
       expect(line).not.toContain(fiftyOneCharKey);
       expect(line).not.toContain("1234567890abcdef");
+      expect(line).not.toContain("invalid key");
     }
   });
 
