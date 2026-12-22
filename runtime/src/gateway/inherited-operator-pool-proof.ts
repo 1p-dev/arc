@@ -16,7 +16,8 @@
  *   lock, only if the row is still the same unmarked inherited row), so the
  *   choice survives the parent being deleted or moved later.
  * - A parent whose pool an agent picked, or that doesn't cover children: no
- *   operator choice to keep, so the project's rule applies, with no notice.
+ *   operator choice to keep; an older chat keeps its pool and any other follows
+ *   the project's rule, told either way.
  * - Nothing proves it (the parent is gone, now uses another pool, or records
  *   no one as having picked it): the mark is not guessed. When a turn is about
  *   to pay and the project sets the pool aside, the operator is told once (a
@@ -173,7 +174,7 @@ export function isChatMadeBeforeMark(
   sessionKey: string | undefined,
   deps: ChatDatingDeps,
 ): boolean {
-  if (row.importedAt !== undefined) {
+  if (row.importedAt !== undefined || row.poolInheritedAt !== undefined) {
     return false;
   }
   const since = Date.parse(deps.markSince() ?? "");
@@ -426,12 +427,18 @@ export async function reportUnprovenInheritedPool(
   deps: UnprovenPoolReportDeps,
   inFlight: Set<string> = new Set(),
 ): Promise<void> {
-  if (report.proof.kind === "not_operator" && !report.kept) {
-    // The project's rule, as designed, for a chat not dated as old.
+  // Told once per chat, pool and outcome (a chat told it keeps a pool is told
+  // again if it later moves), and once per place: the chat and the Inbox are
+  // each tried every time until each is written, and recorded apart.
+  const onceKey = `pool-${report.kept ? "kept" : "moved"}:${report.sessionKey}:${report.poolId}`;
+  const chatKey = `${onceKey}:chat`;
+  const inboxKey = `${onceKey}:inbox`;
+  if (inFlight.has(onceKey)) {
     return;
   }
-  const onceKey = `pool-set-aside:${report.sessionKey}:${report.poolId}`;
-  if (inFlight.has(onceKey) || deps.isClaimed(onceKey)) {
+  const chatOwed = !deps.isClaimed(chatKey);
+  const inboxOwed = !deps.isClaimed(inboxKey);
+  if (!chatOwed && !inboxOwed) {
     return;
   }
   const outside = poolOutsideProject(report.sessionKey, report.poolId, deps);
@@ -447,26 +454,29 @@ export async function reportUnprovenInheritedPool(
       project: deps.projectName(outside.projectId),
       cause: causeOf(report.proof),
     };
-    const saidInChat = deps.notifyChat({
-      sessionKey: report.sessionKey,
-      text: report.kept ? keptPoolChatText(parts) : movedPoolChatText(parts),
-      idempotencyKey: onceKey,
-    });
-    if (!saidInChat) {
-      // Both are owed; nothing is claimed, so the next paying turn tries again.
-      return;
+    if (chatOwed) {
+      const saidInChat = deps.notifyChat({
+        sessionKey: report.sessionKey,
+        text: report.kept ? keptPoolChatText(parts) : movedPoolChatText(parts),
+        idempotencyKey: chatKey,
+      });
+      if (saidInChat) {
+        deps.claim(chatKey);
+      }
     }
-    await deps.notify({
-      sessionKey: report.sessionKey,
-      dedupeKey: onceKey,
-      message: report.kept ? keptPoolInboxText(parts) : movedPoolInboxText(parts),
-    });
-    deps.claim(onceKey);
-    const cause = report.proof.kind === "not_operator" ? "not_operator" : report.proof.cause;
-    const parentKey = report.proof.kind === "unproven" ? report.proof.parentKey : undefined;
-    deps.warn(
-      `evt=inherited-pool-${report.kept ? "kept" : "set-aside"} session=${report.sessionKey} pool=${report.poolId} project=${outside.projectId} cause=${cause}${parentKey ? ` parent=${parentKey}` : ""}`,
-    );
+    if (inboxOwed) {
+      await deps.notify({
+        sessionKey: report.sessionKey,
+        dedupeKey: inboxKey,
+        message: report.kept ? keptPoolInboxText(parts) : movedPoolInboxText(parts),
+      });
+      deps.claim(inboxKey);
+      const cause = report.proof.kind === "not_operator" ? "not_operator" : report.proof.cause;
+      const parentKey = report.proof.kind === "unproven" ? report.proof.parentKey : undefined;
+      deps.warn(
+        `evt=inherited-pool-${report.kept ? "kept" : "set-aside"} session=${report.sessionKey} pool=${report.poolId} project=${outside.projectId} cause=${cause}${parentKey ? ` parent=${parentKey}` : ""}`,
+      );
+    }
   } finally {
     inFlight.delete(onceKey);
   }
@@ -560,13 +570,13 @@ export function createInheritedOperatorPoolProver(
   const marksInFlight = new Set<string>();
   const reportsInFlight = new Set<string>();
   return {
-    prove: (row) => {
+    prove: (row, options) => {
       const poolId = normalizePoolRuleRef(row.poolId);
       const starter = starterKeyOf(row);
       const cacheKey = row.sessionId && poolId ? `${row.sessionId}\u0000${poolId}\u0000${starter ?? ""}` : undefined;
       const at = now();
       const cached = cacheKey ? cache.get(cacheKey) : undefined;
-      if (cached && at - cached.at < INHERITED_POOL_PROOF_TTL_MS) {
+      if (cached && !options?.fresh && at - cached.at < INHERITED_POOL_PROOF_TTL_MS) {
         return cached.proof;
       }
       const proof = proveInheritedOperatorPool(row, deps);

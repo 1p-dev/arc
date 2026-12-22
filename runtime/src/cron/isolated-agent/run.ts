@@ -41,6 +41,7 @@ import {
   sessionRowRoutingPoolInput,
 } from "../../agents/routing/active-pool.js";
 import { logJobIgnoresSubagentsModel, logModelRouteDecision } from "../../agents/routing/decision-log.js";
+import { notePayingTurnPool } from "../../agents/routing/session-pool-rule.js";
 import { holdRunOperatorText, RUN_OPERATOR_WORDS_WHERE } from "../../agents/run-operator-text.js";
 import { countActiveDescendantRunsSince, listDescendantRunsForRequester } from "../../agents/subagent-registry.js";
 import { resolveAttemptThinking } from "../../agents/thinking-resolution.js";
@@ -465,8 +466,7 @@ export async function runCronIsolatedAgentTurn(params: {
       agentId,
       sessionKey: agentSessionKey,
       fromScheduler: params.messageOrigin !== "hook",
-      // A scheduled run about to pay: reports an unproven inherited pool on an older child chat.
-      ...sessionRowRoutingPoolInput(cronSession.sessionEntry, { sessionKey: agentSessionKey }),
+      ...sessionRowRoutingPoolInput(cronSession.sessionEntry),
       ...(sessionProjectId ? { projectId: sessionProjectId } : {}),
     }),
     payload: params.job.payload,
@@ -476,6 +476,9 @@ export async function runCronIsolatedAgentTurn(params: {
   if (!resolvedModelSelection.ok) {
     return { status: "error", error: resolvedModelSelection.error };
   }
+  // A scheduled run about to pay: an older child chat's proven inherited pool
+  // gets its mark, and an unproven one its one notice, before the run starts.
+  notePayingTurnPool(cronSession.sessionEntry, { sessionKey: agentSessionKey });
   const effectiveTurnPoolId = resolvedModelSelection.route
     ? resolvedModelSelection.route.poolId
     : (() => {

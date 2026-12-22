@@ -64,8 +64,8 @@ import { resolveAgentProjectScope } from "../agent-project-scope.js";
 import type { HaltedInput } from "../halted-inputs.js";
 import { harnessDriverStamp, isAuthorizedAcpSession } from "../harness-permissions/index.js";
 import { type HelperStarterAuthority, stampHelperOwnerAuthority } from "../helper-owner-authority.js";
-import { resolveInheritedPoolIdForChild } from "../routing/active-pool.js";
-import { rowPoolInheritedFromOperator, sessionRowPoolInput } from "../routing/session-pool-rule.js";
+import { childStartBlockedByUnconfirmedPool, resolveInheritedPoolIdForChild } from "../routing/active-pool.js";
+import { rowPoolInheritedFromOperator } from "../routing/session-pool-rule.js";
 import type { ApplySessionHandOver, HandOverNotes } from "../session-hand-over-apply.js";
 import type { HaltedWake } from "../session-wakes.js";
 import { resolveSubagentReach, type SubagentReach } from "../subagent-reach.js";
@@ -850,7 +850,14 @@ async function createTeamChatSession(params: {
         return undefined;
       }
     })();
-    if (sessionRowPoolInput(startParent).sessionPoolProofUnreadable) {
+    const startProjectId = (() => {
+      try {
+        return params.projectId ?? getSessionProjectId(parentKey)?.trim();
+      } catch {
+        return undefined;
+      }
+    })();
+    if (childStartBlockedByUnconfirmedPool(startParent, startProjectId)) {
       throw new Error(
         "The pool of the chat starting this one can't be confirmed right now (its starting chat couldn't be read), so nothing was started. Try again.",
       );

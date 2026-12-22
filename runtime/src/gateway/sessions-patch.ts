@@ -1094,6 +1094,7 @@ export async function applySessionsPatchToStore(params: {
       delete next.poolId;
       delete next.poolAssignedBy;
       delete next.poolInheritedFromOperator;
+      delete next.poolInheritedAt;
       delete next.poolCoversChildren;
     } else if (rawPool !== undefined) {
       let normalizedPoolId: string;
@@ -1212,6 +1213,14 @@ export async function applySessionsPatchToStore(params: {
       }
       next.poolId = normalizedPoolId;
       next.poolAssignedBy = assignedBy;
+      // When this build wrote the inherited pool: such a row was made after the
+      // operator-cover mark existed, whatever its key's catalogue row says
+      // (a key reused after its old chat was deleted keeps that row's createdAt).
+      if (assignedBy === "inherited") {
+        next.poolInheritedAt = now;
+      } else {
+        delete next.poolInheritedAt;
+      }
       if (assignedBy === "inherited" && verifiedInheritedFromOperator) {
         next.poolInheritedFromOperator = true;
       } else {
@@ -1234,6 +1243,7 @@ export async function applySessionsPatchToStore(params: {
       return invalid("agents cannot change poolAssignedBy directly");
     }
     delete next.poolInheritedFromOperator;
+    delete next.poolInheritedAt;
     if (patch.poolAssignedBy === null) {
       delete next.poolAssignedBy;
     } else if (patch.poolAssignedBy !== undefined && next.poolId) {

@@ -33,6 +33,7 @@ import {
   type ChatDatingDeps,
   isChatMadeBeforeMark,
   readRowStrict,
+  reportUnprovenInheritedPool,
   type ReadRowStrictDeps,
   type UnprovenPoolReportDeps,
 } from "./inherited-operator-pool-proof.js";
@@ -530,7 +531,7 @@ describe("a chat made before the mark existed (C)", () => {
 });
 
 describe("what an older chat's kept pool is good for", () => {
-  const OLD = dating({ [CHILD]: MADE_BEFORE });
+  const OLD: ChatDatingDeps = { ...dating({ [CHILD]: MADE_BEFORE }), keyOfSessionId: () => CHILD };
 
   it("covers the chat's own runs, never a child: no mark passed on, no card skipped", () => {
     register(
@@ -580,7 +581,7 @@ describe("what an older chat's kept pool is good for", () => {
 });
 
 describe("the notice in the chat", () => {
-  it("raises no Inbox entry and claims nothing when the chat's notice can't be written, then tries again", async () => {
+  it("still raises the Inbox entry once when the chat's notice fails, and retries only the chat's", async () => {
     const report = reportDeps();
     report.notifyChat.mockReturnValueOnce(false);
     register({}, report);
@@ -588,14 +589,24 @@ describe("the notice in the chat", () => {
 
     resolveForRow(child, "proj-studio", { sessionKey: CHILD });
     await settle();
-    expect(report.notify).not.toHaveBeenCalled();
-    expect(report.claimed.size).toBe(0);
+    expect(report.notify).toHaveBeenCalledTimes(1);
+    expect([...report.claimed]).toEqual([`pool-moved:${CHILD}:client-b:inbox`]);
 
     resolveForRow(child, "proj-studio", { sessionKey: CHILD });
     await settle();
     expect(report.notifyChat).toHaveBeenCalledTimes(2);
     expect(report.notify).toHaveBeenCalledTimes(1);
-    expect(report.claimed.size).toBe(1);
+    expect(report.claimed.size).toBe(2);
+  });
+
+  it("tells a chat again when it moves after it was told it keeps its pool", async () => {
+    const report = reportDeps();
+    const proof = { kind: "unproven" as const, cause: "parent_gone" as const, parentKey: PARENT };
+    await reportUnprovenInheritedPool({ sessionKey: CHILD, poolId: "client-b", proof, kept: true }, report);
+    await reportUnprovenInheritedPool({ sessionKey: CHILD, poolId: "client-b", proof, kept: false }, report);
+    expect(report.notify).toHaveBeenCalledTimes(2);
+    expect(noticeAt(report, 0).message).toContain("keeps paying");
+    expect(noticeAt(report, 1).message).toContain("moved from pool");
   });
 });
 
@@ -634,7 +645,7 @@ describe("dating a chat", () => {
     expect(noticeAt(report).message).toContain("moved from pool Client B to Studio");
   });
 
-  it("counts a chat as not dated when a date can't be read", async () => {
+  it("stops the turn when a date can't be read, telling no one", async () => {
     const report = reportDeps();
     const failing: ChatDatingDeps = {
       markSince: () => {
@@ -644,7 +655,55 @@ describe("dating a chat", () => {
       keyOfSessionId: () => CHILD,
     };
     register({}, report, undefined, undefined, failing);
-    expect(resolveForRow(subagentChild074(PARENT), "proj-studio", { sessionKey: CHILD }).poolId).toBe("studio");
+    // Not a reason to move the chat: the turn stops, paying from nothing.
+    expect(resolveForRow(subagentChild074(PARENT), "proj-studio", { sessionKey: CHILD }).poolId).toBe(
+      UNREADABLE_ACTIVE_POOL_ID,
+    );
+    await settle();
+    expect(report.notify).not.toHaveBeenCalled();
+  });
+});
+
+describe("review fixes", () => {
+  const UNREADABLE_PROJECT: ActivePoolResolutionDeps = {
+    ...POOL_DEPS,
+    readProjectPoolPolicyStrict: () => ({ status: "unavailable", error: "1p.db locked" }),
+  };
+
+  it("pays from nothing when the project's pools can't be read and the chat's inherited pool is unmarked", () => {
+    register({ [PARENT]: operatorParent("studio") });
+    const resolved = resolveActivePoolForContext(
+      { ...sessionRowPoolInput(subagentChild074(PARENT)), agentId: "main", projectId: "proj-studio" },
+      UNREADABLE_PROJECT,
+    );
+    expect(resolved.poolId).toBe(UNREADABLE_ACTIVE_POOL_ID);
+  });
+
+  it("keeps the fenced Default for any other chat when the project's pools can't be read", () => {
+    const resolved = resolveActivePoolForContext({ agentId: "main", projectId: "proj-studio" }, UNREADABLE_PROJECT);
+    expect(resolved).toMatchObject({ poolId: DEFAULT_ACCOUNT_POOL_ID, storeUnavailableFenced: true });
+  });
+
+  it("never dates a row whose inherited pool this build wrote, even on a reused key", () => {
+    const reused = { ...subagentChild074(PARENT), poolInheritedAt: Date.parse(MADE_AFTER) } as SessionEntry;
+    expect(
+      isChatMadeBeforeMark(reused, CHILD, {
+        markSince: () => MARK_SINCE,
+        createdAtOf: () => MADE_BEFORE,
+        keyOfSessionId: () => CHILD,
+      }),
+    ).toBe(false);
+  });
+
+  it("reads the parents fresh on a paying turn, so the operator's change within 30 s counts", () => {
+    const rows: Record<string, SessionEntry | Error> = { [PARENT]: operatorParent() };
+    const clock = 1_000;
+    const { readRow } = register(rows, reportDeps(), () => clock);
+    const child = subagentChild074(PARENT);
+    expect(rowPoolInheritedFromOperator(child)).toBe(true);
+    rows[PARENT] = { ...operatorParent(), poolAssignedBy: "agent" } as SessionEntry;
+    expect(sessionRowPoolInput(child, { sessionKey: CHILD }).sessionPoolInheritedFromOperator).toBeUndefined();
+    expect(readRow).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -823,7 +882,7 @@ describe("telling the operator", () => {
 
     expect(report.notify).toHaveBeenCalledTimes(1);
     const notice = noticeAt(report);
-    expect(notice).toMatchObject({ sessionKey: CHILD, dedupeKey: `pool-set-aside:${CHILD}:client-b` });
+    expect(notice).toMatchObject({ sessionKey: CHILD, dedupeKey: `pool-moved:${CHILD}:client-b:inbox` });
     expect(notice.message).toContain('"Quarterly numbers" moved from pool Client B to Studio');
     expect(notice.message).toContain("no longer exists");
     expect(notice.message).toContain("set its pool to Client B");
@@ -831,7 +890,7 @@ describe("telling the operator", () => {
     // The chat says so itself, once, before the inbox entry is raised.
     expect(report.notifyChat).toHaveBeenCalledTimes(1);
     expect(report.notifyChat.mock.calls[0]).toEqual([
-      expect.objectContaining({ sessionKey: CHILD, idempotencyKey: `pool-set-aside:${CHILD}:client-b` }),
+      expect.objectContaining({ sessionKey: CHILD, idempotencyKey: `pool-moved:${CHILD}:client-b:chat` }),
     ]);
     expect(String((report.notifyChat.mock.calls[0] as [{ text: string }])[0].text)).toContain(
       "now pays from pool Studio, not Client B",
@@ -847,12 +906,16 @@ describe("telling the operator", () => {
 
     resolveForRow(child, "proj-studio", { sessionKey: CHILD });
     await settle();
-    expect(report.claimed.size).toBe(0);
+    // The chat was told; only the Inbox entry is still owed.
+    expect([...report.claimed]).toEqual([`pool-moved:${CHILD}:client-b:chat`]);
     resolveForRow(child, "proj-studio", { sessionKey: CHILD });
     await settle();
 
     expect(report.notify).toHaveBeenCalledTimes(2);
-    expect([...report.claimed]).toEqual([`pool-set-aside:${CHILD}:client-b`]);
+    expect([...report.claimed].toSorted()).toEqual([
+      `pool-moved:${CHILD}:client-b:chat`,
+      `pool-moved:${CHILD}:client-b:inbox`,
+    ]);
   });
 
   it("says nothing when the pool is only read, not paid from", async () => {
@@ -880,14 +943,19 @@ describe("telling the operator", () => {
     expect(noticeAt(report).message).toContain("has no record of who chose its pool");
   });
 
-  it("says nothing for a parent whose pool an agent picked, or when the project allows the pool", async () => {
+  it("tells an undated chat that moves off a pool an agent picked, and says nothing when the project allows the pool", async () => {
     const report = reportDeps();
     register({ [PARENT]: { ...operatorParent(), poolAssignedBy: "agent" } as SessionEntry }, report);
-    resolveForRow(subagentChild074(PARENT), "proj-studio", { sessionKey: CHILD });
-    register({}, report);
+    expect(resolveForRow(subagentChild074(PARENT), "proj-studio", { sessionKey: CHILD }).poolId).toBe("studio");
+    await settle();
+    expect(report.notify).toHaveBeenCalledTimes(1);
+    expect(noticeAt(report).message).toContain("chosen by an agent");
+
+    const allowed = reportDeps();
+    register({}, allowed);
     resolveForRow(subagentChild074(PARENT, "studio"), "proj-studio", { sessionKey: CHILD });
     await settle();
-    expect(report.notify).not.toHaveBeenCalled();
+    expect(allowed.notify).not.toHaveBeenCalled();
   });
 
   it("says nothing for an unreadable parent", async () => {
@@ -909,7 +977,8 @@ describe("telling the operator", () => {
 
   it("doesn't tell him again once a notice was raised, even from a new process", async () => {
     const report = reportDeps();
-    report.claimed.add(`pool-set-aside:${TEAM_CHILD}:client-b`);
+    report.claimed.add(`pool-moved:${TEAM_CHILD}:client-b:chat`);
+    report.claimed.add(`pool-moved:${TEAM_CHILD}:client-b:inbox`);
     register({}, report);
     sessionRowPoolInput(teammate074(PARENT), { sessionKey: TEAM_CHILD });
     await settle();

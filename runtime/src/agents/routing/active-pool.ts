@@ -58,6 +58,7 @@ import {
   normalizePoolRuleRef,
   resolveSessionPoolChoice,
   resolvedPoolOfRoute,
+  rowPoolChainUnreadable,
   sessionRowPoolInput,
   sessionRowRoutingPoolInput,
 } from "./session-pool-rule.js";
@@ -269,10 +270,15 @@ export function resolveActivePoolForContext(
   );
 
   if (choice.kind === "unreadable") {
-    if (choice.inheritedProofUnreadable) {
-      // The chain proving the chat's inherited pool couldn't be read: no pool at
-      // all, not Default, so nothing later (a pinned model, a follow-up, a side
-      // run, a new child) can read a real pool by its id and pay from it.
+    const unmarkedInherited =
+      Boolean(params.sessionPoolId?.trim()) &&
+      params.sessionPoolAssignedBy === "inherited" &&
+      !params.sessionPoolInheritedFromOperator;
+    if (choice.inheritedProofUnreadable || (choice.source === "project" && unmarkedInherited)) {
+      // The chain proving the chat's inherited pool, or its project's pools,
+      // couldn't be read: no pool at all, not Default, so nothing later (a
+      // pinned model, a follow-up, a side run, a new child) can read a real pool
+      // by its id and pay from it. Other chats keep the fenced Default below.
       log.warn(
         `evt=active-pool-inherited-proof-unread project=${projectId}${choice.error ? ` error=${choice.error}` : ""}`,
       );
@@ -317,6 +323,42 @@ export function resolveActivePoolForContext(
     source: "default",
     exists: true,
   };
+}
+
+/**
+ * May this chat start a child now? Not when its inherited pool can't be
+ * confirmed (its parent chain couldn't be read) and its project would set that
+ * pool aside: the child's pool would be a guess. A project that allows the
+ * pool, or a chain that reads, lets the start through. An unreadable project
+ * refuses too.
+ */
+export function childStartBlockedByUnconfirmedPool(
+  parentRow: SessionRowPoolFields | null | undefined,
+  projectId: string | undefined,
+  deps?: Pick<ActivePoolResolutionDeps, "readProjectPoolPolicyStrict" | "readAgentPoolStrict" | "isPoolFenceSeen">,
+): boolean {
+  if (!parentRow?.poolId?.trim() || !rowPoolChainUnreadable(parentRow)) {
+    return false;
+  }
+  let setAside = false;
+  const choice = resolveSessionPoolChoice(
+    {
+      sessionPoolId: parentRow.poolId,
+      sessionPoolAssignedBy: "inherited",
+      projectId: projectId?.trim() || DEFAULT_PROJECT_ID,
+    },
+    {
+      readProjectPoolPolicyStrict: deps?.readProjectPoolPolicyStrict ?? readProjectPoolPolicyStrict,
+      readAgentPoolStrict: deps?.readAgentPoolStrict ?? readAgentPoolStrict,
+      isPoolFenceSeen: deps?.isPoolFenceSeen ?? isPoolFenceSeen,
+      onPoolIgnored: (event) => {
+        if (event.tier === "session") {
+          setAside = true;
+        }
+      },
+    },
+  );
+  return setAside || (choice.kind === "unreadable" && choice.source === "project");
 }
 
 /**

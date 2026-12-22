@@ -60,6 +60,11 @@ function readSessionPoolEntry(sessionKey: string, agentId: string): SessionRowPo
         sessionId: entry.sessionId,
         ...(entry.spawnedBy ? { spawnedBy: entry.spawnedBy } : {}),
         ...(entry.parentSessionKey ? { parentSessionKey: entry.parentSessionKey } : {}),
+        // A restored chat never counts as old, and a harness row reads its stored mark only.
+        ...(entry.importedAt !== undefined ? { importedAt: entry.importedAt } : {}),
+        ...(entry.poolInheritedAt !== undefined ? { poolInheritedAt: entry.poolInheritedAt } : {}),
+        ...(entry.acp ? { acp: entry.acp } : {}),
+        ...(entry.sessionTarget ? { sessionTarget: entry.sessionTarget } : {}),
       }
     : undefined;
 }

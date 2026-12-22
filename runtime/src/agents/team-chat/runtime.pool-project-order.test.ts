@@ -259,8 +259,10 @@ describe("teammate action=start records child project before sessions.patch pool
 
   describe("an older child chat starting a teammate", () => {
     const GRANDPARENT = "agent:main:aa:grandparent";
+    const unreadableKeys = new Set<string>();
     afterEach(() => {
       setInheritedOperatorPoolProver(undefined);
+      unreadableKeys.clear();
     });
 
     function oldStarterOnAgentPickedPool() {
@@ -281,7 +283,14 @@ describe("teammate action=start records child project before sessions.patch pool
       } as SessionEntry;
       setInheritedOperatorPoolProver(
         createInheritedOperatorPoolProver(
-          { readRow: (key) => store[key] },
+          {
+            readRow: (key) => {
+              if (unreadableKeys.has(key)) {
+                throw new Error("sessions.db locked");
+              }
+              return store[key];
+            },
+          },
           undefined,
           { write: async () => false },
           {
@@ -303,6 +312,19 @@ describe("teammate action=start records child project before sessions.patch pool
       const childKey = (result.details as { sessionKey: string }).sessionKey;
       expect(store[childKey]?.poolId).not.toBe("client-b");
       expect(store[childKey]?.poolInheritedFromOperator).toBeUndefined();
+    });
+
+    it("refuses the start, before sessions.create, when the old starter's chain can't be read", async () => {
+      oldStarterOnAgentPickedPool();
+      unreadableKeys.add(GRANDPARENT);
+      const { run, callGateway, deliver } = makeRuntime();
+
+      const result = await run({ action: "start", agentId: "researcher", message: "Should not start" });
+
+      expect(result.details).toMatchObject({ status: "error" });
+      expect(String((result.details as { error?: string }).error)).toContain("can't be confirmed");
+      expect(callGateway).not.toHaveBeenCalled();
+      expect(deliver).not.toHaveBeenCalled();
     });
 
     it("asks the operator when the start names the pool the starter only keeps because it's old", async () => {

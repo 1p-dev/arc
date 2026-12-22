@@ -4,7 +4,6 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions.js";
-import { createInheritedOperatorPoolProver } from "../gateway/inherited-operator-pool-proof.js";
 import { validateSessionsPatchParams } from "../gateway/protocol/index.js";
 import { applySessionsPatchToStore } from "../gateway/sessions-patch.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
@@ -328,7 +327,10 @@ describe("spawnSubagentDirect inherits parent pool and project in safe order", (
       setInheritedOperatorPoolProver(undefined);
     });
 
-    function registerProver(dates: { old: boolean }) {
+    // Loaded here, not at the top: importing the gateway's prover module first
+    // loads the session helpers before this file's mocks apply.
+    async function registerProver(dates: { old: boolean }) {
+      const { createInheritedOperatorPoolProver } = await import("../gateway/inherited-operator-pool-proof.js");
       setInheritedOperatorPoolProver(
         createInheritedOperatorPoolProver(
           {
@@ -364,7 +366,7 @@ describe("spawnSubagentDirect inherits parent pool and project in safe order", (
     }
 
     it("doesn't pass a pool it only keeps because it's old on to its child, nor mark it", async () => {
-      registerProver({ old: true });
+      await registerProver({ old: true });
       oldChildOf({ poolAssignedBy: "agent" });
 
       const result = await spawnSubagentDirect({ task: "Child of an old chat" }, { agentSessionKey: REQUESTER });
@@ -376,7 +378,7 @@ describe("spawnSubagentDirect inherits parent pool and project in safe order", (
     });
 
     it("passes a proven operator pool on, with the mark", async () => {
-      registerProver({ old: true });
+      await registerProver({ old: true });
       oldChildOf({ poolAssignedBy: "operator" });
 
       const result = await spawnSubagentDirect({ task: "Child of a proven chat" }, { agentSessionKey: REQUESTER });
@@ -387,8 +389,20 @@ describe("spawnSubagentDirect inherits parent pool and project in safe order", (
       expect(child?.poolInheritedFromOperator).toBe(true);
     });
 
+    it("refuses an old chat's start too when its chain can't be read, though its own runs keep the pool", async () => {
+      await registerProver({ old: true });
+      oldChildOf({ poolAssignedBy: "operator" });
+      store[GRANDPARENT] = { ...store[GRANDPARENT], __unreadable: true } as unknown as SessionEntry;
+
+      const result = await spawnSubagentDirect({ task: "Should not start" }, { agentSessionKey: REQUESTER });
+
+      expect(result.status).toBe("error");
+      expect(result.error).toContain("can't be confirmed");
+      expect(callGatewayMock).not.toHaveBeenCalled();
+    });
+
     it("refuses the start, creating nothing, when the parent's chain can't be read", async () => {
-      registerProver({ old: false });
+      await registerProver({ old: false });
       oldChildOf({ poolAssignedBy: "operator" });
       store[GRANDPARENT] = { ...store[GRANDPARENT], __unreadable: true } as unknown as SessionEntry;
 

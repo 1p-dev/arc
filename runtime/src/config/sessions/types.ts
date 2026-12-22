@@ -625,6 +625,12 @@ export type SessionEntry = {
    */
   importedAt?: number;
   /**
+   * When `sessions.patch` wrote this row's inherited pool. Its presence says the
+   * row was made after the operator-cover mark existed, so it is never dated as
+   * older (`gateway/inherited-operator-pool-proof.ts`). Cleared with the pool.
+   */
+  poolInheritedAt?: number;
+  /**
    * Whether an explicit session `poolId` propagates to spawned child sessions/teammates.
    * `false` means "this chat/task only" (set from a `pool-assign` card with `coversChildren: false`).
    * Absent or `true` propagates to children.

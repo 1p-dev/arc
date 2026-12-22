@@ -28,6 +28,7 @@
 
 import type { SessionPoolAssignedBy } from "../../config/sessions/types.js";
 import type { ProjectPoolPolicyReadResult } from "../../projects/pool-read.js";
+import { isAcpSessionKey } from "../../sessions/session-key-utils.js";
 import { type AgentPoolReadResult, DEFAULT_ACCOUNT_POOL_ID, normalizeAccountPoolId } from "./pools-store.js";
 
 export type ResolvedPoolSource = "session_explicit" | "session_inherited" | "agent" | "project" | "default";
@@ -61,6 +62,8 @@ export type SessionRowPoolFields = {
   parentSessionKey?: string;
   /** Set when the chat was restored from a backup: its catalogue keeps an older creation time. */
   importedAt?: number;
+  /** When this build wrote the inherited pool; such a row is never dated as older. */
+  poolInheritedAt?: number;
   /** A coding-harness session's runtime meta; such a row reads its stored mark only. */
   acp?: unknown;
   /** Where the session runs; a harness target reads its stored mark only. */
@@ -104,15 +107,15 @@ export type InheritedOperatorPoolProof =
  * - proven: kept, and the mark written on a paying turn;
  * - not proven, chat made before the mark existed (`isOldChat`): kept, as it
  *   always was, and the operator told once;
- * - not proven, chat not dated as old: the project's rule (the pool is set
- *   aside where the project doesn't allow it), and the chat and the operator
- *   told once; a parent the agent picked is the project's rule with no notice;
+ * - not proven, chat not dated as old (an agent's pick included): the
+ *   project's rule (the pool is set aside where the project doesn't allow it),
+ *   and the chat and the operator told once;
  * - unreadable: an old chat keeps its pool for that turn; any other stops.
  */
 export type InheritedPoolOutcome = "keep_proven" | "keep_old" | "project_rule" | "stop";
 
 export type InheritedOperatorPoolProver = {
-  prove: (row: SessionRowPoolFields) => InheritedOperatorPoolProof;
+  prove: (row: SessionRowPoolFields, options?: { fresh?: boolean }) => InheritedOperatorPoolProof;
   /** Was this chat made before the mark existed? `sessionKey` when the caller holds it. */
   isOldChat?: (row: SessionRowPoolFields, sessionKey?: string) => boolean;
   /**
@@ -153,7 +156,13 @@ export type SessionRowPoolTurn = { sessionKey: string };
  * stored mark or a real proof, which alone may be passed on to a child, stamped
  * as a mark, or stand in for the operator's card.
  */
-type RowPoolProvenance = { forOwnRuns: boolean; operatorChoice: boolean; proofUnreadable: boolean };
+type RowPoolProvenance = {
+  forOwnRuns: boolean;
+  operatorChoice: boolean;
+  proofUnreadable: boolean;
+  /** The parent chain couldn't be read, whatever the chat does for its own runs. */
+  chainUnreadable: boolean;
+};
 
 /** The one place that decides an older chat's unmarked inherited pool (see `InheritedPoolOutcome`). */
 export function inheritedPoolOutcome(proof: InheritedOperatorPoolProof, old: boolean): InheritedPoolOutcome {
@@ -168,38 +177,42 @@ export function inheritedPoolOutcome(proof: InheritedOperatorPoolProof, old: boo
 
 function rowPoolProvenance(row: SessionRowPoolFields, turn?: SessionRowPoolTurn): RowPoolProvenance {
   if (row.poolInheritedFromOperator) {
-    return { forOwnRuns: true, operatorChoice: true, proofUnreadable: false };
+    return { forOwnRuns: true, operatorChoice: true, proofUnreadable: false, chainUnreadable: false };
   }
   const prover = inheritedOperatorPoolProver;
   // A coding-harness session reads its stored mark only (`rowPoolMarkStored`),
   // known from its row (or from a turn's key, for a row read without its meta).
-  const harness = isHarnessRow(row) || (turn?.sessionKey ? /:acp:/i.test(turn.sessionKey) : false);
+  const harness = isHarnessRow(row) || (turn?.sessionKey ? isAcpSessionKey(turn.sessionKey) : false);
   if (row.poolAssignedBy !== "inherited" || !row.poolId?.trim() || !prover || harness) {
-    return { forOwnRuns: false, operatorChoice: false, proofUnreadable: false };
+    return { forOwnRuns: false, operatorChoice: false, proofUnreadable: false, chainUnreadable: false };
   }
   let proof: InheritedOperatorPoolProof;
   try {
-    proof = prover.prove(row);
+    // A turn about to pay reads the parents fresh, so a pool the operator just
+    // picked on a parent counts, and a stale proof never becomes a mark.
+    proof = prover.prove(row, { fresh: Boolean(turn?.sessionKey) });
   } catch {
     proof = { kind: "unreadable" };
   }
   let old = false;
+  let dateUnreadable = false;
   if (proof.kind !== "proven") {
     try {
       old = prover.isOldChat?.(row, turn?.sessionKey) === true;
     } catch {
-      // Not dated: the safe side.
-      old = false;
+      // A date that can't be read is no reason to move the chat: stop instead.
+      dateUnreadable = true;
     }
   }
-  const outcome = inheritedPoolOutcome(proof, old);
+  const outcome: InheritedPoolOutcome = dateUnreadable ? "stop" : inheritedPoolOutcome(proof, old);
   try {
     if (outcome === "keep_proven" && turn?.sessionKey && prover.markProven) {
       prover.markProven({ sessionKey: turn.sessionKey, row });
     } else if (
       turn?.sessionKey &&
       prover.reportUnproven &&
-      (proof.kind === "unproven" || (proof.kind === "not_operator" && old))
+      !dateUnreadable &&
+      (proof.kind === "unproven" || proof.kind === "not_operator")
     ) {
       prover.reportUnproven({ sessionKey: turn.sessionKey, row, proof, kept: outcome === "keep_old" });
     }
@@ -210,6 +223,7 @@ function rowPoolProvenance(row: SessionRowPoolFields, turn?: SessionRowPoolTurn)
     forOwnRuns: outcome === "keep_proven" || outcome === "keep_old",
     operatorChoice: outcome === "keep_proven",
     proofUnreadable: outcome === "stop",
+    chainUnreadable: proof.kind === "unreadable",
   };
 }
 
@@ -260,6 +274,26 @@ export function sessionRowPoolInputStored(row: SessionRowPoolFields | null | und
  */
 export function rowPoolKeptForOwnRuns(row: SessionRowPoolFields | null | undefined): boolean {
   return row ? rowPoolProvenance(row).forOwnRuns : false;
+}
+
+/**
+ * Can't this chat's inherited pool be confirmed right now (its parent chain
+ * couldn't be read)? Even an older chat that keeps the pool for its own runs
+ * mustn't start a child then: the child's pool would be a guess.
+ */
+export function rowPoolChainUnreadable(row: SessionRowPoolFields | null | undefined): boolean {
+  return row ? rowPoolProvenance(row).chainUnreadable : false;
+}
+
+/**
+ * A turn of `turn.sessionKey` is about to pay from this row: write a proven
+ * inherited pool's mark, or raise an unproven one's notice, as the row helpers
+ * do when given the turn. For a caller whose routing input was built earlier.
+ */
+export function notePayingTurnPool(row: SessionRowPoolFields | null | undefined, turn: SessionRowPoolTurn): void {
+  if (row?.poolId?.trim()) {
+    rowPoolProvenance(row, turn);
+  }
 }
 
 /** Extract a session row's pool and provenance for `resolveActivePoolForContext` / `HarnessPoolScope`. */

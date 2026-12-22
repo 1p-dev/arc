@@ -526,8 +526,6 @@ export async function adoptChatSession(input: AdoptChatSessionInput): Promise<Ad
           };
       // Drop redundant sessionFile so the canon resolver derives the path from sessionId.
       delete next.sessionFile;
-      // Its catalogue keeps the original creation time; this says it came back now.
-      next.importedAt = now;
       // Clear any stale deletedAt marker left from a prior soft-delete.
       delete (next as Record<string, unknown>).deletedAt;
 

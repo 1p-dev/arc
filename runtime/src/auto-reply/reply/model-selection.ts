@@ -25,7 +25,7 @@ import {
   type ResolvedPoolRef,
 } from "../../agents/routing/active-pool.js";
 import { logModelRouteDecision } from "../../agents/routing/decision-log.js";
-import { isPoolListFenced } from "../../agents/routing/pools-store.js";
+import { isPoolListFenced, UNREADABLE_ACCOUNT_POOL_ID } from "../../agents/routing/pools-store.js";
 import type { ResolvedRoute } from "../../agents/routing/router.js";
 import { resolveAttemptThinking } from "../../agents/thinking-resolution.js";
 import type { PlayerOneConfig } from "../../config/config.js";
@@ -568,7 +568,16 @@ export async function createModelSelectionState(params: {
     pinnedProfileId = params.route.primaryProfileId;
   }
 
-  if (sessionEntry && sessionStore && sessionKey && sessionEntry.authProfileOverride) {
+  // A turn stopped on no pool at all (its inherited pool can't be confirmed)
+  // leaves the chat's chosen account alone: it pays nothing, and the next turn
+  // may well read the pool again.
+  if (
+    sessionEntry &&
+    sessionStore &&
+    sessionKey &&
+    sessionEntry.authProfileOverride &&
+    activePoolId !== UNREADABLE_ACCOUNT_POOL_ID
+  ) {
     const { ensureAuthProfileStore } = await import("../../agents/auth-profiles.runtime.js");
     const store = ensureAuthProfileStore(undefined, {
       allowKeychainPrompt: false,
