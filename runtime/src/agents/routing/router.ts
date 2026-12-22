@@ -1,6 +1,6 @@
 import type { AvailabilityReasonCode, AvailabilityVerdict } from "../../canon/availability-verdict.js";
 import { isProviderSwitchedOff, resolveOperatorDisabledProviderIds } from "../../canon/availability.js";
-import { type ChainEntryHarness, splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
+import { type ChainEntryHarness, isChainEntryHarness, splitTrailingThinkingLevel } from "../../canon/chain-entry.js";
 import { isFixtureProvider } from "../../canon/fixture-providers.js";
 import { rowDropReason } from "../../canon/model-routability.js";
 import { isProviderExtensionInstalled } from "../../canon/provider-extension-installed.js";
@@ -24,6 +24,7 @@ import { ensureAuthProfileStore, withAuthProfileStoreReadScope } from "../auth-p
 import { providersWithStoredAccounts } from "../auth-profiles/stored-providers.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { createBatchAvailabilityEvaluator } from "../availability/evaluate.js";
+import { HARNESS_SCOPE_PREFIX } from "../harness-scope.js";
 import type { ModelInputType } from "../model-catalog.js";
 import { NEED_CHAIN_CAP, type NeedPick, type NeedPicked, pickChainEntries, pickFor } from "../model-picks.js";
 import { splitTrailingAuthProfile } from "../model-ref-profile.js";
@@ -74,6 +75,7 @@ import {
   listAccountPools,
   readAccountPool,
   readDefaultAccountPool,
+  resolvePoolAllowedHarnessesPolicy,
 } from "./pools-store.js";
 import {
   type CompiledPredicate,
@@ -1925,7 +1927,7 @@ function autoProvidersInRoutingOrderInScope(
   const poolMeta = activePool
     ? { id: activePool.id, name: activePool.name, isDefault: activePool.isDefault }
     : undefined;
-  if (activePool?.disabledKinds?.chat === true) {
+  if (activePool?.disabledKinds?.chat === true || (activePool && poolAllowedHarnessesRefusal(activePool, "arc"))) {
     return {
       providers: [],
       routable: () => false,
@@ -2086,7 +2088,31 @@ function resolveEffectivePoolWithMeta(
   }
 }
 
-function formatPoolRefusalReason(resolved: ResolvedActivePool): string | undefined {
+function routingTargetHarness(scope: string | undefined): ChainEntryHarness | null {
+  const normalized = scope?.trim().toLowerCase();
+  if (!normalized || !normalized.startsWith(HARNESS_SCOPE_PREFIX)) {
+    return "arc";
+  }
+  const raw = normalized.slice(HARNESS_SCOPE_PREFIX.length);
+  return isChainEntryHarness(raw) ? raw : null;
+}
+
+function poolAllowedHarnessesRefusal(pool: AccountPool, harness: ChainEntryHarness): string | undefined {
+  const policy = resolvePoolAllowedHarnessesPolicy(pool);
+  if (policy.mode === "invalid") {
+    return `Account pool "${pool.name}" has an invalid allowed harnesses setting. Update the pool's Allowed harnesses setting or choose another pool.`;
+  }
+  if (policy.mode === "restricted" && !policy.harnesses.includes(harness)) {
+    const label = harness === "arc" ? "Arc" : harness;
+    return `Account pool "${pool.name}" does not allow ${label} (allowed harnesses: ${policy.harnesses.join(", ")}). Update the pool's Allowed harnesses setting or choose another pool.`;
+  }
+  return undefined;
+}
+
+function formatPoolRefusalReason(
+  resolved: ResolvedActivePool,
+  harness: ChainEntryHarness | null = "arc",
+): string | undefined {
   const pool = resolved.pool;
   if (!pool) {
     return undefined;
@@ -2102,6 +2128,12 @@ function formatPoolRefusalReason(resolved: ResolvedActivePool): string | undefin
       return ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL;
     }
     return `Account pool "${pool.name}" could not be found, so chat paused instead of falling back to another payer's accounts. Choose an active pool or restore it.`;
+  }
+  if (harness !== null) {
+    const harnessRefusal = poolAllowedHarnessesRefusal(pool, harness);
+    if (harnessRefusal) {
+      return harnessRefusal;
+    }
   }
   // Default's empty list may still serve a keyless provider (no stored profile) through its payer policy.
   if (isHardPoolFenceId(pool.id) && pool.accountOrder.length === 0) {
@@ -3105,7 +3137,7 @@ function resolveRouteTier(params: {
   const ctx = params.context;
   const { connected, judge, checkAvailability } = facts;
 
-  const poolRefusal = formatPoolRefusalReason(resolvedPool);
+  const poolRefusal = formatPoolRefusalReason(resolvedPool, routingTargetHarness(ctx.scope));
   if (poolRefusal) {
     return { ...noRoute([], poolRefusal), poolRefused: true as const };
   }

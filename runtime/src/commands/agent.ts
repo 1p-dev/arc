@@ -2408,14 +2408,14 @@ async function agentCommandInternalAdmitted(
       provider = explicitRef.provider;
       model = explicitRef.model;
     }
+    if (route.source === "none" && route.poolRefused) {
+      throw new Error(route.reason);
+    }
     // Nothing names a model: no route (no provider connected), no usable pin
     // and no explicit override. Refuse here, before anything is dispatched,
     // with the terminal failure's auth arm, naming no provider: the refusal an
     // unconnected turn already reached, without trying a model first.
     if (!model) {
-      if (route.source === "none" && route.poolRefused) {
-        throw new Error(route.reason);
-      }
       throw noModelToRunOnFailure(cfg);
     }
     if (
