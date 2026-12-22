@@ -183,8 +183,12 @@ describe("a turn on the recommended model its connection refuses", () => {
     if (!before) {
       throw new Error("the recommended Anthropic row is not in the source file");
     }
-    const { alias: _alias, harnessNames: _names, otherIds: _ids, ...row } = before;
-    delete before.recommended;
+    const { alias: _alias, harnessNames: _names, otherIds: _ids, defaultFrom: _claim, ...row } = before;
+    // The new row alone claims the default, by the flag or by a build capability.
+    for (const each of file.models) {
+      delete each.recommended;
+      delete each.defaultFrom;
+    }
     // The latest of its peers, as the model recommended until now is.
     before.releasedAt = "2098-01-01";
     file.models.unshift({ ...row, ...NEWEST, recommended: true, releasedAt: "2099-01-01" });
