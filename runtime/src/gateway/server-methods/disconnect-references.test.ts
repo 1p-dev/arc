@@ -406,7 +406,7 @@ describe("removalLeavesEmpty", () => {
       },
       readConfig: async () => ({}),
     });
-    expect([...judged[0]!].toSorted()).toEqual(["anthropic:via:cliproxy:a2", "cliproxy:config", "cliproxy:default"]);
+    expect([...judged[0]].toSorted()).toEqual(["anthropic:via:cliproxy:a2", "cliproxy:config", "cliproxy:default"]);
     expect(found.pools).toEqual(["account pool G1 (used by agent coder)"]);
     expect(removalLeavesEmptyRefusal("cliproxy", found)?.message).toBe(
       "Removing cliproxy would leave account pool G1 (used by agent coder) with no account, so it was not removed. Add another account there, or move what uses it to another pool, first; then remove it.",
