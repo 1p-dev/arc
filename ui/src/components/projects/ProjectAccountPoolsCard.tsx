@@ -72,6 +72,8 @@ export function ProjectAccountPoolsCard({
   const dirty =
     defaultPoolId !== savedDefaultPoolId ||
     !samePoolSet(allowedPools, savedAllowedPools);
+  // With nothing to save, follow the saved order; once dirty, follow the draft order that handleSave will send.
+  const effectiveAllowedPools = dirty ? allowedPools : savedAllowedPools;
 
   const toggleAllowedPool = (poolId: string, checked: boolean) => {
     setAllowedPools((current) => {
@@ -108,15 +110,23 @@ export function ProjectAccountPoolsCard({
     }
   };
 
-  const effectiveDefaultPoolId =
-    defaultPoolId === INHERIT_DEFAULT_POOL_VALUE ? DEFAULT_POOL_ID : defaultPoolId;
+  const hasPoolSettings =
+    defaultPoolId !== INHERIT_DEFAULT_POOL_VALUE || effectiveAllowedPools.length > 0;
   const selectedDefaultName =
     defaultPoolId === INHERIT_DEFAULT_POOL_VALUE
-      ? "Default Pool"
+      ? DEFAULT_POOL_NAME
       : (poolNames.get(defaultPoolId) ?? defaultPoolId);
-  const allowedPoolLabels = allowedPools.map((id) => poolNames.get(id) ?? id);
-  const defaultOutsideAllowed =
-    allowedPools.length > 0 && !allowedPools.includes(effectiveDefaultPoolId);
+  const firstAllowedPoolId = effectiveAllowedPools[0] ?? null;
+  const firstAllowedPoolName = firstAllowedPoolId
+    ? (poolNames.get(firstAllowedPoolId) ?? firstAllowedPoolId)
+    : DEFAULT_POOL_NAME;
+  const allowedPoolLabels = effectiveAllowedPools.map((id) => poolNames.get(id) ?? id);
+  const noDefaultWithAllowed =
+    defaultPoolId === INHERIT_DEFAULT_POOL_VALUE && effectiveAllowedPools.length > 0;
+  const chosenDefaultOutsideAllowed =
+    defaultPoolId !== INHERIT_DEFAULT_POOL_VALUE &&
+    effectiveAllowedPools.length > 0 &&
+    !effectiveAllowedPools.includes(defaultPoolId);
 
   return (
     <Card className="p-5" data-project-account-pools-card>
@@ -124,7 +134,7 @@ export function ProjectAccountPoolsCard({
         <div>
           <h2 className="text-base font-semibold">Account pools</h2>
           <p className="mt-1 text-xs text-muted-foreground">
-            Choose which account pool new chats in {project.name} use by default, and which pools agents here may use without asking.
+            Choose which account pool chats in {project.name} use by default, and which pools agents here may use without asking.
           </p>
         </div>
         <Link
@@ -154,7 +164,11 @@ export function ProjectAccountPoolsCard({
               pools={pools}
               value={defaultPoolId === INHERIT_DEFAULT_POOL_VALUE ? null : defaultPoolId}
               allowInherit
-              inheritTarget={{ id: DEFAULT_POOL_ID, name: DEFAULT_POOL_NAME, source: "default" }}
+              inheritTarget={
+                firstAllowedPoolId
+                  ? { id: firstAllowedPoolId, name: firstAllowedPoolName, source: "project" }
+                  : { id: DEFAULT_POOL_ID, name: DEFAULT_POOL_NAME, source: "default" }
+              }
               danglingPoolId={
                 defaultPoolId !== INHERIT_DEFAULT_POOL_VALUE && !pools.some((pool) => pool.id === defaultPoolId)
                   ? defaultPoolId
@@ -164,7 +178,9 @@ export function ProjectAccountPoolsCard({
               onChange={(next) => setDefaultPoolId(next ?? INHERIT_DEFAULT_POOL_VALUE)}
             />
             <p className="text-xs text-muted-foreground">
-              New chats and tasks in this project start on this pool unless the chat or agent has its own pool.
+              {hasPoolSettings
+                ? "Chats and tasks in this project use this pool, unless the chat or its agent has another pool that this project allows, or you picked one for the chat yourself."
+                : "New chats and tasks in this project start on this pool unless the chat or agent has its own pool."}
             </p>
           </div>
 
@@ -172,11 +188,11 @@ export function ProjectAccountPoolsCard({
             <div className="flex items-baseline justify-between gap-2">
               <Label className="text-xs font-medium">Allowed pools</Label>
               <span className="text-xs text-muted-foreground">
-                {allowedPools.length === 0
+                {effectiveAllowedPools.length === 0
                   ? defaultPoolId !== INHERIT_DEFAULT_POOL_VALUE && defaultPoolId !== DEFAULT_POOL_ID
-                    ? `Default Pool + ${selectedDefaultName}`
+                    ? `${selectedDefaultName} only`
                     : "Default Pool only"
-                  : `${allowedPools.length} selected`}
+                  : `${effectiveAllowedPools.length} selected`}
               </span>
             </div>
             <div
@@ -215,17 +231,19 @@ export function ProjectAccountPoolsCard({
               })}
             </div>
             <p className="text-xs text-muted-foreground">
-              {allowedPools.length === 0
+              {effectiveAllowedPools.length === 0
                 ? defaultPoolId !== INHERIT_DEFAULT_POOL_VALUE && defaultPoolId !== DEFAULT_POOL_ID
-                  ? `No explicit list saved — agents may use Default Pool and ${selectedDefaultName} without asking. Tick only the pools you want to allow.`
+                  ? `No explicit list saved, so agents may use only ${selectedDefaultName} without asking. Any other pool requires operator confirmation. Tick only the pools you want to allow.`
                   : "No explicit list saved — agents may use Default Pool without asking. Any other pool requires operator confirmation."
                 : `Agents may use ${allowedPoolLabels.join(", ")} freely. Requesting any other pool raises an operator confirmation card.`}
             </p>
-            {defaultOutsideAllowed ? (
+            {noDefaultWithAllowed ? (
               <p className="text-xs text-muted-foreground" data-project-default-outside-allowed>
-                {defaultPoolId === INHERIT_DEFAULT_POOL_VALUE
-                  ? "Tip: Default pool still inherits Default Pool, which is not ticked under Allowed pools."
-                  : `Tip: ${selectedDefaultName} is chosen as the default pool but is not ticked under Allowed pools.`}
+                No default pool is set, so chats use {firstAllowedPoolName}, the first allowed pool. To use another, choose it as the Default pool.
+              </p>
+            ) : chosenDefaultOutsideAllowed ? (
+              <p className="text-xs text-muted-foreground" data-project-default-outside-allowed>
+                Tip: {selectedDefaultName} is chosen as the default pool but is not ticked under Allowed pools.
               </p>
             ) : null}
           </div>
