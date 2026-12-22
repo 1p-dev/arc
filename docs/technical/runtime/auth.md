@@ -230,6 +230,14 @@ Authorisation is decided per method, from five operator scopes in `runtime/src/g
 
 Role sits above scope. A short list of methods is node-only and refused to operators; everything else is operator-only and refused to nodes.
 
+## Behind a reverse proxy on the same host
+
+`gateway.trustedProxies` lists the proxies whose forwarding headers the gateway believes. A request from a listed address is read as coming from the client its `X-Forwarded-For` names. A request from a listed address that carries no forwarding header is read as coming from no known address at all, so it is never treated as local.
+
+When the reverse proxy runs on the same host and loopback is listed, that trust reaches every process on the host. Any of them can connect over loopback, set `X-Forwarded-For` to an address of its choosing, and be read as that address. List loopback only on a host where every local process is trusted as much as the proxy is.
+
+The runtime's own checks that a connection comes from one of its own local processes do not use forwarded headers. These are the local runtime capability, the host command line's operator connection and the longer handshake window for loopback clients. Each reads the socket's address and requires a loopback `Host` and no forwarding header of any kind (`Forwarded`, `Via`, `X-Real-IP` or any `X-Forwarded-*`). So listing a loopback proxy does not lock those processes out. Nor does it let anything the proxy relays pass as one of them, as long as the proxy adds a forwarding header (such as `X-Forwarded-For`) to every request it relays. A proxy that adds none and passes a loopback `Host` makes what it relays read as direct here, so configure it to set `X-Forwarded-For`. Each check still requires its own credential: the capability token, or the gateway token or a paired device for the command line.
+
 ## Related
 
 - [Protocol and connection](protocol.md)

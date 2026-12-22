@@ -171,8 +171,8 @@ describe("KnownRepoIndex and normalizeKnownRepo", () => {
 
 describe("extractRepoFromPath", () => {
   it.each([
-    ["~/workspace/arc/.worktrees/T-1212-r2", "arc", "arc"],
-    ["/home/dev/git/1p/arc/.worktrees/T-1212-r2/runtime/src", "arc", "arc"],
+    ["~/workspace/arc/.worktrees/feature-r2", "arc", "arc"],
+    ["/home/dev/git/example-org/arc/.worktrees/feature-r2/runtime/src", "arc", "arc"],
     ["/home/dev/repos/Acme.Orders.Coop/.git/worktrees/fix-26", "Acme.Orders.Coop", "acme.orders.coop"],
     ["/home/dev/repos/Acme.Local-worktrees/task-1", "Acme.Local", "g1.local"],
     ["/home/dev/repos/Acme.Finder-wt/net11", "Acme.Finder", "acme.finder"],
@@ -180,12 +180,16 @@ describe("extractRepoFromPath", () => {
     ["~/repos/Acme.Shops.Coop/src/api", "Acme.Shops.Coop", "acme.shops.coop"],
     ["repos\\Acme.Orders.Coop", "Acme.Orders.Coop", "acme.orders.coop"],
     ["C:\\Users\\dev\\repos\\Acme.Kit.Libraries", "Acme.Kit.Libraries", "acme.kit.libraries"],
-    ["~/dev/git/1p/sample-repo/scripts/nas-cargo", "sample-repo", "sample-repo"],
-    ["/home/operator/git/1p/sample-repo/scripts/nas-cargo", "sample-repo", "sample-repo"],
-    ["../../../git/1p/sample-repo/scripts/nas-cargo", "sample-repo", "sample-repo"],
-    ["~/dev/git/1p/arc/extensions/telegram", "arc", "arc"],
-    ["~/dev/git/1p/sample-repo/src/repos/user.rs", "sample-repo", "sample-repo"],
-    ["C:\\Users\\dev\\git\\1p\\sample-repo\\src\\main.rs", "sample-repo", "sample-repo"],
+    ["~/dev/git/acme/sample-repo/scripts/build.sh", "sample-repo", "sample-repo"],
+    ["/home/operator/git/acme/sample-repo/scripts/build.sh", "sample-repo", "sample-repo"],
+    ["../../../git/acme/sample-repo/scripts/build.sh", "sample-repo", "sample-repo"],
+    ["~/dev/git/example-org/arc/extensions/telegram", "arc", "arc"],
+    ["~/dev/git/acme/sample-repo/src/repos/user.rs", "sample-repo", "sample-repo"],
+    ["C:\\Users\\dev\\git\\acme\\sample-repo\\src\\main.rs", "sample-repo", "sample-repo"],
+    ["~/dev/git/widget", "widget", "widget"],
+    ["/home/dev/git/widget/src/index.ts", "widget", "widget"],
+    ["/home/dev/git/widget/runtime/src/app.ts", "widget", "widget"],
+    ["C:\\Users\\dev\\git\\widget\\docs\\guide.md", "widget", "widget"],
   ])("parses explicit worktree or clone-root path %s as %s", (dir, display, bare) => {
     expect(extractRepoFromPath(dir)).toEqual({ display, bare });
   });
@@ -194,12 +198,13 @@ describe("extractRepoFromPath", () => {
     ".",
     "..",
     "/tmp/scratch-dir",
-    "/tmp/git/1p/sample-repo/scripts/nas-cargo",
+    "/tmp/git/acme/sample-repo/scripts/build.sh",
     "/var/tmp/arc2",
-    "/var/tmp/git/1p/sample-repo/scripts/nas-cargo",
+    "/var/tmp/git/acme/sample-repo/scripts/build.sh",
     "/home/operator/repos/1p",
-    "~/dev/git/1p/1p/runtime/src",
-    "~/dev/git/1p/wt-console-host/src",
+    "~/dev/git/acme/1p/runtime/src",
+    "~/dev/git/acme/wt-console-host/src",
+    "~/dev/git/wt-console-host",
     "~/projects/arc/extensions/telegram",
     "runtime/src/acp",
     "/home/dev/.player-one/agents/agy-pc/wt-T-1212-r2-unsearched-repo",
@@ -338,52 +343,59 @@ describe("extractTouchedReposFromCommand", () => {
       { display: "Acme.Orders.Coop", bare: "acme.orders.coop" },
     ]);
     expect(extractTouchedReposFromCommand("cd ~/repos/Acme.Orders.Coop && git status | head -n 20")).toEqual([]);
-    expect(extractTouchedReposFromCommand("cd ~/dev/git/1p/arc/extensions/telegram && git diff")).toEqual([
+    expect(extractTouchedReposFromCommand("cd ~/dev/git/example-org/arc/extensions/telegram && git diff")).toEqual([
       { display: "arc", bare: "arc" },
     ]);
+    expect(extractTouchedReposFromCommand("cd ~/dev/git/widget/src && git diff")).toEqual([
+      { display: "widget", bare: "widget" },
+    ]);
 
-    // Real bdeada9b L134 command (13 Dec 2026 11:51:51Z): grep under .../git/1p/sample-repo counts while
+    // Multi-line shell command: grep under .../git/<org>/<repo> counts while
     // metadata-only `[ -f ... ]` checks do not.
-    const realBdeada9bCommand = [
-      "WT=~/dev/git/1p/arc/.worktrees/T-5e1c0a7b3d92",
+    const multiLineCloneCommand = [
+      "WT=~/dev/git/example-org/arc/.worktrees/feature-wt",
       'cd "$WT"',
       'echo "=== scripts/runners/ internal & external path refs ==="',
       "grep -rnE '(scripts/|ops/|lock\\.sh|hosts\\.conf|notify-result|remote-run|repo-name|battery|ARC_REPO|\\.local)' scripts/runners/ --exclude-dir=test",
       'echo "=== scripts/deploy/ internal & external path refs ==="',
       "grep -rnE '(scripts/|ops/|lock\\.sh|remote-hosts|deploy-profiles|\\.local|a2a-dev|build-on-host|front-door|backup-state|prune-config)' scripts/deploy/ --exclude-dir=test | head -n 80",
-      'echo "=== sample-repo/scripts/nas-cargo refs (if present) ==="',
-      "if [ -f ~/dev/git/1p/sample-repo/scripts/nas-cargo ]; then",
-      "  grep -nE '(repos/1p|scripts/|lock\\.sh|hosts\\.conf|arc-build)' ~/dev/git/1p/sample-repo/scripts/nas-cargo || true",
+      'echo "=== sample-repo/scripts/build.sh refs (if present) ==="',
+      "if [ -f ~/dev/git/acme/sample-repo/scripts/build.sh ]; then",
+      "  grep -nE '(scripts/|lock\\.sh|hosts\\.conf)' ~/dev/git/acme/sample-repo/scripts/build.sh || true",
       "else",
-      '  echo "(not found at ~/dev/git/1p/sample-repo/scripts/nas-cargo)"',
+      '  echo "(not found at ~/dev/git/acme/sample-repo/scripts/build.sh)"',
       "fi",
     ].join("\n");
-    expect(extractTouchedReposFromCommand(realBdeada9bCommand)).toEqual([
+    expect(extractTouchedReposFromCommand(multiLineCloneCommand)).toEqual([
       { display: "sample-repo", bare: "sample-repo" },
     ]);
 
-    // Standalone PC clone-root reads (without any `.worktrees/` or `repos/` elsewhere in the command) and single-line `if ...; then grep`.
-    expect(extractTouchedReposFromCommand("grep -nE 'lock\\.sh' ~/dev/git/1p/sample-repo/scripts/nas-cargo")).toEqual([
+    // Standalone clone-root reads (without any `.worktrees/` or `repos/` elsewhere in the command) and single-line `if ...; then grep`.
+    expect(extractTouchedReposFromCommand("grep -nE 'lock\\.sh' ~/dev/git/acme/sample-repo/scripts/build.sh")).toEqual([
       { display: "sample-repo", bare: "sample-repo" },
     ]);
-    expect(extractTouchedReposFromCommand("cat /home/operator/git/1p/sample-repo/scripts/nas-cargo")).toEqual([
+    expect(extractTouchedReposFromCommand("cat /home/operator/git/acme/sample-repo/scripts/build.sh")).toEqual([
       { display: "sample-repo", bare: "sample-repo" },
+    ]);
+    expect(extractTouchedReposFromCommand("cat /home/operator/git/widget/src/index.ts")).toEqual([
+      { display: "widget", bare: "widget" },
     ]);
     expect(
       extractTouchedReposFromCommand(
-        "if [ -f ~/dev/git/1p/sample-repo/scripts/nas-cargo ]; then grep -nE 'scripts/' ~/dev/git/1p/sample-repo/scripts/nas-cargo; fi",
+        "if [ -f ~/dev/git/acme/sample-repo/scripts/build.sh ]; then grep -nE 'scripts/' ~/dev/git/acme/sample-repo/scripts/build.sh; fi",
       ),
     ).toEqual([{ display: "sample-repo", bare: "sample-repo" }]);
 
-    // Metadata-only checks under .../git/1p/<repo> must NOT count as code reads.
+    // Metadata-only checks under .../git/<org>/<repo> and .../git/<repo> must NOT count as code reads.
     for (const metadataCmd of [
-      "[ -f ~/dev/git/1p/sample-repo/scripts/nas-cargo ]",
-      "if [ -f ~/dev/git/1p/sample-repo/scripts/nas-cargo ]; then echo present; fi",
-      "test -f ~/dev/git/1p/sample-repo/scripts/nas-cargo",
-      "ls -la ~/dev/git/1p/sample-repo/scripts",
-      "git -C ~/dev/git/1p/sample-repo status",
-      "cat ~/dev/git/1p/example-arc/arc-abcdef012345/tasks/T-1213-r2-misses-pc-clone-root-paths.md",
-      "cat /tmp/git/1p/sample-repo/scripts/nas-cargo",
+      "[ -f ~/dev/git/acme/sample-repo/scripts/build.sh ]",
+      "if [ -f ~/dev/git/acme/sample-repo/scripts/build.sh ]; then echo present; fi",
+      "test -f ~/dev/git/acme/sample-repo/scripts/build.sh",
+      "ls -la ~/dev/git/acme/sample-repo/scripts",
+      "git -C ~/dev/git/acme/sample-repo status",
+      "git -C ~/dev/git/widget status",
+      "cat ~/dev/git/acme/example-arc/arc-abcdef012345/tasks/sample-task.md",
+      "cat /tmp/git/acme/sample-repo/scripts/build.sh",
     ]) {
       expect(extractTouchedReposFromCommand(metadataCmd)).toEqual([]);
     }
@@ -472,9 +484,9 @@ describe("extractTouchedReposFromUpdate", () => {
       extractTouchedReposFromUpdate({
         sessionUpdate: "tool_call",
         kind: "read",
-        title: "File ../../../git/1p/arc/.worktrees/T-1212/runtime/src/acp/harness-nudge/repo-signals.ts",
+        title: "File ../../../git/example-org/arc/.worktrees/feature-r2/runtime/src/acp/harness-nudge/repo-signals.ts",
         rawInput: JSON.stringify({
-          Path: "/home/operator/workspace/arc/.worktrees/T-1212/runtime/src/acp/harness-nudge/repo-signals.ts",
+          Path: "/home/operator/workspace/arc/.worktrees/feature-r2/runtime/src/acp/harness-nudge/repo-signals.ts",
         }),
       }),
     ).toEqual([{ display: "arc", bare: "arc" }]);
@@ -498,14 +510,14 @@ describe("extractTouchedReposFromUpdate", () => {
       }),
     ).toEqual([{ display: "Acme.Shops.Coop", bare: "acme.shops.coop" }]);
 
-    // Standalone PC clone-root file read via stringified rawInput (POSIX and Windows JSON-escaped backslashes).
+    // Standalone clone-root file read via stringified rawInput (POSIX and Windows JSON-escaped backslashes).
     expect(
       extractTouchedReposFromUpdate({
         sessionUpdate: "tool_call",
         kind: "read",
         title: "Read",
         rawInput: JSON.stringify({
-          Path: "/home/operator/git/1p/sample-repo/scripts/nas-cargo",
+          Path: "/home/operator/git/acme/sample-repo/scripts/build.sh",
         }),
       }),
     ).toEqual([{ display: "sample-repo", bare: "sample-repo" }]);
@@ -516,7 +528,7 @@ describe("extractTouchedReposFromUpdate", () => {
         kind: "read",
         title: "Read",
         rawInput: JSON.stringify({
-          Path: "C:\\Users\\dev\\git\\1p\\sample-repo\\scripts\\nas-cargo",
+          Path: "C:\\Users\\dev\\git\\acme\\sample-repo\\scripts\\build.sh",
         }),
       }),
     ).toEqual([{ display: "sample-repo", bare: "sample-repo" }]);
@@ -560,9 +572,12 @@ describe("extractTouchedReposFromUpdate", () => {
     expect(extractTouchedReposFromCommand("cd ~/repos/Widget && grep -rn Refund")).toEqual([
       { display: "Widget", bare: "widget" },
     ]);
-    const pcCloneCwd = "~/dev/git/1p/arc";
-    expect(extractTouchedReposFromCommand("git diff", { initialCwd: pcCloneCwd })).toEqual([
+    const orgCloneCwd = "~/dev/git/example-org/arc";
+    expect(extractTouchedReposFromCommand("git diff", { initialCwd: orgCloneCwd })).toEqual([
       { display: "arc", bare: "arc" },
+    ]);
+    expect(extractTouchedReposFromCommand("git diff", { initialCwd: "~/dev/git/widget" })).toEqual([
+      { display: "widget", bare: "widget" },
     ]);
     // Metadata-only commands in workdir and piped rg/grep stay empty.
     expect(extractTouchedReposFromCommand("git fetch", { initialCwd: "~/repos/Widget" })).toEqual([]);

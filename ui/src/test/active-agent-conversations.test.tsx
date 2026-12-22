@@ -26,8 +26,9 @@ class MockGatewayClient {
   serverInfo = null;
   features = { methods: ["sessions.active"], events: ["agent", "chat"] };
   private eventHandlers = new Map<string, Set<(payload: unknown) => void>>();
+  private statusHandlers = new Set<(status: string) => void>();
 
-  request = vi.fn(async (method: string) => {
+  request = vi.fn(async (method: string): Promise<{ ok: boolean; payload?: unknown; error?: { message: string } }> => {
     if (method === "sessions.active") {
       return {
         ok: true,
@@ -84,8 +85,14 @@ class MockGatewayClient {
     return () => handlers.delete(handler);
   }
 
-  onStatus() {
-    return () => undefined;
+  onStatus(handler: (status: string) => void) {
+    this.statusHandlers.add(handler);
+    return () => { this.statusHandlers.delete(handler); };
+  }
+
+  emitStatus(next: string) {
+    this.status = next;
+    for (const handler of this.statusHandlers) handler(next);
   }
 
   emit(event: string, payload: unknown) {
@@ -186,5 +193,108 @@ describe("useActiveAgentConversations", () => {
     await waitFor(() => expect(third.result.current.conversations).toHaveLength(1));
     expect(third.result.current.conversations[0]?.latestLine).toBeNull();
     third.unmount();
+  });
+
+  it("commits active runs without waiting on slow enrichment and does not starve under sessions.changed churn", async () => {
+    let resolveIndex: (() => void) | null = null;
+    let resolvePreview: (() => void) | null = null;
+    const gateway = new MockGatewayClient();
+    gateway.request.mockImplementation(async (method: string) => {
+      if (method === "sessions.active") {
+        return {
+          ok: true,
+          payload: {
+            runs: [{
+              sessionKey: "agent:writer:acp:abc-1",
+              sessionId: "s-1",
+              runId: "r-1",
+              agentId: "writer",
+              projectId: "project-one",
+              startedAt: Date.now() - 5_000,
+              origin: "agent",
+            }],
+          },
+        };
+      }
+      if (method === "session_index.list") {
+        await new Promise<void>((resolve) => { resolveIndex = resolve; });
+        return {
+          ok: true,
+          payload: {
+            sessions: [{
+              sessionKey: "agent:writer:acp:abc-1",
+              sessionId: "s-1",
+              agentId: "writer",
+              projectId: "project-one",
+              title: "Ops check desk",
+              createdAt: new Date(Date.now() - 5_000).toISOString(),
+              updatedAt: new Date().toISOString(),
+            }],
+          },
+        };
+      }
+      if (method === "sessions.preview") {
+        await new Promise<void>((resolve) => { resolvePreview = resolve; });
+        return {
+          ok: true,
+          payload: {
+            previews: [{ key: "agent:writer:acp:abc-1", items: [{ role: "assistant", text: "Running checks" }] }],
+          },
+        };
+      }
+      return { ok: true, payload: {} };
+    });
+
+    const { result, unmount } = renderHook(() => useActiveAgentConversations(), {
+      wrapper: wrapperFor(gateway),
+    });
+
+    // Even while session_index.list and sessions.preview are still pending,
+    // sessions.active has answered so conversations should already be populated.
+    await waitFor(() => expect(result.current.conversations).toHaveLength(1));
+    expect(result.current.loading).toBe(false);
+
+    // Rapid sessions.changed churn and another sessions.active refresh during
+    // slow enrichment must neither starve nor drop the in-flight titles/previews.
+    act(() => {
+      gateway.emit("sessions.changed", { sessionKey: "agent:writer:acp:abc-1" });
+    });
+    await act(async () => {
+      await result.current.refresh();
+    });
+    await act(async () => {
+      resolveIndex?.();
+      resolvePreview?.();
+    });
+    await waitFor(() => expect(result.current.conversations[0]?.session?.title).toBe("Ops check desk"));
+    expect(result.current.conversations[0]?.latestLine?.text).toBe("Running checks");
+    unmount();
+  });
+
+  it("keeps loading true while connecting and preserves the last good list on a refresh error", async () => {
+    const gateway = new MockGatewayClient();
+    gateway.status = "connecting";
+
+    const { result, unmount } = renderHook(() => useActiveAgentConversations(), {
+      wrapper: wrapperFor(gateway),
+    });
+
+    // Never report settled empty while still waiting on the first connection.
+    expect(result.current.loading).toBe(true);
+
+    act(() => {
+      gateway.emitStatus("connected");
+    });
+    await waitFor(() => expect(result.current.conversations).toHaveLength(1));
+    expect(result.current.loading).toBe(false);
+
+    // A later transient failure keeps the last good conversations visible.
+    gateway.request.mockResolvedValueOnce({ ok: false, error: { message: "Temporary timeout" } });
+    await act(async () => {
+      await result.current.refresh();
+    });
+    expect(result.current.conversations).toHaveLength(1);
+    expect(result.current.error).toBe("Temporary timeout");
+    unmount();
   });
 });

@@ -12,7 +12,7 @@
 // - OpenAI and xAI rows speak `openai-responses` at `https://providers.1p.dev/v1` (`/v1/responses`, SSE).
 // - Google Gemini rows speak `google-generative-ai` at `https://providers.1p.dev/v1beta`.
 //
-// BILLING: Billed through Player One — `cpa-key-billing` per-key plans/windows first, `1p-platform` billing
+// BILLING: Billed through Player One — `cpa-key-billing` per-key plans/windows first, platform billing
 // later (decided 28 Nov 2026). Plan limits apply per key, not as a shared team budget.
 {
   "provider": "player-one-provider",

@@ -16,7 +16,7 @@ You are a fresh session that looks over the whole arc from outside every lead's 
 
 - **The operator's rules and decisions first, and the rules each lead has written from them: they are the measure.** Every limit (how long a wait may stand, how full a disk may get, what spend is too much) comes from those rules. Where they set none, report what you see as a fact, not a fault.
 - **The last check-up's findings,** journaled under the task id `check-up-<the arc's name>`, if there was one: recheck each one still open and say whether it was fixed, rather than report it again as new.
-- **The whole arc, not the defaults,** since a fresh session's reads show only its own branch and each task's latest entry: the map, each division's list and decisions, the journal across the tree with its history, every session in the arc (`oc_sessions_list` across the instance), the machines and accounts the work runs on, if any, and spend and quota.
+- **The whole arc, not the defaults,** since a fresh session's reads show only its own branch and each task's latest entry: the map, each division's list and decisions, the journal across the tree with its history, every session in the arc (`oc_sessions_list` across the instance), the machines and accounts the work runs on, if any, spend and quota, and the sizes of the files pinned in the operator's chat and each lead.
 
 Look for these, and for whatever the operator's rules name:
 - work with no owner, or an owner gone quiet

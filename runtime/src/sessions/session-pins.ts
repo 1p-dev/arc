@@ -290,6 +290,12 @@ export type PinSizeItem = {
   kind?: "file" | "text" | "skill";
 };
 
+function oversizedPinItems(items: ReadonlyArray<PinSizeItem>): PinSizeItem[] {
+  return items
+    .filter((item) => item.kind !== "skill" && !item.id?.startsWith("skill:") && item.bytes > PIN_FILE_WARNING_BYTES)
+    .toSorted((a, b) => b.bytes - a.bytes);
+}
+
 /**
  * Short per-file/note warning when any pinned file or text passes
  * `PIN_FILE_WARNING_BYTES` (16 KB), naming each oversized item and its size.
@@ -300,9 +306,7 @@ export function formatOversizedPinsWarning(
   items: ReadonlyArray<PinSizeItem>,
   advise: PinsAdvice = "agent",
 ): string | undefined {
-  const oversized = items
-    .filter((item) => item.kind !== "skill" && !item.id?.startsWith("skill:") && item.bytes > PIN_FILE_WARNING_BYTES)
-    .toSorted((a, b) => b.bytes - a.bytes);
+  const oversized = oversizedPinItems(items);
   if (oversized.length === 0) {
     return undefined;
   }
@@ -313,6 +317,27 @@ export function formatOversizedPinsWarning(
     return `Over ${kilobytes(PIN_FILE_WARNING_BYTES)}: ${named}. Trim ${target}, or remove ${target} and let the agent search for ${target} instead.`;
   }
   return `Pinned over ${kilobytes(PIN_FILE_WARNING_BYTES)}: ${named}. Trim ${target}, or unpin ${target} and search for ${target} instead.`;
+}
+
+/**
+ * One-line prompt asking the session to trim any pinned file or text over
+ * `PIN_FILE_WARNING_BYTES` (16 KB) in the current turn, naming each by path
+ * (or id) and size. Used in both the save-memory reminder and the
+ * after-compaction pin delivery notice. Warning only; never refuses, truncates
+ * or edits a file.
+ */
+export function formatOversizedPinsTrimPrompt(items: ReadonlyArray<PinSizeItem>): string | undefined {
+  const oversized = oversizedPinItems(items);
+  if (oversized.length === 0) {
+    return undefined;
+  }
+  const named = oversized.map((item) => `${item.label} (${kilobytes(item.bytes, true)})`).join(", ");
+  const plural = oversized.length > 1;
+  const subject = plural ? "they are" : "it is";
+  const target = plural ? "them" : "it";
+  const beside = plural ? "each" : "it";
+  const owner = plural ? "their owners" : "them";
+  return `Pinned over ${kilobytes(PIN_FILE_WARNING_BYTES)}: ${named}. If ${subject} yours, trim ${target} in this turn: keep live state, move older material to an archive file beside ${beside}, or unpin ${target} and search for ${target} instead. If someone else owns ${target}, tell ${owner}.`;
 }
 
 /**

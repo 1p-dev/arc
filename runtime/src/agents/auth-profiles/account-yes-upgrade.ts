@@ -14,12 +14,19 @@
 
 import { resolvePlayerOneCodingAgentDir } from "../agent-paths.js";
 import { writeYesInStore, yesRecord } from "./account-yes.js";
+import { resolveAuthStorePath } from "./paths.js";
 import {
   billingPhraseOfStoredProfile,
   readAccountPlace,
   readAccountYes,
   servedKindsOfStoredProfile,
 } from "./routability.js";
+import {
+  hasAccountPlacesMigrationMarker,
+  hasAuthStoreSidecar,
+  isStoreStripped,
+  type StrippedStoreGuardContext,
+} from "./store-sidecar.js";
 import { updateAuthProfileStoreWithLock } from "./store.js";
 import type { AuthProfileStore } from "./types.js";
 
@@ -33,8 +40,15 @@ export type AccountYesUpgrade = { uses: string[]; since: number };
  * Record a yes for every use automatic now, in the store in hand, and start keeping them. Undefined when the store
  * already keeps them. Pure over the store: the boot step below holds the lock.
  */
-export function recordYesInStore(store: AuthProfileStore, now: number): AccountYesUpgrade | undefined {
+export function recordYesInStore(
+  store: AuthProfileStore,
+  now: number,
+  guard?: StrippedStoreGuardContext,
+): AccountYesUpgrade | undefined {
   if (store.accountYesSince !== undefined) {
+    return undefined;
+  }
+  if (guard && isStoreStripped(store, guard)) {
     return undefined;
   }
   const uses: string[] = [];
@@ -62,23 +76,40 @@ export async function recordYesForAutomaticUses(
   params: {
     agentDir?: string;
     now?: number;
+    hasPlacesMigrationMarker?: () => boolean;
     log?: { info: (message: string) => void; warn: (message: string) => void };
   } = {},
 ): Promise<AccountYesUpgrade | undefined> {
   let recorded: AccountYesUpgrade | undefined;
   let read = false;
+  let skippedStripped = false;
+  const agentDir = params.agentDir ?? resolvePlayerOneCodingAgentDir();
+  const authPath = resolveAuthStorePath(agentDir);
+  const checkPlacesMarker = params.hasPlacesMigrationMarker ?? hasAccountPlacesMigrationMarker;
   try {
     await updateAuthProfileStoreWithLock({
       // The main store: the records are the instance's, as the place writers' are.
-      agentDir: params.agentDir ?? resolvePlayerOneCodingAgentDir(),
+      agentDir,
       updater: (store) => {
         read = true;
-        recorded = recordYesInStore(store, params.now ?? Date.now());
+        const guard: StrippedStoreGuardContext = {
+          hasSidecar: hasAuthStoreSidecar(authPath),
+          hasPlacesMigrationMarker: checkPlacesMarker(),
+        };
+        if (store.accountYesSince === undefined && isStoreStripped(store, guard)) {
+          skippedStripped = true;
+          return false;
+        }
+        recorded = recordYesInStore(store, params.now ?? Date.now(), guard);
         return recorded !== undefined;
       },
     });
     if (!read) {
       params.log?.warn(`evt=${ACCOUNT_YES_RECORDED_EVENT}-skipped reason=store_unreadable`);
+      return undefined;
+    }
+    if (skippedStripped) {
+      params.log?.warn(`evt=${ACCOUNT_YES_RECORDED_EVENT}-skipped reason=store_stripped`);
       return undefined;
     }
     if (recorded) {

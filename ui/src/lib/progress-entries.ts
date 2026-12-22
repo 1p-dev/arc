@@ -13,6 +13,7 @@ import {
   toolProgressLabel,
 } from "./tool-names";
 import { isToolsLoadErrorResult } from "./tools-loaded";
+import { extractToolRefusal, type ToolRefusalInfo } from "./tool-refusal-reason";
 
 function loadedToolLabel(name: string): string {
   return TOOL_LIST_EXPANSIONS.tools_load.item(name);
@@ -116,6 +117,8 @@ export interface ProgressEntry {
   verb?: string;
   /** The thing the step names, typed, so the line and the log can colour it. */
   hint?: ProgressHint;
+  /** Plain-word reason when a tool call came back refused or confirm-required. */
+  refusal?: ToolRefusalInfo;
 }
 
 /** The subset of an assistant-ui content part the derivation reads. */
@@ -392,6 +395,7 @@ export function buildProgressEntries(
       const args = argsRecord(part.args);
       const done = part.result !== undefined || Boolean(part.isError);
       const failed = Boolean(part.isError) || (toolName === "tools_load" && isToolsLoadErrorResult(part.result));
+      const refusal = failed ? extractToolRefusal(part.result) ?? undefined : undefined;
       const status: ProgressEntryStatus = failed
         ? "failed"
         : done || !isRunning
@@ -420,7 +424,7 @@ export function buildProgressEntries(
             // call returns, and the failure or the tick lands on each of them.
             status,
             expandedFrom: toolId,
-            ...(last ? { tool } : {}),
+            ...(last ? { tool, ...(refusal ? { refusal } : {}) } : {}),
           });
         });
       } else {
@@ -432,6 +436,7 @@ export function buildProgressEntries(
           label: step?.label ?? toolEntryLabel(toolName, args),
           ...(hint ? { verb: step?.verb ?? toolProgressLabel(toolName, args), hint } : {}),
           status,
+          ...(refusal ? { refusal } : {}),
           tool,
         });
       }

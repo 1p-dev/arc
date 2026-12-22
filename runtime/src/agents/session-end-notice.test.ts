@@ -416,6 +416,18 @@ describe("a session dies", () => {
     expect(woken).toHaveLength(1);
     expect(woken[0]?.text).toContain("spent its whole output allowance on thinking");
   });
+
+  // Every PC harness cut at once: its lead reads whether the computer's link was lost or the adapter exited.
+  it("tells its manager why a harness was cut mid-turn, from the run's failure", async () => {
+    const { woken, end } = setup();
+
+    await end({ outcome: "died", died: "run-failed", detail: "the link to Sidekick on Sam's Mac was lost" });
+
+    expect(woken).toHaveLength(1);
+    expect(woken[0]?.text).toContain(
+      "died at 2026-11-16T10:00:00.000Z: its run failed (the link to Sidekick on Sam's Mac was lost).",
+    );
+  });
 });
 
 describe("a session waits for an account to reset", () => {

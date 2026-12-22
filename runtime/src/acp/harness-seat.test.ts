@@ -4,10 +4,12 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseHarnessBlock } from "../agents/agent-harness/creation.js";
+import { openHarnessAgentChat } from "../agents/agent-harness/open-chat.js";
 import { defaultAgentHarnessRow, getAgentHarness, setAgentHarness } from "../agents/agent-harness/store.js";
 import { planHarnessUpdate } from "../agents/agent-harness/update.js";
 import { ANTIGRAVITY_HARNESS, CODEX_HARNESS, type HarnessDefinition } from "../canon/harnesses/index.js";
 import type { PlayerOneConfig } from "../config/config.js";
+import { SessionStore } from "../config/sessions.js";
 import { harnessComputerDeps } from "../gateway/harness-computer-deps.js";
 import { maybeMarkHarnessDoneAtRunEnd } from "../gateway/harness-done-reap.js";
 import {
@@ -16,6 +18,7 @@ import {
   notifyNodeProcessStreamNodeDisconnected,
   notifyNodeProcessStreamSlotFreed,
   notifyNodeProcessStreamSlotIdle,
+  previewNodeProcessStreamWait,
   recordNodeProcessStreamObservedLimit,
   registerNodeProcessStream,
   resetNodeProcessStreamsForTests,
@@ -47,6 +50,7 @@ import {
   sweepTrackedHarnessSeats,
 } from "./harness-seat.js";
 import { registerAcpRuntimeBackend, unregisterAcpRuntimeBackend } from "./runtime/registry.js";
+import { resolveSessionStorePathForAcp } from "./runtime/session-meta.js";
 import type { AcpRuntimeEvent, AcpRuntimeHandle } from "./runtime/types.js";
 
 vi.mock("../agents/harnesses/sign-in.js", () => ({
@@ -1807,5 +1811,491 @@ describe("done-session fast own-process reaper (T-1213 Part 2)", () => {
     expect(rt.streamLimitCap("node-48")).toBe(16);
     notifyNodeProcessStreamNodeDisconnected("node-48");
     expect(rt.streamLimitCap("node-48")).toBe(48);
+  });
+
+  it("queues explicit-resume initializeSession in the per-computer FIFO and cleans up on abort, timeout, disconnect, and real caller open", async () => {
+    const RES_AGENT = "agy-resume-fifo";
+    const RES_SEAT = "machine:pc-resume-fifo";
+    const NODE_RES = "node-pc-resume";
+    const S_RESUME = `agent:${RES_AGENT}:acp:88888888-8888-4888-8888-888888888888`;
+    const S_ABORT = `agent:${RES_AGENT}:acp:99999999-9999-4999-8999-999999999999`;
+    const S_STOP = `agent:${RES_AGENT}:acp:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa`;
+    const S_TIMEOUT = `agent:${RES_AGENT}:acp:bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb`;
+    const S_DC = `agent:${RES_AGENT}:acp:cccccccc-cccc-4ccc-8ccc-cccccccccccc`;
+    const S_CALLER = `agent:${RES_AGENT}:acp:dddddddd-dddd-4ddd-8ddd-dddddddddddd`;
+
+    await setAgentHarness({
+      ...defaultAgentHarnessRow(RES_AGENT, "codex"),
+      seat: { resource: RES_SEAT, seats: 4, onFull: "queue" },
+    });
+    for (const sk of [S_RESUME, S_ABORT, S_STOP, S_TIMEOUT, S_DC, S_CALLER]) {
+      seedEndpoint(sk);
+    }
+
+    const logPath = path.join(dir, "acp-explicit-resume-fifo.jsonl");
+    const computerHome = path.join(dir, "computer-home-resume");
+    const workdir = path.join(computerHome, ".player-one", "agents", "resume-pc");
+    fs.mkdirSync(workdir, { recursive: true });
+
+    let connected = true;
+    const computer = { name: "PC", nodeId: NODE_RES, reach: "computer" as const };
+    const localTransport = new LocalProcessTransport();
+    let streamSeq = 0;
+    const streamTrackingTransport: AcpTransport = {
+      async open(launch: AcpLaunch) {
+        streamSeq += 1;
+        const streamId = `resume-stream-${streamSeq}`;
+        const ch = await localTransport.open(launch);
+        const release = registerNodeProcessStream(streamId, {
+          nodeId: NODE_RES,
+          onOutput: () => {},
+          onExit: () => {},
+          onBroken: () => {},
+          ...(launch.holder ? { holder: launch.holder } : {}),
+        });
+        let released = false;
+        const free = () => {
+          if (released) {
+            return;
+          }
+          released = true;
+          release();
+          notifyNodeProcessStreamSlotFreed(NODE_RES);
+        };
+        void ch.exited.finally(free);
+        const origStop = ch.stop.bind(ch);
+        return Object.assign(Object.create(Object.getPrototypeOf(ch)), ch, {
+          stop: async () => {
+            try {
+              await origStop();
+            } finally {
+              free();
+            }
+          },
+        }) as AcpChannel;
+      },
+    };
+    const activeRuntime = new ArcHarnessRuntime({
+      definitionOf: (agent) => (agent === "codex" ? fakeCodexDefinition(logPath) : undefined),
+      sharedProcessCwd: () => dir,
+      ownProcessIdleMs: 0,
+      doneProcessIdleMs: 0,
+      ownProcessIdleSweepMs: 60 * 60_000,
+      streamLimitCap: 1,
+      computer: {
+        transport: () => streamTrackingTransport,
+        facts: () => ({ connected, platform: "linux", displayName: computer.name, relay: true }),
+        publicEndpoints: () => ({
+          anthropic: "https://example.test/proxy/anthropic",
+          openai: "https://example.test/proxy/openai/v1",
+        }),
+        ensureHome: async () => workdir,
+        writeFolder: async ({ harness, folder, files }) => {
+          const target = path.join(computerHome, ".player-one", "harnesses", harness, ...folder.split("/"));
+          fs.mkdirSync(target, { recursive: true, mode: 0o700 });
+          for (const [name, content] of Object.entries(files)) {
+            fs.writeFileSync(path.join(target, name), content, { mode: 0o600 });
+          }
+          return target;
+        },
+      },
+    });
+    runtime = activeRuntime;
+    registerAcpRuntimeBackend({ id: "arc", runtime: activeRuntime });
+    const cfg: PlayerOneConfig = {
+      acp: { enabled: true, backend: "arc", dispatch: { enabled: true } },
+    };
+
+    const persisted = new Map<string, Record<string, unknown>>();
+    const makeManager = (streamSlotWaitMs = 5_000, streamSlotPollMs = 5_000) =>
+      new AcpSessionManager({
+        ...DEFAULT_DEPS,
+        streamSlotWaitMs,
+        streamSlotPollMs,
+        readSessionEntry: ({ cfg: readCfg, sessionKey }) => {
+          const entry = persisted.get(sessionKey);
+          return entry
+            ? ({ cfg: readCfg, storePath: "", sessionKey, storeSessionKey: sessionKey, entry, acp: entry.acp } as never)
+            : null;
+        },
+        upsertSessionMeta: async ({ sessionKey, mutate, sessionTarget }) => {
+          const current = persisted.get(sessionKey) as { acp?: unknown; sessionTarget?: unknown } | undefined;
+          const nextAcp = mutate(current?.acp as never, current as never);
+          if (nextAcp === undefined) {
+            return current as never;
+          }
+          const preservedTarget = sessionTarget ?? current?.sessionTarget;
+          const row = {
+            sessionId: `sid-${sessionKey}`,
+            updatedAt: Date.now(),
+            acp: nextAcp,
+            ...(preservedTarget ? { sessionTarget: preservedTarget } : {}),
+          };
+          persisted.set(sessionKey, row);
+          return row as never;
+        },
+        listAcpSessions: async () => [],
+        requireRuntimeBackend: () => ({ id: "arc", runtime: activeRuntime }),
+        harnessEndpoint: {
+          ...DEFAULT_DEPS.harnessEndpoint,
+          routingAccount: async () => "routes",
+          wasRouted: async () => true,
+          servedModels: async () => ({ main: "gpt-5.4", served: [] }),
+          stopOf: async () => undefined,
+          ensureKey: async () => true,
+          endKey: async () => {},
+        },
+        harnessSessionStart: async ({ cwd }) => ({
+          cwd: cwd ?? workdir,
+          additionalDirectories: [],
+          readOnly: false,
+          computer,
+        }),
+        harnessAgentRouting: async () => ({ machine: "pc" }),
+      });
+
+    const manager = makeManager();
+
+    // First create a real ACP session id on S_RESUME, then close it so we can explicitly resume it at cap.
+    await manager.initializeSession({ cfg, sessionKey: S_RESUME, agent: "codex", mode: "persistent", cwd: workdir });
+    await manager.runTurn({ cfg, sessionKey: S_RESUME, text: "seed", mode: "prompt", requestId: "req-seed" });
+    const storedAcp = persisted.get(S_RESUME)?.acp as
+      | { identity?: { acpxSessionId?: string; agentSessionId?: string } }
+      | undefined;
+    const storedResumeId =
+      storedAcp?.identity?.agentSessionId ?? storedAcp?.identity?.acpxSessionId ?? "fake-session-1";
+    await manager.closeSession({ cfg, sessionKey: S_RESUME, reason: "reaped" });
+    expect(nodeProcessStreamCountForNode(NODE_RES)).toBe(0);
+
+    // Occupy the sole stream slot with a busy holder.
+    let releaseBlocker = registerNodeProcessStream("resume-blocker-1", {
+      nodeId: NODE_RES,
+      onOutput: () => {},
+      onExit: () => {},
+      onBroken: () => {},
+      holder: { owner: "agent:existing:busy" },
+    });
+
+    // 1. Explicit-resume initializeSession at cap queues in FIFO, surfaces waiting shape, and succeeds once slot frees.
+    const seenWaits: Array<{
+      resource: string;
+      seats: number;
+      held: number;
+      position: number;
+      ahead: number;
+      message: string;
+    }> = [];
+    const resuming = manager.initializeSession({
+      cfg,
+      sessionKey: S_RESUME,
+      agent: "codex",
+      mode: "persistent",
+      cwd: workdir,
+      resumeSessionId: storedResumeId,
+      onWaiting: (wait) => {
+        seenWaits.push(wait);
+      },
+    });
+    await vi.waitFor(() => expect(nodeProcessStreamQueueLength(NODE_RES)).toBe(1));
+    expect(seenWaits).toEqual([
+      expect.objectContaining({
+        resource: `stream:${NODE_RES}`,
+        seats: 1,
+        held: 1,
+        position: 1,
+        ahead: 0,
+        message: "waiting for a stream slot on PC (1/1 streams in use); 0 ahead",
+      }),
+    ]);
+
+    releaseBlocker();
+    notifyNodeProcessStreamSlotFreed(NODE_RES);
+    const resumedInit = await resuming;
+    expect(resumedInit.seatWait).toBeUndefined();
+    expect(nodeProcessStreamQueueLength(NODE_RES)).toBe(0);
+    expect(nodeProcessStreamCountForNode(NODE_RES)).toBe(1);
+    await manager.closeSession({ cfg, sessionKey: S_RESUME, reason: "done" });
+    expect(nodeProcessStreamCountForNode(NODE_RES)).toBe(0);
+
+    // Re-occupy the sole stream slot for abort, cancelTurnForStop, timeout, disconnect, and real-caller tests.
+    releaseBlocker = registerNodeProcessStream("resume-blocker-2", {
+      nodeId: NODE_RES,
+      onOutput: () => {},
+      onExit: () => {},
+      onBroken: () => {},
+      holder: { owner: "agent:existing:busy" },
+    });
+
+    // 2. Caller signal abort while queued leaves zero leaked seat, stream, or FIFO entry.
+    const ac = new AbortController();
+    const abortedResume = manager.initializeSession({
+      cfg,
+      sessionKey: S_ABORT,
+      agent: "codex",
+      mode: "persistent",
+      cwd: workdir,
+      resumeSessionId: storedResumeId,
+      signal: ac.signal,
+    });
+    await vi.waitFor(() => expect(nodeProcessStreamQueueLength(NODE_RES)).toBe(1));
+    ac.abort();
+    await expect(abortedResume).rejects.toThrow(/aborted/i);
+    expect(nodeProcessStreamQueueLength(NODE_RES)).toBe(0);
+    expect(await lockStatus(RES_SEAT)).toEqual([]);
+
+    // 3. cancelTurnForStop aborts a queued explicit-resume initializeSession cleanly.
+    const stoppedResume = manager.initializeSession({
+      cfg,
+      sessionKey: S_STOP,
+      agent: "codex",
+      mode: "persistent",
+      cwd: workdir,
+      resumeSessionId: storedResumeId,
+    });
+    await vi.waitFor(() => expect(nodeProcessStreamQueueLength(NODE_RES)).toBe(1));
+    expect(manager.cancelTurnForStop(S_STOP)).toBe(true);
+    await expect(stoppedResume).rejects.toThrow(/aborted/i);
+    expect(nodeProcessStreamQueueLength(NODE_RES)).toBe(0);
+    expect(await lockStatus(RES_SEAT)).toEqual([]);
+
+    // 4. Timeout fails naming holders and frees seat + FIFO cleanly.
+    const shortManager = makeManager(40, 10);
+    await expect(
+      shortManager.initializeSession({
+        cfg,
+        sessionKey: S_TIMEOUT,
+        agent: "codex",
+        mode: "persistent",
+        cwd: workdir,
+        resumeSessionId: storedResumeId,
+      }),
+    ).rejects.toThrow(/agent:existing:busy/i);
+    expect(nodeProcessStreamQueueLength(NODE_RES)).toBe(0);
+    expect(await lockStatus(RES_SEAT)).toEqual([]);
+
+    // 5. Real caller (`openHarnessAgentChat`) opens cleanly at cap without hanging past the wait budget.
+    const callerOpening = await openHarnessAgentChat(
+      {
+        cfg,
+        sessionKey: S_CALLER,
+        readEntry: () => persisted.get(S_CALLER) as never,
+        byPerson: true,
+      },
+      {
+        initialize: async (p) => {
+          const res = await manager.initializeSession({
+            cfg: p.cfg,
+            sessionKey: p.sessionKey,
+            agent: p.agent,
+            mode: "persistent",
+            cwd: p.cwd,
+          });
+          expect(res.seatWait).toMatchObject({
+            resource: `stream:${NODE_RES}`,
+            message: "waiting for a stream slot on PC (1/1 streams in use); 0 ahead",
+          });
+        },
+        models: async () => ({ available: ["gpt-5.4"], main: "gpt-5.4", served: ["gpt-5.4"] }) as never,
+        stampOperatorOrigin: async () => {},
+      },
+    );
+    expect(callerOpening).toMatchObject({ kind: "opened" });
+    await manager.closeSession({ cfg, sessionKey: S_CALLER, reason: "done" });
+
+    // 6. Computer disconnect while queued fails promptly and cleans up seat + FIFO.
+    const dcResume = manager.initializeSession({
+      cfg,
+      sessionKey: S_DC,
+      agent: "codex",
+      mode: "persistent",
+      cwd: workdir,
+      resumeSessionId: storedResumeId,
+    });
+    await vi.waitFor(() => expect(nodeProcessStreamQueueLength(NODE_RES)).toBe(1));
+    connected = false;
+    notifyNodeProcessStreamNodeDisconnected(NODE_RES);
+    await expect(dcResume).rejects.toThrow(/PC disconnected/i);
+    expect(nodeProcessStreamQueueLength(NODE_RES)).toBe(0);
+    expect(await lockStatus(RES_SEAT)).toEqual([]);
+
+    releaseBlocker();
+    expect(nodeProcessStreamCountForNode(NODE_RES)).toBe(0);
+  });
+
+  it("releases a seat promoted during explicit-resume wait, clears the session row waiting status on stream timeout, and releases reservations on failed open", async () => {
+    const AGENT_M = "agy-explicit-resume-mut";
+    const RES_M = "machine:pc-explicit-resume-mut";
+    const NODE_M = "node-pc-explicit-resume-mut";
+    const S_HOLDER = `agent:${AGENT_M}:acp:20202020-2020-4020-8020-202020202020`;
+    const S_RES = `agent:${AGENT_M}:acp:21212121-2121-4121-8121-212121212121`;
+    const S_FAIL_OPEN = `agent:${AGENT_M}:acp:22222222-2222-4222-8222-222222222223`;
+
+    await setAgentHarness({
+      ...defaultAgentHarnessRow(AGENT_M, "codex"),
+      seat: { resource: RES_M, seats: 1, onFull: "queue" },
+    });
+    seedEndpoint(S_RES);
+    seedEndpoint(S_FAIL_OPEN);
+
+    const logPath = path.join(dir, "acp-explicit-resume-mut.jsonl");
+    const computerHome = path.join(dir, "computer-home-explicit-resume-mut");
+    const workdir = path.join(computerHome, ".player-one", "agents", "explicit-resume-mut");
+    fs.mkdirSync(workdir, { recursive: true });
+
+    const computer = { name: "PC", nodeId: NODE_M, reach: "computer" as const };
+    const localTransport = new LocalProcessTransport();
+    let failOpen = false;
+    const transport: AcpTransport = {
+      async open(launch: AcpLaunch) {
+        if (failOpen) {
+          throw new Error("simulated open failure");
+        }
+        return await localTransport.open(launch);
+      },
+    };
+    const activeRuntime = new ArcHarnessRuntime({
+      definitionOf: (agent) => (agent === "codex" ? fakeCodexDefinition(logPath) : undefined),
+      sharedProcessCwd: () => dir,
+      ownProcessIdleMs: 0,
+      doneProcessIdleMs: 0,
+      ownProcessIdleSweepMs: 60 * 60_000,
+      streamLimitCap: 1,
+      computer: {
+        transport: () => transport,
+        facts: () => ({ connected: true, platform: "linux", displayName: computer.name, relay: true }),
+        publicEndpoints: () => ({
+          anthropic: "https://example.test/proxy/anthropic",
+          openai: "https://example.test/proxy/openai/v1",
+        }),
+        ensureHome: async () => workdir,
+        writeFolder: async ({ harness, folder, files }) => {
+          const target = path.join(computerHome, ".player-one", "harnesses", harness, ...folder.split("/"));
+          fs.mkdirSync(target, { recursive: true, mode: 0o700 });
+          for (const [name, content] of Object.entries(files)) {
+            fs.writeFileSync(path.join(target, name), content, { mode: 0o600 });
+          }
+          return target;
+        },
+      },
+    });
+    runtime = activeRuntime;
+    registerAcpRuntimeBackend({ id: "arc", runtime: activeRuntime });
+    const cfg: PlayerOneConfig = {
+      acp: { enabled: true, backend: "arc", dispatch: { enabled: true } },
+    };
+
+    // Seed a real SessionStore row so writeSeatWaitRowStatus and clearSeatWaitRowStatus mutate SQLite.
+    const { storePath } = resolveSessionStorePathForAcp({ cfg, sessionKey: S_RES });
+    await SessionStore.mutate(storePath, S_RES, () => ({
+      sessionId: `sid-${S_RES}`,
+      updatedAt: Date.now(),
+    }));
+
+    const manager = new AcpSessionManager({
+      ...DEFAULT_DEPS,
+      streamSlotWaitMs: 80,
+      streamSlotPollMs: 10,
+      readSessionEntry: ({ cfg: readCfg, sessionKey }) => {
+        const entry = SessionStore.get(storePath, sessionKey);
+        return entry
+          ? ({ cfg: readCfg, storePath, sessionKey, storeSessionKey: sessionKey, entry, acp: entry.acp } as never)
+          : null;
+      },
+      upsertSessionMeta: async ({ sessionKey, mutate }) => {
+        const entry = SessionStore.get(storePath, sessionKey);
+        const nextAcp = mutate(entry?.acp as never, entry as never);
+        if (nextAcp === undefined) {
+          return entry as never;
+        }
+        return (await SessionStore.mutate(storePath, sessionKey, (current) => ({
+          sessionId: current?.sessionId ?? `sid-${sessionKey}`,
+          updatedAt: Date.now(),
+          ...current,
+          acp: nextAcp ?? undefined,
+        }))) as never;
+      },
+      listAcpSessions: async () => [],
+      requireRuntimeBackend: () => ({ id: "arc", runtime: activeRuntime }),
+      harnessEndpoint: {
+        ...DEFAULT_DEPS.harnessEndpoint,
+        routingAccount: async () => "routes",
+        wasRouted: async () => true,
+        servedModels: async () => ({ main: "gpt-5.4", served: [] }),
+        stopOf: async () => undefined,
+        ensureKey: async () => true,
+        endKey: async () => {},
+      },
+      harnessSessionStart: async ({ cwd }) => ({
+        cwd: cwd ?? workdir,
+        additionalDirectories: [],
+        readOnly: false,
+        computer,
+      }),
+      harnessAgentRouting: async () => ({ machine: "pc" }),
+    });
+
+    // Hold the 1-place machine seat and the sole stream slot before explicit resume starts.
+    expect((await claimHarnessSeatForStart({ sessionKey: S_HOLDER })).status).toBe("held");
+    const releaseBlocker = registerNodeProcessStream("mut-stream-blocker", {
+      nodeId: NODE_M,
+      onOutput: () => {},
+      onExit: () => {},
+      onBroken: () => {},
+      holder: { owner: "agent:existing:busy" },
+    });
+
+    const seenWaits: Array<{ resource: string; message: string }> = [];
+    const resuming = manager.initializeSession({
+      cfg,
+      sessionKey: S_RES,
+      agent: "codex",
+      mode: "persistent",
+      cwd: workdir,
+      resumeSessionId: "stored-resume-id",
+      onWaiting: (wait) => {
+        seenWaits.push({ resource: wait.resource, message: wait.message });
+      },
+    });
+
+    // S_RES queues on the 1-place machine seat first and stamps waiting status on its real SessionStore row.
+    await vi.waitFor(() => expect(seenWaits.some((w) => w.resource === RES_M)).toBe(true));
+    expect(SessionStore.get(storePath, S_RES)?.status).toBe("waiting");
+
+    // Releasing S_HOLDER promotes S_RES to the seat (bumping its seat generation); S_RES then queues on the
+    // full stream slot, stamps stream waiting status on the row, and times out after the short wait budget.
+    await releaseHarnessSeat({ sessionKey: S_HOLDER, why: "done" });
+    await expect(resuming).rejects.toThrow(/agent:existing:busy/i);
+
+    expect(seenWaits.map((w) => w.resource)).toEqual([RES_M, `stream:${NODE_M}`]);
+    expect(nodeProcessStreamQueueLength(NODE_M)).toBe(0);
+    // Kills Ma: promoted seat generation must be released on stream timeout.
+    expect(await lockStatus(RES_M)).toEqual([]);
+    // Kills Mc: waiting status and statusLine written to the real session row must be cleared on stream timeout.
+    expect(SessionStore.get(storePath, S_RES)?.status).toBeUndefined();
+    expect(SessionStore.get(storePath, S_RES)?.statusLine).toBeUndefined();
+
+    // Free the blocker and verify a granted stream reservation is released immediately in finally when
+    // runtime.ensureSession fails before registering a stream (kills Mb).
+    releaseBlocker();
+    failOpen = true;
+    await expect(
+      manager.initializeSession({
+        cfg,
+        sessionKey: S_FAIL_OPEN,
+        agent: "codex",
+        mode: "persistent",
+        cwd: workdir,
+        resumeSessionId: "stored-resume-id",
+      }),
+    ).rejects.toThrow(/simulated open failure/i);
+    expect(
+      previewNodeProcessStreamWait({
+        nodeId: NODE_M,
+        computerName: computer.name,
+        owner: "agent:other:session",
+        cap: 1,
+      }).waiting,
+    ).toBe(false);
+    expect(await lockStatus(RES_M)).toEqual([]);
   });
 });

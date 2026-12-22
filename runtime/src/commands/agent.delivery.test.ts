@@ -375,4 +375,69 @@ describe("deliverAgentCommandResult", () => {
       meta: { durationMs: 1 },
     });
   });
+
+  describe("repin notice", () => {
+    const notice = { oldModel: "t-route/probe", newModel: "openai-codex/gpt-6-sol", reason: "No account.", at: 500 };
+    const line = "Switched from t-route/probe to openai-codex/gpt-6-sol: No account.";
+
+    beforeEach(() => {
+      // Earlier cases queue a one-shot send they never reach; drop it so these see their own.
+      mocks.deliverOutboundPayloads.mockReset();
+      mocks.deliverOutboundPayloads.mockImplementation(async () => []);
+    });
+
+    async function deliverWith(opts: Record<string, unknown>, sessionEntry: SessionEntry) {
+      const result = createResult("ok");
+      return await deliverAgentCommandResult({
+        cfg: {} as PlayerOneConfig,
+        deps: {} as CliDeps,
+        runtime: createRuntime(),
+        opts: opts as never,
+        outboundSession: undefined,
+        sessionEntry,
+        result,
+        payloads: result.payloads,
+      });
+    }
+
+    it("returns the line ahead of an API reply and marks it shown, keeping repinNotice", async () => {
+      const entry = { repinNotice: notice } as SessionEntry;
+      const out = await deliverWith({ message: "hi", deliver: false }, entry);
+      expect(out.payloads.map((p) => p.text)).toEqual([line, "ok"]);
+      expect(entry.repinNoticeSentAt).toBe(500);
+      expect(entry.repinNotice).toEqual(notice);
+      const again = await deliverWith({ message: "hi", deliver: false }, entry);
+      expect(again.payloads.map((p) => p.text)).toEqual(["ok"]);
+    });
+
+    it("sends the line with a delivered reply, and marks it only after the send", async () => {
+      const entry = { repinNotice: notice } as SessionEntry;
+      mocks.deliverOutboundPayloads.mockImplementationOnce((async (params: { payloads: { text?: string }[] }) => {
+        expect(params.payloads.map((p) => p.text)).toEqual([line, "ok"]);
+        expect(entry.repinNoticeSentAt).toBeUndefined();
+        return [];
+      }) as never);
+      await deliverWith({ message: "hi", deliver: true, channel: "whatsapp", to: "+15551234567" }, entry);
+      expect(entry.repinNoticeSentAt).toBe(500);
+    });
+
+    it("keeps the notice for the next reply when the send throws or reports an error", async () => {
+      const entry = { repinNotice: notice } as SessionEntry;
+      mocks.deliverOutboundPayloads.mockRejectedValueOnce(new Error("send failed"));
+      await expect(
+        deliverWith({ message: "hi", deliver: true, channel: "whatsapp", to: "+15551234567" }, entry),
+      ).rejects.toThrow("send failed");
+      expect(entry.repinNoticeSentAt).toBeUndefined();
+
+      mocks.deliverOutboundPayloads.mockImplementationOnce((async (params: { onError?: (e: unknown) => void }) => {
+        params.onError?.(new Error("best effort failure"));
+        return [];
+      }) as never);
+      await deliverWith(
+        { message: "hi", deliver: true, bestEffortDeliver: true, channel: "whatsapp", to: "+15551234567" },
+        entry,
+      );
+      expect(entry.repinNoticeSentAt).toBeUndefined();
+    });
+  });
 });

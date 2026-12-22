@@ -5,7 +5,7 @@ import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { loadPinnedFiles, type PinnedFileFailure, type PinnedFileRead } from "../../sessions/pinned-file-read.js";
 import { type PinnedFilesRoot, resolvePinnedFilesRoot } from "../../sessions/pinned-files-root.js";
 import {
-  formatOversizedPinsWarning,
+  formatOversizedPinsTrimPrompt,
   isDeliveredPin,
   PIN_FILE_WARNING_BYTES,
   readSessionPins,
@@ -123,7 +123,7 @@ export function renderPinnedFilesText(
   const oversized = prepared.blocks
     .filter((block) => !options.given?.has(block.key) && block.hasText && block.bytes > PIN_FILE_WARNING_BYTES)
     .map((block) => ({ label: block.key, bytes: block.bytes }));
-  const oversizedNote = formatOversizedPinsWarning(oversized);
+  const oversizedNote = formatOversizedPinsTrimPrompt(oversized);
   const notes = [
     ...(prepared.blocks.some((block) => block.unreadable) ? [UNREADABLE_NOTE] : []),
     ...(oversizedNote ? [oversizedNote] : []),

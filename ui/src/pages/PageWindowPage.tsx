@@ -1,8 +1,8 @@
 import { useCallback, useEffect } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { PageView, type PageAppRenderProps } from "@/components/pages/PageView";
 import { pageWindowHref } from "@/components/pages/apps-pages-api";
-import { DEFAULT_DASHBOARD_PAGE_ID, type AppPage, type ArcPageId } from "@/components/pages/page-types";
+import { DEFAULT_DASHBOARD_PAGE_ID, readPageTabParam, type AppPage, type ArcPageId } from "@/components/pages/page-types";
 import { useAppPage, useDashboardPageForArcPresence } from "@/components/pages/useAppPages";
 import { Button } from "@/components/ui/button";
 
@@ -122,6 +122,8 @@ function ReadyPageWindowBody({
   renderArcPage?: (pageId: ArcPageId) => React.ReactNode;
 }) {
   const navigate = useNavigate();
+  const { search } = useLocation();
+  const initialTab = readPageTabParam(search);
   const firstId = page.items[0]?.id ?? null;
   const activeId = itemId && page.items.some((item) => item.id === itemId) ? itemId : firstId;
 
@@ -137,6 +139,7 @@ function ReadyPageWindowBody({
     <PageView
       page={page}
       activeItemId={activeId}
+      initialTab={initialTab}
       onSelectItem={handleSelectItem}
       surface="window"
       arcTarget={arcTarget}

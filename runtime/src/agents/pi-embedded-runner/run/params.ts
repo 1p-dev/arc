@@ -88,6 +88,13 @@ export type RunEmbeddedPiAgentParams = {
    */
   isFallbackRetry?: boolean;
   /**
+   * True when this attempt is the operator's own `<router>/<model>` pick that
+   * no synced account serves (`ModelFallbackRunOptions.operatorPickedModel`):
+   * the account order admits the plain router connection. Never set on
+   * automatic routes, fallbacks, or Auto's or an agent's pin.
+   */
+  operatorPickedModel?: boolean;
+  /**
    * Continue the already-persisted user turn through the core Agent loop instead
    * of appending another user message. Used when a provider fails after
    * session.prompt() has recorded the original turn.

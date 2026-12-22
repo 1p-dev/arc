@@ -91,6 +91,30 @@ function isInfoEntry(request: Pick<OperatorRequest, "tags">): boolean {
   return extractNotificationKindFromTags(request.tags) === "info";
 }
 
+/**
+ * A `kind:info` entry is settled the moment it is written (`cancelReason:
+ * info_only`) and stays in the Inbox only through its unread flag. Until the
+ * operator reads or dismisses it, it is still the filing chat's live entry:
+ * `list` shows it and `update` may change it.
+ */
+function isUnreadInfoEntry(request: OperatorRequest): boolean {
+  return (
+    isInfoEntry(request) &&
+    request.status !== "pending" &&
+    request.unread === true &&
+    request.expectReply !== true &&
+    !request.dismissedAt &&
+    !request.dismissUndoUntil
+  );
+}
+
+/** Why an info entry can no longer be changed: the operator read or dismissed it. */
+function infoSettledFailure(request: OperatorRequest): OwnQuestionFailure {
+  return request.status === "dismissed"
+    ? { ok: false, error: "already_dismissed" }
+    : { ok: false, error: "already_read" };
+}
+
 /** This chat's question with this id, whatever its status; nothing for any other request. */
 export function getOwnQuestion(requestId: string, sessionKey: string): OperatorRequest | undefined {
   const caller = sessionKey.trim();
@@ -135,6 +159,23 @@ export function listOwnQuestions(sessionKey: string): OperatorRequest[] {
   return listOperatorRequests({ status: "pending", limit: 500, includePretend: true, includeHeld: true }).filter(
     (request) => asksForAnswer(request) && ownsInboxEntry(request, caller),
   );
+}
+
+/**
+ * What the `questions` tool's `list` shows: this chat's waiting questions, then
+ * its `kind:info` entries the operator has not read or dismissed yet (read
+ * from the bell's own unread list, so nothing settled is scanned). The open
+ * question cap counts only questions (`listOwnQuestions`).
+ */
+export function listOwnEntries(sessionKey: string): OperatorRequest[] {
+  const caller = sessionKey.trim();
+  if (!caller) {
+    return [];
+  }
+  const unreadInfo = listOperatorRequests({ unreadNotices: true, limit: 500, includePretend: true }).filter(
+    (request) => isUnreadInfoEntry(request) && ownsInboxEntry(request, caller),
+  );
+  return [...listOwnQuestions(caller), ...unreadInfo];
 }
 
 /** Has this question reached a channel, so that a copy of it is out of our hands? */
@@ -284,10 +325,13 @@ export async function answerOwnQuestionHere(params: {
 }
 
 /**
- * Revise an open question in place, keeping its entry id and recording the
+ * Revise an open question, or an information entry the operator has not read
+ * or dismissed yet, in place, keeping its entry id and recording the
  * previous wording, options, tagline and body in `revisions`. Allowed even
  * after copies have reached channels: delivered copies are edited in place
- * where the channel supports `canUpdate` and left as-is elsewhere.
+ * where the channel supports `canUpdate` and left as-is elsewhere. Once the
+ * operator has read or dismissed an information entry it answers
+ * `already_read` or `already_dismissed`.
  */
 export function updateOwnQuestion(params: {
   requestId: string;
@@ -309,13 +353,23 @@ export function updateOwnQuestion(params: {
   /** Test seam for looking up `ui_show` body cards for choice lifting. */
   getBodyCard?: (uiId: string) => InboxBodyCardSnapshot | null;
 }): OwnQuestionResult<{ revision?: number; warnings?: string[] }> {
-  const request = getOwnQuestion(params.requestId, params.sessionKey);
+  const request = getOwnEntry(params.requestId, params.sessionKey);
   if (!request) {
     return NOT_FOUND;
   }
-  const closed = closedFailure(request);
-  if (closed) {
-    return closed;
+  const unreadInfo = isUnreadInfoEntry(request);
+  if (!unreadInfo) {
+    if (isInfoEntry(request) && request.status !== "pending") {
+      return infoSettledFailure(request);
+    }
+    const closed = closedFailure(request);
+    if (closed) {
+      return closed;
+    }
+  }
+  // An information entry has nothing to answer, so it takes no choices.
+  if (unreadInfo && (params.options !== undefined || params.recommendation !== undefined)) {
+    return { ok: false, error: "info_takes_no_choices" };
   }
   const question = params.question?.trim();
   if (params.question !== undefined && !question) {
@@ -397,6 +451,9 @@ export function updateOwnQuestion(params: {
     if (!lifted.ok) {
       return { ok: false, error: lifted.error, message: lifted.message };
     }
+    if (unreadInfo && lifted.liftedChoices.length > 0) {
+      return { ok: false, error: "info_takes_no_choices" };
+    }
     if (lifted.liftedChoices.length > 0 || options !== undefined) {
       const merged = mergeLiftedCardChoicesIntoOptions({
         explicitOptions: options !== undefined ? options : request.options,
@@ -423,6 +480,7 @@ export function updateOwnQuestion(params: {
     ...(nextOptionMeta !== undefined ? { optionMeta: nextOptionMeta } : {}),
     ...(nextOptionFromCard !== undefined ? { optionFromCard: nextOptionFromCard } : {}),
     ...(validatedTags !== undefined ? { tags: validatedTags } : {}),
+    ...(unreadInfo ? { allowUnreadInfo: true } : {}),
   });
   return result.ok
     ? {

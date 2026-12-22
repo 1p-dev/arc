@@ -50,6 +50,9 @@ const PER_TURN_FIELDS = [
   "suppressLifecycleEvents",
   // This run's place in a fallback walk or a retry.
   "isFallbackRetry",
+  // Whether this attempt is the operator's own router pick: read from the stored pin each turn, never kept, so no record
+  // can grant the router connection after the pin changed.
+  "operatorPickedModel",
   "resumeFailedTurn",
   "acceptsModelSwitch",
   "preDispatchFallbackTransition",

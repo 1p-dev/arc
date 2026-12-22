@@ -400,6 +400,93 @@ describe("PoolHarnessSignInsSection", () => {
     expect(classes).toContain("flex-wrap");
     expect(classes).toContain("sm:basis-auto");
   });
+
+  it("renders PoolHarnessSignInsSection Gemini weekly quota as remaining percent with warning and blocked tones", () => {
+    const holdSignIn: MachineSignInRecord = {
+      ...SIGN_IN_ONLINE,
+      id: "workstation-1:home:seat-hold",
+      storeId: "home:seat-hold",
+      home: "seat-hold",
+      profileId: "google-antigravity:node-1~seat-hold",
+      customName: "Seat Hold",
+    };
+    const blockedSignIn: MachineSignInRecord = {
+      ...SIGN_IN_ONLINE,
+      id: "workstation-1:home:seat-blocked",
+      storeId: "home:seat-blocked",
+      home: "seat-blocked",
+      profileId: "google-antigravity:node-1~seat-blocked",
+      customName: "Seat Blocked",
+    };
+    const poolWithMembers: AccountPool = {
+      ...BASE_POOL,
+      harnessSignIns: [
+        {
+          profileId: holdSignIn.profileId!,
+          provider: "google-antigravity",
+          nodeId: holdSignIn.nodeId,
+          home: holdSignIn.home,
+          status: "signed-in",
+          available: true,
+        },
+        {
+          profileId: blockedSignIn.profileId!,
+          provider: "google-antigravity",
+          nodeId: blockedSignIn.nodeId,
+          home: blockedSignIn.home,
+          status: "signed-in",
+          available: true,
+        },
+      ],
+    };
+
+    const { container } = render(
+      <MemoryRouter>
+        <PoolHarnessSignInsSection
+          pool={poolWithMembers}
+          allSignIns={[holdSignIn, blockedSignIn]}
+          quotaByKey={{
+            [`${holdSignIn.nodeId}:${holdSignIn.storeId}`]: {
+              status: "ok",
+              groups: [
+                {
+                  id: "gemini",
+                  name: "Gemini Models",
+                  minRemainingPercent: 25,
+                  holdingStarts: true,
+                  buckets: [
+                    { id: "gemini-weekly", name: "Weekly", window: "weekly", remainingPercent: 25, usedPercent: 75, remainingFraction: 0.25 },
+                  ],
+                },
+              ],
+            },
+          }}
+          usageSnapshots={[
+            {
+              provider: "antigravity",
+              displayName: "Google",
+              profileId: blockedSignIn.profileId,
+              windows: [{ label: "Gemini Models · Week", usedPercent: 100, blocked: true }],
+            },
+          ]}
+          onAddSignIn={vi.fn()}
+          onRemoveSignIn={vi.fn()}
+          onRenameSignIn={vi.fn(async () => undefined)}
+        />
+      </MemoryRouter>,
+    );
+
+    const holdRow = container.querySelector(`[data-pool-signin-row="${holdSignIn.profileId}"]`) as HTMLElement;
+    const blockedRow = container.querySelector(`[data-pool-signin-row="${blockedSignIn.profileId}"]`) as HTMLElement;
+
+    expect(holdRow.querySelector("[data-harness-sign-in-meter]")?.getAttribute("data-quota-tone")).toBe("automatic");
+    expect(holdRow.textContent).toContain("25% left");
+    expect(holdRow.textContent).not.toContain("75%");
+
+    expect(blockedRow.querySelector("[data-harness-sign-in-meter]")?.getAttribute("data-quota-tone")).toBe("alert");
+    expect(blockedRow.textContent).toContain("0% left");
+    expect(blockedRow.textContent).not.toContain("100%");
+  });
 });
 
 describe("PoolAllowedHarnessesRow", () => {
@@ -531,6 +618,100 @@ describe("Default-Pool-only HarnessSignInsSection reauth", () => {
     expect(classes).toContain("basis-full");
     expect(classes).toContain("flex-wrap");
     expect(classes).toContain("sm:basis-auto");
+  });
+
+  it("renders Gemini weekly quota as remaining percent with per-value tone on both Accounts sections", () => {
+    const healthySignIn: MachineSignInRecord = {
+      ...SIGN_IN_ONLINE,
+      id: "workstation-1:home:seat-a",
+      storeId: "home:seat-a",
+      home: "seat-a",
+      profileId: "google-antigravity:node-1~seat-a",
+      customName: "Seat Alpha",
+    };
+    const lowSignIn: MachineSignInRecord = {
+      ...SIGN_IN_ONLINE,
+      id: "workstation-1:home:seat-b",
+      storeId: "home:seat-b",
+      home: "seat-b",
+      profileId: "google-antigravity:node-1~seat-b",
+      customName: "Seat Beta",
+    };
+    const emptySignIn: MachineSignInRecord = {
+      ...SIGN_IN_ONLINE,
+      id: "workstation-1:home:seat-c",
+      storeId: "home:seat-c",
+      home: "seat-c",
+      profileId: "google-antigravity:node-1~seat-c",
+      customName: "Seat Gamma",
+    };
+
+    const quotaByKey = {
+      [`${healthySignIn.nodeId}:${healthySignIn.storeId}`]: {
+        status: "ok" as const,
+        groups: [
+          {
+            id: "gemini",
+            name: "Gemini Models",
+            minRemainingPercent: 88,
+            holdingStarts: false,
+            buckets: [{ id: "gemini-weekly", name: "Weekly", window: "weekly", remainingPercent: 88, usedPercent: 12, remainingFraction: 0.88 }],
+          },
+        ],
+      },
+      [`${lowSignIn.nodeId}:${lowSignIn.storeId}`]: {
+        status: "ok" as const,
+        groups: [
+          {
+            id: "gemini",
+            name: "Gemini Models",
+            minRemainingPercent: 5,
+            holdingStarts: false,
+            buckets: [{ id: "gemini-weekly", name: "Weekly", window: "weekly", remainingPercent: 5, usedPercent: 95, remainingFraction: 0.05 }],
+          },
+        ],
+      },
+      [`${emptySignIn.nodeId}:${emptySignIn.storeId}`]: {
+        status: "ok" as const,
+        groups: [
+          {
+            id: "gemini",
+            name: "Gemini Models",
+            minRemainingPercent: 0,
+            holdingStarts: false,
+            buckets: [{ id: "gemini-weekly", name: "Weekly", window: "weekly", remainingPercent: 0, usedPercent: 100, remainingFraction: 0 }],
+          },
+        ],
+      },
+    };
+
+    const { container } = render(
+      <MemoryRouter>
+        <HarnessSignInsSection
+          signIns={[healthySignIn, lowSignIn, emptySignIn]}
+          quotaByKey={quotaByKey}
+          usageSnapshots={[]}
+          inRouter
+          onRename={vi.fn(async () => undefined)}
+        />
+      </MemoryRouter>,
+    );
+
+    const alphaRow = container.querySelector('[data-harness-sign-in-row="google-antigravity:node-1~seat-a"]') as HTMLElement;
+    const betaRow = container.querySelector('[data-harness-sign-in-row="google-antigravity:node-1~seat-b"]') as HTMLElement;
+    const gammaRow = container.querySelector('[data-harness-sign-in-row="google-antigravity:node-1~seat-c"]') as HTMLElement;
+
+    expect(alphaRow.querySelector('[data-harness-sign-in-meter]')?.getAttribute("data-quota-tone")).toBe("quiet");
+    expect(alphaRow.textContent).toContain("88% left");
+    expect(alphaRow.textContent).not.toContain("12%");
+
+    expect(betaRow.querySelector('[data-harness-sign-in-meter]')?.getAttribute("data-quota-tone")).toBe("automatic");
+    expect(betaRow.textContent).toContain("5% left");
+    expect(betaRow.textContent).not.toContain("95%");
+
+    expect(gammaRow.querySelector('[data-harness-sign-in-meter]')?.getAttribute("data-quota-tone")).toBe("alert");
+    expect(gammaRow.textContent).toContain("0% left");
+    expect(gammaRow.textContent).not.toContain("100%");
   });
 });
 

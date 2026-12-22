@@ -7,6 +7,7 @@ import type {
   SessionAcpMeta,
   SessionEntry,
 } from "../../config/sessions/types.js";
+import type { HarnessSeatWaitInfo } from "../harness-seat.js";
 import type { AcpRuntimeError } from "../runtime/errors.js";
 import { requireAcpRuntimeBackend } from "../runtime/registry.js";
 import { listAcpSessionEntries, readAcpSessionEntry, type upsertAcpSessionMeta } from "../runtime/session-meta.js";
@@ -77,6 +78,10 @@ export type AcpInitializeSessionInput = {
   /** Sign-in home chosen from the settled pool for a switched machine-signed-in harness start. */
   signInHome?: string;
   backendId?: string;
+  /** Optional abort signal to cancel a queued explicit-resume stream/seat wait. */
+  signal?: AbortSignal;
+  /** Optional callback invoked when an explicit-resume open waits for a machine seat or Sidekick stream slot. */
+  onWaiting?: (wait: HarnessSeatWaitInfo) => Promise<void> | void;
 };
 
 /**
