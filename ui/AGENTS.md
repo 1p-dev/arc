@@ -17,7 +17,7 @@ React/TypeScript front-end for the Player One platform.
 
 ## Design Rules
 
-The full design contract is the `router-design` family in `dev-skills/` (tokens, surfaces, motion, components, responsive, performance, accessibility). The rules below are the short version.
+The rules below are the short form of the UI's design contract (tokens, surfaces, motion, components, responsive, performance, accessibility).
 
 ### shadcn/ui only
 
@@ -32,7 +32,7 @@ Before building new UI, look at what already exists. Match the patterns, spacing
 - **Colour palette**: use the CSS variables defined in `src/index.css` (`--background`, `--foreground`, `--primary`, `--secondary`, `--muted`, `--accent`, `--destructive`, etc.). Never hard-code hex/rgb values.
 - **Typography**: follow the type scale below. The site wears Inter (Google Fonts) with the system sans stack as fallback; the Sidekick panel wears the OS face. Add no other fonts.
 - **Spacing & sizing**: follow the existing Tailwind spacing scale. Look at sibling components for reference.
-- **Border radius**: `--radius` is 16px (`--radius-lg`), with 8px for inputs and chips, 12px for inner cards and menus, 24px for large sheets; nested radii are concentric. See `dev-skills/ui-tokens`.
+- **Border radius**: `--radius` is 16px (`--radius-lg`), with 8px for inputs and chips, 12px for inner cards and menus, 24px for large sheets; nested radii are concentric.
 - **Layout**: the app uses a sidebar + main content layout (`src/components/Layout.tsx`, `src/components/Sidebar.tsx`). New pages slot into this layout via React Router.
 - **Responsive**: mobile-first with Tailwind breakpoints. The desktop sidebar collapses; mobile opens that same sidebar from the header's vertical-dots button or an inset rightward edge swipe, and a leftward swipe closes it. Keep the backdrop transparent with a gentle drawer-edge shadow. The drawer omits New chat and Dashboard because Chat, Home, Automation and Settings already live in the bottom bar. Check `use-mobile.tsx` for the breakpoint hook.
 - **Dark mode**: all new UI must work in both light and dark themes. Use the semantic CSS variables, not raw colours.
@@ -60,7 +60,7 @@ The font family is configured in `tailwind.config.ts` under `theme.extend.fontFa
 - Prefer composing existing shadcn components over creating custom styled elements.
 - Do not add CSS-in-JS libraries, styled-components, or inline style objects.
 - Keep custom CSS to a minimum -- Tailwind utility classes should cover nearly everything.
-- Motion follows `dev-skills/ui-motion`: Motion (`motion/react`) for shared elements, presence, measured size changes and gestures, CSS transitions for simple states, and nothing that runs while the page is idle.
+- **Motion**: Motion (`motion/react`) for shared elements, presence, measured size changes and gestures, CSS transitions for simple states, and nothing that runs while the page is idle.
 
 ### When adding new components
 
@@ -98,8 +98,8 @@ src/
 - **Naming**: `use*` for hooks, `*Provider` for context wrappers, `*Page` or just the noun for pages.
 - **State**: server state in React Query, UI state in React Context, form state in React Hook Form.
 - **Utilities**: use the `cn()` helper from `@/lib/utils` for conditional class merging. That file is shadcn's home for `cn()` (the shadcn CLI writes components that import it) and takes no new helpers: a new helper goes in a module under `src/lib/` named for its concept.
-- **Code shape**: exports, types and the rest are in [code-shape](../dev-skills/code-shape/SKILL.md). What is particular to the UI: it compiles with `strict`, `noImplicitAny` and `strictNullChecks` off, so an untyped parameter is silently `any` and a missing null check goes unreported. Type new parameters yourself.
-- **Availability copy comes from `@/lib/modelAvailability`, never from your component.** That module owns the words, tones and selectable/unusable rule for every "you can't use this right now" state -- the chat model picker, the routing chain editor and the provider account rows all read from it, so the product says the same thing about the same state everywhere. Import `availabilityPresentation`, `availabilityToneClasses`, `formatAvailabilityUntil` and `nearestAvailabilityDeadline` rather than writing the string or the colour yourself -- a surface keeps its own GEOMETRY (padding, radius, icon) and takes only the palette from the map; if your surface needs a sentence at a scope the module does not cover, add it there instead of locally. Two rules travel with it. First, the module's tone slots are named for what they MEAN -- operator intent versus automatic -- and never for a colour, so a palette ruling changes the mapping in one place instead of every surface; read the current tone-to-class mapping from the module rather than assuming a colour from memory, because it has already been reversed once ([ui-design](../dev-skills/ui-design/SKILL.md) carries the ruling). Second, timed states carry no expiry event, so treat `until <= now` as not blocked and arm one `setTimeout` on `nearestAvailabilityDeadline` instead of polling.
+- **Code shape**: the repository's conventions are in [Conventions and contributing](../docs/technical/develop/contributing.md#conventions). What is particular to the UI: it compiles with `strict`, `noImplicitAny` and `strictNullChecks` off, so an untyped parameter is silently `any` and a missing null check goes unreported. Type new parameters yourself.
+- **Availability copy comes from `@/lib/modelAvailability`, never from your component.** That module owns the words, tones and selectable/unusable rule for every "you can't use this right now" state -- the chat model picker, the routing chain editor and the provider account rows all read from it, so the product says the same thing about the same state everywhere. Import `availabilityPresentation`, `availabilityToneClasses`, `formatAvailabilityUntil` and `nearestAvailabilityDeadline` rather than writing the string or the colour yourself -- a surface keeps its own GEOMETRY (padding, radius, icon) and takes only the palette from the map; if your surface needs a sentence at a scope the module does not cover, add it there instead of locally. Two rules travel with it. First, the module's tone slots are named for what they MEAN -- operator intent versus automatic -- and never for a colour, so a palette ruling changes the mapping in one place instead of every surface; read the current tone-to-class mapping from the module rather than assuming a colour from memory, because it has already been reversed once. Second, timed states carry no expiry event, so treat `until <= now` as not blocked and arm one `setTimeout` on `nearestAvailabilityDeadline` instead of polling.
 - **React to a changed input at RENDER time, not in an effect.** A
   `useEffect` that derives state (or a ref) from a changed prop/URL/scope
   lands one committed paint LATE — the user sees a frame of stale UI (stale
