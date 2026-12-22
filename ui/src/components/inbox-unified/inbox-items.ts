@@ -6,6 +6,7 @@ import { chatTitleOrDefault, NEW_CHAT_TITLE } from "@/components/session-helpers
 import { chatPreviewText } from "@/lib/chat-preview-text";
 import { describeExecApprovalQuestion } from "@/lib/execApprovalQuestion";
 import { isNegativeMailboxAlert } from "@/lib/operator-alert-tone";
+import { formatInboxHeldPreview } from "@/lib/queue-delivery-issue";
 import type { HistoryRow, WaitingRow } from "@/lib/inbox/inbox-model";
 import type { InboxAvatar, InboxItem, InboxStateMark } from "./InboxParts";
 
@@ -21,9 +22,23 @@ export type InboxItemSource =
   | { type: "approval"; approval: PendingExecApproval; expired: boolean }
   | { type: "share"; request: ShareRequestView }
   | { type: "mail"; message: MailboxAlert }
-  | { type: "reply"; alert: ReplyAlert };
+  | { type: "reply"; alert: ReplyAlert }
+  | { type: "held"; alert: HeldQueueAlert };
 
 export type InboxListItem = InboxItem & { source: InboxItemSource; atMs: number };
+
+/** A session whose server-held composer queue paused after a delivery failure (`chat.queue.held`). */
+export type HeldQueueAlert = {
+  sessionKey: string;
+  agentId?: string;
+  chatTitle?: string;
+  projectId?: string;
+  projectName?: string;
+  heldCount: number;
+  deliveryIssue: string;
+  hasAttachments: boolean;
+  updatedAt: number;
+};
 
 /**
  * A routed reply alert (`notification.web.alert`, kind "reply"): a pointer to a chat, never stored. The alert itself
@@ -304,6 +319,33 @@ export function itemFromReplyAlert(
     unread: true,
     source: { type: "reply", alert },
     atMs: alert.ts,
+  };
+}
+
+export function itemFromHeldQueue(
+  alert: HeldQueueAlert,
+  agentNameOf: (id: string | null | undefined) => string | undefined,
+  now: number,
+  avatarOf?: AvatarOf,
+  projectNameOf?: (projectId: string | null | undefined) => string | undefined,
+): InboxListItem {
+  const sender = agentNameOf(alert.agentId) ?? "Agent";
+  const avatar = avatarOf?.(alert.agentId);
+  const chatTitle = alert.chatTitle?.trim();
+  return {
+    id: `held:${alert.sessionKey}`,
+    kind: "held",
+    kindWord: "Held",
+    stateMark: "held",
+    from: sender,
+    ...(avatar ? { avatar } : {}),
+    project: alert.projectName ?? projectNameOf?.(alert.projectId) ?? "",
+    title: chatTitle ? `Message held in ${chatTitle}` : "Message held in chat",
+    preview: formatInboxHeldPreview(alert.deliveryIssue, alert.hasAttachments),
+    ago: minutesAgo(alert.updatedAt, now),
+    unread: true,
+    source: { type: "held", alert },
+    atMs: alert.updatedAt,
   };
 }
 

@@ -575,6 +575,7 @@ describe("software caller history-read and event-broadcast isolation (D-1126)", 
 
   describe("WebSocket refused READ methods (cross-session / logs / memory / shares / arc / config)", () => {
     const REFUSED_READ_METHODS = [
+      "chat.queue.held",
       "sessions.list",
       "sessions.active",
       "sessions.usage",

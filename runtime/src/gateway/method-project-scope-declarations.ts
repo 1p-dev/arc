@@ -125,6 +125,7 @@ export const INSTANCE_WIDE_METHODS: ReadonlySet<string> = new Set([
   "auth.renew",
   "chat.deliveryCancel",
   "chat.deliveryStatus",
+  "chat.queue.held",
   "chat.redactCredentials",
   "chat.reports.list",
   "connect",

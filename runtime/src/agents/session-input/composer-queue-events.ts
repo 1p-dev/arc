@@ -11,6 +11,12 @@ import type { QueueSnapshot } from "./types.js";
 
 export type ComposerQueueChangedListener = (snapshot: QueueSnapshot) => void;
 
+export type ComposerQueueHeldChangedEvent = {
+  sessionKey: string;
+  held: boolean;
+  ts: number;
+};
+
 const listeners = new Set<ComposerQueueChangedListener>();
 
 export function onComposerQueueChanged(listener: ComposerQueueChangedListener): () => void {
@@ -30,15 +36,52 @@ export function emitComposerQueueChanged(snapshot: QueueSnapshot): void {
   }
 }
 
+function errorHeldSignature(snapshot: QueueSnapshot): string | null {
+  if (!snapshot.paused || snapshot.pauseReason !== "error") {
+    return null;
+  }
+  const failed = snapshot.items.find(
+    (item) => typeof item.deliveryIssue === "string" && item.deliveryIssue.trim().length > 0,
+  );
+  if (!failed) {
+    return null;
+  }
+  return `${snapshot.items.length}:${failed.idempotencyKey}:${failed.deliveryIssue}`;
+}
+
 export function wireComposerQueueEvents(params: {
   subscribersOf: (sessionKey: string) => ReadonlySet<string>;
   broadcastToConnIds: (event: string, payload: unknown, connIds: ReadonlySet<string>) => void;
+  broadcastHeldChanged?: (payload: ComposerQueueHeldChangedEvent) => void;
+  /** Sessions already error-held in SQLite before startup so a post-restart clear/resume emits `held: false`. */
+  initialHeldSessions?: Iterable<string>;
 }): () => void {
+  const heldBySession = new Map<string, string>();
+  if (params.initialHeldSessions) {
+    for (const sessionKey of params.initialHeldSessions) {
+      heldBySession.set(sessionKey, "__seeded__");
+    }
+  }
   return onComposerQueueChanged((snapshot) => {
     const connIds = params.subscribersOf(snapshot.sessionKey);
-    if (connIds.size === 0) {
-      return;
+    if (connIds.size > 0) {
+      params.broadcastToConnIds("chat.queue", snapshot, connIds);
     }
-    params.broadcastToConnIds("chat.queue", snapshot, connIds);
+    if (params.broadcastHeldChanged) {
+      const nextSig = errorHeldSignature(snapshot);
+      const prevSig = heldBySession.get(snapshot.sessionKey) ?? null;
+      if (nextSig !== prevSig) {
+        if (nextSig === null) {
+          heldBySession.delete(snapshot.sessionKey);
+        } else {
+          heldBySession.set(snapshot.sessionKey, nextSig);
+        }
+        params.broadcastHeldChanged({
+          sessionKey: snapshot.sessionKey,
+          held: nextSig !== null,
+          ts: Date.now(),
+        });
+      }
+    }
   });
 }

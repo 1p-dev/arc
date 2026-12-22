@@ -176,6 +176,13 @@ export const ChatQueueListParamsSchema = Type.Object(
   { additionalProperties: false },
 );
 
+export const ChatQueueHeldParamsSchema = Type.Object(
+  {
+    projectId: Type.Optional(NonEmptyString),
+  },
+  { additionalProperties: false },
+);
+
 export const ChatQueueEnqueueParamsSchema = Type.Object(
   {
     sessionKey: NonEmptyString,

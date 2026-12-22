@@ -36,13 +36,13 @@ import type { ModeSwitchModel } from "./inbox-mode";
 
 export type InboxAvatar = { id?: string; name?: string; identity?: { avatarUrl?: string } | null; person?: boolean };
 
-export type InboxKind = "question" | "command" | "vault" | "share" | "takeon" | "job" | "finished" | "reply";
+export type InboxKind = "question" | "command" | "vault" | "share" | "takeon" | "job" | "finished" | "reply" | "held";
 
 /**
  * How the row's state word is marked: "ask" waits on the operator's answer (a red dot), "working" means the agent is
- * on his reply, "new" a reply he hasn't read. Unmarked words are quiet.
+ * on his reply, "new" a reply he hasn't read, "held" a failed queued message waiting in its chat. Unmarked words are quiet.
  */
-export type InboxStateMark = "ask" | "working" | "new" | "updated";
+export type InboxStateMark = "ask" | "working" | "new" | "updated" | "held";
 
 export type InboxItem = {
   /** Unique across every kind ("entry:<id>", "approval:<id>", ...). */
@@ -81,6 +81,7 @@ const KIND_WORD: Record<InboxKind, string> = {
   job: "Job",
   finished: "Finished",
   reply: "Reply",
+  held: "Held",
 };
 
 /** The sender's mark: an agent's or a person's initial, and for a job the jobs' own briefcase (real marks). */
@@ -137,11 +138,16 @@ function RowState({ item, className }: { item: InboxItem; className?: string }) 
       data-inbox-state={mark ?? ""}
       className={cn(
         "inline-flex items-center gap-1.5 whitespace-nowrap text-xs leading-5",
-        mark === "ask" || mark === "new" ? "font-medium text-foreground" : "text-muted-foreground",
+        mark === "held"
+          ? "font-medium text-[hsl(var(--tone-warning-fg))]"
+          : mark === "ask" || mark === "new"
+            ? "font-medium text-foreground"
+            : "text-muted-foreground",
         className,
       )}
     >
       {mark === "ask" ? <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-[hsl(var(--tone-danger))] [corner-shape:round]" /> : null}
+      {mark === "held" ? <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-[hsl(var(--tone-warning))] [corner-shape:round]" /> : null}
       {/* Still, never spinning: nothing moves on an idle page (ui-motion). */}
       {mark === "working" ? <Loader2 aria-hidden="true" className="h-3 w-3 shrink-0" strokeWidth={2} /> : null}
       {item.kindWord ?? KIND_WORD[item.kind]}
