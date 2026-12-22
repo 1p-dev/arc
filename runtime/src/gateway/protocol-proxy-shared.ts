@@ -23,7 +23,7 @@ import { recordClientUsage } from "./client-usage-store.js";
 import { parseProtocolProxyModel } from "./protocol-proxy-endpoints.js";
 import { ProtocolRequestError } from "./protocol-proxy-errors.js";
 import {
-  classifyProxyFailureForLog,
+  classifyProxyFailure,
   extractRetryAfterHeader,
   extractUpstreamStatus,
   type ProxyFailureLogDetails,
@@ -542,7 +542,7 @@ export type ProxyCallFailure = {
   destination?: string;
   profileId?: string;
   error?: unknown;
-  /** Raw upstream error body or message excerpt (redacted and capped before logging). */
+  /** Raw upstream error body, read to work out the reason and the error code; never logged or stored. */
   body?: string;
 };
 
@@ -558,15 +558,15 @@ function refusedLocally(error: unknown): boolean {
 }
 
 /**
- * One line for every proxy call that did not complete: records upstream status, semantic failure reason,
- * and a capped, redacted error body excerpt so upstream 429/401/5xx and network faults stay visible without
- * leaking credentials or full bodies.
+ * What the log line and the usage row say of a proxy call that did not complete: the upstream status, the reason, the
+ * provider's error code and the destination, so upstream 429/401/5xx and network faults stay visible. None of the
+ * error's text, which can quote what a person sent.
  */
 function classifyProxyCallFailure(
   resolved: ProtocolProxyModel,
   failure: ProxyCallFailure | undefined,
 ): ProxyFailureLogDetails {
-  return classifyProxyFailureForLog({
+  return classifyProxyFailure({
     status: failure?.status,
     destination: failure?.destination,
     error: failure?.error,
@@ -595,9 +595,6 @@ function logFailedProxyCall(
   ];
   if (details.code) {
     parts.push(`code=${details.code}`);
-  }
-  if (details.body) {
-    parts.push(`body=${JSON.stringify(details.body)}`);
   }
   const line = parts.join(" ");
   // A caller that hung up is routine; anything else is a failure someone may need to explain.
