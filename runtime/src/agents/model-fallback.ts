@@ -1756,10 +1756,7 @@ export async function runWithModelFallback<T>(params: {
       }
     }
 
-    let runOptions: ModelFallbackRunOptions | undefined =
-      params.nextRecommendedModel && !params.pickedModel && candidate.provider === candidates[0]?.provider
-        ? { onModelRefusal: isPrimary ? "leave" : "leave-after-accounts" }
-        : undefined;
+    let runOptions: ModelFallbackRunOptions | undefined;
     let attemptedDuringCooldown = false;
     let transientProbeProviderForAttempt: string | null = null;
     let activeCandidateProfileIds: string[] = [];
@@ -1780,6 +1777,9 @@ export async function runWithModelFallback<T>(params: {
             })
           : [...candidate.allowedProfileIds]
         : undefined;
+    if (params.nextRecommendedModel && !params.pickedModel && candidate.provider === candidates[0]?.provider) {
+      runOptions = { onModelRefusal: isPrimary ? "leave" : "leave-after-accounts" };
+    }
     if (candidateAllowedProfiles && candidateAllowedProfiles.length > 0) {
       runOptions = { ...runOptions, allowedProfileIds: candidateAllowedProfiles };
     }

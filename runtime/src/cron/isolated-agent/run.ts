@@ -34,6 +34,7 @@ import { didAgentRunAnswerSuccessfully } from "../../agents/pi-embedded-helpers.
 import { compactEmbeddedPiSession } from "../../agents/pi-embedded-runner/compact.js";
 import { runEmbeddedPiAgent } from "../../agents/pi-embedded.js";
 import { isImportedAgentId } from "../../agents/policy/imported-agents.js";
+import { recommendedModelAfterRefusal } from "../../agents/routing/router.js";
 import { operatorTimeZoneForTurn } from "../../agents/prompt/operator-section.js";
 import {
   resolveActivePoolForContext,
@@ -41,7 +42,6 @@ import {
   sessionRowRoutingPoolInput,
 } from "../../agents/routing/active-pool.js";
 import { logJobIgnoresSubagentsModel, logModelRouteDecision } from "../../agents/routing/decision-log.js";
-import { recommendedModelAfterRefusal } from "../../agents/routing/router.js";
 import { holdRunOperatorText, RUN_OPERATOR_WORDS_WHERE } from "../../agents/run-operator-text.js";
 import { countActiveDescendantRunsSince, listDescendantRunsForRequester } from "../../agents/subagent-registry.js";
 import { resolveAttemptThinking } from "../../agents/thinking-resolution.js";
