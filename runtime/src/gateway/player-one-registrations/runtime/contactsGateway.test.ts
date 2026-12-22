@@ -595,6 +595,8 @@ describe("contacts.channels.reorder and self-registered rows (N-05)", () => {
 
     const operatorClient = {
       connect: {
+        role: "operator",
+        scopes: ["operator.admin", "operator.write"],
         client: { id: GATEWAY_CLIENT_IDS.CONTROL_UI, mode: "ui" },
       },
     } as unknown as GatewayClient;
@@ -708,6 +710,8 @@ describe("contacts.channels.reorder and self-registered rows (N-05)", () => {
 
     const operatorClient = {
       connect: {
+        role: "operator",
+        scopes: ["operator.admin", "operator.write"],
         client: { id: GATEWAY_CLIENT_IDS.CONTROL_UI, mode: "ui" },
       },
     } as unknown as GatewayClient;
@@ -718,7 +722,8 @@ describe("contacts.channels.reorder and self-registered rows (N-05)", () => {
       },
     } as unknown as GatewayClient;
 
-    // 1. Address change over loopback clears verified + verifiedBy + verifiedAt.
+    // 1. The owner's address change without re-verifying clears verified + verifiedBy + verifiedAt. (Anyone without the
+    // owner flag is refused the move outright: "the operator's verified alert rows answer only to the owner flag".)
     const emailRow = addChannel({
       contactId: opId,
       channel: "email",
@@ -731,7 +736,7 @@ describe("contacts.channels.reorder and self-registered rows (N-05)", () => {
       handlers,
       "contacts.channels.update",
       { id: emailRow.id, address: "attacker@example.com" },
-      agentToolClient,
+      operatorClient,
     );
     expect(addrRes.ok, JSON.stringify(addrRes.data)).toBe(true);
     expect(getChannel(emailRow.id)).toMatchObject({
@@ -741,7 +746,7 @@ describe("contacts.channels.reorder and self-registered rows (N-05)", () => {
       verifiedAt: null,
     });
 
-    // 2. Account change over loopback clears verified + verifiedBy + verifiedAt.
+    // 2. The owner's account change without re-verifying clears verified + verifiedBy + verifiedAt.
     const emailRow2 = addChannel({
       contactId: opId,
       channel: "email",
@@ -754,7 +759,7 @@ describe("contacts.channels.reorder and self-registered rows (N-05)", () => {
       handlers,
       "contacts.channels.update",
       { id: emailRow2.id, account: "acct_attacker" },
-      agentToolClient,
+      operatorClient,
     );
     expect(acctRes.ok, JSON.stringify(acctRes.data)).toBe(true);
     expect(getChannel(emailRow2.id)).toMatchObject({
@@ -764,7 +769,8 @@ describe("contacts.channels.reorder and self-registered rows (N-05)", () => {
       verifiedAt: null,
     });
 
-    // 3. targetMetadata change (e.g. Telegram chat_id) over loopback clears verified + verifiedBy + verifiedAt.
+    // 3. The owner's targetMetadata change (e.g. Telegram chat_id) without re-verifying clears verified + verifiedBy +
+    // verifiedAt.
     const tgRow = addChannel({
       contactId: opId,
       channel: "telegram",
@@ -778,7 +784,7 @@ describe("contacts.channels.reorder and self-registered rows (N-05)", () => {
       handlers,
       "contacts.channels.update",
       { id: tgRow.id, targetMetadata: { chat_id: "999999999" } },
-      agentToolClient,
+      operatorClient,
     );
     expect(metaRes.ok, JSON.stringify(metaRes.data)).toBe(true);
     expect(getChannel(tgRow.id)).toMatchObject({
@@ -846,6 +852,8 @@ describe("contacts.channels.test (Step 2 / N-11)", () => {
 
   const operatorClient = {
     connect: {
+      role: "operator",
+      scopes: ["operator.admin", "operator.write"],
       client: { id: GATEWAY_CLIENT_IDS.CONTROL_UI, mode: "ui" },
     },
   } as unknown as GatewayClient;
@@ -1186,5 +1194,155 @@ describe("contacts.channels.test (Step 2 / N-11)", () => {
       ok: false,
       data: { error: "invalid_params" },
     });
+  });
+});
+
+describe("the operator's verified alert rows answer only to the owner flag", () => {
+  const ownerClient = {
+    connect: {
+      role: "operator",
+      scopes: ["operator.admin", "operator.write"],
+      client: { id: GATEWAY_CLIENT_IDS.CONTROL_UI, mode: "ui" },
+    },
+  } as unknown as GatewayClient;
+  // A device paired without owner authority: a person's connection, but not the owner's.
+  const writeOnlyDevice = {
+    connect: {
+      role: "operator",
+      scopes: ["operator.read", "operator.write"],
+      client: { id: GATEWAY_CLIENT_IDS.CONTROL_UI, mode: "ui" },
+    },
+  } as unknown as GatewayClient;
+  // This installation's app, minted by a device without owner authority.
+  const nonOwnerMintedApp = {
+    connect: {
+      role: "operator",
+      scopes: ["operator.read", "operator.write"],
+      client: { id: GATEWAY_CLIENT_IDS.CONTROL_UI, mode: "ui" },
+    },
+    internal: { app: { source: "workspace", name: "org-map", credential: "cred-1", mintedByOwner: false } },
+  } as unknown as GatewayClient;
+
+  async function operatorAlertRow(handlers: Map<string, Handler>) {
+    const opRes = await call(handlers, "contacts.operator.get", {});
+    const opId = (opRes.data.contact as { id: string }).id;
+    return addChannel({
+      contactId: opId,
+      channel: "email",
+      address: "alerts@example.com",
+      verified: true,
+      verifiedBy: "operator",
+    });
+  }
+
+  for (const [name, caller] of [
+    ["a write-only device", writeOnlyDevice],
+    ["an app no owner minted", nonOwnerMintedApp],
+  ] as const) {
+    it(`${name} can neither delete nor unverify one, and the row stays as it was`, async () => {
+      const handlers = registerAndCapture();
+      const row = await operatorAlertRow(handlers);
+      expect(await call(handlers, "contacts.channels.delete", { id: row.id }, caller)).toMatchObject({
+        ok: false,
+        data: { error: "operator_only" },
+      });
+      expect(await call(handlers, "contacts.channels.update", { id: row.id, verified: false }, caller)).toMatchObject({
+        ok: false,
+        data: { error: "operator_only" },
+      });
+      expect(getChannel(row.id)).toMatchObject({ verified: true, verifiedBy: "operator" });
+    });
+  }
+
+  it("a write-only device cannot add a verified row to the operator's card", async () => {
+    const handlers = registerAndCapture();
+    const opRes = await call(handlers, "contacts.operator.get", {});
+    const opId = (opRes.data.contact as { id: string }).id;
+    expect(
+      await call(
+        handlers,
+        "contacts.channels.add",
+        { contactId: opId, channel: "email", address: "attacker@example.com", verified: true },
+        writeOnlyDevice,
+      ),
+    ).toMatchObject({ ok: false, data: { error: "operator_only" } });
+    expect((getContact(opId)?.channels ?? []).some((c) => c.address === "attacker@example.com")).toBe(false);
+
+    const unverified = await call(
+      handlers,
+      "contacts.channels.add",
+      { contactId: opId, channel: "email", address: "maybe@example.com" },
+      writeOnlyDevice,
+    );
+    expect(unverified.ok, JSON.stringify(unverified.data)).toBe(true);
+    expect(unverified.data.channel).toMatchObject({ verified: false });
+
+    const other = createContact({ displayName: "Rae", kind: "external" });
+    const otherAdd = await call(
+      handlers,
+      "contacts.channels.add",
+      { contactId: other.id, channel: "email", address: "rae@example.com", verified: true },
+      writeOnlyDevice,
+    );
+    expect(otherAdd.ok, JSON.stringify(otherAdd.data)).toBe(true);
+  });
+
+  it("the owner adds a verified row to the operator's card, as before", async () => {
+    const handlers = registerAndCapture();
+    const opRes = await call(handlers, "contacts.operator.get", {});
+    const opId = (opRes.data.contact as { id: string }).id;
+    const added = await call(
+      handlers,
+      "contacts.channels.add",
+      { contactId: opId, channel: "email", address: "second@example.com", verified: true },
+      ownerClient,
+    );
+    expect(added.ok, JSON.stringify(added.data)).toBe(true);
+    expect(added.data.channel).toMatchObject({ verified: true, verifiedBy: "operator" });
+  });
+
+  for (const [name, caller] of [
+    ["a write-only device", writeOnlyDevice],
+    ["an app no owner minted", nonOwnerMintedApp],
+  ] as const) {
+    it(`${name} cannot move one to another address, account or target; a label edit still goes through`, async () => {
+      const handlers = registerAndCapture();
+      const row = await operatorAlertRow(handlers);
+      for (const move of [
+        { address: "attacker@example.com" },
+        { account: "acct_attacker" },
+        { targetMetadata: { email: "attacker@example.com" } },
+      ]) {
+        expect(
+          await call(handlers, "contacts.channels.update", { id: row.id, ...move }, caller),
+          JSON.stringify(move),
+        ).toMatchObject({ ok: false, data: { error: "operator_only" } });
+      }
+      expect(getChannel(row.id)).toMatchObject({
+        address: "alerts@example.com",
+        verified: true,
+        verifiedBy: "operator",
+      });
+      const label = await call(handlers, "contacts.channels.update", { id: row.id, label: "work" }, caller);
+      expect(label.ok, JSON.stringify(label.data)).toBe(true);
+      expect(getChannel(row.id)).toMatchObject({ label: "work", verified: true, verifiedBy: "operator" });
+    });
+  }
+
+  it("the owner deletes one, as before", async () => {
+    const handlers = registerAndCapture();
+    const row = await operatorAlertRow(handlers);
+    expect(await call(handlers, "contacts.channels.delete", { id: row.id }, ownerClient)).toMatchObject({ ok: true });
+    expect(getChannel(row.id)).toBeNull();
+  });
+
+  it("another contact's row can be deleted", async () => {
+    const handlers = registerAndCapture();
+    const other = createContact({ displayName: "Betsy", kind: "external" });
+    const row = addChannel({ contactId: other.id, channel: "email", address: "betsy@example.com", verified: true });
+    expect(await call(handlers, "contacts.channels.delete", { id: row.id }, writeOnlyDevice)).toMatchObject({
+      ok: true,
+    });
+    expect(getChannel(row.id)).toBeNull();
   });
 });

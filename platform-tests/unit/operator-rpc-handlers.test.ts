@@ -108,6 +108,12 @@ const OPERATOR_CLIENT = {
   },
 } as GatewayClient;
 
+/** The owner's own page: an admin operator connection, the owner flag `operator.setConfig` asks for. */
+const OWNER_CLIENT = {
+  ...OPERATOR_CLIENT,
+  connect: { ...OPERATOR_CLIENT.connect!, scopes: ["operator.write", "operator.admin"] },
+} as GatewayClient;
+
 let tmpDb: string;
 let handlers: Record<string, Handler>;
 
@@ -881,10 +887,14 @@ describe("operator.setConfig (A10)", () => {
       routing: { default: ["telegram"], critical: ["telegram"] },
     });
 
-    const { ok, payload } = await call("operator.setConfig", {
-      channels: { telegram: [{ chat_id: "2", label: "work" }] },
-      routing: { critical: ["telegram", "slack"] },
-    });
+    const { ok, payload } = await call(
+      "operator.setConfig",
+      {
+        channels: { telegram: [{ chat_id: "2", label: "work" }] },
+        routing: { critical: ["telegram", "slack"] },
+      },
+      OWNER_CLIENT,
+    );
 
     expect(ok).toBe(true);
     expect(payload).toEqual({
@@ -906,9 +916,13 @@ describe("operator.setConfig (A10)", () => {
       stored = doc;
     });
 
-    const { ok, payload } = await call("operator.setConfig", {
-      routing: { urgent: ["telegram", "slack"] },
-    });
+    const { ok, payload } = await call(
+      "operator.setConfig",
+      {
+        routing: { urgent: ["telegram", "slack"] },
+      },
+      OWNER_CLIENT,
+    );
 
     expect(ok).toBe(true);
     expect((payload as { routing: Record<string, unknown> }).routing).toEqual({
@@ -937,17 +951,25 @@ describe("operator.setConfig (A10)", () => {
     mocks.readOperatorChannelConfig.mockReturnValue({
       channels: { telegram: [{ chat_id: "1" }], slack: [{ user_id: "u" }] },
     });
-    const { payload } = await call("operator.setConfig", {
-      channels: { telegram: null, slack: [] },
-    });
+    const { payload } = await call(
+      "operator.setConfig",
+      {
+        channels: { telegram: null, slack: [] },
+      },
+      OWNER_CLIENT,
+    );
     expect(payload).toEqual({ channels: {}, routing: {}, inboxHoldMinutes: 10, inboxHoldMaxMinutes: 60 });
   });
 
   it("wraps a bare target object into a one-element array and stringifies its values", async () => {
     mocks.readOperatorChannelConfig.mockReturnValue({});
-    const { payload } = await call("operator.setConfig", {
-      channels: { telegram: { chat_id: 12345, muted: false, gone: null } },
-    });
+    const { payload } = await call(
+      "operator.setConfig",
+      {
+        channels: { telegram: { chat_id: 12345, muted: false, gone: null } },
+      },
+      OWNER_CLIENT,
+    );
     expect(payload).toEqual({
       channels: { telegram: [{ chat_id: "12345", muted: "false" }] },
       routing: {},
@@ -958,9 +980,13 @@ describe("operator.setConfig (A10)", () => {
 
   it("merges routing only for array values and leaves other tiers alone", async () => {
     mocks.readOperatorChannelConfig.mockReturnValue({ routing: { default: ["in-app"] } });
-    const { payload } = await call("operator.setConfig", {
-      routing: { critical: ["telegram"], fyi: "telegram" },
-    });
+    const { payload } = await call(
+      "operator.setConfig",
+      {
+        routing: { critical: ["telegram"], fyi: "telegram" },
+      },
+      OWNER_CLIENT,
+    );
     expect(payload).toMatchObject({
       routing: { default: ["in-app"], urgent: ["telegram"] },
     });
@@ -974,7 +1000,7 @@ describe("operator.setConfig (A10)", () => {
       channels: { telegram: [{ chat_id: "1" }] },
       routing: { default: ["telegram"] },
     });
-    const { payload } = await call("operator.setConfig", {});
+    const { payload } = await call("operator.setConfig", {}, OWNER_CLIENT);
     expect(payload).toEqual({
       channels: { telegram: [{ chat_id: "1" }] },
       routing: { default: ["telegram"] },
@@ -986,7 +1012,7 @@ describe("operator.setConfig (A10)", () => {
   it("reports a failed write as set_config_failed and does not answer ok", async () => {
     mocks.readOperatorChannelConfig.mockReturnValue({});
     mocks.writeOperatorChannelConfig.mockRejectedValue(new Error("read-only fs"));
-    expect(await call("operator.setConfig", { channels: {} })).toEqual({
+    expect(await call("operator.setConfig", { channels: {} }, OWNER_CLIENT)).toEqual({
       ok: false,
       payload: { error: "set_config_failed", message: "read-only fs" },
     });
