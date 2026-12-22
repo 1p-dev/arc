@@ -307,6 +307,7 @@ export async function executeDisconnect(
   let left:
     | {
         message: string;
+        refuses: boolean;
         check: ReferencesCheck;
         planProfiles?: string[];
         pools?: AccountPoolRef[];
