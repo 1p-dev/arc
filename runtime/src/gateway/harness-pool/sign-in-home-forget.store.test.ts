@@ -24,6 +24,7 @@ import {
   updateAuthProfileStoreWithLock,
 } from "../../agents/auth-profiles/store.js";
 import type { AuthProfileCredential } from "../../agents/auth-profiles/types.js";
+import { readRemovedAccounts } from "../../agents/routing/removed-accounts.js";
 import {
   closeRoutingStore,
   readRoutingTable,
@@ -211,6 +212,25 @@ describe("forgetting a sign-in home on real stores, single-store mode", () => {
       expect(await deleteAuthProfile({ profileId: HOME_ID })).toMatchObject({ status: "deleted" });
       expect(getAgentHarness("agy-other")).toMatchObject({ models: [], model: null });
       expect(readRoutingTable().lists?.["agy-profile"]?.models).not.toContain(HOME_ENTRY);
+    });
+  });
+
+  describe('the removal record (read at run time as "this account was removed")', () => {
+    it("is written by a report-mode removal, which rewrites nothing in the routing", async () => {
+      writeRoutingTable({ lists: { "agy-profile": { models: [HOME_ENTRY] } } });
+      expect(await deleteAuthProfile({ profileId: HOME_ID, afterwards: "report" })).toMatchObject({
+        status: "deleted",
+      });
+      expect(readRemovedAccounts().get(HOME_ID)).toMatchObject({ profileId: HOME_ID, cause: "operator" });
+      expect(readRoutingTable().lists?.["agy-profile"]?.models).toEqual([HOME_ENTRY]);
+    });
+
+    it("is written when a home is forgotten, as the operator's removal", async () => {
+      expect(
+        await forgetSignInHome({ harness: "antigravity", machine: MACHINE, home: HOME }, { liveSessionsOn: () => [] }),
+      ).toEqual({ ok: true, profileId: HOME_ID });
+      expect(readRemovedAccounts().get(HOME_ID)).toMatchObject({ cause: "operator" });
+      expect(readRemovedAccounts().has(OWN_ID)).toBe(false);
     });
   });
 });
