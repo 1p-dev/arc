@@ -233,7 +233,7 @@ describe("daily rolling file across midnight", () => {
     expect(statSpy).not.toHaveBeenCalled();
   });
 
-  it("resets the maxFileBytes size-cap suppression when rolling to a new day", () => {
+  it("keeps writing past the maxFileBytes size cap and starts the new day in a fresh file", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-01-15T23:59:00.000"));
     vi.spyOn(process.stderr, "write").mockImplementation(
@@ -246,9 +246,9 @@ describe("daily rolling file across midnight", () => {
       subsystem.info(`fill-${i}-${"x".repeat(80)}`);
     }
     const day1File = logPathForDay("2026-01-15");
-    const day1Size = fs.statSync(day1File).size;
-    subsystem.info("suppressed-on-day1");
-    expect(fs.statSync(day1File).size).toBe(day1Size);
+    subsystem.info("kept-on-day1");
+    expect(fs.readFileSync(day1File, "utf8")).toContain("kept-on-day1");
+    expect(fs.existsSync(path.join(mockLogDir, "player-one-2026-01-15.1.log"))).toBe(true);
 
     vi.setSystemTime(new Date("2026-01-16T00:00:05.000"));
     subsystem.info("resumed-on-day2");

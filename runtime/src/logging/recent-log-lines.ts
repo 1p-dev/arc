@@ -1,10 +1,12 @@
 import type { Dirent } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { previousLogPartPath } from "./log-file-parts.js";
 import { getResolvedLoggerSettings } from "./logger.js";
 import { parseLogLine } from "./parse-log-line.js";
 
-const ROLLING_LOG_RE = /^player-one-\d{4}-\d{2}-\d{2}\.log$/;
+// A day's file and the `.1` part it is moved to when it reaches maxFileBytes.
+const ROLLING_LOG_RE = /^player-one-\d{4}-\d{2}-\d{2}(?:\.1)?\.log$/;
 const DEFAULT_MAX_BYTES = 1_000_000;
 const MAX_BYTES = 200_000_000;
 const DEFAULT_MAX_LINES = 500;
@@ -95,7 +97,18 @@ export async function resolveConfiguredLogFileCandidates(configuredFile: string)
   }
 
   if (!ROLLING_LOG_RE.test(path.basename(configuredFile))) {
-    return { configured, candidates: configured ? [configured] : [], readErrors };
+    const candidates = configured ? [configured] : [];
+    try {
+      const previousPart = await statCandidate(previousLogPartPath(configuredFile));
+      if (previousPart) {
+        candidates.push(previousPart);
+      }
+    } catch (error) {
+      if (!isMissingFileError(error)) {
+        readErrors += 1;
+      }
+    }
+    return { configured, candidates, readErrors };
   }
 
   const directory = path.dirname(configuredFile);
