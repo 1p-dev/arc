@@ -158,6 +158,12 @@ export type ProviderAccessRefused = {
   profileId?: string;
   refusal?: Exclude<AccountUseRefusal, "not_used_in_arc">;
   message?: string;
+  /**
+   * `not-in-pool` only: the name of the pool the turn pays from, as the Accounts page shows it, for a caller that words
+   * its own refusal (a voice path naming the chat's pool). Set for the turn's own person only, never for an outsider,
+   * and never an account: an outsider is told the reason only (`describeNotInPool`).
+   */
+  poolName?: string;
 };
 
 /**
@@ -518,6 +524,7 @@ function refusalForPool(params: {
     provider,
     reason: "not-in-pool",
     ...(profileId ? { profileId } : {}),
+    ...(poolName && turn.outside !== true ? { poolName } : {}),
     message: describeNotInPool({
       provider,
       ...(poolName ? { poolName } : {}),

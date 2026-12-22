@@ -6,6 +6,7 @@ import type { SpeechAttemptFailure } from "../../tts/speech-kind.js";
 import { speechDropWords } from "../../tts/speech-kind.js";
 import type { AgentVoiceConfig } from "../config.js";
 import type { VoiceConnectionStatus } from "../connection.js";
+import { VOICE_NOT_IN_POOL_CODE, voiceNotInPoolMessage } from "../not-in-pool-refusal.js";
 import { unnamedSpeechVoiceOf } from "../unnamed-speech-voice.js";
 import { defaultVoiceModelFor } from "../voice-models.js";
 import type { VoiceAnswer, VoiceCandidate, VoiceLevel, VoiceStep } from "./answer.js";
@@ -35,11 +36,40 @@ function isAudioSayProvider(value: string): value is AudioSayProvider {
  */
 export const AUDIO_SAY_TURN_REFUSAL_CODE = "provider_refused_for_turn";
 
+/**
+ * The chat's account pool holds none of the connected voice providers' accounts (the seam's `not-in-pool`): voice is
+ * connected, just not in the pool this chat pays from, so never `provider_not_connected`.
+ */
+export const AUDIO_SAY_NOT_IN_POOL_CODE = VOICE_NOT_IN_POOL_CODE;
+
+/** No voice provider can serve yet and the gateway has not published readiness: the boot window, not a missing account. */
+export const AUDIO_SAY_STARTING_CODE = "voice_starting";
+
 type VoiceConnectionReason = Extract<VoiceConnectionStatus, { connected: false }>["reason"];
 
-/** The tool's code for a voice connection that cannot serve: a turn refusal keeps its own, anything else is not connected. */
+/**
+ * The tool's code for a voice connection that cannot serve: a turn refusal keeps its own, a pool that lacks the
+ * provider is `provider_not_in_pool`, anything else is not connected.
+ */
 export function audioSayConnectionRefusalCode(reason: VoiceConnectionReason): string {
-  return accountUseRefusalOfReason(reason) ? AUDIO_SAY_TURN_REFUSAL_CODE : "provider_not_connected";
+  if (accountUseRefusalOfReason(reason)) {
+    return AUDIO_SAY_TURN_REFUSAL_CODE;
+  }
+  return reason === "not-in-pool" ? AUDIO_SAY_NOT_IN_POOL_CODE : "provider_not_connected";
+}
+
+/**
+ * The refusal for a chat whose account pool has no speech account. `poolName` is the structured field the seam sets
+ * for the turn's own person only, so it names the chat's own pool and nothing else: no account, no other pool. With no
+ * name (an outsider's turn, or a pool with no name) the reason only, with nothing to switch.
+ */
+export function audioSayNotInPoolRefusal(poolName: string | undefined): AudioSayRefusal {
+  const name = poolName?.trim();
+  return {
+    code: AUDIO_SAY_NOT_IN_POOL_CODE,
+    message: voiceNotInPoolMessage(name),
+    details: { reason: "not-in-pool", ...(name ? { pool: name } : {}) },
+  };
 }
 
 export type AudioSayRequest = { provider?: string; voiceId?: string; model?: string };
@@ -58,6 +88,11 @@ export type AudioSayDeps = {
    * answer (agents/one-call-model.ts), which the tool asks before this; undefined when the call may go.
    */
   heldRefusal?: (provider: string) => string | undefined;
+  /**
+   * Whether the gateway is still in its boot window (`isGatewayStarting`: readiness not published yet), asked only when
+   * no voice provider can serve; false after the boot, so an empty pool never reads as "still starting".
+   */
+  starting?: () => boolean;
 };
 
 /** A clip that cannot be made: the tool's error code, its sentence and the fields it returns beside them. */
@@ -118,6 +153,9 @@ export function resolveAudioSay(
   const explicitStatus = explicit && isAudioSayProvider(explicit) ? deps.status(explicit) : undefined;
   if (explicitStatus && !explicitStatus.connected) {
     const code = audioSayConnectionRefusalCode(explicitStatus.reason);
+    if (code === AUDIO_SAY_NOT_IN_POOL_CODE) {
+      return refuse(audioSayNotInPoolRefusal(explicitStatus.poolName), { provider: explicit, decidedBy: "request" });
+    }
     return refuse(
       code === AUDIO_SAY_TURN_REFUSAL_CODE
         ? { code, message: explicitStatus.message, operatorNote: `${explicit}: ${explicitStatus.reason}` }
@@ -136,6 +174,23 @@ export function resolveAudioSay(
         code: AUDIO_SAY_TURN_REFUSAL_CODE,
         message: refusedForTurn[0].message,
         operatorNote: refusedForTurn.map((status) => `${status.provider}: ${status.reason}`).join(", "),
+      });
+    }
+    // Voice is connected, but the chat's pool holds none of it: name the chat's own pool, never "not connected".
+    const notInPool = AUDIO_SAY_PROVIDERS.map((provider) => deps.status(provider)).find(
+      (status): status is Extract<VoiceConnectionStatus, { connected: false }> =>
+        !status.connected && status.reason === "not-in-pool",
+    );
+    if (notInPool) {
+      return refuse(audioSayNotInPoolRefusal(notInPool.poolName));
+    }
+    // Before readiness is published the providers may not have loaded: never "not connected" in the boot window. After
+    // it, nothing here says "starting".
+    if (deps.starting?.() === true) {
+      return refuse({
+        code: AUDIO_SAY_STARTING_CODE,
+        message: "Voice is still starting; try again in a moment.",
+        details: { reason: "starting" },
       });
     }
     return refuse({
@@ -190,6 +245,21 @@ export function resolveAudioSay(
   }
   if (own) {
     const status = isAudioSayProvider(own) ? deps.status(own) : undefined;
+    if (status && !status.connected && status.reason === "not-in-pool") {
+      // The chat's pool lacks the own voice's provider: name only the chat's own pool (the seam's `poolName`, set for
+      // the turn's own person), never the seam's sentence, whose account can be another pool's.
+      const pool = status.poolName?.trim();
+      return refuse(
+        {
+          code: "agent_voice_unavailable",
+          message: pool
+            ? `This agent's own voice is on ${own}, and this chat's pool ${pool} has no account for it. The clip was not made on another provider, because a voice is never moved to another provider's. Switch the chat's pool, or change the agent's voice with the voice tool (set_voice).`
+            : "This agent's own voice can't speak in this chat's account pool.",
+          details: { provider: own, reason: status.reason, ...(pool ? { pool } : {}) },
+        },
+        { provider: own, decidedBy: "agent" },
+      );
+    }
     if (!status || !status.connected) {
       return refuse(
         {

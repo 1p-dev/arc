@@ -127,7 +127,7 @@ export async function listProviderVoices(input: {
   if (provider !== "elevenlabs") {
     const status = voiceConnectionStatus(provider, turn);
     if (!status.connected) {
-      throw new VoiceConnectionError(status.provider, status.reason, status.message);
+      throw new VoiceConnectionError(status.provider, status.reason, status.message, undefined, status.poolName);
     }
     return builtInVoiceRecords(provider);
   }

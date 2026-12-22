@@ -39,6 +39,16 @@ export function isGatewayReadinessPublished(): boolean {
 }
 
 /**
+ * Whether the gateway is in its boot window: the warm-up state says `starting`. Not `idle` (no gateway in this process,
+ * such as a CLI or a test), not `failed` and not `ready`, so a caller that answers "still starting" never says it after
+ * the boot, nor where no boot is running.
+ */
+export function isGatewayStarting(): boolean {
+  const state = (globalThis as Record<string, unknown>).__gatewayWarmupState as { status?: unknown } | undefined;
+  return state?.status === "starting";
+}
+
+/**
  * When the gateway published readiness (`isGatewayReadinessPublished`), in
  * epoch ms: the warm-up state's `finishedAt`. Null while it is not ready. For
  * background work that must wait until the gateway has been serving for a

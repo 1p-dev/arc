@@ -174,6 +174,40 @@ describe("set_voice", () => {
     expect(String(result.message)).toContain("Accounts page");
     expect(setAgentVoiceConfig).not.toHaveBeenCalled();
   });
+
+  it("names the chat's own pool, never an account, when the pool holds none of the provider's accounts", async () => {
+    // The seam's own sentence names an account; the tool's names only the pool the seam set as a field.
+    const seamSentence = "ElevenLabs (work) isn't in this chat's account pool, G1.";
+    voiceConnectionStatus.mockImplementation((provider: string) => ({
+      provider,
+      connected: false,
+      reason: "not-in-pool",
+      message: seamSentence,
+      poolName: "G1",
+    }));
+    const owner = await setVoice({ provider: "elevenlabs", ttsVoiceId: "voice-abc" });
+    expect(owner).toEqual({
+      error: "provider_not_in_pool",
+      provider: "elevenlabs",
+      reason: "not-in-pool",
+      pool: "G1",
+      message: "This chat's pool G1 has no speech account. Switch the chat's pool, or add a speech account to G1.",
+    });
+    // An outsider's turn: the seam sets no pool name, so the reason only.
+    voiceConnectionStatus.mockImplementation((provider: string) => ({
+      provider,
+      connected: false,
+      reason: "not-in-pool",
+      message: "This isn't in this chat's account pool.",
+    }));
+    const outsider = await setVoice({ provider: "elevenlabs", ttsVoiceId: "voice-abc" });
+    expect(outsider).toMatchObject({
+      error: "provider_not_in_pool",
+      message: "This chat's account pool has no speech account.",
+    });
+    expect(JSON.stringify(outsider)).not.toMatch(/G1|\(work\)|elevenlabs:/);
+    expect(setAgentVoiceConfig).not.toHaveBeenCalled();
+  });
 });
 
 // The voice-routing plan, section 04: an agent changes its own voice, and the main agent any agent's.
