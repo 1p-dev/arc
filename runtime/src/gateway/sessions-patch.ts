@@ -34,6 +34,7 @@ import {
   readAccountPool,
 } from "../agents/routing/pools-store.js";
 import { isKnownRole } from "../agents/routing/roles.js";
+import { rowPoolInheritedFromOperator, rowPoolMarkStored } from "../agents/routing/session-pool-rule.js";
 import { readPoolSpawnGrant, redeemPoolSpawnGrant } from "../agents/routing/store.js";
 import { noteVoiceRoutingModelSelection } from "../agents/routing/voice-session.js";
 import {
@@ -1093,6 +1094,7 @@ export async function applySessionsPatchToStore(params: {
       delete next.poolId;
       delete next.poolAssignedBy;
       delete next.poolInheritedFromOperator;
+      delete next.poolInheritedAt;
       delete next.poolCoversChildren;
     } else if (rawPool !== undefined) {
       let normalizedPoolId: string;
@@ -1139,6 +1141,10 @@ export async function applySessionsPatchToStore(params: {
       let verifiedInheritedFromOperator = false;
       if (requestedAssignedBy === "inherited" && isNewChildWithParentage && parentKey) {
         const parentEntry = readAncestorEntryForArcCompaction({ cfg, store, sessionKey: parentKey });
+        // A coding-harness child reads its parent's stored mark only, as before the parent-chain proof.
+        const parentFromOperator = isAcpSessionKey(storeKey)
+          ? rowPoolMarkStored(parentEntry)
+          : rowPoolInheritedFromOperator(parentEntry);
         const parentParsed = parseAgentSessionKey(parentKey);
         const parentAgentId = normalizeAgentId(parentParsed?.agentId ?? resolveDefaultAgentId(cfg));
         const { projectId: parentProjectId, project: parentProject } = readSessionProject(parentKey);
@@ -1146,7 +1152,7 @@ export async function applySessionsPatchToStore(params: {
           {
             parentSessionPoolId: parentEntry?.poolId,
             parentSessionPoolAssignedBy: parentEntry?.poolAssignedBy,
-            parentSessionPoolInheritedFromOperator: parentEntry?.poolInheritedFromOperator,
+            parentSessionPoolInheritedFromOperator: parentFromOperator ? (true as const) : undefined,
             parentSessionPoolCoversChildren: parentEntry?.poolCoversChildren,
             parentAgentId,
             parentProjectId,
@@ -1158,7 +1164,7 @@ export async function applySessionsPatchToStore(params: {
         verifiedInheritedFromOperator =
           verifiedInherited &&
           parentPoolNorm === normalizedPoolId &&
-          (parentEntry?.poolAssignedBy === "operator" || parentEntry?.poolInheritedFromOperator === true) &&
+          (parentEntry?.poolAssignedBy === "operator" || parentFromOperator) &&
           parentEntry?.poolCoversChildren !== false;
       }
       let assignedBy: "operator" | "agent" | "inherited" =
@@ -1207,6 +1213,14 @@ export async function applySessionsPatchToStore(params: {
       }
       next.poolId = normalizedPoolId;
       next.poolAssignedBy = assignedBy;
+      // When this build wrote the inherited pool: such a row was made after the
+      // operator-cover mark existed, whatever its key's catalogue row says
+      // (a key reused after its old chat was deleted keeps that row's createdAt).
+      if (assignedBy === "inherited") {
+        next.poolInheritedAt = now;
+      } else {
+        delete next.poolInheritedAt;
+      }
       if (assignedBy === "inherited" && verifiedInheritedFromOperator) {
         next.poolInheritedFromOperator = true;
       } else {
@@ -1229,6 +1243,7 @@ export async function applySessionsPatchToStore(params: {
       return invalid("agents cannot change poolAssignedBy directly");
     }
     delete next.poolInheritedFromOperator;
+    delete next.poolInheritedAt;
     if (patch.poolAssignedBy === null) {
       delete next.poolAssignedBy;
     } else if (patch.poolAssignedBy !== undefined && next.poolId) {

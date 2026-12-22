@@ -290,13 +290,15 @@ async function replyToAcceptedMessage(
 
   const sessionPoolId = sessionEntry.poolId?.trim();
   if (sessionPoolId && sessionPoolId.toLowerCase() !== route.poolId?.toLowerCase()) {
+    const turnSessionKey = sessionKey || agentSessionKey;
     const poolResolved = resolveDefaultModel({
       cfg,
       agentId,
-      sessionKey: sessionKey || agentSessionKey,
+      sessionKey: turnSessionKey,
       messageChannel: ctx.OriginatingChannel ?? ctx.Surface ?? ctx.Provider,
       surface: "messaging",
-      ...sessionRowRoutingPoolInput(sessionEntry),
+      // A web chat or channel turn about to pay from this row.
+      ...sessionRowRoutingPoolInput(sessionEntry, turnSessionKey ? { sessionKey: turnSessionKey } : undefined),
     });
     defaultProvider = poolResolved.defaultProvider;
     defaultModel = poolResolved.defaultModel;

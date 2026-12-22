@@ -28,7 +28,12 @@ import {
 } from "../../agents/routing/active-pool.js";
 import { isOperatorModelPin } from "../../agents/routing/chosen-by.js";
 import { logModelRouteDecision } from "../../agents/routing/decision-log.js";
-import { DEFAULT_ACCOUNT_POOL_NAME, isPoolListFenced, readAccountPool } from "../../agents/routing/pools-store.js";
+import {
+  DEFAULT_ACCOUNT_POOL_NAME,
+  isPoolListFenced,
+  readAccountPool,
+  UNREADABLE_ACCOUNT_POOL_ID,
+} from "../../agents/routing/pools-store.js";
 import type { ResolvedRoute } from "../../agents/routing/router.js";
 import { resolveAttemptThinking } from "../../agents/thinking-resolution.js";
 import type { PlayerOneConfig } from "../../config/config.js";
@@ -151,7 +156,8 @@ function resolvePoolFromSessionRow(params: { sessionEntry?: SessionEntry; sessio
     params.agentId?.trim() || (params.sessionKey ? resolveAgentIdFromSessionKey(params.sessionKey) : undefined);
   const projectId = params.sessionKey ? readSessionProjectId(params.sessionKey) : undefined;
   const resolved = resolveActivePoolForContext({
-    ...sessionRowPoolInput(params.sessionEntry),
+    // The reply's turn (web chat, a channel message, a heartbeat) about to pay from this row.
+    ...sessionRowPoolInput(params.sessionEntry, params.sessionKey ? { sessionKey: params.sessionKey } : undefined),
     ...(agentId ? { agentId } : {}),
     ...(projectId ? { projectId } : {}),
   });
@@ -599,6 +605,8 @@ export async function createModelSelectionState(params: {
     } else if (
       normalizedStoredOverride &&
       storedPinOutsideHardPool &&
+      // With no pool confirmed the turn stops, so there is no switch to record; an earlier record stays as it is.
+      activePoolId !== UNREADABLE_ACCOUNT_POOL_ID &&
       pinIsAdmitted(normalizedStoredOverride) &&
       model
     ) {
@@ -622,7 +630,16 @@ export async function createModelSelectionState(params: {
     pinnedProfileId = params.route.primaryProfileId;
   }
 
-  if (sessionEntry && sessionStore && sessionKey && sessionEntry.authProfileOverride) {
+  // A turn stopped on no pool at all (its inherited pool can't be confirmed)
+  // leaves the chat's chosen account alone: it pays nothing, and the next turn
+  // may well read the pool again.
+  if (
+    sessionEntry &&
+    sessionStore &&
+    sessionKey &&
+    sessionEntry.authProfileOverride &&
+    activePoolId !== UNREADABLE_ACCOUNT_POOL_ID
+  ) {
     const { ensureAuthProfileStore } = await import("../../agents/auth-profiles.runtime.js");
     const store = ensureAuthProfileStore(undefined, {
       allowKeychainPrompt: false,

@@ -46,5 +46,9 @@ export function projectIdForOperatorRequest(source: NotificationSource): string 
     const projectId = runId ? getRun(runId)?.projectId?.trim() : "";
     return projectId || undefined;
   }
+  if (source.kind === "system") {
+    const projectId = "projectId" in source && typeof source.projectId === "string" ? source.projectId.trim() : "";
+    return projectId || undefined;
+  }
   return undefined;
 }

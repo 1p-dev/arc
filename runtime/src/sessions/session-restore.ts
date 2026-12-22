@@ -407,6 +407,8 @@ export async function restoreChatSession(input: RestoreChatSessionInput): Promis
     ...input.runtime,
     sessionId,
     updatedAt: now,
+    // Its catalogue keeps the original creation time; this says it came back now.
+    importedAt: now,
   };
   // The resolver derives the transcript path from sessionId. A stored
   // sessionFile is the single most common drift vector, so it never survives

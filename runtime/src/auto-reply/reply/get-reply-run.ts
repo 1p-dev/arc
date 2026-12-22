@@ -499,7 +499,8 @@ export async function runPreparedReply(
     : (() => {
         const projectId = sessionKey ? readSessionProjectId(sessionKey) : undefined;
         const resolved = resolveActivePoolForContext({
-          ...sessionRowPoolInput(sessionEntry),
+          // The reply's turn about to pay from this row.
+          ...sessionRowPoolInput(sessionEntry, sessionKey ? { sessionKey } : undefined),
           agentId,
           ...(projectId ? { projectId } : {}),
         });

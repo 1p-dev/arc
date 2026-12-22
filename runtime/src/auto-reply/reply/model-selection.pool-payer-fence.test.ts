@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -17,6 +17,8 @@ import * as poolsStore from "../../agents/routing/pools-store.js";
 import { flushRouterCaches } from "../../agents/routing/router.js";
 import { closeRoutingStore, setRoutingDbPathForTests, writeRoutingTable } from "../../agents/routing/store.js";
 import type { PlayerOneConfig } from "../../config/config.js";
+import { SessionStore } from "../../config/sessions/session-store.js";
+import { closeSessionsDb, setSessionsDbPathForTests } from "../../config/sessions/sessions-db.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { createProject, setSessionProjectId, updateProject } from "../../projects/store.js";
@@ -235,6 +237,81 @@ describe("channel turn pool payer fence", () => {
     });
     expect(state.provider).toBe("anthropic");
     expect(entry.temporaryFallback?.reason).toBe("No account for openai/gpt-5 is in Pool #2.");
+  });
+
+  it("records no switch for a turn whose pool can't be confirmed, and leaves an earlier record alone", async () => {
+    closeSessionsDb();
+    setSessionsDbPathForTests(path.join(routingTempDir, "sessions.db"));
+    try {
+      vi.spyOn(authProfilesRuntime, "ensureAuthProfileStore").mockReturnValue({
+        version: 1,
+        profiles: {
+          "anthropic:acct-a": { type: "api_key", provider: "anthropic", key: "k-a" },
+          "openai:acct-o": { type: "api_key", provider: "openai", key: "k-o" },
+        },
+      });
+      // The pin is the thread parent's, and the channel names the turn's own model: the refused route names none.
+      const storeDir = path.join(routingTempDir, "agents", "main", "sessions");
+      mkdirSync(storeDir, { recursive: true });
+      const storePath = path.join(storeDir, "sessions.json");
+      const parentSessionKey = "agent:main:discord:channel:parent";
+      await SessionStore.upsert(storePath, parentSessionKey, {
+        sessionId: "chan-parent",
+        updatedAt: Date.now(),
+        providerOverride: "openai",
+        modelOverride: "gpt-5",
+      });
+      const sessionKey = "agent:main:subagent:thread-child";
+      const turn = async (earlier?: SessionEntry["temporaryFallback"]) => {
+        const entry: SessionEntry = {
+          sessionId: "thread-child",
+          updatedAt: Date.now(),
+          poolId: "pool-2",
+          poolAssignedBy: "inherited",
+          ...(earlier ? { temporaryFallback: earlier } : {}),
+        };
+        const state = await createModelSelectionState({
+          cfg: {},
+          agentId: "main",
+          agentCfg: undefined,
+          sessionEntry: entry,
+          sessionStore: { [sessionKey]: entry },
+          sessionKey,
+          parentSessionKey,
+          storePath,
+          defaultProvider: "",
+          defaultModel: undefined,
+          provider: "anthropic",
+          model: "claude-sonnet-4-6",
+          hasModelDirective: false,
+          route: {
+            fallbacks: [],
+            source: "none",
+            reason: "Could not read the account pools.",
+            poolRefused: true,
+            poolId: poolsStore.UNREADABLE_ACCOUNT_POOL_ID,
+            poolName: "Account pools",
+            poolSource: "session_inherited",
+            poolExists: false,
+          },
+        });
+        expect(state.pinned).toBeUndefined();
+        return entry.temporaryFallback;
+      };
+
+      expect(await turn()).toBeUndefined();
+      const earlier = {
+        active: true,
+        pinnedModel: "openai/gpt-5",
+        fallbackModel: "anthropic/claude-sonnet-4-6",
+        reason: "No account for openai/gpt-5 is in Pool #2.",
+        poolFence: true,
+      } as const;
+      expect(await turn({ ...earlier })).toEqual(earlier);
+    } finally {
+      closeSessionsDb();
+      setSessionsDbPathForTests(null);
+    }
   });
 
   it("threads poolId through resolveModelFallbackOptions and buildEmbeddedRunBaseParams", () => {

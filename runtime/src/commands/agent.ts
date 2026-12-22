@@ -2049,7 +2049,8 @@ async function agentCommandInternalAdmitted(
         jobId: runContext.routing?.jobId ?? derivedRouting.jobId,
         flowId: runContext.routing?.flowId ?? derivedRouting.flowId,
         scope: runContext.routing?.scope ?? derivedRouting.scope,
-        ...sessionRowRoutingPoolInput(sessionEntry),
+        // The turn about to pay: an unproven inherited pool on an older child chat is reported from here.
+        ...sessionRowRoutingPoolInput(sessionEntry, sessionKey ? { sessionKey } : undefined),
         ...(sessionProjectId ? { projectId: sessionProjectId } : {}),
         ...(runContext.routing?.account ? { account: runContext.routing.account } : {}),
       },

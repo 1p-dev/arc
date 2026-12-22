@@ -188,7 +188,8 @@ export type OperatorRequestSource =
    */
   | { kind: "harness"; contactId: string; displayName: string }
   | { kind: "contact"; contactId: string; displayName?: string }
-  | { kind: "system"; id?: string; label?: string };
+  /** Arc itself. `projectId` is the project whose Inbox holds the entry; without one it shows under all projects only. */
+  | { kind: "system"; id?: string; label?: string; projectId?: string };
 
 export type OperatorRequestSenderKind = "agent" | "flow" | "harness" | "contact" | "system";
 

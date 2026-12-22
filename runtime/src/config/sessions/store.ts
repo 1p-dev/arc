@@ -1865,6 +1865,7 @@ function changedPluginSessionState(
       "poolId",
       "poolAssignedBy",
       "poolInheritedFromOperator",
+      "poolInheritedAt",
       "poolCoversChildren",
       "pairedWith",
       "sessionTarget",
@@ -1909,6 +1910,7 @@ function changedPluginSessionState(
     (existing.poolAssignedBy !== undefined && existing.poolAssignedBy !== next.poolAssignedBy) ||
     (existing.poolInheritedFromOperator !== undefined &&
       existing.poolInheritedFromOperator !== next.poolInheritedFromOperator) ||
+    (existing.poolInheritedAt !== undefined && existing.poolInheritedAt !== next.poolInheritedAt) ||
     (existing.poolCoversChildren !== undefined && existing.poolCoversChildren !== next.poolCoversChildren) ||
     // One-job peer pairing written at `teammate(action="start", pairWith=...)` (`sessions/paired-session-store.ts`).
     (existing.pairedWith !== undefined && !isDeepStrictEqual(existing.pairedWith, next.pairedWith)) ||

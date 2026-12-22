@@ -139,6 +139,16 @@ describe("SystemNoticeCard explicit notice visibility", () => {
       text: "Unmasked OpenAI key for exec",
     },
     {
+      name: "older chat keeps its inherited pool",
+      data: { source: "account-pools", event: "kept" },
+      text: "This chat keeps paying from pool Client B, which isn't among project Studio Work's pools.",
+    },
+    {
+      name: "older chat moved off its inherited pool",
+      data: { source: "account-pools", event: "moved" },
+      text: "This chat now pays from pool Studio, not Client B.",
+    },
+    {
       name: "harness memory nudge",
       data: { source: "harness-nudge", rule: "R1" },
       text: "Arc reminded this coder to search memory: 40 tool calls without a memory search.",

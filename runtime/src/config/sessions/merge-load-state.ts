@@ -77,6 +77,7 @@ const LIVE_ROW_OWNS = [
   "poolId",
   "poolAssignedBy",
   "poolInheritedFromOperator",
+  "poolInheritedAt",
   "poolCoversChildren",
   // The operator's go-ahead for an arc, set or withdrawn by `arc.approve` while its top chat may be mid-run.
   "arcApprovedAt",

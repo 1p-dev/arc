@@ -4,7 +4,12 @@ import { isProfileUnavailableForModel, resolveAuthProfileOrder } from "../auth-p
 import { ensureAuthProfileStore } from "../auth-profiles/store.js";
 import { normalizeProviderId, normalizeProviderIdForAuth } from "../model-selection.js";
 import { sessionCacheColdAt } from "../pi-embedded-runner/run/session-cache-cold.js";
-import { DEFAULT_ACCOUNT_POOL_ID, isPoolListFenced, readAccountPool } from "../routing/pools-store.js";
+import {
+  DEFAULT_ACCOUNT_POOL_ID,
+  isPoolListFenced,
+  readAccountPool,
+  UNREADABLE_ACCOUNT_POOL_ID,
+} from "../routing/pools-store.js";
 import { isAbsentDirectSubscriptionProfile } from "./extension-ready.js";
 import { settleSessionAccountForTurn } from "./place-moving-session.js";
 import { sessionAccountSource } from "./place-session-account.js";
@@ -149,7 +154,9 @@ export async function resolveSessionAuthProfileOverride(params: {
       !isProfileForProvider({ provider, profileId: current, store }) ||
       (order.length > 0 && !order.includes(current)) ||
       (hasHardPoolFence && !order.includes(current)));
-  if (unusable) {
+  // A turn stopped on no pool at all (its inherited pool can't be confirmed)
+  // leaves the chat's chosen account alone.
+  if (unusable && activePoolId !== UNREADABLE_ACCOUNT_POOL_ID) {
     await clearSessionAuthProfileOverride({
       sessionEntry,
       sessionStore,

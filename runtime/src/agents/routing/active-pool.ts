@@ -58,12 +58,15 @@ import {
   normalizePoolRuleRef,
   resolveSessionPoolChoice,
   resolvedPoolOfRoute,
+  notePayingTurnPool,
+  rowPoolChainUnreadable,
   sessionRowPoolInput,
   sessionRowRoutingPoolInput,
 } from "./session-pool-rule.js";
 
 export const UNREADABLE_ACTIVE_POOL_ID = UNREADABLE_ACCOUNT_POOL_ID;
 export {
+  notePayingTurnPool,
   effectiveAllowedPoolsForProject,
   resolvedPoolOfRoute,
   sessionRowPoolInput,
@@ -143,6 +146,8 @@ export function resolveActivePoolForContext(
     sessionPoolId?: string;
     sessionPoolAssignedBy?: SessionPoolAssignedBy;
     sessionPoolInheritedFromOperator?: true;
+    /** See `SessionPoolChoiceInput.sessionPoolProofUnreadable`. */
+    sessionPoolProofUnreadable?: true;
     parentPoolId?: string;
     agentId?: string;
     projectId?: string;
@@ -249,6 +254,7 @@ export function resolveActivePoolForContext(
       ...(params.sessionPoolId ? { sessionPoolId: params.sessionPoolId } : {}),
       ...(params.sessionPoolAssignedBy ? { sessionPoolAssignedBy: params.sessionPoolAssignedBy } : {}),
       ...(params.sessionPoolInheritedFromOperator ? { sessionPoolInheritedFromOperator: true as const } : {}),
+      ...(params.sessionPoolProofUnreadable ? { sessionPoolProofUnreadable: true as const } : {}),
       ...(params.parentPoolId ? { parentPoolId: params.parentPoolId } : {}),
       ...(params.agentId ? { agentId: params.agentId } : {}),
       projectId,
@@ -266,6 +272,25 @@ export function resolveActivePoolForContext(
   );
 
   if (choice.kind === "unreadable") {
+    const unmarkedInherited =
+      Boolean(params.sessionPoolId?.trim()) &&
+      params.sessionPoolAssignedBy === "inherited" &&
+      !params.sessionPoolInheritedFromOperator;
+    if (choice.inheritedProofUnreadable || (choice.source === "project" && unmarkedInherited)) {
+      // The chain proving the chat's inherited pool, or its project's pools,
+      // couldn't be read: no pool at all, not Default, so nothing later (a
+      // pinned model, a follow-up, a side run, a new child) can read a real pool
+      // by its id and pay from it. Other chats keep the fenced Default below.
+      log.warn(
+        `evt=active-pool-inherited-proof-unread project=${projectId}${choice.error ? ` error=${choice.error}` : ""}`,
+      );
+      return {
+        poolId: UNREADABLE_ACTIVE_POOL_ID,
+        pool: emptyFailClosedPool(UNREADABLE_ACTIVE_POOL_ID),
+        source: "session_inherited",
+        exists: false,
+      };
+    }
     if (choice.source === "project") {
       log.warn(`evt=active-pool-project-unread project=${projectId}${choice.error ? ` error=${choice.error}` : ""}`);
       // An unreadable project database always reads as fenced.
@@ -300,6 +325,42 @@ export function resolveActivePoolForContext(
     source: "default",
     exists: true,
   };
+}
+
+/**
+ * May this chat start a child now? Not when its inherited pool can't be
+ * confirmed (its parent chain couldn't be read) and its project would set that
+ * pool aside: the child's pool would be a guess. A project that allows the
+ * pool, or a chain that reads, lets the start through. An unreadable project
+ * refuses too.
+ */
+export function childStartBlockedByUnconfirmedPool(
+  parentRow: SessionRowPoolFields | null | undefined,
+  projectId: string | undefined,
+  deps?: Pick<ActivePoolResolutionDeps, "readProjectPoolPolicyStrict" | "readAgentPoolStrict" | "isPoolFenceSeen">,
+): boolean {
+  if (!parentRow?.poolId?.trim() || !rowPoolChainUnreadable(parentRow)) {
+    return false;
+  }
+  let setAside = false;
+  const choice = resolveSessionPoolChoice(
+    {
+      sessionPoolId: parentRow.poolId,
+      sessionPoolAssignedBy: "inherited",
+      projectId: projectId?.trim() || DEFAULT_PROJECT_ID,
+    },
+    {
+      readProjectPoolPolicyStrict: deps?.readProjectPoolPolicyStrict ?? readProjectPoolPolicyStrict,
+      readAgentPoolStrict: deps?.readAgentPoolStrict ?? readAgentPoolStrict,
+      isPoolFenceSeen: deps?.isPoolFenceSeen ?? isPoolFenceSeen,
+      onPoolIgnored: (event) => {
+        if (event.tier === "session") {
+          setAside = true;
+        }
+      },
+    },
+  );
+  return setAside || (choice.kind === "unreadable" && choice.source === "project");
 }
 
 /**
