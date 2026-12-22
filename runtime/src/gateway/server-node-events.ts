@@ -677,6 +677,9 @@ export const handleNodeEvent = async (
           kind: "system",
           type: "notification-event",
           text: summary,
+          // A phone notification's title and text can be anyone's: outside, so it never joins an inside turn and
+          // the turn it starts is not the owner's, as with `agent.request` above.
+          origin: "api",
           rollupKey: `notification:${nodeId}:${key}`,
           modelContextLimit: 1,
           data: {
