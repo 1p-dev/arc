@@ -171,6 +171,7 @@ vi.mock("../../acp/runtime/registry.js", async (importOriginal) => ({
 vi.mock("../../acp/control-plane/harness-endpoint.runtime.js", () => ({
   harnessPoolRoutingAccount: async () => "routes",
   harnessSessionWasRouted: async () => true,
+  checkHarnessSessionPoolAllowed: async () => ({ ok: true }),
   readHarnessEndpointModels: async () => ({ main: "gpt-6", served: [] }),
   ensureHarnessSessionKey: async () => ({ keyId: "ak_test" }),
   endTakenHarnessSessionKey: async () => {},
