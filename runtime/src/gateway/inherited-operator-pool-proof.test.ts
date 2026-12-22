@@ -361,7 +361,7 @@ describe("an older child chat after the update, through the shared rule", () => 
     expect(onTurn.sessionPoolInheritedFromOperator).toBeUndefined();
     for (const projectId of ["proj-studio", "proj-bare"]) {
       const choice = resolveSessionPoolChoice(
-        { ...stored, projectId, fenceUnconfiguredProjectSessionPool: true },
+        { ...stored, projectId },
         {
           readProjectPoolPolicyStrict: (id) => POLICIES[id] ?? { status: "absent" },
           readAgentPoolStrict: () => ({ status: "absent" }),
