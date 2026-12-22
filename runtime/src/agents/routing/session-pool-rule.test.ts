@@ -72,7 +72,7 @@ describe("session-pool-rule: shared 5-step pool choice", () => {
     ).toEqual({ kind: "selected", poolId: "pool-s", source: "session_inherited" });
   });
 
-  it("Rule 2: checks non-operator session and parent pools against allowedPools in configured projects, and keeps them in unconfigured projects unless fenced", () => {
+  it("Rule 2: checks non-operator session and parent pools against the project's allowed pools, Default Pool alone in a project with no pool settings", () => {
     const ignored: SessionPoolIgnoredEvent[] = [];
     const deps = makeDeps({
       projects: {
@@ -123,59 +123,33 @@ describe("session-pool-rule: shared 5-step pool choice", () => {
       ),
     ).toEqual({ kind: "selected", poolId: "pool-p", source: "project" });
 
-    // Project with no pool settings at all accepts all four ordinary-chat Rule 2 rows (inherited, agent, unattributed, parentPoolId).
+    // A project with no pool settings at all allows Default Pool alone: another pool from any Rule 2 source
+    // (inherited, agent-assigned, unattributed, parentPoolId) is ignored, for ordinary chats and harnesses alike.
     expect(
       resolveSessionPoolChoice(
         { sessionPoolId: "pool-x", sessionPoolAssignedBy: "inherited", projectId: "proj-plain" },
         deps,
       ),
-    ).toEqual({ kind: "selected", poolId: "pool-x", source: "session_inherited" });
+    ).toEqual({ kind: "fallback" });
     expect(
       resolveSessionPoolChoice(
         { sessionPoolId: "pool-x", sessionPoolAssignedBy: "agent", projectId: "proj-plain" },
         deps,
       ),
-    ).toEqual({ kind: "selected", poolId: "pool-x", source: "session_explicit" });
+    ).toEqual({ kind: "fallback" });
     expect(resolveSessionPoolChoice({ sessionPoolId: "pool-x", projectId: "proj-plain" }, deps)).toEqual({
-      kind: "selected",
-      poolId: "pool-x",
-      source: "session_explicit",
+      kind: "fallback",
     });
     expect(resolveSessionPoolChoice({ parentPoolId: "pool-x", projectId: "proj-plain" }, deps)).toEqual({
-      kind: "selected",
-      poolId: "pool-x",
-      source: "session_inherited",
+      kind: "fallback",
     });
-
-    // Harness sessions pass fenceUnconfiguredProjectSessionPool so unconfigured projects still ignore non-default Rule 2 rows.
+    // Default Pool itself stays allowed there.
     expect(
       resolveSessionPoolChoice(
-        {
-          sessionPoolId: "pool-x",
-          sessionPoolAssignedBy: "inherited",
-          projectId: "proj-plain",
-          fenceUnconfiguredProjectSessionPool: true,
-        },
+        { sessionPoolId: "default", sessionPoolAssignedBy: "inherited", projectId: "proj-plain" },
         deps,
       ),
-    ).toEqual({ kind: "fallback" });
-    expect(
-      resolveSessionPoolChoice(
-        {
-          sessionPoolId: "pool-x",
-          sessionPoolAssignedBy: "agent",
-          projectId: "proj-plain",
-          fenceUnconfiguredProjectSessionPool: true,
-        },
-        deps,
-      ),
-    ).toEqual({ kind: "fallback" });
-    expect(
-      resolveSessionPoolChoice(
-        { sessionPoolId: "pool-x", projectId: "proj-plain", fenceUnconfiguredProjectSessionPool: true },
-        deps,
-      ),
-    ).toEqual({ kind: "fallback" });
+    ).toEqual({ kind: "selected", poolId: "default", source: "session_inherited" });
 
     expect(ignored.map((e) => `${e.tier}:${e.poolId}`)).toEqual([
       "session:pool-other",
@@ -186,6 +160,7 @@ describe("session-pool-rule: shared 5-step pool choice", () => {
       "session:pool-x",
       "session:pool-x",
       "session:pool-x",
+      "parent:pool-x",
     ]);
   });
 

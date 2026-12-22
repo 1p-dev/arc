@@ -655,6 +655,37 @@ describe("resolved-pool hand-on and provenance", () => {
     }
   });
 
+  it("keeps a side job on the operator's pick in a project with no pool settings only when the pool goes on as resolved", () => {
+    // What the slug and spoken-summary jobs do: resolve the chat's pool with its provenance, then hand it on.
+    const resolved = resolveActivePoolForContext({
+      sessionPoolId: "pool-outside",
+      sessionPoolAssignedBy: "operator",
+      agentId: "main",
+      projectId: projUnfenced,
+    });
+    expect(resolved).toMatchObject({ poolId: "pool-outside", source: "session_explicit" });
+
+    const handedOn = resolveModelForJob({
+      cfg,
+      agentId: "main",
+      need: "cheap",
+      resolvedPool: { poolId: resolved.poolId, source: resolved.source },
+      poolId: resolved.poolId,
+      projectId: projUnfenced,
+    });
+    expect(handedOn?.ref?.provider).toBe(POOLS["pool-outside"].provider);
+
+    // A bare pool is judged again under Rule 2, where Default Pool alone is allowed: the operator's pick is lost.
+    const bare = resolveModelForJob({
+      cfg,
+      agentId: "main",
+      need: "cheap",
+      poolId: resolved.poolId,
+      projectId: projUnfenced,
+    });
+    expect(bare?.ref?.provider).not.toBe(POOLS["pool-outside"].provider);
+  });
+
   it("drops poolId, resolvedPool, and session pool provenance in sanitizeContext", () => {
     const sanitized = sanitizeContext({
       agentId: "main",

@@ -55,6 +55,8 @@ export async function generateSlugViaLLM(params: {
       agentId,
       need: "cheap",
       attended: false,
+      // The pool as resolved above, with its source, so the job never judges it again (an operator's pick holds).
+      resolvedPool: { poolId: resolvedPool.poolId, source: resolvedPool.source },
       ...(activePoolId ? { poolId: activePoolId } : {}),
       ...(projectId ? { projectId } : {}),
     });

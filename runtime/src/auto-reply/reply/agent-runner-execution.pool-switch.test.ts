@@ -128,13 +128,15 @@ describe("runAgentTurnWithFallback: mid-turn pool refresh on ModelSwitchRequest 
         fallbackTransition: callParams.fallbackTransition,
       });
       if (calls.length === 1) {
-        // Mid-turn assign_pool(session, "g1") updates sessions.db; activeSessionEntry snapshot stays stale.
+        // Mid-turn assign_pool(session, "g1"), confirmed by the operator, updates sessions.db; activeSessionEntry
+        // snapshot stays stale. (The chat's project has no pool settings, so an agent's own pick of g1 would be
+        // ignored there: `active-pool.test.ts`.)
         await updateSessionStoreEntry({
           storePath,
           sessionKey,
           update: async () => ({
             poolId: "g1",
-            poolAssignedBy: "agent",
+            poolAssignedBy: "operator",
             updatedAt: Date.now(),
           }),
         });
