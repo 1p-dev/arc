@@ -58,6 +58,7 @@ import {
   normalizePoolRuleRef,
   resolveSessionPoolChoice,
   resolvedPoolOfRoute,
+  notePayingTurnPool,
   rowPoolChainUnreadable,
   sessionRowPoolInput,
   sessionRowRoutingPoolInput,
@@ -65,6 +66,7 @@ import {
 
 export const UNREADABLE_ACTIVE_POOL_ID = UNREADABLE_ACCOUNT_POOL_ID;
 export {
+  notePayingTurnPool,
   effectiveAllowedPoolsForProject,
   resolvedPoolOfRoute,
   sessionRowPoolInput,

@@ -13,6 +13,8 @@ import {
   resolveSessionPoolChoice,
   rowPoolInheritedFromOperator,
   rowPoolKeptForOwnRuns,
+  bindPayingSessionRowKey,
+  notePayingTurnPool,
   type SessionRowPoolFields,
   sessionRowPoolInput,
   sessionRowPoolInputStored,
@@ -704,6 +706,74 @@ describe("review fixes", () => {
     rows[PARENT] = { ...operatorParent(), poolAssignedBy: "agent" } as SessionEntry;
     expect(sessionRowPoolInput(child, { sessionKey: CHILD }).sessionPoolInheritedFromOperator).toBeUndefined();
     expect(readRow).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("a scheduled run's one answer", () => {
+  /** What `resolveCronSession` hands the run: a row bound to the chat's key. A reset gives it a new session id. */
+  function cronRow(row: SessionEntry, sessionId: string): SessionEntry {
+    const entry = { ...row, sessionId } as SessionEntry;
+    bindPayingSessionRowKey(entry, CHILD);
+    return entry;
+  }
+
+  /** The run: its routing reads the row with no key, then its paying step after model selection. */
+  function runJob(row: SessionEntry) {
+    const context = cronRoutingContext({
+      agentId: "main",
+      sessionKey: CHILD,
+      fromScheduler: true,
+      ...sessionRowRoutingPoolInput(row),
+      projectId: "proj-studio",
+    });
+    const paid = resolveActivePoolForContext(
+      {
+        sessionPoolId: context.poolId,
+        ...(context.sessionPoolAssignedBy ? { sessionPoolAssignedBy: context.sessionPoolAssignedBy } : {}),
+        ...(context.sessionPoolInheritedFromOperator ? { sessionPoolInheritedFromOperator: true as const } : {}),
+        ...(context.sessionPoolProofUnreadable ? { sessionPoolProofUnreadable: true as const } : {}),
+        agentId: "main",
+        projectId: "proj-studio",
+      },
+      POOL_DEPS,
+    );
+    notePayingTurnPool(row, { sessionKey: CHILD });
+    return paid.poolId;
+  }
+
+  it("keeps an old chat on its pool after a daily reset gave it a new session id, and says kept once over two runs", async () => {
+    const report = reportDeps();
+    // Dated by the chat's key only: the new session id is in no store yet.
+    const dates: ChatDatingDeps = {
+      markSince: () => MARK_SINCE,
+      createdAtOf: (key) => (key === CHILD ? MADE_BEFORE : undefined),
+      keyOfSessionId: () => undefined,
+    };
+    register({}, report, undefined, undefined, dates);
+
+    expect(runJob(cronRow(subagentChild074(PARENT), "s-reset-day-1"))).toBe("client-b");
+    await settle();
+    expect(runJob(cronRow(subagentChild074(PARENT), "s-reset-day-2"))).toBe("client-b");
+    await settle();
+
+    expect(report.notify).toHaveBeenCalledTimes(1);
+    expect(noticeAt(report).message).toContain("keeps paying from pool Client B");
+    expect(report.notifyChat).toHaveBeenCalledTimes(1);
+  });
+
+  it("pays from the pool the operator has just picked on the parent, though the chat was read moments before", async () => {
+    const rows: Record<string, SessionEntry | Error> = {
+      [PARENT]: { ...operatorParent(), poolAssignedBy: "agent" } as SessionEntry,
+    };
+    const { report } = register(rows, reportDeps(), () => 1_000);
+    const child = subagentChild074(PARENT);
+    // Opening the chat reads it (no key): not the operator's pick, so the reading is reused for 30 s.
+    expect(rowPoolInheritedFromOperator(child)).toBe(false);
+    rows[PARENT] = operatorParent();
+
+    expect(runJob(cronRow(child, child.sessionId))).toBe("client-b");
+    await settle();
+    expect(report.notify).not.toHaveBeenCalled();
   });
 });
 

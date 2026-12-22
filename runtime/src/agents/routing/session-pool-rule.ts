@@ -151,6 +151,21 @@ export function setInheritedOperatorPoolProver(prover: InheritedOperatorPoolProv
 export type SessionRowPoolTurn = { sessionKey: string };
 
 /**
+ * Rows a paying run holds, by the session key it holds them under. Every read
+ * of such a row (the run's routing as well as its later steps) judges the chat
+ * by that key with its parents read fresh, so one run gets one answer. Weak, so
+ * a row is forgotten with the run.
+ */
+const payingRowKeys = new WeakMap<object, string>();
+
+/** Bind a row a paying run holds to its session key (see `payingRowKeys`). */
+export function bindPayingSessionRowKey(row: SessionRowPoolFields | null | undefined, sessionKey: string): void {
+  if (row && typeof row === "object" && sessionKey.trim()) {
+    payingRowKeys.set(row, sessionKey.trim());
+  }
+}
+
+/**
  * `forOwnRuns`: the chat pays from its inherited pool for its own runs (proven,
  * or kept because the chat was made before the mark). `operatorChoice`: only a
  * stored mark or a real proof, which alone may be passed on to a child, stamped
@@ -180,9 +195,11 @@ function rowPoolProvenance(row: SessionRowPoolFields, turn?: SessionRowPoolTurn)
     return { forOwnRuns: true, operatorChoice: true, proofUnreadable: false, chainUnreadable: false };
   }
   const prover = inheritedOperatorPoolProver;
+  const boundKey = payingRowKeys.get(row);
+  const chatKey = turn?.sessionKey ?? boundKey;
   // A coding-harness session reads its stored mark only (`rowPoolMarkStored`),
-  // known from its row (or from a turn's key, for a row read without its meta).
-  const harness = isHarnessRow(row) || (turn?.sessionKey ? isAcpSessionKey(turn.sessionKey) : false);
+  // known from its row (or from a key, for a row read without its meta).
+  const harness = isHarnessRow(row) || (chatKey ? isAcpSessionKey(chatKey) : false);
   if (row.poolAssignedBy !== "inherited" || !row.poolId?.trim() || !prover || harness) {
     return { forOwnRuns: false, operatorChoice: false, proofUnreadable: false, chainUnreadable: false };
   }
@@ -190,7 +207,7 @@ function rowPoolProvenance(row: SessionRowPoolFields, turn?: SessionRowPoolTurn)
   try {
     // A turn about to pay reads the parents fresh, so a pool the operator just
     // picked on a parent counts, and a stale proof never becomes a mark.
-    proof = prover.prove(row, { fresh: Boolean(turn?.sessionKey) });
+    proof = prover.prove(row, { fresh: Boolean(chatKey) });
   } catch {
     proof = { kind: "unreadable" };
   }
@@ -198,7 +215,7 @@ function rowPoolProvenance(row: SessionRowPoolFields, turn?: SessionRowPoolTurn)
   let dateUnreadable = false;
   if (proof.kind !== "proven") {
     try {
-      old = prover.isOldChat?.(row, turn?.sessionKey) === true;
+      old = prover.isOldChat?.(row, chatKey) === true;
     } catch {
       // A date that can't be read is no reason to move the chat: stop instead.
       dateUnreadable = true;

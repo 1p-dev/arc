@@ -36,12 +36,12 @@ import { runEmbeddedPiAgent } from "../../agents/pi-embedded.js";
 import { isImportedAgentId } from "../../agents/policy/imported-agents.js";
 import { operatorTimeZoneForTurn } from "../../agents/prompt/operator-section.js";
 import {
+  notePayingTurnPool,
   resolveActivePoolForContext,
   sessionRowPoolInput,
   sessionRowRoutingPoolInput,
 } from "../../agents/routing/active-pool.js";
 import { logJobIgnoresSubagentsModel, logModelRouteDecision } from "../../agents/routing/decision-log.js";
-import { notePayingTurnPool } from "../../agents/routing/session-pool-rule.js";
 import { holdRunOperatorText, RUN_OPERATOR_WORDS_WHERE } from "../../agents/run-operator-text.js";
 import { countActiveDescendantRunsSince, listDescendantRunsForRequester } from "../../agents/subagent-registry.js";
 import { resolveAttemptThinking } from "../../agents/thinking-resolution.js";
@@ -476,9 +476,6 @@ export async function runCronIsolatedAgentTurn(params: {
   if (!resolvedModelSelection.ok) {
     return { status: "error", error: resolvedModelSelection.error };
   }
-  // A scheduled run about to pay: an older child chat's proven inherited pool
-  // gets its mark, and an unproven one its one notice, before the run starts.
-  notePayingTurnPool(cronSession.sessionEntry, { sessionKey: agentSessionKey });
   const effectiveTurnPoolId = resolvedModelSelection.route
     ? resolvedModelSelection.route.poolId
     : (() => {
@@ -491,6 +488,9 @@ export async function runCronIsolatedAgentTurn(params: {
       })();
   let provider = resolvedModelSelection.provider;
   let model = resolvedModelSelection.model;
+  // A scheduled run about to pay: an older child chat's proven inherited pool
+  // gets its mark, and an unproven one its one notice, before the run starts.
+  notePayingTurnPool(cronSession.sessionEntry, { sessionKey: agentSessionKey });
   // One line for the model this fire starts on and what decided it
   // (agents/routing/decision-log.ts): the job's own pin, the pin of the chat
   // it was aimed at, or the route asked as this fire.
