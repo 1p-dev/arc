@@ -61,7 +61,16 @@ export type SessionRowPoolFields = {
   parentSessionKey?: string;
   /** Set when the chat was restored from a backup: its catalogue keeps an older creation time. */
   importedAt?: number;
+  /** A coding-harness session's runtime meta; such a row reads its stored mark only. */
+  acp?: unknown;
+  /** Where the session runs; a harness target reads its stored mark only. */
+  sessionTarget?: { kind?: string };
 };
+
+/** Is this a coding-harness session's row (ACP meta, or a harness execution target)? */
+function isHarnessRow(row: SessionRowPoolFields): boolean {
+  return row.acp !== undefined || row.sessionTarget?.kind === "harness";
+}
 
 /**
  * What the live rows say about an inherited pool on a row written before the
@@ -138,7 +147,13 @@ export function setInheritedOperatorPoolProver(prover: InheritedOperatorPoolProv
 /** A turn about to pay from this row, so a proof may be written or an unproven pool reported. */
 export type SessionRowPoolTurn = { sessionKey: string };
 
-type RowPoolProvenance = { fromOperator: boolean; proofUnreadable: boolean };
+/**
+ * `forOwnRuns`: the chat pays from its inherited pool for its own runs (proven,
+ * or kept because the chat was made before the mark). `operatorChoice`: only a
+ * stored mark or a real proof, which alone may be passed on to a child, stamped
+ * as a mark, or stand in for the operator's card.
+ */
+type RowPoolProvenance = { forOwnRuns: boolean; operatorChoice: boolean; proofUnreadable: boolean };
 
 /** The one place that decides an older chat's unmarked inherited pool (see `InheritedPoolOutcome`). */
 export function inheritedPoolOutcome(proof: InheritedOperatorPoolProof, old: boolean): InheritedPoolOutcome {
@@ -153,13 +168,14 @@ export function inheritedPoolOutcome(proof: InheritedOperatorPoolProof, old: boo
 
 function rowPoolProvenance(row: SessionRowPoolFields, turn?: SessionRowPoolTurn): RowPoolProvenance {
   if (row.poolInheritedFromOperator) {
-    return { fromOperator: true, proofUnreadable: false };
+    return { forOwnRuns: true, operatorChoice: true, proofUnreadable: false };
   }
   const prover = inheritedOperatorPoolProver;
-  // A coding-harness session reads its stored mark only (`rowPoolMarkStored`).
-  const harnessTurn = turn?.sessionKey ? /:acp:/i.test(turn.sessionKey) : false;
-  if (row.poolAssignedBy !== "inherited" || !row.poolId?.trim() || !prover || harnessTurn) {
-    return { fromOperator: false, proofUnreadable: false };
+  // A coding-harness session reads its stored mark only (`rowPoolMarkStored`),
+  // known from its row (or from a turn's key, for a row read without its meta).
+  const harness = isHarnessRow(row) || (turn?.sessionKey ? /:acp:/i.test(turn.sessionKey) : false);
+  if (row.poolAssignedBy !== "inherited" || !row.poolId?.trim() || !prover || harness) {
+    return { forOwnRuns: false, operatorChoice: false, proofUnreadable: false };
   }
   let proof: InheritedOperatorPoolProof;
   try {
@@ -191,7 +207,8 @@ function rowPoolProvenance(row: SessionRowPoolFields, turn?: SessionRowPoolTurn)
     // A mark or notice that can't be written never changes the payer.
   }
   return {
-    fromOperator: outcome === "keep_proven" || outcome === "keep_old",
+    forOwnRuns: outcome === "keep_proven" || outcome === "keep_old",
+    operatorChoice: outcome === "keep_proven",
     proofUnreadable: outcome === "stop",
   };
 }
@@ -203,7 +220,9 @@ function rowPoolProvenance(row: SessionRowPoolFields, turn?: SessionRowPoolTurn)
  * below also carry it to the rule, which stops rather than move the chat.
  */
 export function rowPoolInheritedFromOperator(row: SessionRowPoolFields | null | undefined): boolean {
-  return row ? rowPoolProvenance(row).fromOperator : false;
+  // Only a stored mark or a real proof: a pool an older chat keeps for its own
+  // runs is never passed on to a child, stamped, or taken for the operator's card.
+  return row ? rowPoolProvenance(row).operatorChoice : false;
 }
 
 /**
@@ -234,6 +253,15 @@ export function sessionRowPoolInputStored(row: SessionRowPoolFields | null | und
   };
 }
 
+/**
+ * Does this chat pay from its inherited pool for its own runs (its turns, side
+ * runs, speech, memory)? The stored mark, a real proof, or an older chat that
+ * keeps its pool. Never for a child: see `rowPoolInheritedFromOperator`.
+ */
+export function rowPoolKeptForOwnRuns(row: SessionRowPoolFields | null | undefined): boolean {
+  return row ? rowPoolProvenance(row).forOwnRuns : false;
+}
+
 /** Extract a session row's pool and provenance for `resolveActivePoolForContext` / `HarnessPoolScope`. */
 export function sessionRowPoolInput(
   row: SessionRowPoolFields | null | undefined,
@@ -252,7 +280,7 @@ export function sessionRowPoolInput(
   return {
     sessionPoolId,
     ...(row.poolAssignedBy ? { sessionPoolAssignedBy: row.poolAssignedBy } : {}),
-    ...(provenance.fromOperator ? { sessionPoolInheritedFromOperator: true as const } : {}),
+    ...(provenance.forOwnRuns ? { sessionPoolInheritedFromOperator: true as const } : {}),
     ...(provenance.proofUnreadable ? { sessionPoolProofUnreadable: true as const } : {}),
   };
 }

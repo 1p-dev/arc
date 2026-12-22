@@ -10,7 +10,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { resolveAgentIdByWorkspacePath, resolveAgentWorkspaceDir } from "../../../agents/agent-scope.js";
-import { rowPoolInheritedFromOperator } from "../../../agents/routing/session-pool-rule.js";
+import { rowPoolKeptForOwnRuns } from "../../../agents/routing/session-pool-rule.js";
 import type { PlayerOneConfig } from "../../../config/config.js";
 import { resolveStateDir } from "../../../config/paths.js";
 import { writeFileWithinRoot } from "../../../infra/fs-safe.js";
@@ -161,9 +161,7 @@ const saveSessionToMemory: HookHandler = async (event) => {
           ...(event.sessionKey ? { sessionKey: event.sessionKey } : {}),
           ...(sessionPoolId ? { poolId: sessionPoolId } : {}),
           ...(sessionPoolAssignedBy ? { poolAssignedBy: sessionPoolAssignedBy } : {}),
-          ...(sessionPoolId && rowPoolInheritedFromOperator(sessionEntry)
-            ? { poolInheritedFromOperator: true as const }
-            : {}),
+          ...(sessionPoolId && rowPoolKeptForOwnRuns(sessionEntry) ? { poolInheritedFromOperator: true as const } : {}),
         });
         log.debug("Generated slug", { slug });
       }

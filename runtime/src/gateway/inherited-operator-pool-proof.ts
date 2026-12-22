@@ -323,8 +323,11 @@ export type UnprovenPoolReportDeps = {
   /** Record that it was reported. */
   claim: (key: string) => void;
   warn: (line: string) => void;
-  /** Say it in the chat itself, at most once per key; synchronous, so it lands before the turn's reply. */
-  notifyChat: (notice: { sessionKey: string; text: string; idempotencyKey: string }) => void;
+  /**
+   * Say it in the chat itself, at most once per key; synchronous, so it lands
+   * before the turn's reply. False when it couldn't be written.
+   */
+  notifyChat: (notice: { sessionKey: string; text: string; idempotencyKey: string }) => boolean;
   /** Raise the inbox entry; resolves once it is raised, rejects when it wasn't. */
   notify: (notice: { message: string; dedupeKey: string; sessionKey: string }) => Promise<void>;
   poolName: (poolId: string) => string;
@@ -444,11 +447,15 @@ export async function reportUnprovenInheritedPool(
       project: deps.projectName(outside.projectId),
       cause: causeOf(report.proof),
     };
-    deps.notifyChat({
+    const saidInChat = deps.notifyChat({
       sessionKey: report.sessionKey,
       text: report.kept ? keptPoolChatText(parts) : movedPoolChatText(parts),
       idempotencyKey: onceKey,
     });
+    if (!saidInChat) {
+      // Both are owed; nothing is claimed, so the next paying turn tries again.
+      return;
+    }
     await deps.notify({
       sessionKey: report.sessionKey,
       dedupeKey: onceKey,
@@ -515,6 +522,7 @@ const DEFAULT_REPORT_DEPS: UnprovenPoolReportDeps = {
     if (!written.ok) {
       log.warn(`evt=inherited-pool-chat-notice-failed session=${sessionKey} error=${written.error ?? "unknown"}`);
     }
+    return written.ok;
   },
   notify: raiseInboxEntry,
   poolName: (poolId) => {

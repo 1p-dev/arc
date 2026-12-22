@@ -12,6 +12,7 @@ import { type AccountPool, DEFAULT_ACCOUNT_POOL_ID } from "../agents/routing/poo
 import {
   resolveSessionPoolChoice,
   rowPoolInheritedFromOperator,
+  rowPoolKeptForOwnRuns,
   type SessionRowPoolFields,
   sessionRowPoolInput,
   sessionRowPoolInputStored,
@@ -171,7 +172,7 @@ function reportDeps(overrides: Partial<UnprovenPoolReportDeps> = {}): ReportDoub
     },
     newPoolOf: () => "Studio",
     warn: vi.fn(),
-    notifyChat: vi.fn(),
+    notifyChat: vi.fn(() => true),
     notify: vi.fn(async () => {}),
     poolName: (id) => POOLS[id]?.name ?? id,
     projectName: (id) => (id === "proj-studio" ? "Studio Work" : id),
@@ -525,6 +526,76 @@ describe("a chat made before the mark existed (C)", () => {
     await settle();
     expect(mark.write).toHaveBeenCalledTimes(1);
     expect(report.notify).not.toHaveBeenCalled();
+  });
+});
+
+describe("what an older chat's kept pool is good for", () => {
+  const OLD = dating({ [CHILD]: MADE_BEFORE });
+
+  it("covers the chat's own runs, never a child: no mark passed on, no card skipped", () => {
+    register(
+      { [PARENT]: { ...operatorParent(), poolAssignedBy: "agent" } as SessionEntry },
+      reportDeps(),
+      undefined,
+      undefined,
+      OLD,
+    );
+    const child = subagentChild074(PARENT);
+    expect(rowPoolKeptForOwnRuns(child)).toBe(true);
+    expect(sessionRowPoolInput(child).sessionPoolInheritedFromOperator).toBe(true);
+    expect(rowPoolInheritedFromOperator(child)).toBe(false);
+    // A child it starts now follows the project's pools, as on the base.
+    expect(
+      resolveInheritedPoolIdForChild(
+        {
+          parentSessionPoolId: child.poolId,
+          parentSessionPoolAssignedBy: child.poolAssignedBy,
+          parentSessionPoolInheritedFromOperator: rowPoolInheritedFromOperator(child) ? true : undefined,
+          parentProjectId: "proj-studio",
+        },
+        POOL_DEPS,
+      ),
+    ).toBe("studio");
+  });
+
+  it("still counts a real proof as the operator's choice for a child", () => {
+    register({ [PARENT]: operatorParent() }, reportDeps(), undefined, undefined, OLD);
+    expect(rowPoolInheritedFromOperator(subagentChild074(PARENT))).toBe(true);
+  });
+
+  it("reads a harness row by its own meta, with no turn key: stored mark only", () => {
+    const { readRow } = register({ [PARENT]: operatorParent() }, reportDeps(), undefined, undefined, OLD);
+    const withAcp = { ...harnessChild074(PARENT), acp: { agent: "codex" } } as unknown as SessionEntry;
+    const onHarnessTarget = {
+      ...subagentChild074(PARENT),
+      sessionTarget: { kind: "harness", harness: "claude-code" },
+    } as unknown as SessionEntry;
+    for (const row of [withAcp, onHarnessTarget]) {
+      expect(sessionRowPoolInput(row).sessionPoolInheritedFromOperator).toBeUndefined();
+      expect(rowPoolInheritedFromOperator(row)).toBe(false);
+      expect(rowPoolKeptForOwnRuns(row)).toBe(false);
+    }
+    expect(readRow).not.toHaveBeenCalled();
+  });
+});
+
+describe("the notice in the chat", () => {
+  it("raises no Inbox entry and claims nothing when the chat's notice can't be written, then tries again", async () => {
+    const report = reportDeps();
+    report.notifyChat.mockReturnValueOnce(false);
+    register({}, report);
+    const child = subagentChild074(PARENT);
+
+    resolveForRow(child, "proj-studio", { sessionKey: CHILD });
+    await settle();
+    expect(report.notify).not.toHaveBeenCalled();
+    expect(report.claimed.size).toBe(0);
+
+    resolveForRow(child, "proj-studio", { sessionKey: CHILD });
+    await settle();
+    expect(report.notifyChat).toHaveBeenCalledTimes(2);
+    expect(report.notify).toHaveBeenCalledTimes(1);
+    expect(report.claimed.size).toBe(1);
   });
 });
 

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PoolAssignRequestChange } from "../../canon/permission-requests-pool-assign.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
+import { createInheritedOperatorPoolProver } from "../../gateway/inherited-operator-pool-proof.js";
 import type { SessionsPatchParams } from "../../gateway/protocol/index.js";
 import { applySessionsPatchToStore } from "../../gateway/sessions-patch.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
@@ -21,6 +22,7 @@ import {
 } from "../../projects/store.js";
 import { applyPoolAssignRequest } from "../routing/pool-assign-request.js";
 import { writeAccountPool } from "../routing/pools-store.js";
+import { setInheritedOperatorPoolProver } from "../routing/session-pool-rule.js";
 import { grantPoolSpawn, setRoutingDbPathForTests } from "../routing/store.js";
 import type { DeliverSessionInputParams } from "../session-input/types.js";
 import { closeTeamChatThreadStore, setTeamChatDbPathForTests } from "./thread-store.js";
@@ -253,6 +255,71 @@ describe("teammate action=start records child project before sessions.patch pool
     expect(store[sameProjectKey]?.poolId).toBe("kimi-code-pool");
     expect(deliver).toHaveBeenCalledTimes(4);
     expect(permissionMocks.askForAccess).not.toHaveBeenCalled();
+  });
+
+  describe("an older child chat starting a teammate", () => {
+    const GRANDPARENT = "agent:main:aa:grandparent";
+    afterEach(() => {
+      setInheritedOperatorPoolProver(undefined);
+    });
+
+    function oldStarterOnAgentPickedPool() {
+      setSessionProjectId(STARTER, testingProjectId);
+      store[GRANDPARENT] = {
+        sessionId: "s-grand",
+        updatedAt: 1,
+        poolId: "client-b",
+        poolAssignedBy: "agent",
+      } as SessionEntry;
+      // As 4.0.74 wrote it: inherited, no mark.
+      store[STARTER] = {
+        sessionId: "s-main",
+        updatedAt: 2,
+        spawnedBy: GRANDPARENT,
+        poolId: "client-b",
+        poolAssignedBy: "inherited",
+      } as SessionEntry;
+      setInheritedOperatorPoolProver(
+        createInheritedOperatorPoolProver(
+          { readRow: (key) => store[key] },
+          undefined,
+          { write: async () => false },
+          {
+            markSince: () => "2026-12-22T00:30:00.000Z",
+            createdAtOf: () => "2026-12-10T09:00:00.000Z",
+            keyOfSessionId: () => STARTER,
+          },
+        ),
+      );
+    }
+
+    it("starts the teammate on the project's pools, with no mark, though the starter keeps its own", async () => {
+      oldStarterOnAgentPickedPool();
+      const { run } = makeRuntime();
+
+      const result = await run({ action: "start", agentId: "researcher", message: "Teammate of an old chat" });
+
+      expect(result.details).toMatchObject({ status: "accepted" });
+      const childKey = (result.details as { sessionKey: string }).sessionKey;
+      expect(store[childKey]?.poolId).not.toBe("client-b");
+      expect(store[childKey]?.poolInheritedFromOperator).toBeUndefined();
+    });
+
+    it("asks the operator when the start names the pool the starter only keeps because it's old", async () => {
+      oldStarterOnAgentPickedPool();
+      const { run, callGateway } = makeRuntime();
+
+      const result = await run({
+        action: "start",
+        agentId: "researcher",
+        poolId: "client-b",
+        message: "Name the old pool",
+      });
+
+      expect(result.details).toMatchObject({ status: "pending", requiresConfirmation: true, poolId: "client-b" });
+      expect(permissionMocks.askForAccess).toHaveBeenCalledTimes(1);
+      expect(callGateway).not.toHaveBeenCalled();
+    });
   });
 
   it("refuses a pool outside allowedPools and leaves no orphaned session_projects row on rollback", async () => {

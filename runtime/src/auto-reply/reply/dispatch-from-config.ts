@@ -1,6 +1,6 @@
 import { resolveSendableOutboundReplyParts } from "player-one/plugin-sdk/reply-payload";
 import { resolveSessionAgentId } from "../../agents/agent-scope.js";
-import { rowPoolInheritedFromOperator } from "../../agents/routing/session-pool-rule.js";
+import { rowPoolKeptForOwnRuns } from "../../agents/routing/session-pool-rule.js";
 import { resolveConversationBindingRecord, touchConversationBindingRecord } from "../../bindings/records.js";
 import { stampInboundSessionProject } from "../../channels/inbound-session-project.js";
 import { logInboundUnclaimedDrop, resolveInboundUnclaimedPolicy } from "../../channels/inbound-unclaimed.js";
@@ -229,7 +229,7 @@ export async function dispatchReplyFromConfig(params: {
     ...(ttsSessionEntry?.authProfileOverride ? { authProfileOverride: ttsSessionEntry.authProfileOverride } : {}),
     ...(ttsSessionEntry?.poolId ? { poolId: ttsSessionEntry.poolId } : {}),
     ...(ttsSessionEntry?.poolAssignedBy ? { poolAssignedBy: ttsSessionEntry.poolAssignedBy } : {}),
-    ...(ttsSessionEntry?.poolId && rowPoolInheritedFromOperator(ttsSessionEntry)
+    ...(ttsSessionEntry?.poolId && rowPoolKeptForOwnRuns(ttsSessionEntry)
       ? { poolInheritedFromOperator: true as const }
       : {}),
   };
