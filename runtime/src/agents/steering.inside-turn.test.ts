@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { InputProvenance } from "../sessions/input-provenance.js";
 import { __testing, setActiveEmbeddedRun } from "./pi-embedded-runner/runs.js";
 import { __testingPendingSteers } from "./steering-pending.js";
-import { steerIntoActiveRun, steerSystemEntryIntoActiveRun } from "./steering.js";
+import { JOB_STOP_FIXED_TEXT, steerIntoActiveRun, steerSystemEntryIntoActiveRun } from "./steering.js";
 import { turnIsInside } from "./tools/policy/operator-devices.js";
 import { holdRunTurnOrigin, readRunTurnOrigin, resetRunTurnOriginsForTest } from "./turn-origin.js";
 
@@ -275,6 +275,149 @@ describe("a system entry steered into an inside running turn", () => {
         { sessionKey: B_SESSION, messageOrigin: "operator" },
       ),
     ).toBe(true);
+    release();
+  });
+});
+
+// A run that holds the owner's tools takes no outside input. An outside message or notice takes a turn of its own.
+// These cases check the owner-turn rule on its own.
+describe("an outside message takes its own turn beside an owner turn", () => {
+  afterEach(() => {
+    __testing.resetActiveEmbeddedRuns();
+    __testingPendingSteers.reset();
+    resetRunTurnOriginsForTest();
+  });
+
+  const OWNER_RUN = "run-owner";
+
+  function ownerRun(): () => void {
+    setActiveEmbeddedRun("sid-owner", { ...runHandle(), ownerTurn: true, runId: OWNER_RUN }, B_SESSION, "builder");
+    return holdRunTurnOrigin(OWNER_RUN, { origin: "direct", passedOn: true }, B_SESSION);
+  }
+
+  it("refuses an outside message from another instance's agent with origin_mismatch", () => {
+    const release = ownerRun();
+    const rejected: string[] = [];
+    const steered = steerIntoActiveRun("sid-owner", "a peer's message", {
+      source: "remote_peer",
+      sessionKey: B_SESSION,
+      inputProvenance: { kind: "remote_peer", origin: "remote" },
+      onRejected: (reason) => rejected.push(reason),
+    });
+    expect({ steered, rejected }).toEqual({ steered: false, rejected: ["origin_mismatch"] });
+    release();
+  });
+
+  it("refuses an outside notice with origin_mismatch", () => {
+    const release = ownerRun();
+    const rejected: string[] = [];
+    const steered = steerSystemEntryIntoActiveRun(
+      "sid-owner",
+      { type: "timer-callback", text: "The timer fired.", idempotencyKey: "timer-outside-owner" },
+      { sessionKey: B_SESSION, messageOrigin: "contact", onRejected: (reason) => rejected.push(reason) },
+    );
+    expect({ steered, rejected }).toEqual({ steered: false, rejected: ["origin_mismatch"] });
+    release();
+  });
+
+  const stillRefused: Array<[string, "inter_session" | "user", InputProvenance]> = [
+    [
+      "a teammate",
+      "inter_session",
+      { kind: "inter_session", origin: "contact", sourceSessionKey: "agent:frontdesk:main" },
+    ],
+    ["a contact", "user", { kind: "external_user", origin: "contact" }],
+    ["a group member", "user", { kind: "external_user", origin: "group" }],
+  ];
+  for (const [name, source, inputProvenance] of stillRefused) {
+    it(`still refuses ${name}`, () => {
+      const release = ownerRun();
+      const rejected: string[] = [];
+      const steered = steerIntoActiveRun("sid-owner", "one more thing", {
+        source,
+        sessionKey: B_SESSION,
+        inputProvenance,
+        onRejected: (reason) => rejected.push(reason),
+      });
+      expect({ steered, rejected }).toEqual({ steered: false, rejected: ["origin_mismatch"] });
+      release();
+    });
+  }
+
+  // The two stops a job's cancellation sends (`jobs/lifecycle/cancel.ts`): to each worker, and to the coordinator.
+  const stops = [
+    {
+      who: "a worker",
+      text: "Job job-1 has been cancelled by agent:main:main.\nReason: No longer needed.\nStop work now. Do not call task_complete, task_fail, task_drop, or task_log for cancelled tasks.",
+      data: { jobId: "job-1", jobTitle: "Quarterly report", reason: "No longer needed.", role: "worker" },
+    },
+    {
+      who: "the coordinator",
+      text: 'Job "Quarterly report" has been cancelled. Stop work on it now.\nReason: No longer needed.',
+      data: { jobId: "job-1", jobTitle: "Quarterly report", reason: "No longer needed.", role: "coordinator" },
+    },
+  ];
+
+  function stopRun(ownerTurn: boolean): { pushed: unknown[]; release: () => void } {
+    const pushed: unknown[] = [];
+    setActiveEmbeddedRun(
+      "sid-owner",
+      {
+        ...runHandle(),
+        ownerTurn,
+        runId: OWNER_RUN,
+        steerMessage: (message) => {
+          pushed.push(message);
+          return message;
+        },
+      },
+      B_SESSION,
+      "builder",
+    );
+    const release = holdRunTurnOrigin(OWNER_RUN, { origin: "contact", passedOn: true }, B_SESSION);
+    return { pushed, release };
+  }
+
+  for (const stop of stops) {
+    it(`a job's stop reaches ${stop.who} in an owner turn in the runtime's own fixed words`, () => {
+      const { pushed, release } = stopRun(true);
+      const steered = steerSystemEntryIntoActiveRun(
+        "sid-owner",
+        { type: "job-cancelled-stop", text: stop.text, idempotencyKey: `stop-${stop.who}`, data: stop.data },
+        { sessionKey: B_SESSION, messageOrigin: "contact" },
+      );
+      expect(steered).toBe(true);
+      expect(pushed).toHaveLength(1);
+      const message = pushed[0] as { content?: unknown; playerOneSystem?: { data?: unknown } };
+      expect(JSON.stringify(message.content)).toContain(JOB_STOP_FIXED_TEXT);
+      expect(JSON.stringify(message)).not.toContain("No longer needed");
+      expect(JSON.stringify(message)).not.toContain("Quarterly report");
+      expect(message.playerOneSystem?.data).toBeUndefined();
+      release();
+    });
+
+    it(`a job's stop reaches ${stop.who} in a run without the owner's tools as it is`, () => {
+      const { pushed, release } = stopRun(false);
+      const steered = steerSystemEntryIntoActiveRun(
+        "sid-owner",
+        { type: "job-cancelled-stop", text: stop.text, idempotencyKey: `stop-plain-${stop.who}`, data: stop.data },
+        { sessionKey: B_SESSION, messageOrigin: "contact" },
+      );
+      expect(steered).toBe(true);
+      expect(JSON.stringify((pushed[0] as { content?: unknown }).content)).toContain("No longer needed");
+      release();
+    });
+  }
+
+  it("still lets the operator's own typed message join the operator's turn", () => {
+    setActiveEmbeddedRun("sid-owner", { ...runHandle(), ownerTurn: true, runId: OWNER_RUN }, B_SESSION, "builder");
+    const release = holdRunTurnOrigin(OWNER_RUN, { origin: "operator", passedOn: false }, B_SESSION);
+    const steered = steerIntoActiveRun("sid-owner", "and run the tests too", {
+      source: "user",
+      sessionKey: B_SESSION,
+      inputProvenance: { kind: "external_user", origin: "operator" },
+    });
+    expect(steered).toBe(true);
     release();
   });
 });

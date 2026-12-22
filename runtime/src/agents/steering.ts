@@ -239,6 +239,9 @@ type SteerPushParams = {
     sessionKey?: string;
     onRejected?: (reason: MidTurnSteerRejectReason) => void;
     refuseOwnerTurn?: boolean;
+    /** A job's stop to a running worker: reaches an owner turn in the runtime's own fixed words (`runs.ts`). */
+    runtimeStop?: boolean;
+    ownerTurnMessages?: readonly EmbeddedSteerMessage[];
   };
   /** Undefined for runtime steers, which are not drain-tracked. */
   steerId?: string;
@@ -834,12 +837,34 @@ export function steerSystemEntryIntoActiveRun(
     messageOrigin?: MessageOrigin;
   } = {},
 ): boolean {
-  const entry = buildSystemEntryMessage(input);
   const outsideEntry =
     opts.messageOrigin !== undefined
       ? !turnIsInside({ origin: opts.messageOrigin, passedOn: true })
       : isSelfOriginatingSystemEntry(input);
-  const outsideMessage = outsideEntry ? { outsideMessage: true as const } : {};
+  const entry = buildSystemEntryMessage(input);
+  // A job's stop reaches a running worker in the runtime's own fixed words. Any other run takes the entry as it is.
+  const runtimeStop = outsideEntry && input.type === "job-cancelled-stop";
+  const outsideMessage = outsideEntry
+    ? {
+        outsideMessage: true as const,
+        ...(runtimeStop
+          ? {
+              runtimeStop: true as const,
+              ownerTurnMessages: [
+                {
+                  kind: "agent" as const,
+                  message: buildSystemEntryMessage({
+                    type: input.type,
+                    text: JOB_STOP_FIXED_TEXT,
+                    ...(input.severity ? { severity: input.severity } : {}),
+                    idempotencyKey: input.idempotencyKey,
+                  }),
+                },
+              ],
+            }
+          : {}),
+      }
+    : {};
   return pushOrArmSteer({
     sessionId,
     messages: [{ kind: "agent", message: entry }],
@@ -859,6 +884,10 @@ export function steerSystemEntryIntoActiveRun(
     ...(opts.nextRun ? { nextRun: opts.nextRun } : {}),
   });
 }
+
+/** A job's stop in the runtime's own fixed words. */
+export const JOB_STOP_FIXED_TEXT =
+  "This job has been cancelled. Stop work on it now, and don't add, retry, complete or log tasks for it.";
 
 /** Standing system-prompt guidance explaining the mid-turn injection. */
 export function buildMidTurnSteeringPromptSection(): string[] {
