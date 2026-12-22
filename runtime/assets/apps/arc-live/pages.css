@@ -281,9 +281,11 @@
 .act-f-row[data-kind="milestone"] .act-f-verb { font-weight: 500; color: hsl(var(--foreground) / 0.85); }
 .act-f-row[data-kind="blocked"] .act-f-verb { font-weight: 500; color: hsl(var(--tone-warning-fg)); }
 .act-f-row[data-kind="failed"] .act-f-verb { font-weight: 500; color: hsl(var(--tone-danger-fg)); }
-.act-f-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0; border: 0; background: none; font: inherit; font-weight: 400; text-align: left; color: hsl(var(--foreground)); text-decoration: underline; text-decoration-color: hsl(var(--muted-foreground) / 0.45); text-underline-offset: 3px; cursor: pointer; transition: text-decoration-color 0.12s var(--ease); }
-.act-f-title:hover { text-decoration-color: hsl(var(--foreground)); }
-.act-f-title:focus-visible { outline: 2px solid hsl(var(--focus-ring)); outline-offset: 2px; border-radius: 4px; }
+.act-f-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0; border: 0; background: none; font: inherit; font-weight: 400; text-align: left; color: hsl(var(--foreground)); }
+button.act-f-title { text-decoration: underline; text-decoration-color: hsl(var(--muted-foreground) / 0.45); text-underline-offset: 3px; cursor: pointer; transition: text-decoration-color 0.12s var(--ease); }
+button.act-f-title:hover { text-decoration-color: hsl(var(--foreground)); }
+button.act-f-title:focus-visible { outline: 2px solid hsl(var(--focus-ring)); outline-offset: 2px; border-radius: 4px; }
+.act-f-title.is-static { text-decoration: none; cursor: inherit; }
 .act-f-row[data-kind="milestone"] .act-f-title { font-weight: 600; }
 .act-f-detail-wrap { overflow: hidden; }
 .act-f-detail-wrap[hidden] { display: none; }

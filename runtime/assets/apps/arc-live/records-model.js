@@ -15,6 +15,12 @@
   // name (`T-1201-<slug>`), a decision's `D-<hex>`, or a decision named in prose (`D-1125-arc-skills-plan-approved.md`,
   // A-1125-60). Anchored, each part one bounded class: linear on any line.
   var RECORD_ID = /^(?:[TD]-[0-9a-f]{6,64}|D-[0-9A-Za-z][0-9A-Za-z._-]{0,249}|T-(?:\d{4}-[0-9A-Za-z][0-9A-Za-z._-]{0,244}|\d{6}-[0-9A-Za-z][0-9A-Za-z._-]{0,242}|\d{8}-[0-9A-Za-z][0-9A-Za-z._-]{0,240}))$/;
+  // Ids the runtime's `arc.records.list` `ids` parameter accepts (`RECORD_ID_PARAM` in `records/handler.ts`, no dots):
+  // client lookups drop any id outside this shape so one dotted task id cannot fail the whole batch.
+  var RECORD_ID_QUERY = /^[TD]-[0-9A-Za-z][0-9A-Za-z_-]{0,250}$/;
+  function isQueryableRecordId(id) {
+    return typeof id === "string" && RECORD_ID.test(id) && RECORD_ID_QUERY.test(id);
+  }
   /** A hex id, from the start of a token, ending where the token does or at a `-` or `_` before its slug. */
   var HEX_ID = /^[TD]-[0-9a-f]{6,64}(?![0-9A-Za-z])/;
   /** An id as someone writes it in words: one bounded run of name characters after the letter, each start tried once. */
@@ -344,7 +350,7 @@
       if (typeof taskId !== "string") return;
       var hex = /^[TD]-[0-9a-f]{6,64}/.exec(taskId);
       [taskId, hex && hex[0].length < taskId.length && /^[^0-9a-f]/i.test(taskId.charAt(hex[0].length)) ? hex[0] : ""].forEach(function (id) {
-        if (!id || seen.has(id) || out.length >= max || !RECORD_ID.test(id)) return;
+        if (!id || seen.has(id) || out.length >= max || !isQueryableRecordId(id)) return;
         seen.add(id);
         out.push(id);
       });
@@ -619,7 +625,7 @@
           var id = token.replace(/[-_]+$/, "");
           var hex = HEX_ID.exec(id);
           var named = hex ? hex[0] : id;
-          if (RECORD_ID.test(named) && out.indexOf(named) < 0) out.push(named);
+          if (isQueryableRecordId(named) && out.indexOf(named) < 0) out.push(named);
           return token;
         });
       });
@@ -639,6 +645,7 @@
   }
 
   window.ArcLiveRecordsModel = Object.freeze({
+    isQueryableRecordId: isQueryableRecordId,
     recordIdsNamedBy: recordIdsNamedBy,
     idsRecordsName: idsRecordsName,
     journalTaskIds: journalTaskIds,

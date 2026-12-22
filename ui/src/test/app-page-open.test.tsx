@@ -77,7 +77,7 @@ function Elsewhere() {
 }
 
 async function openApp(at = "/apps/arc/arc-live") {
-  render(
+  const rendered = render(
     <MemoryRouter initialEntries={[at]}>
       <Routes>
         <Route path="/apps/arc/:name" element={<AppPage />} />
@@ -91,7 +91,7 @@ async function openApp(at = "/apps/arc/arc-live") {
   // app speaks only once it has its port, so a test does too: it waits for the wiring, not for wall time. (Sending
   // before it was the flake: the ask was dropped unread, 3 of 38 cases at random, 5d06abdb's review of #404.)
   await waitFor(() => expect(frame.port.onmessage).not.toBeNull());
-  return found;
+  return Object.assign(found, { unmount: rendered.unmount });
 }
 
 /** What the app sends over its port. */
@@ -415,6 +415,54 @@ describe("an app asking its page to open an outside page (link, A-1126-29)", () 
     await waitFor(() => expect(windowOpen).toHaveBeenCalledTimes(1));
     await settle();
     expect(windowOpen.mock.calls).toEqual([["https://example.com/0", "_blank", "noopener,noreferrer"]]);
+  });
+
+  it("opens a chat when a real click's open arrives just before iframe focus settles", async () => {
+    const appFrame = await openApp();
+    // Simulate first click into an unfocused OOPIF where port.onmessage beats parent focus update.
+    appFrame.blur();
+    expect(document.activeElement).not.toBe(appFrame);
+    fromApp({ t: "open", kind: "chat", ref: "agent:main:main" });
+    appFrame.focus();
+    window.dispatchEvent(new Event("blur"));
+    expect(await screen.findByText("At /chat/agent/main/main")).toBeInTheDocument();
+  });
+
+  it("refuses a chat open sent with no click (no user activation) even when iframe focus settles", async () => {
+    Object.defineProperty(navigator, "userActivation", { value: { isActive: false }, configurable: true });
+    const appFrame = await openApp();
+    appFrame.blur();
+    fromApp({ t: "open", kind: "chat", ref: "agent:main:main" });
+    appFrame.focus();
+    window.dispatchEvent(new Event("blur"));
+    await settle();
+    expect(catalogueReads()).toEqual([]);
+    stillOnApp();
+  });
+
+  it("aborts a pending focus wait on unmount without leaking window blur listeners", async () => {
+    const addSpy = vi.spyOn(window, "addEventListener");
+    const removeSpy = vi.spyOn(window, "removeEventListener");
+    try {
+      const appFrame = await openApp();
+      appFrame.blur();
+      const beforeAdds = addSpy.mock.calls.filter(([type]) => type === "blur").length;
+      fromApp({ t: "open", kind: "chat", ref: "agent:main:main" });
+      const afterAdds = addSpy.mock.calls.filter(([type]) => type === "blur");
+      expect(afterAdds.length).toBe(beforeAdds + 1);
+      const listener = afterAdds.at(-1)?.[1];
+
+      appFrame.unmount();
+      await settle();
+
+      expect(removeSpy.mock.calls.some(([type, fn]) => type === "blur" && fn === listener)).toBe(true);
+      window.dispatchEvent(new Event("blur"));
+      await settle();
+      expect(catalogueReads()).toEqual([]);
+    } finally {
+      addSpy.mockRestore();
+      removeSpy.mockRestore();
+    }
   });
 });
 

@@ -268,4 +268,93 @@ describe("PageView", () => {
     expect(screen.getByTestId("shared-live-arc")).toHaveAttribute("data-active", "tasks");
     expect(screen.getByTestId("shared-live-arc").closest("[data-page-slot]")).not.toHaveClass("hidden");
   });
+
+  it("switches the Dashboard tab bar when a shared Live arc frame reports moving to Tasks or Decisions, without bouncing stale views or hidden slots", () => {
+    const page = buildDefaultDashboardPage(true);
+    const onSelectItem = vi.fn();
+    let latestAppProps: PageAppRenderProps | null = null;
+
+    function FakeLiveArc(props: PageAppRenderProps) {
+      latestAppProps = props;
+      return <div data-testid="shared-live-arc" data-active={props.activeView ?? ""} />;
+    }
+
+    const { rerender } = render(
+      <PageView
+        page={page}
+        activeItemId="activity"
+        onSelectItem={onSelectItem}
+        underCorner
+        renderArcPage={() => <div data-testid="real-dashboard" />}
+        renderApp={(props) => <FakeLiveArc {...props} />}
+      />,
+    );
+
+    // Clicking a filed task inside Activity reports ?tab=tasks&single=1 -> switches host tab to Tasks.
+    act(() => {
+      latestAppProps?.onView?.("?chat=agent:main:lead&tab=tasks&single=1");
+    });
+    expect(onSelectItem).toHaveBeenCalledWith("tasks");
+
+    rerender(
+      <PageView
+        page={page}
+        activeItemId="tasks"
+        onSelectItem={onSelectItem}
+        underCorner
+        renderArcPage={() => <div data-testid="real-dashboard" />}
+        renderApp={(props) => <FakeLiveArc {...props} />}
+      />,
+    );
+
+    // Clicking a filed decision reports ?tab=decisions&single=1 -> switches host tab to Decisions.
+    act(() => {
+      latestAppProps?.onView?.("?chat=agent:main:lead&tab=decisions&single=1");
+    });
+    expect(onSelectItem).toHaveBeenCalledWith("decisions");
+
+    rerender(
+      <PageView
+        page={page}
+        activeItemId="decisions"
+        onSelectItem={onSelectItem}
+        underCorner
+        renderArcPage={() => <div data-testid="real-dashboard" />}
+        renderApp={(props) => <FakeLiveArc {...props} />}
+      />,
+    );
+
+    // Operator switches back to Activity in the host tab bar; a stale onView echoing "decisions" must NOT bounce them back.
+    onSelectItem.mockClear();
+    rerender(
+      <PageView
+        page={page}
+        activeItemId="activity"
+        onSelectItem={onSelectItem}
+        underCorner
+        renderArcPage={() => <div data-testid="real-dashboard" />}
+        renderApp={(props) => <FakeLiveArc {...props} />}
+      />,
+    );
+    act(() => {
+      latestAppProps?.onView?.("?chat=agent:main:lead&tab=decisions&single=1");
+    });
+    expect(onSelectItem).not.toHaveBeenCalled();
+
+    // While the shared frame is hidden behind the Dashboard home tab, onView never steals focus away from Dashboard.
+    rerender(
+      <PageView
+        page={page}
+        activeItemId="dashboard"
+        onSelectItem={onSelectItem}
+        underCorner
+        renderArcPage={() => <div data-testid="real-dashboard" />}
+        renderApp={(props) => <FakeLiveArc {...props} />}
+      />,
+    );
+    act(() => {
+      latestAppProps?.onView?.("?chat=agent:main:lead&tab=tasks&single=1");
+    });
+    expect(onSelectItem).not.toHaveBeenCalled();
+  });
 });

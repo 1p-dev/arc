@@ -121,7 +121,7 @@
       params: function () {
         var ids = records.recordIdsNamedBy(last ? records.journalTaskIds(last.entries) : [], MAX_IDS);
         linked.forEach(function (id) {
-          if (ids.length < MAX_IDS && ids.indexOf(id) < 0) ids.push(id);
+          if (ids.length < MAX_IDS && ids.indexOf(id) < 0 && (!records.isQueryableRecordId || records.isQueryableRecordId(id))) ids.push(id);
         });
         return { ids: ids };
       },

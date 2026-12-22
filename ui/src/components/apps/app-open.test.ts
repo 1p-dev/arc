@@ -11,6 +11,7 @@ import {
   pageOpenCheck,
   readAppOpen,
   resolveNewChatAgentIdFromList,
+  waitForFrameFocus,
   type AppOpenAsk,
   type AppOpenKind,
 } from "./app-open";
@@ -499,5 +500,239 @@ describe("opening what an app asks for", () => {
     await flush();
     expect(check.mock.calls).toEqual([[{ kind: "chat", ref: "agent:main:first" }]]);
     expect(open.mock.calls).toEqual([[{ kind: "chat", ref: "agent:main:first" }]]);
+  });
+
+  it("opens when user activation is present and iframe focus settles within the short bound (OOPIF race)", async () => {
+    vi.useFakeTimers();
+    try {
+      let focused = false;
+      const open = vi.fn();
+      const check = vi.fn(async () => true);
+      const opener = createAppOpener({
+        check,
+        open,
+        active: () => true,
+        inFrame: () => focused,
+        waitForFrame: () => waitForFrameFocus(() => focused, 100),
+      });
+      opener({ kind: "chat", ref: "agent:main:main" });
+      expect(check).not.toHaveBeenCalled();
+
+      // Simulate browser focus IPC arriving after port.onmessage (parent window blurs into the iframe).
+      focused = true;
+      window.dispatchEvent(new Event("blur"));
+      await flush();
+
+      expect(check).toHaveBeenCalledWith({ kind: "chat", ref: "agent:main:main" });
+      expect(open).toHaveBeenCalledWith({ kind: "chat", ref: "agent:main:main" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("refuses a message sent with no click (no user activation), even if focus later enters the frame", async () => {
+    vi.useFakeTimers();
+    try {
+      let focused = false;
+      const open = vi.fn();
+      const check = vi.fn(async () => true);
+      const waitForFrame = vi.fn(() => waitForFrameFocus(() => focused, 100));
+      const opener = createAppOpener({
+        check,
+        open,
+        active: () => false,
+        inFrame: () => focused,
+        waitForFrame,
+      });
+      opener({ kind: "chat", ref: "agent:main:main" });
+      focused = true;
+      window.dispatchEvent(new Event("blur"));
+      vi.advanceTimersByTime(150);
+      await flush();
+
+      expect(waitForFrame).not.toHaveBeenCalled();
+      expect(check).not.toHaveBeenCalled();
+      expect(open).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("refuses an open when focus stays outside the frame past the bound or settles only after the bound", async () => {
+    vi.useFakeTimers();
+    try {
+      let focused = false;
+      const open = vi.fn();
+      const check = vi.fn(async () => true);
+      const opener = createAppOpener({
+        check,
+        open,
+        active: () => true,
+        inFrame: () => focused,
+        waitForFrame: () => waitForFrameFocus(() => focused, 100),
+      });
+      opener({ kind: "chat", ref: "agent:main:main" });
+      vi.advanceTimersByTime(110);
+      await flush();
+      focused = true;
+      window.dispatchEvent(new Event("blur"));
+      await flush();
+
+      expect(check).not.toHaveBeenCalled();
+      expect(open).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("refuses an open if user activation lapses before focus settles", async () => {
+    vi.useFakeTimers();
+    try {
+      let active = true;
+      let focused = false;
+      const open = vi.fn();
+      const check = vi.fn(async () => true);
+      const opener = createAppOpener({
+        check,
+        open,
+        active: () => active,
+        inFrame: () => focused,
+        waitForFrame: () => waitForFrameFocus(() => focused, 100),
+      });
+      opener({ kind: "chat", ref: "agent:main:main" });
+      active = false;
+      focused = true;
+      window.dispatchEvent(new Event("blur"));
+      await flush();
+
+      expect(check).not.toHaveBeenCalled();
+      expect(open).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("drops concurrent asks during the focus wait window and still enforces the 1-second gap after settling", async () => {
+    vi.useFakeTimers();
+    try {
+      let focused = false;
+      let now = 10_000;
+      const open = vi.fn();
+      const check = vi.fn(async () => true);
+      const opener = createAppOpener({
+        check,
+        open,
+        active: () => true,
+        inFrame: () => focused,
+        now: () => now,
+        waitForFrame: () => waitForFrameFocus(() => focused, 100),
+      });
+
+      opener({ kind: "chat", ref: "agent:main:first" });
+      for (let i = 0; i < 20; i += 1) opener({ kind: "chat", ref: `agent:main:flood-${i}` });
+
+      focused = true;
+      window.dispatchEvent(new Event("blur"));
+      await flush();
+
+      expect(check.mock.calls).toEqual([[{ kind: "chat", ref: "agent:main:first" }]]);
+      expect(open.mock.calls).toEqual([[{ kind: "chat", ref: "agent:main:first" }]]);
+
+      // Rate limit still blocks another ask before 1000 ms has elapsed, and allows one at 1000 ms.
+      now += 999;
+      opener({ kind: "chat", ref: "agent:main:too-soon" });
+      await flush();
+      expect(open).toHaveBeenCalledTimes(1);
+
+      now += 1;
+      opener({ kind: "chat", ref: "agent:main:allowed-later" });
+      await flush();
+      expect(open.mock.calls).toEqual([
+        [{ kind: "chat", ref: "agent:main:first" }],
+        [{ kind: "chat", ref: "agent:main:allowed-later" }],
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("cleans up blur listener and timers when waitForFrameFocus is aborted, and never opens afterward", async () => {
+    vi.useFakeTimers();
+    const addSpy = vi.spyOn(window, "addEventListener");
+    const removeSpy = vi.spyOn(window, "removeEventListener");
+    try {
+      // An already-aborted signal resolves false even if focus is already inside the frame.
+      const preAborted = new AbortController();
+      preAborted.abort();
+      await expect(waitForFrameFocus(() => true, 100, preAborted.signal)).resolves.toBe(false);
+
+      let focused = false;
+      const controller = new AbortController();
+      const open = vi.fn();
+      const check = vi.fn(async () => true);
+      const opener = createAppOpener({
+        check,
+        open,
+        active: () => true,
+        inFrame: () => focused,
+        waitForFrame: () => waitForFrameFocus(() => focused, 100, controller.signal),
+      });
+
+      opener({ kind: "chat", ref: "agent:main:main" });
+      const blurAdds = addSpy.mock.calls.filter(([type]) => type === "blur");
+      expect(blurAdds).toHaveLength(1);
+
+      controller.abort();
+      await flush();
+
+      const blurRemoves = removeSpy.mock.calls.filter(([type]) => type === "blur");
+      expect(blurRemoves).toHaveLength(1);
+      expect(blurRemoves[0]?.[1]).toBe(blurAdds[0]?.[1]);
+
+      // Focus entering after abort must not open.
+      focused = true;
+      window.dispatchEvent(new Event("blur"));
+      vi.advanceTimersByTime(150);
+      await flush();
+
+      expect(check).not.toHaveBeenCalled();
+      expect(open).not.toHaveBeenCalled();
+    } finally {
+      addSpy.mockRestore();
+      removeSpy.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("refuses to open if focus leaves the frame while check(ask) is in flight after waitForFrame settled", async () => {
+    vi.useFakeTimers();
+    try {
+      let focused = false;
+      let resolveCheck: (allowed: boolean) => void = () => {};
+      const open = vi.fn();
+      const check = vi.fn(() => new Promise<boolean>((resolve) => (resolveCheck = resolve)));
+      const opener = createAppOpener({
+        check,
+        open,
+        active: () => true,
+        inFrame: () => focused,
+        waitForFrame: () => waitForFrameFocus(() => focused, 100),
+      });
+
+      opener({ kind: "chat", ref: "agent:main:main" });
+      focused = true;
+      window.dispatchEvent(new Event("blur"));
+      await flush();
+      expect(check).toHaveBeenCalledTimes(1);
+
+      // Focus leaves the iframe before check resolves -> must still refuse.
+      focused = false;
+      resolveCheck(true);
+      await flush();
+
+      expect(open).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

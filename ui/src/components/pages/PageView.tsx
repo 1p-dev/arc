@@ -1,4 +1,4 @@
-import { useCallback, useState, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { LayoutDashboard, MoreHorizontal, Plus } from "lucide-react";
 import { toast } from "sonner";
@@ -51,6 +51,8 @@ export type PageAppRenderProps = {
   activeView: string | null;
   /** Callback when the app reports a non-negative integer count for one of its declared views. */
   onCount: (view: string, n: number) => void;
+  /** Callback when the app reports what view/query it shows now (`{ t: "view", query }`). */
+  onView?: (query: string) => void;
   /** Optional Remove callback when the app is no longer installed. */
   onRemoveMissing?: () => void;
   /** Optional callback to revert an unconfirmed whole-site tab back to This project. */
@@ -119,6 +121,7 @@ function PageAppBody({
   surface = "page",
   onWorkspaceOpen,
   onCount,
+  onView,
   onRemoveMissing,
   onKeepToProject,
 }: {
@@ -136,6 +139,7 @@ function PageAppBody({
   surface?: PageSurface;
   onWorkspaceOpen?: (target: WorkspaceOpenTarget) => void;
   onCount: (view: string, n: number) => void;
+  onView?: (query: string) => void;
   onRemoveMissing?: () => void;
   onKeepToProject?: () => void;
 }) {
@@ -202,6 +206,7 @@ function PageAppBody({
               setFallbackConfirm({ reason: readSiteWideConfirmReason(reason), reopen });
             }}
             onCount={onCount}
+            onView={onView}
             onOpen={(ask, info) =>
               surface === "window"
                 ? openFromAppWindow(ask)
@@ -247,6 +252,7 @@ function BareLiveArcSlot({
   surface,
   onWorkspaceOpen,
   onCount,
+  onView,
   onRemoveMissing,
   onKeepToProject,
   target,
@@ -261,6 +267,7 @@ function BareLiveArcSlot({
   surface: PageSurface;
   onWorkspaceOpen?: (target: WorkspaceOpenTarget) => void;
   onCount: (view: string, n: number) => void;
+  onView?: (query: string) => void;
   onRemoveMissing?: () => void;
   onKeepToProject?: () => void;
   target: ArcTargetState;
@@ -298,6 +305,7 @@ function BareLiveArcSlot({
         surface={surface}
         onWorkspaceOpen={onWorkspaceOpen}
         onCount={onCount}
+        onView={onView}
         onRemoveMissing={onRemoveMissing}
         onKeepToProject={onKeepToProject}
       />
@@ -320,6 +328,7 @@ function BareLiveArcSlot({
       surface={surface}
       onWorkspaceOpen={onWorkspaceOpen}
       onCount={onCount}
+      onView={onView}
       onRemoveMissing={onRemoveMissing}
       onKeepToProject={onKeepToProject}
     />
@@ -337,6 +346,7 @@ function OwnArcTargetLiveArcSlot({
   surface,
   onWorkspaceOpen,
   onCount,
+  onView,
   onRemoveMissing,
   onKeepToProject,
 }: {
@@ -350,6 +360,7 @@ function OwnArcTargetLiveArcSlot({
   surface: PageSurface;
   onWorkspaceOpen?: (target: WorkspaceOpenTarget) => void;
   onCount: (view: string, n: number) => void;
+  onView?: (query: string) => void;
   onRemoveMissing?: () => void;
   onKeepToProject?: () => void;
 }) {
@@ -366,6 +377,7 @@ function OwnArcTargetLiveArcSlot({
       surface={surface}
       onWorkspaceOpen={onWorkspaceOpen}
       onCount={onCount}
+      onView={onView}
       onRemoveMissing={onRemoveMissing}
       onKeepToProject={onKeepToProject}
       target={target}
@@ -383,6 +395,7 @@ function DefaultPageApp({
   initialTab = null,
   activeView,
   onCount,
+  onView,
   onRemoveMissing,
   onKeepToProject,
   arcTarget,
@@ -407,6 +420,7 @@ function DefaultPageApp({
         surface={surface}
         onWorkspaceOpen={onWorkspaceOpen}
         onCount={onCount}
+        onView={onView}
         onRemoveMissing={onRemoveMissing}
         onKeepToProject={onKeepToProject}
         target={arcTarget}
@@ -423,6 +437,7 @@ function DefaultPageApp({
         surface={surface}
         onWorkspaceOpen={onWorkspaceOpen}
         onCount={onCount}
+        onView={onView}
         onRemoveMissing={onRemoveMissing}
         onKeepToProject={onKeepToProject}
       />
@@ -442,6 +457,7 @@ function DefaultPageApp({
       surface={surface}
       onWorkspaceOpen={onWorkspaceOpen}
       onCount={onCount}
+      onView={onView}
       onRemoveMissing={onRemoveMissing}
       onKeepToProject={onKeepToProject}
     />
@@ -578,6 +594,32 @@ export function PageView({
     [onAppCount],
   );
 
+  // Sync the host tab bar when an active shared frame (e.g. Live arc in single=1 Dashboard mode) navigates internally
+  // between its own declared views (opening a filed task or decision from Activity). Track the last view reported per
+  // slot so stale echoes after a host tab switch, or reports from hidden slots, never bounce the operator back.
+  const lastReportedViewRef = useRef<Record<string, string | null>>({});
+  const latestViewContextRef = useRef({ currentSlotKey, currentView, items, onSelectItem, activeMountedSlots });
+  latestViewContextRef.current = { currentSlotKey, currentView, items, onSelectItem, activeMountedSlots };
+  const handleAppView = useCallback((slotKey: string, query: string) => {
+    const params = new URLSearchParams(query.startsWith("?") ? query.slice(1) : query);
+    const tab = params.get("tab")?.trim() ?? "";
+    if (!tab) return;
+    const {
+      currentSlotKey: activeSlot,
+      currentView: activeTabView,
+      items: pageItems,
+      onSelectItem: selectItem,
+      activeMountedSlots: mounted,
+    } = latestViewContextRef.current;
+    const prev = lastReportedViewRef.current[slotKey] ?? mounted[slotKey]?.initialView ?? null;
+    lastReportedViewRef.current[slotKey] = tab;
+    if (slotKey !== activeSlot || tab === prev || tab === activeTabView) return;
+    const match = pageItems.find(
+      (entry) => pageItemSlotKey(entry) === slotKey && entry.what.kind === "app" && entry.what.view === tab,
+    );
+    if (match) selectItem(match.id);
+  }, []);
+
   const hasShellCorner = surface === "page";
 
   const cornerMenuPortal =
@@ -687,6 +729,7 @@ export function PageView({
         initialTab: record.initialTab,
         activeView: record.lastActiveView,
         onCount: (view, n) => handleCount(slotKey, appRef, view, n),
+        onView: (query) => handleAppView(slotKey, query),
         onRemoveMissing: onRemoveItem ? () => onRemoveItem(removableItem.id) : undefined,
         onKeepToProject: onKeepItemToProject ? () => onKeepItemToProject(item.id) : undefined,
       };
