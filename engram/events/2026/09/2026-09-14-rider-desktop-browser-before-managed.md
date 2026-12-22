@@ -1,0 +1,5 @@
+# From Sidekick, the person's own browser comes before a managed one (operator, 2026-09-14)
+
+**Ruling.** When the person is at a paired computer with `screen` and `act` (the Sidekick line in the prompt), a sign-in, a 2FA prompt or a page they need to see is offered in their own desktop browser first, driven through `oc_nodes` (`ui_snapshot`, `input_*`, `screen_capture`). The operator tested driving the desktop browser through Sidekick on 2026-09-14 and it worked. The managed browser and the noVNC handoff (`browser-login`) remain for a computer that is not connected, a person who prefers it, and unattended work in a persistent profile.
+
+**Where it lives.** `runtime/assets/skill-data/browser-login/SKILL.md` ("At their own computer, their own browser") and the `sidekick-router` bullet "Their browser"; the router's Related line now names the managed browser as the thing `playwright`/`browser-login` are for. Pairs with the same day's panel change: a `preview_url` from the panel opens a viewer window (see 2026-09-14-sidekick-panel-url-previews-in-a-window.md).

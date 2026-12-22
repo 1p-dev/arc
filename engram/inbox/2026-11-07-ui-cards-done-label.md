@@ -1,0 +1,9 @@
+# Cards: an answer reads as its button's word, not "Answered" (2026-11-07)
+
+The operator: an email card answered by Send must not say "Answered". `Button.doneLabel` (a literal word or two, at most `DONE_LABEL_MAX_CHARS` 24, one line) names what the card reads as once that button's press answers it: the pressed button shows it in place of "Done", the head's tag in place of "Answered", and the footer speaks it ("Email to Frank: Sent"). An action no button names reads as before.
+
+- **One reader.** The canon's `readDoneLabels(components)` maps each action to its word; the canon's check (`checkDoneLabels`: one line, one word per action), the door (`ui-cards/build.ts`: refused on a button whose action is not a final action, where it would never be drawn) and the chat mount read it alike. The chat mount takes it from the cards chunk (`host/cards-chunk.ts` exports it), since importing the canon into `chat/` would put the catalogue in every chat's first load.
+- **Which action answered** was already known to the mount: the press this page sent (`ownAnswer`) or the chat's row naming it (`lastCardAction`). A card answered where neither names the action reads "Answered".
+- **For PR #86's email recipe:** Send takes `"doneLabel": "Sent"` and Ask for changes `"doneLabel": "Changes asked"`.
+- **Bundle.** With `doneLabel` in, the cards chunk measured 76,879 of 76,800 B. The sortable list moved into a chunk of its own (`components/sortable-lazy.tsx`), and Motion's `Reorder` with it, which no recipe draws: the cards chunk fell to 74,387 B. While it loads the items stand in the list's frame in their written order, numbered, without grips.
+- **Main's red test.** `projection.test.ts` read its frozen status card by a note `"x".repeat(LIMITS.maxTextChars)`; when that limit went to 100,000 the frozen card's key no longer matched. The note is now the 4,000 characters it was stored with.

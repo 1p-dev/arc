@@ -1,0 +1,9 @@
+# Ruling: nothing volatile in the cached prompt prefix (2026-09-11)
+
+**Trigger.** While tracing why the operator's agent on dev-host did not show the PC's hardware line, the surface presence block and the per-computer Sidekick line turned out to be rebuilt into the final system block on every turn from in-memory registries, changing on every window attach, detach, mode change and on the five-minute sweep of a dead window's record. Each change is a full prompt-cache miss for the conversation behind it; the operator's session that evening was about ninety thousand input tokens.
+
+**Ruling (operator).** Volatile facts must never change the system prompt. Confirmed design: volatile facts ride the after-the-breakpoint tail (`appendTrailingModelContext`, as job context has since #631); durable facts go once into an append-only system transcript entry (the surface attach entry now carries the window's machine line); the system prompt no longer depends on the presence registry.
+
+**Recorded where.** The standing rule is an internal note, linked from the Core section of `engram/memory.md`. Dev-skills: `dev-skills/router-coding/SKILL.md` (cross-cutting rule and pointer), `dev-skills/system-entry-turns/SKILL.md` (durable facts are entries), `runtime/AGENTS.md` (code rules), and the prompt assembly concept an internal note (rule beside the wire order). The code move itself is a separate lane and its own inbox note, `2026-09-11-surface-facts-out-of-the-cached-prefix.md`.
+
+**Also asked by the operator, answered.** Loading a tool with `tools_load` adds that tool's schema to the API tools array from the next turn (tiered tool visibility, an internal plan), and tools are the first part of the cached prefix, so a load is one full miss, once per tool per session, and then stable. That is a designed trade against sending every schema on every turn; it is not per-turn churn, but it is a cost and the operator should know it exists.

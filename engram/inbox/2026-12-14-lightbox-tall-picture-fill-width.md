@@ -1,0 +1,20 @@
+# Lightbox fullscreen edge-to-edge zoom and tall-picture scroll (T-1214, 14-15 Dec 2026)
+
+Very tall pictures (such as the 1920×5204 harness manager mockup) previously opened in `Lightbox` fitted to viewport height (`fitRect` with 64 px top / 72 px bottom / 16 px side margins and 12 px border-radius), shrinking into an unreadable ~282 px column and clipping `react-zoom-pan-pinch` zoom inside that narrow `.uc-lightbox-figure` box. Operator review of v1 (15 Dec 00:24) asked for the viewer itself to use the full modal area edge to edge, with controls and caption floating over the picture rather than framing it inside an inner container.
+
+## Design and traps
+
+- **Edge-to-edge geometry (`lightbox-geometry.ts`):** `fitRect` and `fitWidthRect` fit against the full viewport (`viewport.width × viewport.height`, zero margins, `FITTED_RADIUS = 0`), while preserving Ruling 80 (never smaller than drawn) and the exact thumbnail open/close handoff (`readThumbnail` / `fromThumbnail` / `poseAt`).
+- **Threshold (`isTallPicture`):** `natural.height / natural.width >= 1.8` AND `fitWidthRect(...).height > viewport.height * 1.15`. Separates multi-screen mockups and long pages from ordinary landscape, square, small, and standard portrait pictures (3:4, 2:3, 9:16), and avoids activating scrolling on phones when a tall image already fits the phone screen at full width.
+- **Full-viewport zoom in fit mode:** Setting `overflow: visible !important` on `.uc-lightbox-figure` and `.uc-lightbox-zoom` when `[data-layout="fit"][data-zoom="in"]` (with `overflow: hidden` on `.ui-card.uc-lightbox`) lets zoomed landscape/portrait pictures expand across the full modal area instead of clipping inside their initial fitted box.
+- **Floating chrome contrast over light and dark pictures (`tokens.css`, `components.css`):** Because `.uc-lightbox-scroll` covers `inset: 0` edge to edge and pictures can be pure white (light mockups) or pure black, floating controls (`.uc-btn`, `.uc-lightbox-count:not(:empty)`) and the small bottom caption pill (`.uc-lightbox-caption`, `pointer-events: none`, `-webkit-line-clamp: 2`) use `--uc-scrim-pill` (`rgb(9 10 20 / 0.76)`, >8:1 contrast for white ink even on pure white) plus a `1px` inset hairline (`--uc-scrim-fill`) for dark backgrounds.
+- **Avoid classic-scrollbar horizontal overflow at 1×:** Inside `.uc-lightbox-scroll` (`inset: 0; padding: 0`), sizing the figure with `width: widthFit.width`, `maxWidth: "100%"`, and `aspectRatio` fills 100% of available width with zero horizontal overflow (`scrollWidth === clientWidth`) even when non-overlay scrollbars are shown; at `data-zoom="in"` it switches to `maxWidth: "none"` and `overflow-x: auto`.
+- **Toolbar focus order & icon parity:** `Lightbox.test.tsx` pins `Zoom out` as `stops[0]` in the Tab cycle, so the `Fit to screen` / `Fill width` toggle sits between `Zoom in` and `Close`, using `maximize-2`/`minimize-2` in `CHROME_GLYPHS` (never `GLYPHS`, which is parity-pinned to the 49 canon icons by `icons.parity.test.tsx`).
+- **Clicking `Zoom in` from `Fit to screen` on a tall picture:** Expands back to fill-width scroll mode instead of zooming inside the narrow fit-to-height strip.
+- **Import discipline (`import-discipline.test.ts`):** Scans all `.ts`/`.tsx` files under `ui/src/components/ui-cards/components/` including tests; keep `Lightbox.tall.test.tsx` importing only within `ui-cards/` and test chat `MarkdownText` -> `ZoomablePicture` -> `Lightbox` in `ui/src/test/markdown-picture-zoom.test.tsx`.
+
+## Curation follow-up
+
+Related known Engram nodes: concept `ui-cards-viewer-deck-and-motion`; events `2026-10-11-cards-viewer-min-picture-size` and `2026-10-09-cards-viewer-fit-thumbnail-frame`.
+
+This was a focused capture during active work, not a complete memory reconciliation. The listed files are only the obvious affected nodes; a later Sleep or inbox-processing run may find other affected concepts, decisions, problems, events, or optional recent-history pointers through its normal Fold-first reconciliation.

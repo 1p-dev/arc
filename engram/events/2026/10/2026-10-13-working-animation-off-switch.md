@@ -1,0 +1,20 @@
+> Dated evidence, including interim findings. Use the current concepts below for present guidance. Machine-specific identifiers are generalized.
+
+# The working animation can be turned off, from a hover pop-up or Admin > User (2026-10-13)
+
+Operator, relayed by the UI orchestrator: "I want a little pop up that appears when you hover over the animation that allows a user to turn it off", confirmed as the cube swarm (the working animation behind the chat input), not the voice-note meter. Then: "make the popup only show after 200 ms ... so it doesn't pop up when moving past it with the mouse", corrected the same evening to "make the hover delay 400ms, not 200ms".
+
+## What it is
+
+- **The setting:** `ui/src/lib/working-animation.ts`, browser-local like the theme: `localStorage` key `aa:workingAnimation`, absent means on, `"off"` means off. `useWorkingAnimationOn()` (a `useSyncExternalStore` store) updates every component together and follows a change made in another tab (the `storage` event). While it is off the swarm is simply not active: no canvas, no context.
+- **The pop-up:** `ui/src/components/assistant-ui/thread/WorkingAnimationHover.tsx`, rendered in `RibbonBand.tsx`, desktop band only while the swarm plays. The band never takes the pointer (it sits under the transcript and composer), so hover is read from the thread's `pointermove`: inside the band's height, beside the composer card (8 px clearance), not over a control, not a touch. It opens after the pointer has rested there for 400 ms (`WORKING_ANIMATION_HOVER_OPEN_MS`; leaving first cancels), over the swarm itself: centred where the pointer rests and on the swarm's axis (a negative `sideOffset` of half its measured height), kept inside the thread (`collisionBoundary`) so it never covers the sidebar. The hover target is only the strip where the cubes draw, `SWARM_DRAWN_HALF_PX` (48) either side of the axis, not the whole band, whose empty space above and below started the wait (operator: "only trigger over the actual animation ... trigger area (vertically)"). In a narrow window the gutter beside the input is narrower than the pop-up, so the collision boundary shifts it sideways over the input's edge; on wide screens it fits beside the input. The operator ruled this after the first deploy ("put the working animation popup over the actual animation, not above it"); before that it sat above the input, aligned away from it. It never takes focus from the chat input (`onOpenAutoFocus` prevented). It closes 300 ms after the pointer leaves both the animation and the pop-up. The shared `Popover` primitive gives the opaque surface and its ClearType fill; nothing in it moves while it rests.
+- **The way back on:** Admin > User, a **Working animation** switch after Theme (`ui/src/components/settings/WorkingAnimationSection.tsx`), reachable from the keyboard (Tab, then Space). It is also the only switch on a phone, which has no hover. The page's assist definition and the `ui-site` platform skill say where both switches are.
+
+## Checked
+
+- Unit: `ui/src/test/working-animation.test.tsx` (default on, storage, another tab, the swarm stops and restarts, the 400 ms rest, passing over shows nothing, never over the input, a control, a touch or above the band, never while idle, focus stays in the input, the close grace with the pointer on the pop-up, the switch turns it off and leaves nothing to hover, no pop-up on the phone band, the Admin > User switch).
+- Live, against dev-host from the local UI in the test-project chat (headless, browser slot from the orchestrator): the pop-up opened beside the input with the textarea keeping focus, closed after the pointer left, its switch set `aa:workingAnimation` to `off` and took the canvas out of the page, and the Admin > User switch was reached with Tab and turned it back on with Space. Two placement fixes came from those screenshots: the first cut opened at the band's top edge and spilled over the sidebar, the second covered the input's corner in a narrow gutter.
+
+## Current retrieval
+
+- [working animation: the cube swarm](../../../concepts/projects/working-animation-cube-swarm.md)

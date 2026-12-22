@@ -1,0 +1,16 @@
+# Stale lock grant notices after steering into an active run or waiting on a lane (T-1210, 2026-12-14)
+
+## Root cause (13 Dec 14:37:29Z incident, after #1238)
+
+1. **`withdrawSteer` skipped `kind: "system"` (`agents/session-input/gateway.ts`):** When a waiter in an active embedded run received a `granted` notice (`steerMode: "interrupt"`), `session-input` checked `isLockClaimHeld` (true at push), pushed the system `AgentMessage` onto pi's in-memory `steeringQueue`, and recorded `dispatchedDeliveries`. When the holder executed `lock(release)` one second later before pi drained `steeringQueue` at the tool-call seam, `releaseLock` called `cancelSystemSessionInput`, which called `deps.withdrawSteer(deliveryId)`. Because `gateway.ts` gated `withdrawSteer` on `payload.input.kind === "user"` (from `#20`), it returned `"unknown"` instead of calling `withdrawMidTurnSteer(deliveryId)`, leaving the stale grant on `steeringQueue` to drain 4 ms after `releaseLock` returned.
+2. **Armed -> promoted steer (`agents/session-input/service.ts` + `agents/steering-armed.ts`):** `onQueued` did not add promoted armed steers to `dispatchedDeliveries`, so `cancel()` after armed promotion skipped `withdrawSteer` and orphaned the grant on pi's queue; armed re-offers also did not re-check `isLockClaimHeld`.
+3. **Pi `steeringQueue.drain` expiry window (`agents/pi-embedded-runner/run/drop-stale-lock-grants.ts`):** A grant whose TTL passed while sitting on pi's `steeringQueue` during a long tool call before `sweepDueLocks` fired could still be drained into the next model call.
+4. **Dispatched `runTurn` lane waits (`commands/agent.ts` `skipTurn` + `agents/pi-embedded-runner/run.ts`):** Once `onDispatchStart` fired, a lock grant turn waiting behind a running ACP harness turn or embedded session lane could not be cancelled and neither entry re-checked `isLockClaimHeld`.
+
+## Invariants established
+
+- `agents/session-input/gateway.ts`: `withdrawSteer` calls `withdrawMidTurnSteer(deliveryId)` for `input.kind === "user"` OR `lockGrantClaimId(input) !== undefined` only; every other system input keeps `#20`'s user-only withdrawal rule.
+- `agents/session-input/service.ts`: `onQueued` moves an armed steer into `dispatchedDeliveries` on both FIFO and interrupt paths; `cancel()` disarms armed steers synchronously so no same-tick sweep can promote them.
+- `agents/steering-armed.ts` + `agents/steering.ts`: `shouldDrop` re-checks `isLockClaimHeld` before armed re-offers without blocking steers armed behind it (dropping stale grants via `onDropped`, expiring fail-closed on DB errors).
+- `agents/pi-embedded-runner/run/drop-stale-lock-grants.ts` + `agents/steering-pending.ts`: installed innermost on `activeSession.agent.steeringQueue.drain` (before `reply-time-context`, `attachPinnedFiles`, and `attachTrailingModelContext`). Stale `lock` `granted` messages are stripped without altering or reordering other steers in the same drain, settling their pending steer cleanly (`dropPendingMidTurnSteerByRef` -> `"dropped"`, or `failPendingMidTurnSteerByRef` on DB errors).
+- `commands/agent.ts` (`skipTurn`) and `agents/pi-embedded-runner/run.ts` (after acquiring the session/global lane): re-check `isLockClaimHeld` for `lock` `granted` system entries before touching transcript or model, emitting lifecycle `end` on embedded skip so `waitForRun` resolves immediately.

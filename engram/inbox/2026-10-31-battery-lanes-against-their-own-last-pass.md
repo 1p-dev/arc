@@ -1,0 +1,20 @@
+# Each battery lane against its own last pass
+
+Dated 2026-10-31. Operator: "not re-run tests that just passed ... we should be doing that", and "can we calculate those change hashes for this last run, so the test thing will run with the latest change awareness". Landed in 74a8410aa1.
+
+## What changed
+
+- A dispatch now runs each lane against its own base by default (`since_last_pass`, `no` for a deliberate full run). `scripts/ci/battery-bases.py` reads GitHub's record of the battery runs and gives each lane the tested sha of the newest run in which the WHOLE lane passed, every slice of it in one run; a failed, cancelled or unfinished job never counts, nor does a slice dispatched alone. Lanes that share a base go through the existing changed-files machinery together (`battery-changes.sh` into `battery-changes/<base>/`, then `battery-matrix.sh`), each entry and skipped lane carrying `since`. A lane with no base runs whole.
+- Before, a changed-files battery took one base, and only a battery whose whole RESULT was clean could be one. Run 41116359801 (43 green lanes, 2 red) could never be a base, so one red lane anywhere sent every lane back to the last fully clean battery.
+- Past runs count. The tested sha comes from the lanes job's new `battery sha <sha>` step name (in the jobs API, no extra call), and for older runs from the `battery sha: <sha>` line that job logs. Against the real history on 2026-10-31: 2024a78096 for 36 lanes (run 41116359801), 8672b6fe08 for `runtime-gateway-full-boot` (the two-lane run 41180322483), c1389f3be8 for `web-sdk` and `runtime-line` (the hosted proof 41181847554), and d601c4fe4e for `runtime-unit`, whose slice 3/4 has not passed in the same run as the other three since run 40180290260.
+- A pushed tag still runs everything. A tag could use it the same way (each lane against its newest pass, runtime-e2e and the boot rehearsal whole as always) if the operator ever relaxes "everything on a release"; the switch is `BATTERY_PER_LANE` in battery.yml's env.
+
+## What still resets every lane, narrowed the same day
+
+At first `scripts/lane-scope.py` GLOBAL_TRIGGERS held `scripts/ci/**`, `.github/workflows/battery.yml` and `ops/ci-runner/**`, and `battery-changes.sh` compared the whole workflow file, so almost every day's CI change ran every lane whole and that rule decided how often anything was skipped. The coordinator narrowed it the same day to what runs inside a lane job: the lane runner and what it installs and checks (`battery-run-lane.sh`, `battery-plan.sh`, `battery-artefacts.sh`, `install-runtime-principal.sh`, `must-run-tests.txt`), `battery-matrix.sh` (each lane's timeout scale, slices and pool), the graph stage (`affected-tests.mjs`, `opaque-edges.json`), the lane image (`ops/ci-runner/Dockerfile`, `entrypoint.sh`), `scripts/test-all.sh`, `scripts/lane-scope.py` and the Node pins. battery.yml left the list: the copy that runs comes from the default branch, not the tested sha, so `battery-changes.sh` now compares only its `lane:` job and top-level `env:` (full-line comments aside) between the base's copy and the running one, and compares whole files, forcing every lane, when either block cannot be extracted. A change to the summary, the base finding, `ui-image-framing-smoke.sh` (run by ui-build.yml, never by a lane), the boot VM (`ops/ci-runner/vm/**`, and the boot matrix always runs whole) or the build-host host's scripts keeps every lane's scope. The edge it accepts: a line starting with `#` inside a lane step's run script is dropped as a comment, which would miss a heredoc that writes one out; no lane step does.
+
+## Not covered
+
+- A run with `test_profile` set still counts as a pass: the API does not return dispatch inputs. Nobody sets it today.
+- "Newest" is newest run, not newest commit: a battery dispatched on an old ref after a newer one would give its lanes the older sha, which only means more runs, never fewer.
+- A flaky test that failed with no change behind it is not re-run by this mode when nothing it imports changed since the lane's last pass; "Re-run failed jobs" on that run is still the way to re-test it at the same sha.

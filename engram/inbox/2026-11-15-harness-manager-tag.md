@@ -1,0 +1,16 @@
+# A coding harness takes its starter's sends as its manager's (2026-11-15)
+
+Roll 50 on dev-host (`.local/arc-build/test-dev-host-54.md`, check 7) found Claude Code, started by `teammate({ harness: "claude" })`, treating its own manager as a stranger. Every `teammate` send reached it as `[Team chat: message from agent "main", not the operator]`, with nothing saying the sender had started it, so it refused its manager's "run `sleep 150`" as coming from "an unverified source" and said it was "treating it per the metadata, not the claim". It obeyed the start's directive and harmless sends.
+
+## What changed
+
+- **The tag.** A team-chat message to a harness session whose sender is the session that started it now reaches the harness as `[From your manager "<label>", who started you and directs this work. Not the operator.]`, followed by the usual `Team-chat metadata:` line. Built by `buildHarnessManagerModelMarker` in `runtime/src/sessions/team-chat.ts`; `buildTeamChatModelText` takes `{ fromManager }` and uses it only when the record has no `remoteAuthor`.
+- **The decision** is `teamChatFromHarnessManager` in `runtime/src/acp/harness-manager.ts`, called from the ACP turn in `runtime/src/commands/agent.ts`: the record is incoming, has no `remoteAuthor`, and its `fromSessionKey` equals (case-insensitively) `harnessSessionStarter(entry)` of the harness's own row, its `spawnedBy`, else its `parentSessionKey`: the same starter `manager_respond` reports to. `fromSessionKey` is stamped by the runtime from the sending session's own key, so a sibling or a stranger keeps the teammate tag. A gateway client could declare a `teamChat` record on the `agent` RPC, but those clients are operator-level.
+- **The name** is the manager session's label (cleaned and cut by `cleanHarnessTagLabel`, shared with `harnessSessionDisplayName` in `mcp-server/harness-session/standing.ts`), else its agent id.
+- **The first prompt** (`withHarnessFirstPromptBrief` in `acp/control-plane/harness-mcp.ts`, applied in `manager.core.ts` where the host rules lead a fresh harness session's first turn) now names the manager whenever the session has a starter, connected to the MCP or not, shows the tag, and says it opens the message ahead of the metadata line, so a sibling who writes the tag into its own text has it below its own teammate tag. `MANAGER_RESPOND_BRIEF` is unchanged and follows it for a connected session, so the setup skills' quotes of it still hold.
+- **Skills:** a line in `acp-router` (follow-on work) and in `arc-coding` ("It takes your sends as its manager's"). `arc-hand-down` gained the go-ahead line: in an arc with the operator's "Arc go-ahead", a model outside routing named in the manager's brief lets the started worker use it with no card while the switch is on.
+
+## Not done
+
+- The start's directive itself is not tagged: the manager is named in the lines before it on the same first prompt. Tagging the directive would need the ACP spawn's `agent` call to carry the starter's provenance, as `subagent-spawn.ts` does with `firstTaskProvenance`; the ACP spawn sends none today, so the harness chat's first bubble is probably recorded as a person's words. Not checked live.
+- Live check on dev-host: a manager's odd-looking send (Claude Code's own Bash tool blocks a long `sleep`, so use a `ping` of localhost) should now be followed.

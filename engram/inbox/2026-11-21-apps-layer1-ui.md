@@ -1,0 +1,21 @@
+# Arc apps layer 1, the UI half: the frame protocol, the credential-only transport, the page and the live arc app
+
+Date: 2026-11-21. Built in the `apps-l1-ui` worktree beside the runtime lane (the app credential, `apps.session.mint` and `renew`, the connect frame's `auth.appCredential`, the fences, serving at `/__files__/app_<instanceId>/`). Design: the operator's decisions of 21 Nov (apps reach the whole gateway as the person through one SDK, no method allow-list, each app its own client), "Layer 1 as it will be built".
+
+## As built
+
+- **Frame protocol** (`ui/src/components/apps/app-frame-protocol.ts`, the SDK `runtime/assets/apps/sdk.js`): meta `player-one-app-instance`, `{ type: "player-one-app:ready", instanceId }` to the parent once per load (target `"*"`), `{ type: "player-one-app:connected", instanceId }` back with one `MessagePort`; over the port `req` / `res` / `evt` / `status`. `app-frame-protocol.sdk-parity.test.ts` runs the SDK in a fake window against the UI's names.
+- **Handshake** (`app-bridge-handshake.ts`, from the archived `archive/T-e88024a710e7-app-frame-bridge`): accepted only from the frame's own window, origin `"null"`, the minted instance id, first ready of the load. A second ready is now a refusal that tears the frame down (the archive ignored it). `AppFrame.tsx` listens in a layout effect so the listener exists before the frame's document can load.
+- **Credential-only transport** (`app-socket.ts`): its own WebSocket on `GatewayClient.socketUrl` (a new in-memory getter), v3 challenge, connect with `auth: { appCredential }` only, client `{ id: "player-one-app", mode: "app" }`, role operator, no scopes, no device. No storage, no sign-out path. Reconnects a dropped socket with the same credential up to five times; a refused connect or a 1008 close is final. Not built on `GatewayClient`, whose connect signs with the device key and whose refusals clear credentials.
+- **Relay** (`app-relay.ts`): the app's transport only, so no fallback to the UI's connection is possible; `connect` and `apps.session.*` refused however spelt; malformed requests answered or dropped; 64 in flight.
+- **Host** (`app-connection-host.ts`, `app-session.ts`): mint and renew on the UI's own connection; `src` must be exactly `/__files__/app_<instanceId>/` (or the id itself when it carries `app_`); renew at two-thirds of the lifetime left, capped at 10 minutes and floored at 30 seconds against clock skew; no-answer renewals retried while time is left; one port per frame; closes with the frame.
+- **Page** `/apps/arc/:name` (`ui/src/pages/AppPage.tsx`): `apps.get`, then mint, then the frame with the page's query passed on (`?chat=`). A new query remounts (new session). Faults and an ended session show **Open the app again**. Menu rows for Arc's own apps placed as Pages (`useAppPageNavNodes.ts`, `apps.placements`, `apps.changed`), after Manage.
+- **First app** `runtime/assets/apps/arc-live/` (`app.json` with no `methods`, `index.html`, `render.js`, `app.js`): arc from `?chat=`, else the newest root in `journal.query` (limit 100), with up to ten recent arcs as a choice named by `arc.tree` limit 1; re-reads on `arc.changed` for its own arc only (journal by `rootKey`, session by key in the tree, division always), debounced 400 ms; re-reads every time the status comes up; text only, never `innerHTML`.
+
+## Open, for the runtime lane or the operator
+
+- `KNOWN_UI_ROUTE_PREFIXES` (`runtime/src/gateway/control-ui-routing.ts`) needs `"/apps"`; `ui/src/test/known-ui-routes.test.tsx` is red until it lands. The UI lane was told not to write runtime `src/`.
+- The connect frame's client id `player-one-app` and mode `app` must be in `GATEWAY_CLIENT_IDS` and `GATEWAY_CLIENT_MODES`, or the schema refuses the frame before the runtime overwrites the client.
+- `frame-ancestors 'self'` on the served app: with a content address set, `/__files__/` answers 307 to the content host, where `'self'` is not the UI's origin, so the frame would be refused. The frame is root-relative on the UI's origin (through the UI's proxy in dev).
+- The frame follows the browser's colour scheme (`prefers-color-scheme`), not the UI's own theme choice; the protocol carries no theme yet.
+- The browser tab title on an app page is the instance name alone (`document-title.ts` knows only the static nav tree).

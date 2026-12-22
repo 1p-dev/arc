@@ -1,0 +1,17 @@
+---
+date: 2026-11-16
+kind: decision
+tags: [voice, calls, call-listening, speech, live-voice, migration, voice-routing-phase-3]
+topic: A chained call speaks from Speech and listens from Listening on calls; the Live calls order decides no call; an upgrade keeps every agent's answer
+---
+
+# Calls read the lists (voice routing phase 3 B, part two)
+
+A chained call no longer has a provider list of its own (plan section 02, decided 2026-11-16).
+
+- **Speaking**, for an agent with no voice of its own: Speech's ORDER on the rows that can serve a call (`voice/call-speaking-order.ts`), the call providers only (OpenAI, ElevenLabs, xAI; the free Microsoft voice speaks replies only). The call keeps its own switches: never, always and off come from the Live calls store (`live-voice`), not from Speech's rows, and every step passes the account's Live calls use.
+- **Listening**: the agent's own "listens with" (`sttProvider`, else the one call provider its `sttModel` belongs to), else **Listening on calls** (`voice/call-listening-kind.ts`, kind `call-listening`), `provider/model` rows, each provider's streaming pick first and used by itself, the rest and xAI's below the line. Listening no longer follows speaking. A provider turned off for live calls has its listening rows off too. It is drawn under Transcription (on the `realtime-transcription` purpose's `lists`), listed by `models list kind=call-listening` and `voice list=calls-listening`, and reordered by `reorder kind=call-listening`.
+- **A speaking voice** is now the speech fields only (`hasOwnSpeakingVoice`: ttsProvider, ttsVoiceId, ttsModel). A listening setting alone no longer makes the agent "have a voice" for speaking, so writing `sttProvider` never moves an agent's replies or call speaking. `hasOwnVoice` (any voice field) still answers the pages' "has a voice of its own".
+- **Live calls' order decides no call.** `models reorder kind=live-voice` and `voice order list=live-calls` (without `below`) refuse with `list_retired`, saying where a call's choices live. Its switches still hold, so `voice order list=live-calls below=<provider>` still blocks one. The tab says so in a notice. The Calls tab (phase 3 C) redraws it.
+- **The upgrade that keeps every answer** (`voice/call-answers-upgrade.ts`, boot job `voice:call-answers` in `gateway/server.impl.ts`, record `call-answers-upgrade.json` in the state directory, `done` once): a hand-placed Live calls order seeds Listening on calls' order (each provider's pick row); an agent with no `sttProvider` whose calls would now listen elsewhere gets its old listening provider written as `sttProvider`; an agent whose only voice fields were listening ones, and whose replies and calls spoke on the one provider connected, gets that `ttsProvider`. A speaking change for agents with no voice at all (Speech's first call row disagreeing with Live calls' first) cannot be kept without giving them a voice, which would move their replies, so the bell notice says so. One bell notice after 30 s, `source: system`. Not the migrations runner: it needs the config and connections, which the runner (before plugins) does not have, like the routable-keys check.
+- **Why not a migration in `runtime/src/migrations/`**: `run` is synchronous before plugins load and cannot post to the bell; the routable-keys check (`gateway/routable-keys-notice.ts`) set the precedent of a boot job with its own state record.

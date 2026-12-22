@@ -1,0 +1,13 @@
+# Cards: edits reach the agent, and the button says the card changed (2026-11-07)
+
+Frank edited the email card on dev-host and pressed "Ask for changes": the press reached the agent with every value, but the card froze as answered and the agent could only answer in the chat. Two general capabilities (an internal plan task card-edits-reach-the-agent):
+
+- **`Button.changedLabel`.** Literal, one line, at most 24 characters; refused on a card with no editable field. The button reads it once any input field differs from what the card drew (`sameFieldValue`: nothing, "" and [] are one empty, so typing and undoing is unchanged). Same press.
+- **Live sync.** The chat saves every input field about 2 s after the last change through `ui.cards.saveValues` (WRITE) into `ui_card_edits` (its own table, census `leave`, the card's drawn data untouched), bound to the card's round and revision. A `card-edit` passive system entry names the card and the fields changed since the agent last saw them, never the values, rolled up per card (`modelContextLimit: 1`), told once for a run of saves. The agent reads with `ui_update { uiId, read: true }` (`{ values, edited }`), which marks them seen.
+- **The fields.** One canon reader, `readEditableFieldPaths`: the absolute `value` an input, a choice or a segmented control binds; never a vault field, a display binding or an item's relative path. The runtime's save, the agent's read and the browser's changed state and save all use it.
+- **Security.** In `card-edits.ts`, in order: well formed, operator chat connection, the request's chat owns the card (another chat's id answers exactly as a missing id), open, round and revision, 30 saves a minute, only editable keys, then the press's own value checks (`card-values.ts`, moved out of `accept.ts`) and the card's data limit with the values laid over it. Hostile tests in `card-edits.hostile.test.ts`, each pinned by a mutation run.
+- **Gotchas.**
+  - A mutation script that restores with `replace(new, old, 1)` scrambles the file when two mutations share their replacement text (three `if (false) {`): the guards came back in the wrong order and the save threw on every request. An independent review caught it. Restore from a copy, never by reversing the edit.
+  - `laidOver` must keep lists on the way down, or a field inside a list item measures the data without the list and slips past `maxDataBytes`.
+  - A number or date field cleared to nothing reads as `null`; refusing null would stall every save of the card, so null saves as empty.
+- **Bundle.** The cards chunk went from 74,387 to 75,269 B with the live sync and the changed label in.

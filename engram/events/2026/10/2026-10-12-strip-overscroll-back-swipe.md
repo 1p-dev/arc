@@ -1,0 +1,30 @@
+> Dated evidence, including interim findings. Use the current concepts below for present guidance. Machine-specific identifiers are generalized.
+
+# In Chrome, `overscroll-behavior: contain` or `none` on anything but html causes the back swipe instead of stopping it (lane strip-overscroll)
+
+Planning note: an internal plan, section "Lane strip-overscroll". The finding: D2-obs in an internal plan ("Phone recheck (main ba0eec2aa)"). Branch `lane/strip-overscroll`, commits `907ceab44` (the strip), `cbcf529b1` (the fan's opened card), `8b733c2f2` (the Segmented/Tabs track). body's change lands with the shell session's redesign commit, with `src/test/page-overscroll.test.ts` (its content is in the planning note); it was on this branch at `0af0b9acf` and was taken off at the coordinator's word.
+
+## What a future agent must know
+
+- **The rule, measured in Chrome 153 (headless, touch emulated, raw CDP touch)**: a sideways swipe that scrolls nothing is the browser's back or forward swipe unless the page says no, and the page says so only when the swipe reaches the root, where html's `overscroll-behavior-x: none` refuses it. A scroll container on the way whose `overscroll-behavior-x` is `contain` or `none` stops the swipe short of the root, the page reports nothing, and Chrome goes back. An `overflow: auto` or `hidden` box counts even with nothing to scroll. `body { overscroll-behavior-x: none }` alone does not stop it. So: refuse the browser's overscroll on html only, and leave every scroller's x overscroll at auto (`auto contain` for one that scrolls up and down); containing it sideways causes the back swipe.
+- **body was the shell's culprit**: html and body both have `overflow: hidden` (`ui/src/index.css`), so body is a scroll container of its own, and its `overscroll-behavior: none` stopped every swipe in the page's flow (thread, composer, top bar, settings pages) before html. That was the back swipe over dev-host's thread. The fix, html keeping `none` and body at `auto` (ruling 97), is the shell session's commit; the cards do not depend on it, as their overlay is fixed and its swipes reach html without passing body (measured with body still at `none`). Fixed elements (the bottom tab bar, the cards' overlay, dialogs) skip body. `engram/concepts/decisions/mobile-responsiveness.md` says "`overscroll-behavior: none` on html/body": that stops being so when the shell's commit lands.
+- **Fixed in the cards**: the strip (`overscroll-behavior-x: auto`), the opened card (`auto contain`, the fan's rule, which the strip's cards override with the same value), and the Segmented/Tabs track (`.ui-card .uc-track-row`, `overscroll-behavior-x: auto`; the deck's view switch went back through it).
+- **The browser keeps the last answer it was given**, across gestures and reloads of a tab: a swipe that reached the root earlier keeps a later one in the page. A test of this must give each case a new tab, or the first case decides the rest. That is why the live check saw it only on the first rightward swipe of a sweep.
+- **Found, not changed**: the installed app's `html.installed-app #root` is a fixed scroller with `overscroll-behavior: none`, so there it stands where body stood (9 of 10 shell probes go back with its rules in a browser tab, 0 with `auto none`). The drawer's left-edge swipe never opens it in Chrome: the browser's pan cancels the pointer (`pointercancel` after the first move), on main too. Inside the open drawer `touch-action: pan-y` keeps sideways swipes from the browser. While a Radix dialog is open the scroll lock sets `overscroll-behavior: contain` on body; the dialogs are fixed, so it does not matter.
+- Not seen on a real phone: Android Chrome's back gesture and its edge stretch, and iOS Safari's edge swipe (a system gesture no page refuses).
+
+## How to check it
+
+- Serve the worktree's `ui/` with vite. `timeout 590 node .local/cards-shots/strip-overscroll/tools/backswipe.mjs <base> <out.json> <widths> <cases> <share> [css]` swipes on the phone-deck gallery (cases: `text`, `card1`, `card1-diag`, `card1-img`, `card1-flash`, `card12`, `pad1`, `nav`, `bar`, `seg`, `card<n>-right|left|diag`, and at 700 px and over `fancard`, `fancard-left`, `fanflash`, `fancard-v`, `fanseg`). `tools/shellswipe.mjs <base> <out.json> [width] [query] [css]` does one pass on `gallery-shell-phone.html`, listing every element with a non-auto x overscroll and every scroller, probing each and the named parts of the shell, with the way from each start point to the root. Both start Chrome as `lc.mjs`'s session Chrome, put a page behind the gallery in the tab's history, and give each case a new tab; `css` puts rules on the page first, for a diagnosis.
+- `tools/appswipe.mjs <session> <out.json> main|fix [probes]` attaches to an `lc.mjs` session on dev-host (read only; phone probes swipe, desktop probes wheel and shoot), with the lane's CSS put on the page for `fix`.
+- Tests: `CardStack.strip.test.tsx`, "a swipe past either end stays in the chat" (a small cascade, specificity then order, over the card stylesheets for every element of the opened deck's overlay, strip and fan; jsdom computes no `overscroll-behavior`), and `src/test/page-overscroll.test.ts` (html none, body auto; with the shell's commit). Against main's card stylesheets the cards' test fails 6 of 34.
+
+## Numbers
+
+- Main: the strip's ends 6 of 6 at 320, 390 and 430; the fan's opened card 3 of 3 at 768 and 1280; the view switch at every width; the shell-phone gallery 8 of 9; dev-host's thread, composer, top bar, left edge, settings page and opened deck. After: none of them, the strip still one card a swipe, a tall opened card still scrolling, the drawer, the model menu and the overlay unchanged, body never scrolled; at 1280 with a mouse the same scrolls with and without the change.
+- The cards chunk: raw 238,004 B before and after, gzip 75,501 to 75,503 B (same modules, a hashed name moved); the later changes are CSS.
+
+## Current retrieval
+
+- [mobile responsiveness](../../../concepts/decisions/mobile-responsiveness.md)
+- [chat thread on a phone](../../../concepts/projects/chat-thread-phone-layout.md)

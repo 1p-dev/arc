@@ -1,0 +1,16 @@
+# The project picker's New project row is a bold footer with a shadow along its top
+
+Frank (2026-11-15), on the sidebar's project picker: "can you make the 'new project' button or area a bit more prominent and put it as a shadow above it etc.. maybe bold - it's easy to miss".
+
+## What changed
+
+- **Footer, not the list's last row.** `ProjectSelector.tsx` keeps New project in its own footer (`data-testid="project-picker-footer"`, `PICKER_FOOTER`), a sibling after the `Command`, so the list scrolls above it and the row never leaves sight. The old inset hairline above it is gone; the footer's own top edge (the shadow plus a hairline) is the divider.
+- **The shadow is the raised tier, clipped to one edge.** `shadow-raised [clip-path:inset(-3rem_0_0_0)]`: the clip keeps only the part of the token's shadow above the footer (3rem clears the tier's 32px glow), so the footer casts onto the rows and nothing spills at the sides or below. In dark the token's white 1px ring then draws a hairline along that top edge as well. In light the shadow alone was too faint at 1x in the first shots (the edge barely read on the recessed panel), so the footer also takes `border-t` in the picker's own divider tone (`SIDEBAR_PANEL_HAIRLINE_BORDER`, new in `sidebar/panel-tone.ts`, inline; `border-input` in the popover) with `dark:border-t-0`, since a border beside the dark ring would draw a 2px line. The footer is `relative z-10`, because the list's wrapper is `relative` and a positioned sibling would otherwise paint over the shadow.
+- **The row:** `font-semibold` in the full text colour (`text-sidebar-foreground` inline, `text-popover-foreground` in the phone's popover); the + inherits that colour at `strokeWidth={2.5}` instead of the muted tone. Still `min-h-11 md:min-h-8`. Inline the footer takes `-ml-1 px-1 pt-1` so it spans the panel's full width and the shadow runs side to side; the popover's is `p-1.5`.
+- **Focus ring inside.** The clip would cut the site's outside focus ring (2px at a 1px offset) at the footer's bottom, where the inline row touches the edge, so the button draws it inside (`focus-visible:outline-offset-[-2px]`), as sidebar rows do.
+- The `ui-layout` platform skill now says the footer is bold and pinned with a shadow, and no longer says the menu stops at the person's card (the card hides while the picker is open, 53434f4843).
+
+## For next time
+
+- A one-sided shadow from an elevation token: put the tier class on the element and clip the other three sides with `clip-path: inset(-<glow> 0 0 0)`. No new token and no inline shadow composition. Mind the element's own outside focus ring and any positioned sibling's paint order.
+- The shell galleries take `projects=<n>` (`createShellGateway({ projects })`, `galleryExtraProjects`), n more named projects after the two, for a picker long enough to scroll. `ui/dev-cards/gallery-shell-project-picker.shoot.mjs` opens the picker on the desktop (`gallery-shell.html`) and the phone drawer (`gallery-shell-phone.html?drawer=1`), scrolls the list a third of the way, shoots light and dark, and checks the footer is out of the list, in sight, weight 600 or more, the + in the label's colour, the top hairline (a border in light, the ring in dark), 44px on the phone, and that Escape closes. Shots: `.local/arc-build/shots/new-project-row/`.

@@ -1,0 +1,7 @@
+# The sidebar's preview hold: decided before the chat is drawn, released in the layout phase
+
+Frank, 2026-11-15: a chat with a preview holds the sidebar collapsed (hover-reveal) from its first paint, never open then closed.
+
+- **Reload.** ChatArtifactWorkspace takes the hold (`requestHide`, `overrideHidden`), but Index draws it only once the agent list answers, about 250 ms after the shell paints from `aa:sidebarHidden`. Layout now reads `chatShowsTabsAtFirstPaint(pathname)` (`ui/src/lib/chat-panels-memory.ts`, the same panels-seen and panels-collapsed keys the chat paints by) and passes it to `SidebarCollapseProvider` as `previewExpected`: the hold starts on the first render, and is taken in the render that moves to such a chat. The hold is never persisted.
+- **Chat to chat.** Index keys the chat on its session, so each move remounts it. A passive unmount reset (`requestShow`) runs after the next chat's layout-effect `requestHide`, and at Default lane against the hide's Sync lane, so the hide paints first and the show wins after it. The sidebar closed for a frame, then stayed open beside the tabs. Any release a component gives on unmount, when its successor may claim the same shared state, must be a layout-effect cleanup: those run in the mutation phase, before the new mount's layout effects.
+- Test: `ui/src/test/sidebar-preview-first-paint.test.tsx` (each half was checked by mutation).

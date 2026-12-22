@@ -1,0 +1,46 @@
+# Routing profiles, and every harness through Arc only (lane W, 22 Nov 2026)
+
+Lane W of the harness agents round, branch `arc/ha-w`. Frank's asks: a harness connects to Arc's provider endpoint, which translates and routes by a named **routing profile**; built-in profiles per harness plus custom ones, managed on the agents page and Admin › Harnesses; "the router should supply the models per profile, managed by Arc"; "we can get rid of harnesses using their own keys method". Billing consent, default-off switches and Claude sign-in restrictions belong to another agent and were not changed.
+
+## What a routing profile is now
+
+- A named, ordered list of models with an option at a limit (`fallover` or `wait`), in the routing store (`runtime/src/agents/routing/profiles.ts`). Ids are slugs (`^[a-z0-9][a-z0-9-]{0,47}$`, `profile-id.ts`) so one can sit in an address.
+- **Built in**, one per harness (the canon's `routingProfile`: `claude-code`, `codex`, `kimi-code`, `opencode`, `gemini-cli`, `copilot-cli`): a view of the `harness:<name>` rule (`harness-rule.ts`), or of Arc's own models for its family (`harnessCatalogueModels`) while there is no rule, so it follows the catalogue.
+- **Custom**: a routing list (`lists[<id>]` with its own `onLimit`).
+- Written only through `routing.profiles.set`, `.remove`, `.assign` (`gateway/server-methods/routing-profiles.ts`), through the routing table's one gate (`agents/routing/table-commit.ts`, under `withTableLock`); the `routing` tool's `profiles`, `set_profile`, `remove_profile`, `assign_profile` and Admin › Harnesses › Profiles call the same. An Arc agent takes a custom profile as its own route (`{ list: <id> }`).
+- A harness agent names one in `agent_harness.routing_profile` (null for its harness's own).
+
+## A harness session on a profile
+
+- Read once at its start (`gateway/harness-pool/session-profile.ts`): candidates are its pin, else the profile's chain, else the harness rule's model. Its main model is the first candidate the endpoint serves that an account of the harness's own list can serve now; the served models are every endpoint model of the candidates' providers (Frank question 1: narrow to the profile's own models?).
+- Address: the harness's surface, or that wire's translating surface when the main model is another family's (`surfaceForModel`; Claude Code on GPT or OpenRouter goes to `/proxy/anthropic-any`); Gemini's wire has none, so a Gemini CLI session on another family's model is refused at its start. The profile is in the address, `<surface>/p/<profile>` (`gateway/protocol-proxy-profile-path.ts`), accepted only from a harness session key bound to that profile: 403 otherwise, 404 for a segment that is no profile id. An ordinary `ek_` key cannot name a profile yet (Frank question 2).
+- Claude Code on a model it does not describe: qualified ids, `CLAUDE_CODE_MAX_CONTEXT_TOKENS` (the real window) and `_meta.claudeCode.options.settings.modelPicker.options` mapping each such model to the catalogue's Sonnet row (`behavesAs`).
+- Bound for its life (review finding 4): a later turn reads its served models through the profile it started on and keeps its model, surface and order (`keepBinding` in `acp/control-plane/harness-endpoint.ts`); a change of an agent's `routingProfile` is a tightening (`harnessChangeTightens`), which ends its open sessions so they reopen on the new one.
+- Per request (`gateway/harness-pool/session-serving.ts`, `model-id.ts`, `translated.ts`): the profile's option at a limit; a bare id read among the served models; a model of a provider outside the profile is served as the session's own model, or refused 403 when the key holds no main model or the route is strict; on a translating route, a request whose model's provider no account can serve now moves to the profile's next model whose provider one can (`evt=harness-profile-fallover`), never in `wait` mode and passing over an account that needs the operator's OK. Strict and forwarding routes do not move models.
+- A profile never adds an account: the accounts stay the harness's own list.
+
+## The gates on an agent's choice of a profile (review finding 1)
+
+An agent's `set_profile`, `assign_profile` and `harness.routingProfile` (at creation and on a change, `agents/agent-harness/profile-gate.ts`) meet the operator's rules as a default model does: the first model kept out of automatic use needs their yes (`pin-gate.ts`, spent once, after the last refusing check); a later model kept out is refused outright (`model_not_routable`); a profile that puts a model that bills per use ahead of the plan's models where the agent ran before is `operator_only` (`agents/tools/routing-billing-ahead.ts`). The tool's writes check under the table lock. The routing diagnostics refuse a not-routable model later in any list. The operator's own choice is not gated.
+
+## Own keys gone (layer e)
+
+- Every harness runs only through Arc's endpoint. A session that cannot go through Arc fails its start, saying why (`<harness> runs only through Arc's endpoint, and …, so it was not started`).
+- `agent_harness.account` is no longer read: every write stores `arc` (an older image reads that), and a row an older build stored as `own` reads as any other (`store.ts`). A harness block or change naming `account` is refused as an unknown field.
+- Deleted: the Claude Code login switch at a usage limit (`agents/harness-login/`, the manager's login-failover loop), the projection before a spawn, Kimi Code's own-login preparation, harness_setup's projection step and `authKind`, the own branches of chat models, efforts, offered models (now one flat list), setup options and readiness, the UI's Account row, and `oc_acp_test` (it only tested own logins; replaced by harness_setup's checks and the journey's one-line `teammate` start; orchestrator's decision).
+- Kept (orchestrator's decision): the canonical projection into `~/.claude` and `~/.codex` and the canon's `login` facts, which the toolbox CLI, the plugin SDK and the billing rule read. The billing rule (`plan-account.ts`): a key that bills does not start a harness on its own family's model where a sign-in of that family exists; a harness with login kind `none` (GitHub Copilot CLI, Gemini CLI) may be routed by one with the operator's yes.
+
+## The re-review's fixes (23 Nov 2026)
+
+- **No keyless process, and every harness in a home of Arc's.** A process opened with no endpoint key (a cut turn's cancel or status after its key went, a kept handle's probe) started on its harness's default home and the sign-in there. `session-open-plan.ts` now refuses to open an Arc-defined harness whose session holds no key (`refuseWithoutKey`, `HarnessSessionRead.keyed`); a turn makes its key first. Claude Code now runs in `CLAUDE_CONFIG_DIR` = `<state>/claude/arc-endpoint` (Arc's folder for it on a paired computer), made owner-only before it starts, and its shared adapter's process is started in that home too, so neither reads the gateway user's `~/.claude`, where the toolbox projection keeps the operator's own Claude sign-in. Codex, Kimi Code, Gemini CLI and Copilot CLI already had homes of Arc's. The toolbox projection itself is unchanged. Gotcha: a session stored before this build kept its transcript in `~/.claude/projects`, so its resume finds nothing there and the manager starts it fresh.
+- **OpenRouter ids.** `model-id.ts` read any known provider name in front of a slash as a provider, so `openai/gpt-6-sol` from Codex or Copilot on an OpenRouter profile was served as the session's model, refused, or sent to OpenAI direct. A prefix is a provider now only when it is one of the session's providers and that provider serves the rest; anything else is read as a served id.
+- **The profile gates use the pin writer's own check.** The routing tool's first-model check was a bare grant lookup; it is `resolveAgentNotRoutablePinRefusal` through the harness pin gate, so the operator's "agents may ask" switch applies, and the yes is spent just before the write. A profile's later model kept out of automatic use is refused whatever yes is held (`isKeptOutOfAutomaticUse`, `harnessKeptOut`), in the tool and in `profile-gate.ts`.
+
+## For Frank
+
+1. Served breadth: every model of the profile's providers (keeps Claude Code's background Haiku calls), or the profile's own models only?
+2. A profile in the address from an ordinary `ek_` key (a person's own Claude Code choosing `/p/coding`): refused until keys can be bound to a profile. Wanted next?
+
+## Curation follow-up
+
+Quick corrections made: the `acp-router`, `ui-harnesses`, `ui-agents`, `config-routing`, `coding-router`, `shakedown`, `shakedown-coding`, `kimi-setup`, `opencode-setup`, `codex-setup`, `claude-code-setup`, `machines`, `machines-sidekick`, `player-one-ui` and `agent-router` skills, and `docs/technical/subsystems/coding-harness.md`, `agents.md`, `player-one-mcp.md`, `reference/llm-endpoint.md`, `reference/ui-routes.md`. Obvious related Engram files: an internal note (still names `oc_acp_test` and own logins). This was a focused capture during active work, not a complete memory reconciliation. The listed files are only the obvious affected nodes; a later Sleep or inbox-processing run may find other affected concepts, decisions, problems, events, or optional recent-history pointers through its normal Fold-first reconciliation.

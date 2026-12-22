@@ -1,0 +1,18 @@
+# Test arc 8's findings fixed in Arc's skills, each at the line its session reads
+
+2026-11-12. Test arc 8 on the dev host (write-up: `.local/arc-build/arc-run-8.md`, local to the developer's machine) ran end to end, but four rules sat in skills the session that needed them never loaded. The fix was skills only, as AGENTS.md's "skills before code" asks; each line went where the session certainly reads it.
+
+What changed, and why there:
+
+- **Main searched instead of loading `arc-router` by name.** Its first call was `context_search`, 53,601 characters with `arc-router` and `work-router` inlined (+30k tokens, a quarter of the chat's final per-call figure). `arc-router`'s own "load it by name" line cannot help, since main sees it only after the search, and `nano-loop` makes `context_search` the default first call. The rule went into `nano-main-router` (new "Arc" section), not `nano-loop`: it is force-loaded into main alone every turn, `layers.ts` names it as a place a skill is "reached for free", and only main sets up an arc, so no other agent pays for the line. It calls itself "the one exception to the loop's default first call".
+- **The manager never loaded `arc-new-team` or `arc-hand-down`,** so both workers started with no `skills`, no `tools` and no `goal.md`: no `arc-*` skill in their prompts, one worker lost in the workspace ($4.06 of the run's $10.5). `arc-manager`'s "Your jobs" already said to load each when its job starts, too far down to be read before the first `teammate` start. It now opens with a two-item checklist ("Before you start anyone below you") and one line that a session started without what those skills list is a mistake.
+- **`CONVENTIONS.md` instead of `space-<name>.md`.** The file name lived only in `arc-new-team` and `arc-repository`. Step 5 of Frank's approved checklist in `arc-manager` now reads "as `space-<name>.md` in your team's folder"; nothing else in the checklist changed. (The manager's pattern also came from run 7's `general-mem` notes, so a clean-memory run is the real test.)
+- **Product home named, not linked.** `ARC.md` and the arc-repo README named the drafts folder without the files. `arc-manager`'s "The record is the team's only memory" point, read by main and every manager, now says a finished product gets each file linked by path from the team's line in `ARC.md`, and from the arc-repo's `README.md` when it is in the repo. Not the README alone: a file outside the repo is a local path, which the no-local rule keeps out of an arc-repo.
+- **A 165,822-character `workspace_list`.** `workspace_list` takes no parameters at all and lists every workspace on the installation; the file tool is `workspace_list_files`, one folder per call (not recursive), defaulting to the session's project workspace when `workspaceId` is omitted. `arc-common`'s Files line now says to look around one folder at a time with `workspace_list_files({ path })` and that `workspace_list` is not for finding files.
+
+Left alone, on purpose:
+
+- **`arc-setup`'s staffing menu.** It already asks for "a short menu, a line each for the few agents `oc_agents_list` shows that fit", in the prose and the checklist. With one fitting agent of 17, main's one-line menu was reasonable.
+- **`ARC.md`'s invented `done` status, deadlines five to ten times the work, the Telegram test sent to a real operator from a test project,** and the runtime suggestions (arc defaults on a worker start, paging `workspace_list`): not in this round's brief; the Telegram one is an operator's choice in the write-up.
+
+`platform-tests/unit/arc-skill-routes.test.ts` pins the five rules.
