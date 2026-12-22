@@ -482,7 +482,7 @@ describe("operator channel config verifiedBy attribution (T-2fc70f194207)", () =
     await seedOperatorTelegram();
     const respond = vi.fn();
     await operatorHandlers["operator.setConfig"]({
-      client: makeClient(),
+      client: makeClient({ scopes: ["operator.admin", "operator.write"] }),
       params: { channels: { telegram: null } },
       respond,
       req: {} as never,
