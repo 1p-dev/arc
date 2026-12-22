@@ -46,10 +46,15 @@ export type NodeProcessStreamAnswer =
 export type NodeProcessStreamAllowed = (
   nodeId: string,
   command: string,
-) => { ok: true } | { ok: false; reason: string };
+) => { ok: true } | { ok: false; reason: string; code?: typeof NODE_NOT_CONNECTED };
 
 /** The policy said no: as final as the computer's own refusal. */
 export const NODE_COMMAND_NOT_ALLOWED = "NODE_COMMAND_NOT_ALLOWED";
+/**
+ * The computer was not connected when the call was made, so nothing was sent; the policy was never asked. Final, as
+ * the policy's refusal was before it had a code of its own: a call made while the node is away does not wait for it.
+ */
+export const NODE_NOT_CONNECTED = "NODE_NOT_CONNECTED";
 
 export type NodeProcessStreamCall = (
   command: string,
@@ -66,7 +71,9 @@ function payloadOf(res: Awaited<ReturnType<NodeProcessStreamInvoke>>): Record<st
 
 /** The computer, or the gateway's policy, said no; asking again changes nothing. */
 export function isFinalStreamError(error: NodeProcessStreamError): boolean {
-  return error.code.startsWith("SIDEKICK_") || error.code === NODE_COMMAND_NOT_ALLOWED;
+  return (
+    error.code.startsWith("SIDEKICK_") || error.code === NODE_COMMAND_NOT_ALLOWED || error.code === NODE_NOT_CONNECTED
+  );
 }
 
 /**
@@ -108,7 +115,10 @@ export function nodeProcessStreamCaller(params: {
     if (verdict && !verdict.ok) {
       return {
         ok: false,
-        error: new NodeProcessStreamError(NODE_COMMAND_NOT_ALLOWED, `node command not allowed: ${verdict.reason}`),
+        error:
+          verdict.code === NODE_NOT_CONNECTED
+            ? new NodeProcessStreamError(NODE_NOT_CONNECTED, `the computer is not connected: ${verdict.reason}`)
+            : new NodeProcessStreamError(NODE_COMMAND_NOT_ALLOWED, `node command not allowed: ${verdict.reason}`),
       };
     }
     const giveUpAt = Date.now() + reconnectWindowMs;

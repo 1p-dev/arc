@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { scrubExactValues } from "../vault/exact-scrub.js";
 import {
@@ -18,6 +18,7 @@ import {
   nodeProcessStreamSlotsFor,
   notifyNodeProcessStreamSlotFreed,
   onNodeProcessStreamSlotFreed,
+  processStreamLogTag,
   reclaimableNodeProcessStream,
   recordNodeProcessStreamObservedLimit,
   registerNodeProcessStream,
@@ -42,6 +43,7 @@ import {
 } from "./sidekick-process-stream.js";
 
 export { NodeProcessStreamError, type NodeProcessStreamInvoke } from "./node-process-stream-call.js";
+export { processStreamLogTag } from "./node-process-streams.js";
 
 const log = createSubsystemLogger("node-process-stream");
 
@@ -229,11 +231,6 @@ async function reclaimSlot(nodeId: string, forStreamId: string, forOwner: string
 
 export { describeSlotHolders };
 
-/** A stream as a log line names it: never its id, which is the handle that drives it. */
-export function processStreamLogTag(streamId: string): string {
-  return createHash("sha256").update(streamId).digest("hex").slice(0, 10);
-}
-
 export async function openNodeProcessStream(
   deps: NodeProcessStreamDeps,
   nodeId: string,
@@ -278,6 +275,8 @@ export async function openNodeProcessStream(
   const relay = launch.relay ? new NodeProcessStreamRelay({ streamId, call, serve: launch.relay.serve }) : undefined;
   let release = () => {};
   let streamOpen = false;
+  /** Set once the computer has answered the open; the gateway's close calls it through the registry. */
+  let stopOpened: (() => Promise<void>) | undefined;
   /**
    * End this side. `tellComputer` is for an end the computer did not report
    * (a break, a lost connection, a refusal after the open): it is asked to
@@ -344,6 +343,9 @@ export async function openNodeProcessStream(
     ...(relay ? { onRelay: (conn: number, data: Uint8Array | null) => relay.onEvent(conn, data) } : {}),
     onExit: (exit: NodeProcessStreamExit) => finish(exit.reason, exit.reason === "exited" ? exit.exitCode : null),
     onBroken: (why) => finish("broken", null, new Error(`the process stream broke: ${why}`), true),
+    stop: async () => {
+      await stopOpened?.();
+    },
   });
 
   let encodedKeys: Array<{ name: string; env: string; data: string }> | undefined;
@@ -514,6 +516,7 @@ export async function openNodeProcessStream(
     await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, STOP_WAIT_MS))]);
     finish("killed", null);
   };
+  stopOpened = stop;
 
   input = new NodeProcessStreamInput({
     streamId,
