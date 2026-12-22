@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { sessionAccountSource } from "../../agents/auth-profiles/place-session-account.js";
 import { clearBootstrapSnapshotOnSessionRollover } from "../../agents/bootstrap-cache.js";
+import { bindPayingSessionRowKey } from "../../agents/routing/session-pool-rule.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import {
   CURRENT_PLAYER_ONE_SESSION_VERSION,
@@ -137,5 +138,10 @@ export function resolveCronSession(params: {
       }),
   };
   const sessionEntry = isNewSession ? resetSessionConversationAccounting(resolvedEntry) : resolvedEntry;
+  // This row is what the scheduled run pays from: every read of its pool
+  // judges the chat by this key, with its parents read fresh, so the pool the
+  // run picks and the notice it gives agree (even after a reset gave it a new
+  // session id the store doesn't hold yet).
+  bindPayingSessionRowKey(sessionEntry, params.sessionKey);
   return { storePath, sessionEntry, systemSent, isNewSession };
 }

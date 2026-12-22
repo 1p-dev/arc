@@ -2782,7 +2782,7 @@
           "exportName": "resolveStoredModelOverride",
           "kind": "function",
           "source": {
-            "line": 230,
+            "line": 242,
             "path": "src/auto-reply/reply/model-selection.ts"
           }
         },
@@ -3025,7 +3025,7 @@
           "exportName": "StoredModelOverride",
           "kind": "type",
           "source": {
-            "line": 94,
+            "line": 105,
             "path": "src/auto-reply/reply/model-selection.ts"
           }
         }
@@ -3576,7 +3576,7 @@
           "exportName": "GatewayRequestHandlerOptions",
           "kind": "type",
           "source": {
-            "line": 188,
+            "line": 193,
             "path": "src/gateway/server-methods/types.ts"
           }
         },

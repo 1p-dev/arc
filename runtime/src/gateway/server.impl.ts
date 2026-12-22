@@ -247,6 +247,7 @@ import { FALLBACK_AGENT_ID } from "./http-utils.js";
 import { startIdleCompaction } from "./idle-compaction-live.js";
 import { clearInProcessGatewayCredential, publishInProcessGatewayCredential } from "./in-process-credential.js";
 import { createInboxReplyBridge } from "./inbox-reply-bridge.js";
+import { registerInheritedOperatorPoolProver } from "./inherited-operator-pool-proof.js";
 import { registerJournalWaitWakeHandler } from "./journal-wait-wake.js";
 import { retiredPicksAwaitingCarry, seedKindListsFromConfig } from "./kind-lists-seed.js";
 import type { MaintenanceScheduler } from "./maintenance-scheduler.js";
@@ -1474,6 +1475,10 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     channelManager,
     startedAt: serverStartedAt,
   });
+  // Older child chats: prove an inherited pool the operator picked for their
+  // parent on the turn path, from live rows (no store walk at start). Before the
+  // HTTP server exists, so no turn can come first.
+  registerInheritedOperatorPoolProver();
   const {
     canvasHost,
     releasePluginRouteRegistry,

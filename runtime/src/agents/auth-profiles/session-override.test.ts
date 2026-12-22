@@ -12,6 +12,7 @@ import { describe, expect, it } from "vitest";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions.js";
 import { withStateDirEnv } from "../../test-helpers/state-dir-env.js";
+import { UNREADABLE_ACCOUNT_POOL_ID } from "../routing/pools-store.js";
 import { resolveSessionAuthProfileOverride } from "./session-override.js";
 
 async function writeAuthStore(agentDir: string) {
@@ -290,6 +291,36 @@ describe("a chat keeps its account for life", () => {
         authProfileOverride: "anthropic:via:cliproxy:a8",
         authProfileOverrideSource: "user",
       });
+    });
+  });
+
+  it("leaves the chat's chosen account in place when the turn stopped on no pool at all", async () => {
+    await withStateDirEnv("player-one-auth-", async ({ stateDir }) => {
+      const agentDir = path.join(stateDir, "agent");
+      await fs.mkdir(agentDir, { recursive: true });
+      await writeAuthStore(agentDir);
+
+      const sessionEntry: SessionEntry = {
+        sessionId: "s1",
+        updatedAt: Date.now(),
+        authProfileOverride: "zai:work",
+        authProfileOverrideSource: "user",
+      };
+      const sessionStore = { "agent:main:main": sessionEntry };
+
+      await resolveSessionAuthProfileOverride({
+        cfg: {} as PlayerOneConfig,
+        provider: "zai",
+        agentDir,
+        sessionEntry,
+        sessionStore,
+        sessionKey: "agent:main:main",
+        storePath: undefined,
+        // An older child chat whose inherited pool couldn't be confirmed pays from nothing this turn.
+        poolId: UNREADABLE_ACCOUNT_POOL_ID,
+      });
+
+      expect(sessionEntry.authProfileOverride).toBe("zai:work");
     });
   });
 });

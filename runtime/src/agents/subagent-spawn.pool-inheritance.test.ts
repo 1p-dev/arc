@@ -18,6 +18,7 @@ import {
 } from "../projects/store.js";
 import type { AuthProfileStore } from "./auth-profiles/types.js";
 import { writeAccountPool } from "./routing/pools-store.js";
+import { setInheritedOperatorPoolProver } from "./routing/session-pool-rule.js";
 import { setRoutingDbPathForTests } from "./routing/store.js";
 import { resetSubagentRegistryForTests } from "./subagent-registry.js";
 import { spawnSubagentDirect } from "./subagent-spawn.js";
@@ -318,5 +319,98 @@ describe("spawnSubagentDirect inherits parent pool and project in safe order", (
     expect(refused.error).toContain(resetIso);
     expect(store[refused.childSessionKey!]).toBeUndefined();
     expect(hasSessionProjectAssignment(refused.childSessionKey!)).toBe(false);
+  });
+
+  describe("an older child chat starting a child of its own", () => {
+    const GRANDPARENT = "agent:main:aa:grandparent";
+    afterEach(() => {
+      setInheritedOperatorPoolProver(undefined);
+    });
+
+    // Loaded here, not at the top: importing the gateway's prover module first
+    // loads the session helpers before this file's mocks apply.
+    async function registerProver(dates: { old: boolean }) {
+      const { createInheritedOperatorPoolProver } = await import("../gateway/inherited-operator-pool-proof.js");
+      setInheritedOperatorPoolProver(
+        createInheritedOperatorPoolProver(
+          {
+            readRow: (key) => {
+              const row = store[key];
+              if (row && (row as { __unreadable?: true }).__unreadable) {
+                throw new Error("sessions.db locked");
+              }
+              return row;
+            },
+          },
+          undefined,
+          { write: async () => false },
+          {
+            markSince: () => (dates.old ? "2026-12-22T00:30:00.000Z" : undefined),
+            createdAtOf: () => "2026-12-10T09:00:00.000Z",
+            keyOfSessionId: () => REQUESTER,
+          },
+        ),
+      );
+    }
+
+    function oldChildOf(parentPool: Partial<SessionEntry>) {
+      store[GRANDPARENT] = { sessionId: "s-grand", updatedAt: 1, poolId: "client-b", ...parentPool } as SessionEntry;
+      // As 4.0.74 wrote it: inherited, no mark (`subagent-spawn.ts:916-950` at v4.0.74).
+      store[REQUESTER] = {
+        sessionId: "s-main",
+        updatedAt: 2,
+        spawnedBy: GRANDPARENT,
+        poolId: "client-b",
+        poolAssignedBy: "inherited",
+      } as SessionEntry;
+    }
+
+    it("doesn't pass a pool it only keeps because it's old on to its child, nor mark it", async () => {
+      await registerProver({ old: true });
+      oldChildOf({ poolAssignedBy: "agent" });
+
+      const result = await spawnSubagentDirect({ task: "Child of an old chat" }, { agentSessionKey: REQUESTER });
+
+      expect(result.status).toBe("accepted");
+      const child = store[result.childSessionKey!];
+      expect(child?.poolInheritedFromOperator).toBeUndefined();
+      expect(child?.poolId).not.toBe("client-b");
+    });
+
+    it("passes a proven operator pool on, with the mark", async () => {
+      await registerProver({ old: true });
+      oldChildOf({ poolAssignedBy: "operator" });
+
+      const result = await spawnSubagentDirect({ task: "Child of a proven chat" }, { agentSessionKey: REQUESTER });
+
+      expect(result.status).toBe("accepted");
+      const child = store[result.childSessionKey!];
+      expect(child?.poolId).toBe("client-b");
+      expect(child?.poolInheritedFromOperator).toBe(true);
+    });
+
+    it("refuses an old chat's start too when its chain can't be read, though its own runs keep the pool", async () => {
+      await registerProver({ old: true });
+      oldChildOf({ poolAssignedBy: "operator" });
+      store[GRANDPARENT] = { ...store[GRANDPARENT], __unreadable: true } as unknown as SessionEntry;
+
+      const result = await spawnSubagentDirect({ task: "Should not start" }, { agentSessionKey: REQUESTER });
+
+      expect(result.status).toBe("error");
+      expect(result.error).toContain("can't be confirmed");
+      expect(callGatewayMock).not.toHaveBeenCalled();
+    });
+
+    it("refuses the start, creating nothing, when the parent's chain can't be read", async () => {
+      await registerProver({ old: false });
+      oldChildOf({ poolAssignedBy: "operator" });
+      store[GRANDPARENT] = { ...store[GRANDPARENT], __unreadable: true } as unknown as SessionEntry;
+
+      const result = await spawnSubagentDirect({ task: "Should not start" }, { agentSessionKey: REQUESTER });
+
+      expect(result.status).toBe("error");
+      expect(result.error).toContain("can't be confirmed");
+      expect(callGatewayMock).not.toHaveBeenCalled();
+    });
   });
 });

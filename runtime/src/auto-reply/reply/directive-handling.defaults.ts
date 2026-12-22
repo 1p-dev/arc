@@ -15,6 +15,7 @@ export function resolveDefaultModel(params: {
   poolId?: string;
   sessionPoolAssignedBy?: SessionPoolAssignedBy;
   sessionPoolInheritedFromOperator?: true;
+  sessionPoolProofUnreadable?: true;
   projectId?: string;
 }): {
   /**
@@ -52,6 +53,7 @@ export function resolveDefaultModel(params: {
     ...(poolId ? { poolId } : {}),
     ...(poolId && params.sessionPoolAssignedBy ? { sessionPoolAssignedBy: params.sessionPoolAssignedBy } : {}),
     ...(poolId && params.sessionPoolInheritedFromOperator ? { sessionPoolInheritedFromOperator: true as const } : {}),
+    ...(poolId && params.sessionPoolProofUnreadable ? { sessionPoolProofUnreadable: true as const } : {}),
     ...(projectId ? { projectId } : {}),
   };
   const route = resolveRoute({ cfg: params.cfg, context: routingContext });

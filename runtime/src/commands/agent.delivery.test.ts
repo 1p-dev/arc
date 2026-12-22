@@ -439,5 +439,50 @@ describe("deliverAgentCommandResult", () => {
       );
       expect(entry.repinNoticeSentAt).toBeUndefined();
     });
+
+    describe("pool fence line", () => {
+      const fenced = {
+        active: true,
+        pinnedModel: "openai/gpt-5",
+        fallbackModel: "anthropic/claude-sonnet-4-6",
+        reason: "No account for openai/gpt-5 is in Pool #2.",
+        poolFence: true,
+      } as const;
+      const fenceLine =
+        "Switched from openai/gpt-5 to anthropic/claude-sonnet-4-6 for this turn: No account for openai/gpt-5 is in Pool #2.";
+      const whatsapp = { message: "hi", deliver: true, channel: "whatsapp", to: "+15551234567" };
+
+      it("carries the line once on an API reply", async () => {
+        const entry = { temporaryFallback: { ...fenced } } as SessionEntry;
+        const out = await deliverWith({ message: "hi", deliver: false }, entry);
+        expect(out.payloads.map((p) => p.text)).toEqual([fenceLine, "ok"]);
+        const again = await deliverWith({ message: "hi", deliver: false }, entry);
+        expect(again.payloads.map((p) => p.text)).toEqual(["ok"]);
+      });
+
+      it("sends the line with a delivered reply once, and keeps it pending when the send fails", async () => {
+        const entry = { temporaryFallback: { ...fenced } } as SessionEntry;
+        mocks.deliverOutboundPayloads.mockImplementationOnce((async (params: { onError?: (e: unknown) => void }) => {
+          params.onError?.(new Error("best effort failure"));
+          return [];
+        }) as never);
+        await deliverWith({ ...whatsapp, bestEffortDeliver: true }, entry);
+        expect(entry.poolFenceNoticeSentKey).toBeUndefined();
+
+        mocks.deliverOutboundPayloads.mockImplementationOnce((async (params: { payloads: { text?: string }[] }) => {
+          expect(params.payloads.map((p) => p.text)).toEqual([fenceLine, "ok"]);
+          return [];
+        }) as never);
+        await deliverWith(whatsapp, entry);
+        expect(entry.poolFenceNoticeSentKey).toBeDefined();
+
+        mocks.deliverOutboundPayloads.mockImplementationOnce((async (params: { payloads: { text?: string }[] }) => {
+          expect(params.payloads.map((p) => p.text)).toEqual(["ok"]);
+          return [];
+        }) as never);
+        await deliverWith(whatsapp, entry);
+        expect(mocks.deliverOutboundPayloads).toHaveBeenCalledTimes(3);
+      });
+    });
   });
 });

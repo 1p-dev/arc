@@ -59,6 +59,7 @@ import {
   normalizeAccountPoolId,
   readAccountPool,
 } from "../routing/pools-store.js";
+import { rowPoolInheritedFromOperator } from "../routing/session-pool-rule.js";
 import { hasPoolSpawnGrant } from "../routing/store.js";
 import { applySessionHandOver } from "../session-hand-over-apply.js";
 import { tryReadSessionInputQueueSummary } from "../session-input/queue-view.js";
@@ -615,7 +616,7 @@ export function createAgentChatRuntime(
         })();
         const alreadyApprovedOnParent =
           parentEntry?.poolId?.trim().toLowerCase() === explicitStartPoolId &&
-          (parentEntry.poolAssignedBy === "operator" || parentEntry.poolInheritedFromOperator === true) &&
+          (parentEntry.poolAssignedBy === "operator" || rowPoolInheritedFromOperator(parentEntry)) &&
           parentEntry.poolCoversChildren !== false;
         const hasSpawnGrant =
           !alreadyApprovedOnParent &&

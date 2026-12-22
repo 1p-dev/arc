@@ -151,6 +151,7 @@ export function cronRoutingContext(params: {
   poolId?: string;
   sessionPoolAssignedBy?: SessionPoolAssignedBy;
   sessionPoolInheritedFromOperator?: true;
+  sessionPoolProofUnreadable?: true;
   projectId?: string;
 }): RoutingContext {
   const poolId = params.poolId?.trim();
@@ -162,6 +163,7 @@ export function cronRoutingContext(params: {
     ...(poolId ? { poolId } : {}),
     ...(poolId && params.sessionPoolAssignedBy ? { sessionPoolAssignedBy: params.sessionPoolAssignedBy } : {}),
     ...(poolId && params.sessionPoolInheritedFromOperator ? { sessionPoolInheritedFromOperator: true as const } : {}),
+    ...(poolId && params.sessionPoolProofUnreadable ? { sessionPoolProofUnreadable: true as const } : {}),
     ...(projectId ? { projectId } : {}),
   };
 }

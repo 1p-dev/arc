@@ -619,6 +619,18 @@ export type SessionEntry = {
    */
   poolInheritedFromOperator?: true;
   /**
+   * When this chat was put back from a backup or archive (`sessions/session-restore.ts`).
+   * Its catalogue keeps the original `createdAt`, so this tells a restored chat from
+   * one that was really made before an upgrade (`gateway/inherited-operator-pool-proof.ts`).
+   */
+  importedAt?: number;
+  /**
+   * When `sessions.patch` wrote this row's inherited pool. Its presence says the
+   * row was made after the operator-cover mark existed, so it is never dated as
+   * older (`gateway/inherited-operator-pool-proof.ts`). Cleared with the pool.
+   */
+  poolInheritedAt?: number;
+  /**
    * Whether an explicit session `poolId` propagates to spawned child sessions/teammates.
    * `false` means "this chat/task only" (set from a `pool-assign` card with `coversChildren: false`).
    * Absent or `true` propagates to children.
@@ -754,6 +766,8 @@ export type SessionEntry = {
     fallbackModel: string;
     reason: string;
     retryAt?: number;
+    /** Set when the pool's account list passed over the pin for the turn (`sessions/pin-drop-notice.ts`), not a cooldown. */
+    poolFence?: true;
   };
   /** One-shot notice emitted when a genuinely disabled/removed session pin was lazily repinned to the active default (D-1203). */
   repinNotice?: {
@@ -767,6 +781,12 @@ export type SessionEntry = {
    * `repinNotice` itself stays, so the web UI still reads it; a notice is pending while its `at` is newer than this.
    */
   repinNoticeSentAt?: number;
+  /**
+   * The last pool-fence fallback (`temporaryFallback` with `poolFence`) a channel or API reply carried, as
+   * pinned model, route model and reason (`sessions/repin-notice-delivery.ts`). Another reply carries it
+   * again only once one of the three changes.
+   */
+  poolFenceNoticeSentKey?: string;
   contextTokens?: number;
   compactionCount?: number;
   /** Next turn-boundary time at which a conversation-memory reminder is due. */

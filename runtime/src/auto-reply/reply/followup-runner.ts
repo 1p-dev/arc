@@ -210,7 +210,8 @@ export function createFollowupRunner(params: {
       const liveProjectId = liveSessionKey ? readSessionProjectId(liveSessionKey) : undefined;
       const freshRunPool = liveSessionKey
         ? resolveActivePoolForContext({
-            ...sessionRowPoolInput(liveSessionRow),
+            // The queued follow-up about to pay from this row.
+            ...sessionRowPoolInput(liveSessionRow, { sessionKey: liveSessionKey }),
             agentId: queued.run.agentId,
             ...(liveProjectId ? { projectId: liveProjectId } : {}),
           })

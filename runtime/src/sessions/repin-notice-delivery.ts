@@ -7,10 +7,15 @@
  * already shown is recorded apart, as `repinNoticeSentAt` (the notice's `at`),
  * and only after the reply carrying the line was sent. A failed send leaves the
  * notice pending for the next reply; the web UI is never deprived of it.
+ *
+ * A pin the pool's account list passed over for a turn (`pin-drop-notice.ts`) is carried the same way:
+ * "Switched from <pinned> to <route> for this turn: <reason>", once per pinned model, route model and
+ * reason, recorded as `poolFenceNoticeSentKey` after the send.
  */
 
 import type { SessionEntry } from "../config/sessions/types.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { type PoolFenceFallback, poolFenceFallbackOf } from "./pin-drop-notice.js";
 
 const log = createSubsystemLogger("model-router");
 
@@ -23,8 +28,28 @@ export type RepinNoticePayload = {
 };
 
 export function formatRepinNoticeLine(notice: RepinNotice): string {
-  const reason = notice.reason.trim().replace(/[.\s]+$/u, "");
+  const reason = trimReason(notice.reason);
   return `Switched from ${notice.oldModel} to ${notice.newModel}${reason ? `: ${reason}` : ""}.`;
+}
+
+function trimReason(reason: string): string {
+  return reason.trim().replace(/[.\s]+$/u, "");
+}
+
+export function formatPoolFenceNoticeLine(fallback: PoolFenceFallback): string {
+  const reason = trimReason(fallback.reason);
+  return `Switched from ${fallback.pinnedModel} to ${fallback.fallbackModel} for this turn${reason ? `: ${reason}` : ""}.`;
+}
+
+/** What identifies one pool-fence notice: a change to any part shows it again. */
+export function poolFenceNoticeKey(fallback: PoolFenceFallback): string {
+  return JSON.stringify([fallback.pinnedModel, fallback.fallbackModel, fallback.reason]);
+}
+
+/** The pool-fence notice no channel or API reply has carried yet, if any. */
+export function pendingPoolFenceNotice(entry: SessionEntry | undefined): PoolFenceFallback | undefined {
+  const fallback = poolFenceFallbackOf(entry);
+  return fallback && poolFenceNoticeKey(fallback) !== entry?.poolFenceNoticeSentKey ? fallback : undefined;
 }
 
 /** The notice no channel or API reply has carried yet, if any. */
@@ -62,6 +87,32 @@ async function markRepinNoticeSent(params: {
   }
 }
 
+/** Records, for this session only, that the pool-fence notice with this key was shown. */
+async function markPoolFenceNoticeSent(params: {
+  entry: SessionEntry;
+  storePath?: string;
+  sessionKey?: string;
+  key: string;
+}): Promise<void> {
+  params.entry.poolFenceNoticeSentKey = params.key;
+  if (!params.storePath || !params.sessionKey) {
+    return;
+  }
+  try {
+    const { updateSessionStoreEntry } = await import("../config/sessions/store.js");
+    await updateSessionStoreEntry({
+      storePath: params.storePath,
+      sessionKey: params.sessionKey,
+      update: async (current) =>
+        current.poolFenceNoticeSentKey === params.key ? null : { poolFenceNoticeSentKey: params.key },
+    });
+  } catch (err) {
+    log.warn(
+      `pool fence notice mark for chat ${params.sessionKey} failed: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
+}
+
 /** The payload to put ahead of a reply, or undefined when nothing is pending. */
 export function buildRepinNoticePayload(params: {
   entry: SessionEntry | undefined;
@@ -70,12 +121,28 @@ export function buildRepinNoticePayload(params: {
 }): RepinNoticePayload | undefined {
   const entry = params.entry;
   const notice = pendingRepinNotice(entry);
-  if (!entry || !notice) {
+  const fenced = pendingPoolFenceNotice(entry);
+  if (!entry || (!notice && !fenced)) {
     return undefined;
   }
+  const lines = [
+    ...(notice ? [formatRepinNoticeLine(notice)] : []),
+    ...(fenced ? [formatPoolFenceNoticeLine(fenced)] : []),
+  ];
   return {
-    text: formatRepinNoticeLine(notice),
-    onDelivered: () =>
-      markRepinNoticeSent({ entry, storePath: params.storePath, sessionKey: params.sessionKey, at: notice.at }),
+    text: lines.join("\n"),
+    onDelivered: async () => {
+      if (notice) {
+        await markRepinNoticeSent({ entry, storePath: params.storePath, sessionKey: params.sessionKey, at: notice.at });
+      }
+      if (fenced) {
+        await markPoolFenceNoticeSent({
+          entry,
+          storePath: params.storePath,
+          sessionKey: params.sessionKey,
+          key: poolFenceNoticeKey(fenced),
+        });
+      }
+    },
   };
 }
