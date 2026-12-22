@@ -196,7 +196,7 @@ export function createContactsManageTool(
         id: {
           type: "string",
           description:
-            "For contact.create: optional stable slug like 'frank'. For contact.get/*.update/*.delete: the row id " +
+            "For contact.create: optional stable slug like 'alex'. For contact.get/*.update/*.delete: the row id " +
             "(a contact's handle, like 'c-7kq2', works too).",
         },
         into: {
@@ -204,7 +204,7 @@ export function createContactsManageTool(
           description:
             "For contact.merge: the contact (id or handle) that `id` is merged into and that remains. Cannot be undone.",
         },
-        displayName: { type: "string", description: "Human name (e.g. 'Frank Smith', 'Customer Support')." },
+        displayName: { type: "string", description: "Human name (e.g. 'Alex Smith', 'Customer Support')." },
         description: {
           type: "string",
           description:

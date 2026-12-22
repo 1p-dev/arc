@@ -177,7 +177,7 @@ export function callerUtteranceIdempotencyKey(callId: string, userMessageCount: 
 /**
  * Is the caller one of the line's operator numbers? Both sides compare as
  * E.164 (phone-number.ts): the provider's "+442079460123" and a stored
- * "00442079460123" are one number, and a number without its country code
+ * "0044 20 79460123" are one number, and a number without its country code
  * matches nothing, on either side.
  */
 export function isOperatorNumber(candidate: string | undefined, operatorNumbers: string[]): boolean {

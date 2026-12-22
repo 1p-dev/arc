@@ -134,24 +134,29 @@ describe("registerPhoneLine", () => {
   });
 
   it("stores every number as E.164, whichever form it was typed in, and refuses one without its country code", async () => {
-    // Operator steer, 2026-09-04: "00442079460123" never matched the provider's
+    // Operator steer, 2026-09-04: "0044 20 79460123" never matched the provider's
     // "+442079460123", and with operator numbers granting the chat's authority
     // a form that cannot match silently downgrades the operator.
     const receipt = await registerPhoneLine({
       agentId: "main",
       projectId: "project-1",
       provider: "vapi",
-      numbers: ["00442079460123", "+442079460123"],
+      numbers: ["0044 20 79460123", "+44 20 7946 0123"],
       operatorNumbers: ["(+44) 7400-123456", "0044 7400 123456", "+447400123457"],
     });
     expect(receipt.line.numbers).toEqual(["+442079460123"]);
     expect(receipt.line.operatorNumbers).toEqual(["+447400123456", "+447400123457"]);
     expect(getPhoneLine(receipt.line.lineId)?.operatorNumbers).toEqual(["+447400123456", "+447400123457"]);
-    expect(updatePhoneLine({ lineId: receipt.line.lineId, numbers: ["+442079460123"] }).changed).toEqual([]);
+    expect(updatePhoneLine({ lineId: receipt.line.lineId, numbers: ["+44 20 7946 0123"] }).changed).toEqual([]);
 
     await expect(
-      registerPhoneLine({ agentId: "main", projectId: "project-1", provider: "vapi", operatorNumbers: ["79460123"] }),
-    ).rejects.toThrow(/operatorNumbers: "79460123" is not a telephone number in international form/);
+      registerPhoneLine({
+        agentId: "main",
+        projectId: "project-1",
+        provider: "vapi",
+        operatorNumbers: ["02079460123"],
+      }),
+    ).rejects.toThrow(/operatorNumbers: "02079460123" is not a telephone number in international form/);
     expect(() => updatePhoneLine({ lineId: receipt.line.lineId, numbers: ["07400 123456"] })).toThrow(
       /numbers: "07400 123456" is not a telephone number/,
     );
@@ -167,7 +172,7 @@ describe("registerPhoneLine", () => {
       provider: "vapi",
       callerChats: "per-call",
       bindings: [
-        { number: "00442079460123", chat: "main" },
+        { number: "0044 20 79460123", chat: "main" },
         { number: "+44 7400 123999", chat: "agent:main:aa:project-x" },
         { number: "+447400123998", chat: "per-call" },
       ],
@@ -200,14 +205,14 @@ describe("registerPhoneLine", () => {
     await expect(refused({ bindings: [{ number: "+442079460123", chat: "somewhere" }] })).rejects.toThrow(
       /not one of agent "main"'s chats/,
     );
-    await expect(refused({ bindings: [{ number: "79460123", chat: "main" }] })).rejects.toThrow(
-      /bindings: "79460123" is not a telephone number/,
+    await expect(refused({ bindings: [{ number: "02079460123", chat: "main" }] })).rejects.toThrow(
+      /bindings: "02079460123" is not a telephone number/,
     );
     await expect(
       refused({
         bindings: [
           { number: "+442079460123", chat: "main" },
-          { number: "00442079460123", chat: "per-call" },
+          { number: "0044 20 79460123", chat: "per-call" },
         ],
       }),
     ).rejects.toThrow(/bound twice/);

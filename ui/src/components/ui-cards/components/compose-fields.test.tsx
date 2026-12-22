@@ -58,11 +58,11 @@ const EMAIL: Component[] = [
 ];
 
 const DATA = {
-  to: "Alex Morgan <frank@example.com>",
+  to: "Alex Morgan <alex@example.com>",
   cc: "",
   bcc: "",
   subject: "Quarterly numbers",
-  body: "Hi Frank,",
+  body: "Hi Alex,",
 };
 
 function record(
@@ -76,7 +76,7 @@ function record(
     uiId: "ui_composecomposecompo",
     sessionKey: "agent:main:main",
     projectId: null,
-    title: "Email to Frank",
+    title: "Email to Alex",
     spec: { root: "root", components } as CardRecord["spec"],
     data,
     finalActions: ["send"],

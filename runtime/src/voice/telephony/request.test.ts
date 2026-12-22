@@ -143,17 +143,17 @@ describe("idempotency and numbers", () => {
   });
 
   it("compares the caller's number with the operator's as E.164, whichever form either side is in", () => {
-    // "00442079460123" typed by the operator, "+442079460123" reported by the
+    // "0044 20 79460123" typed by the operator, "+442079460123" reported by the
     // provider: one number. A number without its country code matches nothing.
-    const forms = ["+442079460123", "00442079460123", "+442079460123", "(+44) 2079460123"];
+    const forms = ["+442079460123", "0044 20 79460123", "+44 20 7946 0123", "(+44) 20-7946-0123"];
     for (const caller of forms) {
       for (const stored of forms) {
         expect(isOperatorNumber(caller, [stored]), `${caller} vs ${stored}`).toBe(true);
       }
     }
     expect(isOperatorNumber("+44 7400 123456", ["+447400123456"])).toBe(true);
-    expect(isOperatorNumber("79460123", ["+442079460123"])).toBe(false);
-    expect(isOperatorNumber("+442079460123", ["79460123"])).toBe(false);
+    expect(isOperatorNumber("02079460123", ["+442079460123"])).toBe(false);
+    expect(isOperatorNumber("+442079460123", ["02079460123"])).toBe(false);
     expect(isOperatorNumber("+447400123457", ["+447400123456"])).toBe(false);
     expect(isOperatorNumber(undefined, ["+447400123456"])).toBe(false);
     expect(isOperatorNumber("   ", ["+447400123456"])).toBe(false);

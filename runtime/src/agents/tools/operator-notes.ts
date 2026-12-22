@@ -239,7 +239,7 @@ export function createOperatorNotesTool(registrationCtx?: { agentId?: string; se
     name: OPERATOR_NOTES_TOOL_NAME,
     label: "Operator notes",
     description:
-      "Read and keep the notes about the operator that every agent here is given (Markdown on the operator's own card), and set the operator's name, time zone and language. set_name puts the name they asked to be called on their card at once, and the app shows it straight away: call it whenever they give their name or change it, the first-run chat included. action=read returns the notes, their revision and sections, the card's time zone and language, and the browser's timezoneHint and languageHint (hints to confirm with the operator, never the card's). replace_section and append need the revision from your last read and are refused if the notes changed since. replace_section replaces a section's body up to the next heading of the same or a higher level, so a ## section takes its ### parts with it; the note's # title is the exception, whose section is only the intro under it (read lists it as intro). A replace that would cut the notes by more than half is refused: replace a narrower section instead. set_timezone takes a canonical IANA name such as Europe/Malta only. set_language takes the ISO 639-1 code of the language you and the operator actually speak together, such as en or mt, and their voice notes are then transcribed in it; change it only when they have switched language for good, never because of one message in another language.",
+      "Read and keep the notes about the operator that every agent here is given (Markdown on the operator's own card), and set the operator's name, time zone and language. set_name puts the name they asked to be called on their card at once, and the app shows it straight away: call it whenever they give their name or change it, the first-run chat included. action=read returns the notes, their revision and sections, the card's time zone and language, and the browser's timezoneHint and languageHint (hints to confirm with the operator, never the card's). replace_section and append need the revision from your last read and are refused if the notes changed since. replace_section replaces a section's body up to the next heading of the same or a higher level, so a ## section takes its ### parts with it; the note's # title is the exception, whose section is only the intro under it (read lists it as intro). A replace that would cut the notes by more than half is refused: replace a narrower section instead. set_timezone takes a canonical IANA name such as Europe/Paris only. set_language takes the ISO 639-1 code of the language you and the operator actually speak together, such as en or mt, and their voice notes are then transcribed in it; change it only when they have switched language for good, never because of one message in another language.",
     parameters: {
       type: "object",
       required: ["action"],
@@ -268,7 +268,7 @@ export function createOperatorNotesTool(registrationCtx?: { agentId?: string; se
         },
         timezone: {
           type: "string",
-          description: "set_timezone: a canonical IANA time zone name, such as Europe/Malta or America/New_York.",
+          description: "set_timezone: a canonical IANA time zone name, such as Europe/Paris or America/New_York.",
         },
         language: {
           type: "string",

@@ -92,7 +92,7 @@ describe("sandbox_nudge (T-1210)", () => {
     fs.rmSync(storeDir, { recursive: true, force: true });
   });
 
-  async function seedEvaPeerSession(sessionKey = NINA_SESSION_KEY) {
+  async function seedNinaPeerSession(sessionKey = NINA_SESSION_KEY) {
     const storePath = resolveStorePath(cfg.session?.store, { agentId: SANDBOX_AGENT });
     await saveSessionStore(storePath, {
       [sessionKey]: {
@@ -112,7 +112,7 @@ describe("sandbox_nudge (T-1210)", () => {
   }
 
   it("main nudges Nina's existing session -> enqueues one delivered turn marked localAuthor:owner without origin:operator", async () => {
-    await seedEvaPeerSession();
+    await seedNinaPeerSession();
 
     const captured: DeliverSessionInputParams[] = [];
     const deliverWithOwnerTurnAuthorization = vi.fn();
@@ -215,7 +215,7 @@ describe("sandbox_nudge (T-1210)", () => {
   });
 
   it("non-main lead on an owner-flagged turn nudges with suggestionId -> fences question and marks suggestion reviewed", async () => {
-    await seedEvaPeerSession();
+    await seedNinaPeerSession();
 
     const recorded = await recordSandboxSuggestion({
       agentId: SANDBOX_AGENT,
@@ -288,7 +288,7 @@ describe("sandbox_nudge (T-1210)", () => {
   });
 
   it("refuses missing, cross-session, imported (NULL key), and null-key tool suggestionIds without enqueueing or changing status", async () => {
-    await seedEvaPeerSession();
+    await seedNinaPeerSession();
     const deliverNudge = vi.fn();
 
     const otherVisitorSuggestion = await recordSandboxSuggestion({
@@ -385,7 +385,7 @@ describe("sandbox_nudge (T-1210)", () => {
   });
 
   it("scopes idempotencyKey without colliding across runless calls and refuses to mark reviewed on duplicate", async () => {
-    await seedEvaPeerSession();
+    await seedNinaPeerSession();
 
     const recorded = await recordSandboxSuggestion({
       agentId: SANDBOX_AGENT,
@@ -444,7 +444,7 @@ describe("sandbox_nudge (T-1210)", () => {
   });
 
   it("refuses outside/contact turns on main and leads, unstamped turns, jailed callers, and remote callers", async () => {
-    await seedEvaPeerSession();
+    await seedNinaPeerSession();
     const deliverNudge = vi.fn();
 
     // Sandboxed agent calling on itself -> refused.
@@ -581,7 +581,7 @@ describe("sandbox_nudge (T-1210)", () => {
   });
 
   it("keeps the sandboxed agent's tools unchanged in the nudged turn (no outbound tool, no sandbox_nudge, no timer)", async () => {
-    await seedEvaPeerSession();
+    await seedNinaPeerSession();
 
     // sandbox_nudge is in TOOLS_ANY_ACTIVE, off SANDBOX_BUILTINS, reserved in RESERVED_SANDBOX_TOOL_NAMES, and outside the jail ceiling.
     expect(TOOLS_ANY_ACTIVE).toContain("sandbox_nudge");
@@ -624,7 +624,7 @@ describe("sandbox_nudge (T-1210)", () => {
   });
 
   it("durable queue dispatches one turn with deliver:true and never ownerTurnAuthorized", async () => {
-    await seedEvaPeerSession();
+    await seedNinaPeerSession();
 
     const dispatched: Array<{
       runParams: Record<string, unknown>;
