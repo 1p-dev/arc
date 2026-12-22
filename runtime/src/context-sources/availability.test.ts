@@ -18,6 +18,7 @@ import {
   FOLD_SOURCE_AVAILABILITY_RETRY_DELAYS_MS,
   FOLD_SOURCE_UNREACHABLE_MISS_THRESHOLD,
   classifyFoldSourceAvailability,
+  markFoldProjectSourcesMissing,
   recordFoldEndpointAvailabilityReadings,
   retryFoldSourceAvailability,
   sweepFoldSourceAvailability,
@@ -353,5 +354,27 @@ describe("T-1210 Fold source availability retry and consecutive-miss guard", () 
 
     expect(sweep.removed).toEqual([]);
     expect(getFoldSource("fold:div-example-memory")?.availability).toBe("missing");
+  });
+
+  it("marks the sources of a project Fold answered 404 for missing, on that endpoint only", async () => {
+    await syncSources();
+    expect(getFoldSource("fold:div-example-memory")?.availability).toBe("ok");
+
+    // Another endpoint's answer is not evidence about this one's rows.
+    expect(markFoldProjectSourcesMissing("project-mem-a", "https://other-fold.invalid")).toEqual([]);
+    expect(getFoldSource("fold:div-example-memory")?.availability).toBe("ok");
+
+    // The same endpoint, spelt with a trailing slash, marks only that project's row.
+    expect(markFoldProjectSourcesMissing("project-mem-a", `${ENDPOINT}/`)).toEqual(["fold:div-example-memory"]);
+    expect(getFoldSource("fold:div-example-memory")).toMatchObject({
+      availability: "missing",
+      availabilityReason: "project-mem-a was not found on its Fold (404)",
+    });
+    expect(getFoldSource("fold:local-memory")?.availability).toBe("ok");
+
+    // Marking it again changes nothing, and the next sweep that sees the project puts it back.
+    expect(markFoldProjectSourcesMissing("project-mem-a", ENDPOINT)).toEqual([]);
+    await reconcileFoldSourceAvailability();
+    expect(getFoldSource("fold:div-example-memory")?.availability).toBe("ok");
   });
 });
