@@ -30,6 +30,9 @@ function isCompletedAssistantBoundary(message: Record<string, unknown> | undefin
   return !["error", "aborted", "toolUse"].includes(textFromUnknown(message.stopReason ?? ""));
 }
 
+/** The stamp on an isolated run's own prompt (`cron/isolated-agent/run.ts`, `gateway/server/hooks.ts`). */
+const UNATTENDED_PROMPT_TOOLS: ReadonlySet<string> = new Set(["cron.isolated_agent", "gateway.hooks.agent"]);
+
 function isActionableTurnInput(message: Record<string, unknown> | undefined): boolean {
   if (!message) {
     return false;
@@ -50,6 +53,15 @@ function isActionableTurnInput(message: Record<string, unknown> | undefined): bo
   // A flow's message is platform input that IS the turn (#770): a replacement
   // model has it to act on, exactly as it did when the row read as the operator's.
   if (readFlowInputSource(provenance)) {
+    return true;
+  }
+  // So is the prompt of a scheduled job or a webhook's run: stamped as the platform's, and all the replacement model has
+  // to act on. A platform note in the same run is typed, or carries a stamp of its own without this one.
+  if (
+    typeof provenance.sourceTool === "string" &&
+    UNATTENDED_PROMPT_TOOLS.has(provenance.sourceTool) &&
+    !normalizeSystemEntryMeta(message.playerOneSystem)
+  ) {
     return true;
   }
   // A keyed typed system entry can itself be an intentional turn input
