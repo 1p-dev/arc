@@ -256,6 +256,14 @@ export const FIELD_HELP: Record<string, string> = {
     "Budget in milliseconds for one page action when the caller supplies no deadline of its own, such as the HTTP control server (default 60000). In-process callers are watched just inside their own transport deadline.",
   "browser.watchdog.memoryCapMb":
     "Managed-browser private memory in MiB above which a page action is refused and the browser is recovered (default 2048). Set 0 to disable the cap. The reading comes from the browser processes themselves.",
+  "browser.scope":
+    "Isolates managed Chromium in its own Linux systemd user scope with absolute memory caps so browser growth cannot push the gateway unit to its memory limit or OOM-kill it. Ignored on Windows, macOS, Docker, and non-systemd hosts.",
+  "browser.scope.enabled":
+    "Enables Linux systemd user scope isolation for managed Chromium (default true). Fails open to plain spawn if systemd-run cannot create a scope at runtime.",
+  "browser.scope.memoryHigh":
+    'Soft memory throttle limit (systemd MemoryHigh) for the managed browser scope as an absolute size such as "3G" or "2560M" (default "3G"). Percentages of host RAM are not allowed.',
+  "browser.scope.memoryMax":
+    'Hard memory cap (systemd MemoryMax) for the managed browser scope as an absolute size such as "4G" or "3072M" (default "4G"). Percentages of host RAM are not allowed.',
   "browser.cdpUrl":
     "Remote CDP websocket URL used to attach to an externally managed browser instance. Use this for centralized browser hosts and keep URL access restricted to trusted network paths.",
   "browser.color":
@@ -1159,6 +1167,20 @@ export const FIELD_HELP: Record<string, string> = {
     "Minimum minutes before the same alert may fire again across pressure episodes (default `30`).",
   "resources.governor":
     "Load governor: mechanically slows BACKGROUND work under memory pressure (narrows subagent/cron lanes, pauses new spawns and task claims, defers recurring cron runs). Interactive chats and the resource-guard rescue chat are never touched; a stale or missing resource snapshot always fails open to no throttling.",
+  "resources.exec.scope":
+    "Linux systemd user scope isolation for local agent exec commands: runs each command in its own transient player-one-exec-*.scope under app-playerone_exec.slice so file page cache and CPU bursts stay outside player-one-gateway.service. Hot-reloaded; skips silently off systemd Linux.",
+  "resources.exec.scope.enabled":
+    "Hot-reload kill switch for Linux systemd exec scope isolation (default `true`). Setting `false` returns subsequent exec commands to plain spawning immediately with no gateway restart.",
+  "resources.exec.scope.memoryHigh":
+    "Per-command systemd MemoryHigh cap as an absolute IEC size (K, M, G, T; no `%`). Default `1G` (at most 20% of host RAM); when unconfigured, raised to what one admitted exec command may reserve plus 256 MiB (the slice's cap for a run with no admitted budget), never above host RAM.",
+  "resources.exec.scope.memoryMax":
+    "Per-command systemd MemoryMax hard ceiling as an absolute IEC size (K, M, G, T; no `%`). Default `2G` (at most 30% of host RAM); when unconfigured, raised to what one admitted exec command may reserve plus 512 MiB (the slice's cap for a run with no admitted budget), never above host RAM.",
+  "resources.exec.scope.sliceMemoryHigh":
+    "Aggregate MemoryHigh cap across all concurrent exec scopes on app-playerone_exec.slice (absolute K, M, G, T; no `%`). Default `2G` (at most 25% of host RAM); when unconfigured, raised to the protected exec pool plus 256 MiB so Arc's own guard acts first, never above host RAM.",
+  "resources.exec.scope.sliceMemoryMax":
+    "Aggregate MemoryMax hard ceiling across all concurrent exec scopes on app-playerone_exec.slice (absolute K, M, G, T; no `%`). Default `3G` (at most 35% of host RAM); when unconfigured, raised to the protected exec pool plus 512 MiB so Arc's own guard acts first, never above host RAM.",
+  "resources.exec.scope.cpuWeight":
+    "Cgroup v2 CPUWeight (1-10000, default `20` vs the gateway unit's `100`) applied to app-playerone_exec.slice so concurrent exec commands cannot starve the gateway event loop while still bursting to 100% of idle cores.",
   "resources.governor.enabled":
     "Kill switch for the load governor (default `true`). Disabling returns every choke point to its configured behaviour immediately.",
   "resources.governor.mode":

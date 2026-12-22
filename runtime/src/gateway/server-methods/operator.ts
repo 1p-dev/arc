@@ -108,6 +108,7 @@ import {
   resolveReaderDeviceIdForClient,
   resolveScopedProjectIdForClient,
 } from "../workspace-sign-url.js";
+import { isOwnerOperatorCaller } from "./agent-config-writer.js";
 import { isOperatorDismissCaller, operatorAnswerOrigin, operatorDismissOrigin } from "./operator-answer-origin.js";
 import { readRequestParams } from "./request-params.js";
 import type { GatewayRequestHandlerOptions, GatewayRequestHandlers } from "./types.js";
@@ -1150,6 +1151,14 @@ export const operatorHandlers: GatewayRequestHandlers = {
   // Hold timings (`inboxHoldMinutes`, `inboxHoldMaxMinutes`) are validated and
   // merged against existing values when omitted.
   "operator.setConfig": async ({ params: raw, respond, client }) => {
+    // Where the operator's alerts go is the owner's to set: a write-only device or an app no owner minted would
+    // otherwise drop or redirect the operator-verified rows.
+    if (!isOwnerOperatorCaller(client)) {
+      return respond(false, {
+        error: "owner_only",
+        message: "Only the owner's own connection can change where operator alerts go",
+      });
+    }
     const params = readParams(raw);
     try {
       const existing = readOperatorChannelConfig();

@@ -23,6 +23,7 @@ export interface EditablePageViewProps {
   /** The full stored page definition edited by + and ⋯ so hidden tabs are never dropped on write. */
   storedPage: AppPage;
   activeItemId?: string | null;
+  initialTab?: string | null;
   onSelectItem: (itemId: string) => void;
   underCorner?: boolean;
   arcTarget?: ArcTargetState;
@@ -40,6 +41,7 @@ export function EditablePageView({
   displayPage,
   storedPage,
   activeItemId,
+  initialTab,
   onSelectItem,
   underCorner = false,
   arcTarget,
@@ -118,6 +120,7 @@ export function EditablePageView({
       <PageView
         page={displayPage}
         activeItemId={activeItemId}
+        initialTab={initialTab}
         onSelectItem={onSelectItem}
         onAddTab={() => setAddOpen(true)}
         onEditPage={() => setEditOpen(true)}

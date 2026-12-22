@@ -9,10 +9,11 @@ import { getSubagentRunByChildSessionKey } from "../agents/subagent-registry.js"
 import { REQUESTER_SESSION_KEY_HEADER, readWireHeader } from "../canon/wire-headers.js";
 import { loadConfig } from "../config/config.js";
 import type { AuthRateLimiter } from "./auth-rate-limit.js";
-import { authorizeHttpGatewayConnect, isLocalDirectRequest, type ResolvedGatewayAuth } from "./auth.js";
+import { authorizeHttpGatewayConnect, type ResolvedGatewayAuth } from "./auth.js";
 import { sendGatewayAuthFailure, sendJson, sendMethodNotAllowed } from "./http-common.js";
 import { getBearerToken, wireHeaderReader } from "./http-utils.js";
 import { ADMIN_SCOPE, WRITE_SCOPE, authorizeOperatorScopesForMethod } from "./method-scopes.js";
+import { isDirectLoopbackRequest } from "./net.js";
 import { ENGRAM_SESSION_READ_ONLY_ERROR, isReservedEngramSession } from "./server-methods/reserved-engram-session.js";
 import { loadSessionEntry } from "./session-utils.js";
 
@@ -65,13 +66,15 @@ export async function handleSessionKillHttpRequest(
     return true;
   }
 
+  const trustedProxies = opts.trustedProxies ?? cfg.gateway?.trustedProxies;
+  const allowRealIpFallback = opts.allowRealIpFallback ?? cfg.gateway?.allowRealIpFallback;
   const token = getBearerToken(req);
   const authResult = await authorizeHttpGatewayConnect({
     auth: opts.auth,
     connectAuth: token ? { token, password: token } : null,
     req,
-    trustedProxies: opts.trustedProxies ?? cfg.gateway?.trustedProxies,
-    allowRealIpFallback: opts.allowRealIpFallback ?? cfg.gateway?.allowRealIpFallback,
+    trustedProxies,
+    allowRealIpFallback,
     rateLimiter: opts.rateLimiter,
   });
   if (!authResult.ok) {
@@ -101,10 +104,12 @@ export async function handleSessionKillHttpRequest(
     return true;
   }
 
-  const trustedProxies = opts.trustedProxies ?? cfg.gateway?.trustedProxies;
-  const allowRealIpFallback = opts.allowRealIpFallback ?? cfg.gateway?.allowRealIpFallback;
   const requesterSessionKey = readWireHeader(wireHeaderReader(req), REQUESTER_SESSION_KEY_HEADER);
-  const allowLocalAdminKill = isLocalDirectRequest(req, trustedProxies, allowRealIpFallback);
+  // Gateway HTTP auth already passed above. Read local-admin status from the
+  // socket alone so direct host callers still count as local behind a loopback
+  // reverse proxy in `gateway.trustedProxies`, while proxied requests with
+  // forwarding headers stay non-local.
+  const allowLocalAdminKill = isDirectLoopbackRequest(req);
   const allowBearerOperatorKill = canBearerTokenKillSessions(token, authResult.ok);
 
   if (!requesterSessionKey && !allowLocalAdminKill && !allowBearerOperatorKill) {

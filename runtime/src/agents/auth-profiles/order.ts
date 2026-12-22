@@ -16,6 +16,7 @@ import {
 import {
   accountUseRefusal,
   isRouterConnectionAccount,
+  routerConnectionCopiesServingModelInPool,
   routerPoolReachesAccountOutsideMembers,
   routerPoolReachesRefusedAccount,
 } from "./account-use-refusal.js";
@@ -30,7 +31,11 @@ import { dedupeProfileIds, listProfilesForProvider } from "./profiles.js";
 import { type AccountUse, type OnlyWhenPickedRefusal, partitionRoutableProfiles } from "./routability.js";
 import type { AuthProfileStore } from "./types.js";
 import { clearExpiredCooldowns, isProfileInCooldown, resolveProfileUnusableUntil } from "./usage.js";
-import { isVirtualAccountCredential, virtualAccountServesModel } from "./virtual-account-fields.js";
+import {
+  isProfileDisabledUpstream,
+  isVirtualAccountCredential,
+  virtualAccountServesModel,
+} from "./virtual-account-fields.js";
 
 export type AuthProfileEligibilityReasonCode =
   | AuthCredentialReasonCode
@@ -246,9 +251,13 @@ export function resolveAuthProfileOrderForUse(params: AuthProfileOrderParams): {
 } {
   const fenced = resolveFullAuthProfileOrderWithFence(params);
   const { poolFenced, storeUnavailableFenced } = fenced;
-  // The account's use switches are the operator's last word: an account they refuse leaves the order, a named pin
-  // included (Use in Arc, T-1206).
-  const full = fenced.order.filter((profileId) => !accountUseRefusal(params.store, profileId, params.turnContext));
+  // The account's use switches and router pause are the operator's last word: an account they refuse leaves the order,
+  // a named pin included.
+  const full = fenced.order.filter(
+    (profileId) =>
+      !accountUseRefusal(params.store, profileId, params.turnContext) &&
+      !isProfileDisabledUpstream(params.store, profileId),
+  );
   const blockPaidApiSpillover = pinsAbsentDirectSubscription({
     store: params.store,
     providerAuthKey: normalizeProviderIdForAuth(params.provider),
@@ -328,6 +337,7 @@ function usableAccountsOutside(params: AuthProfileOrderParams, full: readonly st
       ) &&
       !isOperatorDisableActive(params.store.operatorDisabled?.[profileId], now) &&
       !accountUseRefusal(params.store, profileId, params.turnContext) &&
+      !isProfileDisabledUpstream(params.store, profileId) &&
       resolveAuthProfileEligibility({
         cfg: params.cfg,
         store: params.store,
@@ -371,7 +381,13 @@ function resolveFullAuthProfileOrderWithFence(params: AuthProfileOrderParams): {
   const requestedPoolId = params.poolId?.trim().toLowerCase() || DEFAULT_ACCOUNT_POOL_ID;
   const isNonDefaultPool = isHardPoolFenceId(requestedPoolId);
   const poolInfo:
-    | { order: string[]; hardFence: boolean; storeUnavailableFenced?: boolean; memberIds?: ReadonlySet<string> }
+    | {
+        order: string[];
+        hardFence: boolean;
+        storeUnavailableFenced?: boolean;
+        memberIds?: ReadonlySet<string>;
+        redirectedViaIds?: ReadonlySet<string>;
+      }
     | undefined = (() => {
     if (params.listed) {
       return undefined;
@@ -407,41 +423,70 @@ function resolveFullAuthProfileOrderWithFence(params: AuthProfileOrderParams): {
       return { order: [], hardFence: true, memberIds: new Set(pool.accountOrder) };
     }
     const poolMemberSet = new Set(pool.accountOrder);
+    const routerConnections: string[] = [];
+    for (const [id, cred] of Object.entries(store.profiles ?? {})) {
+      if (
+        cred &&
+        normalizeProviderIdForAuth(cred.provider) === providerAuthKey &&
+        isRouterConnectionAccount(store, id)
+      ) {
+        routerConnections.push(id);
+      }
+    }
+    const routerConnectionSet = new Set(routerConnections);
     const inPool = pool.accountOrder.filter((id) => {
       const cred = store.profiles?.[id];
       if (!cred || normalizeProviderIdForAuth(cred.provider) !== providerAuthKey) {
         return false;
       }
-      // A router connection left in a pool row cannot serve if its router reaches an account outside this pool or
-      // refused for this turn (Use in Arc, Unattended work, Other people's use).
-      if (
-        isRouterConnectionAccount(store, id) &&
-        (routerPoolReachesAccountOutsideMembers(store, id, poolMemberSet) ||
-          routerPoolReachesRefusedAccount(store, id, params.turnContext))
-      ) {
+      // Once synced accounts exist behind a router connection (D-1203 §6), the plain connection is never kept
+      // via stale pool membership rows; explicit `<router>/<model>` turns are resolved below.
+      if (routerConnectionSet.has(id)) {
         return false;
       }
       return true;
     });
-    // A router connection is never placed in a pool once its copies exist (`pool-members.ts`), but when every virtual
-    // account behind it belongs to this pool and is allowed for this turn (e.g. a single-pool install where Default
-    // holds every router copy), an unprefixed call cannot cross pools or bypass copy switches, so admit it here.
+    // D-1203 §6: once individual accounts sync behind a router, its plain connection is NEVER admitted in
+    // automatic order or failover. Only the operator's own `<router>/<model>` pick (`use === "on-purpose"`, which
+    // callers set only for that pick; an account named on the row is not enough) may resolve it:
+    // - If any synced account behind that router in this pool serves `modelId`, route through those via
+    //   accounts in pool order instead of the plain connection.
+    // - Only when NO synced account behind that router in this pool serves `modelId` — and every copy behind
+    //   the router belongs to this pool and is allowed for this turn — admit the plain connection.
+    // A side call of another kind (an image an agent names, say) is never the operator's pick of a chat model.
+    const operatorPickedModel =
+      Boolean(params.modelId?.trim()) && params.use === "on-purpose" && (params.routableFor ?? "chat") === "chat";
     const inPoolSet = new Set(inPool);
-    for (const [id, cred] of Object.entries(store.profiles ?? {})) {
-      if (
-        inPoolSet.has(id) ||
-        !cred ||
-        normalizeProviderIdForAuth(cred.provider) !== providerAuthKey ||
-        !isRouterConnectionAccount(store, id)
-      ) {
+    const redirectedViaIds = new Set<string>();
+    for (const connId of routerConnections) {
+      if (!operatorPickedModel) {
+        continue;
+      }
+      // A copy whose own key's model list leaves the model out does not serve it (`virtualProfileServesModel`).
+      const servingCopies = routerConnectionCopiesServingModelInPool(
+        store,
+        connId,
+        pool.accountOrder,
+        params.modelId,
+      ).filter((copyId) => accountListsModel(copyId, params.modelId) !== false);
+      if (servingCopies.length > 0) {
+        for (const copyId of servingCopies) {
+          if (!inPoolSet.has(copyId)) {
+            inPool.push(copyId);
+            inPoolSet.add(copyId);
+            redirectedViaIds.add(copyId);
+          }
+        }
         continue;
       }
       if (
-        !routerPoolReachesRefusedAccount(store, id, params.turnContext) &&
-        !routerPoolReachesAccountOutsideMembers(store, id, poolMemberSet)
+        !routerPoolReachesRefusedAccount(store, connId, params.turnContext) &&
+        !routerPoolReachesAccountOutsideMembers(store, connId, poolMemberSet)
       ) {
-        inPool.push(id);
-        inPoolSet.add(id);
+        if (!inPoolSet.has(connId)) {
+          inPool.push(connId);
+          inPoolSet.add(connId);
+        }
       }
     }
     // Every pool, Default included, offers only its own accounts (D-1207: Default is an ordinary pool; D-1205: no
@@ -449,11 +494,17 @@ function resolveFullAuthProfileOrderWithFence(params: AuthProfileOrderParams): {
     // payer fallback policy differs: when `allowedProfiles` is omitted, Default keeps managed-infrastructure and env
     // fallbacks (`isHardPoolFenceId`), which reach providers with no stored profile and never a stored account outside
     // its list.
-    return { order: inPool, hardFence: isNonDefaultPool, memberIds: poolMemberSet };
+    return {
+      order: inPool,
+      hardFence: isNonDefaultPool,
+      memberIds: poolMemberSet,
+      ...(redirectedViaIds.size > 0 ? { redirectedViaIds } : {}),
+    };
   })();
   const hardPoolFence = poolInfo?.hardFence === true;
   const storeUnavailableFenced = poolInfo?.storeUnavailableFenced === true;
   const poolMemberIds = poolInfo?.memberIds;
+  const redirectedViaIds = poolInfo?.redirectedViaIds;
   const poolOrderForProvider = poolInfo?.order;
   const storedOrder = findNormalizedProviderValue(store.order, providerKey);
   const configuredOrder = findNormalizedProviderValue(cfg?.auth?.order, providerKey);
@@ -501,14 +552,18 @@ function resolveFullAuthProfileOrderWithFence(params: AuthProfileOrderParams): {
     };
   }
 
-  const isValidProfile = (profileId: string): boolean =>
-    resolveAuthProfileEligibility({
+  const isValidProfile = (profileId: string): boolean => {
+    const cred = store.profiles?.[profileId];
+    const effectiveProvider =
+      redirectedViaIds?.has(profileId) && cred ? normalizeProviderIdForAuth(cred.provider) : providerAuthKey;
+    return resolveAuthProfileEligibility({
       cfg,
       store,
-      provider: providerAuthKey,
+      provider: effectiveProvider,
       profileId,
       now,
     }).eligible;
+  };
   let filtered = baseOrder.filter(isValidProfile);
 
   // Repair config/store profile-id drift from older setup flows:
@@ -552,7 +607,9 @@ function resolveFullAuthProfileOrderWithFence(params: AuthProfileOrderParams): {
   // real model id, which another plan's key may not hold (trust review of #782, P3-1), and is priced at $0, which an
   // operator's own key of the provider is not. Every other account of the provider leaves the order.
   const modelServed = params.modelId
-    ? filtered.filter((profileId) => virtualProfileServesModel(store, profileId, params.modelId))
+    ? filtered.filter(
+        (profileId) => redirectedViaIds?.has(profileId) || virtualProfileServesModel(store, profileId, params.modelId),
+      )
     : filtered;
   const deduped = planRowAccounts(provider, dedupeProfileIds(modelServed));
 
@@ -698,4 +755,85 @@ function orderProfilesByMode(
     .map((entry) => entry.profileId);
 
   return [...sorted, ...sortedPastPlanStop, ...cooldownSorted];
+}
+
+/** Why an account is kept out when a caller asks for an account that may be used right now. */
+export type AccountUnusableNowReason =
+  | "not_used_in_arc"
+  | "paused_in_router"
+  | "turned_off"
+  | "suspended"
+  | "cooling_down";
+
+/**
+ * Why `profileId` may not lend its key right now, or undefined when it may. Covers every account-wide stop: off in Arc,
+ * paused in its router (`disabled_upstream`), turned off by the operator, vendor-suspended, or in an account-wide
+ * cooldown/disable window. An account cooling on one model only (`modelCooldowns`) still may: the account-wide verdict
+ * (`isProfileInCooldown`) never reads per-model windows, and the call that names its model applies those itself.
+ */
+export function accountUnusableNowReason(
+  store: AuthProfileStore,
+  profileId: string,
+  now: number = Date.now(),
+): AccountUnusableNowReason | undefined {
+  if (accountUseRefusal(store, profileId) === "not_used_in_arc") {
+    return "not_used_in_arc";
+  }
+  if (isProfileDisabledUpstream(store, profileId)) {
+    return "paused_in_router";
+  }
+  if (isOperatorDisableActive(store.operatorDisabled?.[profileId], now)) {
+    return "turned_off";
+  }
+  const stats = store.usageStats?.[profileId];
+  if (
+    stats?.disabledReason === "suspended" &&
+    typeof stats.disabledUntil === "number" &&
+    Number.isFinite(stats.disabledUntil) &&
+    now < stats.disabledUntil
+  ) {
+    return "suspended";
+  }
+  if (isProfileInCooldown(store, profileId, now)) {
+    return "cooling_down";
+  }
+  return undefined;
+}
+
+/**
+ * A provider's accounts in account order (`resolveAuthProfileOrder`), keeping only those usable now
+ * (`accountUnusableNowReason === undefined`). Shared by pi's credential map (`pi-auth-credentials.ts`) and provider
+ * catalogue/discovery first-key shortcuts (`models-config.providers.ts`, `github-copilot`, `cloudflare-ai-gateway`).
+ *
+ * When `ignorePoolFence` is true (shared catalogue/discovery registration across all pools), builds `listed` from
+ * `store.order`, `cfg.auth.order` and `listProfilesForProvider` so keys added under named pools and router connections
+ * still resolve in account order without widening pool-fenced turn routing.
+ */
+export function resolveUsableAuthProfileOrder(params: {
+  cfg?: PlayerOneConfig;
+  store: AuthProfileStore;
+  provider: string;
+  ignorePoolFence?: boolean;
+  now?: number;
+}): string[] {
+  const now = params.now ?? Date.now();
+  let listed: string[] | undefined;
+  if (params.ignorePoolFence) {
+    const providerKey = normalizeProviderId(params.provider);
+    const storedOrder = findNormalizedProviderValue(params.store.order, providerKey) ?? [];
+    const configuredOrder = findNormalizedProviderValue(params.cfg?.auth?.order, providerKey) ?? [];
+    listed = dedupeProfileIds([
+      ...storedOrder,
+      ...configuredOrder,
+      ...listProfilesForProvider(params.store, params.provider),
+    ]);
+  }
+  const order = resolveAuthProfileOrder({
+    cfg: params.cfg,
+    store: params.store,
+    provider: params.provider,
+    ...(listed ? { listed } : {}),
+    now,
+  });
+  return order.filter((profileId) => accountUnusableNowReason(params.store, profileId, now) === undefined);
 }

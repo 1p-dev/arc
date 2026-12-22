@@ -44,7 +44,7 @@ import {
   rotateConfigBackups,
 } from "./backup-rotation.js";
 import { sanitizeConfigForBoot } from "./boot-sanitize.js";
-import { noteConfigSourcesChanged } from "./config-source-key.js";
+import { noteConfigCacheCleared, noteConfigSourcesChanged } from "./config-source-key.js";
 import {
   applyCompactionDefaults,
   applySentryDefaults,
@@ -3304,6 +3304,7 @@ function shouldUseConfigCache(env: NodeJS.ProcessEnv): boolean {
 
 export function clearConfigCache(): void {
   configCache = null;
+  noteConfigCacheCleared();
 }
 
 // The snapshot cache is validated on EVERY read by mtime+size, so external edits

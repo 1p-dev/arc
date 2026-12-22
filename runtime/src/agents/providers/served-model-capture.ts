@@ -171,6 +171,10 @@ export function carryInternalServedModel(from: unknown, to: unknown): void {
   if (served) {
     rememberInternalServedModel(to, served);
   }
+  const account = readInternalServedAccount(from);
+  if (account) {
+    rememberInternalServedAccount(to, account);
+  }
 }
 
 /** Read the internal served model recorded for `message`, or undefined. */
@@ -184,6 +188,124 @@ export function readInternalServedModel(message: unknown): string | undefined {
   }
   const responseId = responseIdOf(message);
   return responseId ? internalStore.byResponseId.get(responseId) : undefined;
+}
+
+type InternalServedAccountStore = {
+  byMessage: WeakMap<object, string>;
+  byResponseId: Map<string, string>;
+};
+
+const internalAccountStore = resolveGlobalSingleton<InternalServedAccountStore>(
+  Symbol.for("player-one.internalServedAccountStore"),
+  () => ({
+    byMessage: new WeakMap(),
+    byResponseId: new Map(),
+  }),
+);
+
+function isMessageObject(message: unknown): message is object {
+  return Boolean(message) && typeof message === "object" && !Array.isArray(message);
+}
+
+/**
+ * Record the auth profile id that served an `AssistantMessage`, in process-local memory only (never as a property on
+ * the message, so it never reaches a transcript, a client or a log). `recordSessionTurn` reads it to write the hashed
+ * `usage_events.account_ref`.
+ */
+export function rememberInternalServedAccount(message: unknown, profileId: string | undefined | null): void {
+  const clean = profileId?.trim();
+  if (!clean || !isMessageObject(message)) {
+    return;
+  }
+  internalAccountStore.byMessage.set(message, clean);
+  const responseId = responseIdOf(message);
+  if (responseId) {
+    internalAccountStore.byResponseId.delete(responseId);
+    internalAccountStore.byResponseId.set(responseId, clean);
+    if (internalAccountStore.byResponseId.size > MAX_RESPONSE_ID_CACHE) {
+      const oldest = internalAccountStore.byResponseId.keys().next().value;
+      if (oldest !== undefined) {
+        internalAccountStore.byResponseId.delete(oldest);
+      }
+    }
+  }
+}
+
+/** Read the auth profile id recorded as having served `message`, or undefined. */
+export function readInternalServedAccount(message: unknown): string | undefined {
+  if (!isMessageObject(message)) {
+    return undefined;
+  }
+  const direct = internalAccountStore.byMessage.get(message);
+  if (direct) {
+    return direct;
+  }
+  const responseId = responseIdOf(message);
+  return responseId ? internalAccountStore.byResponseId.get(responseId) : undefined;
+}
+
+function rememberAccountOnAssistant(message: unknown, profileId: string): void {
+  if (isMessageObject(message) && (message as { role?: unknown }).role === "assistant") {
+    rememberInternalServedAccount(message, profileId);
+  }
+}
+
+/**
+ * Link the final `AssistantMessage` of one provider stream to the auth profile id the call was sent with, at the
+ * transport seam (`pi-api-registry.ts`), for every provider. The stream object is decorated in place (its `result()`
+ * and its iterator's `done` / `error` events), so its identity and its events are unchanged; a call with no profile id
+ * is returned untouched.
+ */
+export function rememberServedAccountOnStream<TStream>(stream: TStream, profileId: string | undefined | null): TStream {
+  const clean = profileId?.trim();
+  if (!clean) {
+    return stream;
+  }
+  if (isPromiseLike(stream)) {
+    return Promise.resolve(stream).then((resolved) =>
+      rememberServedAccountOnStream(resolved, clean),
+    ) as unknown as TStream;
+  }
+  if (!stream || typeof stream !== "object") {
+    return stream;
+  }
+  const target = stream as EventStreamLike;
+  if (typeof target.result === "function") {
+    const originalResult = target.result.bind(target);
+    target.result = async () => {
+      const message = await originalResult();
+      rememberAccountOnAssistant(message, clean);
+      return message;
+    };
+  }
+  const iterate = target[Symbol.asyncIterator];
+  if (typeof iterate === "function") {
+    const originalIterator = iterate.bind(target);
+    target[Symbol.asyncIterator] = function () {
+      const iterator = originalIterator();
+      return {
+        async next() {
+          const step = await iterator.next();
+          if (!step.done && step.value && typeof step.value === "object") {
+            const event = step.value as { type?: unknown; message?: unknown; error?: unknown };
+            if (event.type === "done") {
+              rememberAccountOnAssistant(event.message, clean);
+            } else if (event.type === "error") {
+              rememberAccountOnAssistant(event.error, clean);
+            }
+          }
+          return step;
+        },
+        async return(value?: unknown) {
+          return iterator.return?.(value) ?? { done: true as const, value: undefined };
+        },
+        async throw(error?: unknown) {
+          return iterator.throw?.(error) ?? { done: true as const, value: undefined };
+        },
+      };
+    };
+  }
+  return stream;
 }
 
 /** Extract the served model name from one parsed JSON payload on any of the four wires. */

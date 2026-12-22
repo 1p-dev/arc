@@ -193,7 +193,12 @@ export type HarnessesOverviewResponse = {
 
 // ── Item 4: harnesses.signIns.list / harnesses.signIns.reauth ───────────────
 
-export type MachineSignInStoreKind = "default" | "file" | "isolated-file" | "default-posix";
+export type MachineSignInStoreKind =
+  | "default"
+  | "file"
+  | "isolated-file"
+  | "default-posix"
+  | "desktop-shared";
 
 export type MachineSignInRecord = {
   id: string;
@@ -204,6 +209,7 @@ export type MachineSignInRecord = {
   home?: string;
   storeKind: MachineSignInStoreKind;
   isolated: boolean;
+  reauthAllowed?: boolean;
   label?: string;
   profileId?: string;
   customName?: string;
@@ -233,6 +239,17 @@ export type SignInReauthResponse = {
   storeId: SignInStoreId | string;
   message?: string;
 };
+
+export type ConfirmSignInIdentityRefused = { ok: false; code?: string; message: string };
+
+export type ConfirmSignInIdentityResponse = { ok: true } | ConfirmSignInIdentityRefused;
+
+/** Narrows a confirm response to its refusal (the UI builds without strictNullChecks, so `!res.ok` alone doesn't). */
+export function isConfirmSignInIdentityRefused(
+  res: ConfirmSignInIdentityResponse,
+): res is ConfirmSignInIdentityRefused {
+  return res.ok === false;
+}
 
 // ── Item 5: harnesses.quota.get / harnesses.quota.refresh (plan.md) ─────────
 
@@ -319,6 +336,11 @@ export interface HarnessManagerDataSource {
     nodeId?: string;
     storeId: string;
   }): Promise<SignInReauthResponse>;
+  confirmIdentity?(params: {
+    harness: string;
+    machine: string;
+    storeId: string;
+  }): Promise<ConfirmSignInIdentityResponse>;
   getQuota(
     harness: string,
     opts?: { nodeId?: string; storeId?: string },
@@ -403,6 +425,19 @@ export function createGatewayHarnessManagerSource(gw: RequestGateway): HarnessMa
         nodeId: "",
         storeId: params.storeId,
       }) as SignInReauthResponse;
+    },
+    async confirmIdentity(params) {
+      const res = await gw.request("harnesses.signIns.confirmIdentity", params);
+      if (!res?.ok) {
+        const code = (res?.payload as { code?: string } | undefined)?.code;
+        const msg = (res?.error as { message?: string } | undefined)?.message;
+        return {
+          ok: false as const,
+          ...(typeof code === "string" && code ? { code } : {}),
+          message: msg ?? "Could not confirm this account.",
+        };
+      }
+      return { ok: true as const };
     },
     getQuota: (harness, opts) =>
       requestOptional<HarnessesQuotaResponse>(gw, "harnesses.quota.get", {
@@ -775,6 +810,7 @@ export type MachinesViewData = {
   quotaByKey: Record<string, MachineQuotaSnapshot>;
   coderNames: Record<string, string>;
   endpointCodersByMachine: Record<string, Array<{ agentId: string; name: string }>>;
+  coders?: HarnessCoderOverviewRow[];
   antigravityPoolView: HarnessPoolView | null;
 };
 
@@ -879,6 +915,7 @@ export function useMachinesOverview(): {
           quotaByKey,
           coderNames,
           endpointCodersByMachine,
+          coders: overviewRes.supported ? overviewRes.data.coders : [],
           antigravityPoolView: agyView,
         });
         setError(null);

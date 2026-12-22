@@ -1188,4 +1188,217 @@ describe("callGateway password resolution", () => {
 
     expect(lastClientOptions?.[testCase.authKey]).toBe(testCase.explicitValue);
   });
+
+  describe("loopback pre-connect handshake timeout retry", () => {
+    it("retries once on a pre-connect 1000 handshake timeout and sends zero request frames before retrying", async () => {
+      let attempts = 0;
+      const requestCountsPerAttempt: number[] = [];
+      __testing.setDepsForTests({
+        handshakeRetryBackoffMs: 1,
+        loadConfig: loadConfig as unknown as () => PlayerOneConfig,
+        resolveGatewayPort: resolveGatewayPort as unknown as (cfg?: PlayerOneConfig, env?: NodeJS.ProcessEnv) => number,
+        createGatewayClient: (opts) => {
+          const attemptIndex = attempts;
+          attempts += 1;
+          requestCountsPerAttempt[attemptIndex] = 0;
+          return {
+            start() {
+              if (attemptIndex === 0) {
+                opts.onClose?.(1000, "handshake timeout");
+                return;
+              }
+              void opts.onHelloOk?.({
+                type: "hello-ok",
+                protocol: 3,
+                features: { methods: ["health"] },
+              } as never);
+            },
+            async request() {
+              requestCountsPerAttempt[attemptIndex] += 1;
+              return { ok: true };
+            },
+            stop() {},
+          } as never;
+        },
+      });
+
+      const res = await callGateway({ method: "health" });
+      expect(res).toEqual({ ok: true });
+      expect(attempts).toBe(2);
+      expect(requestCountsPerAttempt).toEqual([0, 1]);
+    });
+
+    it("does not retry when the close arrives after connect was accepted", async () => {
+      let attempts = 0;
+      let requestCalls = 0;
+      __testing.setDepsForTests({
+        handshakeRetryBackoffMs: 1,
+        loadConfig: loadConfig as unknown as () => PlayerOneConfig,
+        resolveGatewayPort: resolveGatewayPort as unknown as (cfg?: PlayerOneConfig, env?: NodeJS.ProcessEnv) => number,
+        createGatewayClient: (opts) => {
+          attempts += 1;
+          return {
+            start() {
+              void opts.onHelloOk?.({
+                type: "hello-ok",
+                protocol: 3,
+                features: { methods: ["sessions.patch"] },
+              } as never);
+            },
+            request() {
+              requestCalls += 1;
+              // Close arrives after connect accepted and request frame sent.
+              queueMicrotask(() => opts.onClose?.(1000, "handshake timeout"));
+              return new Promise(() => {});
+            },
+            stop() {},
+          } as never;
+        },
+      });
+
+      await expect(callGateway({ method: "sessions.patch" })).rejects.toThrow(/handshake timeout/);
+      expect(attempts).toBe(1);
+      expect(requestCalls).toBe(1);
+    });
+
+    it("does not retry non-handshake-timeout closes, non-loopback URLs, or past one retry", async () => {
+      // Non-handshake-timeout close
+      let attempts = 0;
+      __testing.setDepsForTests({
+        handshakeRetryBackoffMs: 1,
+        loadConfig: loadConfig as unknown as () => PlayerOneConfig,
+        resolveGatewayPort: resolveGatewayPort as unknown as (cfg?: PlayerOneConfig, env?: NodeJS.ProcessEnv) => number,
+        createGatewayClient: (opts) => {
+          attempts += 1;
+          return {
+            start: () => opts.onClose?.(1006, "abnormal"),
+            request: async () => ({}),
+            stop() {},
+          } as never;
+        },
+      });
+      await expect(callGateway({ method: "health" })).rejects.toThrow(/1006/);
+      expect(attempts).toBe(1);
+
+      // Non-loopback URL
+      attempts = 0;
+      __testing.setDepsForTests({
+        handshakeRetryBackoffMs: 1,
+        loadConfig: loadConfig as unknown as () => PlayerOneConfig,
+        resolveGatewayPort: resolveGatewayPort as unknown as (cfg?: PlayerOneConfig, env?: NodeJS.ProcessEnv) => number,
+        createGatewayClient: (opts) => {
+          attempts += 1;
+          return {
+            start: () => opts.onClose?.(1000, "handshake timeout"),
+            request: async () => ({}),
+            stop() {},
+          } as never;
+        },
+      });
+      await expect(callGateway({ method: "health", url: "wss://remote.example.com/ws", token: "tok" })).rejects.toThrow(
+        /handshake timeout/,
+      );
+      expect(attempts).toBe(1);
+
+      // Exhausts single retry on loopback (2 attempts total)
+      attempts = 0;
+      await expect(callGateway({ method: "health" })).rejects.toThrow(/handshake timeout/);
+      expect(attempts).toBe(2);
+    });
+  });
+});
+
+describe("callGateway pre-hello bound for in-process calls to the gateway's own port", () => {
+  const envSnapshot = captureEnv([
+    "PLAYER_ONE_GATEWAY_LISTEN_URL",
+    "PLAYER_ONE_GATEWAY_TOKEN",
+    "PLAYER_ONE_TEST_LOOPBACK_HANDSHAKE_TIMEOUT_MS",
+    "PLAYER_ONE_LOOPBACK_HANDSHAKE_TIMEOUT_MS",
+    "PLAYER_ONE_HANDSHAKE_TIMEOUT_MS",
+  ]);
+  const LOOPBACK_WINDOW_MS = 2_000;
+  const PRE_HELLO_BOUND_MS = LOOPBACK_WINDOW_MS + 5_000;
+  const CALLER_TIMEOUT_MS = 1_000;
+  let release: (() => void) | undefined;
+
+  beforeEach(async () => {
+    envSnapshot.restore();
+    delete process.env.PLAYER_ONE_GATEWAY_LISTEN_URL;
+    delete process.env.PLAYER_ONE_LOOPBACK_HANDSHAKE_TIMEOUT_MS;
+    delete process.env.PLAYER_ONE_HANDSHAKE_TIMEOUT_MS;
+    process.env.PLAYER_ONE_GATEWAY_TOKEN = "env-fixture"; // secret-scan-ok: test fixture
+    process.env.PLAYER_ONE_TEST_LOOPBACK_HANDSHAKE_TIMEOUT_MS = String(LOOPBACK_WINDOW_MS);
+    resetGatewayCallMocks();
+    setLocalLoopbackGatewayConfig(18789);
+    startMode = "silent";
+    vi.useFakeTimers();
+  });
+
+  afterEach(async () => {
+    vi.useRealTimers();
+    const { clearInProcessGatewayCredential } = await import("./in-process-credential.js");
+    clearInProcessGatewayCredential();
+    release?.();
+    release = undefined;
+    envSnapshot.restore();
+  });
+
+  async function publishOwnGateway() {
+    const { claimGatewayProcessOwnership } = await import("../infra/gateway-process-context.js");
+    const { publishInProcessGatewayCredential } = await import("./in-process-credential.js");
+    release = claimGatewayProcessOwnership().release;
+    publishInProcessGatewayCredential({ token: "published-fixture" }, 18789); // secret-scan-ok: test fixture
+  }
+
+  function track<T>(promise: Promise<T>) {
+    const state: { settled: boolean; value?: T; error?: unknown } = { settled: false };
+    promise.then(
+      (value) => Object.assign(state, { settled: true, value }),
+      (error: unknown) => Object.assign(state, { settled: true, error }),
+    );
+    return state;
+  }
+
+  it("waits for hello past the caller's timeout, then counts the timeout from hello", async () => {
+    await publishOwnGateway();
+    const call = track(callGateway({ method: "health", timeoutMs: CALLER_TIMEOUT_MS }));
+    await vi.advanceTimersByTimeAsync(CALLER_TIMEOUT_MS * 3);
+    expect(call.settled).toBe(false);
+    await lastClientOptions?.onHelloOk?.({ features: { methods: ["health"] } });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(call.error).toBeUndefined();
+    expect(call.value).toEqual({ ok: true });
+  });
+
+  it("still fails at the fixed pre-hello bound when hello never comes, with the usual timeout error", async () => {
+    await publishOwnGateway();
+    const call = track(callGateway({ method: "health", timeoutMs: CALLER_TIMEOUT_MS }));
+    await vi.advanceTimersByTimeAsync(PRE_HELLO_BOUND_MS - 1);
+    expect(call.settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(call.settled).toBe(true);
+    expect(String(call.error)).toContain(`gateway timeout after ${PRE_HELLO_BOUND_MS}ms`);
+  });
+
+  it("keeps one timer over the whole call outside the gateway process", async () => {
+    const call = track(callGateway({ method: "health", timeoutMs: CALLER_TIMEOUT_MS }));
+    await vi.advanceTimersByTimeAsync(CALLER_TIMEOUT_MS);
+    expect(call.settled).toBe(true);
+    expect(String(call.error)).toContain(`gateway timeout after ${CALLER_TIMEOUT_MS}ms`);
+  });
+
+  it("keeps one timer over the whole call to another loopback port, even inside the gateway process", async () => {
+    await publishOwnGateway();
+    const call = track(
+      callGateway({
+        method: "health",
+        url: "ws://127.0.0.1:18790",
+        token: "caller-fixture", // secret-scan-ok: test fixture
+        timeoutMs: CALLER_TIMEOUT_MS,
+      }),
+    );
+    await vi.advanceTimersByTimeAsync(CALLER_TIMEOUT_MS);
+    expect(call.settled).toBe(true);
+    expect(String(call.error)).toContain(`gateway timeout after ${CALLER_TIMEOUT_MS}ms`);
+  });
 });

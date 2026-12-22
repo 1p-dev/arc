@@ -44,14 +44,16 @@ import { accountKindForCredential } from "../account-plan-predicate.js";
 import { isNonSecretApiKeyMarker } from "../model-auth-markers.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { describeConnectionUnavailable } from "../providers/provider-access-message.js";
+import { isRouterParentProvider } from "../providers/router-parent.js";
 import { type TurnContextInput, effectiveTurnUseContext } from "../turn-use-scope.js";
-import { accountUseRefusal, accountUseSubject } from "./account-use-refusal.js";
+import { accountUseRefusal, accountUseSubject, isRouterConnectionAccount } from "./account-use-refusal.js";
 import { writeYesInStore, yesRecord, type YesSource } from "./account-yes.js";
 import { evaluateStoredCredentialEligibility, isManagedInfrastructureCredential } from "./credential-state.js";
 import { isCredentialExtensionInstalled } from "./extension-ready.js";
 import { accountOwnerBillingSetting, resolveStoredProfileOwnerBilling } from "./owner-billing-read.js";
 import type { AuthProfileStore } from "./types.js";
 import {
+  isProfileDisabledUpstream,
   isVirtualAccountCredential,
   virtualAccountServesModel,
   virtualProfilesNotServingModel,
@@ -179,10 +181,27 @@ export function servedKindsOfStoredProfile(store: AuthProfileStore, profileId: s
     return [...credential.servedKinds];
   }
   const signIn = credential.type === "oauth" || credential.type === "token";
-  return kindsServedByAccount({
+  const kinds = kindsServedByAccount({
     provider: credential.provider,
     signIn,
   });
+  // A router connection never makes images itself: they go out on its copies (each with its own served kinds), and
+  // the image dispatcher skips the connection (`isRouterParentProvider`). Its card and placement say the same.
+  return kinds.includes("image-generation") && isRouterConnectionProfile(store, profileId)
+    ? kinds.filter((kind) => kind !== "image-generation")
+    : kinds;
+}
+
+/**
+ * Whether this stored account is a router connection: a copy names it (`via.connectionProfileId`), or its provider is
+ * a router parent (`isRouterParentProvider`, which also answers before the router's first sync, with no copies yet).
+ */
+function isRouterConnectionProfile(store: AuthProfileStore, profileId: string): boolean {
+  const credential = store.profiles?.[profileId]; // secret-scan-ok -- typed runtime value, not a literal secret
+  if (!credential || isVirtualAccountCredential(credential)) {
+    return false;
+  }
+  return isRouterConnectionAccount(store, profileId) || isRouterParentProvider(credential.provider);
 }
 
 /** The accounts a provider has in the store, in store order. */
@@ -229,7 +248,7 @@ export function providerServesChat(provider: string): boolean {
  */
 function servingProfileIds(store: AuthProfileStore, provider: string, now: number): string[] {
   return profileIdsOfProvider(store, provider).filter((profileId) => {
-    if (accountUseRefusal(store, profileId)) {
+    if (accountUseRefusal(store, profileId) || isProfileDisabledUpstream(store, profileId)) {
       return false;
     }
     const credential = store.profiles[profileId]; // secret-scan-ok -- typed runtime value, not a literal secret
@@ -352,10 +371,25 @@ export function partitionRoutableProfiles(params: {
   const named = new Set(params.named ?? []);
   const routable: string[] = [];
   const keptOut: Array<{ profileId: string; reason: NotRoutableReason }> = [];
-  // An account off in Arc serves nothing, named or not (Use in Arc, T-1206): it leaves the order before any place.
-  const order = params.order.filter((profileId) => !accountUseRefusal(params.store, profileId));
+  // An account off in Arc or paused in its router serves nothing, named or not: it leaves the order before any place.
+  const order = params.order.filter(
+    (profileId) => !accountUseRefusal(params.store, profileId) && !isProfileDisabledUpstream(params.store, profileId),
+  );
   for (const profileId of order) {
-    const verdict = verdicts.get(profileId);
+    let verdict = verdicts.get(profileId);
+    if (!verdict) {
+      const cred = params.store.profiles?.[profileId];
+      if (
+        cred &&
+        isCredentialExtensionInstalled(cred) &&
+        evaluateStoredCredentialEligibility({ credential: cred, now: params.now }).eligible
+      ) {
+        verdict = resolveAccountRoutability({
+          kind: params.kind,
+          place: readAccountPlace(params.store, profileId, params.kind, params.modelId),
+        });
+      }
+    }
     if (!verdict || verdict.routable || named.has(profileId)) {
       routable.push(profileId);
     } else {
@@ -610,6 +644,7 @@ export function providerRoutability(params: {
   const verdicts = resolveProviderAccountRoutability(params);
   // An account serves a call's own lists as its Live calls use (canon `accountUseOf`).
   const use = accountUseOf(params.kind);
+  let droppedRouterConnection = false;
   for (const profileId of verdicts.keys()) {
     const entry = params.store.profiles?.[profileId];
     const servesKind = servedKindsOfStoredProfile(params.store, profileId).includes(use);
@@ -620,12 +655,16 @@ export function providerRoutability(params: {
     // serving a kind (e.g. an Antigravity twin that previously had a stale
     // image-generation place), its hidden stored place must not keep the provider
     // routable for that kind.
+    // A router connection skips it too: a routable image place stored on it before it stopped serving images is
+    // kept, but no longer counts.
     const hasExplicitRoutablePlace =
       entry?.type !== "machine" &&
       !isVirtualAccountCredential(entry) &&
-      storedAccountPlace(params.store, profileId, use) === "routable";
+      storedAccountPlace(params.store, profileId, use) === "routable" &&
+      !isRouterConnectionProfile(params.store, profileId);
     if (!servesKind && !hasExplicitRoutablePlace) {
       verdicts.delete(profileId);
+      droppedRouterConnection ||= use === "image-generation" && isRouterConnectionProfile(params.store, profileId);
     }
   }
   if (params.modelId && verdicts.size > 0) {
@@ -649,6 +688,24 @@ export function providerRoutability(params: {
     // able to bill so an allowed model cannot lift it (Use in Arc, T-1206).
     if (providerAccountsAllOffInArc(params.store, params.provider)) {
       return { routable: false, reason: "placed_not_routable", keptOut: [], canBill: true, notUsedInArc: true };
+    }
+    // Likewise when every stored account is off in Arc or paused in its router (`disabled_upstream`): never treat
+    // that provider as keyless ("nothing to judge").
+    const allAccounts = profileIdsOfProvider(params.store, params.provider);
+    if (
+      allAccounts.length > 0 &&
+      allAccounts.every(
+        (profileId) =>
+          accountUseRefusal(params.store, profileId) !== undefined ||
+          isProfileDisabledUpstream(params.store, profileId),
+      )
+    ) {
+      return { routable: false, reason: "placed_not_routable", keptOut: [], canBill: true };
+    }
+    // A router connection asked for making images (its copies make them, never the connection) is no keyless endpoint
+    // with nothing to judge: it fails closed, whatever place is still stored on it. Other kinds keep main's answer.
+    if (droppedRouterConnection) {
+      return { routable: false, reason: "placed_not_routable", keptOut: [], canBill: true };
     }
     return { routable: true };
   }
@@ -722,6 +779,9 @@ export function planCoverage(params: {
       continue;
     }
     if (accountUseRefusal(params.store, profileId) !== undefined) {
+      continue;
+    }
+    if (isProfileDisabledUpstream(params.store, profileId)) {
       continue;
     }
     const eligibility = evaluateStoredCredentialEligibility({ credential, now });
@@ -892,6 +952,14 @@ export function profileRoutabilityOfKind(params: {
       routable: false,
       reason: "placed_not_routable",
       notUsedInArc: true,
+    };
+  }
+  if (isProfileDisabledUpstream(params.store, params.profileId)) {
+    return {
+      kind: params.kind,
+      ...(place ? { place } : {}),
+      routable: false,
+      reason: "placed_not_routable",
     };
   }
   const verdict = resolveAccountRoutability({ kind: params.kind, place });

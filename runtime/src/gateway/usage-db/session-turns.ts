@@ -1,5 +1,9 @@
 import { isCliProxyRouterTrace } from "../../agents/providers/cliproxy-trace.js";
-import { normaliseServedModelName, readInternalServedModel } from "../../agents/providers/served-model-capture.js";
+import {
+  normaliseServedModelName,
+  readInternalServedAccount,
+  readInternalServedModel,
+} from "../../agents/providers/served-model-capture.js";
 import { resolveTurnPoolIdOfSession } from "../../agents/routing/session-pool-scope.js";
 import { currentTurnUseScope } from "../../agents/turn-use-scope.js";
 import { normalizeUsage, type UsageLike } from "../../agents/usage.js";
@@ -186,6 +190,9 @@ export function recordSessionTurn(input: SessionTurnInput): boolean {
     // Which pool paid: given, else the turn's scope, else (a live turn only: a backfill of an older day would label it
     // with today's pool) the one the session's chat resolves now.
     ...poolOfTurn(input, sessionKey),
+    // Which Arc account served it: kept in process memory beside the message, never on it, and stored hashed. A
+    // backfill from disk, a harness turn and a turn on no Arc account have none.
+    accountProfileId: readInternalServedAccount(typed),
     now: input.now ?? readTimestamp(typed.timestamp),
   });
 }

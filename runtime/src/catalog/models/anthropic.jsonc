@@ -1,11 +1,12 @@
 // Anthropic. Opus 5.5 is published at $4/$20 input/output with a 1M-token context. Sonnet 5.5 is $2/$10. Sonnet 4.6
 // and Haiku 5.5 use their published values. Fable 5.2 (Mythos-class, the tier above Opus) is published at $8/$40 in/out.
-// Cache reads are 0.1x input EXCEPT Opus 5.5 ($0.20, 0.05x), Sonnet 5.5 ($0.10, 0.05x: cut from $0.20 on 7 Oct 2026,
+// Cache reads are 0.1x input EXCEPT Opus 5.5 and Opus 5.6 ($0.20, 0.05x), Sonnet 5.5 and Sonnet 5.6 ($0.10, 0.05x;
+// Sonnet 5.5's cut from $0.20 on 7 Oct 2026,
 // https://platform.claude.com/docs/en/about-claude/pricing and https://www.anthropic.com/claude-haiku-5-5, read
 // 2026-10-07) and Fable 5.2 ($0.20, 0.025x, the multiplier Fable 5.1's reads took at its 1 Sep 2026 release). Every
 // curated Anthropic model uses the one-hour cache policy (params.cache_control, ttl 1h), whose writes are 2x input.
 //
-// ORDER: the recommended Opus 5.5 leads, followed by Fable 5.2, Fable 5.1, Sonnet and Haiku. This is PRESENTATION only;
+// ORDER: the recommended Opus 5.5 leads, followed by Opus 5.6, Fable 5.2, Fable 5.1, Sonnet and Haiku. This is PRESENTATION only;
 // `recommended` owns routing and provider defaults.
 //
 // Anthropic ships two tokenizers, split at Opus 4.7 (everything from 4.7 onward counts the same text roughly 30%
@@ -143,11 +144,91 @@
       "forcedToolChoice": false,
       "releasedAt": "2026-09-22",
       "tagline": "Claude Opus for long-running agentic coding and knowledge work",
-      "description": "Claude Opus 5.5 (22 Sep 2026): Anthropic's latest Opus, built for long-running agentic coding and knowledge work. Anthropic reports it performs at Fable 5.1's level on most work, ahead of it on agentic coding, knowledge work and computer use, and about 40% cheaper to run than Opus 5 on typical workloads. Sharper reading of charts, diagrams and screenshots. 1M-token context, 128K output, adaptive thinking always on. $4/$20 per 1M tokens with $0.20 cache reads.",
+      "description": "Claude Opus 5.5 (22 Sep 2026): Anthropic's previous Opus, built for long-running agentic coding and knowledge work. Anthropic reports it performs at Fable 5.1's level on most work, ahead of it on agentic coding, knowledge work and computer use, and about 40% cheaper to run than Opus 5 on typical workloads. Sharper reading of charts, diagrams and screenshots. 1M-token context, 128K output, adaptive thinking always on. $4/$20 per 1M tokens with $0.20 cache reads.",
       "docs": "https://platform.claude.com/docs/en/models/opus-5-5/overview",
       // Anthropic's models overview, "Reliable knowledge cutoff": Jun 2026
       // (platform.claude.com/docs/en/models/overview)
       "knowledgeCutoff": "2026-06",
+    },
+    // Opus 5.6 (released 2026-12-21): https://platform.claude.com/docs/en/models/opus-5-6/overview,
+    // .../opus-5-6/migration-guide and https://platform.claude.com/docs/en/about-claude/pricing, read 2026-12-21, and the
+    // launch post https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6. Model id claude-opus-5-6, a fixed id with no
+    // date suffix (Bedrock `global.anthropic.claude-opus-5-6`); 1M context, 128K output (no 300K batch beta: the
+    // overview lists Opus 5.6 among none of the output-300k models, and the migration guide says max_tokens above
+    // 128,000 is an error); text and images in; reliable knowledge cutoff Oct 2026; retirement not sooner than
+    // 2027-12-21. The newer tokenizer, as Opus 5.5 (pricing page: Claude 4.7 and later).
+    //
+    // Same price as Opus 5.5 on every line and the newer model, but NOT a successor and NOT `recommended` in this
+    // revision: moving saved choices, routes and the provider default is the operator's call (2026-12-21). It sits
+    // beside Opus 5.5 until then.
+    //
+    // REQUEST SHAPE (migration guide, read 2026-12-21), the same as Opus 5.5 except where marked NEW:
+    // - Adaptive thinking is always on: `thinking: {type: "disabled"}` and a manual budget_tokens are both 400s. Effort
+    //   low, medium (Anthropic's default), high, xhigh, max.
+    // - A FORCED tool_choice (any, or one named tool) is a 400 (`forcedToolChoice`), and so is a temperature, top_p or
+    //   top_k (`refusedParams`) and a prefilled final assistant turn (stripped for every Anthropic row on the chat path).
+    // - Computer use only through computer_toolset_20260801; computer_20251124 and computer_20250124 are 400s on every
+    //   platform (`refusedToolTypes`). NEW on Amazon Bedrock only, where Opus 5.5 still takes computer_20251124.
+    // - NEW: a request whose prefix before a replayed thinking block changed is a "bound to a different conversation"
+    //   400 by default (Opus 5.5 "might return no error"), and the blocks work only in the account that produced them
+    //   or a linked one (`thinkingBinding`). Its reasoning carries over to no other model.
+    // - Thinking blocks are empty by default, as on Opus 5.5; the effort wrapper asks for `display: "summarized"`.
+    // - NEW: needs 30-day data retention unless the organisation is eligible for zero data retention with it; otherwise
+    //   a 400 on the Claude API. Safety classifiers can decline (stop_reason "refusal").
+    //
+    // No `fast`: Anthropic's fast mode for Opus 5.6 is on Google Cloud only ($8/$40 on the Anthropic-managed option; Google
+    // sets its own price), "coming soon" to the Claude API (launch post), and never over a sign-in, as on Opus 5.5.
+    //
+    {
+      "id": "claude-opus-5-6",
+      "name": "Claude Opus 5.6",
+      "family": "claude-opus-5.6",
+      "api": "anthropic-messages",
+      "reasoning": true,
+      // "Text and images → text" (overview); PDF input: platform.claude.com/docs/en/build-with-claude/pdf-support lists
+      // claude-opus-5-6 (read 2026-12-21).
+      "input": ["text", "image", "document"],
+      "contextWindow": 1000000,
+      "maxTokens": 128000,
+      // $4/$20 in/out; cache reads $0.20 (0.05x); one-hour writes $8 (2x); five-minute writes $5. Batch is 50% off.
+      "cost": { "input": 4, "output": 20, "cacheRead": 0.2, "cacheWrite": 8 },
+      // Grades: an estimate until an Artificial Analysis API read; no key is held, and AA's pages are not read. Power
+      // 10: Opus 5.5's 10 (AA v4.3.2, 2026-09-24, index 53.6), already the top of the scale; Anthropic's own table puts
+      // Opus 5.6 above Opus 5.5 on the AA Intelligence Index v5.1, 65 against 55, both at max effort (system card
+      // table 8.1.A and figure 8.3.A, read 2026-12-21; https://www.anthropic.com/document/claude-opus-5-6-sonnet-5-6-system-card). Speed 4 at low: Opus
+      // 5.5's measured 4 on this provider (12.05 s for 500 tokens); Anthropic labels both "Moderate" latency and
+      // claims no speed change.
+      "grades": { "power": 10, "speed": 4, "speedBasis": "estimate" },
+      "tokenizerFamily": "anthropic-4.7+",
+      "capabilities": { "agentic": "native", "coding": "native", "reasoning": "native" },
+      // Always-on adaptive thinking: depth via output_config.effort only; "low" minimizes, never disables. Starts at
+      // high, the platform floor for a row with rungs above high.
+      "effort": {
+        "levels": ["low", "medium", "high", "xhigh", "max", "adaptive"],
+        "native": "adaptive",
+        "default": "high",
+        "adaptive": true,
+        "note": "Always thinks; reasoning cannot be switched off. Anthropic's own default effort is medium.",
+      },
+      // Opus 5.6 is in Anthropic's tool search model table
+      // (platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool, read 2026-12-21).
+      "compat": { "supportsDeferredToolUniverse": true, "anthropicAdaptiveThinking": true },
+      "refusedParams": ["temperature", "top_p", "top_k"],
+      "refusedToolTypes": ["computer_20251124", "computer_20250124"],
+      "thinkingBinding": "prefix",
+      "params": { "cache_control": { "type": "ephemeral", "ttl": "1h" } },
+      // Mid-conversation system messages: platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages
+      // lists claude-opus-5-6 (read 2026-12-21).
+      "systemRoleMessages": true,
+      // Refuses a FORCED tool choice: tool_choice {"type":"any"} and {"type":"tool","name":...} both 400. It takes
+      // tools normally, so this must NEVER be graded tool-use: "unsupported".
+      "forcedToolChoice": false,
+      "releasedAt": "2026-12-21",
+      "tagline": "Latest Claude Opus, for long-running agentic coding and knowledge work",
+      "description": "Claude Opus 5.6 (21 Dec 2026): Anthropic's latest Opus, built for long-running agentic coding and knowledge work, and the model Anthropic says to start with for most workloads. Anthropic reports it ahead of Opus 5.5 and Fable 5.2 on agentic coding (Terminal-Bench 4.1: 73.0% against 69.2% and 68.0%). 1M-token context, 128K output, adaptive thinking always on. $4/$20 per 1M tokens with $0.20 cache reads, the same per-token price as Opus 5.5. It needs 30-day data retention unless the organisation is eligible to use it with zero data retention.",
+      "docs": "https://platform.claude.com/docs/en/models/opus-5-6/overview",
+      // The model page, "Reliable knowledge cutoff": Oct 2026.
+      "knowledgeCutoff": "2026-10",
     },
     // Fable 5.2 (released 2026-11-09): https://platform.claude.com/docs/en/models/fable-5-2/overview,
     // .../fable-5-2/whats-new-fable-5-2 and https://platform.claude.com/docs/en/about-claude/pricing, read 2026-11-09,
@@ -293,6 +374,83 @@
       // Anthropic's models overview, "Reliable knowledge cutoff": Jun 2026
       // (platform.claude.com/docs/en/models/overview)
       "knowledgeCutoff": "2026-06",
+    },
+    // Sonnet 5.6 (released 2026-12-21): https://platform.claude.com/docs/en/models/sonnet-5-6/overview,
+    // .../sonnet-5-6/migration-guide and https://platform.claude.com/docs/en/about-claude/pricing, read 2026-12-21, and
+    // the launch post https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6. Model id claude-sonnet-5-6, a fixed id
+    // with no date suffix (Bedrock `global.anthropic.claude-sonnet-5-6`); 1M context, 128K output (not among the
+    // output-300k batch models); text and images in; reliable knowledge cutoff Oct 2026; retirement not sooner than
+    // 2027-12-21. The same tokenizer as Sonnet 5.5 (migration guide).
+    //
+    // Same price as Sonnet 5.5 on every line, but NOT a successor and NOT carrying the `sonnet` alias in this revision:
+    // that move is the operator's call (2026-12-21). It also drops something Sonnet 5.5 has on Anthropic's API (thinking
+    // off with `between_tools`), which the catalogue cannot say for Sonnet 5.5 yet either.
+    //
+    // REQUEST SHAPE (migration guide, read 2026-12-21). Changes from Sonnet 5.5 marked NEW:
+    // - NEW: thinking can't be turned off: `thinking: {type: "disabled"}` and `{type: "between_tools"}` are both 400s,
+    //   and so is a manual budget_tokens. Effort low, medium (NEW: Anthropic's default, down from high), high, xhigh,
+    //   max.
+    // - A FORCED tool_choice (any, or one named tool) is a 400 (`forcedToolChoice`), and so is a temperature, top_p or
+    //   top_k (`refusedParams`) and a prefilled final assistant turn (stripped for every Anthropic row on the chat path).
+    // - NEW: computer use only through computer_toolset_20260801; every earlier tool version is a 400, Bedrock included
+    //   (`refusedToolTypes`).
+    // - NEW: a changed prefix before a replayed thinking block is a "bound to a different conversation" 400 by
+    //   default, and the blocks work only in the account that produced them or a linked one (`thinkingBinding`). Its
+    //   reasoning carries over only to Opus 5.6.
+    // - NEW: thinking blocks are empty by default; the effort wrapper already asks for `display: "summarized"`.
+    // - Safety classifiers can decline (stop_reason "refusal"); NEW category `cryptanalysis`. No data retention
+    //   requirement is stated for it.
+    //
+    {
+      "id": "claude-sonnet-5-6",
+      "name": "Claude Sonnet 5.6",
+      "family": "claude-sonnet-5.6",
+      "api": "anthropic-messages",
+      "reasoning": true,
+      // "Text and images → text" (overview); PDF input: platform.claude.com/docs/en/build-with-claude/pdf-support lists
+      // claude-sonnet-5-6 (read 2026-12-21).
+      "input": ["text", "image", "document"],
+      "contextWindow": 1000000,
+      "maxTokens": 128000,
+      // $2/$10 in/out; cache reads $0.10 (0.05x); one-hour writes $4 (2x); five-minute writes $2.50. Batch is 50% off.
+      "cost": { "input": 2, "output": 10, "cacheRead": 0.1, "cacheWrite": 4 },
+      // Grades: an estimate until an Artificial Analysis API read; no key is held, and AA's pages are not read. Power
+      // 8: Sonnet 5.5's 7 plus the one point the runbook allows for strong evidence: Anthropic's table puts Sonnet 5.6
+      // at 59 on the AA Intelligence Index v5.1 against Sonnet 5.5's 52 and Opus 5.5's 55, all at max effort, and
+      // FrontierCode 2.0 at 52.1 against 42.2 (system card table 8.1.A and figure 8.3.A, read 2026-12-21;
+      // https://www.anthropic.com/document/claude-opus-5-6-sonnet-5-6-system-card). Speed 6 at low: Sonnet 5.5's
+      // estimated 6 on this provider; Anthropic labels both "Fast" latency and claims no speed change.
+      "grades": { "power": 8, "speed": 6, "speedBasis": "estimate" },
+      "tokenizerFamily": "anthropic-4.7+",
+      "capabilities": { "agentic": "native", "coding": "native", "reasoning": "native" },
+      // Always-on adaptive thinking: depth via output_config.effort only; "low" minimizes, never disables. Starts at
+      // high, the platform floor for a row with rungs above high.
+      "effort": {
+        "levels": ["low", "medium", "high", "xhigh", "max", "adaptive"],
+        "native": "adaptive",
+        "default": "high",
+        "adaptive": true,
+        "note": "Always thinks; reasoning cannot be switched off. Anthropic's own default effort is medium.",
+      },
+      // Sonnet 5.6 is in Anthropic's tool search model table
+      // (platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool, read 2026-12-21).
+      "compat": { "supportsDeferredToolUniverse": true, "anthropicAdaptiveThinking": true },
+      "refusedParams": ["temperature", "top_p", "top_k"],
+      "refusedToolTypes": ["computer_20251124", "computer_20250124"],
+      "thinkingBinding": "prefix",
+      "params": { "cache_control": { "type": "ephemeral", "ttl": "1h" } },
+      // Mid-conversation system messages: platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages
+      // lists claude-sonnet-5-6 (read 2026-12-21).
+      "systemRoleMessages": true,
+      // "Tool choice: Use auto or none" (migration guide): a forced choice is a 400. It takes tools normally, so this
+      // must never be graded tool-use: "unsupported".
+      "forcedToolChoice": false,
+      "releasedAt": "2026-12-21",
+      "tagline": "Latest Claude Sonnet, fast for well-scoped coding and agent work",
+      "description": "Claude Sonnet 5.6 (21 Dec 2026): Anthropic's latest Sonnet, built for well-scoped coding, agent and enterprise work: bug fixes, targeted code generation, data analysis, content creation, visual understanding and agentic tool use. Anthropic reports FrontierCode 2.0 at 52.1% against Sonnet 5.5's 42.2%. 1M-token context, 128K output, adaptive thinking always on (unlike Sonnet 5.5, it cannot switch thinking off). $2/$10 per 1M tokens with $0.10 cache reads, the same per-token price as Sonnet 5.5.",
+      "docs": "https://platform.claude.com/docs/en/models/sonnet-5-6/overview",
+      // The model page, "Reliable knowledge cutoff": Oct 2026.
+      "knowledgeCutoff": "2026-10",
     },
     // Sonnet 5.5 (released 2026-09-28): https://platform.claude.com/docs/en/models/sonnet-5-5/overview and
     // .../sonnet-5-5/whats-new-sonnet-5-5, read 2026-09-28. The same prices as Sonnet 5; 1M context, 128K output

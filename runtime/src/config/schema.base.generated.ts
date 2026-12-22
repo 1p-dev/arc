@@ -487,6 +487,23 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
             },
             additionalProperties: false,
           },
+          scope: {
+            type: "object",
+            properties: {
+              enabled: {
+                type: "boolean",
+              },
+              memoryHigh: {
+                type: "string",
+                pattern: "^[1-9]\\d*[KMGT]$",
+              },
+              memoryMax: {
+                type: "string",
+                pattern: "^[1-9]\\d*[KMGT]$",
+              },
+            },
+            additionalProperties: false,
+          },
           profiles: {
             type: "object",
             propertyNames: {
@@ -8400,6 +8417,36 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                 minimum: 100,
                 maximum: 5000,
               },
+              scope: {
+                type: "object",
+                properties: {
+                  enabled: {
+                    type: "boolean",
+                  },
+                  memoryHigh: {
+                    type: "string",
+                    pattern: "^[1-9]\\d*[KMGT]$",
+                  },
+                  memoryMax: {
+                    type: "string",
+                    pattern: "^[1-9]\\d*[KMGT]$",
+                  },
+                  sliceMemoryHigh: {
+                    type: "string",
+                    pattern: "^[1-9]\\d*[KMGT]$",
+                  },
+                  sliceMemoryMax: {
+                    type: "string",
+                    pattern: "^[1-9]\\d*[KMGT]$",
+                  },
+                  cpuWeight: {
+                    type: "integer",
+                    minimum: 1,
+                    maximum: 10000,
+                  },
+                },
+                additionalProperties: false,
+              },
             },
             additionalProperties: false,
           },
@@ -11629,6 +11676,26 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
       label: "Browser Memory Cap (MiB)",
       help: "Managed-browser private memory in MiB above which a page action is refused and the browser is recovered (default 2048). Set 0 to disable the cap. The reading comes from the browser processes themselves.",
       tags: ["advanced"],
+    },
+    "browser.scope": {
+      label: "Browser Systemd Scope",
+      help: "Isolates managed Chromium in its own Linux systemd user scope with absolute memory caps so browser growth cannot push the gateway unit to its memory limit or OOM-kill it. Ignored on Windows, macOS, Docker, and non-systemd hosts.",
+      tags: ["advanced"],
+    },
+    "browser.scope.enabled": {
+      label: "Browser Systemd Scope Enabled",
+      help: "Enables Linux systemd user scope isolation for managed Chromium (default true). Fails open to plain spawn if systemd-run cannot create a scope at runtime.",
+      tags: ["advanced"],
+    },
+    "browser.scope.memoryHigh": {
+      label: "Browser Scope MemoryHigh",
+      help: 'Soft memory throttle limit (systemd MemoryHigh) for the managed browser scope as an absolute size such as "3G" or "2560M" (default "3G"). Percentages of host RAM are not allowed.',
+      tags: ["advanced"],
+    },
+    "browser.scope.memoryMax": {
+      label: "Browser Scope MemoryMax",
+      help: 'Hard memory cap (systemd MemoryMax) for the managed browser scope as an absolute size such as "4G" or "3072M" (default "4G"). Percentages of host RAM are not allowed.',
+      tags: ["performance"],
     },
     "browser.cdpUrl": {
       label: "Browser CDP URL",
@@ -15311,6 +15378,41 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     "resources.governor": {
       label: "Load Governor",
       help: "Load governor: mechanically slows BACKGROUND work under memory pressure (narrows subagent/cron lanes, pauses new spawns and task claims, defers recurring cron runs). Interactive chats and the resource-guard rescue chat are never touched; a stale or missing resource snapshot always fails open to no throttling.",
+      tags: ["advanced"],
+    },
+    "resources.exec.scope": {
+      label: "Exec Systemd Scope Isolation",
+      help: "Linux systemd user scope isolation for local agent exec commands: runs each command in its own transient player-one-exec-*.scope under app-playerone_exec.slice so file page cache and CPU bursts stay outside player-one-gateway.service. Hot-reloaded; skips silently off systemd Linux.",
+      tags: ["advanced"],
+    },
+    "resources.exec.scope.enabled": {
+      label: "Exec Scope Isolation Enabled",
+      help: "Hot-reload kill switch for Linux systemd exec scope isolation (default `true`). Setting `false` returns subsequent exec commands to plain spawning immediately with no gateway restart.",
+      tags: ["advanced"],
+    },
+    "resources.exec.scope.memoryHigh": {
+      label: "Exec Scope MemoryHigh",
+      help: "Per-command systemd MemoryHigh cap as an absolute IEC size (K, M, G, T; no `%`). Default `1G` (at most 20% of host RAM); when unconfigured, raised to what one admitted exec command may reserve plus 256 MiB (the slice's cap for a run with no admitted budget), never above host RAM.",
+      tags: ["advanced"],
+    },
+    "resources.exec.scope.memoryMax": {
+      label: "Exec Scope MemoryMax",
+      help: "Per-command systemd MemoryMax hard ceiling as an absolute IEC size (K, M, G, T; no `%`). Default `2G` (at most 30% of host RAM); when unconfigured, raised to what one admitted exec command may reserve plus 512 MiB (the slice's cap for a run with no admitted budget), never above host RAM.",
+      tags: ["performance"],
+    },
+    "resources.exec.scope.sliceMemoryHigh": {
+      label: "Exec Slice MemoryHigh",
+      help: "Aggregate MemoryHigh cap across all concurrent exec scopes on app-playerone_exec.slice (absolute K, M, G, T; no `%`). Default `2G` (at most 25% of host RAM); when unconfigured, raised to the protected exec pool plus 256 MiB so Arc's own guard acts first, never above host RAM.",
+      tags: ["advanced"],
+    },
+    "resources.exec.scope.sliceMemoryMax": {
+      label: "Exec Slice MemoryMax",
+      help: "Aggregate MemoryMax hard ceiling across all concurrent exec scopes on app-playerone_exec.slice (absolute K, M, G, T; no `%`). Default `3G` (at most 35% of host RAM); when unconfigured, raised to the protected exec pool plus 512 MiB so Arc's own guard acts first, never above host RAM.",
+      tags: ["performance"],
+    },
+    "resources.exec.scope.cpuWeight": {
+      label: "Exec Slice CPUWeight",
+      help: "Cgroup v2 CPUWeight (1-10000, default `20` vs the gateway unit's `100`) applied to app-playerone_exec.slice so concurrent exec commands cannot starve the gateway event loop while still bursting to 100% of idle cores.",
       tags: ["advanced"],
     },
     "resources.governor.enabled": {

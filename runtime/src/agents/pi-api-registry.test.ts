@@ -1,10 +1,11 @@
-import type {
-  Api,
-  AssistantMessage,
-  AssistantMessageEventStream,
-  Context,
-  Model,
-  StreamOptions,
+import {
+  createAssistantMessageEventStream,
+  type Api,
+  type AssistantMessage,
+  type AssistantMessageEventStream,
+  type Context,
+  type Model,
+  type StreamOptions,
 } from "@earendil-works/pi-ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -20,6 +21,7 @@ import {
   streamSimple,
   unregisterApiProviders,
 } from "./pi-api-registry.js";
+import { readInternalServedAccount, withStreamAuthProfileId } from "./providers/served-model-capture.js";
 
 const BUILTIN_API_ORDER = [
   "anthropic-messages",
@@ -250,5 +252,68 @@ describe("Player One Pi API registry", () => {
     await expect(completeSimple(model, context)).resolves.toBe(message);
     expect(regular).toHaveBeenCalledTimes(2);
     expect(simple).toHaveBeenCalledTimes(2);
+  });
+
+  // usage.db's account_ref is read from the final message of a turn: the transport seam links it to the auth profile
+  // the call carried, in process memory only, so no profile id (ids can carry an email) is ever on the message.
+  describe("the account that served", () => {
+    function liveStream(message: AssistantMessage): AssistantMessageEventStream {
+      const events = createAssistantMessageEventStream();
+      events.push({ type: "done", reason: "stop", message });
+      events.end();
+      return events;
+    }
+
+    for (const kind of ["stream", "streamSimple"] as const) {
+      it(`links a direct provider's final message to its profile id on ${kind}, off the message itself`, async () => {
+        const message = testMessage();
+        registerApiProvider({
+          api: "test-api",
+          stream: () => liveStream(message),
+          streamSimple: () => liveStream(message),
+        });
+        const send = kind === "stream" ? stream : streamSimple;
+        const events = send(
+          testModel("test-api", "xai"),
+          context,
+          withStreamAuthProfileId({}, "xai:operator@example.com"),
+        );
+        const seen: AssistantMessage[] = [];
+        for await (const event of events) {
+          if (event.type === "done") {
+            seen.push(event.message);
+          }
+        }
+        const final = await events.result();
+        expect(seen).toEqual([final]);
+        expect(readInternalServedAccount(final)).toBe("xai:operator@example.com");
+        expect(JSON.stringify(final)).not.toContain("example.com");
+        expect(Object.keys(final)).toEqual(Object.keys(testMessage()));
+      });
+    }
+
+    it("carries the link onto the copy the special-token rule makes", async () => {
+      const message = { ...testMessage(), content: [{ type: "text" as const, text: "ok<|im_end|>" }] };
+      registerApiProvider({
+        api: "test-api",
+        stream: () => liveStream(message),
+        streamSimple: () => liveStream(message),
+      });
+      const final = await complete(testModel("test-api", "xai"), context, withStreamAuthProfileId({}, "xai:default"));
+      expect(final).not.toBe(message);
+      expect(final.content).toEqual([{ type: "text", text: "ok" }]);
+      expect(readInternalServedAccount(final)).toBe("xai:default");
+    });
+
+    it("links nothing when the call carries no profile id", async () => {
+      const message = testMessage();
+      registerApiProvider({
+        api: "test-api",
+        stream: () => liveStream(message),
+        streamSimple: () => liveStream(message),
+      });
+      const final = await complete(testModel("test-api", "xai"), context);
+      expect(readInternalServedAccount(final)).toBeUndefined();
+    });
   });
 });

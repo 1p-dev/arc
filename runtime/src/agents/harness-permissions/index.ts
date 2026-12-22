@@ -64,6 +64,8 @@
  * - `agents/acp-spawn.ts`: `harnessSpawnRequesterRefusal`, the switches and
  *   the allowed list.
  * - `agents/agent-harness/open-chat.ts`: `harnessChatOpenRefusal`.
+ * - `agents/agent-harness/session-target-decision.ts`: `isAcpEnabledByPolicy`,
+ *   `isAcpAgentAllowedByPolicy`.
  * - `agents/harnesses/setup-readiness-deps.ts`: the allowed list, for
  *   `harness_setup`'s answer on whether a harness agent works now.
  * - `agents/agent-harness/creation.ts`, `agents/agent-harness/creation-deps.ts`,

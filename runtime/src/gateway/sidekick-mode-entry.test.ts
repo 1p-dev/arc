@@ -42,9 +42,12 @@ vi.mock("../sessions/turn-start-transcript.js", async (importOriginal) => {
   };
 });
 
-vi.mock("./system-entry.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("./system-entry.js")>()),
-  appendSystemEntry: vi.fn(() => ({ ok: true, messageId: "msg-1" })),
+// The announcements go through the passive helper (steered into a running
+// turn, else appended in the session lane); `sidekick-mode-entry.delivery.test.ts`
+// runs the real one against a live transcript.
+vi.mock("../agents/session-input/passive-entry.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../agents/session-input/passive-entry.js")>()),
+  deliverPassiveSystemEntry: vi.fn(async () => "appended" as const),
 }));
 vi.mock("../agents/session-input/system-delivery.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../agents/session-input/system-delivery.js")>()),
@@ -65,6 +68,7 @@ vi.mock("./session-utils.js", async (importOriginal) => ({
   loadSessionEntry: vi.fn((sessionKey: string) => buildSessionLookup(sessionKey)),
 }));
 
+import { deliverPassiveSystemEntry } from "../agents/session-input/passive-entry.js";
 import type { CliDeps } from "../cli/deps.js";
 import type { HealthSummary } from "../commands/health.js";
 import {
@@ -95,9 +99,8 @@ import {
   announceSidekickModeChange,
   sidekickModeRollupKey,
 } from "./sidekick-mode-entry.js";
-import { appendSystemEntry } from "./system-entry.js";
 
-const appendSystemEntryMock = vi.mocked(appendSystemEntry);
+const deliverEntryMock = vi.mocked(deliverPassiveSystemEntry);
 
 const NOW = 1_700_000_000_000;
 const NODE_ID = "node-sidekick-1";
@@ -144,7 +147,7 @@ describe("sidekick mode change entries", () => {
   beforeEach(() => {
     resetNodeUsageForTests();
     setSidekickPromptNodeSource(null);
-    appendSystemEntryMock.mockClear();
+    deliverEntryMock.mockClear();
   });
 
   it("tells no chat whose row records no inside turn: the session question fails closed (T-inside-rule)", () => {
@@ -192,8 +195,8 @@ describe("sidekick mode change entries", () => {
     });
 
     expect(announced?.sessionKeys).toEqual(["agent:main:recent"]);
-    expect(appendSystemEntryMock).toHaveBeenCalledTimes(1);
-    expect(appendSystemEntryMock).toHaveBeenCalledWith(
+    expect(deliverEntryMock).toHaveBeenCalledTimes(1);
+    expect(deliverEntryMock).toHaveBeenCalledWith(
       expect.objectContaining({
         sessionKey: "agent:main:recent",
         type: "sidekick-mode-changed",
@@ -226,7 +229,7 @@ describe("sidekick mode change entries", () => {
     expect(
       announceSidekickModeChange({ nodeId: NODE_ID, mode: "observe", previousMode: "observe", now: NOW }),
     ).toBeUndefined();
-    expect(appendSystemEntryMock).not.toHaveBeenCalled();
+    expect(deliverEntryMock).not.toHaveBeenCalled();
   });
 
   it("writes nothing when no session used the computer recently", () => {
@@ -235,7 +238,7 @@ describe("sidekick mode change entries", () => {
     expect(
       announceSidekickModeChange({ nodeId: NODE_ID, mode: "observe", previousMode: "full-access", now: NOW }),
     ).toBeUndefined();
-    expect(appendSystemEntryMock).not.toHaveBeenCalled();
+    expect(deliverEntryMock).not.toHaveBeenCalled();
   });
 
   it("keys every change of one computer the same, so the model only ever sees the current mode", () => {
@@ -245,7 +248,7 @@ describe("sidekick mode change entries", () => {
     announceSidekickModeChange({ nodeId: NODE_ID, mode: "observe", previousMode: "full-access", now: NOW });
     announceSidekickModeChange({ nodeId: NODE_ID, mode: "control", previousMode: "observe", now: NOW + 1_000 });
 
-    const [first, second] = appendSystemEntryMock.mock.calls.map(([call]) => call);
+    const [first, second] = deliverEntryMock.mock.calls.map(([call]) => call);
     expect(first?.rollupKey).toBe(sidekickModeRollupKey(NODE_ID));
     expect(second?.rollupKey).toBe(first?.rollupKey);
     expect(first?.modelContextLimit).toBe(1);
@@ -259,7 +262,7 @@ describe("sidekick.mode.changed node event", () => {
   beforeEach(() => {
     resetNodeUsageForTests();
     setSidekickPromptNodeSource(null);
-    appendSystemEntryMock.mockClear();
+    deliverEntryMock.mockClear();
   });
 
   it("tells the recent session, and the standing line and the entry agree on the mode", async () => {
@@ -275,8 +278,8 @@ describe("sidekick.mode.changed node event", () => {
       payloadJSON: JSON.stringify({ computer: "WORKSTATION1", mode: "observe", previousMode: "full-access" }),
     });
 
-    expect(appendSystemEntryMock).toHaveBeenCalledTimes(1);
-    const entry = appendSystemEntryMock.mock.calls[0]?.[0];
+    expect(deliverEntryMock).toHaveBeenCalledTimes(1);
+    const entry = deliverEntryMock.mock.calls[0]?.[0];
     expect(entry?.sessionKey).toBe("agent:main:main");
     expect(entry?.text).toBe("Sidekick on WORKSTATION1 switched to Observe only");
     // The standing prompt line is rebuilt from the registry the event just
@@ -301,7 +304,7 @@ describe("sidekick.mode.changed node event", () => {
     await handleNodeEvent(ctx, NODE_ID, event);
     await handleNodeEvent(ctx, NODE_ID, event);
 
-    expect(appendSystemEntryMock).toHaveBeenCalledTimes(1);
+    expect(deliverEntryMock).toHaveBeenCalledTimes(1);
     expect(listRecentNodeSessions({ nodeId: NODE_ID })).toEqual(["agent:main:main"]);
   });
 });
@@ -324,7 +327,7 @@ describe("sidekick.mode.changed tick changes", () => {
   beforeEach(() => {
     resetNodeUsageForTests();
     setSidekickPromptNodeSource(null);
-    appendSystemEntryMock.mockClear();
+    deliverEntryMock.mockClear();
   });
 
   /** The node as it connected, plus the warn lines the handler writes about it. */
@@ -439,8 +442,8 @@ describe("sidekick.mode.changed tick changes", () => {
     expect(warnings).toEqual([
       `node ${NODE_ID} Sidekick mode is now control (was control); ticks now screen, files (was screen, shell); 1 shell session(s) closed`,
     ]);
-    expect(appendSystemEntryMock).toHaveBeenCalledTimes(1);
-    expect(appendSystemEntryMock.mock.calls[0]?.[0]?.text).toBe(
+    expect(deliverEntryMock).toHaveBeenCalledTimes(1);
+    expect(deliverEntryMock.mock.calls[0]?.[0]?.text).toBe(
       `Sidekick on ${COMPUTER} is still in Change things: screen, files (Documents rw); Files is now ticked, Run commands is now unticked; shell sessions closed`,
     );
   });
@@ -463,10 +466,8 @@ describe("sidekick.mode.changed tick changes", () => {
       `node ${NODE_ID} Sidekick mode is now observe (was control)`,
       `node ${NODE_ID} Sidekick mode is now observe (was observe)`,
     ]);
-    expect(appendSystemEntryMock).toHaveBeenCalledTimes(1);
-    expect(appendSystemEntryMock.mock.calls[0]?.[0]?.text).toBe(
-      `Sidekick on ${COMPUTER} switched to Observe only: screen`,
-    );
+    expect(deliverEntryMock).toHaveBeenCalledTimes(1);
+    expect(deliverEntryMock.mock.calls[0]?.[0]?.text).toBe(`Sidekick on ${COMPUTER} switched to Observe only: screen`);
   });
 
   it("leaves the granted folders alone: this event carries none", async () => {
@@ -496,7 +497,7 @@ describe("sidekick connect and disconnect entries", () => {
   beforeEach(() => {
     resetNodeUsageForTests();
     setSidekickPromptNodeSource(null);
-    appendSystemEntryMock.mockClear();
+    deliverEntryMock.mockClear();
   });
 
   it("tells the recent session the computer went, once", () => {
@@ -514,8 +515,8 @@ describe("sidekick connect and disconnect entries", () => {
     });
 
     expect(announced?.sessionKeys).toEqual(["agent:main:recent"]);
-    expect(appendSystemEntryMock).toHaveBeenCalledTimes(1);
-    expect(appendSystemEntryMock).toHaveBeenCalledWith(
+    expect(deliverEntryMock).toHaveBeenCalledTimes(1);
+    expect(deliverEntryMock).toHaveBeenCalledWith(
       expect.objectContaining({
         sessionKey: "agent:main:recent",
         type: "sidekick-mode-changed",
@@ -548,8 +549,8 @@ describe("sidekick connect and disconnect entries", () => {
     });
 
     expect(announced?.sessionKeys).toEqual(["agent:main:aa:typed"]);
-    expect(appendSystemEntryMock).toHaveBeenCalledTimes(1);
-    expect(appendSystemEntryMock).toHaveBeenCalledWith(
+    expect(deliverEntryMock).toHaveBeenCalledTimes(1);
+    expect(deliverEntryMock).toHaveBeenCalledWith(
       expect.objectContaining({
         sessionKey: "agent:main:aa:typed",
         data: expect.objectContaining({ line: "[Sidekick on WORKSTATION1: Full access, PowerShell 7]" }),
@@ -577,14 +578,14 @@ describe("sidekick connect and disconnect entries", () => {
     recordNodeUse({ nodeId: NODE_ID, sessionKey: "agent:main:main", now: NOW });
 
     expect(announceSidekickConnectionChange({ nodeId: NODE_ID, connected: false, now: NOW })).toBeUndefined();
-    expect(appendSystemEntryMock).not.toHaveBeenCalled();
+    expect(deliverEntryMock).not.toHaveBeenCalled();
   });
 
   it("says nothing when no session was using the computer", () => {
     expect(
       announceSidekickConnectionChange({ nodeId: NODE_ID, connected: false, mode: "observe", now: NOW }),
     ).toBeUndefined();
-    expect(appendSystemEntryMock).not.toHaveBeenCalled();
+    expect(deliverEntryMock).not.toHaveBeenCalled();
   });
 
   it("shares the mode change's key, so a flapping computer shows one line", () => {
@@ -612,7 +613,7 @@ describe("sidekick connect and disconnect entries", () => {
       now: NOW + 4_000,
     });
 
-    const calls = appendSystemEntryMock.mock.calls.map(([call]) => call);
+    const calls = deliverEntryMock.mock.calls.map(([call]) => call);
     expect(calls.map((call) => call?.text)).toEqual([
       "Sidekick on WORKSTATION1 disconnected",
       "Sidekick on WORKSTATION1 connected again, Observe only",
@@ -633,7 +634,7 @@ describe("sidekick.mode.changed from a browser", () => {
   beforeEach(() => {
     resetNodeUsageForTests();
     setSidekickPromptNodeSource(null);
-    appendSystemEntryMock.mockClear();
+    deliverEntryMock.mockClear();
   });
 
   function installBrowser() {
@@ -665,7 +666,7 @@ describe("sidekick.mode.changed from a browser", () => {
     expect(readSidekickToolsFromCaps(caps)).toEqual(["page"]);
     expect(buildSidekickNodeContext()).toBe(`[Sidekick in ${BROWSER}: Change things: page]`);
     expect(warnings.join("\n")).toContain("ticks now page (was page, act)");
-    const entry = String(appendSystemEntryMock.mock.calls[0]?.[0]?.text ?? "");
+    const entry = String(deliverEntryMock.mock.calls[0]?.[0]?.text ?? "");
     expect(entry).toContain(`Sidekick in ${BROWSER} is still in Change things: page; Act on the page is now unticked`);
   });
 
@@ -678,7 +679,7 @@ describe("sidekick.mode.changed from a browser", () => {
     });
 
     expect(readSidekickToolsFromCaps(nodes[0]?.caps)).toEqual(["page", "act"]);
-    expect(appendSystemEntryMock).not.toHaveBeenCalled();
+    expect(deliverEntryMock).not.toHaveBeenCalled();
   });
 
   it("never lets a mode change hand a browser a computer's tick", async () => {
@@ -715,7 +716,7 @@ describe("sidekick.mode.changed from a Linux server", () => {
   beforeEach(() => {
     resetNodeUsageForTests();
     setSidekickPromptNodeSource(null);
-    appendSystemEntryMock.mockClear();
+    deliverEntryMock.mockClear();
   });
 
   function installServer() {
@@ -724,7 +725,7 @@ describe("sidekick.mode.changed from a Linux server", () => {
     return { nodes, ctx: buildCtx(nodes) };
   }
 
-  const entryTexts = () => appendSystemEntryMock.mock.calls.map((call) => String(call[0]?.text ?? ""));
+  const entryTexts = () => deliverEntryMock.mock.calls.map((call) => String(call[0]?.text ?? ""));
 
   it("names the shell, the account and the sudo and no tool the server never had", () => {
     installServer();
@@ -806,11 +807,11 @@ describe("an announcement says what the line it records says", () => {
   beforeEach(() => {
     resetNodeUsageForTests();
     setSidekickPromptNodeSource(null);
-    appendSystemEntryMock.mockClear();
+    deliverEntryMock.mockClear();
   });
 
   function entries() {
-    return appendSystemEntryMock.mock.calls.map(([call]) => call);
+    return deliverEntryMock.mock.calls.map(([call]) => call);
   }
 
   it("names every tick when a browser moves up to Change things with tabs ticked", async () => {

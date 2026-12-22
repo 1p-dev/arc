@@ -24,6 +24,7 @@ const gw = vi.hoisted(() => ({
   on: vi.fn(() => () => {}),
   socketUrl: "wss://arc.example.com/ws",
 }));
+const viewport = vi.hoisted(() => ({ phone: false }));
 type FakePort = { postMessage: ReturnType<typeof vi.fn>; onmessage: null | ((event: { data: unknown }) => void); close: () => void };
 /** A new port each test: a host the last test left closing never holds this test's. */
 const newPort = (): FakePort => ({ postMessage: vi.fn(), onmessage: null, close: () => {} });
@@ -34,6 +35,7 @@ vi.mock("@/gateway/hooks", async (importOriginal) => ({
   useGateway: () => gw,
   useGatewayStatus: () => ({ status: "connected", error: null }),
 }));
+vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => viewport.phone }));
 vi.mock("@/components/apps/useAppProject", () => ({ useAppProject: () => ({ status: "ready", projectId: "proj-a" }) }));
 /** The pane's opener (`useOpenAppInPanel`), stood in: what the app menu asks the pane to show (A-1126-02). */
 const paneOpen = vi.hoisted(() => vi.fn(async (_name: string, _title: string, _view?: unknown) => true));
@@ -258,6 +260,18 @@ describe("an app tab's body", () => {
     expect(panels.close).not.toHaveBeenCalled();
     expect(screen.getByTestId("app-frame")).toBeInTheDocument();
   });
+
+  it("navigates to /inbox/<id> when an app asks for the Inbox on a phone width", async () => {
+    viewport.phone = true;
+    try {
+      openTab();
+      await appReady();
+      fromApp({ t: "open", kind: "inbox", ref: "op_live_1" });
+      await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/inbox/op_live_1"));
+    } finally {
+      viewport.phone = false;
+    }
+  });
 });
 
 describe("the preview pane's way of showing the app, from the app menu (A-1126-02)", () => {
@@ -272,18 +286,18 @@ describe("the preview pane's way of showing the app, from the app menu (A-1126-0
 
   it("turns the open pane to one tab alone at once, under its own title, and closes this one", async () => {
     const { panels } = openTab();
-    await chooseInPane("Now alone");
-    await waitFor(() => expect(paneOpen).toHaveBeenCalledWith("arc-live", expect.any(String), { panel: "tab", tab: "now" }));
+    await chooseInPane("Activity alone");
+    await waitFor(() => expect(paneOpen).toHaveBeenCalledWith("arc-live", expect.any(String), { panel: "tab", tab: "activity" }));
     // The chosen view goes to the opener as chosen, which opens it as a fresh tab (open-app-in-panel.test.tsx).
     await waitFor(() => expect(panels.close).toHaveBeenCalledWith("tab-app"));
   });
 
   it("ticks the way this tab shows the app, and turns a one-tab pane back to the whole app", async () => {
-    const tab = { ...appTab(), source: { appName: "arc-live", query: "tab=now&single=1" } };
+    const tab = { ...appTab(), source: { appName: "arc-live", query: "tab=activity&single=1" } };
     const { panels } = openTab(tab);
     fireEvent.keyDown(screen.getByRole("button", { name: /app menu/ }), { key: "Enter" });
     fireEvent.keyDown(await screen.findByRole("menuitem", { name: "In the preview pane" }), { key: "ArrowRight" });
-    expect(await screen.findByRole("menuitemradio", { name: "Now alone" })).toHaveAttribute("data-state", "checked");
+    expect(await screen.findByRole("menuitemradio", { name: "Activity alone" })).toHaveAttribute("data-state", "checked");
     fireEvent.click(screen.getByRole("menuitemradio", { name: "Whole app" }));
     await waitFor(() => expect(paneOpen).toHaveBeenCalledWith("arc-live", expect.any(String), { panel: "whole" }));
     await waitFor(() => expect(panels.close).toHaveBeenCalledWith("tab-app"));

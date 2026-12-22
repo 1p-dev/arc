@@ -6,11 +6,17 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeProvidersStore, setProvidersDbPathForTests, upsertProvider } from "../providers/store.js";
 import { DEFAULT_ACCOUNT_POOL_ID, readAccountPool, writeAccountPool } from "../routing/pools-store.js";
 import { closeRoutingStore, setRoutingDbPathForTests } from "../routing/store.js";
-import { isPoolMembershipCandidate, reconcileAccountPoolMembership } from "./pool-members.js";
+import {
+  beginProviderPoolRemoval,
+  isPoolMembershipCandidate,
+  isProviderBeingRemovedFromPools,
+  reconcileAccountPoolMembership,
+  startAccountPoolMembershipWatcher,
+} from "./pool-members.js";
 import { clearRuntimeAuthProfileStoreSnapshots } from "./store.js";
 
 let stateDir = "";
@@ -35,6 +41,8 @@ function seedPools(g1: string[]) {
 }
 
 beforeEach(() => {
+  // A released removal guard schedules a reconcile: keep it inside each test, never after its state dir is gone.
+  vi.useFakeTimers();
   for (const k of ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_AUTH_SINGLE_STORE", "PLAYER_ONE_AGENT_DIR"]) {
     saved[k] = process.env[k];
   }
@@ -51,6 +59,9 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  // Run a reconcile a released guard scheduled while this test's state is still here (it also frees the schedule).
+  vi.runOnlyPendingTimers();
+  vi.useRealTimers();
   clearRuntimeAuthProfileStoreSnapshots();
   closeProvidersStore();
   closeRoutingStore();
@@ -152,6 +163,96 @@ describe("reconcileAccountPoolMembership: temporarily absent accounts keep their
       "google-antigravity:node-wsl": newMachine,
     });
     reconcileAccountPoolMembership({ stateDir });
+    expect(readAccountPool(DEFAULT_ACCOUNT_POOL_ID)?.accountOrder).toEqual(["anthropic:a"]);
+  });
+
+  it("skips candidates of a provider currently being removed while reconciling other providers normally", () => {
+    const apiKey = { type: "api_key", provider: "anthropic", key: "test-a" }; // secret-scan-ok -- inert test fixture
+    const openaiKey = { type: "api_key", provider: "openai", key: "test-o" }; // secret-scan-ok -- inert test fixture
+    writeAuthProfiles({ "anthropic:a": apiKey });
+    // Router row still in providers.db after its auth profile was deleted, before deleteProvider runs.
+    upsertProvider(
+      {
+        id: "cliproxy",
+        type: "cliproxy",
+        baseUrl: "https://router.example.com/v1",
+        api: "openai-completions",
+        enabled: true,
+        discovery: true,
+      },
+      "connect",
+    );
+    writeAccountPool({
+      id: DEFAULT_ACCOUNT_POOL_ID,
+      name: "Default Pool",
+      isDefault: true,
+      accountOrder: ["anthropic:a"],
+      strategy: { kind: "inherit" },
+    });
+
+    const releaseOuter = beginProviderPoolRemoval(["cliproxy"]);
+    const releaseInner = beginProviderPoolRemoval(["CLIProxy"]);
+    expect(isProviderBeingRemovedFromPools("cliproxy")).toBe(true);
+
+    // Mid-remove reconcile must not place cliproxy:config, yet must still place an unrelated new account.
+    writeAuthProfiles({ "anthropic:a": apiKey, "openai:default": openaiKey });
+    const mid = reconcileAccountPoolMembership({ stateDir });
+    expect(mid.placed).toEqual([{ id: "openai:default", poolId: DEFAULT_ACCOUNT_POOL_ID }]);
+    expect(readAccountPool(DEFAULT_ACCOUNT_POOL_ID)?.accountOrder).toEqual(["anthropic:a", "openai:default"]);
+
+    // Releasing once (or calling release twice) keeps the guard active until the outer handle releases.
+    releaseInner();
+    releaseInner();
+    expect(isProviderBeingRemovedFromPools("cliproxy")).toBe(true);
+    expect(reconcileAccountPoolMembership({ stateDir }).placed).toEqual([]);
+
+    releaseOuter();
+    expect(isProviderBeingRemovedFromPools("cliproxy")).toBe(false);
+  });
+  it("places a same-provider re-add made during the removal once the removal ends", () => {
+    const apiKey = { type: "api_key", provider: "anthropic", key: "test-a" }; // secret-scan-ok -- inert test fixture
+    const openaiKey = { type: "api_key", provider: "openai", key: "test-o" }; // secret-scan-ok -- inert test fixture
+    writeAuthProfiles({ "anthropic:a": apiKey });
+    writeAccountPool({
+      id: DEFAULT_ACCOUNT_POOL_ID,
+      name: "Default Pool",
+      isDefault: true,
+      accountOrder: ["anthropic:a"],
+      strategy: { kind: "inherit" },
+    });
+
+    // As on a gateway: account writes reconcile through the watcher.
+    const stop = startAccountPoolMembershipWatcher();
+    try {
+      const release = beginProviderPoolRemoval(["openai"]);
+      // The operator connects openai again while its removal is still in flight: every reconcile skips it.
+      writeAuthProfiles({ "anthropic:a": apiKey, "openai:default": openaiKey });
+      expect(reconcileAccountPoolMembership({ stateDir }).placed).toEqual([]);
+      vi.advanceTimersByTime(1000);
+      expect(readAccountPool(DEFAULT_ACCOUNT_POOL_ID)?.accountOrder).toEqual(["anthropic:a"]);
+
+      release();
+      vi.advanceTimersByTime(250);
+      expect(readAccountPool(DEFAULT_ACCOUNT_POOL_ID)?.accountOrder).toEqual(["anthropic:a", "openai:default"]);
+    } finally {
+      stop();
+    }
+  });
+
+  it("without the watcher a released removal places nothing by itself", () => {
+    const apiKey = { type: "api_key", provider: "anthropic", key: "test-a" }; // secret-scan-ok -- inert test fixture
+    const openaiKey = { type: "api_key", provider: "openai", key: "test-o" }; // secret-scan-ok -- inert test fixture
+    writeAccountPool({
+      id: DEFAULT_ACCOUNT_POOL_ID,
+      name: "Default Pool",
+      isDefault: true,
+      accountOrder: ["anthropic:a"],
+      strategy: { kind: "inherit" },
+    });
+    writeAuthProfiles({ "anthropic:a": apiKey, "openai:default": openaiKey });
+
+    beginProviderPoolRemoval(["byteplus"])();
+    vi.advanceTimersByTime(1000);
     expect(readAccountPool(DEFAULT_ACCOUNT_POOL_ID)?.accountOrder).toEqual(["anthropic:a"]);
   });
 });

@@ -10,18 +10,152 @@
  */
 
 import {
+  type AccountPool,
   DEFAULT_ACCOUNT_POOL_ID,
+  DEFAULT_ACCOUNT_POOL_NAME,
   isPoolListFenced,
   listAccountPools,
   readAccountPool,
 } from "../../agents/routing/pools-store.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import {
+  DEFAULT_PROJECT_ID,
+  listProjectPoolBindingsStrict,
+  type ProjectPoolBinding,
+  type ProjectPoolBindingsReadResult,
+} from "../../projects/pool-read.js";
 import type { HarnessListedAccount, HarnessPoolRecord } from "./list.js";
 
 const log = createSubsystemLogger("gateway/harness-pool");
 
+export const HARNESS_POOL_OTHER_PROJECT_CODE = "harness_pool_account_in_other_project" as const;
+
+export type OtherProjectAccountInfo = {
+  /** Display name of the account's project (or its Account Pool when no project names that pool, or "an unresolved project" when failed closed). */
+  accountProject: string;
+  /** Display name of this harness's project (or its bound Account Pool / Default Pool when no project names that pool). */
+  harnessProject: string;
+  /** True when ownership could not be resolved and we failed closed. */
+  unresolved?: true;
+};
+
+export type HarnessPoolOtherProjectResolver = (
+  boundPoolId: string | undefined,
+  profileId: string,
+) => OtherProjectAccountInfo | undefined;
+
 /** Whether an account belongs to an Account Pool other than Default and `boundPoolId`, and to neither of those. */
 export type BelongsElsewhere = (profileId: string) => boolean;
+
+function projectNamesForPools(
+  targetPools: readonly AccountPool[],
+  projects: readonly ProjectPoolBinding[],
+  isDefaultTarget: boolean,
+): string {
+  const poolIds = new Set(targetPools.map((pool) => pool.id));
+  const byDefault = projects.filter((project) => project.defaultPoolId && poolIds.has(project.defaultPoolId));
+  const matched =
+    byDefault.length > 0
+      ? byDefault
+      : projects.filter((project) => project.allowedPools?.some((id) => poolIds.has(id)));
+  if (matched.length > 0) {
+    return [...new Set(matched.map((project) => project.name))].join(", ");
+  }
+  if (isDefaultTarget) {
+    const defaultProject = projects.find((project) => project.id === DEFAULT_PROJECT_ID);
+    if (defaultProject) {
+      return defaultProject.name;
+    }
+  }
+  const poolNames = [...new Set(targetPools.map((pool) => pool.name.trim() || pool.id))];
+  return poolNames.length > 0 ? poolNames.join(", ") : DEFAULT_ACCOUNT_POOL_NAME;
+}
+
+/**
+ * Determine whether `profileId` belongs to another project/pool than the harness bound to `boundPoolId`, returning
+ * both project display names when confirmation or approval is required, or `undefined` when same-project / unfenced.
+ * Fails closed (`unresolved: true`) whenever pools fence and pool/project ownership cannot be resolved.
+ */
+export function resolveHarnessPoolAccountOtherProject(
+  boundPoolId: string | undefined,
+  profileId: string,
+  deps?: {
+    isFenced?: typeof isPoolListFenced;
+    listPools?: typeof listAccountPools;
+    listProjects?: () => ProjectPoolBindingsReadResult;
+  },
+): OtherProjectAccountInfo | undefined {
+  const isFenced = deps?.isFenced ?? isPoolListFenced;
+  if (!isFenced(boundPoolId)) {
+    return undefined;
+  }
+  const bound = boundPoolId?.trim().toLowerCase() || undefined;
+  const fallbackHarnessLabel = bound && bound !== DEFAULT_ACCOUNT_POOL_ID ? bound : DEFAULT_ACCOUNT_POOL_NAME;
+  let pools: AccountPool[];
+  try {
+    pools = (deps?.listPools ?? listAccountPools)();
+  } catch (error) {
+    log.warn(`evt=harness-pool-other-project-unread error=${String(error)}`);
+    return {
+      accountProject: "an unresolved project",
+      harnessProject: fallbackHarnessLabel,
+      unresolved: true,
+    };
+  }
+  if (pools.length === 0) {
+    return {
+      accountProject: "an unresolved project",
+      harnessProject: fallbackHarnessLabel,
+      unresolved: true,
+    };
+  }
+  const boundPool = bound && bound !== DEFAULT_ACCOUNT_POOL_ID ? pools.find((pool) => pool.id === bound) : undefined;
+  if (bound && bound !== DEFAULT_ACCOUNT_POOL_ID && !boundPool) {
+    return {
+      accountProject: "an unresolved project",
+      harnessProject: bound,
+      unresolved: true,
+    };
+  }
+  const homePools = pools.filter(
+    (pool) => pool.isDefault || pool.id === DEFAULT_ACCOUNT_POOL_ID || (bound !== undefined && pool.id === bound),
+  );
+  if (homePools.some((pool) => pool.accountOrder.includes(profileId))) {
+    return undefined;
+  }
+  const otherPools = pools.filter(
+    (pool) => !pool.isDefault && pool.id !== DEFAULT_ACCOUNT_POOL_ID && pool.id !== bound,
+  );
+  const ownerOtherPools = otherPools.filter((pool) => pool.accountOrder.includes(profileId));
+  const projectsRead = (deps?.listProjects ?? listProjectPoolBindingsStrict)();
+  const projects = projectsRead.status === "present" ? projectsRead.projects : [];
+  const harnessTargetPools = boundPool
+    ? [boundPool]
+    : homePools.filter((pool) => pool.isDefault || pool.id === DEFAULT_ACCOUNT_POOL_ID);
+  const harnessProject = projectNamesForPools(harnessTargetPools, projects, !boundPool);
+  if (ownerOtherPools.length === 0) {
+    // Pools fence, yet the account is in no pool at all: its owning project cannot be resolved, so fail closed.
+    return {
+      accountProject: "an unresolved project",
+      harnessProject,
+      unresolved: true,
+    };
+  }
+  const accountProject = projectNamesForPools(ownerOtherPools, projects, false);
+  return { accountProject, harnessProject };
+}
+
+export function formatOtherProjectRefusalReason(params: {
+  profileId: string;
+  harnessLabel: string;
+  info: OtherProjectAccountInfo;
+}): string {
+  const { profileId, harnessLabel, info } = params;
+  if (info.unresolved) {
+    return `${profileId}'s project could not be resolved for ${harnessLabel} (${info.harnessProject}). Confirm adding it explicitly, or ask the operator on a card.`;
+  }
+  return `${profileId} belongs to ${info.accountProject}, not ${info.harnessProject} (${harnessLabel}). Confirm adding it explicitly, or ask the operator on a card.`;
+}
 
 export function readAccountsOfOtherPools(boundPoolId?: string): BelongsElsewhere {
   try {

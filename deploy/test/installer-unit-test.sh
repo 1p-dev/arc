@@ -116,6 +116,8 @@ case "${1:-}" in
   context)
     if [[ "${2:-}" == "show" && -n "${STUB_DOCKER_CONTEXT:-}" ]]; then
       echo "${STUB_DOCKER_CONTEXT}"
+    elif [[ "${2:-}" == "inspect" && -n "${STUB_DOCKER_CONTEXT_HOST:-}" ]]; then
+      echo "${STUB_DOCKER_CONTEXT_HOST}"
     fi
     exit 0
     ;;
@@ -1739,10 +1741,10 @@ service_block() {
 fold_block="$(service_block fold)"
 qdrant_block="$(service_block qdrant)"
 gateway_block="$(service_block gateway)"
-for var in GOOGLE_API_KEY OPENROUTER_API_KEY OLLAMA_URL INDEXING_CONCURRENCY CHUNK_SUMMARY_CONCURRENCY; do
+for var in GOOGLE_API_KEY OPENROUTER_API_KEY OLLAMA_URL INDEXING_CONCURRENCY CHUNK_SUMMARY_CONCURRENCY LLM_REQUEST_TIMEOUT_SECS; do
   assert_not_contains "$fold_block" "      ${var}: \${" "9a: fold service takes ${var} from .env via env_file, not shell interpolation"
 done
-for var in INDEXING_CONCURRENCY CHUNK_SUMMARY_CONCURRENCY; do
+for var in INDEXING_CONCURRENCY CHUNK_SUMMARY_CONCURRENCY LLM_REQUEST_TIMEOUT_SECS; do
   assert_not_contains "$(awk '/^write_env_file\(\) \{$/{on=1} on{print} on && /^\}$/{exit}' "${DEPLOY_DIR}/install.sh")" "$var" "9a: install.sh does not write ${var}"
 done
 assert_contains "$fold_block" '      OPENAI_API_KEY: ""' "9a: fold service clears OPENAI_API_KEY from env_file (Fold would also turn it on as an LLM)"
@@ -2843,6 +2845,7 @@ COVERED_ENV_ONLY_VARS=(
   INDEXING_MAX_FILE_BYTES
   INDEXING_CONCURRENCY
   CHUNK_SUMMARY_CONCURRENCY
+  LLM_REQUEST_TIMEOUT_SECS
   VOICE_BOT_URL
   VOICE_BOT_PUBLIC_URL
   ANTHROPIC_API_KEY
@@ -2904,11 +2907,22 @@ assert_not_contains "$entry_env" "PLAYER_ONE_SEED_PASSWORD=" "12b: fold entrypoi
 assert_not_contains "$entry_env" "FOLD_TOKEN=" "12b: fold entrypoint unsets FOLD_TOKEN after mapping"
 assert_not_contains "$entry_env" "PLAYER_ONE_GATEWAY_TOKEN=" "12b: fold entrypoint unsets PLAYER_ONE_GATEWAY_TOKEN after mapping"
 set +e
-entry_env="$(run_entry FOLD_TOKEN=fold_dotenv99_good GOOGLE_API_KEY=gk_good INDEXING_MAX_FILE_BYTES=5242880)" # secret-scan-ok: fake test value
+entry_env="$(run_entry FOLD_TOKEN=fold_dotenv99_good GOOGLE_API_KEY=gk_good INDEXING_MAX_FILE_BYTES=5242880 INDEXING_CONCURRENCY= CHUNK_SUMMARY_CONCURRENCY= LLM_REQUEST_TIMEOUT_SECS=)" # secret-scan-ok: fake test value
 rc=$?
 set -e
 assert_eq "$rc" "0" "12b: fold entrypoint starts with custom INDEXING_MAX_FILE_BYTES"
 assert_contains "$entry_env" "INDEXING_MAX_FILE_BYTES=5242880" "12b: fold entrypoint preserves custom INDEXING_MAX_FILE_BYTES from .env"
+for var in INDEXING_CONCURRENCY CHUNK_SUMMARY_CONCURRENCY LLM_REQUEST_TIMEOUT_SECS; do
+  assert_not_contains "$entry_env" "${var}=" "12b: fold entrypoint unsets empty ${var}"
+done
+set +e
+entry_env="$(run_entry FOLD_TOKEN=fold_dotenv99_good GOOGLE_API_KEY=gk_good INDEXING_CONCURRENCY=1 CHUNK_SUMMARY_CONCURRENCY=2 LLM_REQUEST_TIMEOUT_SECS=300)" # secret-scan-ok: fake test value
+rc=$?
+set -e
+assert_eq "$rc" "0" "12b: fold entrypoint starts with custom concurrency and LLM timeout"
+assert_contains "$entry_env" "INDEXING_CONCURRENCY=1" "12b: fold entrypoint preserves INDEXING_CONCURRENCY from .env"
+assert_contains "$entry_env" "CHUNK_SUMMARY_CONCURRENCY=2" "12b: fold entrypoint preserves CHUNK_SUMMARY_CONCURRENCY from .env"
+assert_contains "$entry_env" "LLM_REQUEST_TIMEOUT_SECS=300" "12b: fold entrypoint preserves LLM_REQUEST_TIMEOUT_SECS from .env"
 
 # 12b2. start.sh compose bootstrap defaults Fold wiring when absent from .env,
 #       preserves explicit .env values, clears Fold embedding keys, and refuses
@@ -2971,6 +2985,7 @@ if [[ "${1:-}" == "compose" ]]; then
       PLAYER_ONE_CONTENT_URL PLAYER_ONE_CONTENT_HOST \
       PLAYER_ONE_ROUTER_URL PLAYER_ONE_ROUTER_HOST \
       SEARCH_INDEXER_API_KEY GOOGLE_API_KEY OPENROUTER_API_KEY OLLAMA_URL \
+      INDEXING_CONCURRENCY CHUNK_SUMMARY_CONCURRENCY LLM_REQUEST_TIMEOUT_SECS \
       ANTHROPIC_API_KEY OPENAI_API_KEY \
       TELEGRAM_BOT_TOKEN DISCORD_BOT_TOKEN SLACK_BOT_TOKEN SLACK_APP_TOKEN \
       VOICE_BOT_URL VOICE_BOT_PUBLIC_URL VOICE_BOT_LOG_LEVEL \
@@ -3007,6 +3022,9 @@ HOSTILE_ENV=(
   GOOGLE_API_KEY=evil-gemini-key # secret-scan-ok: fake test value
   OPENROUTER_API_KEY=evil-openrouter-key # secret-scan-ok: fake test value
   OLLAMA_URL=http://evil-ollama.example:11434
+  INDEXING_CONCURRENCY=99
+  CHUNK_SUMMARY_CONCURRENCY=99
+  LLM_REQUEST_TIMEOUT_SECS=999
   ANTHROPIC_API_KEY=evil-anthropic-key # secret-scan-ok: fake test value
   OPENAI_API_KEY=evil-openai-key # secret-scan-ok: fake test value
   TELEGRAM_BOT_TOKEN=evil-tg
@@ -3042,6 +3060,7 @@ assert_clean_compose_env() {
     "PLAYER_ONE_CONTENT_URL=" "PLAYER_ONE_CONTENT_HOST=" \
     "PLAYER_ONE_ROUTER_URL=" "PLAYER_ONE_ROUTER_HOST=" \
     "SEARCH_INDEXER_API_KEY=" "GOOGLE_API_KEY=" "OPENROUTER_API_KEY=" "OLLAMA_URL=" \
+    "INDEXING_CONCURRENCY=" "CHUNK_SUMMARY_CONCURRENCY=" "LLM_REQUEST_TIMEOUT_SECS=" \
     "ANTHROPIC_API_KEY=" "OPENAI_API_KEY=" \
     "TELEGRAM_BOT_TOKEN=" "DISCORD_BOT_TOKEN=" "SLACK_BOT_TOKEN=" "SLACK_APP_TOKEN=" \
     "VOICE_BOT_URL=" "VOICE_BOT_PUBLIC_URL=" "VOICE_BOT_LOG_LEVEL=" \
@@ -3194,6 +3213,9 @@ colima_port_install() {
   local extra_flags=()
   if [[ "${COL_SKIP_SMOKE:-0}" == "1" ]]; then
     extra_flags+=(--skip-smoke)
+  fi
+  if [[ "${COL_ALLOW_REMOTE_DOCKER:-0}" == "1" ]]; then
+    extra_flags+=(--allow-remote-docker)
   fi
   rm -f "${COL_STATE}/colima.log" "${COL_STATE}/curl.log" "${COL_STATE}/smoke.log"
   env -u DOCKER_HOST PATH="${COL_BIN}:$PATH" STUB_DOCKER_STATE="$COL_STATE" \
@@ -3349,7 +3371,7 @@ assert_eq "$([[ -e "${COL_STATE}/smoke.log" ]] && echo ran || echo skipped)" "sk
 
 COL_DH_NO_DIR="${WORK_ROOT}/colima-dhost-no"
 set +e
-out="$(colima_port_install macos "$COL_DH_NO_DIR" env \
+out="$(COL_ALLOW_REMOTE_DOCKER=1 colima_port_install macos "$COL_DH_NO_DIR" env \
   DOCKER_HOST="ssh://remote.example.com" \
   STUB_DOCKER_OS="Ubuntu 24.04 LTS" STUB_DOCKER_CONTEXT="colima" STUB_DOCKER_NAME="remote-linux" \
   STUB_PS_SERVICES="traefik ui gateway search-indexer fold qdrant" \
@@ -3438,7 +3460,15 @@ fi
 shift
 case "$*" in
   "stop fold qdrant") rm -f "${S}/fold-up"; exit 0 ;;
-  "up -d") [[ "${STUB_SW_FOLD_STAYS_DOWN:-0}" == "1" ]] || touch "${S}/fold-up"; mkdir -p "${S}/volumes/arc_qdrant-data"; exit 0 ;;
+  "up -d")
+    if [[ "${STUB_SW_UP_FAIL:-0}" == "1" ]]; then
+      echo "stub: docker compose up -d failed" >&2
+      exit 1
+    fi
+    [[ "${STUB_SW_FOLD_STAYS_DOWN:-0}" == "1" ]] || touch "${S}/fold-up"
+    mkdir -p "${S}/volumes/arc_qdrant-data"
+    exit 0
+    ;;
   "exec -T fold curl -sf --max-time 10 http://127.0.0.1:3030/health") [[ -e "${S}/fold-up" ]]; exit $? ;;
   "exec -T fold sh -c "*)
     [[ -e "${S}/fold-up" ]] || exit 1
@@ -3903,6 +3933,15 @@ set -e
 assert_eq "$rc" "1" "10j: Fold not coming back fails the switch"
 assert_contains "$out" "Fold did not come back" "10j: the failure says so"
 assert_contains "$out" "./upgrade.sh --rebuild-embeddings" "10j: the failure names the rebuild"
+
+# 10j2. A failed `docker compose up -d` during switch still prints the rebuild hint.
+sw_setup
+set +e
+out="$(STUB_SW_UP_FAIL=1 sw_run --switch-embedding-provider --fold-ollama-url http://ollama.test:11434 --yes </dev/null)"; rc=$?
+set -e
+assert_eq "$rc" "1" "10j2: failed compose up -d fails the switch with exit 1"
+assert_contains "$out" "containers did not start or Fold did not come back" "10j2: failed compose up -d explains start failure"
+assert_contains "$out" "./upgrade.sh --rebuild-embeddings" "10j2: failed compose up -d prints rebuild hint"
 
 # 10m. Fold refusing the token (401): stop, never "0 projects".
 sw_setup
@@ -4818,6 +4857,267 @@ PY
   assert_eq "$ttou_rc" "0" "11h: run_in_own_pgrp completes without hanging under stty tostop"
   assert_contains "$ttou_out" "TTOU_WRITE_OK" "11h: background process group writes to tty cleanly with SIGTTOU ignored"
 fi
+
+# ============================================================================
+# 13. Remote Docker endpoint refusal across install.sh, upgrade.sh, restore.sh
+# ============================================================================
+
+echo "=== 13. Remote Docker endpoint refusal ==="
+
+RMD_BIN="${WORK_ROOT}/rmd-bin"
+RMD_STATE="${WORK_ROOT}/rmd-state"
+make_docker_stub "$RMD_BIN" "$RMD_STATE"
+
+# --help lists --allow-remote-docker in all three scripts.
+for script in install.sh upgrade.sh restore.sh; do
+  help_out="$("${DEPLOY_DIR}/${script}" --help 2>&1)"
+  assert_contains "$help_out" "--allow-remote-docker" "13a: ${script} --help lists --allow-remote-docker"
+done
+
+# Prepare an install dir and backup dir for upgrade.sh and restore.sh dry-run checks.
+RMD_INST="${WORK_ROOT}/rmd-inst"
+mkdir -p "${RMD_STATE}/volumes/arc_player-one-home/vault-keys" \
+  "${RMD_STATE}/volumes/arc_player-one-state" \
+  "${RMD_STATE}/volumes/arc_fold-data" \
+  "${RMD_STATE}/volumes/arc_qdrant-data"
+printf '{"key":"v1"}\n' > "${RMD_STATE}/volumes/arc_player-one-home/vault-keys/keyring.json"
+printf 'db\n' > "${RMD_STATE}/volumes/arc_player-one-state/vault.db"
+printf 'fold\n' > "${RMD_STATE}/volumes/arc_fold-data/fold.db"
+printf 'qdrant\n' > "${RMD_STATE}/volumes/arc_qdrant-data/col.bin"
+
+env -u DOCKER_HOST PATH="${RMD_BIN}:$PATH" STUB_DOCKER_STATE="$RMD_STATE" \
+  ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  "${DEPLOY_DIR}/install.sh" --non-interactive --skip-smoke --no-voice "${PROV[@]}" \
+    --version v4.1.0 --dir "$RMD_INST" --tarball-url "file://${TGZ_410}" \
+    --username "admin" --password-file "$PW_FILE" --url "http://localhost:8080" >/dev/null 2>&1
+
+RMD_BKP_PARENT="${WORK_ROOT}/rmd-backups"
+env -u DOCKER_HOST PATH="${RMD_BIN}:$PATH" STUB_DOCKER_STATE="$RMD_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  "${RMD_INST}/upgrade.sh" v4.2.0 --backup --backup-dir "$RMD_BKP_PARENT" --skip-smoke \
+    --tarball-url "file://${TGZ_420}" >/dev/null 2>&1
+RMD_BKP="$(find "$RMD_BKP_PARENT" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+
+rmd_run_install() {
+  local extra=("$@")
+  local target_dir="${WORK_ROOT}/rmd-fresh-${RANDOM}"
+  PATH="${RMD_BIN}:$PATH" STUB_DOCKER_STATE="$RMD_STATE" \
+    ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+    "${DEPLOY_DIR}/install.sh" --dry-run --non-interactive --install-docker --os linux --no-voice "${PROV[@]}" \
+      --version v4.1.0 --dir "$target_dir" --tarball-url "file://${TGZ_410}" \
+      --username "admin" --password-file "$PW_FILE" --url "http://localhost:8080" "${extra[@]}" 2>&1
+}
+
+rmd_run_upgrade() {
+  local extra=("$@")
+  PATH="${RMD_BIN}:$PATH" STUB_DOCKER_STATE="$RMD_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
+    "${RMD_INST}/upgrade.sh" v4.2.0 --dry-run --no-backup --dir "$RMD_INST" \
+      --tarball-url "file://${TGZ_420}" "${extra[@]}" 2>&1
+}
+
+rmd_run_restore() {
+  local extra=("$@")
+  PATH="${RMD_BIN}:$PATH" STUB_DOCKER_STATE="$RMD_STATE" \
+    "${RMD_INST}/restore.sh" "$RMD_BKP" --dry-run --yes --dir "$RMD_INST" "${extra[@]}" 2>&1
+}
+
+# 13b. Local endpoints pass across all three scripts.
+for ep in \
+  "unix:///var/run/docker.sock" \
+  "unix:///Users/test/.colima/default/docker.sock" \
+  "npipe:////./pipe/docker_engine" \
+  "tcp://127.0.0.1:2375" \
+  "tcp://localhost:2375" \
+  "tcp://[::1]:2375"; do
+  set +e
+  out="$(DOCKER_HOST="$ep" rmd_run_install)"; rc=$?
+  set -e
+  assert_eq "$rc" "0" "13b: install.sh allows local endpoint ${ep}"
+  set +e
+  out="$(DOCKER_HOST="$ep" rmd_run_upgrade)"; rc=$?
+  set -e
+  assert_eq "$rc" "0" "13b: upgrade.sh allows local endpoint ${ep}"
+  set +e
+  out="$(DOCKER_HOST="$ep" rmd_run_restore)"; rc=$?
+  set -e
+  assert_eq "$rc" "0" "13b: restore.sh allows local endpoint ${ep}"
+done
+
+# 13c. Remote DOCKER_HOST endpoints are refused without leaking credentials, and pass with --allow-remote-docker.
+RMD_REMOTE_SPECS=(
+  "ssh://user@host|ssh://host|user@"
+  "ssh://alice:topsecret@prod.example.com:2222|ssh://prod.example.com|topsecret" # secret-scan-ok: fake test credential URL
+  "tcp://10.0.0.5:2376|tcp://10.0.0.5|"
+)
+for spec in "${RMD_REMOTE_SPECS[@]}"; do
+  IFS='|' read -r ep expected_safe forbidden_secret <<< "$spec"
+
+  for kind in install upgrade restore; do
+    set +e
+    case "$kind" in
+      install) out="$(DOCKER_HOST="$ep" rmd_run_install)"; rc=$? ;;
+      upgrade) out="$(DOCKER_HOST="$ep" rmd_run_upgrade)"; rc=$? ;;
+      restore) out="$(DOCKER_HOST="$ep" rmd_run_restore)"; rc=$? ;;
+    esac
+    set -e
+    assert_eq "$rc" "1" "13c: ${kind}.sh refuses remote DOCKER_HOST ${ep}"
+    assert_contains "$out" "$expected_safe" "13c: ${kind}.sh names safe endpoint ${expected_safe}"
+    assert_contains "$out" "--allow-remote-docker" "13c: ${kind}.sh explains --allow-remote-docker"
+    if [[ -n "$forbidden_secret" ]]; then
+      assert_not_contains "$out" "$forbidden_secret" "13c: ${kind}.sh does not leak credentials from ${ep}"
+    fi
+
+    set +e
+    case "$kind" in
+      install) out="$(DOCKER_HOST="$ep" rmd_run_install --allow-remote-docker)"; rc=$? ;;
+      upgrade) out="$(DOCKER_HOST="$ep" rmd_run_upgrade --allow-remote-docker)"; rc=$? ;;
+      restore) out="$(DOCKER_HOST="$ep" rmd_run_restore --allow-remote-docker)"; rc=$? ;;
+    esac
+    set -e
+    assert_eq "$rc" "0" "13c: ${kind}.sh allows ${ep} with --allow-remote-docker"
+  done
+done
+
+# 13d. Remote Docker context endpoint (DOCKER_HOST unset) is refused, and passes with --allow-remote-docker.
+for kind in install upgrade restore; do
+  set +e
+  case "$kind" in
+    install) out="$(unset DOCKER_HOST; STUB_DOCKER_CONTEXT_HOST="ssh://ops@ctx-remote.example.com" rmd_run_install)"; rc=$? ;;
+    upgrade) out="$(unset DOCKER_HOST; STUB_DOCKER_CONTEXT_HOST="ssh://ops@ctx-remote.example.com" rmd_run_upgrade)"; rc=$? ;;
+    restore) out="$(unset DOCKER_HOST; STUB_DOCKER_CONTEXT_HOST="ssh://ops@ctx-remote.example.com" rmd_run_restore)"; rc=$? ;;
+  esac
+  set -e
+  assert_eq "$rc" "1" "13d: ${kind}.sh refuses remote Docker context endpoint"
+  assert_contains "$out" "ssh://ctx-remote.example.com" "13d: ${kind}.sh names safe context endpoint"
+  assert_not_contains "$out" "ops@" "13d: ${kind}.sh strips user from context endpoint"
+  assert_contains "$out" "--allow-remote-docker" "13d: ${kind}.sh explains --allow-remote-docker for remote context"
+
+  set +e
+  case "$kind" in
+    install) out="$(unset DOCKER_HOST; STUB_DOCKER_CONTEXT_HOST="ssh://ops@ctx-remote.example.com" rmd_run_install --allow-remote-docker)"; rc=$? ;;
+    upgrade) out="$(unset DOCKER_HOST; STUB_DOCKER_CONTEXT_HOST="ssh://ops@ctx-remote.example.com" rmd_run_upgrade --allow-remote-docker)"; rc=$? ;;
+    restore) out="$(unset DOCKER_HOST; STUB_DOCKER_CONTEXT_HOST="ssh://ops@ctx-remote.example.com" rmd_run_restore --allow-remote-docker)"; rc=$? ;;
+  esac
+  set -e
+  assert_eq "$rc" "0" "13d: ${kind}.sh allows remote Docker context with --allow-remote-docker"
+done
+
+# 13e. Refusal happens before install.sh creates the install directory.
+RMD_UNTOUCHED="${WORK_ROOT}/rmd-never-created"
+set +e
+out="$(DOCKER_HOST="tcp://10.0.0.5:2376" PATH="${RMD_BIN}:$PATH" STUB_DOCKER_STATE="$RMD_STATE" \
+  ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  "${DEPLOY_DIR}/install.sh" --non-interactive --skip-smoke --no-voice "${PROV[@]}" \
+    --version v4.1.0 --dir "$RMD_UNTOUCHED" --tarball-url "file://${TGZ_410}" \
+    --username "admin" --password-file "$PW_FILE" --url "http://localhost:8080" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "13e: install.sh refuses remote Docker on real run"
+assert_eq "$([[ -e "$RMD_UNTOUCHED" ]] && echo exists || echo absent)" "absent" "13e: install.sh changes nothing on disk when remote Docker is refused"
+
+# 13f. --allow-remote-docker forwarding across delegation hops:
+#      install.sh --upgrade -> upgrade.sh, interactive install.sh -> upgrade.sh,
+#      older installed upgrade.sh (without flag support), and upgrade.sh --restore -> restore.sh.
+RMD_HOP_NEW="${WORK_ROOT}/rmd-hop-new"
+mkdir -p "$RMD_HOP_NEW"
+printf 'ARC_VERSION=4.1.0\n' > "${RMD_HOP_NEW}/.env"
+cat > "${RMD_HOP_NEW}/upgrade.sh" <<'STUB'
+#!/usr/bin/env bash
+# supports --allow-remote-docker
+printf '%s\n' "$@" > "${STUB_ARGV_OUT:?}"
+exit 0
+STUB
+chmod +x "${RMD_HOP_NEW}/upgrade.sh"
+
+# Hop 1: install.sh --upgrade -> upgrade.sh (new installed upgrade.sh)
+RMD_ARGV_1="${WORK_ROOT}/rmd-argv-1.log"
+set +e
+out="$(DOCKER_HOST="ssh://user@host" PATH="${RMD_BIN}:$PATH" STUB_DOCKER_STATE="$RMD_STATE" \
+  STUB_ARGV_OUT="$RMD_ARGV_1" ARC_INSTALL_OS_OVERRIDE=linux \
+  "${DEPLOY_DIR}/install.sh" --upgrade v4.2.0 --dir "$RMD_HOP_NEW" --allow-remote-docker 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "13f: install.sh --upgrade delegates to upgrade.sh with --allow-remote-docker"
+assert_contains "$(cat "$RMD_ARGV_1" 2>/dev/null || true)" "--allow-remote-docker" "13f: install.sh --upgrade forwards --allow-remote-docker to upgrade.sh argv"
+
+# Hop 2: interactive install.sh newer-version prompt -> upgrade.sh (new installed upgrade.sh)
+if command -v python3 >/dev/null 2>&1 && [[ -f "${WORK_ROOT}/pty-drive.py" ]]; then
+  RMD_ARGV_2="${WORK_ROOT}/rmd-argv-2.log"
+  rm -f "$RMD_ARGV_2"
+  hop2_cmd="DOCKER_HOST='ssh://user@host' PATH='${RMD_BIN}:$PATH' STUB_DOCKER_STATE='${RMD_STATE}' STUB_ARGV_OUT='${RMD_ARGV_2}' ARC_INSTALL_OS_OVERRIDE=linux '${DEPLOY_DIR}/install.sh' --version v4.2.0 --dir '${RMD_HOP_NEW}' --allow-remote-docker"
+  set +e
+  out="$(python3 "${WORK_ROOT}/pty-drive.py" wait 5 '[["Run the upgrade now (a backup will be offered first)? [Y/n] ","y\n"]]' "$hop2_cmd" 2>&1)"
+  rc=$?
+  set -e
+  assert_eq "$rc" "0" "13f2: interactive install.sh delegates to upgrade.sh with --allow-remote-docker"
+  assert_contains "$(cat "$RMD_ARGV_2" 2>/dev/null || true)" "--allow-remote-docker" "13f2: interactive install.sh forwards --allow-remote-docker to upgrade.sh argv"
+fi
+
+# Older installed upgrade.sh that does NOT support --allow-remote-docker:
+# must NOT receive the flag (would die with "Unknown option"), and prints a plain note.
+RMD_HOP_OLD="${WORK_ROOT}/rmd-hop-old"
+mkdir -p "$RMD_HOP_OLD"
+printf 'ARC_VERSION=4.1.0\n' > "${RMD_HOP_OLD}/.env"
+cat > "${RMD_HOP_OLD}/upgrade.sh" <<'STUB'
+#!/usr/bin/env bash
+for a in "$@"; do
+  case "$a" in
+    --allow-*)
+      echo "Unknown option: $a" >&2
+      exit 2
+      ;;
+  esac
+done
+printf '%s\n' "$@" > "${STUB_ARGV_OUT:?}"
+exit 0
+STUB
+chmod +x "${RMD_HOP_OLD}/upgrade.sh"
+
+RMD_ARGV_OLD1="${WORK_ROOT}/rmd-argv-old1.log"
+set +e
+out="$(DOCKER_HOST="ssh://user@host" PATH="${RMD_BIN}:$PATH" STUB_DOCKER_STATE="$RMD_STATE" \
+  STUB_ARGV_OUT="$RMD_ARGV_OLD1" ARC_INSTALL_OS_OVERRIDE=linux \
+  "${DEPLOY_DIR}/install.sh" --upgrade v4.2.0 --dir "$RMD_HOP_OLD" --allow-remote-docker 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "13f3: install.sh --upgrade succeeds against older upgrade.sh without --allow-remote-docker"
+assert_not_contains "$(cat "$RMD_ARGV_OLD1" 2>/dev/null || true)" "--allow-remote-docker" "13f3: older upgrade.sh does not receive --allow-remote-docker"
+assert_contains "$out" "remote-Docker check starts with the next upgrade" "13f3: install.sh --upgrade prints note when installed upgrade.sh lacks --allow-remote-docker"
+
+if command -v python3 >/dev/null 2>&1 && [[ -f "${WORK_ROOT}/pty-drive.py" ]]; then
+  RMD_ARGV_OLD2="${WORK_ROOT}/rmd-argv-old2.log"
+  rm -f "$RMD_ARGV_OLD2"
+  hop_old2_cmd="DOCKER_HOST='ssh://user@host' PATH='${RMD_BIN}:$PATH' STUB_DOCKER_STATE='${RMD_STATE}' STUB_ARGV_OUT='${RMD_ARGV_OLD2}' ARC_INSTALL_OS_OVERRIDE=linux '${DEPLOY_DIR}/install.sh' --version v4.2.0 --dir '${RMD_HOP_OLD}' --allow-remote-docker"
+  set +e
+  out="$(python3 "${WORK_ROOT}/pty-drive.py" wait 5 '[["Run the upgrade now (a backup will be offered first)? [Y/n] ","y\n"]]' "$hop_old2_cmd" 2>&1)"
+  rc=$?
+  set -e
+  assert_eq "$rc" "0" "13f3: interactive install.sh succeeds against older upgrade.sh without --allow-remote-docker"
+  assert_not_contains "$(cat "$RMD_ARGV_OLD2" 2>/dev/null || true)" "--allow-remote-docker" "13f3: older upgrade.sh does not receive --allow-remote-docker on interactive hop"
+  assert_contains "$out" "remote-Docker check starts with the next upgrade" "13f3: interactive install.sh prints note when installed upgrade.sh lacks --allow-remote-docker"
+fi
+
+# Hop 3: upgrade.sh --restore -> restore.sh
+RMD_HOP_RESTORE="${WORK_ROOT}/rmd-hop-restore"
+RMD_HOP_BKP="${WORK_ROOT}/rmd-hop-bkp"
+mkdir -p "$RMD_HOP_RESTORE" "$RMD_HOP_BKP"
+printf 'ARC_VERSION=4.2.0\n' > "${RMD_HOP_RESTORE}/.env"
+printf 'ARC_VERSION=4.1.0\n' > "${RMD_HOP_BKP}/manifest.env"
+cat > "${RMD_HOP_RESTORE}/restore.sh" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$@" > "${STUB_ARGV_OUT:?}"
+exit 0
+STUB
+chmod +x "${RMD_HOP_RESTORE}/restore.sh"
+
+RMD_ARGV_3="${WORK_ROOT}/rmd-argv-3.log"
+set +e
+out="$(DOCKER_HOST="ssh://user@host" PATH="${RMD_BIN}:$PATH" STUB_DOCKER_STATE="$RMD_STATE" \
+  STUB_ARGV_OUT="$RMD_ARGV_3" ARC_UPGRADE_SKIP_NOTES_API=1 \
+  "${DEPLOY_DIR}/upgrade.sh" v4.1.0 --restore "$RMD_HOP_BKP" --dir "$RMD_HOP_RESTORE" --allow-remote-docker 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "13g: upgrade.sh --restore delegates to restore.sh with --allow-remote-docker"
+assert_contains "$(cat "$RMD_ARGV_3" 2>/dev/null || true)" "--allow-remote-docker" "13g: upgrade.sh --restore forwards --allow-remote-docker to restore.sh argv"
 
 echo
 echo "Unit test summary: ${PASS} passed, ${FAIL} failed"

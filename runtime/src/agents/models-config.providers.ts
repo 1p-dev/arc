@@ -12,8 +12,8 @@ import {
 } from "./amazon-bedrock-region.js";
 import { hasAnthropicVertexAvailableAuth } from "./anthropic-vertex-provider.js";
 import { ensureAuthProfileStore, listProfilesForProvider } from "./auth-profiles.js";
-import { accountUsableInArc } from "./auth-profiles/account-use-refusal.js";
 import { environmentReferenceOf } from "./auth-profiles/credential-state.js";
+import { resolveUsableAuthProfileOrder } from "./auth-profiles/order.js";
 import { bedrockHostCredentialsEnabled } from "./aws-credentials.js";
 import { normalizeGoogleModelId, normalizeXaiModelId } from "./model-id-normalization.js";
 import { normalizeProviderIdForAuth } from "./provider-id.js";
@@ -215,10 +215,13 @@ function resolveApiKeyFromProfiles(params: {
   provider: string;
   store: ReturnType<typeof ensureAuthProfileStore>;
 }): ProfileApiKeyResolution | undefined {
-  // An account off in Arc lends no key to the provider's catalogue entry or its discovery (T-1206).
-  const ids = listProfilesForProvider(params.store, params.provider).filter((id) =>
-    accountUsableInArc(params.store, id),
-  );
+  // Use the provider's account order, skipping accounts that are off in Arc, paused in a router,
+  // operator-disabled, suspended, or cooling down.
+  const ids = resolveUsableAuthProfileOrder({
+    store: params.store,
+    provider: params.provider,
+    ignorePoolFence: true,
+  });
   for (const id of ids) {
     const resolved = resolveApiKeyFromCredential(params.store.profiles[id]);
     if (resolved) {
@@ -635,8 +638,13 @@ export async function resolveImplicitProviders(params: ImplicitProviderParams): 
     return { apiKey: undefined, discoveryApiKey: undefined };
   };
   const resolveProviderAuth: ProviderAuthResolver = (provider: string, options?: { oauthMarker?: string }) => {
-    // An account off in Arc lends no key or sign-in to the provider's catalogue entry or its discovery (T-1206).
-    const ids = listProfilesForProvider(authStore, provider).filter((id) => accountUsableInArc(authStore, id));
+    // Use the provider's account order, skipping accounts that are off in Arc, paused in a router,
+    // operator-disabled, suspended, or cooling down.
+    const ids = resolveUsableAuthProfileOrder({
+      store: authStore,
+      provider,
+      ignorePoolFence: true,
+    });
     let oauthCandidate:
       | {
           apiKey: string | undefined;

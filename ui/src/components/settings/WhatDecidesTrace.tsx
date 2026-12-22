@@ -1,4 +1,4 @@
-import { CheckCircle2, Circle, Layers, SkipForward, TriangleAlert } from "lucide-react";
+import { CheckCircle2, Circle, Info, Layers, SkipForward, TriangleAlert } from "lucide-react";
 import { Link, useInRouterContext } from "react-router-dom";
 import { MODEL_LIST_CONTAINER, MODEL_ROW_DIVIDER } from "@/components/model-row-surface";
 import { Notice, NoticeText, NoticeTitle } from "@/components/ui/notice";
@@ -34,7 +34,8 @@ export function WhatDecidesTrace({
     Boolean(trace.winningModelLabel) &&
     !trace.poolChatDisabled &&
     trace.activePoolExists &&
-    !trace.poolStoreUnavailableFenced;
+    !trace.poolStoreUnavailableFenced &&
+    !trace.poolRefused;
   const resolvedPoolHref =
     trace.activePoolExists && !trace.poolStoreUnavailableFenced ? poolHref : "/admin/accounts";
 
@@ -70,7 +71,7 @@ export function WhatDecidesTrace({
                     <span className="truncate">{trace.activePoolName}</span>
                   )}
                 </span>
-                {trace.poolStoreUnavailableFenced ? (
+                {trace.poolStoreUnavailableFenced || (trace.poolRefused && !trace.activePoolExists) ? (
                   <span
                     data-what-decides-pool-source="unavailable"
                     className={cn(
@@ -118,6 +119,23 @@ export function WhatDecidesTrace({
               {trace.activePoolReason}
             </p>
           ) : null}
+          {!failed && trace.poolConfirmationNote ? (
+            <p
+              className="flex items-start gap-1.5 text-xs text-foreground"
+              data-what-decides-pool-confirmation
+            >
+              <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[hsl(var(--status-warn))]" aria-hidden="true" />
+              <span className="min-w-0 break-words">{trace.poolConfirmationNote}</span>
+            </p>
+          ) : null}
+          {!failed && trace.poolSimulationNote ? (
+            <p
+              className="text-xs text-muted-foreground break-words"
+              data-what-decides-pool-simulation-note
+            >
+              {trace.poolSimulationNote}
+            </p>
+          ) : null}
           {stale && !loading && !failed ? (
             <p className="text-xs text-muted-foreground" data-what-decides-stale>
               Inputs changed — run simulation to refresh this trace.
@@ -150,9 +168,19 @@ export function WhatDecidesTrace({
               <TriangleAlert aria-hidden="true" />
               <NoticeTitle>Pool settings unavailable</NoticeTitle>
               <NoticeText>
-                {trace.activePoolExists
-                  ? "Pool settings could not be read, so this context is fenced to an empty Default Pool until the store recovers."
-                  : "Pool settings could not be read, so chat paused until the store recovers."}
+                {trace.poolRefusalReason ??
+                  (trace.activePoolExists
+                    ? "Pool settings could not be read, so this context is fenced to an empty Default Pool until the store recovers."
+                    : "Pool settings could not be read, so chat paused until the store recovers.")}
+              </NoticeText>
+            </Notice>
+          ) : trace.poolRefused && !trace.activePoolExists ? (
+            <Notice tone="warning" accent role="status" data-what-decides-refused-pool>
+              <TriangleAlert aria-hidden="true" />
+              <NoticeTitle>Pool unavailable</NoticeTitle>
+              <NoticeText>
+                {trace.poolRefusalReason ??
+                  "This account pool is unavailable, so nothing runs until another pool is chosen."}
               </NoticeText>
             </Notice>
           ) : !trace.activePoolExists ? (
@@ -173,6 +201,7 @@ export function WhatDecidesTrace({
           >
             {trace.steps.map((step, index) => {
               const isWon = step.state === "won";
+              const isStopped = step.state === "stopped";
               const isNotReached = step.state === "not_reached";
               return (
                 <li
@@ -184,9 +213,11 @@ export function WhatDecidesTrace({
                     MODEL_ROW_DIVIDER,
                     isWon
                       ? "bg-[color-mix(in_srgb,hsl(var(--primary))_6%,hsl(var(--card)))] shadow-[inset_0_0_0_1.5px_hsl(var(--ring)/0.35)]"
-                      : isNotReached
-                        ? "bg-[color-mix(in_srgb,hsl(var(--muted))_45%,hsl(var(--card)))]"
-                        : "bg-card",
+                      : isStopped
+                        ? "bg-[color-mix(in_srgb,hsl(var(--status-warn))_8%,hsl(var(--card)))] shadow-[inset_0_0_0_1.5px_hsl(var(--status-warn)/0.35)]"
+                        : isNotReached
+                          ? "bg-[color-mix(in_srgb,hsl(var(--muted))_45%,hsl(var(--card)))]"
+                          : "bg-card",
                   )}
                 >
                   <div className="min-w-0 flex-1 space-y-0.5">
@@ -202,7 +233,9 @@ export function WhatDecidesTrace({
                           "inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full [corner-shape:round] text-[10px] font-semibold tabular-nums",
                           isWon
                             ? "bg-[color-mix(in_srgb,hsl(var(--primary))_14%,hsl(var(--card)))] text-foreground shadow-[inset_0_0_0_1px_hsl(var(--ring)/0.3)]"
-                            : "bg-[hsl(var(--button-hover))] text-[hsl(var(--admin-row-foreground))] shadow-[inset_0_0_0_1px_hsl(var(--button-border)/0.5)]",
+                            : isStopped
+                              ? "bg-[color-mix(in_srgb,hsl(var(--status-warn))_16%,hsl(var(--card)))] text-foreground shadow-[inset_0_0_0_1px_hsl(var(--status-warn)/0.35)]"
+                              : "bg-[hsl(var(--button-hover))] text-[hsl(var(--admin-row-foreground))] shadow-[inset_0_0_0_1px_hsl(var(--button-border)/0.5)]",
                         )}
                       >
                         {index + 1}
@@ -221,6 +254,17 @@ export function WhatDecidesTrace({
                       >
                         <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
                         Won
+                      </span>
+                    ) : isStopped ? (
+                      <span
+                        data-trace-stopped-badge
+                        className={cn(
+                          "inline-flex items-center gap-1 rounded-full [corner-shape:round] px-2 py-0.5 text-[10px] font-semibold",
+                          availabilityToneClasses("automatic"),
+                        )}
+                      >
+                        <TriangleAlert className="h-3 w-3" aria-hidden="true" />
+                        Stopped
                       </span>
                     ) : isNotReached ? (
                       <span className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground">

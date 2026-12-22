@@ -13,10 +13,22 @@
 import * as fsp from "node:fs/promises";
 import * as path from "node:path";
 import { relativeWithin } from "../../../canon/paths.js";
+import { runTasksWithConcurrency } from "../../../utils/run-with-concurrency.js";
 import { mayDeclareLinks, readSkillLinksFromFrontmatter } from "../pairings/links.js";
 import { overrideChain, pickWinner } from "./precedence.js";
 import { computeSourceSignature, sameRootDirStamp, scanSourceRoot, statSourceRoot, type RootDirStamp } from "./scan.js";
 import type { CatalogEntry, CatalogSnapshotFile, NoteHome, ResolveContext, SourceId, SourceScan } from "./types.js";
+
+function formatError(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+/**
+ * Sources validated at once on a warm boot. Their filesystem calls are bounded
+ * together by scan.ts's SCAN_MAX_FS_IN_FLIGHT, so this only keeps the number of
+ * half-built sources small; it is not the handle cap.
+ */
+const VALIDATE_SOURCE_CONCURRENCY = 16;
 
 /** Slow safety reconcile for unwatched in-place edits during dirty-only sweeps. */
 const DEFAULT_DIRTY_SWEEP_RECONCILE_MS = 60 * 60 * 1000;
@@ -336,24 +348,56 @@ export class SkillCatalog {
       }
     }
     const nowMs = Date.now();
-    for (const state of this.sources.values()) {
-      const stored = snap?.sources[state.key];
-      const liveRoot = await statSourceRoot(state.rootDir);
-      const liveSig = await computeSourceSignature(state.rootDir);
-      state.rootStamp = liveRoot;
-      state.dirty = false;
-      state.lastFullCheckAtMs = nowMs;
-      if (stored && stored.rootDir === state.rootDir && stored.signature === liveSig) {
-        state.signature = stored.signature;
-        state.entries = stored.entries;
-        state.noteHomes = new Map(Object.entries(stored.noteHomes));
+    // Sources validate concurrently, a few at a time; every filesystem call
+    // under them shares one in-flight bound (scan.ts, SCAN_MAX_FS_IN_FLIGHT).
+    // Each source touches only its own state, and the outcomes are collected
+    // in registration order, so reused/rescanned read as the sequential pass's.
+    const states = [...this.sources.values()];
+    const outcomes = await runTasksWithConcurrency({
+      tasks: states.map((state) => async (): Promise<"reused" | "rescanned" | "failed"> => {
+        const stored = snap?.sources[state.key];
+        try {
+          const [liveRoot, liveSig] = await Promise.all([
+            statSourceRoot(state.rootDir),
+            computeSourceSignature(state.rootDir),
+          ]);
+          if (stored && stored.rootDir === state.rootDir && stored.signature === liveSig) {
+            const noteHomes = new Map(Object.entries(stored.noteHomes));
+            state.signature = stored.signature;
+            state.entries = stored.entries;
+            state.noteHomes = noteHomes;
+            this.markChecked(state, liveRoot, nowMs);
+            return "reused";
+          }
+          await this.rescanForBoot(state, liveRoot, nowMs);
+          return "rescanned";
+        } catch {
+          // One source's failure (a damaged snapshot record, say) never fails
+          // the boot for the others. It gets a fresh scan, as a corrupt
+          // snapshot does; only if that fails too is it left empty and dirty
+          // for the sweep.
+          try {
+            await this.rescanForBoot(state, await statSourceRoot(state.rootDir), nowMs);
+            return "rescanned";
+          } catch (retryErr) {
+            state.dirty = true;
+            console.warn(
+              `[skill-catalog] source ${state.key} not loaded at boot, left for the sweep: ${formatError(retryErr)}`,
+            );
+            return "failed";
+          }
+        }
+      }),
+      limit: VALIDATE_SOURCE_CONCURRENCY,
+    });
+    states.forEach((state, index) => {
+      const outcome = outcomes.results[index];
+      if (outcome === "reused") {
         reused.push(state.key);
-      } else {
-        const scan = await scanSourceRoot(state.rootDir, state.ref);
-        this.applyScan(state, scan);
+      } else if (outcome === "rescanned") {
         rescanned.push(sourceIdOf(state));
       }
-    }
+    });
     this.reindex();
     if (rescanned.length > 0) {
       this.opts.onChange?.(rescanned);
@@ -363,6 +407,18 @@ export class SkillCatalog {
   }
 
   // ── Internals ──────────────────────────────────────────────────────────────
+
+  private markChecked(state: SourceState, liveRoot: RootDirStamp, nowMs: number): void {
+    state.rootStamp = liveRoot;
+    state.dirty = false;
+    state.lastFullCheckAtMs = nowMs;
+  }
+
+  private async rescanForBoot(state: SourceState, liveRoot: RootDirStamp, nowMs: number): Promise<void> {
+    const scan = await scanSourceRoot(state.rootDir, state.ref);
+    this.applyScan(state, scan);
+    this.markChecked(state, liveRoot, nowMs);
+  }
 
   private applyScan(state: SourceState, scan: SourceScan): void {
     state.signature = scan.signature;

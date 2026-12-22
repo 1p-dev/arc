@@ -3,6 +3,7 @@ import { isA2aHostedChat } from "../../a2a/conversation/admission.js";
 import { a2aHostedCrossing } from "../../a2a/conversation/hosted-turn.js";
 import { describeA2aExecutionRefusal, resolveA2aExecution } from "../../a2a/dispatch/remote-execution.js";
 import { openHarnessAgentChat } from "../../agents/agent-harness/open-chat.js";
+import { parseRequestedRunOn } from "../../agents/agent-harness/session-target-decision.js";
 import { isRegisteredAgentId, resolveDefaultAgentId } from "../../agents/agent-scope.js";
 import { isAuthorizedAcpSession } from "../../agents/harness-permissions/index.js";
 import type { AgentInternalEvent } from "../../agents/internal-events.js";
@@ -30,6 +31,7 @@ import {
 import { getSubagentRunByChildSessionKey } from "../../agents/subagent-registry.js";
 import { resolveRunWorkspaceDir } from "../../agents/workspace-run.js";
 import { appIsTheOperator, appProvenanceMayCommand, appSenderFields } from "../../apps/permissions/index.js";
+import type { ChainEntryHarness } from "../../canon/chain-entry.js";
 import { sessionIndexGetSessionId, sessionIndexOnStart } from "../../chat-catalog/session-index.js";
 import { recordExternalUserActivity } from "../../chat-catalog/store.js";
 import { agentCommandFromIngress } from "../../commands/agent.js";
@@ -165,6 +167,7 @@ import {
   recordAcceptedClientMessageIds,
   resolveIdempotencyTranscriptPath,
 } from "./client-message-idempotency.js";
+import { mayPickSessionPool } from "./pool-override-caller.js";
 import type { GatewayRequestHandlerOptions, GatewayRequestHandlers } from "./types.js";
 import { resolveDictationTurnUseContext } from "./voice-dictation.js";
 
@@ -548,6 +551,7 @@ export const agentHandlers: GatewayRequestHandlers = {
         autoModel?: true;
         poolId?: string | null;
         poolCoversChildren?: boolean;
+        runOn?: string | null;
       };
       to?: string;
       replyTo?: string;
@@ -791,8 +795,26 @@ export const agentHandlers: GatewayRequestHandlers = {
     // Auto rides the bag too and is not a sessions.patch key either: it marks
     // the new chat so its first turn asks the decision model for its model.
     let startOnAuto = false;
+    // Start-time-only per-chat harness selection (`runOn`); never passed to sessions.patch.
+    let startRunOn: ChainEntryHarness | undefined;
     {
-      const { skills: rawSkills, autoModel, ...raw } = request.sessionOverrides ?? {};
+      const { skills: rawSkills, autoModel, runOn: rawRunOn, ...raw } = request.sessionOverrides ?? {};
+      const parsedRunOn = parseRequestedRunOn(rawRunOn);
+      if (!parsedRunOn.ok) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, parsedRunOn.error));
+        return;
+      }
+      if (parsedRunOn.value !== undefined) {
+        if (!resolveSenderIsOwnerFromClient(client)) {
+          respond(
+            false,
+            undefined,
+            errorShape(ErrorCodes.INVALID_REQUEST, "runOn overrides are not authorized for this caller."),
+          );
+          return;
+        }
+        startRunOn = parsedRunOn.value;
+      }
       const skills = readStartSkills(rawSkills);
       if (!skills.ok) {
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, skills.message));
@@ -827,11 +849,10 @@ export const agentHandlers: GatewayRequestHandlers = {
           );
           return;
         }
-        // The account pool a chat starts on is stored as the operator's own choice (`poolAssignedBy: "operator"`),
-        // which the agent-side cross-payer guard in sessions.patch never second-guesses. So it takes a real owner/admin
-        // connection, not `client.internal.allowModelOverride`, which a plugin's own run can hold.
+        // The account pool a chat starts on is stored as the operator's own choice (`poolAssignedBy: "operator"`): only
+        // the owner's own connection, or the queue's dispatch of a row stamped on one (`pool-override-caller.ts`).
         const requestsPool = raw.poolId !== undefined || raw.poolCoversChildren !== undefined;
-        if (requestsPool && !resolveSenderIsOwnerFromClient(client)) {
+        if (requestsPool && !mayPickSessionPool(client)) {
           respond(
             false,
             undefined,
@@ -999,18 +1020,30 @@ export const agentHandlers: GatewayRequestHandlers = {
         ...(typeof sessionOverridesPatch?.thinkingLevel === "string"
           ? { effort: sessionOverridesPatch.thinkingLevel }
           : {}),
+        ...(startRunOn ? { requestedHarness: startRunOn } : {}),
+        ...(typeof sessionOverridesPatch?.poolId === "string" ? { poolId: sessionOverridesPatch.poolId } : {}),
       });
       if (harnessChat.kind === "refused") {
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, harnessChat.message));
         return;
       }
+    } else if (startRunOn) {
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.INVALID_REQUEST,
+          "sessionOverrides.runOn requires a sessionKey for an agent chat. Nothing was started.",
+        ),
+      );
+      return;
     }
     const requestedAcpSession =
       requestedSessionKeyRaw && isAcpSessionKey(requestedSessionKeyRaw)
         ? loadSessionEntry(requestedSessionKeyRaw)
         : undefined;
     const authorizedAcpSession = Boolean(
-      requestedAcpSession && isAuthorizedAcpSession(requestedAcpSession.canonicalKey, requestedAcpSession.entry),
+      requestedAcpSession && isAuthorizedAcpSession(requestedAcpSession.canonicalKey, requestedAcpSession.entry, cfg),
     );
 
     const agentIdRaw = typeof request.agentId === "string" ? request.agentId.trim() : "";

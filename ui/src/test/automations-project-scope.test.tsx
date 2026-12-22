@@ -11,7 +11,7 @@ const state = vi.hoisted(() => ({
   allProjects: false,
   selectedProjectId: "project-a",
   request: vi.fn(),
-  subscribe: vi.fn(() => () => undefined),
+  subscribe: vi.fn((_fn?: (ev: { type: string }) => void) => () => undefined),
 }));
 
 vi.mock("@/contexts/ProjectContext", () => ({
@@ -83,6 +83,7 @@ import {
   type AutomationsFeedScope,
   type AutomationTab,
 } from "@/hooks/useAutomationsFeed";
+import { useRecentRuns } from "@/hooks/useRecentRuns";
 import { DashboardHome } from "@/components/dashboard/DashboardHome";
 
 const gateway = {
@@ -370,5 +371,103 @@ describe("the infinite-scroll spinner", () => {
     await waitFor(() => expect(flowCalls).toBe(before + 1));
     await act(async () => { releasePage?.(); });
     await waitFor(() => expect(result.current.loadingMore).toBe(false));
+  });
+
+  it("does not flash loading or clear cards during a background refresh once a scope has loaded", async () => {
+    let releaseRefresh: (() => void) | null = null;
+    let jobCalls = 0;
+    let streamHandler: ((ev: { type: string }) => void) | null = null;
+    state.subscribe.mockImplementation((fn: (ev: { type: string }) => void) => {
+      streamHandler = fn;
+      return () => { streamHandler = null; };
+    });
+    state.request.mockImplementation(async (method: string) => {
+      if (method === "job.list") {
+        jobCalls += 1;
+        if (jobCalls > 2) {
+          await new Promise<void>((resolve) => { releaseRefresh = resolve; });
+        }
+        return {
+          ok: true,
+          payload: {
+            jobs: [{ id: "j1", title: "Release prep", status: "active", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }],
+            total: 1,
+          },
+        };
+      }
+      if (method === "flow.runs.list") return { ok: true, payload: { runs: [], total: 0 } };
+      if (method === "cron.runs") return { ok: true, payload: { entries: [], total: 0 } };
+      if (method === "cron.list") return { ok: true, payload: { jobs: [] } };
+      return { ok: true, payload: {} };
+    });
+
+    const { result } = renderHook(() => useAutomationsFeed("active", contextFeedScope()), { wrapper: Wrapper });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.cards).toHaveLength(1);
+
+    // Trigger an orchestration refresh and confirm loading never flips back to true.
+    act(() => {
+      streamHandler?.({ type: "job.updated" });
+    });
+    await waitFor(() => expect(releaseRefresh).not.toBeNull(), { timeout: 2500 });
+    expect(result.current.loading).toBe(false);
+    expect(result.current.cards).toHaveLength(1);
+    await act(async () => { releaseRefresh?.(); });
+  });
+});
+
+describe("recent runs cap reporting", () => {
+  it("reports capped and totalAvailable when cron.runs truncates inside the 24-hour window", async () => {
+    const now = Date.now();
+    state.request.mockImplementation(async (method: string) => {
+      if (method === "job.list") return { ok: true, payload: { jobs: [], total: 0 } };
+      if (method === "flow.runs.list") return { ok: true, payload: { runs: [], total: 0 } };
+      if (method === "cron.runs") {
+        return {
+          ok: true,
+          payload: {
+            entries: [
+              { ts: now - 60_000, jobId: "8ea58cd1-c061-489f-84ab-a4d92dd6f0f9", action: "finished", status: "ok", durationMs: 10, summary: "Restart check" },
+              { ts: now - 17 * 3_600_000, jobId: "698b76dc-d467-41cd-88fc-c0ddcc4454bf", action: "finished", status: "ok", durationMs: 8, summary: "Checkpoint" },
+            ],
+            total: 8745,
+            hasMore: true,
+          },
+        };
+      }
+      return { ok: true, payload: {} };
+    });
+
+    const { result } = renderHook(() => useRecentRuns(contextFeedScope()), { wrapper: Wrapper });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.capped).toBe(true);
+    expect(result.current.totalAvailable).toBe(8745);
+  });
+
+  it("does not report capped when the page already reaches past the 24-hour window", async () => {
+    const now = Date.now();
+    state.request.mockImplementation(async (method: string) => {
+      if (method === "job.list") return { ok: true, payload: { jobs: [], total: 0 } };
+      if (method === "flow.runs.list") return { ok: true, payload: { runs: [], total: 0 } };
+      if (method === "cron.runs") {
+        return {
+          ok: true,
+          payload: {
+            entries: [
+              { ts: now - 60_000, jobId: "8ea58cd1-c061-489f-84ab-a4d92dd6f0f9", action: "finished", status: "ok", durationMs: 10, summary: "Recent check" },
+              { ts: now - 30 * 3_600_000, jobId: "698b76dc-d467-41cd-88fc-c0ddcc4454bf", action: "finished", status: "ok", durationMs: 8, summary: "Older than 24h" },
+            ],
+            total: 500,
+            hasMore: true,
+          },
+        };
+      }
+      return { ok: true, payload: {} };
+    });
+
+    const { result } = renderHook(() => useRecentRuns(contextFeedScope()), { wrapper: Wrapper });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.capped).toBe(false);
+    expect(result.current.totalAvailable).toBeNull();
   });
 });

@@ -35,6 +35,7 @@ import {
 import {
   accountUseRefusal,
   accountUseRefusalMessage,
+  accountUseSubject,
   firstTurnRefusalOf,
 } from "./auth-profiles/account-use-refusal.js";
 import { isManagedInfrastructureCredential } from "./auth-profiles/credential-state.js";
@@ -50,9 +51,14 @@ import {
   accountKindOfStoredProfile,
   onlyWhenPickedMessage,
 } from "./auth-profiles/routability.js";
-import { virtualAccountServesModel, virtualProfilesNotServingModel } from "./auth-profiles/virtual-account-fields.js";
+import {
+  isVirtualAccountDisabledUpstream,
+  virtualAccountServesModel,
+  virtualProfilesNotServingModel,
+} from "./auth-profiles/virtual-account-fields.js";
 import { bedrockHostCredentialsEnabled, detectAwsCredentialSource } from "./aws-credentials.js";
 import { FailoverError } from "./failover-error.js";
+import { fixtureProviderPassesPoolFence } from "./fixture-pool-fence.js";
 import { resolveHostCloudCredential } from "./host-cloud-credentials.js";
 import { CUSTOM_LOCAL_AUTH_MARKER, isNonSecretApiKeyMarker, OLLAMA_LOCAL_AUTH_MARKER } from "./model-auth-markers.js";
 import { normalizeProviderId, normalizeProviderIdForAuth } from "./model-selection.js";
@@ -413,6 +419,18 @@ export async function resolveApiKeyForProvider(params: {
         ...(params.modelId ? { model: params.modelId } : {}),
       });
     }
+    if (explicitCred && isVirtualAccountDisabledUpstream(explicitCred)) {
+      const pausedMessage = effectiveTurnUseContext(turnContext).outside
+        ? "This account is paused in its router."
+        : `${accountUseSubject(store, profileId)} is paused in its router.`;
+      throw new FailoverError(pausedMessage, {
+        reason: "no_usable_account",
+        code: "disabled_upstream",
+        provider,
+        profileId,
+        ...(params.modelId ? { model: params.modelId } : {}),
+      });
+    }
     if (explicitCred && !isCredentialExtensionInstalled(explicitCred)) {
       throw new FailoverError(formatMissingExtensionError(explicitCred, profileId), {
         reason: "auth",
@@ -472,6 +490,7 @@ export async function resolveApiKeyForProvider(params: {
         : { poolId: effectivePoolId || DEFAULT_ACCOUNT_POOL_ID }),
       ...(params.allowedProfiles !== undefined ? { allowedProfiles: params.allowedProfiles } : {}),
       ...(params.routableFor ? { routableFor: params.routableFor, named: [profileId] } : {}),
+      ...(params.use ? { use: params.use } : {}),
       turnContext,
       ...(excludeManagedInfrastructure ? { excludeManagedInfrastructure: true } : {}),
     });
@@ -525,7 +544,8 @@ export async function resolveApiKeyForProvider(params: {
         ? preferredProfile
         : undefined,
     ...(params.allowedProfiles !== undefined ? { allowedProfiles: params.allowedProfiles } : {}),
-    ...(params.routableFor ? { routableFor: params.routableFor, ...(use ? { use } : {}) } : {}),
+    ...(params.routableFor ? { routableFor: params.routableFor } : {}),
+    ...(use ? { use } : {}),
     ...(params.apiKeyOnly ? { apiKeyOnly: true } : {}),
     turnContext,
     ...(excludeManagedInfrastructure ? { excludeManagedInfrastructure: true } : {}),
@@ -635,7 +655,13 @@ export async function resolveApiKeyForProvider(params: {
     }
   }
 
-  if (params.allowedProfiles !== undefined || hasHardPoolFence || poolFenced) {
+  // A fixture provider is passed over by the pool's fence (`fixture-pool-fence.ts`): with no stored account in the
+  // pool's order it goes on to the keyless sources below, as it does unfenced. A stored credential under its id stays
+  // out unless the pool's order holds it.
+  if (
+    params.allowedProfiles !== undefined ||
+    ((hasHardPoolFence || poolFenced) && !fixtureProviderPassesPoolFence(provider, cfg))
+  ) {
     throw new FailoverError(
       poolId === UNREADABLE_ACCOUNT_POOL_ID
         ? ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL

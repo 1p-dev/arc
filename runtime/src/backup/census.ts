@@ -296,6 +296,8 @@ export const CENSUS: readonly CensusEntry[] = [
     "permission-requests-pending.json.*",
     "The temp file of a pending permission-request save in flight.",
   ),
+  pathOwner("leave", "state", "take-on-cards.json", "In-flight pending turn-on cards awaiting an operator answer."),
+  pathOwner("leave", "state", "take-on-cards.json.*", "The temp file of a waiting take-on card save in flight."),
   pathOwner(
     "leave",
     "state",
@@ -333,6 +335,12 @@ export const CENSUS: readonly CensusEntry[] = [
     "state",
     "routable-keys-notice.json",
     "The accounts this instance's routable-keys notice already asked the operator to place; the target asks about its own.",
+  ),
+  pathOwner(
+    "keepTarget",
+    "state",
+    "store-strip-notice.json",
+    "The legacy-CLI auth-store strip alerts this instance already sent to its operator; the target tracks its own.",
   ),
   pathOwner(
     "keepTarget",
@@ -670,6 +678,12 @@ export const CENSUS: readonly CensusEntry[] = [
     "home",
     "agents/default/agent/auth-profiles.json",
     "The canonical auth store: provider accounts with values redacted and vault references intact unless secrets are ticked.",
+  ),
+  pathOwner(
+    "rebuild",
+    "home",
+    "agents/default/agent/auth-profiles.arc.json",
+    "Non-secret Arc sections and machine sign-ins sidecar; rebuilt on the next auth store save.",
   ),
   pathOwner("leave", "home", "agents/default/agent/*.lock.sqlite", "An auth-store lock file."),
   carry("home", "credentials", "Legacy credentials folder.", { secret: true }),

@@ -16,6 +16,8 @@ export type RunRecord = {
   backendId: string;
   scopeKey?: string;
   commandLabel?: string;
+  /** Validated `player-one-exec-*.scope` unit name when running in a Linux systemd scope. */
+  systemdScopeUnit?: string;
   pid?: number;
   processGroupId?: number;
   startedAtMs: number;
@@ -91,6 +93,10 @@ type SpawnBaseInput = {
   memorySampleIntervalMs?: number;
   /** Human-readable command for local resource attribution. */
   commandLabel?: string;
+  /** Validated `player-one-exec-*.scope` unit name when wrapped in a Linux systemd user scope. */
+  systemdScopeUnit?: string;
+  /** Optional override for stopping `systemdScopeUnit` by unit name (defaults to `systemctl --user stop`). */
+  stopSystemdScope?: (scopeUnit: string) => Promise<boolean>;
   /**
    * When false, stdout/stderr are streamed via callbacks only and not retained in RunExit payload.
    */
@@ -116,6 +122,8 @@ type SpawnChildInput = SpawnBaseInput & {
 type SpawnPtyInput = SpawnBaseInput & {
   mode: "pty";
   ptyCommand: string;
+  /** Optional full executable + args override (e.g. `systemd-run --user --scope ... -- <shell> -c <cmd>`). */
+  ptyArgv?: string[];
 };
 
 export type SpawnInput = SpawnChildInput | SpawnPtyInput;
@@ -125,6 +133,13 @@ export interface ProcessSupervisor {
   cancel(runId: string, reason?: TerminationReason): void;
   cancelScope(scopeKey: string, reason?: TerminationReason): void;
   cancelAll(reason?: TerminationReason): void;
+  /**
+   * Stops active runs that carry a validated `systemdScopeUnit` strictly by
+   * systemd unit name (`systemctl --user stop <unit>`), without signaling
+   * PID/PGID trees so nested scopes (such as `ops-scope.sh` `ops-*.scope`)
+   * survive a gateway shutdown.
+   */
+  stopScopedRuns(opts?: { waitMs?: number }): Promise<string[]>;
   reconcileOrphans(): Promise<void>;
   getRecord(runId: string): RunRecord | undefined;
   listRecords(): RunRecord[];

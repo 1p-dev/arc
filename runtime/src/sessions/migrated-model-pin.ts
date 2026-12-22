@@ -83,8 +83,14 @@ export function resolveMigratedSessionModelPin(
   if (!rawModelInput) {
     return undefined;
   }
-  const { ref: withoutThinking, thinking, invalidThinking } = splitTrailingThinkingLevel(rawModelInput);
-  if (invalidThinking !== undefined) {
+  const {
+    ref: withoutThinking,
+    thinking,
+    harness,
+    invalidThinking,
+    invalidHarness,
+  } = splitTrailingThinkingLevel(rawModelInput);
+  if (invalidThinking !== undefined || invalidHarness !== undefined) {
     return undefined;
   }
   const { model: rawModel, profile: rawProfile } = splitTrailingAuthProfile(withoutThinking.trim());
@@ -177,7 +183,7 @@ export function resolveMigratedSessionModelPin(
   const baseAfterModel = combinedShape ? `${target.provider}/${target.model}` : target.model;
   const withProfile = nextProfile ? `${baseAfterModel}@${nextProfile}` : baseAfterModel;
   const afterProvider = combinedShape ? undefined : target.provider;
-  const afterModel = formatChainEntry(withProfile, thinking);
+  const afterModel = formatChainEntry(withProfile, thinking, harness ?? null);
   if (entry.providerOverride === afterProvider && entry.modelOverride === afterModel && !clearAuthProfileOverride) {
     return undefined;
   }

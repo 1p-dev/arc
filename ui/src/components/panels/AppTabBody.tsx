@@ -1,7 +1,6 @@
 import { useCallback, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
 import { AppInProject, AppView } from "@/components/apps/AppView";
-import { openInThisWindow } from "@/components/apps/app-open-actions";
+import { useAppOpenInThisWindow } from "@/components/apps/useAppOpenInThisWindow";
 import { readAppViewQuery } from "@/components/apps/app-view";
 import { appOwnProject, useAppProject, type AppProject } from "@/components/apps/useAppProject";
 import { useOpenAppInPanel } from "@/components/apps/useOpenAppInPanel";
@@ -76,7 +75,7 @@ function AppTabBodyIn({
   onWorkspaceOpen?: (target: WorkspaceOpenTarget) => void;
 }) {
   const name = tab.source.appName ?? "";
-  const navigate = useNavigate();
+  const openApp = useAppOpenInThisWindow();
   const [initialQuery] = useState(() => {
     const saved = typeof tab.view?.query === "string" ? readAppViewQuery(tab.view.query) : null;
     if (saved !== null) {
@@ -137,7 +136,14 @@ function AppTabBodyIn({
             appProjectId={appProjectId ?? null}
             chat={appChat ?? null}
             initialQuery={initialQuery}
-            onOpen={(ask) => openInThisWindow(ask, navigate, window, onWorkspaceOpen)}
+            onOpen={(ask, info) =>
+              openApp(ask, {
+                onWorkspaceOpen,
+                context: info?.context,
+                verifiedAgentId: info?.verifiedAgentId,
+                projectId,
+              })
+            }
             onView={onView}
             onPopout={popOut}
             // The app menu moved it to a page or beside another chat: this tab closes, so it is in one place.

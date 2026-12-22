@@ -24,11 +24,15 @@ class MockWebSocket {
   private closeHandlers: WsEventHandlers["close"][] = [];
   private errorHandlers: WsEventHandlers["error"][] = [];
   readonly sent: string[] = [];
+  readonly url: string;
+  readonly options?: { headers?: Record<string, string> };
   closeCalls = 0;
   terminateCalls = 0;
   autoCloseOnClose = true;
 
-  constructor(_url: string, _options?: unknown) {
+  constructor(url: string, options?: { headers?: Record<string, string> }) {
+    this.url = url;
+    this.options = options;
     wsInstances.push(this);
   }
 
@@ -738,5 +742,77 @@ describe("GatewayClient connect interrupted by a close", () => {
 
     expect(connectFailedLines(logDebugMock)[0]).toContain("with no reason given");
     client.stop();
+  });
+
+  it("sends the Authorization upgrade header only to loopback URLs", () => {
+    const loopbackClient = new GatewayClient({ url: "ws://127.0.0.1:18789", token: "loopback-fixture" }); // secret-scan-ok: test fixture
+    loopbackClient.start();
+    const loopbackWs = wsInstances.at(-1);
+    expect(loopbackWs?.options?.headers).toEqual({ authorization: "Bearer loopback-fixture" });
+    loopbackClient.stop();
+
+    const remoteClient = new GatewayClient({ url: "wss://remote.example.com/ws", token: "remote-fixture" }); // secret-scan-ok: test fixture
+    remoteClient.start();
+    const remoteWs = wsInstances.at(-1);
+    expect(remoteWs?.options?.headers).toBeUndefined();
+    remoteClient.stop();
+  });
+});
+
+describe("GatewayClient upgrade header inside the gateway process", () => {
+  // Fake values: no real credential appears in this file.
+  const PUBLISHED = "published-fixture"; // secret-scan-ok: test fixture
+  const CALLER = "caller-fixture"; // secret-scan-ok: test fixture
+  let release: (() => void) | undefined;
+
+  beforeEach(async () => {
+    wsInstances.length = 0;
+    await loadGatewayClientModule();
+    const { claimGatewayProcessOwnership } = await import("../infra/gateway-process-context.js");
+    const { publishInProcessGatewayCredential } = await import("./in-process-credential.js");
+    release = claimGatewayProcessOwnership().release;
+    publishInProcessGatewayCredential({ token: PUBLISHED }, 18789);
+  });
+
+  afterEach(async () => {
+    const { clearInProcessGatewayCredential } = await import("./in-process-credential.js");
+    clearInProcessGatewayCredential();
+    release?.();
+    release = undefined;
+  });
+
+  function upgradeHeaders(opts: { url: string; token?: string }) {
+    const client = new GatewayClient(opts);
+    client.start();
+    const headers = wsInstances.at(-1)?.options?.headers;
+    client.stop();
+    return headers;
+  }
+
+  it("sends the token the gateway published to its own loopback port, with or without a caller token", () => {
+    expect(upgradeHeaders({ url: "ws://127.0.0.1:18789" })).toEqual({ authorization: `Bearer ${PUBLISHED}` });
+    expect(upgradeHeaders({ url: "ws://localhost:18789", token: CALLER })).toEqual({
+      authorization: `Bearer ${PUBLISHED}`,
+    });
+    expect(upgradeHeaders({ url: "ws://[::1]:18789" })).toEqual({ authorization: `Bearer ${PUBLISHED}` });
+  });
+
+  it("never sends the published token to another port or a non-loopback URL", () => {
+    // Another gateway on the same host gets only what its caller passed.
+    expect(upgradeHeaders({ url: "ws://127.0.0.1:18790" })).toBeUndefined();
+    expect(upgradeHeaders({ url: "ws://127.0.0.1:18790", token: CALLER })).toEqual({
+      authorization: `Bearer ${CALLER}`,
+    });
+    expect(upgradeHeaders({ url: "wss://remote.example.com:18789" })).toBeUndefined();
+    expect(upgradeHeaders({ url: "wss://remote.example.com:18789", token: CALLER })).toBeUndefined();
+  });
+
+  it("falls back to the caller's token once the gateway lifecycle has ended", async () => {
+    release?.();
+    release = undefined;
+    expect(upgradeHeaders({ url: "ws://127.0.0.1:18789" })).toBeUndefined();
+    expect(upgradeHeaders({ url: "ws://127.0.0.1:18789", token: CALLER })).toEqual({
+      authorization: `Bearer ${CALLER}`,
+    });
   });
 });

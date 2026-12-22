@@ -106,7 +106,7 @@ describe("a direct call to a provider's API", () => {
     scheme: "https",
     host: graph.host,
     port: 443,
-    methods: ["GET"],
+    methods: ["GET", "POST"],
     pathPrefixes: [...graph.pathPrefixes],
     injection: { type: "bearer" },
     envAliases: [],
@@ -116,14 +116,17 @@ describe("a direct call to a provider's API", () => {
     maxResponseBytes: 1024 * 1024,
     responseMode: "full",
   };
-  const call = (body: string, tokenFreeLinks = graph.tokenFreeLinks) =>
+  const call = (
+    body: string,
+    tokenFreeLinks = graph.tokenFreeLinks,
+    request: { method: string; path: string } = { method: "GET", path: "/v1.0/me/drive/root/children" },
+  ) =>
     providerRequest({
       policy,
       input: {
         connectionRef: { source: "connection", provider: "player-one", adapter: "onedrive", id: "item-1" },
         capability: "graph",
-        method: "GET",
-        path: "/v1.0/me/drive/root/children",
+        ...request,
         caller: { sessionKey: "agent:main:chat-1", agentId: "main" },
       },
       token: async () => "short-lived-token", // secret-scan-ok: a test fixture
@@ -173,6 +176,37 @@ describe("a direct call to a provider's API", () => {
     expect(tokenFreeLinkKeys(graph.tokenFreeLinks!, "/v1.0/me/drive/root/children")).not.toContain("url");
   });
 
+  it("takes out the viewer links of OneDrive's preview call, which open the file with no sign-in", async () => {
+    const preview = JSON.stringify({
+      getUrl: "https://onedrive.live.com/embed?resid=ABC&authkey=opaque", // secret-scan-ok: a made-up link
+      postParameters: "param1=value&param2=another%20value",
+      postUrl: "https://contoso.sharepoint.com/_layouts/15/embed_by_post",
+      webUrl: "https://contoso.sharepoint.com/item",
+    });
+    const answered = await call(preview, graph.tokenFreeLinks, {
+      method: "POST",
+      path: "/v1.0/me/drive/items/1/preview",
+    });
+    expect(answered.body).not.toContain("authkey");
+    expect(answered.body).not.toContain("param1");
+    expect(answered.body).not.toContain("embed_by_post");
+    expect(answered.linksLeftOut).toBe(3);
+    expect(JSON.parse(answered.body!)).toEqual({
+      getUrl: LEFT_OUT,
+      postParameters: LEFT_OUT,
+      postUrl: LEFT_OUT,
+      webUrl: "https://contoso.sharepoint.com/item",
+    });
+    // Under a drive id too, and only on the preview call: these keys anywhere else are left as they were.
+    expect(tokenFreeLinkKeys(graph.tokenFreeLinks!, "/v1.0/drives/b!x/items/1/Preview")).toEqual(
+      expect.arrayContaining(["getUrl", "postUrl", "postParameters"]),
+    );
+    const listingKeys = tokenFreeLinkKeys(graph.tokenFreeLinks!, "/v1.0/me/drive/root/children");
+    expect(listingKeys).not.toContain("getUrl");
+    expect(listingKeys).not.toContain("postUrl");
+    expect(listingKeys).not.toContain("postParameters");
+  });
+
   it("leaves an API whose answers hold no such link as it was", async () => {
     const answered = await call(graphListing(), []);
     expect(answered.body).toBe(graphListing());
@@ -189,6 +223,7 @@ describe("a direct call to a provider's API", () => {
     expect(oneDriveUse.policy.protocol === "http" && oneDriveUse.policy.tokenFreeLinks).toEqual([
       { keys: ["@microsoft.graph.downloadUrl", "@content.downloadUrl", "thumbnails"] },
       { keys: ["url"], onPathsWith: "/thumbnails" },
+      { keys: ["getUrl", "postUrl", "postParameters"], onPathsWith: "/preview" },
     ]);
     const boxUse = createByoOAuthConnectionAdapter(BOX_DESCRIPTOR, dummyDeps).use({ capability: "api" });
     expect(boxUse.policy.protocol === "http" && boxUse.policy.tokenFreeLinks).toEqual([

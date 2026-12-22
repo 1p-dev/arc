@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { IncomingMessage } from "node:http";
 import type { WebSocket, WebSocketServer } from "ws";
 import { resolveCanvasHostUrl } from "../../infra/canvas-host-url.js";
 import { markDevicePairingDisconnected } from "../../infra/device-pairing.js";
@@ -12,53 +13,31 @@ import {
   recordWsSend,
 } from "../../infra/ws-metrics.js";
 import type { createSubsystemLogger } from "../../logging/subsystem.js";
+import { safeEqualSecret } from "../../security/secret-equal.js";
 import { truncateUtf16Safe } from "../../utils.js";
 import { isWebchatClient } from "../../utils/message-channel.js";
 import { closeDictationSessionsForConn } from "../../voice/dictation/sessions.js";
 import type { AuthRateLimiter } from "../auth-rate-limit.js";
 import type { ResolvedGatewayAuth } from "../auth.js";
-import { isLoopbackAddress } from "../net.js";
+import { isDirectLoopbackRequest, isLoopbackAddress } from "../net.js";
 import { teardownNodeConnection } from "../node-connection-teardown.js";
 import { closeRetiresPlatformDeviceToken } from "../platform-token-connection.js";
-import { getHandshakeTimeoutMs } from "../server-constants.js";
+import { getHandshakeTimeoutMs, getLoopbackHandshakeTimeoutMs } from "../server-constants.js";
 import type { GatewayRequestContext, GatewayRequestHandlers } from "../server-methods/types.js";
 import { formatError } from "../server-utils.js";
 import { logWs } from "../ws-log.js";
 import { getHealthVersion, incrementPresenceVersion } from "./health-state.js";
 import { broadcastPresenceSnapshot } from "./presence-events.js";
+import {
+  formatWsClientClosedLine,
+  formatWsClientConnectedLine,
+  sanitizeLogValue,
+  type WsClientLogFields,
+} from "./ws-connection-log.js";
 import { attachGatewayWsMessageHandler, type WsOriginCheckMetrics } from "./ws-connection/message-handler.js";
 import type { GatewayWsClient } from "./ws-types.js";
 
 type SubsystemLogger = ReturnType<typeof createSubsystemLogger>;
-
-const LOG_HEADER_MAX_LEN = 300;
-const LOG_HEADER_FORMAT_REGEX = /\p{Cf}/gu;
-
-function replaceControlChars(value: string): string {
-  let cleaned = "";
-  for (const char of value) {
-    const codePoint = char.codePointAt(0);
-    if (codePoint !== undefined && (codePoint <= 0x1f || (codePoint >= 0x7f && codePoint <= 0x9f))) {
-      cleaned += " ";
-      continue;
-    }
-    cleaned += char;
-  }
-  return cleaned;
-}
-const sanitizeLogValue = (value: string | undefined): string | undefined => {
-  if (!value) {
-    return undefined;
-  }
-  const cleaned = replaceControlChars(value).replace(LOG_HEADER_FORMAT_REGEX, " ").replace(/\s+/g, " ").trim();
-  if (!cleaned) {
-    return undefined;
-  }
-  if (cleaned.length <= LOG_HEADER_MAX_LEN) {
-    return cleaned;
-  }
-  return truncateUtf16Safe(cleaned, LOG_HEADER_MAX_LEN);
-};
 
 export type GatewayWsSharedHandlerParams = {
   wss: WebSocketServer;
@@ -91,6 +70,40 @@ export type AttachGatewayWsConnectionHandlerParams = GatewayWsSharedHandlerParam
   ) => void;
   buildRequestContext: () => GatewayRequestContext;
 };
+
+/**
+ * Whether an incoming WebSocket HTTP upgrade qualifies for the longer loopback
+ * handshake window: a direct loopback connection presenting the gateway's own
+ * auth token in `Authorization: Bearer <token>`.
+ *
+ * The header is never logged and NEVER grants access — `connect` frame auth in
+ * `ws-connection/message-handler.ts` still decides authorization.
+ */
+export function isLoopbackGatewayTokenUpgrade(params: {
+  upgradeReq: IncomingMessage;
+  resolvedAuth: ResolvedGatewayAuth;
+}): boolean {
+  if (params.resolvedAuth.mode !== "token" || !params.resolvedAuth.token) {
+    return false;
+  }
+  // Not `isLocalDirectRequest`: with a loopback reverse proxy in
+  // `gateway.trustedProxies` it reads every direct loopback socket as not
+  // local (it fails closed for auth), which kept in-process clients short.
+  if (!isDirectLoopbackRequest(params.upgradeReq)) {
+    return false;
+  }
+  const rawAuth = params.upgradeReq.headers.authorization;
+  const authHeader = Array.isArray(rawAuth) ? rawAuth[0] : rawAuth;
+  if (typeof authHeader !== "string") {
+    return false;
+  }
+  const match = /^bearer\s+(.+)$/i.exec(authHeader.trim());
+  const presentedToken = match?.[1]?.trim(); // secret-scan-ok: parses incoming upgrade header, not a literal
+  if (!presentedToken) {
+    return false;
+  }
+  return safeEqualSecret(presentedToken, params.resolvedAuth.token);
+}
 
 export function attachGatewayWsConnectionHandler(params: AttachGatewayWsConnectionHandlerParams) {
   const {
@@ -234,6 +247,21 @@ export function attachGatewayWsConnectionHandler(params: AttachGatewayWsConnecti
       close();
     });
 
+    // Who is on this connection, for its connect and close lines: no address, no token.
+    const clientLogFields = (connected: GatewayWsClient): WsClientLogFields => ({
+      connId,
+      webchat: isWebchatClient(connected.connect.client),
+      clientId: connected.connect.client?.id,
+      displayName: connected.connect.client?.displayName,
+      mode: connected.connect.client?.mode,
+      version: connected.connect.client?.version,
+      platform: connected.connect.client?.platform,
+      role: connected.connect.role,
+      deviceId: connected.connect.device?.id,
+      userAgent: requestUserAgent,
+      origin: requestOrigin,
+    });
+
     const isNoisySwiftPmHelperClose = (userAgent: string | undefined, remote: string | undefined) =>
       Boolean(userAgent?.toLowerCase().includes("swiftpm-testing-helper") && isLoopbackAddress(remote));
 
@@ -265,8 +293,16 @@ export function attachGatewayWsConnectionHandler(params: AttachGatewayWsConnecti
           closeContext,
         );
       }
-      if (client && isWebchatClient(client.connect.client)) {
-        logWsControl.info(`webchat disconnected code=${code} reason=${logReason || "n/a"} conn=${connId}`);
+      if (client) {
+        logWsControl.info(
+          formatWsClientClosedLine({
+            ...clientLogFields(client),
+            code,
+            reason: reason?.toString(),
+            durationMs,
+            cause: closeCause,
+          }),
+        );
       }
       if (client?.presenceKey) {
         upsertPresence(client.presenceKey, { reason: "disconnect" });
@@ -321,7 +357,9 @@ export function attachGatewayWsConnectionHandler(params: AttachGatewayWsConnecti
       close();
     });
 
-    const handshakeTimeoutMs = getHandshakeTimeoutMs();
+    const handshakeTimeoutMs = isLoopbackGatewayTokenUpgrade({ upgradeReq, resolvedAuth })
+      ? getLoopbackHandshakeTimeoutMs()
+      : getHandshakeTimeoutMs();
     const handshakeTimer = setTimeout(() => {
       if (!client) {
         handshakeState = "failed";
@@ -364,6 +402,7 @@ export function attachGatewayWsConnectionHandler(params: AttachGatewayWsConnecti
       setClient: (next) => {
         client = next;
         clients.add(next);
+        logWsControl.info(formatWsClientConnectedLine(clientLogFields(next)));
         if (wsStats) {
           wsStats.client = truncateUtf16Safe(next.connect.client?.id ?? "unknown", 64);
           next.wsStats = wsStats;

@@ -90,17 +90,38 @@ const SESSION_DEATH_REASON: Record<SessionDeath, string> = {
   "output-spent-on-thinking": "its last call spent its whole output allowance on thinking",
 };
 
-/** Pure. Runtime-only sentence for a watched session dying or being closed. */
+/** The watched session's own newest journal entry, as a turn-end wake reports it (never its note). */
+export type WatchedSessionLatestEntry = {
+  status: JournalStatus;
+  taskId: string | null;
+  headline?: string | null;
+};
+
+/**
+ * Pure. Runtime-only sentence for a watched session dying, being closed, or (a coding harness) finishing a turn.
+ * A turn's end is not the work's end: a harness often ends a turn while it waits on something else, so the wake
+ * says where the session's own journal last put it, or that it wrote none.
+ */
 export function buildSessionEndedWakeSummary(params: {
   sessionKey: string;
   label?: string;
-  outcome: "died" | "closed";
+  outcome: "died" | "closed" | "ended";
   died?: SessionDeath;
+  latest?: WatchedSessionLatestEntry;
 }): string {
   const label = params.label?.trim();
   const name = label ? `${quoteSessionName(label)} (${params.sessionKey})` : params.sessionKey;
   if (params.outcome === "closed") {
     return `The session ${name} you were waiting on was closed (moved to the Trash).`;
+  }
+  if (params.outcome === "ended") {
+    const latest = params.latest;
+    if (!latest) {
+      return `The session ${name} you were waiting on finished its turn. It has no journal entry of its own, so this does not say its work is done.`;
+    }
+    const task = latest.taskId ? ` on task ${JSON.stringify(latest.taskId)}` : "";
+    const headline = latest.headline?.trim() ? `: ${JSON.stringify(shortLine(latest.headline))}` : "";
+    return `The session ${name} you were waiting on finished its turn. Its latest journal entry is ${latest.status}${task}${headline}.`;
   }
   const detail = params.died ? ` (${SESSION_DEATH_REASON[params.died]})` : "";
   return `The session ${name} you were waiting on died${detail}.`;

@@ -15,6 +15,7 @@ import {
   type LocalRuntimeGatewayHttpOperation,
 } from "./local-runtime-capability.js";
 import type { OperatorScope } from "./method-scopes.js";
+import { hasForwardingHeaders } from "./net.js";
 
 export type GatewayBearerAuthorization =
   /** `method` is how the caller signed in (`GatewayAuthResult.method`): the gateway's own token or password, an API key and so on. */
@@ -29,12 +30,6 @@ export type GatewayRouteBearerAuthorization =
     }>
   /** A telephony provider's line key (api-keys scope `phone-line`); admitted only where the route opts in. */
   | Readonly<{ kind: "phone-line-key"; key: ApiKeyRecord }>;
-
-function hasForwardingHeaders(req: IncomingMessage): boolean {
-  return Object.keys(req.headers).some(
-    (name) => name === "forwarded" || name === "via" || name === "x-real-ip" || name.startsWith("x-forwarded-"),
-  );
-}
 
 export async function authorizeGatewayBearerRequestResultOrReply(params: {
   req: IncomingMessage;
