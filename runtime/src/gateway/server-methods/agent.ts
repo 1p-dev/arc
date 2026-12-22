@@ -851,8 +851,10 @@ export const agentHandlers: GatewayRequestHandlers = {
         // The account pool a chat starts on is stored as the operator's own choice (`poolAssignedBy: "operator"`),
         // which the agent-side cross-payer guard in sessions.patch never second-guesses. So it takes a real owner/admin
         // connection, not `client.internal.allowModelOverride`, which a plugin's own run can hold.
+        // The durable queue's dispatch of a row the gateway stamped on an owner connection (`poolOverrideAuthorized`,
+        // `chat.queue.enqueue`) carries that row's pick here as the owner's, through the same rules below.
         const requestsPool = raw.poolId !== undefined || raw.poolCoversChildren !== undefined;
-        if (requestsPool && !resolveSenderIsOwnerFromClient(client)) {
+        if (requestsPool && !resolveSenderIsOwnerFromClient(client) && client?.internal?.allowPoolOverride !== true) {
           respond(
             false,
             undefined,

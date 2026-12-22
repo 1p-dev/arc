@@ -10,7 +10,7 @@ import {
   setGatewayComposerQueueService,
   type GatewayComposerQueueService,
 } from "../composer-queue-runtime.js";
-import { READ_SCOPE, WRITE_SCOPE } from "../method-scopes.js";
+import { ADMIN_SCOPE, READ_SCOPE, WRITE_SCOPE } from "../method-scopes.js";
 
 const mocks = vi.hoisted(() => ({
   db: null as DatabaseSync | null,
@@ -272,6 +272,69 @@ describe("chat.abort composer pause, agent idle-race fallback, and chat.queue pu
     } finally {
       unsub();
     }
+  });
+
+  describe("a first message with a pool picked that loses the idle race", () => {
+    async function raceSend(idempotencyKey: string, scopes: string[]) {
+      mocks.isEmbeddedPiRunActive.mockReturnValue(true);
+      const respond = vi.fn();
+      const params = {
+        sessionKey,
+        message: "Start this chat on G1",
+        idempotencyKey,
+        sessionOverrides: { poolId: "g1", poolCoversChildren: true },
+      };
+      await agentHandlers.agent({
+        req: { id: `agent-${idempotencyKey}`, type: "req", method: "agent", params },
+        params,
+        client: {
+          connId: "conn-1",
+          connect: {
+            role: "operator",
+            scopes,
+            device: { id: "dev-1" },
+            client: { id: "webchat", mode: "webchat" },
+          },
+        } as never,
+        isWebchatConnect: () => true,
+        respond,
+        context: {
+          chatAbortControllers: new Map(),
+          dedupe: new Map(),
+          registerToolEventRecipient: vi.fn(),
+          logGateway: { info: vi.fn(), warn: vi.fn(), debug: vi.fn(), error: vi.fn() },
+        } as never,
+      });
+      return respond;
+    }
+
+    function storedRow(idempotencyKey: string): Record<string, unknown> | undefined {
+      const row = db
+        .prepare("SELECT payload_json FROM session_input_queue WHERE idempotency_key = ?")
+        .get(idempotencyKey) as { payload_json: string } | undefined;
+      return row ? (JSON.parse(row.payload_json) as Record<string, unknown>) : undefined;
+    }
+
+    it("the operator's own connection: queued with its pool, stamped as the owner's pick", async () => {
+      const respond = await raceSend("race-pool-owner", [READ_SCOPE, WRITE_SCOPE, ADMIN_SCOPE]);
+      expect(respond).toHaveBeenCalledWith(
+        true,
+        expect.objectContaining({ runId: "race-pool-owner", status: "queued" }),
+        undefined,
+        { runId: "race-pool-owner" },
+      );
+      expect(storedRow("race-pool-owner")).toMatchObject({
+        poolOverrideAuthorized: true,
+        steerMode: "defer",
+        input: { sessionOverrides: { poolId: "g1", poolCoversChildren: true } },
+      });
+    });
+
+    it("a write-only connection: refused, nothing queued", async () => {
+      const respond = await raceSend("race-pool-writer", [READ_SCOPE, WRITE_SCOPE]);
+      expect(respond).toHaveBeenCalledWith(false, undefined, expect.objectContaining({ message: expect.any(String) }));
+      expect(storedRow("race-pool-writer")).toBeUndefined();
+    });
   });
 
   it("software-caller chat.abort does not pause the operator's composer queue", async () => {

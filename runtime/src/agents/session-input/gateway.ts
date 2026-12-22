@@ -134,6 +134,8 @@ type RunSessionInputTurnFromStoredAuthority = (
   queuedAt?: number,
   /** Queued UI card press payload (`uiResponse`), gateway-internal (not a plugin SDK field). */
   uiResponse?: unknown,
+  /** The row's owner-connection pool stamp (`poolOverrideAuthorized`): its `sessionOverrides` pool may apply. */
+  poolOverrideAuthorized?: true,
 ) => ReturnType<RunSessionInputTurn>;
 
 type Logger = {
@@ -1373,14 +1375,26 @@ export function createGatewaySessionInputDeliveryService(params: {
         // onto the lane.
         releasePendingTurn = beginPendingSessionTurn(item.sessionKey);
         onDispatchStart();
-        const startedPromise = params.runFromStoredAuthority(
-          runParams,
-          item.payload.runAuthority,
-          item.payload.modelOverrideAuthorized,
-          item.payload.ownerTurnAuthorized,
-          item.createdAt,
-          input.kind === "user" ? input.uiResponse : undefined,
-        );
+        const uiResponse = input.kind === "user" ? input.uiResponse : undefined;
+        // The pool stamp is passed only when the row carries it, so every other row's dispatch is called as before.
+        const startedPromise = item.payload.poolOverrideAuthorized
+          ? params.runFromStoredAuthority(
+              runParams,
+              item.payload.runAuthority,
+              item.payload.modelOverrideAuthorized,
+              item.payload.ownerTurnAuthorized,
+              item.createdAt,
+              uiResponse,
+              true,
+            )
+          : params.runFromStoredAuthority(
+              runParams,
+              item.payload.runAuthority,
+              item.payload.modelOverrideAuthorized,
+              item.payload.ownerTurnAuthorized,
+              item.createdAt,
+              uiResponse,
+            );
         const started = await abortable(startedPromise, signal);
         if (prepared) {
           await (params.completeAttachmentPreparation ?? completeWorkspaceAttachmentPreparation)({
@@ -1580,6 +1594,7 @@ export function createGatewaySessionInputDeliveryService(params: {
       attachments?: unknown[];
       steerMode: SessionInputSteerMode;
       modelOverrideAuthorized?: true;
+      poolOverrideAuthorized?: true;
       ownerTurnAuthorized?: true;
       steerProvenance?: InputProvenance;
       composerAuthor?: ComposerRowAuthor;
