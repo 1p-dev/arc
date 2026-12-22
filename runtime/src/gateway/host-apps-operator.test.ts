@@ -7,6 +7,7 @@ import type { PlayerOneConfig } from "../config/config.js";
 // The guard is against mistakes, not a security boundary: every plugin shares the gateway's process (Arc lead, 7 Dec).
 
 const calls = vi.hoisted(() => ({ list: [] as string[] }));
+const going = vi.hoisted(() => ({ profiles: [] as string[], noAccountLeft: false }));
 // host-site's registry answers in its own terms; a test sets what it answers next (default: done).
 const hostSite = vi.hoisted(() => ({
   ensure: undefined as object | undefined,
@@ -52,6 +53,10 @@ vi.mock("./server-methods/disconnect-references.js", () => ({
     calls.list.push("gate");
     return { go: true };
   },
+  providerRemovalProfiles: () => going.profiles,
+  leavesNoAccount: () => going.noAccountLeft,
+  removalLeavesEmpty: async () => ({ pools: [], authOrder: [], unread: [] }),
+  removalLeavesEmptyRefusal: () => undefined,
 }));
 vi.mock("../agents/providers/store.js", () => ({
   getProvider: (id: string) => {
@@ -263,7 +268,15 @@ describe("disconnectRouterAsOperator", () => {
         gates.push(acknowledged);
         return acknowledged === "fp-1"
           ? { go: true }
-          : { go: false, payload: { error: "references_left", message: "", check: { fingerprint: "fp-1" } } as never };
+          : {
+              go: false,
+              payload: {
+                error: "references_left",
+                message: "",
+                refuses: false,
+                check: { fingerprint: "fp-1" },
+              } as never,
+            };
       },
       removeProvider: async (id) => {
         calls.list.push(`remove-provider ${id}`);
@@ -305,6 +318,83 @@ describe("disconnectRouterAsOperator", () => {
     expect(removeProvider).not.toHaveBeenCalled();
   });
 
+  it("tells the gate when the router's removal leaves no account on the install", async () => {
+    going.profiles = ["cliproxy:default", "anthropic:via:cliproxy:a2"];
+    going.noAccountLeft = true;
+    const seen: unknown[] = [];
+    try {
+      await disconnectRouterAsOperatorFor("player-one-cloud", undefined, {
+        getProvider: () => ROW,
+        ownsItem,
+        disconnectGate: async (_from, _ack, deps) => {
+          seen.push(deps);
+          return { go: true };
+        },
+        leavesEmpty: async () => undefined,
+        removeProvider: async () => ({
+          ok: true,
+          removedProfiles: [],
+          removedVaultItems: [],
+          vaultCleanupPending: false,
+        }),
+      });
+    } finally {
+      going.profiles = [];
+      going.noAccountLeft = false;
+    }
+    expect(seen).toEqual([{ noAccountLeft: true }]);
+  });
+
+  it("never removes a router whose accounts are the only ones left in a pool", async () => {
+    const removeProvider = vi.fn();
+    const answer = await disconnectRouterAsOperatorFor("player-one-cloud", undefined, {
+      getProvider: () => ROW,
+      ownsItem,
+      disconnectGate: async () => ({ go: true }),
+      leavesEmpty: async () => ({
+        code: "removal_leaves_empty" as const,
+        message: "Removing cliproxy would leave account pool G1 with no account, so it was not removed.",
+        details: { pools: ["account pool G1 (used by agent coder)"], authOrder: [], unread: [] },
+      }),
+      removeProvider,
+    });
+    expect(answer).toEqual({
+      ok: false,
+      code: "unavailable",
+      message: "Removing cliproxy would leave account pool G1 with no account, so it was not removed.",
+    });
+    expect(removeProvider).not.toHaveBeenCalled();
+  });
+
+  it("never acknowledges away a routing rule, agent or setting that still uses the router", async () => {
+    const gates: unknown[] = [];
+    const removeProvider = vi.fn();
+    const answer = await disconnectRouterAsOperatorFor("player-one-cloud", undefined, {
+      getProvider: () => ROW,
+      ownsItem,
+      disconnectGate: async (_from, acknowledged) => {
+        gates.push(acknowledged);
+        return {
+          go: false,
+          payload: {
+            error: "references_left",
+            message: "1 routing chain or fallback still name cliproxy, so it was not disconnected.",
+            refuses: true,
+            check: { fingerprint: "fp-1" },
+          },
+        } as never;
+      },
+      removeProvider,
+    });
+    expect(gates).toEqual([undefined]);
+    expect(answer).toEqual({
+      ok: false,
+      code: "unavailable",
+      message: "1 routing chain or fallback still name cliproxy, so it was not disconnected.",
+    });
+    expect(removeProvider).not.toHaveBeenCalled();
+  });
+
   it("removes nothing when the references change between its read and its acknowledgement", async () => {
     const removeProvider = vi.fn();
     const answer = await disconnectRouterAsOperatorFor("player-one-cloud", undefined, {
@@ -313,7 +403,12 @@ describe("disconnectRouterAsOperator", () => {
       disconnectGate: async () =>
         ({
           go: false,
-          payload: { error: "references_left", message: "", check: { fingerprint: `fp-${Math.random()}` } },
+          payload: {
+            error: "references_left",
+            message: "",
+            refuses: false,
+            check: { fingerprint: `fp-${Math.random()}` },
+          },
         }) as never,
       removeProvider,
     });

@@ -4,8 +4,9 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { readAccountAddTarget, reconcilePoolMembership, writeAccountAddTarget } from "../routing/pool-membership.js";
 import { DEFAULT_ACCOUNT_POOL_ID, readAccountPool, writeAccountPool } from "../routing/pools-store.js";
+import { readRemovedAccounts } from "../routing/removed-accounts.js";
 import { readHarnessPoolValue, setRoutingDbPathForTests, writeHarnessPoolValue } from "../routing/store.js";
-import { deleteAuthProfile } from "./profiles.js";
+import { deleteAuthProfile, deleteAuthProfilesForProvider } from "./profiles.js";
 import { clearRuntimeAuthProfileStoreSnapshots } from "./store.js";
 
 /**
@@ -113,5 +114,33 @@ describe("deleteAuthProfile strips the account from every harness's own list", (
       out: ["openai:c"],
       poolId: "codex-pool",
     });
+  });
+});
+
+describe("a real delete records the removal the run-time reads", () => {
+  it("records an operator removal, a provider disconnect and a reconnect retirement, each with its cause", async () => {
+    expect(readRemovedAccounts().size).toBe(0);
+    await deleteAuthProfile({ profileId: "anthropic:default", agentDir });
+    expect(readRemovedAccounts().get("anthropic:default")).toMatchObject({ cause: "operator" });
+
+    await deleteAuthProfilesForProvider({ provider: "openai", agentDir });
+    expect(readRemovedAccounts().get("openai:b")).toMatchObject({ cause: "provider-disconnect" });
+  });
+
+  it("records the cause the caller names", async () => {
+    await deleteAuthProfile({ profileId: "anthropic:default", agentDir, removedBy: "reconnect-retired" });
+    expect(readRemovedAccounts().get("anthropic:default")).toMatchObject({ cause: "reconnect-retired" });
+  });
+
+  it("records nothing for an account the same call just created (a connect rolled back)", async () => {
+    await deleteAuthProfile({ profileId: "anthropic:default", agentDir, removedBy: false });
+    expect(readRemovedAccounts().has("anthropic:default")).toBe(false);
+  });
+
+  it("records nothing when nothing was deleted", async () => {
+    expect(await deleteAuthProfile({ profileId: "anthropic:missing", agentDir })).toMatchObject({
+      status: "not_found",
+    });
+    expect(readRemovedAccounts().size).toBe(0);
   });
 });

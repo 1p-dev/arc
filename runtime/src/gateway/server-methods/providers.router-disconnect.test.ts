@@ -23,7 +23,8 @@ const routerCleanup = vi.hoisted(() => ({
   }),
 }));
 
-vi.mock("./disconnect-references.js", () => ({
+vi.mock("./disconnect-references.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./disconnect-references.js")>()),
   disconnectGate: vi.fn(async () => ({ go: true })),
 }));
 vi.mock("../../agents/model-provider-cache.js", () => ({

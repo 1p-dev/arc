@@ -18,7 +18,8 @@ import {
 import { DEFAULT_ACCOUNT_POOL_ID, readAccountPool, writeAccountPool } from "../../agents/routing/pools-store.js";
 import { closeRoutingStore, setRoutingDbPathForTests } from "../../agents/routing/store.js";
 
-vi.mock("./disconnect-references.js", () => ({
+vi.mock("./disconnect-references.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./disconnect-references.js")>()),
   disconnectGate: vi.fn(async () => ({ go: true })),
 }));
 const { deleteAuthProfilesForProviderMock, notifyAdapterOnDisconnectMock } = vi.hoisted(() => ({

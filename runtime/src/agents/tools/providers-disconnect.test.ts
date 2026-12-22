@@ -1,6 +1,7 @@
 // `providers` action=disconnect (T-763d03a052cd): with nothing naming the connection it is removed at once, as before;
 // with things left, `providers.delete` removes nothing and the tool asks to confirm with the counted list, and only the
-// confirmed call (bound to that list) removes it. Never a refusal.
+// confirmed call (bound to that list) removes it. While anything but chats names it, the gateway refuses for good
+// and the tool passes that refusal on with no confirm.
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { clearConfirmTokensForTest } from "../confirm/tokens.js";
@@ -12,11 +13,12 @@ const { executeDisconnect } = await import("./providers-disconnect.js");
 
 const CTX = { sessionKey: "agent:main:main", runId: "run-1", agentId: "main" };
 
-function refusal(fingerprint: string, total = 3) {
+function refusal(fingerprint: string, total = 3, refuses = false) {
   return Object.assign(new Error("3 chats still name cliproxy."), {
     gatewayCode: "references_left",
     details: {
       error: "references_left",
+      refuses,
       message: `${total} chats still name cliproxy. Disconnecting leaves them on models nothing serves until each is changed.`,
       check: {
         from: "cliproxy",
@@ -90,6 +92,30 @@ describe("providers action=disconnect", () => {
     expect(record.recordConfirmedCall).toHaveBeenCalledWith(
       expect.objectContaining({ kind: "providers:disconnect", reason: "moving to the new router" }),
     );
+  });
+
+  it("passes a refusal for good on with its list, offering no confirm and removing nothing", async () => {
+    const gw = gateway(() => refusal("fp-1", 3, true));
+    const answer = (await executeDisconnect({ action: "disconnect", provider: "cliproxy" }, CTX, gw.client)) as Record<
+      string,
+      unknown
+    >;
+    expect(answer.error).toBe("references_left");
+    expect(String(answer.message)).not.toContain("confirm");
+    expect(answer.references).toMatchObject({ fingerprint: "fp-1" });
+    expect(gw.deletes()).toHaveLength(1);
+  });
+
+  it("reads an answer without the refuses flag (an older gateway) as refusing", async () => {
+    const older = refusal("fp-1", 3);
+    delete (older.details as { refuses?: boolean }).refuses;
+    const gw = gateway(() => older);
+    const answer = (await executeDisconnect({ action: "disconnect", provider: "cliproxy" }, CTX, gw.client)) as Record<
+      string,
+      unknown
+    >;
+    expect(answer.error).toBe("references_left");
+    expect(record.recordConfirmedCall).not.toHaveBeenCalled();
   });
 
   it("asks again when the list changed between the ask and the yes", async () => {

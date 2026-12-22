@@ -337,6 +337,15 @@ function migrate(db: DatabaseSync): void {
       new_model_ref TEXT NOT NULL,
       migrated_at INTEGER NOT NULL
     );
+    -- Accounts whose credential was really deleted (removed-accounts.ts): the one signal the run-time reads as
+    -- "removed", as opposed to missing, cooling or at its limit. Additive and new, so no schema version: the previous
+    -- image never reads it, and its rows stay valid if this image comes back (a row counts only while the account is
+    -- still missing from the credential store).
+    CREATE TABLE IF NOT EXISTS removed_accounts (
+      profile_id TEXT PRIMARY KEY,
+      removed_at INTEGER NOT NULL,
+      cause TEXT NOT NULL
+    );
   `);
   addColumnIfMissing(db, "routing_model_switches", "off_from", "TEXT");
   // A rule's limit option (`onLimit`, harness scopes): added after the table; the previous image ignores it.

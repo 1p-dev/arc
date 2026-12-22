@@ -1,5 +1,10 @@
 import { HARNESS_NAME } from "@/gateway/harnessPool";
-import { DISCONNECT_GROUPS, type DisconnectReference } from "@/gateway/disconnectReferences";
+import {
+  DISCONNECT_GROUPS,
+  type AccountDependentGroup,
+  type DisconnectGroup,
+} from "@/gateway/disconnectReferences";
+import { providerDisplayName } from "@/lib/provider-display";
 import { OTHER_USES_TABS, ROUTING_BASE_PATH, type OtherUsesTab } from "@/components/settings/routing-tabs";
 import { harnessLabel, harnessPath } from "@/pages/admin/harnesses/model";
 
@@ -64,6 +69,29 @@ export function settingPlaceOf(where: string): ReferencePlace {
   return { label: `${name.charAt(0).toUpperCase()}${name.slice(1)} ${noun} setting` };
 }
 
+/** A place as either check names it: a disconnect's `references_left` or an account removal's `account_dependents_left`. */
+type PlaceRef = { group: DisconnectGroup | AccountDependentGroup; where: string };
+
+const AUTH_ORDER = /^(?:1p\.json\s+)?auth\.order\[(.+)\]$/u;
+const ACCOUNT_POOL = /^account pool (.+?)(?: \(([^()]*)\))?$/u;
+
+/**
+ * The two places only an account removal names: a 1p.json `auth.order[<provider>]` list it would leave empty, and an
+ * account pool (`account pool <name> (<id>)`) it would leave with no account.
+ */
+export function accountOnlyPlaceOf(ref: PlaceRef): ReferencePlace {
+  const text = ref.where.trim();
+  if (ref.group === "authOrder") {
+    const provider = AUTH_ORDER.exec(text)?.[1]?.trim();
+    return provider ? { label: `Account order for ${providerDisplayName(provider)}` } : { label: text };
+  }
+  const match = ACCOUNT_POOL.exec(text);
+  const name = match?.[1];
+  // The reason the runtime gives ("used by agent coder", "left empty; no agent, project or key uses it"); an old `(<id>)` is not one.
+  const why = match?.[2] && /\s/u.test(match[2]) ? match[2] : undefined;
+  return name ? { label: why ? `Account pool ${name}: ${why}` : `Account pool ${name}` } : { label: text };
+}
+
 const AGENT_ID = /^[a-z0-9][a-z0-9_-]{0,63}$/iu;
 
 /**
@@ -71,7 +99,7 @@ const AGENT_ID = /^[a-z0-9][a-z0-9_-]{0,63}$/iu;
  * <name> (<models>)`) linked to Scheduled Jobs (`/cron`): the reference names the job, not its id, so its own page
  * can't be addressed.
  */
-export function agentOrJobPlaceOf(ref: Pick<DisconnectReference, "group" | "where">): ReferencePlace {
+export function agentOrJobPlaceOf(ref: PlaceRef): ReferencePlace {
   const text = ref.where.trim();
   if (ref.group === "harnessAgents") {
     const id = /^harness agent (\S+)/u.exec(text)?.[1];
@@ -82,18 +110,24 @@ export function agentOrJobPlaceOf(ref: Pick<DisconnectReference, "group" | "wher
 }
 
 /** Any non-chat place in plain words, linked where its page is known. */
-export function referencePlaceOf(ref: Pick<DisconnectReference, "group" | "where">): ReferencePlace {
+export function referencePlaceOf(ref: PlaceRef): ReferencePlace {
   if (ref.group === "routing") return routingPlaceOf(ref.where);
   if (ref.group === "settings") return settingPlaceOf(ref.where);
+  if (ref.group === "authOrder" || ref.group === "pools" || ref.group === "emptiedPools") return accountOnlyPlaceOf(ref);
   return agentOrJobPlaceOf(ref);
 }
 
 /**
  * At most `cap` places to name, taken in turn from each group (harness agents, cron jobs, chats, routing, settings) so
- * that six chats never hide the two routing places below them; shown in group order, each group in its own order.
+ * that six chats never hide the two routing places below them; shown in group order, each group in its own order. An
+ * account removal passes its own group order (`ACCOUNT_NAMED_GROUPS`).
  */
-export function pickNamedReferences(references: readonly DisconnectReference[], cap: number): DisconnectReference[] {
-  const byGroup = DISCONNECT_GROUPS.map((group) => references.filter((ref) => ref.group === group));
+export function pickNamedReferences<R extends PlaceRef>(
+  references: readonly R[],
+  cap: number,
+  groups: readonly string[] = DISCONNECT_GROUPS,
+): R[] {
+  const byGroup = groups.map((group) => references.filter((ref) => ref.group === group));
   const taken = byGroup.map(() => 0);
   let left = Math.max(0, cap);
   while (left > 0) {

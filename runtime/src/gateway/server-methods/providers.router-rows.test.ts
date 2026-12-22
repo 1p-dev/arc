@@ -20,7 +20,10 @@ const discoveryCache = await vi.importActual<typeof import("../../agents/provide
 vi.mock("../../agents/model-provider-cache.js", () => ({
   flushModelProviderCaches: vi.fn(() => ({ cleared: [], failed: [] })),
 }));
-vi.mock("./disconnect-references.js", () => ({ disconnectGate: vi.fn(async () => ({ go: true })) }));
+vi.mock("./disconnect-references.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./disconnect-references.js")>()),
+  disconnectGate: vi.fn(async () => ({ go: true })),
+}));
 vi.mock("../../vault/provider-credentials.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../vault/provider-credentials.js")>()),
   deleteProviderVaultCredentials: async () => [],

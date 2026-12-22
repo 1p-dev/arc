@@ -10,6 +10,7 @@ import {
 } from "../../vault/oauth-credentials.js";
 import { storeProviderVaultCredential } from "../../vault/provider-credentials.js";
 import { normalizeProviderId, normalizeProviderIdForAuth } from "../provider-id.js";
+import type { RemovedAccountCause } from "../routing/removed-accounts.js";
 import type { YesSource } from "./account-yes.js";
 import {
   chooseOAuthProfileId,
@@ -1306,6 +1307,12 @@ export async function deleteAuthProfile(params: {
    * caller has the operator's confirm for exactly this many. A different count removes nothing.
    */
   withDerivedCount?: number;
+  /**
+   * Why it goes, for the removal record the run-time reads (`routing/removed-accounts.ts`); default `operator`.
+   * `false` records nothing: an account the same call has just created (a connect rolled back) has nothing that
+   * depends on it.
+   */
+  removedBy?: RemovedAccountCause | false;
 }): Promise<DeleteAuthProfileResult> {
   let deleted: DeletedAuthProfile | null = null;
   let unconfirmed: string[] | undefined;
@@ -1369,8 +1376,26 @@ export async function deleteAuthProfile(params: {
     return { status: "not_found" };
   }
   // Outside the store's lock: routing entries naming the removed accounts go too (Use in Arc, T-1206). Never throws.
+  await recordRemoval([params.profileId, ...derivedRemoved], params.removedBy ?? "operator");
   await cleanRoutingAfterRemoval([params.profileId, ...derivedRemoved]);
   return { status: "deleted", profile: deleted };
+}
+
+/**
+ * Record that these accounts were really removed, before anything else runs after the delete (the routing clean-up, or
+ * whatever a caller chooses instead), so every later step and every turn sees them as removed, not just missing. Never
+ * throws: an unrecorded removal reads as "not known to be removed", today's behaviour.
+ */
+async function recordRemoval(profileIds: readonly string[], removedBy: RemovedAccountCause | false): Promise<void> {
+  if (!removedBy || profileIds.length === 0) {
+    return;
+  }
+  try {
+    const { recordRemovedAccounts } = await import("../routing/removed-accounts.js");
+    recordRemovedAccounts(profileIds, removedBy);
+  } catch {
+    // See above.
+  }
 }
 
 /** Routing rules, lists and the default chain lose their `@profile` entries for removed accounts (T-1206). */
@@ -1534,6 +1559,7 @@ export async function deleteAuthProfilesForProvider(params: {
   if (!updated) {
     return { status: "store_unavailable" };
   }
+  await recordRemoval(removed, "provider-disconnect");
   await cleanRoutingAfterRemoval(removed);
   return { status: "updated", removedProfiles: removed, derivedProfiles: derived };
 }

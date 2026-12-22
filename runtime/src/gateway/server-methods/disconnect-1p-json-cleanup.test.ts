@@ -39,12 +39,30 @@ import { ADMIN_SCOPE } from "../method-scopes.js";
 import { GATEWAY_CLIENT_IDS } from "../protocol/client-info.js";
 import type { GatewayClient } from "./types.js";
 
-vi.mock("../../agents/providers/retarget/stores.js", () => ({
-  liveRetargetStores: () => ({}),
-}));
-vi.mock("../../agents/providers/retarget/retarget.js", () => ({
+// Only the 1p.json read is real: the removal's empty-order check reads this test's own 1p.json, as it does live.
+vi.mock("../../agents/providers/retarget/stores.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../agents/providers/retarget/stores.js")>();
+  return {
+    liveRetargetStores: () => ({ readConfig: async () => await actual.liveRetargetStores().readConfig() }),
+  };
+});
+vi.mock("../../agents/providers/retarget/retarget.js", async (importOriginal) => ({
+  // The removal's empty-order check runs for real on this test's 1p.json.
+  authOrderLeftEmpty: (await importOriginal<typeof import("../../agents/providers/retarget/retarget.js")>())
+    .authOrderLeftEmpty,
   checkDisconnect: vi.fn(async () => ({ from: "", counts: {}, total: 0, references: [], unread: [], fingerprint: "" })),
   disconnectCountsLine: () => "",
+  // The account check: nothing depends on the account in these tests.
+  checkAccountDependents: vi.fn(async (_stores: unknown, ids: readonly string[]) => ({
+    accounts: [...ids],
+    counts: {},
+    total: 0,
+    references: [],
+    unread: [],
+    fingerprint: "",
+  })),
+  accountDependentsCountsLine: () => "",
+  ACCOUNT_DEPENDENT_GROUPS: [],
 }));
 vi.mock("../../vault/provider-credentials.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../vault/provider-credentials.js")>()),

@@ -4,6 +4,7 @@ import type { AuthProfileStore } from "./types.js";
 const mocks = vi.hoisted(() => ({
   store: { version: 1, profiles: {} } as AuthProfileStore,
   deleteAuthProfile: vi.fn(async () => ({ status: "removed" })),
+  dependents: { total: 0, unread: [] as string[] },
 }));
 
 vi.mock("./store.js", async (importOriginal) => ({
@@ -14,6 +15,12 @@ vi.mock("./profiles.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./profiles.js")>()),
   deleteAuthProfile: mocks.deleteAuthProfile,
 }));
+
+vi.mock("../providers/retarget/retarget.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../providers/retarget/retarget.js")>()),
+  checkAccountDependents: vi.fn(async () => mocks.dependents),
+}));
+vi.mock("../providers/retarget/stores.js", () => ({ liveRetargetStores: () => ({}) }));
 
 const { retireSupersededDeadOriginProfile } = await import("./oauth-connect-common.js");
 
@@ -34,6 +41,7 @@ function log() {
 describe("retireSupersededDeadOriginProfile and router accounts (T-1206)", () => {
   beforeEach(() => {
     mocks.deleteAuthProfile.mockClear();
+    mocks.dependents = { total: 0, unread: [] };
   });
 
   it("never retires a router account a sign-in started from, even when its stats read dead", async () => {
@@ -80,5 +88,27 @@ describe("retireSupersededDeadOriginProfile and router accounts (T-1206)", () =>
       log: log().logger,
     });
     expect(mocks.deleteAuthProfile).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a dead direct origin that something still uses, and says why", async () => {
+    mocks.store = {
+      version: 1,
+      profiles: { "anthropic:old": { type: "oauth", provider: "anthropic", access: "a", refresh: "r", expires: 1 } },
+      usageStats: { "anthropic:old": DEAD },
+    } as unknown as AuthProfileStore;
+    for (const dependents of [
+      { total: 2, unread: [] },
+      { total: 0, unread: ["the routing store cannot be opened"] },
+    ]) {
+      mocks.dependents = dependents;
+      const { lines, logger } = log();
+      await retireSupersededDeadOriginProfile({
+        originProfileId: "anthropic:old",
+        chosenProfileId: "anthropic:default",
+        log: logger,
+      });
+      expect(lines.join("\n")).toContain("kept superseded dead profile anthropic:old");
+    }
+    expect(mocks.deleteAuthProfile).not.toHaveBeenCalled();
   });
 });
