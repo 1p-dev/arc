@@ -32,6 +32,7 @@ import {
 } from "../../infra/restart.js";
 import { isSupervisedGatewayEnvironment } from "../../infra/supervisor-markers.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { clearPluginManifestRegistryCache } from "../../plugins/manifest-registry.js";
 import {
   getActiveTaskCount,
   markGatewayDraining,
@@ -170,6 +171,7 @@ export async function runGatewayLoop(params: {
     if (hadLock && !(await reacquireLockForInProcessRestart())) {
       return;
     }
+    clearPluginManifestRegistryCache();
     shuttingDown = false;
     restartResolver?.();
   };

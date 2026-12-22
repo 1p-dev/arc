@@ -188,6 +188,8 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // facts only, no credential or agent state, so a read like `models.list`.
     "voice.models",
     "routing.get",
+    // Eligible harnesses for a routing entry / agent / pool (operator connection only, enforced in handler).
+    "routing.eligibleHarnesses",
     // Every routing profile and who uses it (agents/routing/profiles.ts): no credential, a read like routing.get.
     "routing.profiles.list",
     "routing.test",

@@ -154,6 +154,7 @@ export async function refreshProviderOAuthProfile(params: {
       status: diagnostic.httpStatus ?? "exchange_failed",
       code: diagnostic.code,
       httpStatus: diagnostic.httpStatus,
+      providerMessage: diagnostic.detail,
       stage: "exchange",
     });
     return {

@@ -8,6 +8,12 @@ import { useHarnessChoices } from "./use-harness-choices";
 
 const LINK = "rounded-sm hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring";
 
+/** Normalize stored machine values so `""`, `"local"`, and `null` all mean no computer. */
+function normalizeMachine(machine: string | null | undefined): string | null {
+  const trimmed = typeof machine === "string" ? machine.trim() : "";
+  return trimmed === "" || trimmed === "local" ? null : trimmed;
+}
+
 /**
  * Where a harness agent runs, on one muted line under its description on the
  * first tab: its harness (the name and mark the roster carries, never a table
@@ -30,9 +36,11 @@ export function HarnessRunsOnLine({ agentId, harness, note }: { agentId: string;
     : automatic
       ? `Automatic: ${harnessModelLabel(automatic, models)}`
       : "Automatic";
+  const machine = normalizeMachine(harness.machine);
+  const computer = machine ?? (harness.ownSignIn ? "No computer set" : "Arc's own computer");
   const parts = [
     { key: "harness", to: computerPath, text: harness.displayName, mark: harness.logo },
-    { key: "computer", to: computerPath, text: harness.machine ?? "Arc's own computer" },
+    { key: "computer", to: computerPath, text: computer },
     { key: "model", to: modelPath, text: model },
   ];
 

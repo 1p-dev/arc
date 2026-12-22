@@ -67,7 +67,12 @@ export type ExecApprovalIdLookupResult =
  */
 export const EXEC_APPROVAL_MIN_PREFIX_LENGTH = 8;
 
-export type ExecApprovalExpiredLookup = { id: string; expiredAtMs: number };
+export type ExecApprovalExpiredLookup = {
+  id: string;
+  expiredAtMs: number;
+  /** A take-on card the previous process left waiting when it restarted (`rememberDroppedOnRestart`). */
+  restarted?: true;
+};
 
 /**
  * An approval nobody answered, as the operator's list shows it. Finding 3 of
@@ -91,6 +96,22 @@ export class ExecApprovalManager {
   /** id -> the expired entry. Insertion order is expiry order, so the prune
    *  can stop at the first entry still inside the window. */
   private expiredAt = new Map<string, ExecApprovalExpiredRecord>();
+
+  /** id -> when boot found it: take-on cards dropped by a restart (`take-on-card-restart.ts`), never listed. */
+  private droppedOnRestart = new Map<string, number>();
+
+  /**
+   * Record a take-on card that was waiting when the previous process stopped: its id answers a late Yes as expired
+   * during a restart for as long as expired cards are retained. Its chat entry is closed by the boot sweep.
+   */
+  rememberDroppedOnRestart(id: string, atMs: number): void {
+    const normalized = id.trim();
+    if (!normalized || !Number.isFinite(atMs)) {
+      return;
+    }
+    this.pruneExpired();
+    this.droppedOnRestart.set(normalized, atMs);
+  }
 
   create(request: ExecApprovalRequestPayload, timeoutMs: number, id?: string | null): ExecApprovalRecord {
     const now = Date.now();
@@ -299,6 +320,10 @@ export class ExecApprovalManager {
     if (exact !== undefined) {
       return { id: normalized, expiredAtMs: exact.expiredAtMs };
     }
+    const dropped = this.droppedOnRestart.get(normalized);
+    if (dropped !== undefined) {
+      return { id: normalized, expiredAtMs: dropped, restarted: true };
+    }
 
     if (normalized.length < EXEC_APPROVAL_MIN_PREFIX_LENGTH) {
       return null;
@@ -313,6 +338,15 @@ export class ExecApprovalManager {
         return null;
       }
       match = { id, expiredAtMs: entry.expiredAtMs };
+    }
+    for (const [id, atMs] of this.droppedOnRestart.entries()) {
+      if (!id.toLowerCase().startsWith(lowerPrefix)) {
+        continue;
+      }
+      if (match) {
+        return null;
+      }
+      match = { id, expiredAtMs: atMs, restarted: true };
     }
     return match;
   }
@@ -332,6 +366,11 @@ export class ExecApprovalManager {
 
   private pruneExpired(now = Date.now()): void {
     const cutoff = now - EXPIRED_ENTRY_RETENTION_MS;
+    for (const [id, atMs] of this.droppedOnRestart.entries()) {
+      if (atMs <= cutoff) {
+        this.droppedOnRestart.delete(id);
+      }
+    }
     for (const [id, entry] of this.expiredAt.entries()) {
       if (entry.expiredAtMs > cutoff) {
         break;

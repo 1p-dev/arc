@@ -4,8 +4,8 @@
  * `workspace.files.signUrl`.
  *
  * Pure leaf types module: imports nothing so runtime handlers, stores, tests,
- * and UI/app consumers (`__ui/chat-thread.js`) share one definition without
- * import cycles.
+ * and the UI mirror (`ui/src/gateway/inbox-conversation-wire.ts`) share one
+ * definition without import cycles.
  */
 
 /** Entry body written as a chat message: markdown plus `ui_show` card ids. */

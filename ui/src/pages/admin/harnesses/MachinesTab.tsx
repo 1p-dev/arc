@@ -15,6 +15,11 @@ import EmptyState from "@/components/EmptyState";
 import { SECTION_LIST_CLASS } from "@/components/SectionHeader";
 import { AccountRowName } from "@/components/settings/AccountRowName";
 import { ADMIN_ACTION_BUTTON_CLASS } from "@/components/settings/AdminSettingRow";
+import {
+  signInQuotaMeterBarClass,
+  signInQuotaTextClass,
+  type SignInUsageTone,
+} from "@/components/settings/machine-sign-in/sign-in-helpers";
 import { Button } from "@/components/ui/button";
 import { Notice, NoticeEnd, NoticeText } from "@/components/ui/notice";
 import { useGateway } from "@/gateway/hooks";
@@ -27,21 +32,20 @@ import {
   type MachinesViewData,
 } from "@/gateway/harnessManager";
 import { cn } from "@/lib/utils";
+import { readSignInQuotaGroup } from "./harness-inventory-model";
 import { HarnessMachinesSection } from "./HarnessMachinesSection";
 import { HarnessesSkeleton } from "./HarnessesSkeleton";
 import {
+  COARSE_TOUCH_REACH,
   HarnessLogo,
   NotAvailableYet,
   RunningChatsLink,
 } from "./HarnessVisualParts";
 import {
-  extractGroupBuckets,
-  formatQuotaReset,
   machineConnectionKind,
   machineOsLabel,
   machineSupportsHarnesses,
   quotaNotReportedText,
-  shortQuotaGroupName,
   signInHasWarning,
   signInIsolationLabel,
   signInPlaceLabel,
@@ -49,13 +53,18 @@ import {
 import { CODERS_TAB_PATH, plural } from "./model";
 import { SeatLimitDialog } from "./SeatLimitDialog";
 
-function QuotaBar({ pct, low }: { pct: number; low?: boolean }) {
+function QuotaBar({ pct, tone }: { pct: number; tone: SignInUsageTone }) {
   const clamped = Math.max(0, Math.min(100, Math.round(pct)));
-  const isLow = low ?? clamped <= 20;
   return (
-    <span className="inline-flex h-1.5 w-10 shrink-0 overflow-hidden rounded-full bg-muted" aria-hidden="true">
+    <span
+      className={cn(
+        "inline-flex h-1.5 w-10 shrink-0 overflow-hidden rounded-full",
+        tone === "alert" && clamped === 0 ? "bg-destructive/20" : "bg-muted-foreground/20",
+      )}
+      aria-hidden="true"
+    >
       <span
-        className={cn("h-full rounded-full", isLow ? "bg-[hsl(var(--tone-warning))]" : "bg-primary/75")}
+        className={cn("h-full rounded-full", signInQuotaMeterBarClass(tone))}
         style={{ width: `${clamped}%` }}
       />
     </span>
@@ -217,8 +226,6 @@ export function MachinesTab({
   }
 
   const totalRunning = data.machines.reduce((sum, m) => sum + (m.runningCount || 0), 0);
-  // The default computer for new Antigravity sessions is set on the Antigravity page; here it is a tag on its row.
-  const defaultNodeId = data.antigravityPoolView?.defaultMachineId;
   const unlisted = data.unlistedComputers;
   const unlistedAllOffline = unlisted.every((computer) => !(computer.online ?? computer.connected));
 
@@ -284,7 +291,7 @@ export function MachinesTab({
               {/* Header row */}
               <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
                 <div className="flex min-w-0 items-center gap-2.5">
-                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted text-foreground">
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[hsl(var(--tile-chip))] text-foreground">
                     <Icon className="h-4 w-4" aria-hidden="true" />
                   </div>
                   <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -304,11 +311,6 @@ export function MachinesTab({
                       />
                       {conn === "ssh" ? "SSH" : conn === "damaged" ? "Damaged" : conn === "online" ? "Online" : "Offline"}
                     </span>
-                    {machine.nodeId && machine.nodeId === defaultNodeId ? (
-                      <span className="text-xs text-muted-foreground" data-machine-default={machine.name}>
-                        Default
-                      </span>
-                    ) : null}
                     <span className="text-xs text-muted-foreground">{osText}</span>
                   </div>
                 </div>
@@ -324,7 +326,7 @@ export function MachinesTab({
                       {machine.seatLimit !== null ? (
                         <>
                           <span
-                            className="hidden h-1.5 w-14 overflow-hidden rounded-full bg-muted sm:inline-flex"
+                            className="hidden h-1.5 w-14 overflow-hidden rounded-full bg-muted-foreground/20 sm:inline-flex"
                             aria-hidden="true"
                           >
                             <span className="h-full rounded-full bg-primary/80" style={{ width: `${pct}%` }} />
@@ -453,26 +455,25 @@ export function MachinesTab({
                           ) : quota && quota.status === "ok" && quota.groups.length > 0 ? (
                             <>
                               {quota.groups.map((group) => {
-                                const { weekly, fiveHour } = extractGroupBuckets(group);
-                                const wkReset = formatQuotaReset(weekly?.resetAt, data.now);
-                                const fhReset = formatQuotaReset(fiveHour?.resetAt, data.now);
+                                const reading = readSignInQuotaGroup(group, data.now);
+                                const { weekly, fiveHour } = reading;
                                 return (
                                   <span
-                                    key={group.id}
+                                    key={reading.id}
                                     className="inline-flex flex-wrap items-center gap-1.5 tabular-nums"
                                   >
                                     <span className="font-medium text-foreground">
-                                      {shortQuotaGroupName(group.name)}:
+                                      {reading.name}:
                                     </span>
                                     {weekly ? (
                                       <>
-                                        <QuotaBar pct={weekly.remainingPercent} low={group.holdingStarts || weekly.remainingPercent <= 20} />
-                                        <span className="font-medium text-foreground">
-                                          {Math.round(weekly.remainingPercent)}% wk
+                                        <QuotaBar pct={weekly.remainingPercent} tone={weekly.tone} />
+                                        <span
+                                          className={signInQuotaTextClass(weekly.tone)}
+                                          data-quota-tone={weekly.tone}
+                                        >
+                                          {weekly.text}
                                         </span>
-                                        {wkReset ? (
-                                          <span className="text-muted-foreground">(resets {wkReset})</span>
-                                        ) : null}
                                       </>
                                     ) : null}
                                     {weekly && fiveHour ? (
@@ -481,14 +482,12 @@ export function MachinesTab({
                                       </span>
                                     ) : null}
                                     {fiveHour ? (
-                                      <>
-                                        <span className="font-medium text-foreground">
-                                          {Math.round(fiveHour.remainingPercent)}% 5h
-                                        </span>
-                                        {fhReset ? (
-                                          <span className="text-muted-foreground">(resets {fhReset})</span>
-                                        ) : null}
-                                      </>
+                                      <span
+                                        className={signInQuotaTextClass(fiveHour.tone)}
+                                        data-quota-tone={fiveHour.tone}
+                                      >
+                                        {fiveHour.text}
+                                      </span>
                                     ) : null}
                                   </span>
                                 );
@@ -512,7 +511,10 @@ export function MachinesTab({
                               <Link
                                 key={agentId}
                                 to={CODERS_TAB_PATH}
-                                className="inline-flex items-center rounded-sm text-xs font-medium text-foreground underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-11"
+                                className={cn(
+                                  COARSE_TOUCH_REACH,
+                                  "inline-flex items-center rounded-sm text-xs font-medium text-foreground underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [@media(pointer:coarse)]:min-h-11",
+                                )}
                               >
                                 {data.coderNames[agentId] ?? agentId}
                               </Link>
@@ -540,7 +542,10 @@ export function MachinesTab({
                       {idx > 0 ? <span aria-hidden="true">·</span> : null}
                       <Link
                         to={CODERS_TAB_PATH}
-                        className="inline-flex items-center font-medium text-foreground underline-offset-2 hover:underline [@media(pointer:coarse)]:min-h-11"
+                        className={cn(
+                          COARSE_TOUCH_REACH,
+                          "inline-flex items-center font-medium text-foreground underline-offset-2 hover:underline [@media(pointer:coarse)]:min-h-11",
+                        )}
                       >
                         {coder.name}
                       </Link>
@@ -571,7 +576,7 @@ export function MachinesTab({
               </button>
               <Link
                 to="/admin/devices"
-                className="text-xs font-medium text-muted-foreground underline-offset-2 hover:text-foreground hover:underline [@media(pointer:coarse)]:min-h-11"
+                className="inline-flex items-center text-xs font-medium text-muted-foreground underline-offset-2 hover:text-foreground hover:underline [@media(pointer:coarse)]:min-h-11"
               >
                 Remove in Devices
               </Link>

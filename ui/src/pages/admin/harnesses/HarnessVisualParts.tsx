@@ -1,21 +1,24 @@
 import { Link } from "react-router-dom";
 import { ArrowUpRight } from "lucide-react";
 import { chatPathForSessionKey } from "@/lib/chat-routes";
+import {
+  COARSE_TOUCH_REACH,
+  HARNESS_PILL_BASE,
+  HARNESS_STATUS_MUTED_CLASS,
+  HARNESS_STATUS_OK_CLASS,
+  HARNESS_STATUS_WORKING_CLASS,
+} from "@/lib/harness-pill-classes";
 import { availabilityToneClasses } from "@/lib/modelAvailability";
 import { cn } from "@/lib/utils";
 import { harnessPath } from "./model";
 
-export const HARNESS_PILL_BASE =
-  "inline-flex h-5 shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-1.5 text-xs font-medium";
-
-export const HARNESS_STATUS_OK_CLASS =
-  "bg-[color-mix(in_srgb,hsl(var(--tone-success))_12%,hsl(var(--card)))] text-[hsl(var(--tone-success-fg))]";
-
-export const HARNESS_STATUS_WORKING_CLASS =
-  "bg-[color-mix(in_srgb,hsl(var(--tone-info))_14%,hsl(var(--card)))] text-[hsl(var(--tone-info-fg))]";
-
-export const HARNESS_STATUS_MUTED_CLASS =
-  "bg-[color-mix(in_srgb,hsl(var(--muted-foreground))_12%,hsl(var(--card)))] text-muted-foreground";
+export {
+  COARSE_TOUCH_REACH,
+  HARNESS_PILL_BASE,
+  HARNESS_STATUS_MUTED_CLASS,
+  HARNESS_STATUS_OK_CLASS,
+  HARNESS_STATUS_WORKING_CLASS,
+};
 
 const KNOWN_HARNESS_LOGOS = new Set(["antigravity", "claude", "codex", "gemini", "copilot"]);
 const MONO_DARK_INVERT_LOGOS = new Set(["antigravity", "codex", "copilot"]);
@@ -36,7 +39,7 @@ export function HarnessLogo({ id, name, className }: { id: string; name: string;
     <span
       aria-hidden="true"
       className={cn(
-        "inline-flex h-4 w-4 shrink-0 items-center justify-center rounded bg-muted text-[10px] font-semibold text-foreground",
+        "inline-flex h-4 w-4 shrink-0 items-center justify-center rounded bg-[hsl(var(--tile-chip))] text-[10px] font-semibold text-foreground",
         className,
       )}
     >
@@ -85,7 +88,8 @@ export function RunningChatsLink({
       to={to}
       aria-label={`Open ${count} running ${label}`}
       className={cn(
-        "inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-full px-2.5 text-xs font-medium tabular-nums transition-opacity hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [corner-shape:round] [@media(pointer:coarse)]:min-h-11",
+        COARSE_TOUCH_REACH,
+        "inline-flex h-7 items-center gap-1 whitespace-nowrap rounded-full px-2.5 text-xs font-medium tabular-nums transition-opacity hover:opacity-85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [corner-shape:round]",
         HARNESS_STATUS_WORKING_CLASS,
       )}
     >

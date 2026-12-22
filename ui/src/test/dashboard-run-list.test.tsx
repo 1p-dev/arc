@@ -12,8 +12,11 @@ import type { FinishedRun } from "@/components/dashboard/run-rows";
 const state = vi.hoisted(() => ({
   conversations: [] as ActiveAgentConversation[],
   queue: null as TurnQueueInfo | null,
+  agentsLoading: false,
   agents: [] as Array<Record<string, unknown>>,
   finished: [] as FinishedRun[],
+  recentCapped: false,
+  recentTotalAvailable: null as number | null,
   stopConversation: vi.fn(async () => undefined),
   cancelJob: vi.fn(async () => ({ ok: true as const })),
 }));
@@ -23,7 +26,7 @@ vi.mock("@/hooks/useActiveAgentConversations", () => ({
     conversations: state.conversations,
     queue: state.queue,
     resources: null,
-    loading: false,
+    loading: state.agentsLoading,
     error: null,
     stoppingSessionKey: null,
     pausingQueue: false,
@@ -33,7 +36,12 @@ vi.mock("@/hooks/useActiveAgentConversations", () => ({
   }),
 }));
 vi.mock("@/hooks/useRecentRuns", () => ({
-  useRecentRuns: () => ({ runs: state.finished, loading: false }),
+  useRecentRuns: () => ({
+    runs: state.finished,
+    loading: false,
+    capped: state.recentCapped,
+    totalAvailable: state.recentTotalAvailable,
+  }),
 }));
 vi.mock("@/monitors/hooks", () => ({
   useAgentsMonitor: () => ({ data: { agents: state.agents }, loading: false, error: null }),
@@ -122,7 +130,10 @@ function finished(overrides: Partial<FinishedRun>): FinishedRun {
 beforeEach(() => {
   state.conversations = [];
   state.queue = null;
+  state.agentsLoading = false;
   state.finished = [];
+  state.recentCapped = false;
+  state.recentTotalAvailable = null;
   state.agents = [{ id: "mai", name: "Mai" }, { id: "wanda", name: "Wanda" }, { id: "peer", name: "Planner", executionKind: "a2a" }];
   state.stopConversation.mockClear();
   state.cancelJob.mockClear();
@@ -298,5 +309,27 @@ describe("Running and recent", () => {
       (el.getAttribute("class") ?? "").split(/\s+/),
     );
     expect(allClasses.filter((cls) => /^(sm|md|lg|xl):/.test(cls))).toEqual([]);
+  });
+
+  it("keeps showing Loading instead of a false empty state while active agents are still loading", () => {
+    state.agentsLoading = true;
+    renderRunning([]);
+    expect(screen.getByText("Loading")).toBeInTheDocument();
+    expect(screen.queryByText("Nothing is running right now.")).not.toBeInTheDocument();
+  });
+
+  it("states when the Last 24 hours list is capped at the most recent page", () => {
+    state.finished = Array.from({ length: 200 }, (_, i) =>
+      finished({ id: `cron:${i}`, kind: "cron", title: `Timer ${i}`, endedAtMs: NOW - (i + 1) * 60_000 }),
+    );
+    state.recentCapped = true;
+    state.recentTotalAvailable = 8745;
+    renderRunning([]);
+    expect(screen.getByText(/200 most recent of 8,745/)).toBeInTheDocument();
+    cleanup();
+
+    state.recentTotalAvailable = null;
+    renderRunning([]);
+    expect(screen.getByText(/200\+ runs/)).toBeInTheDocument();
   });
 });

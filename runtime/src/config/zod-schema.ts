@@ -2,6 +2,7 @@ import { z } from "zod";
 import { MAX_PLACEMENT_STOP_PERCENT_LEFT } from "../canon/placement-stop.js";
 import { parseByteSize } from "../cli/parse-bytes.js";
 import { parseDurationMs } from "../cli/parse-duration.js";
+import { parseSystemdAbsoluteMemoryBytes, SYSTEMD_ABSOLUTE_MEMORY_SIZE_RE } from "../infra/exec-systemd-scope.js";
 import { INSTANCE_SIGNATURE_MCP_AUTH } from "../signed-requests/mcp-auth.js";
 import { RETIRED_SPEECH_KEYS, RETIRED_VOICE_KEYS_NOTE } from "./retired-voice-keys.js";
 import { ToolsSchema } from "./zod-schema.agent-runtime.js";
@@ -21,6 +22,52 @@ const BrowserSnapshotDefaultsSchema = z
     mode: z.literal("efficient").optional(),
   })
   .strict()
+  .optional();
+
+const BROWSER_SCOPE_MEMORY_SIZE_RE = /^[1-9]\d*[KMGT]$/;
+const DEFAULT_BROWSER_SCOPE_MEMORY_MAX_BYTES = 4 * 1024 ** 3;
+const BROWSER_SCOPE_UNIT_BYTES: Record<string, number> = {
+  K: 1024,
+  M: 1024 ** 2,
+  G: 1024 ** 3,
+  T: 1024 ** 4,
+};
+
+function parseBrowserScopeMemoryBytes(raw: string): number {
+  const unit = raw.slice(-1);
+  return Number.parseInt(raw.slice(0, -1), 10) * (BROWSER_SCOPE_UNIT_BYTES[unit] ?? 0);
+}
+
+const BrowserScopeMemorySizeSchema = z
+  .string()
+  .regex(
+    BROWSER_SCOPE_MEMORY_SIZE_RE,
+    'Must be an absolute systemd memory size with a K, M, G, or T suffix (for example "3G" or "4096M"); percentages are not supported.',
+  );
+
+const BrowserScopeSchema = z
+  .object({
+    enabled: z.boolean().optional(),
+    memoryHigh: BrowserScopeMemorySizeSchema.optional(),
+    memoryMax: BrowserScopeMemorySizeSchema.optional(),
+  })
+  .strict()
+  .refine(
+    (value) => {
+      if (!value.memoryHigh) {
+        return true;
+      }
+      const highBytes = parseBrowserScopeMemoryBytes(value.memoryHigh);
+      const maxBytes = value.memoryMax
+        ? parseBrowserScopeMemoryBytes(value.memoryMax)
+        : DEFAULT_BROWSER_SCOPE_MEMORY_MAX_BYTES;
+      return highBytes <= maxBytes;
+    },
+    {
+      message: "browser.scope.memoryHigh must not exceed browser.scope.memoryMax (default 4G)",
+      path: ["memoryHigh"],
+    },
+  )
   .optional();
 
 const NodeHostSchema = z
@@ -339,6 +386,7 @@ export const PlayerOneSchema = z
           })
           .strict()
           .optional(),
+        scope: BrowserScopeSchema,
         profiles: z
           .record(
             z.string().regex(/^[a-z0-9-]+$/, "Profile names must be alphanumeric with hyphens only"),
@@ -607,6 +655,41 @@ export const PlayerOneSchema = z
             maxMemoryMiB: z.number().int().min(128).max(65_536).optional(),
             nodeHeapMiB: z.number().int().min(128).max(65_536).optional(),
             sampleMilliseconds: z.number().int().min(100).max(5000).optional(),
+            scope: z
+              .object({
+                enabled: z.boolean().optional(),
+                memoryHigh: z
+                  .string()
+                  .regex(
+                    SYSTEMD_ABSOLUTE_MEMORY_SIZE_RE,
+                    "Expected an absolute systemd memory size with K, M, G, or T suffix (no %)",
+                  )
+                  .optional(),
+                memoryMax: z
+                  .string()
+                  .regex(
+                    SYSTEMD_ABSOLUTE_MEMORY_SIZE_RE,
+                    "Expected an absolute systemd memory size with K, M, G, or T suffix (no %)",
+                  )
+                  .optional(),
+                sliceMemoryHigh: z
+                  .string()
+                  .regex(
+                    SYSTEMD_ABSOLUTE_MEMORY_SIZE_RE,
+                    "Expected an absolute systemd memory size with K, M, G, or T suffix (no %)",
+                  )
+                  .optional(),
+                sliceMemoryMax: z
+                  .string()
+                  .regex(
+                    SYSTEMD_ABSOLUTE_MEMORY_SIZE_RE,
+                    "Expected an absolute systemd memory size with K, M, G, or T suffix (no %)",
+                  )
+                  .optional(),
+                cpuWeight: z.number().int().min(1).max(10_000).optional(),
+              })
+              .strict()
+              .optional(),
           })
           .strict()
           .optional(),
@@ -680,6 +763,41 @@ export const PlayerOneSchema = z
             path: ["exec"],
             message: "exec memoryFraction must not exceed aggregateMemoryFraction",
           });
+        }
+        const scope = val.exec?.scope;
+        if (scope) {
+          const cmdHigh = parseSystemdAbsoluteMemoryBytes(scope.memoryHigh);
+          const cmdMax = parseSystemdAbsoluteMemoryBytes(scope.memoryMax);
+          const sliceHigh = parseSystemdAbsoluteMemoryBytes(scope.sliceMemoryHigh);
+          const sliceMax = parseSystemdAbsoluteMemoryBytes(scope.sliceMemoryMax);
+          if (cmdHigh !== null && cmdMax !== null && cmdHigh > cmdMax) {
+            ctx.addIssue({
+              code: z.ZodIssueCode.custom,
+              path: ["exec", "scope"],
+              message: "exec scope memoryHigh must not exceed memoryMax",
+            });
+          }
+          if (sliceHigh !== null && sliceMax !== null && sliceHigh > sliceMax) {
+            ctx.addIssue({
+              code: z.ZodIssueCode.custom,
+              path: ["exec", "scope"],
+              message: "exec scope sliceMemoryHigh must not exceed sliceMemoryMax",
+            });
+          }
+          if (cmdHigh !== null && sliceHigh !== null && cmdHigh > sliceHigh) {
+            ctx.addIssue({
+              code: z.ZodIssueCode.custom,
+              path: ["exec", "scope"],
+              message: "exec scope memoryHigh must not exceed sliceMemoryHigh",
+            });
+          }
+          if (cmdMax !== null && sliceMax !== null && cmdMax > sliceMax) {
+            ctx.addIssue({
+              code: z.ZodIssueCode.custom,
+              path: ["exec", "scope"],
+              message: "exec scope memoryMax must not exceed sliceMemoryMax",
+            });
+          }
         }
       })
       .optional(),

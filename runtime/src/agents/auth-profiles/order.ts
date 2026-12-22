@@ -30,7 +30,11 @@ import { dedupeProfileIds, listProfilesForProvider } from "./profiles.js";
 import { type AccountUse, type OnlyWhenPickedRefusal, partitionRoutableProfiles } from "./routability.js";
 import type { AuthProfileStore } from "./types.js";
 import { clearExpiredCooldowns, isProfileInCooldown, resolveProfileUnusableUntil } from "./usage.js";
-import { isVirtualAccountCredential, virtualAccountServesModel } from "./virtual-account-fields.js";
+import {
+  isProfileDisabledUpstream,
+  isVirtualAccountCredential,
+  virtualAccountServesModel,
+} from "./virtual-account-fields.js";
 
 export type AuthProfileEligibilityReasonCode =
   | AuthCredentialReasonCode
@@ -246,9 +250,13 @@ export function resolveAuthProfileOrderForUse(params: AuthProfileOrderParams): {
 } {
   const fenced = resolveFullAuthProfileOrderWithFence(params);
   const { poolFenced, storeUnavailableFenced } = fenced;
-  // The account's use switches are the operator's last word: an account they refuse leaves the order, a named pin
-  // included (Use in Arc, T-1206).
-  const full = fenced.order.filter((profileId) => !accountUseRefusal(params.store, profileId, params.turnContext));
+  // The account's use switches and router pause are the operator's last word: an account they refuse leaves the order,
+  // a named pin included.
+  const full = fenced.order.filter(
+    (profileId) =>
+      !accountUseRefusal(params.store, profileId, params.turnContext) &&
+      !isProfileDisabledUpstream(params.store, profileId),
+  );
   const blockPaidApiSpillover = pinsAbsentDirectSubscription({
     store: params.store,
     providerAuthKey: normalizeProviderIdForAuth(params.provider),
@@ -328,6 +336,7 @@ function usableAccountsOutside(params: AuthProfileOrderParams, full: readonly st
       ) &&
       !isOperatorDisableActive(params.store.operatorDisabled?.[profileId], now) &&
       !accountUseRefusal(params.store, profileId, params.turnContext) &&
+      !isProfileDisabledUpstream(params.store, profileId) &&
       resolveAuthProfileEligibility({
         cfg: params.cfg,
         store: params.store,
@@ -698,4 +707,85 @@ function orderProfilesByMode(
     .map((entry) => entry.profileId);
 
   return [...sorted, ...sortedPastPlanStop, ...cooldownSorted];
+}
+
+/** Why an account is kept out when a caller asks for an account that may be used right now. */
+export type AccountUnusableNowReason =
+  | "not_used_in_arc"
+  | "paused_in_router"
+  | "turned_off"
+  | "suspended"
+  | "cooling_down";
+
+/**
+ * Why `profileId` may not lend its key right now, or undefined when it may. Covers every account-wide stop: off in Arc,
+ * paused in its router (`disabled_upstream`), turned off by the operator, vendor-suspended, or in an account-wide
+ * cooldown/disable window. An account cooling on one model only (`modelCooldowns`) still may: the account-wide verdict
+ * (`isProfileInCooldown`) never reads per-model windows, and the call that names its model applies those itself.
+ */
+export function accountUnusableNowReason(
+  store: AuthProfileStore,
+  profileId: string,
+  now: number = Date.now(),
+): AccountUnusableNowReason | undefined {
+  if (accountUseRefusal(store, profileId) === "not_used_in_arc") {
+    return "not_used_in_arc";
+  }
+  if (isProfileDisabledUpstream(store, profileId)) {
+    return "paused_in_router";
+  }
+  if (isOperatorDisableActive(store.operatorDisabled?.[profileId], now)) {
+    return "turned_off";
+  }
+  const stats = store.usageStats?.[profileId];
+  if (
+    stats?.disabledReason === "suspended" &&
+    typeof stats.disabledUntil === "number" &&
+    Number.isFinite(stats.disabledUntil) &&
+    now < stats.disabledUntil
+  ) {
+    return "suspended";
+  }
+  if (isProfileInCooldown(store, profileId, now)) {
+    return "cooling_down";
+  }
+  return undefined;
+}
+
+/**
+ * A provider's accounts in account order (`resolveAuthProfileOrder`), keeping only those usable now
+ * (`accountUnusableNowReason === undefined`). Shared by pi's credential map (`pi-auth-credentials.ts`) and provider
+ * catalogue/discovery first-key shortcuts (`models-config.providers.ts`, `github-copilot`, `cloudflare-ai-gateway`).
+ *
+ * When `ignorePoolFence` is true (shared catalogue/discovery registration across all pools), builds `listed` from
+ * `store.order`, `cfg.auth.order` and `listProfilesForProvider` so keys added under named pools and router connections
+ * still resolve in account order without widening pool-fenced turn routing.
+ */
+export function resolveUsableAuthProfileOrder(params: {
+  cfg?: PlayerOneConfig;
+  store: AuthProfileStore;
+  provider: string;
+  ignorePoolFence?: boolean;
+  now?: number;
+}): string[] {
+  const now = params.now ?? Date.now();
+  let listed: string[] | undefined;
+  if (params.ignorePoolFence) {
+    const providerKey = normalizeProviderId(params.provider);
+    const storedOrder = findNormalizedProviderValue(params.store.order, providerKey) ?? [];
+    const configuredOrder = findNormalizedProviderValue(params.cfg?.auth?.order, providerKey) ?? [];
+    listed = dedupeProfileIds([
+      ...storedOrder,
+      ...configuredOrder,
+      ...listProfilesForProvider(params.store, params.provider),
+    ]);
+  }
+  const order = resolveAuthProfileOrder({
+    cfg: params.cfg,
+    store: params.store,
+    provider: params.provider,
+    ...(listed ? { listed } : {}),
+    now,
+  });
+  return order.filter((profileId) => accountUnusableNowReason(params.store, profileId, now) === undefined);
 }

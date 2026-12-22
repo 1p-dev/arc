@@ -59,7 +59,7 @@ afterEach(() => {
 describe("opening a chat with a harness agent", () => {
   it("starts its harness in its home, with its default model, when a person writes into a new chat", async () => {
     const using = deps();
-    expect(await open({}, using)).toEqual({ kind: "opened" });
+    expect(await open({}, using)).toMatchObject({ kind: "opened" });
     expect(using.initialize).toHaveBeenCalledWith({
       cfg,
       sessionKey: KEY,
@@ -82,7 +82,7 @@ describe("opening a chat with a harness agent", () => {
       })),
     };
     const picked = fixtureModel("named-small").ref;
-    expect(await open({ model: picked }, using)).toEqual({ kind: "opened" });
+    expect(await open({ model: picked }, using)).toMatchObject({ kind: "opened" });
     expect(using.initialize).toHaveBeenCalledWith(expect.objectContaining({ model: picked, pinModel: true }));
   });
 
@@ -123,7 +123,7 @@ describe("opening a chat with a harness agent", () => {
 
     it("is the level picked for the new chat, when its model takes it", async () => {
       const using = listed();
-      expect(await open({ effort: "max" }, using)).toEqual({ kind: "opened" });
+      expect(await open({ effort: "max" }, using)).toMatchObject({ kind: "opened" });
       expect(using.initialize).toHaveBeenCalledWith(
         expect.objectContaining({ model: "anthropic/claude-opus-4-7", effort: "max" }),
       );
@@ -236,7 +236,7 @@ describe("opening a chat with a harness agent", () => {
     const second = open({}, using);
     await vi.waitFor(() => expect(using.initialize).toHaveBeenCalledTimes(1));
     finish();
-    expect(await Promise.all([first, second])).toEqual([{ kind: "opened" }, { kind: "opened" }]);
+    expect(await Promise.all([first, second])).toMatchObject([{ kind: "opened" }, { kind: "opened" }]);
     expect(using.initialize).toHaveBeenCalledTimes(1);
   });
 
@@ -276,7 +276,7 @@ describe("opening a chat with a harness agent", () => {
       }),
     };
 
-    expect(await open({ byPerson: true }, using)).toEqual({ kind: "opened" });
+    expect(await open({ byPerson: true }, using)).toMatchObject({ kind: "opened" });
     expect(SessionStore.get(storePath, KEY)?.messageOrigin).toBe("operator");
     expect(readSessionOrigin(KEY)).toBe("operator");
   });

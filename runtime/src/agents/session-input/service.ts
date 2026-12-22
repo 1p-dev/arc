@@ -52,6 +52,7 @@ import type {
   SessionInputRunAuthority,
   SessionInputSteerMode,
   SessionInputSteerRetry,
+  SessionInputStreamGate,
   StoredSessionInputPayload,
 } from "./types.js";
 import type { PersistedUserMessage } from "./user-message-persisted.js";
@@ -224,6 +225,13 @@ export type SessionInputDeliveryDeps = {
    * pending in the queue). Errors are logged and never undo the drop.
    */
   onDroppedBeforeDelivery?: (item: QueuedSessionInput, reason: string) => Promise<void> | void;
+  /**
+   * Pre-claim stream-slot gate for paired-computer harnesses. When a session's
+   * computer is at its process-stream cap, returning `{ kind: "wait" }` leaves
+   * the row unconsumed in SQLite until a stream slot is granted so waking
+   * messages (including `consumeOnClaim` rows) survive a gateway restart.
+   */
+  streamGate?: SessionInputStreamGate;
   /**
    * Whether the gateway is draining for a stop or a restart. From then on the
    * service claims nothing, and a turn that fails before its input reaches the
@@ -694,6 +702,16 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
   const inFlight = new Map<string, Promise<void>>();
   const inFlightInterrupts = new Map<string, Promise<void>>();
   const inFlightReconciles = new Map<string, Promise<void>>();
+  const streamWaiting = new Map<
+    string,
+    { deliveryId: string; composerItem: boolean; controller: AbortController; task: Promise<void> }
+  >();
+  /** Stream-wait tasks still finishing cleanup after abort/stop so `waitForIdle` awaits them too. */
+  const settlingStreamWaits = new Set<Promise<void>>();
+  /** Stream-gate failures keyed by `deliveryId` so one row's failure never attaches to a different row. */
+  const streamWaitFailure = new Map<string, { error: Error; terminal: boolean }>();
+  /** Handoff reservations granted by `streamGate` waiting for their row's `runTurn`, released if no turn runs. */
+  const streamGrantedReleases = new Map<string, { deliveryId: string; release: () => void }>();
   // In-process only, by design: a restart loses the budget and the item falls
   // back to the queued turn exactly as it did before old tracker #627.
   const steerRetries = new Map<string, SessionInputSteerRetry>();
@@ -1072,18 +1090,34 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
   const fail = async (
     item: QueuedSessionInput,
     error: unknown,
-    opts?: { confirmedUnpersisted?: boolean },
+    opts?: { confirmedUnpersisted?: boolean; forceTerminal?: boolean },
   ): Promise<void> => {
     if (stopped) {
       return;
     }
     if (item.consumedOnClaim) {
-      if (requeueConsumeOnClaimOnce(item, error, opts)) {
+      if (!opts?.forceTerminal && requeueConsumeOnClaimOnce(item, error, opts)) {
         return;
       }
       deps.logger.warn(
         `consume-on-claim session input failed and will not be retried: deliveryId=${item.deliveryId} sessionKey=${item.sessionKey} ${errorText(error)}`,
       );
+      if (opts?.forceTerminal) {
+        try {
+          await withTimeout(
+            () =>
+              deps.appendFailureNotice(
+                { ...item, attempts: item.attempts + 1, lastError: errorText(error) },
+                item.attempts + 1,
+              ),
+            { timeoutMs: deadLetterTimeoutMs, label: "failure notice" },
+          );
+        } catch (noticeError) {
+          deps.logger.warn(
+            `consume-on-claim failure notice could not be appended: deliveryId=${item.deliveryId} ${errorText(noticeError)}`,
+          );
+        }
+      }
       return;
     }
     const nextAttempts = item.attempts + 1;
@@ -1167,7 +1201,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       return;
     }
     // No model could serve the turn, for a reason that passes: wait it out for minutes, not seconds (T-1206).
-    const outage = isModelOutageFailure(error);
+    const outage = opts?.forceTerminal ? false : isModelOutageFailure(error);
     const outageAt = outage
       ? outageRetryAt({
           attempts: nextAttempts,
@@ -1177,7 +1211,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
           policy: outagePolicy,
         })
       : null;
-    const terminal = outage ? outageAt === null : nextAttempts >= maxAttempts;
+    const terminal = opts?.forceTerminal === true ? true : outage ? outageAt === null : nextAttempts >= maxAttempts;
     const retryInMs = outageAt !== null ? Math.max(1, outageAt - failedAt) : Math.max(1, retryDelayMs(nextAttempts));
     const failure = errorText(error);
     const recordedAttempts = deps.store.recordFailure({
@@ -1377,354 +1411,140 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
   };
 
   const processOne = async (item: QueuedSessionInput): Promise<void> => {
-    if (await discardedBeforeHalt(item)) {
-      return;
+    const gateFailure = streamWaitFailure.get(item.deliveryId);
+    if (gateFailure) {
+      streamWaitFailure.delete(item.deliveryId);
     }
-    if (await heldAfterHalt(item)) {
-      return;
-    }
-    if (
-      !validateStoredPayload(item.payload, {
-        composerItem: item.composerItem,
-        itemKind: item.itemKind,
-        hasComposerAttachments: Boolean(item.attachmentsJson && item.attachmentsJson.length > 0),
-      })
-    ) {
-      await fail(item, new Error("stored session input payload is invalid"));
-      return;
-    }
-    if (item.composerItem && deps.store.getComposerQueueState(item.sessionKey).paused) {
-      deps.store.releaseClaim({ deliveryId: item.deliveryId, owner, now: now() });
-      return;
-    }
-    if (item.attempts >= claimAttemptLimit) {
-      await deadLetter(item, item.attempts);
-      return;
-    }
-
-    const controller = new AbortController();
-    deliveryControllers.set(item.deliveryId, controller);
-    const heartbeat = item.consumedOnClaim
-      ? undefined
-      : setInterval(
-          () => {
-            if (stopped) {
-              return;
-            }
-            const extended = deps.store.extendLease({
-              deliveryId: item.deliveryId,
-              owner,
-              now: now(),
-              leaseMs,
-            });
-            if (!extended) {
-              deps.logger.debug?.(`session input lease was not extended: deliveryId=${item.deliveryId}`);
-            }
-          },
-          Math.max(250, Math.floor(leaseMs / 3)),
-        );
-    heartbeat?.unref?.();
-    if (heartbeat) {
-      heartbeatTimers.set(item.deliveryId, heartbeat);
-    }
-
+    let handedOffToRunTurn = false;
     try {
-      if (item.composerItem && item.itemKind === "session-settings") {
-        if (deps.isComposerSessionBusy?.(item.sessionKey)) {
-          const at = now();
-          deps.store.deferComposerSettingsBarrier({
-            deliveryId: item.deliveryId,
-            owner,
-            availableAt: at + Math.max(pollMs * 5, 5_000),
-            now: at,
-          });
-          return;
-        }
-        setLiveComposerState(item, { state: "applying" });
-        const appliedPatchJson = JSON.stringify(item.patch ?? {});
-        const outcome = await (deps.applyComposerSessionSettings?.(item, controller.signal) ??
-          Promise.resolve("applied" as const));
-        if (stopped || controller.signal.aborted) {
-          liveComposerStates.delete(item.deliveryId);
-          return;
-        }
-        if (outcome === "busy") {
-          liveComposerStates.delete(item.deliveryId);
-          const at = now();
-          deps.store.deferComposerSettingsBarrier({
-            deliveryId: item.deliveryId,
-            owner,
-            availableAt: at + Math.max(pollMs * 5, 5_000),
-            now: at,
-          });
-          publishComposerSnapshot(item.sessionKey);
-          return;
-        }
-        if (typeof outcome === "object" && "failed" in outcome) {
-          liveComposerStates.delete(item.deliveryId);
-          deps.store.updateComposerItemFields({
-            deliveryId: item.deliveryId,
-            sessionKey: item.sessionKey,
-            owner,
-            deliveryIssue: outcome.failed,
-            bumpRevision: false,
-            now: now(),
-          });
-          deps.store.releaseClaim({ deliveryId: item.deliveryId, owner, now: now() });
-          deps.store.setComposerQueuePaused({
-            sessionKey: item.sessionKey,
-            paused: true,
-            pauseReason: "error",
-            now: now(),
-          });
-          publishComposerSnapshot(item.sessionKey);
-          return;
-        }
-        const latest = deps.store.get(item.deliveryId);
-        if (latest && JSON.stringify(latest.patch ?? {}) !== appliedPatchJson) {
-          liveComposerStates.delete(item.deliveryId);
-          deps.store.releaseClaim({ deliveryId: item.deliveryId, owner, now: now() });
-          deps.store.bumpComposerRevision(item.sessionKey, now());
-          publishComposerSnapshot(item.sessionKey);
-          kick();
-          return;
-        }
-        liveComposerStates.delete(item.deliveryId);
-        finish(item, "processed");
-        publishComposerSnapshot(item.sessionKey);
+      if (await discardedBeforeHalt(item)) {
         return;
       }
-
-      if (item.composerItem) {
-        const audio = await runComposerAudioPreprocessing(item, controller.signal);
-        if (!audio.ok) {
-          return;
-        }
-        item = audio.item;
-      }
-
-      try {
-        if (await deps.hasPersisted(item)) {
-          liveComposerStates.delete(item.deliveryId);
-          finish(item, "processed");
-          if (item.composerItem) {
-            publishComposerSnapshot(item.sessionKey);
-          }
-          return;
-        }
-      } catch (error) {
-        if (error instanceof SessionInputPersistenceRepairError) {
-          await fail(item, error);
-          return;
-        }
-        deps.logger.debug?.(
-          `session input persistence preflight failed: deliveryId=${item.deliveryId} ${errorText(error)}`,
-        );
-      }
-
-      const beforeSteer = await checkDropBeforeDelivery(item);
-      if (beforeSteer === "dropped") {
+      if (await heldAfterHalt(item)) {
         return;
       }
-      if (beforeSteer !== "keep") {
-        await fail(item, beforeSteer.error);
+      if (
+        !validateStoredPayload(item.payload, {
+          composerItem: item.composerItem,
+          itemKind: item.itemKind,
+          hasComposerAttachments: Boolean(item.attachmentsJson && item.attachmentsJson.length > 0),
+        })
+      ) {
+        await fail(item, new Error("stored session input payload is invalid"));
         return;
-      }
-
-      // True while the steering handler holds this input for the next run on
-      // the session rather than for a run that is streaming now.
-      let armed = false;
-      let composerSteerRefusal: string | undefined;
-      let droppedReason: string | undefined;
-      const composerBlockedByEarlier =
-        item.composerItem === true && deps.store.hasEarlierComposerSteerBlocker(item.sessionKey, item.deliveryId);
-      const steerOutcome =
-        item.payload.steerMode === "defer" || composerBlockedByEarlier
-          ? "not-active"
-          : await new Promise<"not-active" | "drained" | "dropped" | MidTurnSteerLostReason | "stopped">((resolve) => {
-              let settled = false;
-              const settle = (value: "not-active" | "drained" | "dropped" | MidTurnSteerLostReason | "stopped") => {
-                if (settled) {
-                  return;
-                }
-                settled = true;
-                resolve(value);
-              };
-              controller.signal.addEventListener("abort", () => settle("stopped"), {
-                once: true,
-              });
-              try {
-                let refusalReason: string | undefined;
-                if (item.composerItem) {
-                  setLiveComposerState(item, { state: "delivering" });
-                }
-                const accepted = deps.trySteer(item, {
-                  onDrained: () => {
-                    if (item.composerItem) {
-                      setLiveComposerState(item, { state: "read", agentRead: true });
-                    }
-                    settle("drained");
-                  },
-                  onLost: (reason) => settle(reason),
-                  onQueued: () => {
-                    armedDeliveries.delete(item.deliveryId);
-                    dispatchedDeliveries.add(item.deliveryId);
-                    if (item.composerItem) {
-                      setLiveComposerState(item, { state: "steered" });
-                    }
-                  },
-                  onArmed: () => {
-                    armed = true;
-                    armedDeliveries.set(item.deliveryId, item);
-                  },
-                  onDropped: (reason) => {
-                    droppedReason = reason;
-                    settle("dropped");
-                  },
-                  // No run collected the armed steer, so this delivery starts
-                  // the turn it would have started had the handler refused.
-                  onExpired: () => settle("not-active"),
-                  onRefused: (reason) => {
-                    refusalReason = reason;
-                    composerSteerRefusal = reason;
-                  },
-                });
-                trace(
-                  "steer",
-                  item,
-                  "fifo",
-                  `accepted=${accepted} armed=${armed}${!accepted && refusalReason ? ` reason=${refusalReason}` : ""}`,
-                );
-                if (accepted) {
-                  // An armed steer has dispatched nothing yet, so it must stay
-                  // cancellable; its capacity slot is still freed, because it
-                  // is waiting on another session's run, not holding one.
-                  if (!armed) {
-                    dispatchedDeliveries.add(item.deliveryId);
-                    if (item.composerItem) {
-                      setLiveComposerState(item, { state: "steered" });
-                    }
-                  }
-                  releaseCapacity(item.deliveryId);
-                } else {
-                  settle("not-active");
-                }
-              } catch (error) {
-                deps.logger.debug?.(
-                  `session input active steer failed; falling back to a queued turn: deliveryId=${item.deliveryId} ${errorText(error)}`,
-                );
-                settle("not-active");
-              }
-            });
-      if (armed) {
-        armedDeliveries.delete(item.deliveryId);
-        // Whatever happens next -- the steer drained, it expired into a turn,
-        // the delivery was cancelled -- nothing may collect it a second time.
-        deps.releaseArmedSteer?.(item);
-      }
-
-      if (stopped || steerOutcome === "stopped") {
-        liveComposerStates.delete(item.deliveryId);
-        return;
-      }
-      if (steerOutcome === "dropped") {
-        finish(item, "dropped");
-        deps.logger.info?.(
-          `evt=session-input-dropped-before-delivery deliveryId=${item.deliveryId} sessionKey=${item.sessionKey} reason=${droppedReason ?? "stale"}`,
-        );
-        return;
-      }
-      if (steerOutcome === "drained") {
-        if (item.composerItem) {
-          // Ensure synchronous `session.message` broadcast from transcript write
-          // precedes the retiring `"chat.queue"` snapshot.
-          await Promise.resolve();
-          liveComposerStates.delete(item.deliveryId);
-        }
-        finish(item, "processed");
-        if (item.composerItem) {
-          publishComposerSnapshot(item.sessionKey);
-        }
-        return;
-      }
-      if (steerOutcome === "ended" || steerOutcome === "aborted" || steerOutcome === "timed_out") {
-        if (item.composerItem && deps.store.getComposerQueueState(item.sessionKey).paused) {
-          liveComposerStates.delete(item.deliveryId);
-          deps.store.releaseClaim({ deliveryId: item.deliveryId, owner, now: now() });
-          publishComposerSnapshot(item.sessionKey);
-          return;
-        }
-        if (holdForNextProcess(item, `steer-${steerOutcome}`)) {
-          liveComposerStates.delete(item.deliveryId);
-          return;
-        }
-        await fail(item, new Error(`active steer was lost (${steerOutcome})`));
-        return;
-      }
-      if (item.composerItem && composerSteerRefusal) {
-        deps.store.updateComposerItemFields({
-          deliveryId: item.deliveryId,
-          sessionKey: item.sessionKey,
-          owner,
-          steerRejectReason: composerSteerRefusal,
-          bumpRevision: false,
-          now: now(),
-        });
       }
       if (item.composerItem && deps.store.getComposerQueueState(item.sessionKey).paused) {
-        liveComposerStates.delete(item.deliveryId);
-        deps.store.releaseClaim({ deliveryId: item.deliveryId, owner, now: now() });
-        publishComposerSnapshot(item.sessionKey);
-        return;
-      }
-      // A stop began cutting this session's turn after the row was claimed (the
-      // steer found no run because it was just cut): back on the queue, held
-      // until the halt is done and the row is dropped, not run by the session
-      // that was stopped.
-      if (isHeldByHalt(item)) {
-        liveComposerStates.delete(item.deliveryId);
         deps.store.releaseClaim({ deliveryId: item.deliveryId, owner, now: now() });
         return;
       }
-      // Claimed before the drain began: dispatching now only earns a refusal.
-      if (holdForNextProcess(item, "before-dispatch")) {
-        liveComposerStates.delete(item.deliveryId);
-        return;
-      }
-      const beforeDispatch = await checkDropBeforeDelivery(item);
-      if (beforeDispatch === "dropped") {
-        liveComposerStates.delete(item.deliveryId);
-        return;
-      }
-      if (beforeDispatch !== "keep") {
-        await fail(item, beforeDispatch.error);
+      if (item.attempts >= claimAttemptLimit) {
+        await deadLetter(item, item.attempts);
         return;
       }
 
-      if (item.composerItem) {
-        setLiveComposerState(item, { state: "delivering" });
-        composerTurnsAwaitingEntry.set(item.idempotencyKey, item);
+      const controller = new AbortController();
+      deliveryControllers.set(item.deliveryId, controller);
+      const heartbeat = item.consumedOnClaim
+        ? undefined
+        : setInterval(
+            () => {
+              if (stopped) {
+                return;
+              }
+              const extended = deps.store.extendLease({
+                deliveryId: item.deliveryId,
+                owner,
+                now: now(),
+                leaseMs,
+              });
+              if (!extended) {
+                deps.logger.debug?.(`session input lease was not extended: deliveryId=${item.deliveryId}`);
+              }
+            },
+            Math.max(250, Math.floor(leaseMs / 3)),
+          );
+      heartbeat?.unref?.();
+      if (heartbeat) {
+        heartbeatTimers.set(item.deliveryId, heartbeat);
       }
-      trace("dispatch", item, "fifo");
+
       try {
-        await deps.runTurn(item, controller.signal, () => {
-          dispatchedDeliveries.add(item.deliveryId);
-          releaseCapacity(item.deliveryId);
-        });
-        if (item.composerItem) {
-          await Promise.resolve();
+        if (item.composerItem && item.itemKind === "session-settings") {
+          if (deps.isComposerSessionBusy?.(item.sessionKey)) {
+            const at = now();
+            deps.store.deferComposerSettingsBarrier({
+              deliveryId: item.deliveryId,
+              owner,
+              availableAt: at + Math.max(pollMs * 5, 5_000),
+              now: at,
+            });
+            return;
+          }
+          setLiveComposerState(item, { state: "applying" });
+          const appliedPatchJson = JSON.stringify(item.patch ?? {});
+          const outcome = await (deps.applyComposerSessionSettings?.(item, controller.signal) ??
+            Promise.resolve("applied" as const));
+          if (stopped || controller.signal.aborted) {
+            liveComposerStates.delete(item.deliveryId);
+            return;
+          }
+          if (outcome === "busy") {
+            liveComposerStates.delete(item.deliveryId);
+            const at = now();
+            deps.store.deferComposerSettingsBarrier({
+              deliveryId: item.deliveryId,
+              owner,
+              availableAt: at + Math.max(pollMs * 5, 5_000),
+              now: at,
+            });
+            publishComposerSnapshot(item.sessionKey);
+            return;
+          }
+          if (typeof outcome === "object" && "failed" in outcome) {
+            liveComposerStates.delete(item.deliveryId);
+            deps.store.updateComposerItemFields({
+              deliveryId: item.deliveryId,
+              sessionKey: item.sessionKey,
+              owner,
+              deliveryIssue: outcome.failed,
+              bumpRevision: false,
+              now: now(),
+            });
+            deps.store.releaseClaim({ deliveryId: item.deliveryId, owner, now: now() });
+            deps.store.setComposerQueuePaused({
+              sessionKey: item.sessionKey,
+              paused: true,
+              pauseReason: "error",
+              now: now(),
+            });
+            publishComposerSnapshot(item.sessionKey);
+            return;
+          }
+          const latest = deps.store.get(item.deliveryId);
+          if (latest && JSON.stringify(latest.patch ?? {}) !== appliedPatchJson) {
+            liveComposerStates.delete(item.deliveryId);
+            deps.store.releaseClaim({ deliveryId: item.deliveryId, owner, now: now() });
+            deps.store.bumpComposerRevision(item.sessionKey, now());
+            publishComposerSnapshot(item.sessionKey);
+            kick();
+            return;
+          }
           liveComposerStates.delete(item.deliveryId);
-        }
-        finish(item, "processed");
-        if (item.composerItem) {
+          finish(item, "processed");
           publishComposerSnapshot(item.sessionKey);
+          return;
         }
-      } catch (error) {
-        let confirmedUnpersisted = false;
+
+        if (item.composerItem) {
+          const audio = await runComposerAudioPreprocessing(item, controller.signal);
+          if (!audio.ok) {
+            return;
+          }
+          item = audio.item;
+        }
+
         try {
           if (await deps.hasPersisted(item)) {
-            // The turn entered transcript history, so it was consumed even if
-            // the provider later failed. Retrying would duplicate user input.
             liveComposerStates.delete(item.deliveryId);
             finish(item, "processed");
             if (item.composerItem) {
@@ -1732,13 +1552,178 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
             }
             return;
           }
-          confirmedUnpersisted = true;
-        } catch (persistenceError) {
-          if (persistenceError instanceof SessionInputPersistenceRepairError) {
-            await fail(item, persistenceError);
+        } catch (error) {
+          if (error instanceof SessionInputPersistenceRepairError) {
+            await fail(item, error);
             return;
           }
-          // Without durable proof, use the bounded retry path below.
+          deps.logger.debug?.(
+            `session input persistence preflight failed: deliveryId=${item.deliveryId} ${errorText(error)}`,
+          );
+        }
+
+        const beforeSteer = await checkDropBeforeDelivery(item);
+        if (beforeSteer === "dropped") {
+          return;
+        }
+        if (beforeSteer !== "keep") {
+          await fail(item, beforeSteer.error);
+          return;
+        }
+
+        if (gateFailure) {
+          if (holdForNextProcess(item, "stream-wait-during-drain")) {
+            liveComposerStates.delete(item.deliveryId);
+            return;
+          }
+          await fail(item, gateFailure.error, {
+            confirmedUnpersisted: true,
+            ...(gateFailure.terminal ? { forceTerminal: true } : {}),
+          });
+          return;
+        }
+
+        // True while the steering handler holds this input for the next run on
+        // the session rather than for a run that is streaming now.
+        let armed = false;
+        let composerSteerRefusal: string | undefined;
+        let droppedReason: string | undefined;
+        const composerBlockedByEarlier =
+          item.composerItem === true && deps.store.hasEarlierComposerSteerBlocker(item.sessionKey, item.deliveryId);
+        const steerOutcome =
+          item.payload.steerMode === "defer" || composerBlockedByEarlier
+            ? "not-active"
+            : await new Promise<"not-active" | "drained" | "dropped" | MidTurnSteerLostReason | "stopped">(
+                (resolve) => {
+                  let settled = false;
+                  const settle = (value: "not-active" | "drained" | "dropped" | MidTurnSteerLostReason | "stopped") => {
+                    if (settled) {
+                      return;
+                    }
+                    settled = true;
+                    resolve(value);
+                  };
+                  controller.signal.addEventListener("abort", () => settle("stopped"), {
+                    once: true,
+                  });
+                  try {
+                    let refusalReason: string | undefined;
+                    if (item.composerItem) {
+                      setLiveComposerState(item, { state: "delivering" });
+                    }
+                    const accepted = deps.trySteer(item, {
+                      onDrained: () => {
+                        if (item.composerItem) {
+                          setLiveComposerState(item, { state: "read", agentRead: true });
+                        }
+                        settle("drained");
+                      },
+                      onLost: (reason) => settle(reason),
+                      onQueued: () => {
+                        armedDeliveries.delete(item.deliveryId);
+                        dispatchedDeliveries.add(item.deliveryId);
+                        if (item.composerItem) {
+                          setLiveComposerState(item, { state: "steered" });
+                        }
+                      },
+                      onArmed: () => {
+                        armed = true;
+                        armedDeliveries.set(item.deliveryId, item);
+                      },
+                      onDropped: (reason) => {
+                        droppedReason = reason;
+                        settle("dropped");
+                      },
+                      // No run collected the armed steer, so this delivery starts
+                      // the turn it would have started had the handler refused.
+                      onExpired: () => settle("not-active"),
+                      onRefused: (reason) => {
+                        refusalReason = reason;
+                        composerSteerRefusal = reason;
+                      },
+                    });
+                    trace(
+                      "steer",
+                      item,
+                      "fifo",
+                      `accepted=${accepted} armed=${armed}${!accepted && refusalReason ? ` reason=${refusalReason}` : ""}`,
+                    );
+                    if (accepted) {
+                      // An armed steer has dispatched nothing yet, so it must stay
+                      // cancellable; its capacity slot is still freed, because it
+                      // is waiting on another session's run, not holding one.
+                      if (!armed) {
+                        dispatchedDeliveries.add(item.deliveryId);
+                        if (item.composerItem) {
+                          setLiveComposerState(item, { state: "steered" });
+                        }
+                      }
+                      releaseCapacity(item.deliveryId);
+                    } else {
+                      settle("not-active");
+                    }
+                  } catch (error) {
+                    deps.logger.debug?.(
+                      `session input active steer failed; falling back to a queued turn: deliveryId=${item.deliveryId} ${errorText(error)}`,
+                    );
+                    settle("not-active");
+                  }
+                },
+              );
+        if (armed) {
+          armedDeliveries.delete(item.deliveryId);
+          // Whatever happens next -- the steer drained, it expired into a turn,
+          // the delivery was cancelled -- nothing may collect it a second time.
+          deps.releaseArmedSteer?.(item);
+        }
+
+        if (stopped || steerOutcome === "stopped") {
+          liveComposerStates.delete(item.deliveryId);
+          return;
+        }
+        if (steerOutcome === "dropped") {
+          finish(item, "dropped");
+          deps.logger.info?.(
+            `evt=session-input-dropped-before-delivery deliveryId=${item.deliveryId} sessionKey=${item.sessionKey} reason=${droppedReason ?? "stale"}`,
+          );
+          return;
+        }
+        if (steerOutcome === "drained") {
+          if (item.composerItem) {
+            // Ensure synchronous `session.message` broadcast from transcript write
+            // precedes the retiring `"chat.queue"` snapshot.
+            await Promise.resolve();
+            liveComposerStates.delete(item.deliveryId);
+          }
+          finish(item, "processed");
+          if (item.composerItem) {
+            publishComposerSnapshot(item.sessionKey);
+          }
+          return;
+        }
+        if (steerOutcome === "ended" || steerOutcome === "aborted" || steerOutcome === "timed_out") {
+          if (item.composerItem && deps.store.getComposerQueueState(item.sessionKey).paused) {
+            liveComposerStates.delete(item.deliveryId);
+            deps.store.releaseClaim({ deliveryId: item.deliveryId, owner, now: now() });
+            publishComposerSnapshot(item.sessionKey);
+            return;
+          }
+          if (holdForNextProcess(item, `steer-${steerOutcome}`)) {
+            liveComposerStates.delete(item.deliveryId);
+            return;
+          }
+          await fail(item, new Error(`active steer was lost (${steerOutcome})`));
+          return;
+        }
+        if (item.composerItem && composerSteerRefusal) {
+          deps.store.updateComposerItemFields({
+            deliveryId: item.deliveryId,
+            sessionKey: item.sessionKey,
+            owner,
+            steerRejectReason: composerSteerRefusal,
+            bumpRevision: false,
+            now: now(),
+          });
         }
         if (item.composerItem && deps.store.getComposerQueueState(item.sessionKey).paused) {
           liveComposerStates.delete(item.deliveryId);
@@ -1746,23 +1731,99 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
           publishComposerSnapshot(item.sessionKey);
           return;
         }
-        if (holdForNextProcess(item, "turn-failed-during-drain")) {
+        // A stop began cutting this session's turn after the row was claimed (the
+        // steer found no run because it was just cut): back on the queue, held
+        // until the halt is done and the row is dropped, not run by the session
+        // that was stopped.
+        if (isHeldByHalt(item)) {
+          liveComposerStates.delete(item.deliveryId);
+          deps.store.releaseClaim({ deliveryId: item.deliveryId, owner, now: now() });
+          return;
+        }
+        // Claimed before the drain began: dispatching now only earns a refusal.
+        if (holdForNextProcess(item, "before-dispatch")) {
           liveComposerStates.delete(item.deliveryId);
           return;
         }
-        await fail(item, error, { confirmedUnpersisted });
+        const beforeDispatch = await checkDropBeforeDelivery(item);
+        if (beforeDispatch === "dropped") {
+          liveComposerStates.delete(item.deliveryId);
+          return;
+        }
+        if (beforeDispatch !== "keep") {
+          await fail(item, beforeDispatch.error);
+          return;
+        }
+
+        if (item.composerItem) {
+          setLiveComposerState(item, { state: "delivering" });
+          composerTurnsAwaitingEntry.set(item.idempotencyKey, item);
+        }
+        trace("dispatch", item, "fifo");
+        handedOffToRunTurn = true;
+        streamGrantedReleases.delete(item.sessionKey);
+        try {
+          await deps.runTurn(item, controller.signal, () => {
+            dispatchedDeliveries.add(item.deliveryId);
+            releaseCapacity(item.deliveryId);
+          });
+          if (item.composerItem) {
+            await Promise.resolve();
+            liveComposerStates.delete(item.deliveryId);
+          }
+          finish(item, "processed");
+          if (item.composerItem) {
+            publishComposerSnapshot(item.sessionKey);
+          }
+        } catch (error) {
+          let confirmedUnpersisted = false;
+          try {
+            if (await deps.hasPersisted(item)) {
+              // The turn entered transcript history, so it was consumed even if
+              // the provider later failed. Retrying would duplicate user input.
+              liveComposerStates.delete(item.deliveryId);
+              finish(item, "processed");
+              if (item.composerItem) {
+                publishComposerSnapshot(item.sessionKey);
+              }
+              return;
+            }
+            confirmedUnpersisted = true;
+          } catch (persistenceError) {
+            if (persistenceError instanceof SessionInputPersistenceRepairError) {
+              await fail(item, persistenceError);
+              return;
+            }
+            // Without durable proof, use the bounded retry path below.
+          }
+          if (item.composerItem && deps.store.getComposerQueueState(item.sessionKey).paused) {
+            liveComposerStates.delete(item.deliveryId);
+            deps.store.releaseClaim({ deliveryId: item.deliveryId, owner, now: now() });
+            publishComposerSnapshot(item.sessionKey);
+            return;
+          }
+          if (holdForNextProcess(item, "turn-failed-during-drain")) {
+            liveComposerStates.delete(item.deliveryId);
+            return;
+          }
+          await fail(item, error, { confirmedUnpersisted });
+        }
+      } finally {
+        if (heartbeat) {
+          clearInterval(heartbeat);
+        }
+        heartbeatTimers.delete(item.deliveryId);
+        deliveryControllers.delete(item.deliveryId);
+        armedDeliveries.delete(item.deliveryId);
+        dispatchedDeliveries.delete(item.deliveryId);
+        liveComposerStates.delete(item.deliveryId);
+        if (composerTurnsAwaitingEntry.get(item.idempotencyKey) === item) {
+          composerTurnsAwaitingEntry.delete(item.idempotencyKey);
+        }
       }
     } finally {
-      if (heartbeat) {
-        clearInterval(heartbeat);
-      }
-      heartbeatTimers.delete(item.deliveryId);
-      deliveryControllers.delete(item.deliveryId);
-      armedDeliveries.delete(item.deliveryId);
-      dispatchedDeliveries.delete(item.deliveryId);
-      liveComposerStates.delete(item.deliveryId);
-      if (composerTurnsAwaitingEntry.get(item.idempotencyKey) === item) {
-        composerTurnsAwaitingEntry.delete(item.idempotencyKey);
+      if (!handedOffToRunTurn) {
+        releaseGrantedStream(item.sessionKey, item.deliveryId);
       }
     }
   };
@@ -2196,6 +2257,28 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     }
   };
 
+  const releaseGrantedStream = (sessionKey: string, deliveryId?: string): void => {
+    const granted = streamGrantedReleases.get(sessionKey);
+    if (!granted) {
+      return;
+    }
+    if (deliveryId !== undefined && granted.deliveryId !== deliveryId) {
+      return;
+    }
+    streamGrantedReleases.delete(sessionKey);
+    granted.release();
+  };
+
+  const abortStreamWait = (sessionKey: string): void => {
+    releaseGrantedStream(sessionKey);
+    const entry = streamWaiting.get(sessionKey);
+    if (!entry) {
+      return;
+    }
+    streamWaiting.delete(sessionKey);
+    entry.controller.abort(new Error("session input stream wait cancelled"));
+  };
+
   // The queue logged nothing while an item waited, so a 13-minute starvation
   // left no trace in the journal (old tracker #595). This makes the wait
   // visible without spamming: at most one line per interval while blocked.
@@ -2205,7 +2288,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     try {
       waiting = deps.store.countReadyHeads({
         now: now(),
-        excludeSessionKeys: [...inFlightSessions],
+        excludeSessionKeys: [...inFlightSessions, ...streamWaiting.keys()],
       });
     } catch {
       return;
@@ -2334,23 +2417,143 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
     // Once the gateway drains for a stop or a restart, anything claimed now
     // would only be refused (mai, 2026-11-10): what arrives waits in 1p.db, and
     // the next process delivers it when it starts the queue.
-    if (!started || stopped || draining || isGatewayDraining()) {
+    if (!started || stopped || draining) {
+      return;
+    }
+    if (isGatewayDraining()) {
+      for (const sessionKey of Array.from(streamWaiting.keys())) {
+        abortStreamWait(sessionKey);
+      }
+      for (const sessionKey of Array.from(streamGrantedReleases.keys())) {
+        releaseGrantedStream(sessionKey);
+      }
       return;
     }
     draining = true;
     try {
+      const haltedSessions = heldByHalt();
+      if (haltedSessions.length > 0 && streamWaiting.size > 0) {
+        const haltedSet = new Set(haltedSessions.map((key) => key.toLowerCase()));
+        for (const sessionKey of Array.from(streamWaiting.keys())) {
+          if (haltedSet.has(sessionKey.toLowerCase())) {
+            abortStreamWait(sessionKey);
+          }
+        }
+      }
       // Capacity now bounds concurrent DISPATCH, not concurrent run-lifetime: a
       // slot is held only until its turn dispatches (see `capacityHeld`).
       const capacity = maxConcurrent() - capacityHeld.size;
       if (capacity <= 0) {
         logBlockedWaiters();
       } else {
+        if (deps.streamGate && typeof deps.store.peekReadyHeads === "function") {
+          const checkedProceed = new Set<string>();
+          for (;;) {
+            const needed = capacity - checkedProceed.size;
+            if (needed <= 0) {
+              break;
+            }
+            const readyHeads = deps.store.peekReadyHeads({
+              now: now(),
+              limit: needed,
+              excludeSessionKeys: [...inFlightSessions, ...haltedSessions, ...streamWaiting.keys(), ...checkedProceed],
+              excludeDeliveryIds: [...inFlightReconciles.keys()],
+            });
+            if (readyHeads.length === 0) {
+              break;
+            }
+            let gatedAny = false;
+            for (const head of readyHeads) {
+              if (
+                streamWaitFailure.has(head.deliveryId) ||
+                (head.composerItem && head.itemKind === "session-settings")
+              ) {
+                checkedProceed.add(head.sessionKey);
+                continue;
+              }
+              let decision: ReturnType<NonNullable<typeof deps.streamGate>["check"]>;
+              try {
+                decision = deps.streamGate.check(head.sessionKey);
+              } catch (error) {
+                deps.logger.warn(
+                  `session input stream gate check failed, proceeding without pre-claim wait: sessionKey=${head.sessionKey} deliveryId=${head.deliveryId} ${errorText(error)}`,
+                );
+                checkedProceed.add(head.sessionKey);
+                continue;
+              }
+              if (decision.kind !== "wait") {
+                checkedProceed.add(head.sessionKey);
+                continue;
+              }
+              gatedAny = true;
+              const controller = new AbortController();
+              const task = withoutCallerScopes(() =>
+                decision
+                  .wait(controller.signal)
+                  .then((outcome) => {
+                    const current = streamWaiting.get(head.sessionKey);
+                    if (current?.controller === controller) {
+                      streamWaiting.delete(head.sessionKey);
+                    }
+                    if (outcome.outcome === "granted") {
+                      if (stopped || isGatewayDraining() || controller.signal.aborted) {
+                        outcome.release?.();
+                        return;
+                      }
+                      if (outcome.release) {
+                        streamGrantedReleases.set(head.sessionKey, {
+                          deliveryId: head.deliveryId,
+                          release: outcome.release,
+                        });
+                      }
+                      kick();
+                      return;
+                    }
+                    if (outcome.outcome === "aborted" || stopped || isGatewayDraining() || controller.signal.aborted) {
+                      return;
+                    }
+                    streamWaitFailure.set(head.deliveryId, {
+                      error: outcome.error,
+                      terminal: outcome.outcome === "timeout",
+                    });
+                    kick();
+                  })
+                  .catch((error) => {
+                    const current = streamWaiting.get(head.sessionKey);
+                    if (current?.controller === controller) {
+                      streamWaiting.delete(head.sessionKey);
+                    }
+                    if (stopped || isGatewayDraining() || controller.signal.aborted) {
+                      return;
+                    }
+                    deps.logger.warn(
+                      `session input stream gate wait failed unexpectedly: sessionKey=${head.sessionKey} ${errorText(error)}`,
+                    );
+                    kick();
+                  }),
+              );
+              const trackedTask = task.finally(() => {
+                settlingStreamWaits.delete(trackedTask);
+              });
+              settlingStreamWaits.add(trackedTask);
+              streamWaiting.set(head.sessionKey, {
+                deliveryId: head.deliveryId,
+                composerItem: head.composerItem,
+                controller,
+                task: trackedTask,
+              });
+            }
+            if (!gatedAny) {
+              break;
+            }
+          }
+        }
         const claimed = deps.store.claimReadyHeads({
           owner,
           now: now(),
           leaseMs,
           limit: capacity,
-          excludeSessionKeys: [...inFlightSessions, ...heldByHalt()],
+          excludeSessionKeys: [...inFlightSessions, ...haltedSessions, ...streamWaiting.keys()],
           excludeDeliveryIds: [...inFlightReconciles.keys()],
         });
         for (const item of claimed) {
@@ -2432,6 +2635,12 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         }
       }
       deliveryControllers.get(status.deliveryId)?.abort(new Error("session input delivery cancelled"));
+      releaseGrantedStream(normalized.sessionKey, status.deliveryId);
+      streamWaitFailure.delete(status.deliveryId);
+      if (streamWaiting.get(normalized.sessionKey)?.deliveryId === status.deliveryId) {
+        abortStreamWait(normalized.sessionKey);
+        kick();
+      }
       return deps.store.cancel(normalized, { now: now() });
     },
 
@@ -2538,6 +2747,13 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         controller.abort();
       }
       deliveryControllers.clear();
+      for (const sessionKey of Array.from(streamWaiting.keys())) {
+        abortStreamWait(sessionKey);
+      }
+      for (const sessionKey of Array.from(streamGrantedReleases.keys())) {
+        releaseGrantedStream(sessionKey);
+      }
+      streamWaitFailure.clear();
       steerRetries.clear();
     },
 
@@ -2785,6 +3001,11 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         }
         liveComposerStates.delete(existing.deliveryId);
         deliveryControllers.get(existing.deliveryId)?.abort(new Error("composer queue item removed"));
+        releaseGrantedStream(sessionKey, existing.deliveryId);
+        streamWaitFailure.delete(existing.deliveryId);
+        if (streamWaiting.get(sessionKey)?.deliveryId === existing.deliveryId) {
+          abortStreamWait(sessionKey);
+        }
       }
       const removed = deps.store.removeComposerItem({ sessionKey, idempotencyKey, editor: params.editor, now: now() });
       if (!removed.cancelled) {
@@ -2888,6 +3109,9 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         });
       }
       const queue = publishComposerSnapshot(sessionKey);
+      if (streamWaiting.get(sessionKey)?.composerItem) {
+        abortStreamWait(sessionKey);
+      }
       return { ok: true, queue };
     },
 
@@ -2950,16 +3174,27 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         now: now(),
       });
       const queue = publishComposerSnapshot(sessionKey);
+      if (streamWaiting.get(sessionKey)?.composerItem) {
+        abortStreamWait(sessionKey);
+      }
       return { ok: true, queue };
     },
 
     async waitForIdle(): Promise<void> {
       while (true) {
-        if (inFlight.size > 0 || inFlightInterrupts.size > 0 || inFlightReconciles.size > 0) {
+        if (
+          inFlight.size > 0 ||
+          inFlightInterrupts.size > 0 ||
+          inFlightReconciles.size > 0 ||
+          streamWaiting.size > 0 ||
+          settlingStreamWaits.size > 0
+        ) {
           await Promise.allSettled([
             ...inFlight.values(),
             ...inFlightInterrupts.values(),
             ...inFlightReconciles.values(),
+            ...[...streamWaiting.values()].map((entry) => entry.task),
+            ...settlingStreamWaits.values(),
           ]);
           continue;
         }

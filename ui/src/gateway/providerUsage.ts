@@ -171,6 +171,12 @@ export type ProviderUsageSnapshot = {
     status?: string;
     email?: string;
     emailTold?: true;
+    /** Older sign-in whose account was never checked; never refused. */
+    identityCheck?: true;
+    /** Status read saw another account than the one set up; starts and resumes refused until confirmed. */
+    identityDrift?: { expected: string; seen: string; since: number };
+    /** Restored from a backup; the next start reads who is signed in on this computer. */
+    identityRecheckDue?: true;
     quotaStatus?: "ok" | "not_reported";
     quotaReason?: string;
   };
@@ -372,7 +378,16 @@ class ProviderUsageStore implements ProviderUsageExternalStore {
   private lastRefreshingFollowUpKey: string | null = null;
   private refreshOnStart = false;
 
-  constructor(private readonly gw: GatewayClient) {}
+  constructor(private readonly gw: GatewayClient) {
+    if (gw.status !== "connected") {
+      this.snapshot = {
+        data: null,
+        loading: false,
+        refreshing: false,
+        error: null,
+      };
+    }
+  }
 
   getSnapshot = (): ProviderUsageStoreSnapshot => this.snapshot;
 
@@ -618,7 +633,16 @@ class ProviderUsageStore implements ProviderUsageExternalStore {
   }
 
   private publish(patch: Partial<ProviderUsageStoreSnapshot>): void {
-    this.snapshot = { ...this.snapshot, ...patch };
+    const next = { ...this.snapshot, ...patch };
+    if (
+      next.data === this.snapshot.data &&
+      next.loading === this.snapshot.loading &&
+      next.refreshing === this.snapshot.refreshing &&
+      next.error === this.snapshot.error
+    ) {
+      return;
+    }
+    this.snapshot = next;
     for (const listener of this.listeners) listener();
   }
 }

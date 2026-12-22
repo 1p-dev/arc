@@ -386,6 +386,9 @@ describe("the top line", () => {
     answer([CLAUDE, CHATGPT]);
     const first = render(<ProvidersSection />);
     await waitFor(() => expect(document.querySelector('[data-bill-line="none"]')).not.toBeNull());
+    expect(document.querySelector('[data-bill-line="none"]')?.textContent).toContain(
+      "Nothing Arc uses by itself can add to a bill.",
+    );
     first.unmount();
 
     // A legacy key the runtime gives no answer for is no evidence that nothing bills.
@@ -411,6 +414,9 @@ describe("the top line", () => {
     };
     await renderPage();
     await waitFor(() => expect(document.querySelector("[data-quiet-kinds]")?.textContent).toContain("Memory search"));
+    expect(document.querySelector("[data-quiet-kinds]")?.textContent).toContain(
+      "Arc will not pick anything for it by itself.",
+    );
     // Spoken replies still has the free voice used automatically: not named.
     expect(document.querySelector("[data-quiet-kinds]")?.textContent).not.toContain("Spoken replies");
   });

@@ -428,6 +428,7 @@ export const PLATFORM_CALLER_READ_METHOD_POLICY: Readonly<Record<string, Platfor
   "project.links.list": REFUSE_READ,
   "project.members.list": REFUSE_READ,
   "project.membership.get": REFUSE_READ,
+  "routing.eligibleHarnesses": REFUSE_READ,
   "sessions.active": REFUSE_READ,
   "sessions.list": REFUSE_READ,
   "chat.queue.held": REFUSE_READ,

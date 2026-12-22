@@ -293,7 +293,7 @@ describe("recording sessionTarget once on each kind of harness start", () => {
       },
     );
 
-    expect(opened).toEqual({ kind: "opened" });
+    expect(opened).toMatchObject({ kind: "opened" });
     const stored = readStoredSessionTarget({ sessionKey, cfg: BASE_CFG });
     expect(stored).toMatchObject({
       status: "valid",
@@ -520,8 +520,8 @@ describe("write-once guarantees, legacy preservation, and failed start cleanup",
         },
       );
     const [firstOpen, concurrentOpen] = await Promise.all([openOnce(), openOnce()]);
-    expect(firstOpen).toEqual({ kind: "opened" });
-    expect(concurrentOpen).toEqual({ kind: "opened" });
+    expect(firstOpen).toMatchObject({ kind: "opened" });
+    expect(concurrentOpen).toMatchObject({ kind: "opened" });
 
     const initialRead = readStoredSessionTarget({ sessionKey, cfg: BASE_CFG });
     expect(initialRead.status).toBe("valid");
@@ -827,7 +827,7 @@ describe("write-once guarantees, legacy preservation, and failed start cleanup",
         },
       },
     );
-    expect(reopened).toEqual({ kind: "opened" });
+    expect(reopened).toMatchObject({ kind: "opened" });
     expect(readStoredSessionTarget({ sessionKey: reopenedKey, cfg: BASE_CFG })).toMatchObject({
       status: "valid",
       target: {
@@ -873,7 +873,7 @@ describe("drift refusal after recording target at start", () => {
         },
       },
     );
-    expect(opened).toEqual({ kind: "opened" });
+    expect(opened).toMatchObject({ kind: "opened" });
 
     // Move the agent to another sign-in home on the same computer.
     await setAgentHarness({

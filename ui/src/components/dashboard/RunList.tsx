@@ -114,17 +114,18 @@ export function RunList({
   }, [agentsData]);
 
   const live = useMemo(() => {
+    if (!scope.ready) return [];
     const projectId = scope.projectId;
     const inScope = (scopeId: string | undefined) => !projectId || !scopeId || scopeId === projectId;
     const fromFeed = feed.cards.map(liveRunFromCard).filter((run): run is LiveRun => run != null);
     const fromAgents = agents.conversations
       .filter((conversation) => isDashboardAgentSession(conversation.sessionKey) && inScope(conversation.projectId))
-      .map(liveRunFromConversation);
+      .map((conversation) => liveRunFromConversation(conversation, agentMap.get(conversation.agentId)));
     const queued = (agents.queue?.waiting ?? [])
       .map((waiter) => queuedRunFromWaiter(waiter, agents.queue?.holds))
       .filter((run): run is LiveRun => run != null);
     return [...fromFeed, ...fromAgents, ...queued].sort(compareLiveRuns);
-  }, [agents.conversations, agents.queue, feed.cards, scope.projectId]);
+  }, [agentMap, agents.conversations, agents.queue, feed.cards, scope.projectId, scope.ready]);
   const finished = recent.runs;
 
   const now = useTickingNow(live.some((run) => run.phase === "running"));
@@ -145,7 +146,7 @@ export function RunList({
   const running = live.filter((run) => run.phase !== "queued").length;
   const queued = live.length - running;
   const summary = historySummary(finished);
-  const liveLoading = feed.loading && agents.loading && live.length === 0;
+  const liveLoading = (feed.loading || agents.loading) && live.length === 0;
 
   const stop = async (run: LiveRun) => {
     if (!run.stop) return;
@@ -301,7 +302,11 @@ export function RunList({
               label="Last 24 hours"
               meta={summary.total > 0 ? (
                 <>
-                  {summary.total} {summary.total === 1 ? "run" : "runs"}
+                  {recent.capped
+                    ? recent.totalAvailable != null && recent.totalAvailable > summary.total
+                      ? `${summary.total.toLocaleString()} most recent of ${recent.totalAvailable.toLocaleString()}`
+                      : `${summary.total.toLocaleString()}+ ${summary.total === 1 ? "run" : "runs"}`
+                    : `${summary.total} ${summary.total === 1 ? "run" : "runs"}`}
                   {" · "}<span className="font-semibold text-[hsl(var(--tone-success-fg))]">{summary.done} done</span>
                   {summary.failed ? <>{" · "}<span className="font-semibold text-destructive">{summary.failed} failed</span></> : null}
                   {summary.stopped ? ` · ${summary.stopped} stopped` : ""}

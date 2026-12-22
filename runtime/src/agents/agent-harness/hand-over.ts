@@ -20,10 +20,18 @@
  * the agent's part alone (`harnessAgentFirstPromptBrief`).
  */
 
+import path from "node:path";
 import { getAcpRuntimeBackend } from "../../acp/runtime/registry.js";
 import { readAcpSessionEntry } from "../../acp/runtime/session-meta.js";
-import { harnessDefinition, harnessKeyFileDelivery, type HarnessKeyFileDelivery } from "../../canon/harnesses/index.js";
+import {
+  harnessDefinition,
+  type HarnessId,
+  harnessKeyFileDelivery,
+  type HarnessKeyFileDelivery,
+} from "../../canon/harnesses/index.js";
 import { relativeWithin } from "../../canon/paths.js";
+import type { PlayerOneConfig } from "../../config/config.js";
+import { loadConfig } from "../../config/config.js";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { readMachine } from "../../machines/store.js";
@@ -31,13 +39,24 @@ import { LOCAL_MACHINE_NAME } from "../../machines/types.js";
 import { prependHostRules } from "../../plugins/operator-extensions/first-prompt.js";
 import { getOperatorExtensions } from "../../plugins/operator-extensions/state.js";
 import { parseAgentSessionKey } from "../../routing/session-key.js";
+import { readSessionTarget } from "../../sessions/session-target.js";
 import { resolveAgentName } from "../agent-name.js";
+import { resolveAgentWorkspaceDir } from "../agent-scope.js";
 import { harnessSessionHasArcMcp } from "../harness-permissions/index.js";
+import {
+  getDefaultConfig,
+  getEffectiveSkillsConfig,
+  inferPromptConfigRoleHint,
+  readPromptConfig,
+} from "../prompt-config/config.js";
 import { joinPromptFileBlocks } from "../prompt/file-blocks.js";
+import { GATEWAY_UNFENCED_HARNESS_WARNING } from "./gateway-unfenced-warning.js";
 import { readHarnessInstructionFiles, readHarnessRole } from "./hand-over-files.js";
 import { buildHarnessSessionBrief, harnessSessionBrief } from "./hand-over-session.js";
 import { HARNESS_HOME_INSTRUCTIONS_FILE, HARNESS_HOME_ROLE_FILE } from "./home.js";
+import { isOrdinaryAgentAuthorizedForHarnessTarget } from "./ordinary-eligibility.js";
 import { type HarnessAgentTarget, resolveHarnessAgentTarget } from "./start-target.js";
+import { defaultAgentHarnessRow } from "./store.js";
 
 const log = createSubsystemLogger("agent-harness");
 
@@ -56,6 +75,12 @@ export type HarnessHandOverInput = {
   sessionKey: string;
   starterSessionKey?: string;
   cwdSubfolder?: string;
+  /** The session's bound harness when it differs from the agent row's default harness. */
+  harness?: HarnessId;
+  /** Optional paired Sidekick computer when an ordinary agent runs on a machine-signed-in harness. */
+  machine?: { name: string; nodeId: string };
+  /** Optional runtime config for resolving an ordinary agent's workspace directory. */
+  cfg?: PlayerOneConfig;
 };
 
 export type HarnessHandOver = {
@@ -107,12 +132,103 @@ const DEFAULT_DEPS: HarnessHandOverDeps = {
     getAcpRuntimeBackend("arc")?.runtime.computerSupportsOpenKeys?.(nodeId) === true,
 };
 
+function recordedHarnessForSession(sessionKey: string): HarnessId | undefined {
+  try {
+    const entry = readAcpSessionEntry({ sessionKey })?.entry;
+    const state = readSessionTarget({ sessionKey, entry });
+    return state.status === "valid" && state.target.kind === "harness" ? state.target.harness : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function readOrdinaryAgentSkillsNotice(agentId: string, home: string): Promise<string | undefined> {
+  try {
+    const promptConfig = (await readPromptConfig(home)) ?? getDefaultConfig(inferPromptConfigRoleHint({ agentId }));
+    const effective = getEffectiveSkillsConfig(promptConfig, agentId, false);
+    const names = [...new Set([...effective.forceLoaded, ...effective.hinted])].filter(
+      (name) => !name.startsWith("nano-"),
+    );
+    const listed = names.length > 0 ? ` Your configured Arc skills include: ${names.join(", ")}.` : "";
+    return [
+      "## Arc skills in this harness session",
+      "",
+      `This coding harness does not automatically preload Arc skills.${listed} Use \`skills_load\` or \`skills_search\` through the Player One MCP whenever you need a skill.`,
+    ].join("\n");
+  } catch {
+    return [
+      "## Arc skills in this harness session",
+      "",
+      "This coding harness does not automatically preload Arc skills. Use `skills_load` or `skills_search` through the Player One MCP whenever you need a skill.",
+    ].join("\n");
+  }
+}
+
+function buildOrdinaryHandOverTarget(params: {
+  agentId: string;
+  harness: HarnessId;
+  cwdSubfolder?: string;
+  machine?: { name: string; nodeId: string };
+  cfg?: PlayerOneConfig;
+}): HarnessAgentTarget {
+  const cfg = params.cfg ?? loadConfig();
+  const home = resolveAgentWorkspaceDir(cfg, params.agentId);
+  const raw = params.cwdSubfolder?.trim();
+  const candidate = raw ? (path.isAbsolute(raw) ? path.resolve(raw) : path.resolve(home, raw)) : home;
+  const cwd = relativeWithin(home, candidate, { realpath: false }) ? candidate : home;
+  return {
+    agentId: params.agentId,
+    harness: params.harness,
+    home,
+    cwd,
+    machine: params.machine ?? null,
+    row: {
+      ...defaultAgentHarnessRow(params.agentId, params.harness),
+      machine: params.machine?.name ?? null,
+      reach: "folder",
+    },
+  };
+}
+
 /** The whole hand-over, for a session's system prompt. */
 export async function buildHarnessHandOver(
   input: HarnessHandOverInput,
   deps: HarnessHandOverDeps = DEFAULT_DEPS,
 ): Promise<HarnessHandOver> {
-  const target = harnessTargetOrThrow(input.agentId, input.cwdSubfolder);
+  const resolved = resolveHarnessAgentTarget({ agentId: input.agentId, folder: input.cwdSubfolder });
+  let target: HarnessAgentTarget;
+  let ordinaryAgent = false;
+  if (resolved.kind === "none") {
+    const effectiveHarness = input.harness ?? recordedHarnessForSession(input.sessionKey);
+    const placeKind = input.machine ? "sidekick" : "gateway";
+    if (
+      !effectiveHarness ||
+      !isOrdinaryAgentAuthorizedForHarnessTarget({
+        agentId: input.agentId,
+        harness: effectiveHarness,
+        placeKind,
+        ...(input.cfg ? { cfg: input.cfg } : {}),
+      })
+    ) {
+      throw new Error(`${input.agentId} is no harness agent, so it has no hand-over`);
+    }
+    ordinaryAgent = true;
+    target = buildOrdinaryHandOverTarget({
+      agentId: input.agentId,
+      harness: effectiveHarness,
+      cwdSubfolder: input.cwdSubfolder,
+      machine: input.machine,
+      cfg: input.cfg,
+    });
+  } else if (resolved.kind === "refused") {
+    throw new Error(resolved.error);
+  } else {
+    const effectiveHarness = input.harness ?? recordedHarnessForSession(input.sessionKey) ?? resolved.target.harness;
+    target =
+      effectiveHarness === resolved.target.harness
+        ? resolved.target
+        : { ...resolved.target, harness: effectiveHarness };
+  }
   const connected = deps.hasArcMcp({ sessionKey: input.sessionKey });
   const openKeys =
     target.machine !== null
@@ -124,7 +240,7 @@ export async function buildHarnessHandOver(
     openKeys,
   });
   const [agentPart, sessionDetails] = await Promise.all([
-    buildHarnessAgentBrief(target, input.sessionKey, deps, connected),
+    buildHarnessAgentBrief(target, input.sessionKey, deps, connected, ordinaryAgent),
     deps.sessionPart === harnessSessionBrief
       ? buildHarnessSessionBrief({
           sessionKey: input.sessionKey,
@@ -175,9 +291,13 @@ export async function harnessAgentFirstPromptBrief(
       return undefined;
     }
     const { home } = resolved.target;
-    const cwd = readAcpSessionEntry({ sessionKey: params.sessionKey })?.entry?.acp?.cwd;
+    const entry = readAcpSessionEntry({ sessionKey: params.sessionKey })?.entry;
+    const cwd = entry?.acp?.cwd;
     const inHome = cwd && relativeWithin(home, cwd, { realpath: false }) ? cwd : home;
-    const target = { ...resolved.target, cwd: inHome };
+    const state = readSessionTarget({ sessionKey: params.sessionKey, entry });
+    const sessionHarness =
+      state.status === "valid" && state.target.kind === "harness" ? state.target.harness : resolved.target.harness;
+    const target = { ...resolved.target, harness: sessionHarness, cwd: inHome };
     return await buildHarnessAgentBrief(
       target,
       params.sessionKey,
@@ -190,22 +310,12 @@ export async function harnessAgentFirstPromptBrief(
   }
 }
 
-function harnessTargetOrThrow(agentId: string, folder: string | undefined): HarnessAgentTarget {
-  const resolved = resolveHarnessAgentTarget({ agentId, folder });
-  if (resolved.kind === "none") {
-    throw new Error(`${agentId} is no harness agent, so it has no hand-over`);
-  }
-  if (resolved.kind === "refused") {
-    throw new Error(resolved.error);
-  }
-  return resolved.target;
-}
-
 async function buildHarnessAgentBrief(
   target: HarnessAgentTarget,
   sessionKey: string,
   deps: HarnessHandOverDeps,
   connected: boolean,
+  ordinaryAgent = false,
 ): Promise<string> {
   const harnessName = harnessDefinition(target.harness).displayName;
   const name = (deps.agentName ?? DEFAULT_DEPS.agentName)?.(target.agentId) ?? target.agentId;
@@ -224,11 +334,16 @@ async function buildHarnessAgentBrief(
           `You run on ${target.machine.name}, a computer paired with this installation through Sidekick. Every session of yours starts in your home on ${target.machine.name}, which holds the work you keep. The instructions below come from this installation and are not files on that computer.`,
           `Clone a repository or make a worktree inside your home on ${target.machine.name} to work on it.`,
         ];
-  const [instructions, role] = await Promise.all([
-    readHarnessInstructionFiles(target, sessionKey),
-    readHarnessRole(target),
+  const [instructions, role, skillsNotice] = await Promise.all([
+    readHarnessInstructionFiles(target, sessionKey, { ordinaryAgent }),
+    readHarnessRole(target, { ordinaryAgent }),
+    ordinaryAgent ? readOrdinaryAgentSkillsNotice(target.agentId, target.home) : Promise.resolve(undefined),
   ]);
   const notes = deps.machineNotes(target.row.machine ?? LOCAL_MACHINE_NAME)?.trim();
+  const gatewayUnfencedNotice =
+    target.machine === null && (ordinaryAgent || target.row.reach === "folder")
+      ? `## Unfenced gateway host notice\n\n${GATEWAY_UNFENCED_HARNESS_WARNING}`
+      : undefined;
   return joinPromptFileBlocks([
     [
       `# You are ${name}, an Arc agent running on ${harnessName}`,
@@ -246,6 +361,8 @@ async function buildHarnessAgentBrief(
       // Searching and the journal are the session part's (`HARNESS_JOURNAL_SEARCH_BRIEF`), said once there.
       "What your starter or the person writes to you comes after these instructions, and where the two differ, theirs wins.",
     ].join("\n"),
+    ...(gatewayUnfencedNotice ? [gatewayUnfencedNotice] : []),
+    ...(skillsNotice ? [skillsNotice] : []),
     instructions,
     ...(role ? [role] : []),
     ...(notes ? [`## This machine\n\n${notes}`] : []),

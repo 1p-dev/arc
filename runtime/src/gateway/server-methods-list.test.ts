@@ -543,6 +543,7 @@ const ADVERTISED = [
   "routing.activate",
   "routing.agentsMayAsk.set",
   "routing.deactivate",
+  "routing.eligibleHarnesses",
   "routing.flagships",
   "routing.get",
   "routing.kind.order.set",

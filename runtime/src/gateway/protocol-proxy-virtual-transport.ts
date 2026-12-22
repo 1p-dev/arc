@@ -10,6 +10,23 @@ import type { Refusal } from "./harness-pool/limit-signal.js";
 export const VIRTUAL_TRANSPORT_ERROR_HEADER = "x-arc-virtual-transport-error";
 
 const DEFAULT_ANTHROPIC_VERSION = "2023-06-01";
+/**
+ * A client's own identity headers. CLIProxyAPI reads them to decide whether a request is native Claude Code, and
+ * leaves a native request uncloaked. Only an Arc harness's key may make that claim, so they go upstream only for one.
+ */
+const VIRTUAL_ANTHROPIC_HARNESS_IDENTITY_HEADERS = new Set(["user-agent", "x-app"]);
+const VIRTUAL_ANTHROPIC_HARNESS_IDENTITY_PREFIX = "x-stainless-";
+
+function isForwardedVirtualAnthropicHeader(lower: string, harnessKey: boolean): boolean {
+  if (lower.startsWith("anthropic-")) {
+    return true;
+  }
+  return (
+    harnessKey &&
+    (VIRTUAL_ANTHROPIC_HARNESS_IDENTITY_HEADERS.has(lower) ||
+      lower.startsWith(VIRTUAL_ANTHROPIC_HARNESS_IDENTITY_PREFIX))
+  );
+}
 
 /**
  * Build a refusal representing a pre-response transport/network failure on a virtual-account
@@ -64,13 +81,17 @@ export function buildVirtualAnthropicUrl(baseUrl: string, route: "messages" | "c
 }
 
 /**
- * Build upstream headers for a virtual Anthropic attempt: forwards caller `anthropic-*`
- * headers, strips caller credentials, skips direct Anthropic OAuth bearer hooks, and
- * applies `transport.headers` (`x-api-key`) last.
+ * Build upstream headers for a virtual Anthropic attempt: forwards caller `anthropic-*` headers, strips caller
+ * credentials, skips direct Anthropic OAuth bearer hooks, and applies `transport.headers` (`x-api-key`) last.
+ *
+ * `user-agent`, `x-app` and `x-stainless-*` go too, but only when `caller.harnessKey` is set: the request's key is an
+ * Arc harness session's key, as the key's own seat row says (`harness-pool/caller.ts`), never anything the request
+ * sends. Any other key's are stripped, so the router sees them only for a harness key.
  */
 export function buildVirtualAnthropicHeaders(
   req: IncomingMessage,
   transport: ResolvedVirtualTransport,
+  caller: { harnessKey: boolean },
 ): Record<string, string> {
   const headers: Record<string, string> = {
     "content-type": "application/json",
@@ -79,10 +100,14 @@ export function buildVirtualAnthropicHeaders(
   };
   for (const [name, value] of Object.entries(req.headers)) {
     const lower = name.toLowerCase();
-    if (!lower.startsWith("anthropic-") || value === undefined) {
+    if (!isForwardedVirtualAnthropicHeader(lower, caller.harnessKey) || value === undefined) {
       continue;
     }
-    headers[lower] = Array.isArray(value) ? value.join(",") : value;
+    const joined = Array.isArray(value) ? value.join(",") : value;
+    if (!joined.trim()) {
+      continue;
+    }
+    headers[lower] = joined;
   }
   if (!headers["anthropic-version"]) {
     headers["anthropic-version"] = DEFAULT_ANTHROPIC_VERSION;

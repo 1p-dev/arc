@@ -235,6 +235,8 @@ COPY --from=policy-generator /out/policy-headers.conf /etc/nginx/player-one/poli
 COPY --from=policy-generator /out/asset-origin /etc/nginx/player-one/asset-origin
 COPY ui/nginx/40-player-one-ui-asset-origin.sh /docker-entrypoint.d/40-player-one-ui-asset-origin.sh
 RUN chmod 0755 /docker-entrypoint.d/40-player-one-ui-asset-origin.sh
+COPY ui/nginx/45-player-one-deploy-mode.sh /docker-entrypoint.d/45-player-one-deploy-mode.sh
+RUN chmod 0755 /docker-entrypoint.d/45-player-one-deploy-mode.sh
 
 # Where a tenant's chart drops its own frame ancestors, the chart-side
 # equivalent of the gateway's `ui.frameAncestors`. The generated map includes

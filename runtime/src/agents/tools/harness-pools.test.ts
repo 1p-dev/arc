@@ -15,6 +15,13 @@ vi.mock("./permission-request-tool.js", () => ({ askForAccess: mocks.askForAcces
 
 const { createHarnessPoolsTool } = await import("./harness-pools.js");
 const { holdRunOperatorText } = await import("../run-operator-text.js");
+const { describeHarnessPoolChangeAsked } = await import("../../canon/permission-requests-harness-pool.js");
+const { credentialIdentity } = await import("../../gateway/harness-pool/credential-identity.js");
+const { applyHarnessPoolRequest } = await import("../../gateway/harness-pool/request.js");
+import type { HarnessPoolRequestChange } from "../../canon/permission-requests-harness-pool.js";
+import type { HarnessPoolEditDeps } from "../../gateway/harness-pool/edits.js";
+import type { HarnessPoolRecord } from "../../gateway/harness-pool/list.js";
+import type { AuthProfileStore } from "../auth-profiles/types.js";
 
 const run = (params: Record<string, unknown>) =>
   createHarnessPoolsTool({ agentId: "main", sessionKey: "agent:main:main" }).execute("call-1", params);
@@ -49,9 +56,24 @@ const VIEW = {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.request.mockImplementation(async (method: string) =>
-    method === "harnesses.pool.get" ? VIEW : { changed: true, list: VIEW.list },
-  );
+  mocks.request.mockImplementation(async (method: string, params?: Record<string, unknown>) => {
+    if (method === "harnesses.pool.get") {
+      return VIEW;
+    }
+    if (method === "harnesses.pool.add") {
+      const profileId = typeof params?.profileId === "string" ? params.profileId : "";
+      const known =
+        VIEW.list.some((account) => account.profileId === profileId) ||
+        VIEW.addable.some((account) => account.profileId === profileId);
+      if (!known) {
+        const err = Object.assign(new Error(`There is no account ${profileId}.`), {
+          details: { code: "unknown_account" },
+        });
+        throw err;
+      }
+    }
+    return { changed: true, list: VIEW.list };
+  });
   mocks.askForAccess.mockResolvedValue({ ok: true, requestId: "req-1", question: "asks", message: "Asked." });
 });
 
@@ -102,11 +124,31 @@ describe("the harness_pools tool", () => {
   });
 
   it("asks on a card to add an account that can bill, and adds nothing itself", async () => {
+    mocks.request.mockImplementation(async (method: string, params?: Record<string, unknown>) => {
+      if (method === "harnesses.pool.get") {
+        return VIEW;
+      }
+      if (method === "harnesses.pool.add" && params?.profileId === "openai:key") {
+        throw Object.assign(new Error("openai:key can bill, so it goes in only with the operator's yes."), {
+          details: {
+            code: "needs_yes",
+            phrase: "pay_per_use",
+            provider: "openai",
+            label: "OpenAI",
+          },
+        });
+      }
+      return { changed: true, list: VIEW.list };
+    });
     const result = (await run({ action: "add", harness: "claude", profileId: "openai:key" })) as Record<
       string,
       unknown
     >;
 
+    expect(mocks.request).toHaveBeenCalledWith("harnesses.pool.add", {
+      harness: "claude",
+      profileId: "openai:key",
+    });
     expect(mocks.askForAccess).toHaveBeenCalledWith(
       expect.objectContaining({
         requesterId: "main",
@@ -121,9 +163,130 @@ describe("the harness_pools tool", () => {
         },
       }),
     );
-    expect(mocks.request).not.toHaveBeenCalledWith("harnesses.pool.add", expect.anything());
     expect(result).toMatchObject({ asked: true, pending: true, bills: "Pay per use" });
     expect(String(result.note)).toMatch(/model chain names one of openai's models/);
+  });
+
+  it("raises one combined billing + other-project card via the RPC refusal for another project's billing account, applies cleanly on approval, and keeps the project name out of the agent payload", async () => {
+    const betaKeyStore = {
+      version: 1,
+      profiles: {
+        "anthropic:work": {
+          type: "oauth",
+          provider: "anthropic",
+          access: "t",
+          refresh: "r",
+          expires: 9_999_999_999_999,
+        },
+        "openai:beta-key": { type: "api_key", provider: "openai", key: "sk-beta-key" }, // secret-scan-ok: test fixture
+      },
+    } as unknown as AuthProfileStore;
+    const betaFingerprint = credentialIdentity(betaKeyStore, "openai:beta-key");
+    const records = new Map<string, HarnessPoolRecord>();
+    const editDeps: HarnessPoolEditDeps = {
+      store: () => betaKeyStore,
+      now: () => 1_800_000_000_000,
+      read: (harness) => records.get(harness),
+      write: (harness, record) => records.set(harness, record),
+      familyHarnessesOf: (provider) => (provider === "anthropic" ? ["claude"] : []),
+      resolveOtherProject: (_poolId, profileId) =>
+        profileId === "openai:beta-key" ? { accountProject: "Orion", harnessProject: "Alpha" } : undefined,
+    };
+
+    mocks.request.mockImplementation(async (method: string, params?: Record<string, unknown>) => {
+      if (method === "harnesses.pool.get") {
+        return {
+          ...VIEW,
+          list: [
+            ...VIEW.list,
+            {
+              profileId: "openai:beta-key",
+              provider: "openai",
+              label: "Orion OpenAI",
+              phrase: "pay_per_use",
+              canBill: true,
+              family: false,
+              served: false,
+              state: "needs-ok",
+              fingerprint: betaFingerprint,
+            },
+          ],
+        };
+      }
+      if (method === "harnesses.pool.add" && params?.profileId === "openai:beta-key") {
+        throw Object.assign(
+          new Error("openai:beta-key belongs to another project and requires the operator's approval on a card."),
+          {
+            details: {
+              code: "harness_pool_account_in_other_project",
+              phrase: "pay_per_use",
+              provider: "openai",
+              label: "Orion OpenAI",
+              fingerprint: betaFingerprint,
+            },
+          },
+        );
+      }
+      return { changed: true, list: VIEW.list };
+    });
+
+    const tool = createHarnessPoolsTool({
+      agentId: "main",
+      sessionKey: "agent:main:main",
+      resolveOtherProject: (_harness: string, profileId: string) =>
+        profileId === "openai:beta-key" ? { accountProject: "Orion", harnessProject: "Alpha" } : undefined,
+    });
+    const result = (await tool.execute("call-1", {
+      action: "add",
+      harness: "claude",
+      profileId: "openai:beta-key",
+    })) as Record<string, unknown>;
+
+    // Must hit the RPC rather than raising a pre-RPC billing-only card.
+    expect(mocks.request).toHaveBeenCalledWith("harnesses.pool.add", {
+      harness: "claude",
+      profileId: "openai:beta-key",
+    });
+    expect(mocks.askForAccess).toHaveBeenCalledTimes(1);
+    const raisedChange = mocks.askForAccess.mock.calls[0]?.[0]?.change as HarnessPoolRequestChange;
+    expect(raisedChange).toMatchObject({
+      kind: "harness-pool",
+      harness: "claude",
+      profileId: "openai:beta-key",
+      phrase: "pay_per_use",
+      fingerprint: betaFingerprint,
+      code: "harness_pool_account_in_other_project",
+      otherProject: "Orion",
+      harnessProject: "Alpha",
+    });
+    // Operator's card names both projects and billing; agent payload stays neutral (no other project name).
+    const cardDescription = describeHarnessPoolChangeAsked(raisedChange);
+    expect(cardDescription).toContain("Orion");
+    expect(cardDescription).toContain("Alpha");
+    expect(cardDescription).toContain("bills per use");
+    expect(result).toMatchObject({
+      status: "ok",
+      asked: true,
+      pending: true,
+      code: "harness_pool_account_in_other_project",
+      bills: "Pay per use",
+    });
+    expect(JSON.stringify(result)).not.toContain("Orion");
+    expect(result).not.toHaveProperty("otherProject");
+    expect(result).not.toHaveProperty("question");
+
+    // Approving the single combined card succeeds and stores both billing fingerprint and otherProject.
+    applyHarnessPoolRequest(raisedChange, editDeps);
+    expect(records.get("claude")?.accounts.at(-1)).toEqual({
+      profileId: "openai:beta-key",
+      yes: {
+        at: 1_800_000_000_000,
+        via: "card",
+        phrase: "pay_per_use",
+        fingerprint: betaFingerprint,
+        otherProject: "Orion",
+      },
+    });
   });
 
   it("takes an account out and sets the order through the page's own methods", async () => {
@@ -143,6 +306,125 @@ describe("the harness_pools tool", () => {
   it("refuses a harness that is not a routing name, and an account it does not know", async () => {
     expect(await run({ action: "list", harness: "Claude Code" })).toMatchObject({ status: "error" });
     expect(await run({ action: "add", harness: "claude", profileId: "nobody" })).toMatchObject({ error: "not_found" });
+  });
+
+  it("raises a harness-pool approval card naming both projects while keeping the agent return neutral when adding another project's plan account", async () => {
+    mocks.request.mockImplementation(async (method: string, params?: Record<string, unknown>) => {
+      if (method === "harnesses.pool.get") {
+        return VIEW;
+      }
+      if (method === "harnesses.pool.add" && params?.profileId === "anthropic:beta") {
+        throw Object.assign(
+          new Error("anthropic:beta belongs to another project and requires the operator's approval on a card."),
+          {
+            details: {
+              code: "harness_pool_account_in_other_project",
+              phrase: "in_your_plan",
+              provider: "anthropic",
+              label: "Orion Plan",
+            },
+          },
+        );
+      }
+      return { changed: true, list: VIEW.list };
+    });
+
+    const tool = createHarnessPoolsTool({
+      agentId: "main",
+      sessionKey: "agent:main:main",
+      resolveOtherProject: (_harness: string, profileId: string) =>
+        profileId === "anthropic:beta" ? { accountProject: "Orion", harnessProject: "Alpha" } : undefined,
+    });
+    const result = (await tool.execute("call-1", {
+      action: "add",
+      harness: "claude",
+      profileId: "anthropic:beta",
+      position: 1,
+    })) as Record<string, unknown>;
+
+    expect(mocks.askForAccess).toHaveBeenCalledWith(
+      expect.objectContaining({
+        requesterId: "main",
+        change: expect.objectContaining({
+          kind: "harness-pool",
+          harness: "claude",
+          harnessLabel: "Claude Code",
+          profileId: "anthropic:beta",
+          provider: "anthropic",
+          label: "Orion Plan",
+          phrase: "in_your_plan",
+          position: 1,
+          code: "harness_pool_account_in_other_project",
+          otherProject: "Orion",
+          harnessProject: "Alpha",
+        }),
+      }),
+    );
+    expect(result).toMatchObject({
+      status: "ok",
+      asked: true,
+      pending: true,
+      code: "harness_pool_account_in_other_project",
+    });
+    expect(JSON.stringify(result)).not.toContain("Orion");
+    expect(result).not.toHaveProperty("otherProject");
+    expect(result).not.toHaveProperty("harnessProject");
+  });
+
+  it("raises a harness-pool approval card when the account's project cannot be resolved (fail closed)", async () => {
+    mocks.request.mockImplementation(async (method: string) => {
+      if (method === "harnesses.pool.get") {
+        return VIEW;
+      }
+      if (method === "harnesses.pool.add") {
+        throw Object.assign(
+          new Error("anthropic:home belongs to another project and requires the operator's approval on a card."),
+          {
+            details: {
+              code: "harness_pool_account_in_other_project",
+              phrase: "in_your_plan",
+              provider: "anthropic",
+              label: "anthropic:home",
+            },
+          },
+        );
+      }
+      return { changed: true, list: VIEW.list };
+    });
+
+    const tool = createHarnessPoolsTool({
+      agentId: "main",
+      sessionKey: "agent:main:main",
+      resolveOtherProject: () => ({
+        accountProject: "an unresolved project",
+        harnessProject: "Alpha",
+        unresolved: true,
+      }),
+    });
+    const result = (await tool.execute("call-1", {
+      action: "add",
+      harness: "claude",
+      profileId: "anthropic:home",
+    })) as Record<string, unknown>;
+
+    expect(mocks.askForAccess).toHaveBeenCalledWith(
+      expect.objectContaining({
+        change: expect.objectContaining({
+          kind: "harness-pool",
+          profileId: "anthropic:home",
+          code: "harness_pool_account_in_other_project",
+          otherProject: "an unresolved project",
+          harnessProject: "Alpha",
+        }),
+      }),
+    );
+    expect(result).toMatchObject({
+      status: "ok",
+      asked: true,
+      pending: true,
+      code: "harness_pool_account_in_other_project",
+    });
+    expect(result).not.toHaveProperty("otherProject");
   });
 });
 
