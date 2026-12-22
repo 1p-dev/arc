@@ -27,6 +27,7 @@ import { closeSessionsDb, setSessionsDbPathForTests } from "../config/sessions/s
 import type { SessionEntry } from "../config/sessions/types.js";
 import { cronRoutingContext } from "../cron/isolated-agent/model-selection.js";
 import { requireNodeSqlite } from "../infra/node-sqlite.js";
+import { projectIdForOperatorRequest } from "../projects/notification-projects.js";
 import type { ProjectPoolPolicyReadResult } from "../projects/pool-read.js";
 import {
   createInheritedOperatorPoolProver,
@@ -37,6 +38,7 @@ import {
   readRowStrict,
   reportUnprovenInheritedPool,
   type ReadRowStrictDeps,
+  writePoolChatNotice,
   type UnprovenPoolReportDeps,
 } from "./inherited-operator-pool-proof.js";
 
@@ -612,6 +614,33 @@ describe("the notice in the chat", () => {
   });
 });
 
+describe("where the notices land", () => {
+  it("writes the chat's notice with the source and event the chat page draws", () => {
+    const append = vi.fn(() => ({ ok: true }));
+    expect(
+      writePoolChatNotice(
+        { sessionKey: CHILD, text: "This chat now pays from pool Studio.", idempotencyKey: "k", event: "moved" },
+        append,
+      ),
+    ).toBe(true);
+    expect(append).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionKey: CHILD,
+        type: "system-notice",
+        idempotencyKey: "k",
+        data: { source: "account-pools", event: "moved" },
+      }),
+    );
+  });
+
+  it("files an Inbox entry of Arc's own under the project it names", () => {
+    expect(projectIdForOperatorRequest({ kind: "system", id: "account-pools", projectId: "proj-studio" })).toBe(
+      "proj-studio",
+    );
+    expect(projectIdForOperatorRequest({ kind: "system", id: "account-pools" })).toBeUndefined();
+  });
+});
+
 describe("dating a chat", () => {
   const deps = (createdAt: string | undefined, since: string | null = MARK_SINCE): ChatDatingDeps => ({
     markSince: () => since ?? undefined,
@@ -962,6 +991,10 @@ describe("telling the operator", () => {
     expect(report.notifyChat.mock.calls[0]).toEqual([
       expect.objectContaining({ sessionKey: CHILD, idempotencyKey: `pool-moved:${CHILD}:client-b:chat` }),
     ]);
+    // The page draws a system notice by its source (`ui/src/lib/system-entry-visibility.ts`), and the Inbox
+    // files the entry under the chat's project.
+    expect(report.notifyChat.mock.calls[0]?.[0]).toMatchObject({ event: "moved" });
+    expect(notice).toMatchObject({ projectId: "proj-studio" });
     expect(String((report.notifyChat.mock.calls[0] as [{ text: string }])[0].text)).toContain(
       "now pays from pool Studio, not Client B",
     );

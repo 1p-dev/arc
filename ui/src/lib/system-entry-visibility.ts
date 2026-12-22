@@ -80,7 +80,9 @@ export function isVisibleSystemNotice(system: EntryFacts | undefined): boolean {
     source === "project-assignment" ||
     source === "tool-result-unmask" ||
     source === "harness-nudge" ||
-    source === "pre-compaction-check"
+    source === "pre-compaction-check" ||
+    // An older child chat told it keeps, or moved off, the pool it inherited.
+    source === "account-pools"
   ) {
     return true;
   }

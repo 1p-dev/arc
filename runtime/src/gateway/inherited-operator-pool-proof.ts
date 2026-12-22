@@ -328,9 +328,14 @@ export type UnprovenPoolReportDeps = {
    * Say it in the chat itself, at most once per key; synchronous, so it lands
    * before the turn's reply. False when it couldn't be written.
    */
-  notifyChat: (notice: { sessionKey: string; text: string; idempotencyKey: string }) => boolean;
-  /** Raise the inbox entry; resolves once it is raised, rejects when it wasn't. */
-  notify: (notice: { message: string; dedupeKey: string; sessionKey: string }) => Promise<void>;
+  notifyChat: (notice: {
+    sessionKey: string;
+    text: string;
+    idempotencyKey: string;
+    event: "kept" | "moved";
+  }) => boolean;
+  /** Raise the inbox entry in the chat's project; resolves once it is raised, rejects when it wasn't. */
+  notify: (notice: { message: string; dedupeKey: string; sessionKey: string; projectId: string }) => Promise<void>;
   poolName: (poolId: string) => string;
   projectName: (projectId: string) => string;
 };
@@ -459,6 +464,7 @@ export async function reportUnprovenInheritedPool(
         sessionKey: report.sessionKey,
         text: report.kept ? keptPoolChatText(parts) : movedPoolChatText(parts),
         idempotencyKey: chatKey,
+        event: report.kept ? "kept" : "moved",
       });
       if (saidInChat) {
         deps.claim(chatKey);
@@ -469,6 +475,7 @@ export async function reportUnprovenInheritedPool(
         sessionKey: report.sessionKey,
         dedupeKey: inboxKey,
         message: report.kept ? keptPoolInboxText(parts) : movedPoolInboxText(parts),
+        projectId: outside.projectId,
       });
       deps.claim(inboxKey);
       const cause = report.proof.kind === "not_operator" ? "not_operator" : report.proof.cause;
@@ -491,12 +498,41 @@ function chatAppPath(sessionKey: string): string {
   return `/chat/${sessionKey.split(":").map(encodeURIComponent).join("/")}`;
 }
 
-async function raiseInboxEntry(notice: { message: string; dedupeKey: string; sessionKey: string }): Promise<void> {
+/**
+ * The chat's own notice: an existing `system-notice` with the source and event
+ * the chat page draws it by (`ui/src/lib/system-entry-visibility.ts`); without a
+ * listed source the page drops it.
+ */
+export function writePoolChatNotice(
+  notice: { sessionKey: string; text: string; idempotencyKey: string; event: "kept" | "moved" },
+  append: typeof appendSystemEntry = appendSystemEntry,
+): boolean {
+  const written = append({
+    sessionKey: notice.sessionKey,
+    type: "system-notice",
+    severity: "warn",
+    text: notice.text,
+    idempotencyKey: notice.idempotencyKey,
+    data: { source: "account-pools", event: notice.event },
+  });
+  if (!written.ok) {
+    log.warn(`evt=inherited-pool-chat-notice-failed session=${notice.sessionKey} error=${written.error ?? "unknown"}`);
+  }
+  return written.ok;
+}
+
+async function raiseInboxEntry(notice: {
+  message: string;
+  dedupeKey: string;
+  sessionKey: string;
+  projectId: string;
+}): Promise<void> {
   const { askOperator, markOperatorNoticesRead } = await import("../channels/operator/registry.js");
   const asked = await askOperator({
     question: notice.message,
     context: JSON.stringify({ sessionKey: notice.sessionKey }),
-    source: { kind: "system", id: "account-pools", label: "Account pools" },
+    // In the chat's project, so the entry shows in that project's Inbox, not only under all projects.
+    source: { kind: "system", id: "account-pools", label: "Account pools", projectId: notice.projectId },
     urgency: "normal",
     expectReply: false,
     action: { kind: "open_path", path: chatAppPath(notice.sessionKey), label: "Open chat" },
@@ -527,13 +563,7 @@ const DEFAULT_REPORT_DEPS: UnprovenPoolReportDeps = {
     return DEFAULT_REPORT_DEPS.poolName(poolId);
   },
   warn: (line) => log.warn(line),
-  notifyChat: ({ sessionKey, text, idempotencyKey }) => {
-    const written = appendSystemEntry({ sessionKey, type: "system-notice", severity: "warn", text, idempotencyKey });
-    if (!written.ok) {
-      log.warn(`evt=inherited-pool-chat-notice-failed session=${sessionKey} error=${written.error ?? "unknown"}`);
-    }
-    return written.ok;
-  },
+  notifyChat: (notice) => writePoolChatNotice(notice),
   notify: raiseInboxEntry,
   poolName: (poolId) => {
     try {
