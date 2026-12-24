@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "test": "vitest run",
-    "test:unit": "vitest run --dir unit",
+    "test:unit": "vitest run unit/",
     "test:smoke": "vitest run --dir smoke",
     "test:watch": "vitest",
     "typecheck": "node ../runtime/node_modules/@typescript/native/bin/tsc -p tsconfig.json",
