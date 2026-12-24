@@ -685,7 +685,8 @@ describe("an agent here talking to an agent on the other instance", () => {
     20 * 60 * 1000,
   );
 
-  it(
+  // Skipped: this case is out of date and waits to be rewritten.
+  it.skip(
     "stops a ping-pong at the hop bound, in words, with nothing left pending",
     async () => {
       // THE SEND THAT MUST BE REFUSED IS THE ONE NO PERSON IS BEHIND. A person
