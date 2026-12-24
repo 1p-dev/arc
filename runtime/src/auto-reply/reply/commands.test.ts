@@ -1547,6 +1547,12 @@ function buildPolicyParams(
 }
 
 describe("handleCommands /allowlist", () => {
+  const buildAllowlistParams = (commandBody: string, cfg: PlayerOneConfig, ctxOverrides?: Partial<MsgContext>) => {
+    const params = buildPolicyParams(commandBody, cfg, ctxOverrides);
+    params.command.senderIsOwner = true;
+    return params;
+  };
+
   beforeEach(() => {
     vi.clearAllMocks();
     setDefaultChannelPluginRegistryForTests();
@@ -1559,7 +1565,7 @@ describe("handleCommands /allowlist", () => {
       commands: { text: true },
       channels: { telegram: { allowFrom: ["123", "@Alice"] } },
     } as PlayerOneConfig;
-    const params = buildPolicyParams("/allowlist list dm", cfg);
+    const params = buildAllowlistParams("/allowlist list dm", cfg);
     const result = await handleCommands(params);
 
     expect(result.shouldContinue).toBe(false);
@@ -1593,7 +1599,7 @@ describe("handleCommands /allowlist", () => {
                 allowFrom: ["123", "789"],
               });
 
-              const params = buildPolicyParams("/allowlist add dm 789", {
+              const params = buildAllowlistParams("/allowlist add dm 789", {
                 commands: { text: true, config: true },
                 channels: { telegram: { allowFrom: ["123"] } },
               } as PlayerOneConfig);
@@ -1628,7 +1634,7 @@ describe("handleCommands /allowlist", () => {
             allowFrom: ["123", "789"],
           });
 
-          const params = buildPolicyParams(
+          const params = buildAllowlistParams(
             "/allowlist add dm --account work 789",
             {
               commands: { text: true, config: true },
@@ -1674,7 +1680,7 @@ describe("handleCommands /allowlist", () => {
       valid: true,
       parsed: structuredClone(cfg),
     });
-    const params = buildPolicyParams("/allowlist add dm --account work --config 789", cfg, {
+    const params = buildAllowlistParams("/allowlist add dm --account work --config 789", cfg, {
       AccountId: "default",
       Provider: "telegram",
       Surface: "telegram",
@@ -1701,7 +1707,7 @@ describe("handleCommands /allowlist", () => {
       commands: { text: true, config: true },
       channels: { telegram: { allowFrom: ["123"] } },
     } as PlayerOneConfig;
-    const params = buildPolicyParams("/allowlist remove dm --store 789", cfg);
+    const params = buildAllowlistParams("/allowlist remove dm --store 789", cfg);
     const result = await handleCommands(params);
 
     expect(result.shouldContinue).toBe(false);
@@ -1723,7 +1729,7 @@ describe("handleCommands /allowlist", () => {
       commands: { text: true, config: true },
       channels: { telegram: { allowFrom: ["123"] } },
     } as PlayerOneConfig;
-    const params = buildPolicyParams("/allowlist add dm --account __proto__ 789", cfg);
+    const params = buildAllowlistParams("/allowlist add dm --account __proto__ 789", cfg);
     const result = await handleCommands(params);
 
     expect(result.shouldContinue).toBe(false);
@@ -1779,7 +1785,7 @@ describe("handleCommands /allowlist", () => {
           },
         } as PlayerOneConfig;
 
-        const params = buildPolicyParams(`/allowlist remove dm ${testCase.removeId}`, cfg, {
+        const params = buildAllowlistParams(`/allowlist remove dm ${testCase.removeId}`, cfg, {
           Provider: testCase.provider,
           Surface: testCase.provider,
         });
@@ -2082,6 +2088,12 @@ describe("handleCommands context", () => {
 });
 
 describe("handleCommands subagents", () => {
+  const buildSubagentsParams = (commandBody: string, cfg: PlayerOneConfig, ctxOverrides?: Partial<MsgContext>) => {
+    const params = buildParams(commandBody, cfg, ctxOverrides);
+    params.command.senderIsOwner = true;
+    return params;
+  };
+
   beforeEach(() => {
     resetSubagentRegistryForTests();
     callGatewayMock.mockClear().mockImplementation(async () => ({}));
@@ -2092,7 +2104,7 @@ describe("handleCommands subagents", () => {
       commands: { text: true },
       channels: { whatsapp: { allowFrom: ["*"] } },
     } as PlayerOneConfig;
-    const params = buildParams("/subagents list", cfg);
+    const params = buildSubagentsParams("/subagents list", cfg);
     const result = await handleCommands(params);
     expect(result.shouldContinue).toBe(false);
     expect(result.reply?.text).toContain("active subagents:");
@@ -2117,7 +2129,7 @@ describe("handleCommands subagents", () => {
       commands: { text: true },
       channels: { whatsapp: { allowFrom: ["*"] } },
     } as PlayerOneConfig;
-    const params = buildParams("/subagents list", cfg);
+    const params = buildSubagentsParams("/subagents list", cfg);
     const result = await handleCommands(params);
     expect(result.shouldContinue).toBe(false);
     expect(result.reply?.text).toContain(
@@ -2152,7 +2164,7 @@ describe("handleCommands subagents", () => {
       commands: { text: true },
       channels: { whatsapp: { allowFrom: ["*"] } },
     } as PlayerOneConfig;
-    const params = buildParams("/subagents list", cfg, {
+    const params = buildSubagentsParams("/subagents list", cfg, {
       CommandSource: "native",
       CommandTargetSessionKey: "agent:main:main",
     });
@@ -2193,7 +2205,7 @@ describe("handleCommands subagents", () => {
       commands: { text: true },
       channels: { whatsapp: { allowFrom: ["*"] } },
     } as PlayerOneConfig;
-    const params = buildParams("/subagents list", cfg);
+    const params = buildSubagentsParams("/subagents list", cfg);
     const result = await handleCommands(params);
 
     expect(result.shouldContinue).toBe(false);
@@ -2228,7 +2240,7 @@ describe("handleCommands subagents", () => {
       channels: { whatsapp: { allowFrom: ["*"] } },
       session: { store: storePath },
     } as PlayerOneConfig;
-    const params = buildParams("/subagents list", cfg);
+    const params = buildSubagentsParams("/subagents list", cfg);
     const result = await handleCommands(params);
     expect(result.shouldContinue).toBe(false);
     expect(result.reply?.text).toMatch(/tokens 1(\.0)?k \(in 12 \/ out 1(\.0)?k\)/);
@@ -2323,7 +2335,7 @@ describe("handleCommands subagents", () => {
       { commandBody: "/subagents info", expectedText: "/subagents info" },
     ] as const;
     for (const testCase of cases) {
-      const params = buildParams(testCase.commandBody, cfg);
+      const params = buildSubagentsParams(testCase.commandBody, cfg);
       const result = await handleCommands(params);
       expect(result.shouldContinue).toBe(false);
       expect(result.reply?.text).toContain(testCase.expectedText);
@@ -2349,7 +2361,7 @@ describe("handleCommands subagents", () => {
       channels: { whatsapp: { allowFrom: ["*"] } },
       session: { mainKey: "main", scope: "per-sender" },
     } as PlayerOneConfig;
-    const params = buildParams("/subagents info 1", cfg);
+    const params = buildSubagentsParams("/subagents info 1", cfg);
     const result = await handleCommands(params);
     expect(result.shouldContinue).toBe(false);
     expect(result.reply?.text).toContain("Subagent info");
@@ -2372,7 +2384,7 @@ describe("handleCommands subagents", () => {
       commands: { text: true },
       channels: { whatsapp: { allowFrom: ["*"] } },
     } as PlayerOneConfig;
-    const params = buildParams("/kill 1", cfg);
+    const params = buildSubagentsParams("/kill 1", cfg);
     const result = await handleCommands(params);
     expect(result.shouldContinue).toBe(false);
     expect(result.reply).toBeUndefined();
@@ -2406,7 +2418,7 @@ describe("handleCommands subagents", () => {
       commands: { text: true },
       channels: { whatsapp: { allowFrom: ["*"] } },
     } as PlayerOneConfig;
-    const params = buildParams("/kill 1", cfg);
+    const params = buildSubagentsParams("/kill 1", cfg);
     const result = await handleCommands(params);
     expect(result.shouldContinue).toBe(false);
     expect(result.reply).toBeUndefined();
@@ -2443,7 +2455,7 @@ describe("handleCommands subagents", () => {
       commands: { text: true },
       channels: { whatsapp: { allowFrom: ["*"] } },
     } as PlayerOneConfig;
-    const params = buildParams("/subagents send 1 continue with follow-up details", cfg);
+    const params = buildSubagentsParams("/subagents send 1 continue with follow-up details", cfg);
     const result = await handleCommands(params);
     expect(result.shouldContinue).toBe(false);
     expect(result.reply?.text).toContain("✅ Sent to");
@@ -2503,7 +2515,7 @@ describe("handleCommands subagents", () => {
       channels: { whatsapp: { allowFrom: ["*"] } },
       session: { store: storePath },
     } as PlayerOneConfig;
-    const params = buildParams("/subagents send 1 continue with follow-up details", cfg);
+    const params = buildSubagentsParams("/subagents send 1 continue with follow-up details", cfg);
     params.sessionKey = leafKey;
 
     const result = await handleCommands(params);
@@ -2543,7 +2555,7 @@ describe("handleCommands subagents", () => {
       channels: { whatsapp: { allowFrom: ["*"] } },
       session: { store: storePath },
     } as PlayerOneConfig;
-    const params = buildParams("/steer 1 check timer.ts instead", cfg);
+    const params = buildSubagentsParams("/steer 1 check timer.ts instead", cfg);
     const result = await handleCommands(params);
     expect(result.shouldContinue).toBe(false);
     expect(result.reply?.text).toContain("steered");
@@ -2602,7 +2614,7 @@ describe("handleCommands subagents", () => {
       commands: { text: true },
       channels: { whatsapp: { allowFrom: ["*"] } },
     } as PlayerOneConfig;
-    const params = buildParams("/steer 1 check timer.ts instead", cfg);
+    const params = buildSubagentsParams("/steer 1 check timer.ts instead", cfg);
     const result = await handleCommands(params);
     expect(result.shouldContinue).toBe(false);
     expect(result.reply?.text).toContain("send failed: dispatch failed");

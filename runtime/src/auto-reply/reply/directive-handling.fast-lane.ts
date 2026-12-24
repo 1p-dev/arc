@@ -83,8 +83,10 @@ export async function applyInlineDirectivesFastLane(
     currentReasoningLevel,
     currentElevatedLevel,
     accountChat: params.accountChat,
-    surface: ctx.Surface,
+    surface: ctx.Surface || ctx.Provider || undefined,
     gatewayClientScopes: ctx.GatewayClientScopes,
+    senderIsOwner: params.senderIsOwner,
+    isGroup,
   });
 
   if (sessionEntry?.providerOverride) {

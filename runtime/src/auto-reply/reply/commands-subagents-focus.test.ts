@@ -83,6 +83,7 @@ function createDiscordCommandParams(commandBody: string) {
     MessageThreadId: "thread-1",
   });
   params.command.senderId = "user-1";
+  params.command.senderIsOwner = true;
   return params;
 }
 
@@ -96,6 +97,7 @@ function createTelegramTopicCommandParams(commandBody: string) {
     MessageThreadId: "77",
   });
   params.command.senderId = "user-1";
+  params.command.senderIsOwner = true;
   return params;
 }
 
@@ -109,6 +111,7 @@ function createMatrixThreadCommandParams(commandBody: string, cfg: PlayerOneConf
     MessageThreadId: "$thread-1",
   });
   params.command.senderId = "user-1";
+  params.command.senderIsOwner = true;
   return params;
 }
 
@@ -121,6 +124,7 @@ function createMatrixRoomCommandParams(commandBody: string, cfg: PlayerOneConfig
     AccountId: "default",
   });
   params.command.senderId = "user-1";
+  params.command.senderIsOwner = true;
   return params;
 }
 
@@ -501,6 +505,7 @@ describe("/focus, /unfocus, /agents", () => {
 
   it("/focus rejects unsupported channels", async () => {
     const params = buildCommandTestParams("/focus codex-acp", baseCfg);
+    params.command.senderIsOwner = true;
     const result = await handleSubagentsCommand(params, true);
     expect(result?.reply?.text).toContain("only available on Discord, Matrix, and Telegram");
   });

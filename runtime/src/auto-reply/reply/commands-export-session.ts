@@ -13,6 +13,8 @@ import {
 } from "../../config/sessions/paths.js";
 import { getSessionEntry } from "../../config/sessions/store.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
+import { SafeOpenError, writeFileWithinRoot } from "../../infra/fs-safe.js";
+import { expandHomePrefix } from "../../infra/home-dir.js";
 import { redactRunNoticeEntry } from "../../run-notice/redact.js";
 import { refuseTranscriptLink } from "../../sessions/transcript-file.js";
 import type { ReplyPayload } from "../types.js";
@@ -114,8 +116,58 @@ function parseExportArgs(commandBodyNormalized: string): { outputPath?: string }
   return { outputPath };
 }
 
+const EXPORT_OUTSIDE_WORKSPACE_REPLY =
+  "❌ Export path must stay inside the chat workspace. Use a relative path (for example `/export session.html`) or omit the path.";
+
+function relativePathInsideRoot(root: string, candidate: string): string | null {
+  const rel = path.relative(root, candidate);
+  if (!rel || rel === "." || rel === ".." || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
+    return null;
+  }
+  return rel;
+}
+
+function resolveWorkspaceExportRelativePath(workspaceRoot: string, requestedPath: string): string | null {
+  if (!requestedPath || requestedPath.includes("\0")) {
+    return null;
+  }
+  if (
+    requestedPath.startsWith("~") &&
+    requestedPath !== "~" &&
+    !requestedPath.startsWith("~/") &&
+    !requestedPath.startsWith("~\\")
+  ) {
+    return null;
+  }
+  const expanded = expandHomePrefix(requestedPath);
+  const candidate = path.isAbsolute(expanded) ? path.resolve(expanded) : path.resolve(workspaceRoot, expanded);
+  const directRel = relativePathInsideRoot(workspaceRoot, candidate);
+  if (directRel) {
+    return directRel;
+  }
+  if (fs.existsSync(workspaceRoot)) {
+    try {
+      const workspaceReal = fs.realpathSync(workspaceRoot);
+      return relativePathInsideRoot(workspaceReal, candidate);
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
 export async function buildExportSessionReply(params: HandleCommandsParams): Promise<ReplyPayload> {
   const args = parseExportArgs(params.command.commandBodyNormalized);
+  const workspaceDirRaw = params.workspaceDir?.trim();
+  if (!workspaceDirRaw) {
+    return { text: "❌ Cannot export session: no workspace directory is configured." };
+  }
+  const workspaceRoot = path.resolve(workspaceDirRaw);
+  const requestedRelativePath =
+    args.outputPath !== undefined ? resolveWorkspaceExportRelativePath(workspaceRoot, args.outputPath) : undefined;
+  if (args.outputPath !== undefined && !requestedRelativePath) {
+    return { text: EXPORT_OUTSIDE_WORKSPACE_REPLY };
+  }
 
   // 1. Resolve session file
   const sessionEntry = params.sessionEntry;
@@ -175,23 +227,33 @@ export async function buildExportSessionReply(params: HandleCommandsParams): Pro
   // 6. Determine output path
   const timestamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
   const defaultFileName = `player-one-session-${entry.sessionId.slice(0, 8)}-${timestamp}.html`;
-  const outputPath = args.outputPath
-    ? path.resolve(
-        args.outputPath.startsWith("~") ? args.outputPath.replace("~", process.env.HOME ?? "") : args.outputPath,
-      )
-    : path.join(params.workspaceDir, defaultFileName);
+  const relativePath = requestedRelativePath ?? resolveWorkspaceExportRelativePath(workspaceRoot, defaultFileName);
+  if (!relativePath) {
+    return { text: EXPORT_OUTSIDE_WORKSPACE_REPLY };
+  }
 
-  // Ensure directory exists
-  const outputDir = path.dirname(outputPath);
-  if (!fs.existsSync(outputDir)) {
-    fs.mkdirSync(outputDir, { recursive: true });
+  // Ensure workspace root exists
+  if (!fs.existsSync(workspaceRoot)) {
+    fs.mkdirSync(workspaceRoot, { recursive: true });
   }
 
   // 7. Write file
-  fs.writeFileSync(outputPath, html, "utf-8");
+  try {
+    await writeFileWithinRoot({
+      rootDir: workspaceRoot,
+      relativePath,
+      data: html,
+      encoding: "utf-8",
+      mkdir: true,
+    });
+  } catch (err) {
+    if (err instanceof SafeOpenError) {
+      return { text: EXPORT_OUTSIDE_WORKSPACE_REPLY };
+    }
+    throw err;
+  }
 
-  const relativePath = path.relative(params.workspaceDir, outputPath);
-  const displayPath = relativePath.startsWith("..") ? outputPath : relativePath;
+  const displayPath = relativePath;
 
   return {
     text: [

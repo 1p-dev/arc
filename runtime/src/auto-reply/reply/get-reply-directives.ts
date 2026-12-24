@@ -19,6 +19,7 @@ import type { GetReplyOptions, ReplyPayload } from "../types.js";
 import { resolveBlockStreamingChunking } from "./block-streaming.js";
 import { buildCommandContext } from "./commands-context.js";
 import { type InlineDirectives, parseInlineDirectives } from "./directive-handling.parse.js";
+import { canPersistInternalExecDirective } from "./directive-handling.shared.js";
 import { applyInlineDirectiveOverrides } from "./get-reply-directives-apply.js";
 import { clearExecInlineDirectives, clearInlineDirectives } from "./get-reply-directives-utils.js";
 import { defaultGroupActivation, resolveGroupRequireMention } from "./groups.js";
@@ -87,11 +88,19 @@ export type ReplyDirectiveContinuation = {
 function resolveExecOverrides(params: {
   directives: InlineDirectives;
   sessionEntry?: SessionEntry;
+  allowDirectiveOverrides: boolean;
 }): ExecOverrides | undefined {
-  const host = params.directives.execHost ?? (params.sessionEntry?.execHost as ExecOverrides["host"]);
-  const security = params.directives.execSecurity ?? (params.sessionEntry?.execSecurity as ExecOverrides["security"]);
-  const ask = params.directives.execAsk ?? (params.sessionEntry?.execAsk as ExecOverrides["ask"]);
-  const node = params.directives.execNode ?? params.sessionEntry?.execNode;
+  const host =
+    (params.allowDirectiveOverrides ? params.directives.execHost : undefined) ??
+    (params.sessionEntry?.execHost as ExecOverrides["host"]);
+  const security =
+    (params.allowDirectiveOverrides ? params.directives.execSecurity : undefined) ??
+    (params.sessionEntry?.execSecurity as ExecOverrides["security"]);
+  const ask =
+    (params.allowDirectiveOverrides ? params.directives.execAsk : undefined) ??
+    (params.sessionEntry?.execAsk as ExecOverrides["ask"]);
+  const node =
+    (params.allowDirectiveOverrides ? params.directives.execNode : undefined) ?? params.sessionEntry?.execNode;
   if (!host && !security && !ask && !node) {
     return undefined;
   }
@@ -298,7 +307,7 @@ export async function resolveReplyDirectives(params: {
       : directivesDisabled
         ? clearInlineDirectives(commandText)
         : {
-            ...parsedDirectives,
+            ...clearExecInlineDirectives(parsedDirectives),
             hasThinkDirective: false,
             hasVerboseDirective: false,
             hasFastDirective: false,
@@ -541,7 +550,18 @@ export async function resolveReplyDirectives(params: {
   model = applyResult.model;
   contextTokens = applyResult.contextTokens;
   const { directiveAck, perMessageQueueMode, perMessageQueueOptions } = applyResult;
-  const execOverrides = resolveExecOverrides({ directives, sessionEntry });
+  const allowExecDirectiveOverrides =
+    command.isAuthorizedSender &&
+    canPersistInternalExecDirective({
+      surface: ctx.Surface || ctx.Provider || command.channel || undefined,
+      gatewayClientScopes: ctx.GatewayClientScopes,
+      senderIsOwner: command.senderIsOwner,
+    });
+  const execOverrides = resolveExecOverrides({
+    directives,
+    sessionEntry,
+    allowDirectiveOverrides: allowExecDirectiveOverrides,
+  });
 
   return {
     kind: "continue",

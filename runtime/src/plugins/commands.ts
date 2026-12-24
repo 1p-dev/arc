@@ -5,9 +5,13 @@
  * These commands are processed before built-in commands and before agent invocation.
  */
 
+import { resolveCommandAuthorization } from "../auto-reply/command-auth.js";
+import { buildChannelOwnerRefusalText } from "../auto-reply/reply/command-gates.js";
 import { parseExplicitTargetForChannel } from "../channels/plugins/target-parsing.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { logVerbose } from "../globals.js";
+import { redactIdentifier } from "../logging/redact-identifier.js";
+import { isInternalMessageChannel } from "../utils/message-channel.js";
 import {
   clearPluginCommands,
   clearPluginCommandsForPlugin,
@@ -189,8 +193,42 @@ export async function executePluginCommand(params: {
   // Check authorization
   const requireAuth = command.requireAuth !== false; // Default to true
   if (requireAuth && !isAuthorizedSender) {
-    logVerbose(`Plugin command /${command.name} blocked: unauthorized sender ${senderId || "<unknown>"}`);
+    logVerbose(`Plugin command /${command.name} blocked: unauthorized sender ${redactIdentifier(senderId)}`);
     return { text: "⚠️ This command requires authorization." };
+  }
+  const normalizedPluginId = command.pluginId.trim().toLowerCase();
+  const normalizedCommandName = command.name.trim().toLowerCase();
+  const isOwnerOnlyPluginCommand =
+    normalizedPluginId === "device-pair" ||
+    normalizedPluginId === "phone-control" ||
+    normalizedCommandName === "pair" ||
+    normalizedCommandName === "phone";
+  if (requireAuth && isOwnerOnlyPluginCommand && !isInternalMessageChannel(channel)) {
+    const auth = resolveCommandAuthorization({
+      ctx: {
+        Provider: channel,
+        Surface: channel,
+        AccountId: params.accountId,
+        SenderId: senderId,
+        From: params.from,
+        To: params.to,
+      },
+      cfg: config ?? {},
+      commandAuthorized: isAuthorizedSender,
+    });
+    if (!auth.isAuthorizedSender || !auth.senderIsOwner) {
+      logVerbose(`Plugin command /${command.name} blocked: non-owner channel sender ${redactIdentifier(senderId)}`);
+      const rawConversation = (params.from ?? params.to ?? "").trim().toLowerCase();
+      const normalizedChannel = channel.trim().toLowerCase();
+      const isGroupContext =
+        rawConversation.includes("@g.us") ||
+        /(^|:)(channel|group|thread|topic|room|space|spaces):/.test(rawConversation) ||
+        (normalizedChannel === "telegram" && rawConversation.startsWith("telegram:-"));
+      if (isGroupContext && normalizedChannel !== "discord") {
+        return {};
+      }
+      return { text: buildChannelOwnerRefusalText(`/${command.name}`, channel) };
+    }
   }
 
   // Sanitize args before passing to handler

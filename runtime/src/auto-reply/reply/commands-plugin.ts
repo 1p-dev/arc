@@ -6,6 +6,7 @@
  */
 
 import { matchPluginCommand, executePluginCommand } from "../../plugins/commands.js";
+import { requireChannelOwnerCommand } from "./command-gates.js";
 import type { CommandHandler, CommandHandlerResult } from "./commands-types.js";
 
 /**
@@ -27,6 +28,18 @@ export const handlePluginCommand: CommandHandler = async (
   const match = matchPluginCommand(command.commandBodyNormalized);
   if (!match) {
     return null;
+  }
+
+  const isOwnerOnlyPlugin =
+    match.command.pluginId === "device-pair" ||
+    match.command.pluginId === "phone-control" ||
+    match.command.name === "pair" ||
+    match.command.name === "phone";
+  if (match.command.requireAuth !== false && isOwnerOnlyPlugin && command.isAuthorizedSender) {
+    const channelOwnerRefusal = requireChannelOwnerCommand(params, `/${match.command.name}`);
+    if (channelOwnerRefusal) {
+      return channelOwnerRefusal;
+    }
   }
 
   // Execute the plugin command (always returns a result)

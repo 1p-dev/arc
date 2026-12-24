@@ -57,6 +57,7 @@ describe("/subagents spawn command", () => {
   async function runSpawnWithFlag(flagSegment: string, result: SpawnSubagentResult = acceptedResult()) {
     spawnSubagentDirectMock.mockResolvedValue(result);
     const params = buildCommandTestParams(`/subagents spawn beta do the thing ${flagSegment}`, baseCfg);
+    params.command.senderIsOwner = true;
     const commandResult = await handleSubagentsCommand(params, true);
     expect(commandResult).not.toBeNull();
     expect(commandResult?.reply?.text).toContain("Spawned subagent beta");
@@ -75,6 +76,7 @@ describe("/subagents spawn command", () => {
       baseCfg,
       params?.context,
     );
+    commandParams.command.senderIsOwner = true;
     params?.mutateParams?.(commandParams);
     const result = await handleSubagentsCommand(commandParams, true);
     expect(result).not.toBeNull();
@@ -85,6 +87,7 @@ describe("/subagents spawn command", () => {
 
   it("shows usage when agentId is missing", async () => {
     const params = buildCommandTestParams("/subagents spawn", baseCfg);
+    params.command.senderIsOwner = true;
     const result = await handleSubagentsCommand(params, true);
     expect(result).not.toBeNull();
     expect(result?.reply?.text).toContain("Usage:");
@@ -94,6 +97,7 @@ describe("/subagents spawn command", () => {
 
   it("shows usage when task is missing", async () => {
     const params = buildCommandTestParams("/subagents spawn beta", baseCfg);
+    params.command.senderIsOwner = true;
     const result = await handleSubagentsCommand(params, true);
     expect(result).not.toBeNull();
     expect(result?.reply?.text).toContain("Usage:");
@@ -178,6 +182,7 @@ describe("/subagents spawn command", () => {
       forbiddenResult("agentId is not allowed for sessions_spawn (allowed: alpha)"),
     );
     const params = buildCommandTestParams("/subagents spawn beta do the thing", baseCfg);
+    params.command.senderIsOwner = true;
     const result = await handleSubagentsCommand(params, true);
     expect(result).not.toBeNull();
     expect(result?.reply?.text).toContain("Spawn failed");

@@ -232,8 +232,10 @@ export async function applyInlineDirectiveOverrides(params: {
       currentVerboseLevel,
       currentReasoningLevel,
       currentElevatedLevel,
-      surface: ctx.Surface,
+      surface: ctx.Surface || ctx.Provider || command.channel || undefined,
       gatewayClientScopes: ctx.GatewayClientScopes,
+      senderIsOwner: command.senderIsOwner,
+      isGroup,
     });
     let statusReply: ReplyPayload | undefined;
     if (directives.hasStatusDirective && allowTextCommands && command.isAuthorizedSender) {
@@ -275,6 +277,7 @@ export async function applyInlineDirectiveOverrides(params: {
       directives,
       accountChat,
       commandAuthorized: command.isAuthorizedSender,
+      senderIsOwner: command.senderIsOwner,
       ctx,
       cfg,
       agentId,
@@ -328,8 +331,9 @@ export async function applyInlineDirectiveOverrides(params: {
     initialModelLabel,
     formatModelSwitchEvent,
     agentCfg,
-    surface: ctx.Surface,
+    surface: ctx.Surface || ctx.Provider || command.channel || undefined,
     gatewayClientScopes: ctx.GatewayClientScopes,
+    senderIsOwner: command.senderIsOwner,
     modelDirectiveAlreadyHandled: directives.hasModelDirective,
   });
   provider = persisted.provider;

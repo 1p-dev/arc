@@ -1,6 +1,6 @@
 import { listSubagentRunsForController } from "../../agents/subagent-registry.js";
 import { logVerbose } from "../../globals.js";
-import { handCommandToHarness } from "./command-gates.js";
+import { handCommandToHarness, requireChannelOwnerCommand } from "./command-gates.js";
 import { handleSubagentsAgentsAction } from "./commands-subagents/action-agents.js";
 import { handleSubagentsFocusAction } from "./commands-subagents/action-focus.js";
 import { handleSubagentsHelpAction } from "./commands-subagents/action-help.js";
@@ -48,6 +48,11 @@ export const handleSubagentsCommand: CommandHandler = async (params, allowTextCo
   if (!params.command.isAuthorizedSender) {
     logVerbose(`Ignoring ${handledPrefix} from unauthorized sender: ${params.command.senderId || "<unknown>"}`);
     return { shouldContinue: false };
+  }
+  const refusalLabel = action === "focus" ? "/focus" : action === "unfocus" ? "/unfocus" : handledPrefix;
+  const channelOwnerRefusal = requireChannelOwnerCommand(params, refusalLabel);
+  if (channelOwnerRefusal) {
+    return channelOwnerRefusal;
   }
 
   if (!action) {

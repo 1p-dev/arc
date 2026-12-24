@@ -14,6 +14,7 @@ import { parseActivationCommand } from "../group-activation.js";
 import { parseSendPolicyCommand } from "../send-policy.js";
 import { normalizeFastMode, normalizeUsageDisplay, resolveResponseUsageMode } from "../thinking.js";
 import { isDiscordSurface, isMatrixSurface, isTelegramSurface, resolveChannelAccountId } from "./channel-context.js";
+import { requireChannelOwnerCommand } from "./command-gates.js";
 import { handleAbortTrigger, handleStopCommand } from "./commands-session-abort.js";
 import { persistSessionEntry } from "./commands-session-store.js";
 import type { CommandHandler } from "./commands-types.js";
@@ -688,6 +689,10 @@ export const handleRestartCommand: CommandHandler = async (params, allowTextComm
   if (!params.command.isAuthorizedSender) {
     logVerbose(`Ignoring /restart from unauthorized sender: ${params.command.senderId || "<unknown>"}`);
     return { shouldContinue: false };
+  }
+  const channelOwnerRefusal = requireChannelOwnerCommand(params, "/restart");
+  if (channelOwnerRefusal) {
+    return channelOwnerRefusal;
   }
   if (!isRestartEnabled(params.cfg)) {
     return {

@@ -38,6 +38,52 @@ export function rejectNonOwnerCommand(params: HandleCommandsParams, commandLabel
   return { shouldContinue: false };
 }
 
+export function buildChannelOwnerRefusalText(commandLabel: string, channel?: string): string {
+  const normalizedChannel = channel?.trim().toLowerCase();
+  if (normalizedChannel === "email" || normalizedChannel === "irc" || normalizedChannel === "internet-relay-chat") {
+    return `Only the owner can run ${commandLabel} here. Open the web app to run it.`;
+  }
+  const channelExample = normalizedChannel ? `${normalizedChannel}:<your id>` : "<channel>:<your id>";
+  const normalizedCommand = commandLabel.trim().toLowerCase();
+  const setupGuidance =
+    `first send /whoami in every chat app you use with Arc, then ask your agent in the web app ` +
+    `to add each one, like "${channelExample}", to commands.ownerAllowFrom. ` +
+    `From then on, typed commands in chat apps work only for the people on that list.`;
+  if (normalizedCommand === "/focus" || normalizedCommand === "/unfocus") {
+    return `Only the owner can run ${commandLabel} here. If that's you, ${setupGuidance}`;
+  }
+  return `Only the owner can run ${commandLabel} here. If that's you, run it in the web app. To use it here, ${setupGuidance}`;
+}
+
+function isGroupChannelCommand(params: HandleCommandsParams): boolean {
+  if (params.isGroup === true) {
+    return true;
+  }
+  const chatType = (params.ctx.ChatType ?? "").trim().toLowerCase();
+  return Boolean(chatType && chatType !== "direct" && chatType !== "dm");
+}
+
+/** Check channel sender authorization before running a command. */
+export function requireChannelOwnerCommand(
+  params: HandleCommandsParams,
+  commandLabel: string,
+): CommandHandlerResult | null {
+  if (isInternalMessageChannel(params.command.channel)) {
+    return null;
+  }
+  if (params.command.senderIsOwner) {
+    return null;
+  }
+  logVerbose(`Ignoring ${commandLabel} from non-owner channel sender: ${redactIdentifier(params.command.senderId)}`);
+  if (isGroupChannelCommand(params)) {
+    return { shouldContinue: false };
+  }
+  return {
+    shouldContinue: false,
+    reply: { text: buildChannelOwnerRefusalText(commandLabel, params.command.channel) },
+  };
+}
+
 /** For a command that starts Arc's own model: gives a message only the chat's coding harness may answer to it. */
 export function handCommandToHarness(params: Pick<HandleCommandsParams, "opts">): CommandHandlerResult | null {
   if (!params.opts?.onHandToHarness) {

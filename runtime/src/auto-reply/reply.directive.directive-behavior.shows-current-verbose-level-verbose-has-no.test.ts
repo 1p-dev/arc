@@ -152,18 +152,29 @@ describe("directive behavior", () => {
       expect(elevatedText).toContain("Current elevated level: on");
       expect(elevatedText).toContain("Options: on, off, ask, full.");
 
-      const execText = await runCommand(home, "/exec", {
-        extra: {
-          tools: {
-            exec: {
-              host: "gateway",
-              security: "allowlist",
-              ask: "always",
-              node: "mac-1",
+      const execText = replyText(
+        await getReplyFromConfig(
+          { ...AUTHORIZED_WHATSAPP_COMMAND, Body: "/exec" },
+          {},
+          makeWhatsAppDirectiveConfig(
+            home,
+            { model: TEST_MODEL_REF },
+            {
+              commands: {
+                ownerAllowFrom: ["whatsapp:+1222"],
+              },
+              tools: {
+                exec: {
+                  host: "gateway",
+                  security: "allowlist",
+                  ask: "always",
+                  node: "mac-1",
+                },
+              },
             },
-          },
-        },
-      });
+          ),
+        ),
+      );
       expect(execText).toContain("Current exec defaults: host=gateway, security=allowlist, ask=always, node=mac-1.");
       expect(execText).toContain(
         "Options: host=sandbox|gateway|node, security=deny|allowlist|full, ask=off|on-miss|always, node=<id>.",

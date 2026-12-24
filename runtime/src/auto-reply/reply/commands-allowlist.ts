@@ -15,7 +15,7 @@ import {
 } from "../../pairing/pairing-store.js";
 import { DEFAULT_ACCOUNT_ID, normalizeAccountId, normalizeOptionalAccountId } from "../../routing/session-key.js";
 import { normalizeStringEntries } from "../../shared/string-normalization.js";
-import { rejectUnauthorizedCommand, requireCommandFlagEnabled } from "./command-gates.js";
+import { rejectUnauthorizedCommand, requireChannelOwnerCommand, requireCommandFlagEnabled } from "./command-gates.js";
 import type { CommandHandler } from "./commands-types.js";
 import { resolveConfigWriteDeniedText } from "./config-write-authorization.js";
 
@@ -244,12 +244,16 @@ export const handleAllowlistCommand: CommandHandler = async (params, allowTextCo
   if (!parsed) {
     return null;
   }
-  if (parsed.action === "error") {
-    return { shouldContinue: false, reply: { text: `⚠️ ${parsed.message}` } };
-  }
   const unauthorized = rejectUnauthorizedCommand(params, "/allowlist");
   if (unauthorized) {
     return unauthorized;
+  }
+  const channelOwnerRefusal = requireChannelOwnerCommand(params, "/allowlist");
+  if (channelOwnerRefusal) {
+    return channelOwnerRefusal;
+  }
+  if (parsed.action === "error") {
+    return { shouldContinue: false, reply: { text: `⚠️ ${parsed.message}` } };
   }
 
   const channelId =

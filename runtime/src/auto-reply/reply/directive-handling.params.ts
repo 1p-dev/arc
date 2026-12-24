@@ -41,10 +41,13 @@ export type HandleDirectiveOnlyParams = HandleDirectiveOnlyCoreParams & {
   currentElevatedLevel?: ElevatedLevel;
   surface?: string;
   gatewayClientScopes?: string[];
+  senderIsOwner?: boolean;
+  isGroup?: boolean;
 };
 
 export type ApplyInlineDirectivesFastLaneParams = HandleDirectiveOnlyCoreParams & {
   commandAuthorized: boolean;
+  senderIsOwner?: boolean;
   ctx: MsgContext;
   agentId?: string;
   isGroup: boolean;

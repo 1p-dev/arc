@@ -41,6 +41,7 @@ export async function persistInlineDirectives(params: {
   agentCfg: NonNullable<PlayerOneConfig["agents"]>["defaults"] | undefined;
   surface?: string;
   gatewayClientScopes?: string[];
+  senderIsOwner?: boolean;
   modelDirectiveAlreadyHandled?: boolean;
 }): Promise<{ provider: string; model: string; contextTokens: number }> {
   const {
@@ -64,6 +65,7 @@ export async function persistInlineDirectives(params: {
   const allowInternalExecPersistence = canPersistInternalExecDirective({
     surface: params.surface,
     gatewayClientScopes: params.gatewayClientScopes,
+    senderIsOwner: params.senderIsOwner,
   });
   const activeAgentId = sessionKey ? resolveSessionAgentId({ sessionKey, config: cfg }) : resolveDefaultAgentId(cfg);
   const agentDir = params.agentDir ?? resolveAgentDir(cfg, activeAgentId);

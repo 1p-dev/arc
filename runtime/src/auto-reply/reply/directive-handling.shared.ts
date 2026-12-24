@@ -1,6 +1,7 @@
 import { formatCliCommand } from "../../cli/command-format.js";
 import { SYSTEM_MARK, prefixSystemMessage } from "../../infra/system-message.js";
 import { isInternalMessageChannel } from "../../utils/message-channel.js";
+import { buildChannelOwnerRefusalText } from "./command-gates.js";
 import type { ElevatedLevel, ReasoningLevel } from "./directives.js";
 
 export const formatDirectiveAck = (text: string): string => {
@@ -15,9 +16,20 @@ export const formatElevatedRuntimeHint = () => `${SYSTEM_MARK} Runtime is direct
 export const formatInternalExecPersistenceDeniedText = () =>
   "Exec defaults require operator.admin for internal gateway callers; skipped persistence.";
 
-export function canPersistInternalExecDirective(params: { surface?: string; gatewayClientScopes?: string[] }): boolean {
+export function formatExecPersistenceDeniedText(surface?: string): string {
+  if (isInternalMessageChannel(surface)) {
+    return formatInternalExecPersistenceDeniedText();
+  }
+  return buildChannelOwnerRefusalText("/exec", surface);
+}
+
+export function canPersistInternalExecDirective(params: {
+  surface?: string;
+  gatewayClientScopes?: string[];
+  senderIsOwner?: boolean;
+}): boolean {
   if (!isInternalMessageChannel(params.surface)) {
-    return true;
+    return params.senderIsOwner === true;
   }
   const scopes = params.gatewayClientScopes ?? [];
   return scopes.includes("operator.admin");

@@ -1,6 +1,7 @@
 import { logVerbose } from "../../globals.js";
 import { listSkillCommandsForAgents } from "../skill-commands.js";
 import { buildCommandsMessage, buildCommandsMessagePaginated, buildHelpMessage } from "../status.js";
+import { requireChannelOwnerCommand } from "./command-gates.js";
 import { buildContextReply } from "./commands-context-report.js";
 import { buildExportSessionReply } from "./commands-export-session.js";
 import { buildStatusReply } from "./commands-status.js";
@@ -169,6 +170,11 @@ export const handleExportSessionCommand: CommandHandler = async (params, allowTe
   if (!params.command.isAuthorizedSender) {
     logVerbose(`Ignoring /export-session from unauthorized sender: ${params.command.senderId || "<unknown>"}`);
     return { shouldContinue: false };
+  }
+  const commandLabel = normalized === "/export" || normalized.startsWith("/export ") ? "/export" : "/export-session";
+  const channelOwnerRefusal = requireChannelOwnerCommand(params, commandLabel);
+  if (channelOwnerRefusal) {
+    return channelOwnerRefusal;
   }
   return { shouldContinue: false, reply: await buildExportSessionReply(params) };
 };

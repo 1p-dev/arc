@@ -583,11 +583,8 @@ export default definePluginEntry({
         }
 
         if (action === "approve") {
-          if (
-            gatewayClientScopes &&
-            !gatewayClientScopes.includes("operator.pairing") &&
-            !gatewayClientScopes.includes("operator.admin")
-          ) {
+          const callerScopes = ctx.channel === "webchat" ? (gatewayClientScopes ?? []) : gatewayClientScopes;
+          if (callerScopes && !callerScopes.includes("operator.pairing") && !callerScopes.includes("operator.admin")) {
             return {
               text: "⚠️ This command requires operator.pairing for internal gateway callers.",
             };
@@ -620,9 +617,16 @@ export default definePluginEntry({
           if (!pending) {
             return { text: "Pairing request not found." };
           }
-          const approved = await approveDevicePairing(pending.requestId);
+          const approved = callerScopes
+            ? await approveDevicePairing(pending.requestId, { callerScopes })
+            : await approveDevicePairing(pending.requestId);
           if (!approved) {
             return { text: "Pairing request not found." };
+          }
+          if (approved.status === "forbidden") {
+            return {
+              text: `⚠️ This command requires ${approved.missingScope} to approve the requested device scopes.`,
+            };
           }
           const label = approved.device.displayName?.trim() || approved.device.deviceId;
           const platform = approved.device.platform?.trim();

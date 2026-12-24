@@ -10,6 +10,7 @@ import { enqueueSystemEvent } from "../../infra/system-events.js";
 import { applyVerboseOverride } from "../../sessions/level-overrides.js";
 import { assertSessionFitsCandidateModel, formatModelFitRefusal } from "../../sessions/model-fit-check.js";
 import { applyModelOverrideToSessionEntry } from "../../sessions/model-overrides.js";
+import { isInternalMessageChannel } from "../../utils/message-channel.js";
 import { formatThinkingLevels, reconcileThinkLevel } from "../thinking.js";
 import type { ReplyPayload } from "../types.js";
 import { maybeHandleHarnessModelDirective } from "./directive-handling.harness-model.js";
@@ -22,7 +23,7 @@ import {
   formatDirectiveAck,
   formatElevatedRuntimeHint,
   formatElevatedUnavailableText,
-  formatInternalExecPersistenceDeniedText,
+  formatExecPersistenceDeniedText,
   enqueueModeSwitchEvents,
   withOptions,
 } from "./directive-handling.shared.js";
@@ -94,6 +95,7 @@ export async function handleDirectiveOnly(params: HandleDirectiveOnlyParams): Pr
   const allowInternalExecPersistence = canPersistInternalExecDirective({
     surface: params.surface,
     gatewayClientScopes: params.gatewayClientScopes,
+    senderIsOwner: params.senderIsOwner,
   });
 
   // A chat on a coding harness: its model is its harness's, checked against its own list and handed to its session,
@@ -278,6 +280,12 @@ export async function handleDirectiveOnly(params: HandleDirectiveOnlyParams): Pr
     };
   }
   if (directives.hasExecDirective) {
+    if (!isInternalMessageChannel(params.surface) && !allowInternalExecPersistence) {
+      if (params.isGroup) {
+        return undefined;
+      }
+      return { text: formatExecPersistenceDeniedText(params.surface) };
+    }
     if (directives.invalidExecHost) {
       return {
         text: `Unrecognized exec host "${directives.rawExecHost ?? ""}". Valid hosts: sandbox, gateway, node.`,
@@ -541,7 +549,7 @@ export async function handleDirectiveOnly(params: HandleDirectiveOnlyParams): Pr
     }
   }
   if (directives.hasExecDirective && directives.hasExecOptions && !allowInternalExecPersistence) {
-    parts.push(formatDirectiveAck(formatInternalExecPersistenceDeniedText()));
+    parts.push(formatDirectiveAck(formatExecPersistenceDeniedText(params.surface)));
   }
   if (shouldReconcileInheritedThink && inheritedThinkReconcile) {
     parts.push(
