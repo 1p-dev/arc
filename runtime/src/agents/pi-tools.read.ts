@@ -30,6 +30,13 @@ import {
   wrapToolParamNormalization,
 } from "./pi-tools.params.js";
 import type { AnyAgentTool } from "./pi-tools.types.js";
+import {
+  detectSoundMimeType,
+  READ_TOOL_SOUND_DESCRIPTION,
+  readSoundFile,
+  SoundFileOpened,
+  type SoundReach,
+} from "./played-sound.js";
 import { markRepoRuleFileRead, policyMayName, repoRulesNoticeFor } from "./repo-rules/notice.js";
 import { assertSandboxPath, resolveSandboxInputPath } from "./sandbox-paths.js";
 import type { SandboxFsBridge } from "./sandbox/fs-bridge.js";
@@ -62,6 +69,8 @@ type PlayerOneReadToolOptions = {
   imageSanitization?: ImageSanitizationLimits;
   /** The root relative paths resolve against, named in the advice on a missed attachment. */
   workspaceRoot?: string;
+  /** Whether an audio file reaches a model that hears it (`played-sound.ts`); left out, it does not. */
+  soundReach?: SoundReach;
 };
 
 type ReadTruncationDetails = {
@@ -639,6 +648,7 @@ type SandboxToolParams = {
   protectedPathPolicy?: AgentProtectedPathPolicy;
   modelContextWindowTokens?: number;
   imageSanitization?: ImageSanitizationLimits;
+  soundReach?: SoundReach;
 };
 
 type HostPathPolicyOptions = {
@@ -659,6 +669,7 @@ export function createSandboxedReadTool(params: SandboxToolParams) {
     modelContextWindowTokens: params.modelContextWindowTokens,
     imageSanitization: params.imageSanitization,
     workspaceRoot: params.root,
+    soundReach: params.soundReach,
   });
 }
 
@@ -802,6 +813,9 @@ export function createPlayerOneReadTool(base: AnyAgentTool, options?: PlayerOneR
   const patched = patchToolSchemaForClaudeCompatibility(base);
   return {
     ...patched,
+    ...(options?.soundReach === "played"
+      ? { description: `${patched.description} ${READ_TOOL_SOUND_DESCRIPTION}` }
+      : {}),
     prepareArguments: (params: unknown) => prepareNormalizedToolParams(base, params),
     execute: async (toolCallId, params, signal) => {
       const normalized = normalizeToolParams(params) ?? params;
@@ -818,6 +832,14 @@ export function createPlayerOneReadTool(base: AnyAgentTool, options?: PlayerOneR
           maxBytes: resolveAdaptiveReadMaxBytes(options),
         });
       } catch (error) {
+        if (error instanceof SoundFileOpened) {
+          return await readSoundFile({
+            opened: error,
+            filePath,
+            soundReach: options?.soundReach ?? "model",
+            ...(signal ? { signal } : {}),
+          });
+        }
         // A missing file throws rather than returning an error result, so the
         // advice has to be attached on both routes out.
         const hint = failedReadHint(filePath, options?.workspaceRoot);
@@ -883,6 +905,13 @@ function createSandboxReadOperations(params: ResolvedSandboxToolParams) {
           })
         : await params.bridge.readFile({ filePath: absolutePath, cwd: params.root });
       const mime = await detectMime({ buffer, filePath: absolutePath });
+      const soundMime = await detectSoundMimeType(buffer, absolutePath);
+      if (soundMime) {
+        const target = { filePath: absolutePath, cwd: params.root };
+        const { hostPath } = params.bridge.resolvePath(target);
+        const size = (await params.bridge.stat(target))?.size ?? 0;
+        throw new SoundFileOpened(soundMime, hostPath, size, () => params.bridge.readFile(target));
+      }
       return mime && mime.startsWith("image/") ? mime : undefined;
     },
   } as const;
@@ -976,6 +1005,10 @@ function createHostReadOperations(root: string, options: HostPathPolicyOptions) 
     detectImageMimeType: async (absolutePath: string) => {
       const buffer = await readFile(absolutePath);
       const mime = await detectMime({ buffer, filePath: absolutePath });
+      const soundMime = await detectSoundMimeType(buffer, absolutePath);
+      if (soundMime) {
+        throw new SoundFileOpened(soundMime, absolutePath, buffer.length, async () => buffer);
+      }
       return mime && mime.startsWith("image/") ? mime : undefined;
     },
   } as const;

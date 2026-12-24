@@ -46,6 +46,8 @@
  *   and its owner connection again on the stop doors, so an app the operator opened may stop a coding harness's turn
  *   (`connectionStopsAsOperator`).
  * - `gateway/server-methods/agent.ts`: `appSenderFields(...).ownerConnection`, for the owner resolver, and `textMayCommand` with `appProvenanceMayCommand`, so an app's text, sent now or queued, is never a command.
+ * - `gateway/server-methods/chat-queue-executors.ts`: `isOwnerAppProvenance`, so a queued command of an app that acts as
+ *   the owner runs as the operator's.
  * - `apps/app-credential.ts`: mints a credential with the scopes it is handed, `APP_CREDENTIAL_SCOPES` when none.
  * - `apps/app-session-rpc.ts`: `appScopesAtMint` for every mint, and `appConnectionOf`, for the device an app mints as
  *   and for `apps.session.context`, the no-op an app's host sends on a project switch.
@@ -160,4 +162,5 @@ export {
   type AppSenderFields,
   appTurnIsOutside,
   appTurnOrigin,
+  isOwnerAppProvenance,
 } from "./sender.js";

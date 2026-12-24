@@ -1,6 +1,7 @@
 import { Type } from "@sinclair/typebox";
 import { normalizeAgentId, parseAgentSessionKey } from "../../routing/session-key.js";
 import type { GatewayMessageChannel } from "../../utils/message-channel.js";
+import type { RunAnswerFacts } from "../answer-target-of-run.js";
 import { optionalStringEnum, stringEnum } from "../schema/typebox.js";
 import type { SessionOwnerAuthoritySource } from "../session-owner-authority.js";
 import type { SpawnedToolContext } from "../spawned-context.js";
@@ -98,6 +99,7 @@ export function createSessionsSpawnTool(
     agentChannel?: GatewayMessageChannel;
     agentAccountId?: string;
     agentTo?: string;
+    runAnswer?: RunAnswerFacts;
     agentThreadId?: string | number;
     sandboxed?: boolean;
     /** Explicit agent ID override for cron/hook sessions where session key parsing may not work. */
@@ -217,6 +219,7 @@ export function createSessionsSpawnTool(
           agentChannel: opts?.agentChannel,
           agentAccountId: opts?.agentAccountId,
           agentTo: opts?.agentTo,
+          runAnswer: opts?.runAnswer,
           agentThreadId: opts?.agentThreadId,
           agentGroupId: opts?.agentGroupId,
           agentGroupChannel: opts?.agentGroupChannel,

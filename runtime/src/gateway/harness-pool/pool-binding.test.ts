@@ -187,15 +187,22 @@ describe("Mode 1 harness pool binding & legacy harnessPool:<name> migration", ()
     expect(readAccountPool(migrated.poolId)?.accountOrder).toEqual(["anthropic:sub-1"]);
   });
 
-  it("persists poolId, routingProfile, and Mode 2 defaultMachineId via writeHarnessBinding", () => {
+  it("persists poolId, routingProfile, and Mode 2 quotaHoldPercent via writeHarnessBinding while leaving any stored defaultMachineId untouched", () => {
     writeHarnessBinding("codex", { poolId: "default", routingProfile: "codex-fast" });
     expect(readHarnessPoolRecord("codex")).toMatchObject({
       poolId: "default",
       routingProfile: "codex-fast",
     });
 
-    writeHarnessBinding("antigravity", { defaultMachineId: "node-workstation" });
-    expect(readHarnessPoolRecord("antigravity")?.defaultMachineId).toBe("node-workstation");
+    writeHarnessPoolRecord("antigravity", { accounts: [], defaultMachineId: "stored-workstation" });
+    writeHarnessBinding("antigravity", {
+      quotaHoldPercent: 5,
+      defaultMachineId: "new-workstation",
+    } as Record<string, unknown>);
+    expect(readHarnessPoolRecord("antigravity")).toMatchObject({
+      quotaHoldPercent: 5,
+      defaultMachineId: "stored-workstation",
+    });
   });
 
   it("fails closed on a deleted/missing non-default bound pool and never falls open to Default Pool or env keys (P1-3)", async () => {

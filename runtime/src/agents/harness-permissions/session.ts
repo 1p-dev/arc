@@ -39,6 +39,7 @@ function isAuthorizedOrdinaryHarnessSessionEntry(params: {
     agentId,
     harness: target.target.harness,
     placeKind: target.target.place.kind,
+    ...(target.target.place.kind === "sidekick" ? { nodeId: target.target.place.nodeId } : {}),
     ...(cfg ? { cfg } : {}),
   });
 }
@@ -78,7 +79,20 @@ export function harnessSessionKeyAuthority(params: {
       : "refused";
   }
   if (target.status === "valid" && target.target.kind === "native") {
-    return readHarnessAgentState(params.agentId) === "unreadable" ? "refused" : "not_a_harness_key";
+    const state = readHarnessAgentState(params.agentId);
+    if (state === "unreadable") {
+      return "refused";
+    }
+    if (state === "harness") {
+      try {
+        if (getAgentHarness(params.agentId)?.readOnly) {
+          return "refused";
+        }
+      } catch {
+        return "refused";
+      }
+    }
+    return "not_a_harness_key";
   }
   return readHarnessAgentForRefusal(params.agentId) === "ordinary" ? "not_a_harness_key" : "refused";
 }
@@ -125,6 +139,7 @@ export function isAuthorizedAcpSession(
       agentId,
       harness: validHarnessTarget.harness,
       placeKind: validHarnessTarget.place.kind,
+      ...(validHarnessTarget.place.kind === "sidekick" ? { nodeId: validHarnessTarget.place.nodeId } : {}),
       ...(cfg ? { cfg } : {}),
     });
   }

@@ -232,6 +232,82 @@ describe("protocol-proxy virtual account transport seam (/proxy/anthropic, /prox
     );
   });
 
+  it.each(["fallover", "wait"] as const)(
+    "cools nothing on an auth_unavailable that quotes a provider overload, and keeps to the harness's own setting (%s)",
+    async (onLimit) => {
+      const now = Date.now();
+      const store: AuthProfileStore = {
+        version: 1,
+        profiles: {
+          "cliproxy:default": { type: "api_key", provider: "cliproxy", key: CLIENT_KEY },
+          "anthropic:via:cliproxy:a1": makeViaProfile({
+            provider: "anthropic",
+            prefix: "a1",
+            ref: "auth-a1",
+            servedModels: ["claude-sonnet-5-5"],
+          }),
+          "anthropic:via:cliproxy:a2": makeViaProfile({
+            provider: "anthropic",
+            prefix: "a2",
+            ref: "auth-a2",
+            servedModels: ["claude-sonnet-5-5"],
+          }),
+        },
+        order: { anthropic: ["anthropic:via:cliproxy:a1", "anthropic:via:cliproxy:a2"] },
+      };
+      saveAuthProfileStore(store, tempAgentDir);
+      const walk = createAccountWalk({
+        provider: "anthropic",
+        model: { provider: "anthropic", api: "anthropic-messages", baseUrl: "https://api.anthropic.com" },
+        modelId: "claude-sonnet-5-5",
+        api: "anthropic-messages",
+        cfg: ROUTER_CFG,
+        agentDir: tempAgentDir,
+        store,
+        now: () => now,
+      });
+      // What a pool set to wait answers: the session stays on this account.
+      const limited = vi.fn(() => (onLimit === "wait" ? {} : undefined));
+      const refused = vi.fn();
+
+      const result = await attemptAccounts<string>({
+        provider: "anthropic",
+        modelId: "claude-sonnet-5-5",
+        cfg: ROUTER_CFG,
+        pool: { ...inactivePool(store), onLimit, limitMet: limited, accountRefused: refused },
+        walk,
+        modelCall: true,
+        now: () => now,
+        attempt: async (account) =>
+          account.profileId === "anthropic:via:cliproxy:a1"
+            ? {
+                refusal: {
+                  status: 503,
+                  headers: new Headers(),
+                  body: JSON.stringify({
+                    type: "error",
+                    error: {
+                      type: "api_error",
+                      message:
+                        "auth_unavailable: no auth available (providers=claude, model=a1/claude-sonnet-5-5; last upstream error: overloaded_error: Overloaded)",
+                    },
+                  }),
+                },
+              }
+            : { served: "ok-from-a2" },
+      });
+
+      if (onLimit === "wait") {
+        expect(result).toMatchObject({ refusal: { status: 503, profileId: "anthropic:via:cliproxy:a1" } });
+      } else {
+        expect(result).toEqual({ served: "ok-from-a2", profileId: "anthropic:via:cliproxy:a2" });
+      }
+      expect(getActiveModelCooldown(store, "anthropic:via:cliproxy:a1", "claude-sonnet-5-5", now)).toBeUndefined();
+      expect(limited).toHaveBeenCalledExactlyOnceWith("anthropic:via:cliproxy:a1", undefined);
+      expect(refused).not.toHaveBeenCalled();
+    },
+  );
+
   it("sets 20 s connectionHealth hold on network failure and fails over immediately to direct account without cooling sibling router accounts", async () => {
     const now = Date.now();
     const store: AuthProfileStore = {

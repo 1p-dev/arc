@@ -548,16 +548,19 @@ export async function dispatchReplyFromConfig(params: {
       channel: sessionStoreEntry.entry?.channel ?? ctx.OriginatingChannel ?? ctx.Surface ?? ctx.Provider ?? undefined,
       chatType: sessionStoreEntry.entry?.chatType,
     });
-    if (sendPolicy === "deny" && !bypassAcpForCommand) {
+    const finishDenied = () => {
       logVerbose(`Send blocked by policy for session ${sessionStoreEntry.sessionKey ?? sessionKey ?? "unknown"}`);
       const counts = dispatcher.getQueuedCounts();
       recordProcessed("completed", { reason: "send_policy_deny" });
       markIdle("message_completed");
       return { queuedFinal: false, counts };
+    };
+    if (sendPolicy === "deny" && !bypassAcpForCommand) {
+      return finishDenied();
     }
 
     const shouldSendToolSummaries = ctx.ChatType !== "group" && ctx.CommandSource !== "native";
-    const acpDispatch = await dispatchAcpRuntime.tryDispatchAcpReply({
+    const acpDispatchParams = {
       ctx,
       cfg,
       dispatcher,
@@ -565,6 +568,7 @@ export async function dispatchReplyFromConfig(params: {
       abortSignal: params.replyOptions?.abortSignal,
       // A heartbeat's turn: nobody asked for it in that moment (unattended, Use in Arc T-1206).
       ...(params.replyOptions?.isSentry ? { isHeartbeat: true } : {}),
+      ...(params.replyOptions?.queuedComposerCommand ? { queuedComposerCommand: true } : {}),
       inboundAudio,
       sessionTtsAuto,
       ttsSession,
@@ -579,10 +583,16 @@ export async function dispatchReplyFromConfig(params: {
       ...(params.replyOptions?.onAcpTurnWritten ? { onTurnWritten: params.replyOptions.onAcpTurnWritten } : {}),
       recordProcessed,
       markIdle,
-    });
+    };
+    const acpDispatch = await dispatchAcpRuntime.tryDispatchAcpReply(acpDispatchParams);
     if (acpDispatch) {
       return acpDispatch;
     }
+    // A chat on a coding harness hands outside messages to the harness alone: a command there is answered only when it
+    // needs no model, and anything else goes to the harness below, as a plain message does.
+    const harnessOnly =
+      bypassAcpForCommand && dispatchAcpRuntime.isHarnessOnlyTurn({ ctx, cfg, sessionKey: acpDispatchSessionKey });
+    const handOver = { asked: false };
 
     // Track accumulated block text for TTS generation after streaming completes.
     // When block streaming succeeds, there's no final reply, so we need to generate
@@ -636,9 +646,17 @@ export async function dispatchReplyFromConfig(params: {
     const replyResolver = params.replyResolver ?? (await loadGetReplyFromConfigRuntime()).getReplyFromConfig;
     const onPartialReply = params.replyOptions?.onPartialReply;
     const replyResult = await replyResolver(
-      ctx,
+      // A copy, so the harness is given the message as it came: reading it for commands may change it.
+      harnessOnly ? { ...ctx } : ctx,
       {
         ...params.replyOptions,
+        ...(harnessOnly
+          ? {
+              onHandToHarness: () => {
+                handOver.asked = true;
+              },
+            }
+          : {}),
         // The turn the run reads (T-1207): every spoken reply below is judged by it, after the run has returned.
         onTurnUseContext: (context: TurnUseContext) => {
           replyTurnContext = context;
@@ -728,6 +746,19 @@ export async function dispatchReplyFromConfig(params: {
       },
       cfg,
     );
+
+    if (handOver.asked) {
+      if (sendPolicy === "deny") {
+        return finishDenied();
+      }
+      const handedOver = await dispatchAcpRuntime.tryDispatchAcpReply({
+        ...acpDispatchParams,
+        bypassForCommand: false,
+      });
+      if (handedOver) {
+        return handedOver;
+      }
+    }
 
     const replies = replyResult ? (Array.isArray(replyResult) ? replyResult : [replyResult]) : [];
 

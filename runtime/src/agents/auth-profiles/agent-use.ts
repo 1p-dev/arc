@@ -132,6 +132,15 @@ export function agentsMayUseAccount(store: AuthProfileStore, profileId: string):
   return accountAgentUse(store, profileId)?.allowed ?? true;
 }
 
+/**
+ * Whether agents may use a sign-in held on a computer (`<provider>:<nodeId>`).
+ * Fails closed when the account is not recorded in the store (`false`), matching
+ * `readHarnessAgentUseFacts`, so pool selection and start-time enforcement never disagree.
+ */
+export function machineSignInAllowedForAgent(store: AuthProfileStore, profileId: string): boolean {
+  return accountAgentUse(store, profileId)?.allowed ?? false;
+}
+
 export type AgentUseWrite =
   | { ok: true; setting: AgentUseSetting }
   | { ok: false; error: "unknown_account" | "no_switch" | "unwritten" }

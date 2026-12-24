@@ -31,7 +31,7 @@ describe("a run's posted result", () => {
         seconds: 955,
         log: "/home/runner/repos/1p/.local/arc-build/runners/logs/afl-d170422dd8-20261124T153008Z.log",
         task: "ada-runner-result-notice-24nov",
-        check: "tsgo and check-landing",
+        check: "tsgo-and-check-landing",
       },
     });
   });
@@ -71,5 +71,20 @@ describe("a run's posted result", () => {
 
   it("drops a label of spaces alone rather than show an empty one", () => {
     expect(readRunResult({ status: "pass", check: "   " })).toEqual({ ok: true, result: { status: "pass" } });
+  });
+
+  it("turns each run of spaces in a label into one hyphen, and leaves a label without spaces as it is", () => {
+    expect(readRunResult({ status: "pass", check: "tsgo check" })).toEqual({
+      ok: true,
+      result: { status: "pass", check: "tsgo-check" },
+    });
+    expect(readRunResult({ status: "pass", check: " tsgo   check " })).toEqual({
+      ok: true,
+      result: { status: "pass", check: "tsgo-check" },
+    });
+    expect(readRunResult({ status: "pass", check: "check-landing" })).toEqual({
+      ok: true,
+      result: { status: "pass", check: "check-landing" },
+    });
   });
 });

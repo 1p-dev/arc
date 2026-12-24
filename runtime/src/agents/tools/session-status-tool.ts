@@ -1,5 +1,8 @@
 import { Type } from "@sinclair/typebox";
+import { accountHiddenLine, shouldHideAccount } from "../../auto-reply/account-visibility.js";
+import { answerReachesOwnerAlone } from "../../auto-reply/answer-target.js";
 import { normalizeGroupActivation } from "../../auto-reply/group-activation.js";
+import { buildHarnessStatusCard } from "../../auto-reply/harness-status.js";
 import { getFollowupQueueDepth, resolveQueueSettings } from "../../auto-reply/reply/queue.js";
 import { buildStatusMessage } from "../../auto-reply/status.js";
 import type { PlayerOneConfig } from "../../config/config.js";
@@ -23,6 +26,7 @@ import {
 } from "../../routing/session-key.js";
 import { resolvePreferredSessionKeyForSessionIdMatches } from "../../sessions/session-id-resolution.js";
 import { resolveAgentDir } from "../agent-scope.js";
+import { readRunAnswerTarget, type RunAnswerFacts } from "../answer-target-of-run.js";
 import { ensureAuthProfileStore } from "../auth-profiles.js";
 import { formatUserTime, resolveUserTimeFormat } from "../date-time.js";
 import { resolveModelAuthLabel } from "../model-auth-label.js";
@@ -148,6 +152,11 @@ export function createSessionStatusTool(opts?: {
   config?: PlayerOneConfig;
   sandboxed?: boolean;
   runId?: string;
+  /** The group the calling run answers in, for a run whose own session key does not name it (a helper's). */
+  agentGroupId?: string | null;
+  runAnswer?: RunAnswerFacts;
+  /** Read for a call with no run (a skill command's), whose turn nothing else tells. */
+  senderIsOwner?: boolean;
 }): AnyAgentTool {
   return {
     label: "Session Status",
@@ -388,6 +397,44 @@ export function createSessionStatusTool(opts?: {
           agentId: requesterAgentId,
           sessionKey: opts?.agentSessionKey ?? effectiveRequesterKey,
         }) ?? "UTC";
+      const userTimeFormat = resolveUserTimeFormat(cfg.agents?.defaults?.timeFormat);
+      const userTime = formatUserTime(new Date(), timeZone, userTimeFormat);
+      const timeLine = userTime ? `🕒 Time: ${userTime} (${timeZone})` : `🕒 Time zone: ${timeZone}`;
+
+      const harnessStatus = await buildHarnessStatusCard({
+        cfg,
+        sessionKey: resolved.key,
+        sessionEntry: resolved.entry,
+        timeLine,
+        timeZone,
+        hideAccount: opts?.sandboxed === true || outsideTurn,
+      });
+      if (harnessStatus) {
+        return {
+          content: [{ type: "text", text: harnessStatus }],
+          details: {
+            ok: true,
+            sessionKey: resolved.key,
+            changedModel,
+            statusText: harnessStatus,
+          },
+        };
+      }
+
+      // Judged by the chat the tool is called from, where the answer goes, never by the chat it looks up.
+      const callingKey = opts?.agentSessionKey ?? effectiveRequesterKey;
+      const callingStore = resolveStorePath(cfg.session?.store, { agentId: requesterAgentId });
+      const answerTarget = readRunAnswerTarget(opts?.runAnswer, callingKey);
+      const hideAccount = shouldHideAccount({
+        forOwner:
+          opts?.sandboxed !== true &&
+          !outsideTurn &&
+          (Boolean(opts?.runId) || opts?.senderIsOwner !== false) &&
+          (!answerTarget || answerReachesOwnerAlone(cfg, answerTarget)),
+        sessionKey: callingKey,
+        isGroup: Boolean(opts?.agentGroupId),
+        chatType: getManySessionEntries(callingStore, [callingKey]).get(callingKey)?.chatType,
+      });
       const agentDir = resolveAgentDir(cfg, agentId);
       const providerForCard = resolved.entry.providerOverride?.trim() || configured?.provider;
       const profileOverride = resolved.entry.authProfileOverride?.trim() || undefined;
@@ -412,7 +459,7 @@ export function createSessionStatusTool(opts?: {
         }
       }
       let usageLine: string | undefined;
-      if (usageProvider) {
+      if (usageProvider && !hideAccount) {
         try {
           const usageSummary = await loadProviderUsageSummary({
             timeoutMs: 3500,
@@ -459,10 +506,6 @@ export function createSessionStatusTool(opts?: {
         resolved.entry.queueDebounceMs ?? resolved.entry.queueCap ?? resolved.entry.queueDrop,
       );
 
-      const userTimeFormat = resolveUserTimeFormat(cfg.agents?.defaults?.timeFormat);
-      const userTime = formatUserTime(new Date(), timeZone, userTimeFormat);
-      const timeLine = userTime ? `🕒 Time: ${userTime} (${timeZone})` : `🕒 Time zone: ${timeZone}`;
-
       const agentDefaults = cfg.agents?.defaults ?? {};
       // No default model (no provider connected): the card shows none rather
       // than one written in code.
@@ -471,6 +514,13 @@ export function createSessionStatusTool(opts?: {
         typeof agentDefaults.model === "object" && agentDefaults.model
           ? { ...agentDefaults.model, primary: defaultLabel }
           : { primary: defaultLabel };
+      const modelAuth = resolveModelAuthLabel({
+        provider: providerForCard,
+        cfg,
+        sessionEntry: resolved.entry,
+        agentDir,
+        hideAccount,
+      });
       const statusText = buildStatusMessage({
         config: cfg,
         agent: {
@@ -486,13 +536,8 @@ export function createSessionStatusTool(opts?: {
         sessionKey: resolved.key,
         sessionStorePath: storePath,
         groupActivation,
-        modelAuth: resolveModelAuthLabel({
-          provider: providerForCard,
-          cfg,
-          sessionEntry: resolved.entry,
-          agentDir,
-        }),
-        usageLine,
+        modelAuth,
+        usageLine: usageLine ?? accountHiddenLine(hideAccount, modelAuth),
         timeLine,
         queue: {
           mode: queueSettings.mode,

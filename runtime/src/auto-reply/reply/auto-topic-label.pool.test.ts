@@ -11,7 +11,8 @@ import { setSessionProjectId } from "../../projects/store.js";
 
 const completeSimpleText = vi.hoisted(() => vi.fn(async (_params: Record<string, unknown>) => "Label"));
 vi.mock("../../agents/simple-completion.js", () => ({ completeSimpleText }));
-vi.mock("../../agents/model-selection.js", () => ({ jobAccount: () => undefined }));
+const jobAccount = vi.hoisted(() => vi.fn((_params: Record<string, unknown>) => undefined));
+vi.mock("../../agents/model-selection.js", () => ({ jobAccount }));
 
 const { generateTopicLabel } = await import("./auto-topic-label.js");
 
@@ -19,6 +20,7 @@ const pools = createProjectPoolFixture();
 beforeEach(() => {
   pools.setUp();
   completeSimpleText.mockClear();
+  jobAccount.mockClear();
 });
 afterEach(() => pools.tearDown());
 
@@ -60,6 +62,24 @@ describe("generateTopicLabel and the chat's pool", () => {
     });
     // The chat's own pin is the chat's pool, whatever its project's.
     expect(completeSimpleText.mock.calls[0]?.[0]).toMatchObject({ poolId: "default" });
+  });
+
+  it("chooses the label's account and model under the pool resolved for the chat, with its source", async () => {
+    setSessionProjectId("agent:main:telegram:dm", pools.pooledProjectId);
+    await generateTopicLabel({
+      ...base,
+      sessionKey: "agent:main:telegram:dm",
+      session: { poolId: "default", poolAssignedBy: "operator" },
+    });
+    // Without the source, the model choice would judge the pool again with no record of who picked it, and fall
+    // back to the project's pool where the project doesn't list the chat's.
+    const resolvedPool = { poolId: "default", source: "session_explicit" };
+    expect(completeSimpleText.mock.calls[0]?.[0]).toMatchObject({ resolvedPool, projectId: pools.pooledProjectId });
+    expect(jobAccount.mock.calls[0]?.[0]).toMatchObject({
+      resolvedPool,
+      poolId: "default",
+      projectId: pools.pooledProjectId,
+    });
   });
 
   it("makes no label, rather than one on another pool, when the project cannot be read", async () => {

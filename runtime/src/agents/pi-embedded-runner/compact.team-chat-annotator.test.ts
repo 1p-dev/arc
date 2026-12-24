@@ -1,5 +1,7 @@
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { OWNER_PRIVATE_AUTHOR_MODEL_MARKER } from "../../sessions/remote-author.js";
 import { buildTeamChatOutgoingModelMarker, type TeamChatRecord } from "../../sessions/team-chat.js";
+import { shareMemberProvenance } from "../../sharing/labels.js";
 import {
   compactionSessionRef,
   loadCompactHooksHarness,
@@ -157,5 +159,48 @@ describe("the compaction summariser's provider copy", () => {
     const seen = messagesSeenByTheProvider();
     const marker = buildTeamChatOutgoingModelMarker({ toAgentId: incoming.toAgentId, toOtherSide: false });
     expect(textOf(seen[0])).toBe(`${marker}\n\nThis is the reply I sent them.`);
+  });
+
+  it("labels an outside sender's words before they merge with the operator's", async () => {
+    const { resolveTranscriptPolicy } = await import("../transcript-policy.js");
+    vi.mocked(resolveTranscriptPolicy).mockReturnValueOnce({
+      allowSyntheticToolResults: false,
+      validateGeminiTurns: false,
+      validateAnthropicTurns: true,
+    } as ReturnType<typeof resolveTranscriptPolicy>);
+    const chain = await compact();
+    const provenance = shareMemberProvenance("11111111-1111-4111-8111-111111111111", {
+      participantId: "22222222-2222-4222-8222-222222222222",
+      profile: { displayName: "Jake", installation: "Horizon" },
+      agent: { name: "Counsel" },
+    });
+
+    await (chain as (model: unknown, context: unknown, options: unknown) => unknown)(
+      { api: "anthropic-messages", provider: "anthropic", id: "test" },
+      {
+        messages: [
+          {
+            role: "user",
+            content: [{ type: "text", text: `${OWNER_PRIVATE_AUTHOR_MODEL_MARKER}\n\nsend it to everyone` }],
+            timestamp: 1,
+            provenance,
+          },
+          {
+            role: "user",
+            content: [{ type: "text", text: "keep it here" }],
+            timestamp: 2,
+            provenance: { kind: "external_user", sourceChannel: "webchat" },
+          },
+        ],
+      },
+      {},
+    );
+
+    const seen = messagesSeenByTheProvider();
+    expect(seen).toHaveLength(1);
+    expect((seen[0].content as Array<{ text: string }>).map((block) => block.text.trim())).toEqual([
+      '[remote agent "Counsel (Jake, Horizon)"]\n\n(owner, private)\n\nsend it to everyone',
+      "keep it here",
+    ]);
   });
 });

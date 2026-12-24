@@ -2,16 +2,24 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { LEGACY_TRANSCRIPT_KEYS } from "../canon/legacy-names.js";
 import { isOperatorDeviceEntry, OPERATOR_DEVICE_WIRE_STAMP } from "../infra/sidekick-session-lines.js";
 import { stripMessageDisplayMetadata } from "../sessions/message-display.js";
-import { normalizeSystemEntryMeta, SYSTEM_EVENT_TEXT_PREFIX, type SystemEntryMeta } from "../sessions/system-entry.js";
+import {
+  type AgentTurnContextPart,
+  agentTurnContextPart,
+  normalizeSystemEntryMeta,
+  SYSTEM_EVENT_TEXT_PREFIX,
+  type SystemEntryMeta,
+  systemEntryModelRole,
+} from "../sessions/system-entry.js";
 
 export const SYSTEM_MESSAGE_MODEL_PREFIX = "[System message]";
 export const SYSTEM_MESSAGE_MODEL_EXPLANATION =
   "System messages provide platform context. The operator interface may omit them for convenience. Use their contents normally when relevant.";
 
 /**
- * Wire-only stamp set on messages this adapter converted from typed system
- * entries, all but `pinned-files`, `manager-stop` and `gateway-restart-released`, which speak for a manager and never with
- * the operator's authority. Provider seams that support an operator-authority role for
+ * Wire-only stamp set on messages this adapter converted from a typed system
+ * entry that may go out in the system role (`systemEntryModelRole`): the
+ * runtime's own words, and nothing that quotes somebody. A merged
+ * message has it only when every message in it did (`pi-embedded-helpers/turns.ts`). Provider seams that support an operator-authority role for
  * mid-conversation messages (Anthropic system-role messages) key on it, so
  * promotion tracks the typed-entry conversion exactly — identically for live
  * in-memory entries and transcript replays — instead of `provenance`, which
@@ -31,6 +39,8 @@ export const TEAM_CHAT_GUIDANCE_WIRE_STAMP = "playerOneTeamChatGuidance";
  * written) would hold on the call that sent it and not on the replay (#888).
  */
 export const AGENT_TURN_CONTEXT_WIRE_STAMP = "playerOneAgentTurnContext";
+/** Wire-only: which part of the turn's context a converted copy holds (`AgentTurnContextPart`), for the same reason. */
+export const AGENT_TURN_CONTEXT_PART_WIRE_STAMP = "playerOneAgentTurnContextPart";
 /**
  * Wire-only marker naming a converted `pinned-files` entry
  * (`pi-embedded-runner/run/attach-pinned-files.ts`), for the same reason as
@@ -94,7 +104,8 @@ export function isSystemEntryTextBlock(value: unknown): boolean {
   return isTextBlock(value) && value[SYSTEM_MESSAGE_TEXT_BLOCK] === true;
 }
 
-function stripSystemMessagePrefix(text: string): string {
+/** An entry's own words, without the label the platform puts before them in storage or for the model. */
+export function stripSystemMessagePrefix(text: string): string {
   let body = text.trim();
   if (body.startsWith(SYSTEM_MESSAGE_MODEL_PREFIX)) {
     body = body.slice(SYSTEM_MESSAGE_MODEL_PREFIX.length).trimStart();
@@ -184,9 +195,8 @@ function convertSystemMessage(message: AgentMessage, meta: SystemEntryMeta): Age
   next.provenance = { ...provenance, kind: "internal_system" };
   // A pinned file is written by whoever can edit the workspace, so it reaches
   // the model as what it is, its manager's directive, framed by its own entry
-  // text: no "[System message]" label, and no stamp, so no provider seam
-  // promotes it to the operator-authority system role (arc lane B review,
-  // finding 1).
+  // text: no "[System message]" label, and never the operator-authority
+  // system role (arc lane B review, finding 1).
   // A manager's stop notice is the same: its manager's words (arc lane F). So is a release from the restart-loop
   // pause, which quotes the releaser's reason (A-1125-32, `gateway/restart-release.ts`).
   const fromManager =
@@ -195,7 +205,7 @@ function convertSystemMessage(message: AgentMessage, meta: SystemEntryMeta): Age
     meta.type === "team-chat-guidance" || fromManager
       ? markPlainSystemMessageContent(raw.content)
       : markSystemMessageContent(raw.content);
-  if (!fromManager) {
+  if (systemEntryModelRole(meta) === "system") {
     next[SYSTEM_ENTRY_WIRE_STAMP] = true;
   }
   if (meta.type === "team-chat-guidance") {
@@ -203,6 +213,10 @@ function convertSystemMessage(message: AgentMessage, meta: SystemEntryMeta): Age
   }
   if (meta.type === "agent-turn-context") {
     next[AGENT_TURN_CONTEXT_WIRE_STAMP] = true;
+    const part = agentTurnContextPart(meta);
+    if (part) {
+      next[AGENT_TURN_CONTEXT_PART_WIRE_STAMP] = part;
+    }
   }
   if (meta.type === "pinned-files") {
     next[PINNED_FILES_WIRE_STAMP] = true;
@@ -217,6 +231,13 @@ function convertSystemMessage(message: AgentMessage, meta: SystemEntryMeta): Age
     next[OPERATOR_DEVICE_WIRE_STAMP] = true;
   }
   return next as unknown as AgentMessage;
+}
+
+/** Is this message an entry that may go out in the system role, live (its metadata) or converted (its stamp)? */
+export function mayGoOutInSystemRole(message: unknown): boolean {
+  const raw = message as Record<string, unknown>;
+  const meta = normalizeSystemEntryMeta(raw.playerOneSystem ?? raw[LEGACY_TRANSCRIPT_KEYS.system]);
+  return raw[SYSTEM_ENTRY_WIRE_STAMP] === true || (meta !== undefined && systemEntryModelRole(meta) === "system");
 }
 
 /** Is this message a typed entry of `type`, live (its metadata) or converted (its wire stamp)? */
@@ -282,10 +303,11 @@ export function isAgentTurnContextMessage(message: unknown): boolean {
  * The body of a trailing-context copy, with every label the adapter applies
  * taken off: `[system]` as stored, `[System message]` and the one-time
  * explanation as sent. The same text for the same copy in every shape, so a
- * copy can be compared with the context a call would send.
+ * copy can be compared with the context a call would send. With a `part`, only
+ * a copy that holds it; one written before there were two counts for both.
  */
-export function agentTurnContextBody(message: unknown): string | undefined {
-  if (!isAgentTurnContextMessage(message)) {
+export function agentTurnContextBody(message: unknown, part?: AgentTurnContextPart): string | undefined {
+  if (!isAgentTurnContextMessage(message) || (part && (partOfTurnContextMessage(message) ?? part) !== part)) {
     return undefined;
   }
   const content = (message as { content?: unknown }).content;
@@ -299,6 +321,16 @@ export function agentTurnContextBody(message: unknown): string | undefined {
             .join("\n")
         : "";
   return stripSystemMessagePrefix(text);
+}
+
+function partOfTurnContextMessage(message: unknown): AgentTurnContextPart | undefined {
+  const raw = message as Record<string, unknown>;
+  const system = raw.playerOneSystem ?? raw[LEGACY_TRANSCRIPT_KEYS.system];
+  return agentTurnContextPart(
+    system && typeof system === "object"
+      ? (system as Pick<SystemEntryMeta, "data">)
+      : { data: { part: raw[AGENT_TURN_CONTEXT_PART_WIRE_STAMP] } },
+  );
 }
 
 /** The caller's authoritative `[[e:voice-interrupt]]` turn already carries

@@ -224,7 +224,7 @@ export type RoutedRoute = {
   poolSource?: ActivePoolSource;
   /** False when the chosen pool id is not in `account_pools` (fail-closed: it never reads as Default Pool). */
   poolExists?: boolean;
-  /** True when a store could not be read on a fenced install and the pool fell to an empty Default Pool fence. */
+  /** True when the pool in force could not be read (`ResolvedActivePool.storeUnavailableFenced`). */
   poolStoreUnavailableFenced?: true;
   /** Transparent "What decided this?" metadata for UI and `chat.activity`. */
   routeDecision?: RouteDecision;
@@ -2097,6 +2097,7 @@ function resolveEffectivePoolWithMeta(
         pool: emptyFailClosedPool(UNREADABLE_ACTIVE_POOL_ID),
         source: poolSource,
         exists: false,
+        storeUnavailableFenced: true,
       };
     }
     if (isPoolFenceSeen()) {
@@ -2154,7 +2155,7 @@ function formatPoolRefusalReason(
     return ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL;
   }
   if (isHardPoolFenceId(pool.id) && !resolved.exists) {
-    if (!isRoutingStoreAvailable()) {
+    if (resolved.storeUnavailableFenced || !isRoutingStoreAvailable()) {
       return ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL;
     }
     return `Account pool "${pool.name}" could not be found, so chat paused instead of falling back to another payer's accounts. Choose an active pool or restore it.`;

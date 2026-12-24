@@ -11,6 +11,7 @@ import {
   readStreamAuthProfileId,
   scrubPlanErrorMessageForModel,
 } from "../providers/served-model-capture.js";
+import { withHeldEventListener } from "./held-stream-progress.js";
 
 export const DEFAULT_PROVIDER_FIRST_CONTENT_TIMEOUT_MS = 180_000;
 
@@ -105,13 +106,13 @@ function isMeaningfulProviderEvent(event: AssistantMessageEvent): boolean {
     case "text_end":
     case "thinking_end":
       return event.content.length > 0;
+    case "thinking_start":
     case "toolcall_end":
     case "done":
     case "error":
       return true;
     case "start":
     case "text_start":
-    case "thinking_start":
     case "toolcall_start":
       return false;
   }
@@ -124,6 +125,10 @@ function isMeaningfulProviderEvent(event: AssistantMessageEvent): boolean {
  * First content: bound each call until it emits meaningful content. The
  * provider's bare `start` event does not count: Codex emits it as soon as a
  * WebSocket request is sent, before the server has produced a response.
+ * Thinking that has begun does count, also before any of its text arrives: the
+ * model is at work, and from then on the stall deadline bounds the stream. A
+ * retry wrapper inside this one may still hold that event back; it reports it
+ * (`held-stream-progress.ts`), and it counts from then.
  *
  * Stall (#778): once the stream has produced any event, bound the gap to the
  * next one by `PROVIDER_STREAM_STALL_TIMEOUT_MS`. Every event re-arms it, so it
@@ -260,6 +265,30 @@ export function wrapStreamFnFirstContentTimeout(
       stallTimer = setTimeout(() => expire(stallMs, formatProviderStreamStallMessage(stallMs), opts.onStall), stallMs);
     };
 
+    const noteProgress = (event: AssistantMessageEvent) => {
+      if (!parentSignal?.aborted) {
+        armStallDeadline();
+      }
+      try {
+        opts.onEvent?.();
+      } catch {
+        // A progress observer must never break the stream.
+      }
+      if (isMeaningfulProviderEvent(event)) {
+        clearFirstContentDeadline();
+      }
+    };
+
+    // Held events count from the moment thinking begins. One before that, such as a bare `start`, leaves both deadlines
+    // as they are.
+    let heldThinkingBegan = false;
+    const onHeldEvent = (event: AssistantMessageEvent) => {
+      heldThinkingBegan ||= event.type === "thinking_start";
+      if (heldThinkingBegan && !settled) {
+        noteProgress(event);
+      }
+    };
+
     if (!parentSignal?.aborted) {
       parentSignal?.addEventListener("abort", onParentAbort, { once: true });
       if (firstContentMs > 0) {
@@ -272,24 +301,14 @@ export function wrapStreamFnFirstContentTimeout(
 
     void (async () => {
       try {
-        const upstream = await baseFn(model, context, { ...options, signal });
+        const upstream = await baseFn(model, context, withHeldEventListener({ ...options, signal }, onHeldEvent));
         for await (const event of upstream) {
           if (settled) {
             return;
           }
-          if (!parentSignal?.aborted) {
-            armStallDeadline();
-          }
-          try {
-            opts.onEvent?.();
-          } catch {
-            // A progress observer must never break the stream.
-          }
+          noteProgress(event);
           if ("partial" in event) {
             latestPartial = event.partial;
-          }
-          if (isMeaningfulProviderEvent(event)) {
-            clearFirstContentDeadline();
           }
           if (event.type === "done" && isEmptyProviderResponse(event.message)) {
             finishWithError(new Error(formatEmptyProviderResponseMessage(model.provider)), "error", event.message);

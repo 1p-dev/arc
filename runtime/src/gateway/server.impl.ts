@@ -255,6 +255,7 @@ import { writeManagerStopNotice } from "./manager-stop-notice.js";
 import { startGatewayModelPricingRefresh } from "./model-pricing-cache.js";
 import { NEW_MODELS_CHECK_DELAY_MS, runNewModelsCheck } from "./new-models-notice.js";
 import { NodeRegistry } from "./node-registry.js";
+import { startPayerUpgradeNotice } from "./payer-upgrade-notice/start.js";
 import { bringModelRoutingCurrent, runPlayerOneBootSequence } from "./player-one-boot.js";
 import { installPlayerOneRegistrations } from "./player-one-registrations/install.js";
 import { reportProviderConfigNotices } from "./provider-config-notices.js";
@@ -3160,6 +3161,8 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // Null, and silent, on a self-hosted install, once onboarding is complete, and
   // after it was applied.
   const stopSignUpWelcome = minimalTestGateway ? null : startSignUpWelcome({ logger: log, isOnboardingCompleted });
+  // Who pays from another account pool since an update: one look and at most one Inbox entry per install.
+  const stopPayerUpgradeNotice = minimalTestGateway ? null : startPayerUpgradeNotice();
   // The gateway's ONE Fold unindexed sweep (task #86): every fifteen minutes
   // with jitter, first pass two minutes after boot, `fold.healthSweepMinutes`
   // to lengthen or disable it. Off the turn path, one pass at a time, and the
@@ -3422,6 +3425,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       stopGatewayUpdateCheck();
       stopPlatformLink?.();
       stopSignUpWelcome?.();
+      stopPayerUpgradeNotice?.();
     },
     foldUnindexedSweepStop: () => {
       stopFoldUnindexedSweep?.();

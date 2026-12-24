@@ -65,13 +65,6 @@ export async function generateTopicLabel(params: {
   };
 }): Promise<string | null> {
   const { userMessage, prompt, cfg, agentId, agentDir } = params;
-  // The label stays on the account the DM's chat uses (agents/model-picks.ts),
-  // and the chat is attended.
-  const job = jobAccount({
-    cfg,
-    ...(agentId ? { agentId } : {}),
-    ...(params.session ? { session: params.session } : {}),
-  });
   // The chat's pool (session, agent, project, Default), as the chat titler resolves it. A project that cannot be read
   // throws: no label is made rather than one paid from another pool.
   const sessionKey = params.sessionKey?.trim();
@@ -82,6 +75,19 @@ export async function generateTopicLabel(params: {
     ...(projectId ? { projectId } : {}),
   });
   const poolId = resolvedPool.source === "default" ? undefined : resolvedPool.poolId;
+  // The pool as resolved, with why, so the label's model is chosen under the chat's pool rather than judged again
+  // without the chat's row.
+  const resolvedPoolRef = { poolId: resolvedPool.poolId, source: resolvedPool.source };
+  // The label stays on the account the DM's chat uses (agents/model-picks.ts),
+  // and the chat is attended.
+  const job = jobAccount({
+    cfg,
+    ...(agentId ? { agentId } : {}),
+    ...(params.session ? { session: params.session } : {}),
+    resolvedPool: resolvedPoolRef,
+    ...(poolId ? { poolId } : {}),
+    ...(projectId ? { projectId } : {}),
+  });
   const text = await completeSimpleText({
     message: `${prompt}\n\n${userMessage}`,
     cfg,
@@ -90,6 +96,7 @@ export async function generateTopicLabel(params: {
     routingScope: AUTO_TITLE_ROUTING_SCOPE,
     ...(job ? { account: job.account } : {}),
     attended: true,
+    resolvedPool: resolvedPoolRef,
     ...(poolId ? { poolId } : {}),
     ...(projectId ? { projectId } : {}),
     // No temperature, as for chat titles (auto-title/titler.ts): a model may refuse one.

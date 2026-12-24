@@ -842,7 +842,11 @@ export function createWorkspaceEditFileTool(baseContext: WorkspaceCallerContext 
             );
           }
 
-          const updated = replaceAll ? current.split(oldString).join(newString) : current.replace(oldString, newString);
+          // The replacement is a function because `replace` expands `$'`, `$&`
+          // and `$$` in a replacement string; the new text is written as given.
+          const updated = replaceAll
+            ? current.split(oldString).join(newString)
+            : current.replace(oldString, () => newString);
 
           const replacements = replaceAll ? count : 1;
 

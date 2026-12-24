@@ -225,8 +225,16 @@ export function describeHarnessPoolRequestOutcome(
 }
 
 /**
+ * Plain reason returned when an agent tool call, new card, or legacy pending
+ * card attempts to set or clear a harness's removed installation-wide default
+ * computer (`defaultMachineId`).
+ */
+export const HARNESS_DEFAULT_MACHINE_REMOVED_REASON =
+  "There's no default computer for a harness anymore. Set the computer on the agent itself.";
+
+/**
  * The `harness-binding` permission request: an agent asks to change a harness's
- * global Mode 1 (`poolId`, `routingProfile`) or Mode 2 (`defaultMachineId`, `quotaHoldPercent`) binding.
+ * global Mode 1 (`poolId`, `routingProfile`) or Mode 2 (`quotaHoldPercent`) binding.
  * Direct `harnesses.settings.set` binding mutations require trusted operator provenance;
  * agents raise this card so the operator can approve or decline the binding change in chat.
  */
@@ -241,18 +249,23 @@ export type HarnessBindingRequestChange = {
   poolName?: string;
   /** Mode 1 (`endpoint-routed`): target routing profile ID, or `null` to clear. */
   routingProfile?: string | null;
-  /** Mode 2 (`machine-signed-in`): target Sidekick machine `nodeId`, or `null` to clear. */
-  defaultMachineId?: string | null;
   /** Mode 2 (`machine-signed-in`): quota hold percentage (0 turns the hold off), or `null` for the default. */
   quotaHoldPercent?: number | null;
 };
 
 const POOL_ID_PATTERN = /^[a-z0-9][a-z0-9._-]{0,119}$/u;
 
-/** Validate and normalize a `harness-binding` request change at the boundary. */
-export function normalizeHarnessBindingRequestChange(
-  raw: Record<string, unknown>,
-): { ok: true; change: HarnessBindingRequestChange } | { ok: false; reason: string } {
+function parseHarnessBindingBase(raw: Record<string, unknown>):
+  | {
+      ok: true;
+      harness: string;
+      harnessLabel: string;
+      poolId?: string | null;
+      poolName?: string;
+      routingProfile?: string | null;
+      quotaHoldPercent?: number | null;
+    }
+  | { ok: false; reason: string } {
   const harness = typeof raw.harness === "string" ? raw.harness.trim().toLowerCase() : "";
   if (!HARNESS_NAME_PATTERN.test(harness)) {
     return { ok: false, reason: "harness must be a harness's routing name" };
@@ -290,19 +303,6 @@ export function normalizeHarnessBindingRequestChange(
     }
   }
 
-  let defaultMachineId: string | null | undefined;
-  if ("defaultMachineId" in raw && raw.defaultMachineId !== undefined) {
-    if (raw.defaultMachineId === null || raw.defaultMachineId === "") {
-      defaultMachineId = null;
-    } else {
-      const normalized = line(raw.defaultMachineId, 200);
-      if (!normalized) {
-        return { ok: false, reason: "defaultMachineId must be a short single-line node id or null" };
-      }
-      defaultMachineId = normalized;
-    }
-  }
-
   let quotaHoldPercent: number | null | undefined;
   if ("quotaHoldPercent" in raw && raw.quotaHoldPercent !== undefined) {
     if (raw.quotaHoldPercent === null) {
@@ -318,41 +318,113 @@ export function normalizeHarnessBindingRequestChange(
     }
   }
 
-  if (
-    poolId === undefined &&
-    routingProfile === undefined &&
-    defaultMachineId === undefined &&
-    quotaHoldPercent === undefined
-  ) {
+  if (poolId !== undefined && quotaHoldPercent !== undefined) {
     return {
       ok: false,
-      reason:
-        "harness-binding must include at least one of poolId, routingProfile, defaultMachineId, or quotaHoldPercent",
-    };
-  }
-  if (poolId !== undefined && (defaultMachineId !== undefined || quotaHoldPercent !== undefined)) {
-    return {
-      ok: false,
-      reason: "harness-binding cannot mix Mode 1 poolId and Mode 2 defaultMachineId or quotaHoldPercent",
+      reason: "harness-binding cannot mix Mode 1 poolId and Mode 2 quotaHoldPercent",
     };
   }
 
   return {
     ok: true,
+    harness,
+    harnessLabel,
+    ...(poolId !== undefined ? { poolId } : {}),
+    ...(poolName ? { poolName } : {}),
+    ...(routingProfile !== undefined ? { routingProfile } : {}),
+    ...(quotaHoldPercent !== undefined ? { quotaHoldPercent } : {}),
+  };
+}
+
+/** Validate and normalize a `harness-binding` request change at the boundary. */
+export function normalizeHarnessBindingRequestChange(
+  raw: Record<string, unknown>,
+): { ok: true; change: HarnessBindingRequestChange } | { ok: false; reason: string } {
+  if ("defaultMachineId" in raw && raw.defaultMachineId !== undefined) {
+    return { ok: false, reason: HARNESS_DEFAULT_MACHINE_REMOVED_REASON };
+  }
+  const base = parseHarnessBindingBase(raw);
+  if (!base.ok) {
+    return base;
+  }
+  if (base.poolId === undefined && base.routingProfile === undefined && base.quotaHoldPercent === undefined) {
+    return {
+      ok: false,
+      reason: "harness-binding must include at least one of poolId, routingProfile, or quotaHoldPercent",
+    };
+  }
+  return {
+    ok: true,
     change: {
       kind: "harness-binding",
-      harness,
-      harnessLabel,
-      ...(poolId !== undefined ? { poolId } : {}),
-      ...(poolName ? { poolName } : {}),
-      ...(routingProfile !== undefined ? { routingProfile } : {}),
-      ...(defaultMachineId !== undefined ? { defaultMachineId } : {}),
-      ...(quotaHoldPercent !== undefined ? { quotaHoldPercent } : {}),
+      harness: base.harness,
+      harnessLabel: base.harnessLabel,
+      ...(base.poolId !== undefined ? { poolId: base.poolId } : {}),
+      ...(base.poolName ? { poolName: base.poolName } : {}),
+      ...(base.routingProfile !== undefined ? { routingProfile: base.routingProfile } : {}),
+      ...(base.quotaHoldPercent !== undefined ? { quotaHoldPercent: base.quotaHoldPercent } : {}),
     },
   };
 }
 
-function bindingSummary(change: HarnessBindingRequestChange): string {
+/**
+ * Restore-only normalization for a persisted pending `harness-binding` record
+ * saved before `defaultMachineId` was removed (or already stripped to a no-op
+ * pending record across a second restart). Strips `defaultMachineId` from the
+ * restored change and returns the pre-removal `legacyAsked` wording so the
+ * pending-store tamper check can verify the persisted record before rewriting it.
+ */
+export function normalizeStoredLegacyHarnessBindingChange(
+  raw: Record<string, unknown>,
+): { ok: true; change: HarnessBindingRequestChange; legacyAsked?: string } | { ok: false; reason: string } {
+  const base = parseHarnessBindingBase(raw);
+  if (!base.ok) {
+    return base;
+  }
+
+  let legacyDefaultMachineId: string | null | undefined;
+  if ("defaultMachineId" in raw && raw.defaultMachineId !== undefined) {
+    if (base.poolId !== undefined) {
+      return {
+        ok: false,
+        reason: "harness-binding cannot mix Mode 1 poolId and Mode 2 defaultMachineId",
+      };
+    }
+    if (raw.defaultMachineId === null || raw.defaultMachineId === "") {
+      legacyDefaultMachineId = null;
+    } else {
+      const normalized = line(raw.defaultMachineId, 200);
+      if (!normalized) {
+        return { ok: false, reason: "defaultMachineId must be a short single-line node id or null" };
+      }
+      legacyDefaultMachineId = normalized;
+    }
+  }
+
+  const change: HarnessBindingRequestChange = {
+    kind: "harness-binding",
+    harness: base.harness,
+    harnessLabel: base.harnessLabel,
+    ...(base.poolId !== undefined ? { poolId: base.poolId } : {}),
+    ...(base.poolName ? { poolName: base.poolName } : {}),
+    ...(base.routingProfile !== undefined ? { routingProfile: base.routingProfile } : {}),
+    ...(base.quotaHoldPercent !== undefined ? { quotaHoldPercent: base.quotaHoldPercent } : {}),
+  };
+
+  if (legacyDefaultMachineId !== undefined) {
+    const legacyParts = bindingSummaryParts(change, legacyDefaultMachineId);
+    return {
+      ok: true,
+      change,
+      legacyAsked: `change ${change.harnessLabel}'s binding to ${legacyParts.join(" and ")}`,
+    };
+  }
+
+  // Already-stripped no-op pending record restored after a subsequent restart.
+  return { ok: true, change };
+}
+
+function bindingSummaryParts(change: HarnessBindingRequestChange, legacyDefaultMachineId?: string | null): string[] {
   const parts: string[] = [];
   if (change.poolId !== undefined) {
     if (change.poolId === null || change.poolId === "default") {
@@ -370,11 +442,11 @@ function bindingSummary(change: HarnessBindingRequestChange): string {
         : `set its routing profile to ${change.routingProfile}`,
     );
   }
-  if (change.defaultMachineId !== undefined) {
+  if (legacyDefaultMachineId !== undefined) {
     parts.push(
-      change.defaultMachineId === null
+      legacyDefaultMachineId === null
         ? "clear its default machine"
-        : `set its default machine to ${change.defaultMachineId}`,
+        : `set its default machine to ${legacyDefaultMachineId}`,
     );
   }
   if (change.quotaHoldPercent !== undefined) {
@@ -386,29 +458,45 @@ function bindingSummary(change: HarnessBindingRequestChange): string {
           : `hold its starts at ${change.quotaHoldPercent}% quota left`,
     );
   }
-  return parts.join(" and ");
+  return parts;
+}
+
+function bindingSummary(change: HarnessBindingRequestChange): string {
+  return bindingSummaryParts(change).join(" and ");
 }
 
 /** What a `harness-binding` change asks for, as the end of "Nova asks to <this>". */
 export function describeHarnessBindingChangeAsked(change: HarnessBindingRequestChange): string {
-  return `change ${change.harnessLabel}'s binding to ${bindingSummary(change)}`;
+  const summary = bindingSummary(change);
+  return summary
+    ? `change ${change.harnessLabel}'s binding to ${summary}`
+    : `make no binding change to ${change.harnessLabel}`;
 }
 
 /** What the asking agent is told once a `harness-binding` card is settled. */
 export function describeHarnessBindingRequestOutcome(
   change: HarnessBindingRequestChange,
   status: "approved" | "denied" | "expired",
+  outcomeData?: Record<string, unknown>,
 ): string {
   const summary = bindingSummary(change);
   switch (status) {
     case "approved":
+      if (outcomeData?.noOp === true || !summary) {
+        const reason =
+          typeof outcomeData?.reason === "string" && outcomeData.reason.trim()
+            ? outcomeData.reason.trim()
+            : HARNESS_DEFAULT_MACHINE_REMOVED_REASON;
+        return `Nothing changed: ${reason} Continue the task.`;
+      }
       return `The operator approved changing ${change.harnessLabel}'s binding to ${summary}. It applies from the next request. Continue the task.`;
     case "denied":
-      return `The operator declined changing ${change.harnessLabel}'s binding to ${summary}. Nothing changed. Continue the task.`;
+      return summary
+        ? `The operator declined changing ${change.harnessLabel}'s binding to ${summary}. Nothing changed. Continue the task.`
+        : `The operator declined the binding request for ${change.harnessLabel}. Nothing changed. Continue the task.`;
     case "expired":
-      return (
-        `Nobody answered the request to change ${change.harnessLabel}'s binding to ${summary} in time, so nothing changed. ` +
-        "Continue the task, and ask again only if you still need it."
-      );
+      return summary
+        ? `Nobody answered the request to change ${change.harnessLabel}'s binding to ${summary} in time, so nothing changed. Continue the task, and ask again only if you still need it.`
+        : `Nobody answered the binding request for ${change.harnessLabel} in time, so nothing changed. Continue the task.`;
   }
 }

@@ -109,6 +109,7 @@ async function compactWithSeparateCompactor(params: {
     cfg,
     entry,
     provider: model.provider,
+    modelId: model.model,
     agentDir,
     personsOwnChat: params.personsOwnChat,
     poolId: activePoolId,

@@ -8,6 +8,7 @@ import { sleepWithAbort } from "../../infra/backoff.js";
 import { extractLeadingHttpStatus } from "../../shared/assistant-error-format.js";
 import { buildStreamAbortedAssistantMessage, buildStreamErrorAssistantMessage } from "../stream-message-shared.js";
 import { isLoopbackPortOccupied } from "../tools/host-app/process-alive.js";
+import { reportHeldEvent } from "./held-stream-progress.js";
 import { assistantMessageHasOutputOrToolCall, eventEmitsOutputOrToolCall } from "./pre-content-timeout-retry-policy.js";
 
 /**
@@ -369,6 +370,7 @@ export function wrapStreamFnLoopbackConnectRetry(
               output.push(event);
             } else {
               pendingPreContentEvents.push(event);
+              reportHeldEvent(options, event);
             }
           }
 

@@ -1,6 +1,6 @@
 /**
  * Mode 2 (`machine-signed-in`, e.g. Antigravity) per-machine sign-in/quota
- * health, explicit `defaultMachineId` selection, and per-session quota
+ * health and per-session quota
  * freshness tracking (D-1203; plan 03-pools-and-harnesses.md §3).
  *
  * Distinguishes "machine is signed in" from "running session has fresh quota":
@@ -13,7 +13,6 @@
 
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { isProfileInCooldown, resolveProfileUnusableUntil } from "../../agents/auth-profiles/usage.js";
-import { readHarnessPoolValue } from "../../agents/routing/store.js";
 import { ownSignInProviderOf } from "../../canon/harnesses/index.js";
 import {
   GOOGLE_ANTIGRAVITY_PROVIDER,
@@ -27,7 +26,6 @@ import type { SessionAcpMeta, SessionEntry } from "../../config/sessions/types.j
 import { isPairedComputer } from "../../machines/paired.js";
 import { resolveShownDeviceName } from "../../shared/device-name.js";
 import type { NodeListNode } from "../../shared/node-list-types.js";
-import { parseHarnessPoolRecord } from "./list.js";
 import {
   DEFAULT_MACHINE_QUOTA_HOLD_PERCENT,
   MACHINE_QUOTA_HOLD_MAX_AGE_MS,
@@ -233,11 +231,6 @@ export function isSessionStaleOnMachine(params: {
 export function resetMachineFreshnessForTests(): void {
   machineFreshness.clear();
   machineLimitHits.clear();
-}
-
-/** Read the explicit default Sidekick machine `nodeId` configured for a Mode 2 harness, if any. */
-export function readHarnessDefaultMachineId(harness: string): string | undefined {
-  return parseHarnessPoolRecord(readHarnessPoolValue(harness))?.defaultMachineId;
 }
 
 /** Resolve a machine's current quota / sign-in state from the auth profile store. */

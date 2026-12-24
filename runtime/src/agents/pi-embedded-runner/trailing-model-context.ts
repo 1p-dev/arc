@@ -1,6 +1,6 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { Context } from "@earendil-works/pi-ai";
-import { buildSystemEntryMessage } from "../../sessions/system-entry.js";
+import { type AgentTurnContextPart, buildSystemEntryMessage } from "../../sessions/system-entry.js";
 import { agentTurnContextBody, isAgentTurnContextMessage } from "../system-message-context.js";
 
 /**
@@ -33,12 +33,17 @@ import { agentTurnContextBody, isAgentTurnContextMessage } from "../system-messa
  *     steering drain appends it (`run/attach-trailing-model-context.ts`), so
  *     pi's loop carries it in place for every later call and the session
  *     persists it in order, like the reply-time context. On Anthropic it
- *     follows a user turn and precedes the assistant reply, so it is promoted
- *     to the system role.
+ *     follows a user turn and precedes the assistant reply, so its rules are
+ *     promoted to the system role.
  *   - **Only when the text differs from the newest copy the model can see.**
  *     The text is built once per attempt, so a run normally gets one copy, or
  *     none when nothing changed since the last. Speak back gets a second after
  *     `audio_say` has spoken, without its "call audio_say first" block (#748).
+ *   - **In two parts, each a copy of its own** (`AgentTurnContextPart`). What
+ *     quotes somebody (tab titles, a share's names, questions, file names) goes
+ *     first and in the user role; the runtime's rules go last, so that they
+ *     still follow a user turn and precede the assistant reply. Each part is
+ *     compared and written on its own, so a tab that opens rewrites no rule.
  *   - **Never edited, never merged, never summarised.** `isAgentTurnContextMessage`
  *     names a copy the same way live and after a reload; the user-turn merge
  *     never joins one to its neighbours; compaction leaves copies out of the
@@ -91,6 +96,7 @@ type ContextWithEphemeralModelContent = Context & {
 /**
  * Record the exact wire text of model-only content so payload wrappers can
  * recognise it without relying on message properties surviving serialisation.
+ * Each text is held once, however often a request registers it.
  */
 export function withEphemeralModelContent(context: Context, wireTexts: readonly string[]): Context {
   const texts = wireTexts.map((text) => text.trim()).filter(Boolean);
@@ -105,7 +111,7 @@ export function withEphemeralModelContent(context: Context, wireTexts: readonly 
     // messages. Enumerable symbols survive that clone but are still omitted
     // from JSON/provider payload serialisation.
     enumerable: true,
-    value: Object.freeze([...(getEphemeralModelContent(context) ?? []), ...texts]),
+    value: Object.freeze([...new Set([...(getEphemeralModelContent(context) ?? []), ...texts])]),
     writable: false,
   });
   return next;
@@ -132,14 +138,17 @@ export function carriesEphemeralModelContent(message: unknown, ephemeralTexts: r
 }
 
 /** A new trailing-context copy: the typed hidden entry the run appends and persists. */
-export function buildAgentTurnContextEntry(text: string): AgentMessage {
-  return buildSystemEntryMessage({ type: "agent-turn-context", text: text.trim() });
+export function buildAgentTurnContextEntry(text: string, part: AgentTurnContextPart = "rules"): AgentMessage {
+  return buildSystemEntryMessage({ type: "agent-turn-context", text: text.trim(), data: { part } });
 }
 
-/** The body of the newest trailing-context copy in `messages`, if there is one. */
-export function newestAgentTurnContextBody(messages: readonly unknown[]): string | undefined {
+/** The body of the newest trailing-context copy in `messages`, of one part when it is named, if there is one. */
+export function newestAgentTurnContextBody(
+  messages: readonly unknown[],
+  part?: AgentTurnContextPart,
+): string | undefined {
   for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const body = agentTurnContextBody(messages[index]);
+    const body = agentTurnContextBody(messages[index], part);
     if (body !== undefined) {
       return body;
     }
@@ -148,19 +157,17 @@ export function newestAgentTurnContextBody(messages: readonly unknown[]): string
 }
 
 /**
- * Register the copy a call introduces as ephemeral, so the final message cache
- * marker stays on the stable message before it. A copy is appended only right
- * before the call it is for, so a copy that is the LAST message of a request is
- * that call's new copy; one followed by anything is history, and the context is
- * returned unchanged.
+ * Register the copies a call introduces as ephemeral, so the final message cache
+ * marker stays on the stable message before them. A copy is appended only right
+ * before the call it is for, so the copies at the END of a request, one per
+ * part, are that call's new ones; one followed by anything else counts as
+ * history. That holds for a new quoted copy with the runtime's own entry behind
+ * it too: it stays where it is, so the marker may sit on it.
  */
 export function withNewAgentTurnContextMarkedEphemeral(context: Context): Context {
-  const last = context.messages.at(-1);
-  if (!last || !isAgentTurnContextMessage(last)) {
-    return context;
-  }
-  const body = agentTurnContextBody(last);
-  return body ? withEphemeralModelContent(context, [body]) : context;
+  const stable = context.messages.findLastIndex((message) => !isAgentTurnContextMessage(message));
+  const bodies = context.messages.slice(stable + 1).flatMap((copy) => agentTurnContextBody(copy) ?? []);
+  return withEphemeralModelContent(context, bodies);
 }
 
 /**

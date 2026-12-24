@@ -603,6 +603,64 @@ describe("updateSessionStoreAfterAgentRun", () => {
   });
 });
 
+describe("updateSessionStoreAfterAgentRun and the owner's mark", () => {
+  type OwnerRun = Pick<Parameters<typeof updateSessionStoreAfterAgentRun>[0], "senderIsOwner" | "ownerAuthoritySource">;
+
+  async function markAfterRun(run: OwnerRun, before: Partial<SessionEntry> = {}): Promise<boolean | undefined> {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-session-owner-mark-"));
+    const storePath = path.join(dir, "sessions.json");
+    const sessionKey = `agent:legal:main:${randomUUID()}`;
+    const entry: SessionEntry = { sessionId: randomUUID(), updatedAt: 100, ...before };
+    const sessionStore = { [sessionKey]: entry };
+    await fs.writeFile(storePath, JSON.stringify(sessionStore, null, 2), "utf8");
+
+    await updateSessionStoreAfterAgentRun({
+      cfg: {} as never,
+      sessionId: entry.sessionId,
+      sessionKey,
+      storePath,
+      sessionStore,
+      expectedSelection: captureSessionSelectionSnapshot(entry),
+      defaultProvider: "anthropic",
+      defaultModel: "claude-primary",
+      result: { payloads: [], meta: { aborted: false } } as never,
+      ...run,
+    });
+
+    const persisted = loadSessionStore(storePath, "test", { skipCache: true })[sessionKey];
+    // The write landed, so an absent mark is this rule's answer.
+    expect(persisted?.abortedLastRun).toBe(false);
+    return persisted?.ownerAuthority;
+  }
+
+  it.each<[string, OwnerRun, true | undefined]>([
+    ["the operator's own connection", { senderIsOwner: true, ownerAuthoritySource: "connection" }, true],
+    ["a caller that judged its own sender", { senderIsOwner: true }, true],
+    ["a harness under its key's owner switch", { senderIsOwner: true, ownerAuthoritySource: "delegated" }, undefined],
+    ["the owner's one turn", { senderIsOwner: true, ownerAuthoritySource: "owner-turn" }, undefined],
+    ["a mark the run started with", { senderIsOwner: true, ownerAuthoritySource: "session-stamp" }, undefined],
+    ["no authority", { senderIsOwner: true, ownerAuthoritySource: "none" }, undefined],
+    ["a sender who is not the owner", { senderIsOwner: false }, undefined],
+    [
+      "a sender who is not the owner, whatever the source",
+      { senderIsOwner: false, ownerAuthoritySource: "connection" },
+      undefined,
+    ],
+    ["nothing said", {}, undefined],
+  ])("owner by %s: what an unmarked session gets", async (_label, run, expected) => {
+    expect(await markAfterRun(run)).toBe(expected);
+  });
+
+  it.each<OwnerRun>([
+    { senderIsOwner: true, ownerAuthoritySource: "session-stamp" },
+    { senderIsOwner: true, ownerAuthoritySource: "delegated" },
+    { senderIsOwner: true, ownerAuthoritySource: "owner-turn" },
+    { senderIsOwner: false, ownerAuthoritySource: "none" },
+  ])("leaves a mark that is already there: %o", async (run) => {
+    expect(await markAfterRun(run, { ownerAuthority: true })).toBe(true);
+  });
+});
+
 describe("promoteSessionFallbackModel", () => {
   // #715, found live on tenant-1a2b3c4e during the 0.3.216 shakedown: when a
   // session was pinned to a model and that model's provider failed, the chain

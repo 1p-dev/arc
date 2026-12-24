@@ -268,15 +268,26 @@ export function applyModelDefaults(cfg: PlayerOneConfig): PlayerOneConfig {
   // catalogue in hand), labelled onto the allowlist key that names that row
   // exactly, unless the operator labelled it already. The catalogue moves an
   // alias to the new row of its tier, so no model is named here.
+  // An alias another key already answers to is not labelled again: an
+  // operator who moves `opus` to a newer row keeps the older key unlabelled,
+  // rather than two keys answering to one name (the alias index keeps only
+  // one of them, silently).
+  const claimed = new Set(
+    Object.values(nextModels).flatMap((entry) => {
+      const name = typeof entry?.alias === "string" ? entry.alias.trim().toLowerCase() : "";
+      return name ? [name] : [];
+    }),
+  );
   for (const [key, entry] of Object.entries(nextModels)) {
     if (!entry || entry.alias !== undefined) {
       continue;
     }
     const slash = key.indexOf("/");
     const alias = slash > 0 ? curatedAliasFor(key.slice(0, slash), key.slice(slash + 1)) : undefined;
-    if (!alias) {
+    if (!alias || claimed.has(alias.trim().toLowerCase())) {
       continue;
     }
+    claimed.add(alias.trim().toLowerCase());
     nextModels[key] = { ...entry, alias };
     mutated = true;
   }
@@ -292,6 +303,117 @@ export function applyModelDefaults(cfg: PlayerOneConfig): PlayerOneConfig {
       defaults: { ...existingAgent, models: nextModels },
     },
   };
+}
+
+type ModelEntries = Record<string, { alias?: string } | undefined>;
+
+function withModelEntries(cfg: PlayerOneConfig, models: ModelEntries): PlayerOneConfig {
+  return {
+    ...cfg,
+    agents: { ...cfg.agents, defaults: { ...cfg.agents?.defaults, models: models as never } },
+  };
+}
+
+/**
+ * `doc` (a config a caller is about to write, built on the loaded config)
+ * without the aliases the catalogue filled in on load: an alias the file did
+ * not hold for that key (`source`, the pre-defaults view) and that is still
+ * the value the loaded config (`loaded`) gave it. What is left is the aliases
+ * someone set, so the filler can re-run on the result and see who claims what.
+ * An alias `sent` (a merge patch's own document) names for a key is always
+ * kept as set, even when it equals the filled value.
+ */
+export function withoutFilledModelAliases(
+  doc: PlayerOneConfig,
+  loaded: PlayerOneConfig | undefined,
+  source: PlayerOneConfig | undefined,
+  sent?: unknown,
+): PlayerOneConfig {
+  const models = doc.agents?.defaults?.models as ModelEntries | undefined;
+  if (!models) {
+    return doc;
+  }
+  const loadedModels = (loaded?.agents?.defaults?.models ?? {}) as ModelEntries;
+  const sourceModels = (source?.agents?.defaults?.models ?? {}) as ModelEntries;
+  const sentModels = ((sent as PlayerOneConfig | undefined)?.agents?.defaults?.models ?? {}) as ModelEntries;
+  let next: ModelEntries | undefined;
+  for (const [key, entry] of Object.entries(models)) {
+    if (
+      entry?.alias === undefined ||
+      sourceModels[key]?.alias !== undefined ||
+      typeof sentModels[key]?.alias === "string" ||
+      entry.alias !== loadedModels[key]?.alias
+    ) {
+      continue;
+    }
+    const { alias: _filled, ...rest } = entry;
+    next ??= { ...models };
+    next[key] = rest;
+  }
+  return next ? withModelEntries(doc, next) : doc;
+}
+
+/**
+ * `cfg` with an alias only on the keys `setIn` gives one: the defaults pass
+ * fills aliases in, and a write must save only what was set (a key written
+ * without an alias is saved without one).
+ */
+export function keepOnlySetModelAliases(cfg: PlayerOneConfig, setIn: PlayerOneConfig): PlayerOneConfig {
+  const models = cfg.agents?.defaults?.models as ModelEntries | undefined;
+  if (!models) {
+    return cfg;
+  }
+  const setModels = (setIn.agents?.defaults?.models ?? {}) as ModelEntries;
+  let next: ModelEntries | undefined;
+  for (const [key, entry] of Object.entries(models)) {
+    if (entry?.alias === undefined || setModels[key]?.alias !== undefined) {
+      continue;
+    }
+    const { alias: _filled, ...rest } = entry;
+    next ??= { ...models };
+    next[key] = rest;
+  }
+  return next ? withModelEntries(cfg, next) : cfg;
+}
+
+/**
+ * The aliases two or more `agents.defaults.models` keys answer to, with the
+ * keys (in config order). The alias index keeps only the last of them, so a
+ * name such as `opus` would silently mean whichever key was written last.
+ */
+export function listModelAliasClashes(cfg: PlayerOneConfig | undefined): Array<{ alias: string; keys: string[] }> {
+  const byName = new Map<string, { alias: string; keys: string[] }>();
+  for (const [key, entry] of Object.entries(cfg?.agents?.defaults?.models ?? {})) {
+    const alias = typeof entry?.alias === "string" ? entry.alias.trim() : "";
+    if (!alias) {
+      continue;
+    }
+    const name = alias.toLowerCase();
+    const found = byName.get(name) ?? { alias, keys: [] };
+    found.keys.push(key);
+    byName.set(name, found);
+  }
+  return [...byName.values()].filter((clash) => clash.keys.length > 1);
+}
+
+/**
+ * The alias clashes `next` has that `previous` did not: the ones a write
+ * introduces. A config that already holds a clash can still be written (to
+ * fix it, or to change something else); a write may not add one.
+ */
+export function findIntroducedModelAliasClashes(params: {
+  previous: PlayerOneConfig | undefined;
+  next: PlayerOneConfig | undefined;
+}): Array<{ path: string; message: string }> {
+  const before = new Set(listModelAliasClashes(params.previous).map((clash) => clash.alias.toLowerCase()));
+  return listModelAliasClashes(params.next)
+    .filter((clash) => !before.has(clash.alias.toLowerCase()))
+    .map((clash) => ({
+      path: `agents.defaults.models.${clash.keys[clash.keys.length - 1]}.alias`,
+      message:
+        `alias "${clash.alias}" is already used by ${clash.keys.slice(0, -1).join(", ")}; ` +
+        `one alias names one model (set alias to "" on the other key to move it)`,
+    }));
 }
 
 export function applyAgentDefaults(cfg: PlayerOneConfig): PlayerOneConfig {

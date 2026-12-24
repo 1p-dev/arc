@@ -18,6 +18,7 @@
  */
 
 import { randomUUID } from "node:crypto";
+import { normalizeStoredLegacyHarnessBindingChange } from "../canon/permission-requests-harness-pool.js";
 import {
   PERMISSION_REQUEST_BELL_AFTER_MS,
   PERMISSION_REQUEST_PENDING_LIMIT,
@@ -264,13 +265,25 @@ type ValidatedPermissionRequest =
 
 async function validatePermissionRequest(
   host: PermissionRequestHost,
-  input: { requesterId: string; targetId?: string; change: unknown; sessionKey?: string },
+  input: {
+    requesterId: string;
+    targetId?: string;
+    change: unknown;
+    sessionKey?: string;
+    /** Restore-only: already normalized via a legacy-pending adapter. */
+    preNormalizedChange?: PermissionRequestChange;
+  },
 ): Promise<ValidatedPermissionRequest> {
-  const normalized = normalizePermissionRequestChange(input.change);
-  if (!normalized.ok) {
-    return { ok: false, reason: normalized.reason };
+  let change: PermissionRequestChange;
+  if (input.preNormalizedChange) {
+    change = input.preNormalizedChange;
+  } else {
+    const normalized = normalizePermissionRequestChange(input.change);
+    if (!normalized.ok) {
+      return { ok: false, reason: normalized.reason };
+    }
+    change = normalized.change;
   }
-  const change = normalized.change;
   const requester = await host.describeAgent(input.requesterId);
   if (!requester) {
     return { ok: false, reason: `there is no agent "${input.requesterId}"` };
@@ -329,7 +342,11 @@ function parsePromptedBy(raw: unknown): PermissionRequestPromptedBy | undefined 
   return { shareId, participantId, name };
 }
 
-function parseStoredPendingRecord(raw: unknown): { record: PermissionRequestRecord; wasApplying: boolean } | undefined {
+function parseStoredPendingRecord(
+  raw: unknown,
+):
+  | { record: PermissionRequestRecord; wasApplying: boolean; legacyAsked?: string; isLegacyHarnessBinding?: boolean }
+  | undefined {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     return undefined;
   }
@@ -359,8 +376,26 @@ function parseStoredPendingRecord(raw: unknown): { record: PermissionRequestReco
   ) {
     return undefined;
   }
+  let change: PermissionRequestChange;
+  let legacyAsked: string | undefined;
+  let isLegacyHarnessBinding = false;
   const normalized = normalizePermissionRequestChange(obj.change);
-  if (!normalized.ok) {
+  if (normalized.ok) {
+    change = normalized.change;
+  } else if (
+    obj.change &&
+    typeof obj.change === "object" &&
+    !Array.isArray(obj.change) &&
+    (obj.change as Record<string, unknown>).kind === "harness-binding"
+  ) {
+    const legacy = normalizeStoredLegacyHarnessBindingChange(obj.change as Record<string, unknown>);
+    if (!legacy.ok) {
+      return undefined;
+    }
+    change = legacy.change;
+    legacyAsked = legacy.legacyAsked;
+    isLegacyHarnessBinding = true;
+  } else {
     return undefined;
   }
   const reason = typeof obj.reason === "string" && obj.reason.trim() ? obj.reason.trim().slice(0, 500) : undefined;
@@ -374,7 +409,7 @@ function parseStoredPendingRecord(raw: unknown): { record: PermissionRequestReco
       requesterName,
       targetId,
       targetName,
-      change: normalized.change,
+      change,
       question,
       asked,
       ...(reason ? { reason } : {}),
@@ -385,6 +420,8 @@ function parseStoredPendingRecord(raw: unknown): { record: PermissionRequestReco
       expiresAtMs,
     },
     wasApplying,
+    ...(legacyAsked ? { legacyAsked } : {}),
+    ...(isLegacyHarnessBinding ? { isLegacyHarnessBinding: true } : {}),
   };
 }
 
@@ -422,7 +459,7 @@ export async function restorePendingPermissionRequests(
       droppedInvalid = true;
       continue;
     }
-    const { record, wasApplying } = parsed;
+    const { record, wasApplying, legacyAsked, isLegacyHarnessBinding } = parsed;
     if (
       record.createdAtMs > now ||
       record.expiresAtMs < record.createdAtMs ||
@@ -441,6 +478,7 @@ export async function restorePendingPermissionRequests(
         targetId: record.targetId,
         change: record.change,
         sessionKey: record.sessionKey,
+        ...(isLegacyHarnessBinding ? { preNormalizedChange: record.change } : {}),
       });
     } catch (error) {
       // Never let one failing restore validation abort gateway boot: refuse
@@ -456,14 +494,26 @@ export async function restorePendingPermissionRequests(
       continue;
     }
     const expected = buildQuestionAndAsked(checked.requester, checked.target, checked.change);
-    if (
-      record.question !== expected.question ||
-      record.asked !== expected.asked ||
-      record.requesterName !== checked.requester.name ||
-      record.targetName !== checked.target.name
-    ) {
+    const selfTarget = checked.target.id === checked.requester.id;
+    const legacyExpected = legacyAsked
+      ? {
+          question: selfTarget
+            ? `${checked.requester.name} asks to ${legacyAsked}`
+            : `${checked.requester.name} asks to let ${checked.target.name} ${legacyAsked}`,
+          asked: selfTarget ? legacyAsked : `let ${checked.target.name} ${legacyAsked}`,
+        }
+      : undefined;
+    const textMatches =
+      (record.question === expected.question && record.asked === expected.asked) ||
+      (legacyExpected !== undefined &&
+        record.question === legacyExpected.question &&
+        record.asked === legacyExpected.asked);
+    if (!textMatches || record.requesterName !== checked.requester.name || record.targetName !== checked.target.name) {
       droppedInvalid = true;
       continue;
+    }
+    if (legacyExpected && record.question !== expected.question) {
+      droppedInvalid = true;
     }
     const verifiedRecord: PermissionRequestRecord = {
       ...record,

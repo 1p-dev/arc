@@ -9,8 +9,8 @@
  * signature's keyid (`key_mismatch` otherwise, finding 2). The signer's key
  * then picks the one row it belongs to (finding 1). Every way of not being on
  * the roster (unknown key, unknown share, removed member, a share this side
- * left) answers the same 401 `not_on_roster`; only after identity is proved do
- * the state refusals speak.
+ * left or is still asking to join) answers the same 401 `not_on_roster`; only
+ * after identity is proved do the state refusals speak.
  */
 
 import { authenticateA2aSignedRequest } from "../a2a/signed-request-auth.js";
@@ -112,6 +112,11 @@ async function authorize(request: ShareMemberRequest, verb: ShareMemberVerb | nu
   const { share, sender } = resolved;
   // A share this side left, was removed from or refused: the same answer as a stranger.
   if (share.state === "left" || share.state === "removed" || share.state === "refused") {
+    return notOnRoster();
+  }
+  // A member's requests need an active membership. While this side asks to join, a roster it still holds names nobody:
+  // only the owner's roster is let in, which is what answers the ask.
+  if (share.role === "member" && share.state === "asked" && !(verb === "roster" && share.ownerKeyId === keyId)) {
     return notOnRoster();
   }
   const state = shareStateAt(share, request.now?.() ?? Date.now());

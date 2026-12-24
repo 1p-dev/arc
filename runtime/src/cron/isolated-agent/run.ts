@@ -16,6 +16,7 @@ import { resolveContextTokensForModel } from "../../agents/context.js";
 import { resolveCronStyleNow } from "../../agents/current-time.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../../agents/defaults.js";
 import { resolveFastModeState } from "../../agents/fast-mode.js";
+import { readOnlyHarnessArcCheckAsync } from "../../agents/harness-permissions/index.js";
 import { resolveNestedAgentLane } from "../../agents/lanes.js";
 import { loadModelCatalog } from "../../agents/model-catalog.js";
 import {
@@ -313,6 +314,19 @@ export async function runCronIsolatedAgentTurn(params: {
     return {
       status: "error",
       error: `cron isolated run cannot run imported agent "${agentId}" locally`,
+    };
+  }
+  const arcCheck = await readOnlyHarnessArcCheckAsync(agentId);
+  if (!arcCheck.allowed) {
+    return {
+      status: "error",
+      error: arcCheck.error,
+      ...(arcCheck.code === "harness_read_only_unsupported"
+        ? {
+            errorKind: "read-only-agent" as const,
+            readOnlyAgent: { agentId: arcCheck.agentId, codingApp: arcCheck.codingApp },
+          }
+        : {}),
     };
   }
   const agentCfg = buildCronAgentDefaultsConfig({
@@ -779,6 +793,11 @@ export async function runCronIsolatedAgentTurn(params: {
       sessionKey: agentSessionKey,
       verboseLevel: resolvedVerboseLevel,
     });
+    // A webhook's reader can't be told.
+    const undeliveredTarget = params.job.delivery?.mode === "webhook" ? {} : undefined;
+    const answerTarget = deliveryRequested
+      ? { channel: resolvedDelivery.channel, to: resolvedDelivery.to, accountId: resolvedDelivery.accountId }
+      : undeliveredTarget;
     const messageChannel = resolvedDelivery.channel;
     // Per-job payload.fallbacks takes priority over agent-level fallbacks.
     const payloadFallbacks =
@@ -1000,6 +1019,7 @@ export async function runCronIsolatedAgentTurn(params: {
             // what that person gets in their own chat and nothing more.
             bashElevated: cronElevation.defaults,
             messageChannel,
+            answerTarget,
             agentAccountId: resolvedDelivery.accountId,
             sessionFile,
             agentDir,
@@ -1012,6 +1032,7 @@ export async function runCronIsolatedAgentTurn(params: {
             model: modelOverride,
             isFallbackRetry,
             resumeFailedTurn: isFallbackRetry && turnPersisted,
+            callerHasFallbacks: (payloadFallbacks?.length ?? 0) > 0,
             // Inside the walk: an agent's own model switch moves this turn.
             acceptsModelSwitch: true,
             onTurnPersisted: () => {

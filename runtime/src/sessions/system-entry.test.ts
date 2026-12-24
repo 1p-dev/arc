@@ -3,9 +3,11 @@ import {
   formatSystemEntryText,
   normalizeSystemEntryMeta,
   SYSTEM_ENTRY_MEMORY_POLICY,
+  SYSTEM_ENTRY_ROLE_POLICY,
   SYSTEM_ENTRY_TYPE_VALUES,
   SYSTEM_EVENT_TEXT_PREFIX,
   systemEntryMemoryPolicy,
+  systemEntryModelRole,
   systemForwardingPolicy,
 } from "./system-entry.js";
 
@@ -174,5 +176,56 @@ describe("SYSTEM_ENTRY_MEMORY_POLICY", () => {
     expect(systemEntryMemoryPolicy("agent-turn-context")).toBe("omit");
     expect(systemEntryMemoryPolicy("retired-kind")).toBeUndefined();
     expect(systemEntryMemoryPolicy(undefined)).toBeUndefined();
+  });
+});
+
+describe("SYSTEM_ENTRY_ROLE_POLICY", () => {
+  it("declares every type in the catalogue and nothing else", () => {
+    expect(Object.keys(SYSTEM_ENTRY_ROLE_POLICY).toSorted()).toEqual([...SYSTEM_ENTRY_TYPE_VALUES].toSorted());
+  });
+
+  it("lets only the types that carry nobody else's words out in the system role", () => {
+    // A type joins this list with a reason in the table: what its text can hold, and who chooses it.
+    expect(SYSTEM_ENTRY_TYPE_VALUES.filter((type) => SYSTEM_ENTRY_ROLE_POLICY[type] === "system").toSorted()).toEqual([
+      "a2a-undelivered",
+      "abort",
+      "agent-turn-context",
+      "browser-control-request",
+      "browser-handback",
+      "cli-watchdog",
+      "compaction",
+      "compaction-warning",
+      "connection-setup",
+      "context-notice",
+      "disk-safeguard",
+      "harness-model",
+      "inline-user-turn-rejected",
+      "job-cancelled-stop",
+      "mode-change",
+      "post-compaction-check",
+      "pre-compaction-check",
+      "run-incomplete",
+      "session-input-failed",
+      "team-chat-guidance",
+      "tool-call-recovery",
+      "tool-guard",
+      "user-prompt-answer-unverified",
+      "worker-cancelled",
+      "worker-resumed",
+    ]);
+  });
+
+  it("keeps a phone call's entry out of it, which names the caller as the phone provider did", () => {
+    expect(systemEntryModelRole({ type: "mode-change", data: { transport: "telephony" } })).toBe("user");
+    expect(systemEntryModelRole({ type: "mode-change", data: { transport: "webrtc" } })).toBe("system");
+    expect(systemEntryModelRole({ type: "mode-change" })).toBe("system");
+  });
+
+  it("lets a turn's own context out in it for its rules alone", () => {
+    expect(systemEntryModelRole({ type: "agent-turn-context", data: { part: "rules" } })).toBe("system");
+    expect(systemEntryModelRole({ type: "agent-turn-context", data: { part: "quoted" } })).toBe("user");
+    // Written before there were two parts, or with one nobody knows.
+    expect(systemEntryModelRole({ type: "agent-turn-context" })).toBe("user");
+    expect(systemEntryModelRole({ type: "agent-turn-context", data: { part: "other" } })).toBe("user");
   });
 });

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { QueuedSessionInput } from "../../agents/session-input/types.js";
+import { ACCOUNT_PIN_SOURCE_NOT_STATED } from "../../config/sessions/account-pin-source.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import type { GatewayRequestContext } from "./types.js";
 
@@ -125,5 +126,24 @@ describe("createComposerSessionSettingsApplier", () => {
       fastMode: true,
     });
     expect(state.broadcasts[0]?.payload).not.toHaveProperty("phase");
+  });
+
+  it("refuses a queued patch that states who chose a pinned account, and writes nothing", async () => {
+    const before = structuredClone(state.entry);
+    const applier = createComposerSessionSettingsApplier({
+      getGatewayContext: () => makeContext(),
+      loadGatewayModelCatalog: async () => [],
+    });
+    const item = {
+      id: "item-2",
+      sessionKey: "agent:manager:subagent:a2a-plan",
+      itemKind: "session-settings",
+      patch: { model: "anthropic/claude-fable-5-2@anthropic:d1", accountPinSource: "spawn" },
+    } as unknown as QueuedSessionInput;
+
+    const outcome = await applier(item, new AbortController().signal);
+    expect(outcome).toEqual({ failed: ACCOUNT_PIN_SOURCE_NOT_STATED });
+    expect(state.broadcasts).toHaveLength(0);
+    expect(state.entry).toEqual(before);
   });
 });

@@ -89,6 +89,18 @@ function lines(row: LockRow, notice: LockNotice): { text: string; uiMessage: str
   }
 }
 
+/** What a session is told of locks that were passed on because it could not be told they were its own. */
+export function passedOnLockText(resources: readonly string[]): string {
+  const names = resources.map((resource) => JSON.stringify(resource)).join(", ");
+  const one = resources.length === 1;
+  const again = one ? `lock(action:"wait", resource:${names})` : 'lock(action:"wait") for each';
+  return (
+    `The ${one ? "lock" : "locks"} ${names} came free for you while you could not be reached, so ` +
+    `${one ? "it was" : "they were"} passed on. You do not hold ${one ? "it" : "them"} and no longer wait for ` +
+    `${one ? "it" : "them"}. If you still need ${one ? "it" : "them"}, queue again with ${again}.`
+  );
+}
+
 /** The delivery for one owed notice. */
 export function lockNoticeDelivery(row: LockRow, notice: LockNotice): DeliverSessionInputParams {
   const { text, uiMessage } = lines(row, notice);

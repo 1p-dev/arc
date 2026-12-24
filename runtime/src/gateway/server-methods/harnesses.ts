@@ -205,15 +205,18 @@ const setSetting: GatewayRequestHandler = async ({ params, respond, client }) =>
     return;
   }
 
-  // Unified binding fields (D-1203): poolId, routingProfile (Mode 1), defaultMachineId (Mode 2).
-  // Global harness bindings alter payer/routing/machine boundaries across sessions, so direct RPC
+  // Ignore the removed installation-wide defaultMachineId field for older clients without writing anything.
+  const hasIgnoredDefaultMachineId = "defaultMachineId" in params && params.defaultMachineId !== undefined;
+  if (hasIgnoredDefaultMachineId) {
+    log.debug(`evt=harness-default-machine-ignored harness=${harness} reason=removed`);
+  }
+
+  // Unified binding fields (D-1203): poolId, routingProfile (Mode 1), quotaHoldPercent (Mode 2).
+  // Global harness bindings alter payer/routing/quota boundaries across sessions, so direct RPC
   // mutations require trusted operator provenance (`isOperatorCaller`); agents request binding
   // changes via a `harness-binding` operator confirmation card (`harness_pools` action="set").
   const hasBindingPatch =
-    params.poolId !== undefined ||
-    params.routingProfile !== undefined ||
-    params.defaultMachineId !== undefined ||
-    params.quotaHoldPercent !== undefined;
+    params.poolId !== undefined || params.routingProfile !== undefined || params.quotaHoldPercent !== undefined;
   if (hasBindingPatch) {
     if (!isOperatorCaller(client)) {
       respond(
@@ -225,7 +228,7 @@ const setSetting: GatewayRequestHandler = async ({ params, respond, client }) =>
         },
         errorShape(
           ErrorCodes.INVALID_REQUEST,
-          `Changing ${definition.displayName}'s pool, routing profile, or default machine requires the operator's own connection or approval on a confirmation card.`,
+          `Changing ${definition.displayName}'s pool, routing profile, or quota hold requires the operator's own connection or approval on a confirmation card.`,
         ),
       );
       return;
@@ -277,32 +280,6 @@ const setSetting: GatewayRequestHandler = async ({ params, respond, client }) =>
         return;
       }
     }
-    let defaultMachineId: string | null | undefined;
-    if ("defaultMachineId" in params && params.defaultMachineId !== undefined) {
-      if (definition.transportMode !== "machine-signed-in") {
-        respond(
-          false,
-          undefined,
-          errorShape(
-            ErrorCodes.INVALID_REQUEST,
-            `${definition.displayName} runs in endpoint-routed mode and does not use defaultMachineId.`,
-          ),
-        );
-        return;
-      }
-      if (params.defaultMachineId === null || params.defaultMachineId === "") {
-        defaultMachineId = null;
-      } else if (typeof params.defaultMachineId === "string" && params.defaultMachineId.trim().length <= 200) {
-        defaultMachineId = params.defaultMachineId.trim();
-      } else {
-        respond(
-          false,
-          undefined,
-          errorShape(ErrorCodes.INVALID_REQUEST, "harnesses.settings.set: invalid defaultMachineId"),
-        );
-        return;
-      }
-    }
     let quotaHoldPercent: number | null | undefined;
     if ("quotaHoldPercent" in params && params.quotaHoldPercent !== undefined) {
       if (definition.transportMode !== "machine-signed-in") {
@@ -338,7 +315,6 @@ const setSetting: GatewayRequestHandler = async ({ params, respond, client }) =>
       const updated = writeHarnessBinding(harness, {
         ...(poolId !== undefined ? { poolId } : {}),
         ...(routingProfile !== undefined ? { routingProfile } : {}),
-        ...(defaultMachineId !== undefined ? { defaultMachineId } : {}),
         ...(quotaHoldPercent !== undefined ? { quotaHoldPercent } : {}),
       });
       // Optional reporting/connectors setting alongside binding fields.
@@ -348,7 +324,7 @@ const setSetting: GatewayRequestHandler = async ({ params, respond, client }) =>
         writeHarnessSetting(harness, setting, value);
       }
       log.info(
-        `evt=harness-binding-set harness=${harness} mode=${definition.transportMode} pool=${updated.poolId ?? "-"} profile=${updated.routingProfile ?? "-"} machine=${updated.defaultMachineId ?? "-"} quotaHoldPercent=${updated.quotaHoldPercent ?? DEFAULT_MACHINE_QUOTA_HOLD_PERCENT} by=operator`,
+        `evt=harness-binding-set harness=${harness} mode=${definition.transportMode} pool=${updated.poolId ?? "-"} profile=${updated.routingProfile ?? "-"} quotaHoldPercent=${updated.quotaHoldPercent ?? DEFAULT_MACHINE_QUOTA_HOLD_PERCENT} by=operator`,
       );
       respond(
         true,
@@ -358,7 +334,6 @@ const setSetting: GatewayRequestHandler = async ({ params, respond, client }) =>
           transportMode: definition.transportMode,
           ...(updated.poolId ? { poolId: updated.poolId } : {}),
           ...(updated.routingProfile ? { routingProfile: updated.routingProfile } : {}),
-          ...(updated.defaultMachineId ? { defaultMachineId: updated.defaultMachineId } : {}),
           ...(definition.transportMode === "machine-signed-in"
             ? { quotaHoldPercent: updated.quotaHoldPercent ?? DEFAULT_MACHINE_QUOTA_HOLD_PERCENT }
             : {}),
@@ -371,10 +346,15 @@ const setSetting: GatewayRequestHandler = async ({ params, respond, client }) =>
     return;
   }
 
+  if (hasIgnoredDefaultMachineId && params.setting === undefined && params.value === undefined) {
+    respond(true, { ok: true, harness, transportMode: definition.transportMode }, undefined);
+    return;
+  }
+
   const setting = SETTINGS.find((one) => one === params.setting);
   const value = SETTING_VALUES.find((one) => one === params.value);
   const problem = !setting
-    ? "harnesses.settings.set needs setting: reporting or connectors (or poolId, routingProfile, defaultMachineId)"
+    ? "harnesses.settings.set needs setting: reporting or connectors (or poolId, routingProfile, quotaHoldPercent)"
     : !value
       ? "harnesses.settings.set needs value: on, off, or default"
       : setting === "reporting" && !("off" in definition.reporting)

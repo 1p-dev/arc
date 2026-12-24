@@ -685,9 +685,9 @@ const OPS_NEIGHBOURS_THAT_ASK = [
 ];
 
 /**
- * Text the guard once blanked as data though a shell runs it, each run in bash with an argv-printing `rm` (21 Dec
- * 2026): a process substitution a shell reads, a `case` block piped to a shell, an arithmetic `<<` read as a
- * here-document that hid real lines, and an assigning `${…:=…}` in an expanded body or a double-quoted argument.
+ * Text a shell runs, which the guard reads as code: a process substitution a shell reads, a `case` block piped to a
+ * shell, the lines after an arithmetic `<<` (a shift, not a here-document), and an assigning `${…:=…}` in an expanded
+ * body or a double-quoted argument.
  */
 const SHELL_FED_DATA = [
   "bash <(cat <<'EOF'\nrm -rf /tmp/v\nEOF\n)",
@@ -701,6 +701,22 @@ const SHELL_FED_DATA = [
   "S=; : <<EOF\n${S:=-r}\nEOF\n(echo ok)\nrm -f $S zz",
   'S=; echo "${!r:=-r}"; rm -f $S zz',
   'S=; echo "${S=-r}"; (echo ok); rm -f $S zz',
+  // A default with a space, a substitution or quotes in it sets the name too.
+  'S=; echo "${S:=$(echo -r)}"; (echo ok); rm -f $S zz',
+  'S=; echo "${S:=-r -v}"; (echo ok); rm -f $S zz',
+  'S=; echo "${S:=$(echo -r)}"; rm -f $S zz',
+  "S=; : <<EOF\n${S:=-r -v}\nEOF\n(echo ok)\nrm -f $S zz",
+  'S=; echo "${S:="-r"}"; rm -f $S zz',
+  // `=` sets only an unset name; the guard reads it like `:=` and does not work out which applies.
+  'S=; echo "${S=-r -v}"; (echo ok); rm -f $S zz',
+  // So does one behind a subscript; an indirect one can set any name.
+  'T=; i=0; echo "${T[$i]:=-r -v}"; (echo ok); rm -f $T zz',
+  'S=; echo "${!r:=-r -v}"; (echo ok); rm -f $S zz',
+  "S=; : <<EOF\n${!r:=-r -v}\nEOF\n(echo ok)\nrm -f $S zz",
+  // The rule for an indirect name: it can set any name, so no name on the line is pinned, `LOG` included.
+  'LOG=/tmp/a.log; for v in A B; do : "${!v:=not set}"; done; rm -f "$LOG"',
+  // A substitution in the subscript is code.
+  'echo "${T[$(rm -rf /tmp/v)]:=a b}"',
 ];
 
 /** Ordinary lines beside those shapes that still run with no confirm. */
@@ -723,6 +739,11 @@ const SHELL_FED_NEIGHBOURS_THAT_PASS = [
   "echo \"${A:=$(echo 'rm -rf note')}\"",
   "cat > n.md <<EOF\n${A:=$(echo 'rm -rf note')}\nEOF",
   'echo "${A:=rm -rf /tmp/v}"',
+  // A default sets only its own name; another name keeps its plain value.
+  'LOG=/tmp/a.log; echo "${MSG:=not set}"; (echo ok); rm -f "$LOG"',
+  'LOG=/tmp/a.log; printf "${MSG:=not set}"; (echo ok); rm -f "$LOG"',
+  'LOG=/tmp/a.log; cat > t.txt <<EOF\n${TITLE:=My app}\nEOF\n(echo ok); rm -f "$LOG"',
+  'LOG=/tmp/a.log; i=0; cat > t.txt <<EOF\n${T[$i]:=My app}\nEOF\n(echo ok); rm -f "$LOG"',
 ];
 
 describe("a recursive forced delete, for the agent-confirm gate", () => {

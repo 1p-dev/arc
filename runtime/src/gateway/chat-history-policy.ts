@@ -2,6 +2,7 @@ import { isSilentReplyText, SILENT_REPLY_TOKEN } from "../auto-reply/tokens.js";
 import { isPlayerOneAiModel, isPlayerOneTrialAccount } from "../canon/player-one-plans.js";
 import { HARNESS_TURN_USAGE_FIELD, readHarnessTurnUsage } from "../sessions/harness-turn-usage.js";
 import { isAssistantMessageHidden } from "../sessions/message-display.js";
+import { PLAYED_SOUND_KEY } from "../sessions/played-sound-key.js";
 import { stripInlineDirectiveTagsForDisplay } from "../utils/directive-tags.js";
 import { stripEnvelopeFromMessages } from "./chat-sanitize.js";
 import { getMaxChatHistoryMessagesBytes } from "./server-constants.js";
@@ -51,6 +52,10 @@ function sanitizeChatHistoryContentBlock(block: unknown): { block: unknown; chan
   }
   if ("thinkingSignature" in entry) {
     delete entry.thinkingSignature;
+    changed = true;
+  }
+  if (PLAYED_SOUND_KEY in entry) {
+    delete entry[PLAYED_SOUND_KEY];
     changed = true;
   }
   if (entry.type === "image" && typeof entry.data === "string") {

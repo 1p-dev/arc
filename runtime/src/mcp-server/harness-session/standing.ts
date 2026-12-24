@@ -98,6 +98,7 @@ export function readHarnessSessionStanding(
           agentId: principal.agentId,
           harness: validHarnessTarget.harness,
           placeKind: validHarnessTarget.place.kind,
+          ...(validHarnessTarget.place.kind === "sidekick" ? { nodeId: validHarnessTarget.place.nodeId } : {}),
           cfg,
         });
       if (!ordinaryAllowed) {

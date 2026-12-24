@@ -42,7 +42,13 @@ vi.mock("../logging/subsystem.js", () => {
   return { createSubsystemLogger: () => makeLogger() };
 });
 
-import { closePlaywrightBrowserConnection, getPageForTargetId, listPagesViaPlaywright } from "./pw-session.js";
+import { withAgentBrowserExecution, withBrowserAgentCall } from "./agent-activity.js";
+import {
+  closePlaywrightBrowserConnection,
+  forceDisconnectPlaywrightForTarget,
+  getPageForTargetId,
+  listPagesViaPlaywright,
+} from "./pw-session.js";
 
 const attachTimeoutError = () =>
   new Error("browserType.connectOverCDP: Timeout 9000ms exceeded.\nCall log:\n  - <ws connecting>\n  - <ws connected>");
@@ -183,5 +189,31 @@ describe("attach recovery when a page blocks the connection", () => {
 
     await expect(listPagesViaPlaywright({ cdpUrl: freshCdpUrl() })).rejects.toThrow(/connectOverCDP/);
     expect(hoisted.logLines.some((l) => l.message.includes("evt=browser.attach.probe_failed"))).toBe(true);
+  });
+
+  it("logs a connection dropped on purpose with its profile, reason and running calls, and no page address", async () => {
+    const cdpUrl = freshCdpUrl();
+    hoisted.connectOverCDP.mockResolvedValue(fakeBrowser());
+    await withAgentBrowserExecution("agent:main:chat-a", () =>
+      withBrowserAgentCall("Player-One", cdpUrl, async () => {
+        await getPageForTargetId({ cdpUrl });
+        hoisted.logLines.length = 0;
+        await forceDisconnectPlaywrightForTarget({ cdpUrl, reason: "evaluate aborted" });
+      }),
+    );
+
+    expect(hoisted.logLines).toEqual([
+      {
+        level: "warn",
+        message:
+          'evt=browser.connection.dropped profile="player-one" reason="evaluate aborted" session=agent:main:chat-a runningCalls=1',
+      },
+    ]);
+    expect(hoisted.logLines[0]?.message).not.toContain("example.test");
+  });
+
+  it("logs nothing when there is no connection to drop", async () => {
+    await forceDisconnectPlaywrightForTarget({ cdpUrl: freshCdpUrl(), reason: "evaluate aborted" });
+    expect(hoisted.logLines).toEqual([]);
   });
 });

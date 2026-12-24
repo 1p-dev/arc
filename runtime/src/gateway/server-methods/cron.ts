@@ -4,6 +4,7 @@ import {
   makerStampAfterEdit,
   parentJobsAfterEdit,
   patchReshapesJob,
+  readOnlyCronJobCheckAsync,
 } from "../../agents/harness-permissions/index.js";
 import { loadConfig } from "../../config/config.js";
 import { checkCronDeliveryResolvable } from "../../cron/delivery-preflight.js";
@@ -62,6 +63,19 @@ function respondIfCronParamRefusal(err: unknown, respond: RespondFn): boolean {
   }
   respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, err.message));
   return true;
+}
+
+async function readOnlyCronJobRefusal(
+  cfg: ReturnType<typeof loadConfig>,
+  job: Pick<CronJobCreate, "agentId" | "payload" | "sessionKey" | "sessionTarget">,
+): Promise<string | undefined> {
+  const check = await readOnlyCronJobCheckAsync({
+    primaryAgentId: job.agentId?.trim() || resolveDefaultAgentId(cfg),
+    sessionTarget: job.sessionTarget,
+    sessionKey: job.sessionKey,
+    payloadKind: job.payload.kind,
+  });
+  return check.allowed ? undefined : check.error;
 }
 
 /**
@@ -419,6 +433,11 @@ export const cronHandlers: GatewayRequestHandlers = {
     // receive a delivery, posts back into the person's web chat it was made in,
     // and otherwise keeps its answers in its run history.
     const cfg = loadConfig();
+    const readOnlyRefusal = await readOnlyCronJobRefusal(cfg, jobCreate);
+    if (readOnlyRefusal) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, readOnlyRefusal));
+      return;
+    }
     const deliveryPreflight = await checkCronDeliveryResolvable({
       cfg,
       agentId: jobCreate.agentId?.trim() || resolveDefaultAgentId(cfg),
@@ -446,7 +465,10 @@ export const cronHandlers: GatewayRequestHandlers = {
     // three different jobs were indistinguishable from three about one. That is
     // how the v0.3.193 shakedown read a run's adds and updates as a single
     // mislabelled action (N10, which does not otherwise reproduce).
-    context.logGateway.info(`cron: job created ${job.id}`, { jobId: job.id, schedule: jobCreate.schedule });
+    context.logGateway.info(`cron: job created ${job.id}`, {
+      jobId: job.id,
+      schedule: jobCreate.schedule,
+    });
     respond(true, job, undefined);
   },
   "cron.update": async ({ params, respond, context, client }) => {
@@ -562,7 +584,11 @@ export const cronHandlers: GatewayRequestHandlers = {
     }
     if (patchReshapesJob(patch)) {
       const current = (await context.cron.list({ includeDisabled: true })).find((entry) => entry.id === jobId);
-      const makerStamp = makerStampAfterEdit({ operatorCaller, editorSessionKey: p.makerSessionKey, patch });
+      const makerStamp = makerStampAfterEdit({
+        operatorCaller,
+        editorSessionKey: p.makerSessionKey,
+        patch,
+      });
       if (makerStamp !== "keep") {
         patch.makerSessionKey = makerStamp === "clear" ? undefined : makerStamp.set;
       }
@@ -570,7 +596,10 @@ export const cronHandlers: GatewayRequestHandlers = {
         operatorCaller,
         operatorSavedWords: typeof writtenStamp === "object",
         editorJobs: { scheduledJobs: p.parentJobs, scheduledJobMakers: p.parentJobMakers },
-        currentParents: { scheduledJobs: current?.parentJobs, scheduledJobMakers: current?.parentJobMakers },
+        currentParents: {
+          scheduledJobs: current?.parentJobs,
+          scheduledJobMakers: current?.parentJobMakers,
+        },
         patch,
       });
       if (lineage !== "keep") {
@@ -587,6 +616,11 @@ export const cronHandlers: GatewayRequestHandlers = {
         : undefined;
       if (targetRefusal) {
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, targetRefusal));
+        return;
+      }
+      const readOnlyRefusal = merged ? await readOnlyCronJobRefusal(loadConfig(), merged) : undefined;
+      if (readOnlyRefusal) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, readOnlyRefusal));
         return;
       }
     }

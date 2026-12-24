@@ -83,7 +83,11 @@ describe("a message steered into a running turn and a halt", () => {
   it("asks to lift the halt for the session that sent it", () => {
     runningTurn();
     expect(steer(fromLead)).toBe(true);
-    expect(liftSessionHalt).toHaveBeenCalledExactlyOnceWith({ sessionKey: WORKER, from: { sessionKey: LEAD } });
+    expect(liftSessionHalt).toHaveBeenCalledExactlyOnceWith({
+      sessionKey: WORKER,
+      from: { sessionKey: LEAD },
+      queuedAt: fromLead.createdAt,
+    });
   });
 
   it("asks nothing when the message was not steered", () => {

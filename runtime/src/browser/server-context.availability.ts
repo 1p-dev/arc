@@ -466,6 +466,20 @@ export function createProfileAvailability({
     // socket, and until they were consulted here the runtime told operators to
     // reset the profile of a browser it had launched itself (#737).
     const previousRunning = profileState.running;
+    // The same second look the HTTP probe gets (#625): one short websocket miss
+    // on a browser we hold a live handle for is a busy browser or a stalled
+    // gateway, not a dead one. On mai (21 Dec, 19:34-19:50) eight of fourteen
+    // restarts were this single miss. A process that has exited skips the
+    // look and is replaced at once; one still silent after it is replaced.
+    if (previousRunning && profile.cdpIsLoopback && isRunningProcessAlive(previousRunning)) {
+      if (await isReachable(PROFILE_TRACKED_HTTP_RECHECK_TIMEOUT_MS)) {
+        return;
+      }
+      log.warn(
+        `evt=browser.unreachable profile="${profile.name}" pid=${previousRunning.pid} ` +
+          `recheckMs=${PROFILE_TRACKED_HTTP_RECHECK_TIMEOUT_MS} note=process alive, devtools websocket silent; replacing`,
+      );
+    }
     if (previousRunning) {
       await stopOwnedRunning(previousRunning);
       if (getProfileState().running === previousRunning) {

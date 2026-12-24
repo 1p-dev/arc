@@ -19,6 +19,7 @@ import {
 } from "../../gateway/inline-user-turn-limit.js";
 import { ensureSessionInputTarget } from "../../gateway/session-input-target.js";
 import {
+  isSessionHalted,
   liftSessionHalt,
   resolveTurnSenderSession,
   sessionKeyWaitsForReset,
@@ -38,6 +39,7 @@ import { lockGrantClaimId } from "../../locks/notice.js";
 import { isLockClaimHeld } from "../../locks/store.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import {
+  buildLargeTranscriptReferenceMessage,
   completeWorkspaceAttachmentPreparation,
   failWorkspaceAttachmentPreparation,
   prepareWorkspaceAttachmentInput,
@@ -53,7 +55,6 @@ import {
 } from "../../sessions/chat-attachment-manifest-codec.js";
 import { readClientMessageId } from "../../sessions/client-message-id.js";
 import { isToolsLoadContinuationInputProvenance, type InputProvenance } from "../../sessions/input-provenance.js";
-import { isTeamExcludedSessionKey, leadKeyOf } from "../../sessions/session-lineage.js";
 import { buildTeamChatGuidanceSystemEntry } from "../../sessions/team-chat.js";
 import { openTranscriptSync } from "../../sessions/transcript-file.js";
 import { readMidTurnClientMessageId } from "../../sessions/transcript-records.js";
@@ -71,13 +72,17 @@ import { checkQueuedSteerUserPromptAnswer } from "../tools/user-prompt-answer-ch
 import { readTurnUseContextOfRun } from "../turn-use-context-of-run.js";
 import { runInTurnUseScope } from "../turn-use-scope.js";
 import { createHarnessPromptMark } from "./drain-hold.js";
+import { leadToTell } from "./lead-to-tell.js";
+import { passedOnLockChatText, passedOnLockLeadNotice, passedOnLockOf } from "./lock-grant-notice.js";
 import { SessionInputTurnFailedError } from "./outage-retry.js";
 import { createGatewayPreHaltGuard } from "./pre-halt.js";
 import { applyQueuedMessageLateness, logQueuedMessageLate, queuedMessageSenderKey } from "./queued-message-lateness.js";
 import { runNoticeFailureLeadNotice, senderNoticeFor } from "./sender-notice.js";
 import {
   createSessionInputDeliveryService,
+  SessionInputHeldByHaltError,
   SessionInputPersistenceRepairError,
+  type SessionInputPreHaltGuard,
   type SessionInputSteerCallbacks,
 } from "./service.js";
 import { createSessionInputQueueStore, isHarnessPromptPending, type SessionInputQueueStore } from "./store.js";
@@ -94,6 +99,7 @@ import {
   type SessionInputStreamGate,
   hasTrustedOwnerTurnAuthorization,
   hasTrustedSteerProvenance,
+  isOperatorQueuedMessage,
   resolveSessionInputRunDispatchId,
   SessionInputTargetNotFoundError,
   toInputSystemEntry,
@@ -136,6 +142,8 @@ type RunSessionInputTurnFromStoredAuthority = (
   uiResponse?: unknown,
   /** The row's owner-connection pool stamp (`poolOverrideAuthorized`): its `sessionOverrides` pool may apply. */
   poolOverrideAuthorized?: true,
+  /** The operator's own connection queued this message (`isOperatorQueuedMessage`): its turn's origin is the operator's. */
+  operatorQueuedMessage?: true,
 ) => ReturnType<RunSessionInputTurn>;
 
 type Logger = {
@@ -528,10 +536,54 @@ function engramHealthCheckQueueId(item: QueuedSessionInput): string | undefined 
  * manager's message joined that turn. Best effort: a lift that fails leaves the
  * session marked halted, which its stop notice already says it is.
  */
-function liftHaltForSteeredInput(sessionKey: string, input: Parameters<typeof resolveTurnSenderSession>[0]): void {
+function liftHaltForSteeredInput(
+  sessionKey: string,
+  input: Parameters<typeof resolveTurnSenderSession>[0],
+  queuedAt: number,
+): void {
   const from = resolveTurnSenderSession(input);
   if (from) {
-    void liftSessionHalt({ sessionKey, from: { sessionKey: from } }).catch(() => undefined);
+    void liftSessionHalt({ sessionKey, from: { sessionKey: from }, queuedAt }).catch(() => undefined);
+  }
+}
+
+/**
+ * Lift the halt a queued message may lift before its turn is dispatched. The turn's own lifecycle start lifts it too,
+ * but only once that start is saved, and by then a coding harness's turn may already have asked for its endpoint key,
+ * which a halted session is refused: its lead's first message was lost, and the second one worked. Who lifts it stays
+ * `liftsHalt`'s to decide: the session the message is from, or the operator for a row their own connection queued. A
+ * halt newer than the message is not its to lift, which the lift judges as it writes the row. Throws when the row
+ * cannot be written, so the message is tried again.
+ *
+ * Called last before the dispatch, so a message whose turn cannot be prepared, or that is cancelled, resumes nothing.
+ */
+async function liftHaltBeforeTurn(sessionKey: string, item: QueuedSessionInput): Promise<void> {
+  const input = item.payload.input;
+  if (input.kind !== "user" || !isSessionHalted(sessionKey)) {
+    return;
+  }
+  const sender = resolveTurnSenderSession(input);
+  if (sender) {
+    await liftSessionHalt({ sessionKey, from: { sessionKey: sender }, queuedAt: item.createdAt });
+  } else if (item.composerItem === true && hasTrustedSteerProvenance(item.payload)) {
+    await liftSessionHalt({ sessionKey, from: { operator: true }, queuedAt: item.createdAt });
+  }
+}
+
+/**
+ * The last look before a turn is dispatched: a halt newer than its message, or a stop at work on the session, may have
+ * landed since the row was claimed. Not async, and called with no await between it and the dispatch, so nothing lands
+ * in between. A row consumed as it was claimed has nothing to go back to and runs, as at the claim.
+ */
+function assertNotHaltedSince(preHalt: SessionInputPreHaltGuard, item: QueuedSessionInput): void {
+  if (item.consumedOnClaim) {
+    return;
+  }
+  if (preHalt.heldSessions().includes(item.sessionKey.toLowerCase())) {
+    throw new SessionInputHeldByHaltError();
+  }
+  if (preHalt.shouldDrop(item)) {
+    throw new SessionInputHeldByHaltError();
   }
 }
 
@@ -620,7 +672,7 @@ function steerQueuedSessionInputIntoHarnessTurn(params: {
         });
       }
       if (input.kind === "user") {
-        liftHaltForSteeredInput(params.sessionKey, input);
+        liftHaltForSteeredInput(params.sessionKey, input, item.createdAt);
       }
       // Joined to a running turn, the message has reached the harness: a not-yet-sent mark left by an earlier turn
       // that was cut in its seat wait no longer holds (`markHarnessPromptPending`), or a later restart would run it twice.
@@ -689,7 +741,7 @@ function steerQueuedSessionInputIntoActiveRun(params: {
     const deliveredText = queued.input.kind === "user" ? queued.input.text : input.text;
     // The provenance this steer carries: the input's own, else the one `chat.queue.enqueue` stamped from the
     // operator's connection for a composer row, which is what `chat.send` gives the same message steered live
-    // (`steerProvenance`). Only the steer reads it; the row's own turn runs on `input` as before.
+    // (`steerProvenance`). A queued command's turn reads the stamp too; any other row's turn runs on `input`.
     const steerProvenance =
       input.inputProvenance ??
       (item.composerItem === true && hasTrustedSteerProvenance(item.payload)
@@ -745,7 +797,7 @@ function steerQueuedSessionInputIntoActiveRun(params: {
           logger: params.logger,
         });
       }
-      liftHaltForSteeredInput(params.sessionKey, input);
+      liftHaltForSteeredInput(params.sessionKey, input, item.createdAt);
     }
     return steered;
   }
@@ -889,6 +941,7 @@ export function createGatewaySessionInputDeliveryService(params: {
     return senderKey ? store.latestDeliveredFromSender?.(item.sessionKey, senderKey) : undefined;
   };
   const engramAdmissions = new Map<string, object>();
+  const preHalt = createGatewayPreHaltGuard();
   // Last refusal reason logged per delivery, so the retry's every-two-seconds
   // refusals during one long model turn do not each cost an info line.
   const steerRefusalsLogged = new Map<string, string>();
@@ -907,7 +960,7 @@ export function createGatewaySessionInputDeliveryService(params: {
     // As wide as the one turn limit, read at every drain; 2 under "lanes".
     maxConcurrent: oneLimitWidth,
     isGatewayDraining,
-    preHalt: createGatewayPreHaltGuard(),
+    preHalt,
     ...(params.streamGate ? { streamGate: params.streamGate } : {}),
     ...(params.isComposerSessionBusy ? { isComposerSessionBusy: params.isComposerSessionBusy } : {}),
     ...(params.applyComposerSessionSettings
@@ -961,10 +1014,25 @@ export function createGatewaySessionInputDeliveryService(params: {
         fileName,
         content,
       }));
+      const attachments = [...existingNonAudio, ...preparedInline];
+      // A transcript too long for the message is in a file. The message names it, not a system entry: the row stays the
+      // sender's own message, with their rights, and its listing keeps what they typed.
+      if (prepared.savedTranscript) {
+        const { text, displayText } = item.payload.input;
+        return {
+          text: buildLargeTranscriptReferenceMessage({
+            userMessage: text,
+            relativePath: prepared.savedTranscript.relativePath,
+            transcriptBytes: prepared.savedTranscript.bytes,
+          }),
+          displayText: displayText ?? extractAttachmentManifestFromText(text).text,
+          attachments,
+        };
+      }
       return {
         text: prepared.message,
         displayText: prepared.message,
-        attachments: [...existingNonAudio, ...preparedInline],
+        attachments,
       };
     },
     shouldDropBeforeDelivery: (item) => {
@@ -1257,6 +1325,9 @@ export function createGatewaySessionInputDeliveryService(params: {
       const delivery = item.payload.delivery;
       engramAdmissions.delete(item.deliveryId);
       if (item.composerItem && input.kind === "user" && input.isSlashCommand === true && params.runComposerCommand) {
+        await liftHaltBeforeTurn(loaded.canonicalKey, item);
+        signal.throwIfAborted();
+        assertNotHaltedSince(preHalt, item);
         await params.runComposerCommand(item, signal, onDispatchStart);
         return;
       }
@@ -1371,9 +1442,12 @@ export function createGatewaySessionInputDeliveryService(params: {
               : {}),
           ...(engramAdmission ? { engramAdmission } : {}),
         };
+        signal.throwIfAborted();
+        await liftHaltBeforeTurn(loaded.canonicalKey, item);
         if (signal.aborted) {
           throw signal.reason instanceof Error ? signal.reason : new Error("session input service stopped");
         }
+        assertNotHaltedSince(preHalt, item);
         // From here the turn exists but is invisible: `runFromStoredAuthority`
         // spends its prepare (100-500 ms on tenant-1a2b3c4e) before anything reaches
         // the session lane or the run registry. The service hands this session's
@@ -1383,25 +1457,22 @@ export function createGatewaySessionInputDeliveryService(params: {
         releasePendingTurn = beginPendingSessionTurn(item.sessionKey);
         onDispatchStart();
         const uiResponse = input.kind === "user" ? input.uiResponse : undefined;
-        // The pool stamp is passed only when the row carries it, so every other row's dispatch is called as before.
-        const startedPromise = item.payload.poolOverrideAuthorized
-          ? params.runFromStoredAuthority(
-              runParams,
-              item.payload.runAuthority,
-              item.payload.modelOverrideAuthorized,
-              item.payload.ownerTurnAuthorized,
-              item.createdAt,
-              uiResponse,
-              true,
-            )
-          : params.runFromStoredAuthority(
-              runParams,
-              item.payload.runAuthority,
-              item.payload.modelOverrideAuthorized,
-              item.payload.ownerTurnAuthorized,
-              item.createdAt,
-              uiResponse,
-            );
+        // The composer stamps are passed only when the row carries one, so every other row's dispatch is called as before.
+        const operatorQueuedMessage = isOperatorQueuedMessage(item);
+        const composerStamps: [poolOverrideAuthorized?: true, operatorQueuedMessage?: true] = operatorQueuedMessage
+          ? [item.payload.poolOverrideAuthorized, true]
+          : item.payload.poolOverrideAuthorized
+            ? [true]
+            : [];
+        const startedPromise = params.runFromStoredAuthority(
+          runParams,
+          item.payload.runAuthority,
+          item.payload.modelOverrideAuthorized,
+          item.payload.ownerTurnAuthorized,
+          item.createdAt,
+          uiResponse,
+          ...composerStamps,
+        );
         const started = await abortable(startedPromise, signal);
         if (prepared) {
           await (params.completeAttachmentPreparation ?? completeWorkspaceAttachmentPreparation)({
@@ -1444,26 +1515,56 @@ export function createGatewaySessionInputDeliveryService(params: {
               result.failoverReason,
               // Held to the reset only for a session that waits for it (one with a lead, #1211 review P2-2).
               sessionKeyWaitsForReset(item.sessionKey) ? result.cooldownResetAt : undefined,
+              // Read by the queue's one more try for a computer that had no free process stream.
+              result.errorCode,
             );
           }
           return;
         }
         throw new Error("session input service stopped");
+      } catch (error) {
+        // The halt drops the row, so nothing would come back for the files prepared for its turn.
+        if (error instanceof SessionInputHeldByHaltError && input.kind === "user" && input.attachments?.length) {
+          await (params.failAttachmentPreparation ?? failWorkspaceAttachmentPreparation)({
+            deliveryId: item.deliveryId,
+          }).catch(() => undefined);
+        }
+        throw error;
       } finally {
         releasePendingTurn?.();
         finishRunRegistration?.();
       }
     },
+    onGivenUp: async (item) => {
+      const claimId = lockGrantClaimId(item.payload.input);
+      if (claimId) {
+        const { giveUpUndeliveredGrant } = await import("../../locks/undelivered-grant.runtime.js");
+        await giveUpUndeliveredGrant(claimId);
+      }
+    },
     notifySender: async (item, attempts) => {
-      if (item.payload.input.kind === "system" && item.payload.input.type === RUN_RESULT_SYSTEM_ENTRY_TYPE) {
-        let entry: ReturnType<typeof loadSessionEntry>["entry"];
-        try {
-          entry = loadSessionEntry(item.sessionKey).entry;
-        } catch {
-          entry = undefined;
+      const passedOnLock = passedOnLockOf(item);
+      if (passedOnLock) {
+        const { lead, label } = leadToTell(item.sessionKey);
+        if (lead) {
+          const queued = await deliver(
+            passedOnLockLeadNotice({
+              item,
+              claim: passedOnLock,
+              attempts,
+              leadSessionKey: lead,
+              ...(label ? { sessionLabel: label } : {}),
+            }),
+          );
+          params.logger.info?.(
+            `evt=session-input-sender-notice deliveryId=${item.deliveryId} sessionKey=${item.sessionKey} ` +
+              `sender=${lead} status=${queued.status}`,
+          );
         }
-        const rawLead = isTeamExcludedSessionKey(item.sessionKey) ? null : leadKeyOf(entry);
-        const lead = rawLead && rawLead.toLowerCase() !== item.sessionKey.toLowerCase() ? rawLead : null;
+        return;
+      }
+      if (item.payload.input.kind === "system" && item.payload.input.type === RUN_RESULT_SYSTEM_ENTRY_TYPE) {
+        const { lead, label } = leadToTell(item.sessionKey);
         const rawEndpointId = item.payload.input.data?.endpointId;
         const endpointId = typeof rawEndpointId === "string" && rawEndpointId.trim() ? rawEndpointId.trim() : "unknown";
         const why = (item.lastError ?? "").replaceAll(/\s+/g, " ").trim().slice(0, 300) || "unknown error";
@@ -1476,7 +1577,7 @@ export function createGatewaySessionInputDeliveryService(params: {
               item,
               attempts,
               leadSessionKey: lead,
-              ...(entry?.label ? { sessionLabel: entry.label } : {}),
+              ...(label ? { sessionLabel: label } : {}),
             })
           : null;
         if (!leadNotice) {
@@ -1501,11 +1602,14 @@ export function createGatewaySessionInputDeliveryService(params: {
     },
     appendFailureNotice: async (item, attempts) => {
       try {
+        const passedOnLock = passedOnLockOf(item);
         const result = await appendSystemEntryInSessionLane({
           sessionKey: item.sessionKey,
           type: "session-input-failed",
           severity: "warn",
-          text: "An automatic update could not be processed and was skipped so later updates can continue.",
+          text: passedOnLock
+            ? passedOnLockChatText(passedOnLock)
+            : "An automatic update could not be processed and was skipped so later updates can continue.",
           data: {
             source: "session-input",
             deliveryId: item.deliveryId,
@@ -1604,6 +1708,7 @@ export function createGatewaySessionInputDeliveryService(params: {
       poolOverrideAuthorized?: true;
       ownerTurnAuthorized?: true;
       steerProvenance?: InputProvenance;
+      operatorConnection?: true;
       composerAuthor?: ComposerRowAuthor;
     }) {
       const canonicalKey = loadSessionEntry(enqueueParams.delivery.sessionKey).canonicalKey;
@@ -1634,6 +1739,8 @@ export function createGatewaySessionInputDeliveryService(params: {
       text: string;
       displayText?: string;
       steerProvenance?: InputProvenance;
+      /** The editor is the operator's own connection, so the new text is the operator's. */
+      operatorConnection?: true;
       /** The editor would mint the row's pool stamp itself (`pool-override-caller.ts`); only then does it stay. */
       keepsPoolStamp?: true;
       /** The editor would mint the row's model stamp itself (`canClientAuthorizeModelOverride`); only then does it stay. */

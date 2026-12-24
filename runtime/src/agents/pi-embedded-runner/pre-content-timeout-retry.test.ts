@@ -16,6 +16,7 @@ import { Type } from "@sinclair/typebox";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { runWithModelFallback } from "../model-fallback.js";
 import { createTestModelRuntime } from "../test-helpers/pi-test-model-runtime.js";
+import { wrapStreamFnLoopbackConnectRetry } from "./loopback-connect-retry.js";
 import {
   attachRetryBudgetRestore,
   createAttemptRetryBudgetCoordinator,
@@ -474,6 +475,114 @@ describe("wrapStreamFnPreContentTimeoutRetry", () => {
     if (last?.type === "error") {
       expect(last.error.errorMessage).toBe(formatProviderFirstContentStallMessage(180_000));
     }
+  });
+
+  describe("thinking that has begun, behind the retry wrappers of a turn", () => {
+    /** The wrappers in a turn's order (`run/attempt.ts`), around a stream the test feeds. */
+    function turnStream(baseUrl: string) {
+      const upstreams: AssistantMessageEventStream[] = [];
+      const onTimeout = vi.fn();
+      const onStall = vi.fn();
+      const onRetry = vi.fn();
+      const baseFn = vi.fn<StreamFn>((_model, _context, options) => {
+        const stream = createAssistantMessageEventStream();
+        options?.signal?.addEventListener("abort", () => stream.end(), { once: true });
+        upstreams.push(stream);
+        return stream;
+      });
+      const wrapped = wrapStreamFnFirstContentTimeout(
+        wrapStreamFnPreContentTimeoutRetry(wrapStreamFnLoopbackConnectRetry(baseFn), {
+          maxRetries: 2,
+          computeDelayMs: () => 0,
+          sleep: async () => {},
+          onRetry,
+        }),
+        { timeoutMs: 180_000, onTimeout, onStall },
+      );
+      const events = collectEvents(wrapped({ ...model, baseUrl }, { messages: [] }));
+      const beginThinking = (index = 0) => {
+        const partial = makeAssistantMessage();
+        upstreams[index]?.push({ type: "start", partial });
+        upstreams[index]?.push({ type: "thinking_start", contentIndex: 0, partial });
+      };
+      return { upstreams, onTimeout, onStall, onRetry, baseFn, events, beginThinking };
+    }
+
+    const answer = (stream: AssistantMessageEventStream | undefined) => {
+      const message = makeAssistantMessage({ content: [{ type: "text", text: "answer" }] });
+      stream?.push({ type: "text_delta", contentIndex: 1, delta: "answer", partial: message });
+      stream?.push({ type: "done", reason: "stop", message });
+    };
+
+    it.each([
+      ["a provider's address", "https://example.invalid"],
+      ["a router on this machine", "http://127.0.0.1:8317/v1"],
+    ])("passes 180 seconds without text and is answered: %s", async (_name, baseUrl) => {
+      vi.useFakeTimers();
+      const turn = turnStream(baseUrl);
+      await vi.advanceTimersByTimeAsync(0);
+      turn.beginThinking();
+      await vi.advanceTimersByTimeAsync(200_000);
+      expect(turn.onTimeout).not.toHaveBeenCalled();
+      answer(turn.upstreams[0]);
+      expect((await turn.events).map((event) => event.type)).toEqual(["start", "thinking_start", "text_delta", "done"]);
+      expect(turn.baseFn).toHaveBeenCalledOnce();
+    });
+
+    it("ends at the stall deadline when nothing follows", async () => {
+      vi.useFakeTimers();
+      const turn = turnStream("http://127.0.0.1:8317/v1");
+      await vi.advanceTimersByTimeAsync(0);
+      turn.beginThinking();
+      await vi.advanceTimersByTimeAsync(PROVIDER_STREAM_STALL_TIMEOUT_MS - 1);
+      expect(turn.onStall).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      const last = (await turn.events).at(-1);
+      expect(turn.onStall).toHaveBeenCalledOnce();
+      expect(turn.onTimeout).not.toHaveBeenCalled();
+      expect(turn.onRetry).not.toHaveBeenCalled();
+      expect(last?.type === "error" && last.error.errorMessage).toBe(
+        formatProviderStreamStallMessage(PROVIDER_STREAM_STALL_TIMEOUT_MS),
+      );
+    });
+
+    it("is not cut while events without text keep arriving", async () => {
+      vi.useFakeTimers();
+      const turn = turnStream("https://example.invalid");
+      await vi.advanceTimersByTimeAsync(0);
+      turn.beginThinking();
+      for (let i = 0; i < 3; i += 1) {
+        await vi.advanceTimersByTimeAsync(200_000);
+        turn.upstreams[0]?.push({
+          type: "thinking_delta",
+          contentIndex: 0,
+          delta: "",
+          partial: makeAssistantMessage(),
+        });
+      }
+      await vi.advanceTimersByTimeAsync(0);
+      expect(turn.onStall).not.toHaveBeenCalled();
+      answer(turn.upstreams[0]);
+      expect((await turn.events).at(-1)?.type).toBe("done");
+    });
+
+    it("keeps its retry on the same account when the request then times out", async () => {
+      vi.useFakeTimers();
+      const turn = turnStream("https://example.invalid");
+      await vi.advanceTimersByTimeAsync(0);
+      turn.beginThinking();
+      turn.upstreams[0]?.push({
+        type: "error",
+        reason: "error",
+        error: makeAssistantMessage({ stopReason: "error", errorMessage: "408 Request timed out." }),
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(turn.onRetry).toHaveBeenCalledOnce();
+      expect(turn.baseFn).toHaveBeenCalledTimes(2);
+      turn.beginThinking(1);
+      answer(turn.upstreams[1]);
+      expect((await turn.events).map((event) => event.type)).toEqual(["start", "thinking_start", "text_delta", "done"]);
+    });
   });
 
   it("adds no retry for the 5-minute mid-stream silence stall guard", async () => {

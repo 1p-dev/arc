@@ -61,8 +61,6 @@ const CHECKS: { id: Check; pattern: RegExp; hint: string }[] = [
  * here is a decision someone takes on purpose; that is the whole mechanism.
  */
 const ALLOWLIST: Record<string, string> = {
-  "runtime/src/conversions/easy-instance/steps.ts":
-    "the Easy-instance conversion's own gate and resume marker (state/.converted-from-easy.json), written by the pre-flight before the gateway and its migrations runner exist. It lives in runtime/src/conversions/ on purpose, so the whole conversion can be deleted before open-sourcing (operator, 2026-10-16); remove this line with it.",
   "runtime/src/sessions/session-lineage-backfill.ts":
     "helper-chat lineage sweep: a resumable cursor plus a done marker for a projection refill that a reindex re-arms. Rebuildable, not a one-time migration.",
   "runtime/src/sidebar/operator-participation-backfill.ts":
@@ -75,6 +73,8 @@ const ALLOWLIST: Record<string, string> = {
     "orphan-sweep cursor. A resumable position for a recurring sweep, not a one-time marker; losing it repeats one slice.",
   "runtime/src/gateway/compaction-reports-store.ts":
     "report-repair sweep cursor, the same recurring shape as the orphan sweep above.",
+  "runtime/src/gateway/inherited-operator-pool-proof.ts":
+    "per-chat, per-pool notification dedupe claims (pool-kept:* and pool-moved:* for chat and inbox notices), written only after a notice is delivered on a paying turn; live runtime notification state, not a one-time migration marker.",
   "runtime/src/context-sources/store.ts":
     "one-time legacy Fold-sources import marker. Pre-dates this runner; R2 section 4 retires it.",
   "runtime/src/engram/store.ts":

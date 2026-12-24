@@ -6,11 +6,15 @@ import {
   resolveWatchdogBudgetMs,
   runWatchedBrowserAction,
   type BrowserWatchdogPolicy,
-  type BrowserWatchdogRecovery,
+  type BrowserWatchdogRecoveryOutcome,
+  type BrowserWatchdogRecoveryRequest,
 } from "../action-watchdog.js";
+import { getAgentBrowserSessionKey } from "../agent-activity.js";
 import { DEFAULT_BROWSER_WATCHDOG_POLICY, resolveProfile } from "../config.js";
-import { describeSettingsRelaunch } from "../errors.js";
+import { BrowserTabNotFoundError, describeSettingsRelaunch } from "../errors.js";
+import { rememberRecoveryClosedTargets } from "../recovery-closed-tabs.js";
 import type { BrowserRouteContext } from "../server-context.js";
+import type { ProfileContext } from "../server-context.types.js";
 import { registerBrowserAgentRoutes } from "./agent.js";
 import { registerBrowserBasicRoutes } from "./basic.js";
 import { registerBrowserTabRoutes } from "./tabs.js";
@@ -87,40 +91,63 @@ async function readManagedBrowserPrivateBytes(): Promise<number | null> {
   return readBrowserResourceDiagnostics().payload.processes.privateBytes;
 }
 
+/** How long a browser gets to answer once the hung tab is closed; a stalled gateway must not read as a dead browser. */
+const AFTER_TAB_CLOSE_REACHABLE_TIMEOUT_MS = 1500;
+
+/** True once the browser took the close, or no longer holds the tab. */
+async function closeHungTab(profileCtx: ProfileContext, targetId: string): Promise<boolean> {
+  return await Promise.race([
+    profileCtx.closeTab(targetId).then(
+      () => true,
+      (err: unknown) => err instanceof BrowserTabNotFoundError,
+    ),
+    new Promise<false>((resolve) => {
+      const timer = setTimeout(() => resolve(false), Math.floor(BROWSER_WATCHDOG_RECOVERY_BUDGET_MS / 2));
+      timer.unref?.();
+    }),
+  ]);
+}
+
 /**
- * Close the wedged tab if we know which one it was, and stop the browser
- * otherwise or when closing the tab does not take. Both halves are bounded:
- * a browser that will not answer must not hold up its own repair.
+ * Close the tab the abandoned call was using, and leave the other tabs alone.
+ * The browser itself is stopped only when that tab is unknown or will not
+ * close, or when the browser still does not answer once it is gone. Every half
+ * is bounded: a browser that will not answer must not hold up its own repair.
+ * The memory cap names no tab, so it stops the browser.
  */
 async function recoverProfile(
   req: BrowserRequest,
   ctx: BrowserRouteContext,
-  targetId: string | undefined,
-): Promise<BrowserWatchdogRecovery> {
+  request: BrowserWatchdogRecoveryRequest,
+): Promise<BrowserWatchdogRecoveryOutcome> {
   const profileCtx = getProfileContext(req, ctx);
   if ("error" in profileCtx) {
-    return "none";
+    return { recovery: "none" };
   }
+  const { targetId } = request;
+  let restartReason: BrowserWatchdogRecoveryOutcome["restartReason"];
   if (targetId) {
-    const closed = await Promise.race([
-      profileCtx.closeTab(targetId).then(
-        () => true,
-        () => false,
-      ),
-      new Promise<false>((resolve) => {
-        const timer = setTimeout(() => resolve(false), Math.floor(BROWSER_WATCHDOG_RECOVERY_BUDGET_MS / 2));
-        timer.unref?.();
-      }),
-    ]);
-    if (closed) {
-      return "tab-closed";
+    if (await closeHungTab(profileCtx, targetId)) {
+      // The tab may be another chat's; its next call to it says what became of it.
+      const toldSessionKey = getAgentBrowserSessionKey();
+      rememberRecoveryClosedTargets(profileCtx.profile.cdpUrl, [
+        { targetId, url: "", ...(toldSessionKey ? { toldSessionKey } : {}) },
+      ]);
+      if (await profileCtx.isReachable(AFTER_TAB_CLOSE_REACHABLE_TIMEOUT_MS).catch(() => false)) {
+        return { recovery: "tab-closed" };
+      }
+      restartReason = "silent-after-tab-close";
+    } else {
+      restartReason = "tab-close-failed";
     }
+  } else if (request.reason === "timeout") {
+    restartReason = "tab-unknown";
   }
   try {
     const stopped = await profileCtx.stopRunningBrowser();
-    return stopped.stopped ? "browser-restarted" : "none";
+    return { recovery: stopped.stopped ? "browser-restarted" : "none", ...(restartReason ? { restartReason } : {}) };
   } catch {
-    return "none";
+    return { recovery: "none", ...(restartReason ? { restartReason } : {}) };
   }
 }
 
@@ -168,7 +195,7 @@ function watchHandler(path: string, handler: BrowserRouteHandler, ctx: BrowserRo
         async () => await handler(req, guarded.proxy),
         {
           readManagedBrowserPrivateBytes,
-          recover: async (request) => await recoverProfile(req, ctx, request.targetId),
+          recover: async (request) => await recoverProfile(req, ctx, request),
           onEvent: (line) => log.warn(line),
         },
       );

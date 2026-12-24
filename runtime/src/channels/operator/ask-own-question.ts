@@ -34,6 +34,7 @@ import {
   type OwnQuestionFailure,
   type OwnQuestionResult,
 } from "./own-questions.js";
+import { isQuestionExpiry } from "./question.js";
 import { askOperator, getOperatorRequest, notifyOperator, updateOperatorQuestionText } from "./registry.js";
 import {
   getInboxBodyCard,
@@ -53,9 +54,6 @@ export type QuestionUrgencyInput = AcceptedNotificationLevel;
 
 /** Canonical levels plus legacy aliases (`quiet`, `critical`, `fyi`) accepted for two releases (A10). */
 export const QUESTION_URGENCIES: readonly QuestionUrgencyInput[] = ACCEPTED_NOTIFICATION_LEVELS;
-
-/** The longest a question may stay open: a month. */
-const MAX_EXPIRY_MS = 30 * 24 * 60 * 60_000;
 
 export type AskOwnQuestionParams = {
   agentId: string;
@@ -124,7 +122,7 @@ export async function askOwnQuestion(params: AskOwnQuestionParams): Promise<OwnQ
   if (!reasonCheck.ok) {
     return { ok: false, error: reasonCheck.error, message: reasonCheck.message };
   }
-  if (params.expiresInMs !== undefined && !(params.expiresInMs > 0 && params.expiresInMs <= MAX_EXPIRY_MS)) {
+  if (params.expiresInMs !== undefined && !isQuestionExpiry(params.expiresInMs)) {
     return { ok: false, error: "bad_expiry" };
   }
   if (recommendationTooLong(params.recommendation)) {
@@ -390,7 +388,7 @@ export async function replaceOwnQuestion(
   if (!reasonCheck.ok) {
     return { ok: false, error: reasonCheck.error, message: reasonCheck.message };
   }
-  if (params.expiresInMs !== undefined && !(params.expiresInMs > 0 && params.expiresInMs <= MAX_EXPIRY_MS)) {
+  if (params.expiresInMs !== undefined && !isQuestionExpiry(params.expiresInMs)) {
     return { ok: false, error: "bad_expiry" };
   }
   if (recommendationTooLong(params.recommendation)) {

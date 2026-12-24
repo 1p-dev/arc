@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { isTeamChatSubagentSessionKey } from "../sessions/session-key-utils.js";
 import { deleteSession, resetProcessRegistryForTests } from "./bash-process-registry.js";
+import { claimExecWakeSlot, resetExecWakeBudgetsForTests } from "./bash-tools.exec-wake.js";
 import { createExecTool } from "./bash-tools.exec.js";
 
 function textOf(result: { content: Array<{ type: string; text?: string }> }): string {
@@ -11,6 +12,7 @@ function textOf(result: { content: Array<{ type: string; text?: string }> }): st
 describe("team-chat subagent exec completion wake", () => {
   afterEach(() => {
     resetProcessRegistryForTests();
+    resetExecWakeBudgetsForTests();
   });
 
   it("matches only internal team-chat helper keys (agent:<id>:subagent:a2a-<id>)", () => {
@@ -49,6 +51,25 @@ describe("team-chat subagent exec completion wake", () => {
     const text = textOf(result);
     expect(text).toContain("Completion is registered and will arrive automatically in this chat.");
     expect(text).not.toContain("scheduled or orchestrated run");
+  });
+
+  it("says the end may come late in a summary once the chat has no wake left this hour", async () => {
+    const sessionKey = "agent:main:subagent:a2a-83c06e1d";
+    for (let i = 0; i < 6; i += 1) {
+      expect(claimExecWakeSlot(sessionKey)).toBe(true);
+    }
+    const tool = createExecTool({ host: "gateway", security: "full", ask: "off", sessionKey, notifyOnExit: true });
+
+    const result = await tool.execute("call-late", { command: "sleep 1", background: true });
+    const sessionId = (result.details as { sessionId?: string })?.sessionId;
+    if (sessionId) {
+      deleteSession(sessionId);
+    }
+
+    const text = textOf(result);
+    expect(text).toContain("the end may come in a summary up to 5 minutes late");
+    expect(text).not.toContain("will arrive automatically");
+    expect(text).not.toContain("Do not poll for completion");
   });
 
   it.each([

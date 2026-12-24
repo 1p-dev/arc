@@ -2,8 +2,8 @@
  * Background-exec exit wakes: how many, and what happens to one across a restart.
  *
  * Two things live here because they are the same decision seen twice. Pacing
- * (six wakes per chat per rolling hour, the rest as one summary) decides
- * whether an exit gets its own turn. Durability decides whether the exit
+ * (six wakes per chat per rolling hour, the rest in a summary minutes later)
+ * decides whether an exit gets its own turn. Durability decides whether the exit
  * reaches the chat at all when the gateway restarts between the command's
  * start and its end -- which, before the ledger, it did not: the registration
  * was one closure on the process promise and a restart lost it silently
@@ -22,11 +22,13 @@
 
 import { loadConfig } from "../config/config.js";
 import { logWarn } from "../logger.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveAgentIdFromSessionKey } from "../routing/session-key.js";
 import { isMessageOrigin, moreOutsideOrigin, type MessageOrigin } from "../sessions/message-origin.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { getProcessStartTime, isPidAlive } from "../shared/pid-alive.js";
 import type { ProcessSession } from "./bash-process-registry.js";
+import { hasOtherInputSince } from "./bash-tools.exec-wake-other-input.js";
 import {
   DURABLE_WAKE_MAX_AGE_MS,
   type DurableWakeAction,
@@ -37,11 +39,14 @@ import {
   forgetDurableWake,
   forgetDurableWakes,
   getDurableWake,
+  isPermanentDeliveryError,
   listDurableWakes,
   registerDurableWake,
   registerDurableWakeHandler,
 } from "./durable-wake-ledger.js";
 import { deliverSystemSessionInput } from "./session-input/system-delivery.js";
+
+const log = createSubsystemLogger("agents/exec-wake");
 
 /** The ledger kind this producer owns. */
 export const EXEC_WAKE_KIND = "exec-exit";
@@ -71,6 +76,16 @@ const MAX_EXEC_WAKES_PER_SESSION_PER_HOUR = 6;
 const EXEC_WAKE_WINDOW_MS = 60 * 60_000;
 /** Deferred exits are described in one line each, and the summary is bounded. */
 const EXEC_WAKE_SUMMARY_MAX_ENTRIES = 12;
+/**
+ * A held exit waits this long, and two summaries are at least this far apart.
+ *
+ * A summary starts a turn too, and that turn can start the command the next
+ * summary reports. While nothing else reaches the chat the gap doubles up to
+ * the longer one, so a chat that only answers its own summaries slows down.
+ */
+const EXEC_WAKE_SUMMARY_GAP_MS = 5 * 60_000;
+const EXEC_WAKE_SUMMARY_MAX_GAP_MS = 20 * 60_000;
+const MAX_EXEC_WAKE_SUMMARY_FAILURES = 3;
 
 /** Appended to every background completion so it is not mistaken for an auto-message. */
 export const EXEC_COMPLETION_OWN_WORK_NOTE =
@@ -367,6 +382,15 @@ type ExecWakeBudget = {
   /** Delivery times inside the current window, oldest first. */
   wakes: number[];
   deferred: DeferredExecWake[];
+  /** When the oldest exit in `deferred` was held back. */
+  heldSince?: number;
+  /** When the last summary was sent, or failed to send. */
+  lastSummaryAt?: number;
+  /** Summaries in a row with nothing else reaching the chat between them. */
+  summaryStreak: number;
+  failedSummaries: number;
+  /** Raised when a halt drops what is held, so a send already under way does not put it back. */
+  drops: number;
   timer?: ReturnType<typeof setTimeout>;
 };
 
@@ -380,36 +404,96 @@ function wakeBudget(sessionKey: string): ExecWakeBudget {
   if (existing) {
     return existing;
   }
-  const created: ExecWakeBudget = { wakes: [], deferred: [] };
+  const created: ExecWakeBudget = { wakes: [], deferred: [], summaryStreak: 0, failedSummaries: 0, drops: 0 };
   execWakeBudgets.set(sessionKey, created);
   return created;
 }
 
+function stopSummaryTimer(budget: ExecWakeBudget): void {
+  if (budget.timer) {
+    clearTimeout(budget.timer);
+    budget.timer = undefined;
+  }
+}
+
 /**
  * Drop the exits a chat's budget is holding back for its summary: a halt does
- * not let them wake the halted chat within the hour (re-check of the
+ * not let them wake the halted chat afterwards (re-check of the
  * background-command halt, N7). Their ledger records go with the halt's.
  */
 export function dropDeferredExecWakes(sessionKey: string): void {
   const budget = execWakeBudgets.get(sessionKey);
   if (budget) {
     budget.deferred = [];
+    budget.heldSince = undefined;
+    budget.drops += 1;
+    stopSummaryTimer(budget);
   }
+}
+
+function hasFreeWakeSlot(budget: ExecWakeBudget, now: number): boolean {
+  budget.wakes = budget.wakes.filter((at) => now - at < EXEC_WAKE_WINDOW_MS);
+  return budget.wakes.length < MAX_EXEC_WAKES_PER_SESSION_PER_HOUR;
 }
 
 /** Take a slot if the rolling window has one. Records the delivery when it does. */
 export function claimExecWakeSlot(sessionKey: string, now = Date.now()): boolean {
   const budget = wakeBudget(sessionKey);
-  budget.wakes = budget.wakes.filter((at) => now - at < EXEC_WAKE_WINDOW_MS);
-  if (budget.wakes.length >= MAX_EXEC_WAKES_PER_SESSION_PER_HOUR) {
+  if (!hasFreeWakeSlot(budget, now)) {
     return false;
   }
   budget.wakes.push(now);
   return true;
 }
 
+/** How many summaries in a row this chat has had with nothing else reaching it since the first of them. */
+function currentSummaryStreak(sessionKey: string, budget: ExecWakeBudget, now: number): number {
+  const last = budget.lastSummaryAt;
+  if (last === undefined || now - last >= EXEC_WAKE_WINDOW_MS || hasOtherInputSince(sessionKey, last)) {
+    return 0;
+  }
+  return budget.summaryStreak;
+}
+
+/** 5 minutes after the first summary in a row, 10 after the second, 20 after every later one. */
+function summaryGapMs(streak: number): number {
+  return Math.min(EXEC_WAKE_SUMMARY_GAP_MS * 2 ** Math.max(0, streak - 1), EXEC_WAKE_SUMMARY_MAX_GAP_MS);
+}
+
+function summaryDueAt(sessionKey: string, budget: ExecWakeBudget, now: number): number {
+  const afterFirstHeld = (budget.heldSince ?? now) + EXEC_WAKE_SUMMARY_GAP_MS;
+  if (budget.lastSummaryAt === undefined) {
+    return afterFirstHeld;
+  }
+  // The first gap is the shortest there is, so only a longer one is worth the lookup.
+  const gap =
+    budget.summaryStreak > 1 ? summaryGapMs(currentSummaryStreak(sessionKey, budget, now)) : EXEC_WAKE_SUMMARY_GAP_MS;
+  return Math.max(afterFirstHeld, budget.lastSummaryAt + gap);
+}
+
+/**
+ * How many minutes late the exit of a command started now may reach the chat,
+ * or undefined while the chat has a wake of its own left for it.
+ */
+export function execWakeDelayMinutes(sessionKey: string, now = Date.now()): number | undefined {
+  const budget = execWakeBudgets.get(sessionKey);
+  if (!budget || hasFreeWakeSlot(budget, now)) {
+    return undefined;
+  }
+  // What is already held goes out first, and this exit waits for the summary after it.
+  const streak = currentSummaryStreak(sessionKey, budget, now) + (budget.deferred.length > 0 ? 1 : 0);
+  return Math.round(summaryGapMs(streak) / 60_000);
+}
+
 export function deferExecWake(sessionKey: string, entry: DeferredExecWake, deliver: typeof deliverSystemSessionInput) {
-  wakeBudget(sessionKey).deferred.push(entry);
+  const budget = wakeBudget(sessionKey);
+  const now = Date.now();
+  budget.deferred.push(entry);
+  budget.heldSince ??= now;
+  log.info(
+    `evt=exec-wake-held session=${sessionKey} exec=${entry.execSessionId} held=${budget.deferred.length} ` +
+      `dueAt=${new Date(summaryDueAt(sessionKey, budget, now)).toISOString()}`,
+  );
   scheduleExecWakeSummary(sessionKey, deliver);
 }
 
@@ -418,27 +502,80 @@ function scheduleExecWakeSummary(sessionKey: string, deliver: typeof deliverSyst
   if (budget.timer || budget.deferred.length === 0) {
     return;
   }
-  const oldest = budget.wakes[0];
-  const dueAt = oldest === undefined ? Date.now() : oldest + EXEC_WAKE_WINDOW_MS;
-  const waitMs = Math.max(1_000, dueAt - Date.now());
+  const now = Date.now();
+  // Looked at again at least every five minutes: a longer gap ends as soon as
+  // something else has reached the chat.
+  const waitMs = Math.min(Math.max(1_000, summaryDueAt(sessionKey, budget, now) - now), EXEC_WAKE_SUMMARY_GAP_MS);
   budget.timer = setTimeout(() => {
     budget.timer = undefined;
+    const firedAt = Date.now();
+    if (firedAt < summaryDueAt(sessionKey, budget, firedAt)) {
+      scheduleExecWakeSummary(sessionKey, deliver);
+      return;
+    }
     void flushDeferredExecWakes(sessionKey, deliver);
   }, waitMs);
   budget.timer.unref?.();
 }
 
-/** One summary for everything that finished while the chat was over budget. */
+/** One summary for everything that finished while the chat was over budget. It takes none of the hourly wakes. */
 async function flushDeferredExecWakes(sessionKey: string, deliver: typeof deliverSystemSessionInput): Promise<void> {
   const budget = execWakeBudgets.get(sessionKey);
   if (!budget || budget.deferred.length === 0) {
     return;
   }
-  if (!claimExecWakeSlot(sessionKey)) {
-    scheduleExecWakeSummary(sessionKey, deliver);
+  const now = Date.now();
+  const streak = currentSummaryStreak(sessionKey, budget, now);
+  const heldSince = budget.heldSince;
+  const drops = budget.drops;
+  const deferred = budget.deferred.splice(0);
+  budget.heldSince = undefined;
+  budget.lastSummaryAt = now;
+  budget.summaryStreak = streak;
+  try {
+    await deliver(buildExecWakeSummary(sessionKey, deferred, budget.failedSummaries));
+  } catch (error) {
+    logWarn(`exec completion summary failed: ${error instanceof Error ? error.message : String(error)}`);
+    if (isPermanentDeliveryError(error)) {
+      // The chat is gone, so nothing will ever deliver these.
+      forgetReportedExits(deferred);
+      return;
+    }
+    if (budget.drops !== drops) {
+      return;
+    }
+    budget.deferred.unshift(...deferred);
+    budget.heldSince = heldSince;
+    budget.failedSummaries += 1;
+    // After a few failures in a row the next exit tries again, held or not,
+    // and so does a restart, from the ledger.
+    if (budget.failedSummaries < MAX_EXEC_WAKE_SUMMARY_FAILURES) {
+      scheduleExecWakeSummary(sessionKey, deliver);
+    }
     return;
   }
-  const deferred = budget.deferred.splice(0);
+  budget.summaryStreak = streak + 1;
+  budget.failedSummaries = 0;
+  // The summary reported these exits, so their ledger records are done. Left
+  // pending they would be delivered again on the next boot, under their own
+  // key, as a restart-recovered wake for a command the chat has already been
+  // told about.
+  forgetReportedExits(deferred);
+}
+
+function forgetReportedExits(deferred: readonly DeferredExecWake[]): void {
+  try {
+    forgetDurableWakes(deferred.map((entry) => execWakeIdempotencyKey(entry.execSessionId)));
+  } catch (error) {
+    logWarn(`exec completion records not cleared: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
+function buildExecWakeSummary(
+  sessionKey: string,
+  deferred: readonly DeferredExecWake[],
+  failedBefore: number,
+): Parameters<typeof deliverSystemSessionInput>[0] {
   const shown = deferred.slice(0, EXEC_WAKE_SUMMARY_MAX_ENTRIES);
   const hidden = deferred.length - shown.length;
   const text =
@@ -453,40 +590,33 @@ async function flushDeferredExecWakes(sessionKey: string, deliver: typeof delive
       summaryOrigin = summaryOrigin === undefined ? entry.origin : moreOutsideOrigin(summaryOrigin, entry.origin);
     }
   }
-  try {
-    await deliver({
-      sessionKey,
-      idempotencyKey: `exec-completion-summary:${deferred[0].execSessionId}`,
-      steerMode: "interrupt",
-      input: {
-        kind: "system",
-        type: "exec-event",
-        text,
-        ...(summaryOrigin ? { origin: summaryOrigin } : {}),
-        severity: "info",
-        rollupKey: `exec-summary:${deferred[0].execSessionId}`,
-        modelContextLimit: 1,
-        data: {
-          source: "exec",
-          event: "summary",
-          deferredCount: deferred.length,
-          execSessionIds: deferred.map((entry) => entry.execSessionId),
-        },
+  // A repeat may name exits the failed one did not, so it needs a key of its own.
+  const repeat = failedBefore > 0 ? `:repeat-${failedBefore}` : "";
+  return {
+    sessionKey,
+    idempotencyKey: `exec-completion-summary:${deferred[0].execSessionId}${repeat}`,
+    steerMode: "interrupt",
+    input: {
+      kind: "system",
+      type: "exec-event",
+      text,
+      ...(summaryOrigin ? { origin: summaryOrigin } : {}),
+      severity: "info",
+      rollupKey: `exec-summary:${deferred[0].execSessionId}`,
+      modelContextLimit: 1,
+      data: {
+        source: "exec",
+        event: "summary",
+        deferredCount: deferred.length,
+        execSessionIds: deferred.map((entry) => entry.execSessionId),
       },
-    });
-    // The summary reported these exits, so their ledger records are done. Left
-    // pending they would be delivered again on the next boot, under their own
-    // key, as a restart-recovered wake for a command the chat has already been
-    // told about.
-    forgetDurableWakes(deferred.map((entry) => execWakeIdempotencyKey(entry.execSessionId)));
-  } catch (error) {
-    logWarn(`exec completion summary failed: ${error instanceof Error ? error.message : String(error)}`);
-  }
+    },
+  };
 }
 
 /**
  * Test seam: bring the rolling window forward and deliver whatever is held
- * back, so a suite proves the summary without waiting an hour.
+ * back, so a suite proves the summary without waiting for it.
  */
 export async function flushExecWakeSummaryForTests(
   sessionKey: string,
@@ -551,6 +681,8 @@ export function createExecWakeSend(deliver: typeof deliverSystemSessionInput): D
         ...(wake.data ? { data: wake.data } : {}),
       },
     });
+    // Exits whose summary failed too often to be tried again go out now that a delivery works.
+    scheduleExecWakeSummary(sessionKey, deliver);
     return "delivered";
   };
 }

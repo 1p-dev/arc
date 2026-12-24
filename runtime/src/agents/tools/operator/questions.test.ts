@@ -307,6 +307,17 @@ describe("the questions tool, action by action", () => {
     expect((await call(mine, { action: "list" })).questions).toEqual([]);
   });
 
+  it("update: expiresInMinutes moves when the question expires, and the answer says when", async () => {
+    const tool = createQuestionsTool("main", CHAT);
+    const asked = await call(tool, { action: "ask", question: "Ship it?", hold: true, expiresInMinutes: 30 });
+    const expiresAt = "2026-11-27T10:00:00.000Z";
+    expect(await call(tool, { action: "update", requestId: asked.requestId, expiresInMinutes: 1440 })).toMatchObject({
+      ok: true,
+      expiresAt,
+    });
+    expect(getOperatorRequest(asked.requestId)?.deadline).toBe(expiresAt);
+  });
+
   it("list, update: the chat that filed an information entry sees and changes it until the operator reads it", async () => {
     const mine = createQuestionsTool("main", CHAT);
     const theirs = createQuestionsTool("main", OTHER_CHAT);
@@ -332,6 +343,30 @@ describe("the questions tool, action by action", () => {
       ok: false,
       error: "already_read",
       message: expect.stringContaining("already read"),
+    });
+  });
+
+  it("update: an information entry the chat has closed itself is said to be closed, not read by the operator", async () => {
+    const tool = createQuestionsTool("main", CHAT);
+    const informed = await call(tool, { action: "inform", question: "Build is green" });
+    expect(await call(tool, { action: "close", requestId: informed.requestId, outcome: "Deployed" })).toMatchObject({
+      ok: true,
+    });
+
+    const refused = await call(tool, { action: "update", requestId: informed.requestId, question: "Again" });
+    expect(refused).toMatchObject({ ok: false, error: "already_closed", outcome: "Deployed" });
+    expect(refused.message).toBe("That entry was already closed.");
+  });
+
+  it("close: an information entry the operator has read leaves nothing to close, and asks for no new one", async () => {
+    const tool = createQuestionsTool("main", CHAT);
+    const informed = await call(tool, { action: "inform", question: "Build is green" });
+    markOperatorNoticesRead([informed.requestId]);
+
+    expect(await call(tool, { action: "close", requestId: informed.requestId, outcome: "Deployed" })).toEqual({
+      ok: false,
+      error: "already_read",
+      message: "The operator has already read that information entry, so there is nothing left to close.",
     });
   });
 

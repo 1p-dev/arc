@@ -1,6 +1,6 @@
 ---
 name: ui-dashboard
-description: "The Dashboard (/dashboard): status cards, health warnings and one list of work, running now on top and the last 24 hours below, each row a progress bar. Load when the operator asks what is running, what ran or failed today, or what a bar means."
+description: "The Dashboard (/dashboard): status cards, health warnings and one list of work, running now on top and the last 24 hours below, with a progress bar where there is something to measure. Load when the operator asks what is running, what ran or failed today, or what a bar or dot means."
 tags: [dashboard, home, running, active, completed, failed, history, progress, bar, jobs, flows, scheduled, tasks, agents, queued, stop, status, kind, filter, automations, background, ran, live-work, needs-attention, system-resources, cpu, memory-usage, memory-sleep, fix-with-assistant, show-more]
 parent: ui-assistant
 metadata:
@@ -26,16 +26,16 @@ The list follows the persisted scope in the sidebar's project row; **All project
 
 ## Reading the list
 
-Every row is the same: what it is (an agent's avatar, or a job, flow or scheduled-task tile), its bar with a line of detail and a status, how long, and when.
+Every row is the same: what it is (an agent's avatar, or a job, flow or scheduled-task tile), a line of detail with a status, a bar (or, for running work with no total, a pulsing dot), how long, and when.
 
 - **Running now** lists agents at work, jobs, flows and scheduled tasks. Anything waiting on the operator is first, amber ("Needs you" or "Needs attention"); a paused job is grey; turns queued for a free slot are last, a grey hatch reading "Waiting to start".
 - **Last 24 hours** lists the jobs, flows and scheduled tasks that finished, newest first, with how each ended; the first ten show and **Show N more** reveals the rest. Agent turns are not listed there. A schedule that ran more than once is one row whose bar has a segment per run, red where a run failed.
 
-What a bar means, from what its source reports:
+What a bar or dot means, from what its source reports:
 
 - A job: tasks done over tasks planned. The plan can grow while the job runs, so the bar can step back.
-- A scheduled task: time so far against how long its previous run took. Past that, the bar is striped and says "Longer than usual".
-- An agent, or a flow (whose path branches): no total exists, so the bar moves and the detail names the current step; a flow also says how many steps are done.
+- A scheduled task: time so far against how long its previous run took. Past that, the bar is striped and says "Longer than last time".
+- An agent at work, a running flow (whose path branches) or a scheduled task on its first run: there is no total, so there is no bar. A pulsing blue dot beside the status says it is busy. The detail is the agent's latest line or the flow's current step, and a flow also says how many steps are done. "No message to show" means Arc has no readable message from that chat to quote.
 - In the last 24 hours, a failed or stopped bar ends where the work stopped.
 
 Two dropdowns filter the list, and both live in the URL so a link can open it filtered: **Status** (All, Active, Completed, Failed; Failed holds what was stopped too) and **Kind** (Agents, Jobs, Flows, Scheduled). `/dashboard?status=failed` opens the failures; `/dashboard?status=active&kind=job` the running jobs.

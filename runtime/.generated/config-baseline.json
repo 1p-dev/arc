@@ -64032,7 +64032,7 @@
         "advanced"
       ],
       "label": "Auto Update Enabled",
-      "help": "Enable background auto-update for package installs (default: false).",
+      "help": "Has no effect: Arc updates by image tag (default: false).",
       "hasChildren": false
     },
     {

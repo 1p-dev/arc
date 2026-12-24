@@ -507,6 +507,54 @@ describe("Engram's card is the target's (review, 2026-10-27)", () => {
   });
 });
 
+describe("an agent imported under another id with the Main list", () => {
+  async function applyMapped(entity: ManifestEntity, entityIdMap: Record<string, string>): Promise<void> {
+    await contactListApplier.apply(entity, {
+      stagingDir: staging,
+      resolution: "overwrite",
+      includeSecrets: false,
+      entityIdMap,
+    });
+  }
+
+  it("has its card under the id it has here, and every other agent keeps its own", async () => {
+    const writer = ensureAgentCard({ agentId: "writer", name: "Wren" });
+    const editor = ensureAgentCard({ agentId: "editor", name: "Edda" });
+    const entity = await packList();
+
+    moveToTarget();
+    await applyMapped(entity, { "agent:writer": "scribe", "agent:editor": "editor" });
+
+    expect(readAgentCardName("scribe")).toMatchObject({ contactId: writer.id, name: "Wren" });
+    expect(readAgentCardName("writer")).toBeUndefined();
+    expect(readAgentCardName("editor")).toMatchObject({ contactId: editor.id, name: "Edda" });
+  });
+
+  it("keeps both cards apart when two agents trade ids", async () => {
+    ensureAgentCard({ agentId: "writer", name: "Wren" });
+    ensureAgentCard({ agentId: "editor", name: "Edda" });
+    const entity = await packList();
+
+    moveToTarget();
+    await applyMapped(entity, { "agent:writer": "editor", "agent:editor": "writer" });
+
+    expect(readAgentCardName("editor")?.name).toBe("Wren");
+    expect(readAgentCardName("writer")?.name).toBe("Edda");
+  });
+
+  it("gives the link to the mapped agent when another card of the bundle has that id", async () => {
+    ensureAgentCard({ agentId: "writer", name: "Wren" });
+    const other = ensureAgentCard({ agentId: "scribe", name: "Other" });
+    const entity = await packList();
+
+    moveToTarget();
+    await applyMapped(entity, { "agent:writer": "scribe" });
+
+    expect(readAgentCardName("scribe")?.name).toBe("Wren");
+    expect(row(other.id)).toMatchObject({ displayName: "Other" });
+  });
+});
+
 describe("a crafted bundle costs linear time", () => {
   // Review, 2026-10-27: 5,000 copies of one self-merged row held the event
   // loop for 37 s, and 100,000 tombstones for 62 s, through a quadratic walk

@@ -98,6 +98,11 @@ export function a2aPeerAuthorAvatarKey(peerId: string, avatarPath: string): stri
   return `${PEER_AUTHOR_KEY_PREFIX}${digest.slice(0, 40)}`;
 }
 
+/** Whether a store key is one `a2aPeerAuthorAvatarKey` makes, and so never a contact's or an agent's own picture. */
+export function isA2aPeerAuthorAvatarKey(key: string): boolean {
+  return key.startsWith(PEER_AUTHOR_KEY_PREFIX);
+}
+
 /**
  * The URL to fetch, or null when the path would leave the origin.
  *

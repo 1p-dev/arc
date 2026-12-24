@@ -253,10 +253,14 @@ describe("Commit 4: pool harnessSignInRefs enforcement for Antigravity", () => {
     expect(agentUseOff.kind).toBe("refused");
     if (agentUseOff.kind === "refused") {
       expect(agentUseOff.code).toBe("pool_sign_in_agent_use_off");
+      expect(agentUseOff.error).toContain("Team Pool");
+      expect(agentUseOff.error).toContain("Accounts");
+      expect(agentUseOff.error).not.toContain("dev-box");
+      expect(agentUseOff.error).not.toContain("default home");
       expect(agentUseOff.error).not.toContain("node-dev-id-1111");
     }
 
-    // 4) Two entries on dev-box with no signInHome on agent -> refused as ambiguous, naming display choices, zero raw ids.
+    // 4) Two entries on dev-box with no signInHome on agent -> takes the first usable one in pool list order.
     writeAccountPool({
       id: "agy-pool",
       name: "Team Pool",
@@ -266,19 +270,128 @@ describe("Commit 4: pool harnessSignInRefs enforcement for Antigravity", () => {
       allowedHarnesses: ["claude", "antigravity"],
       harnessSignInRefs: [defaultRef, namedRef],
     });
-    const ambiguous = await resolveSessionStartTarget({
+    const firstInOrder = await resolveSessionStartTarget({
       agentId: "pc-claude",
       cfg: {},
       poolScope: { agentId: "pc-claude" },
+      forAgent: true,
+      store: {
+        ...store,
+        // Quota cooldown on first entry must NOT move to second entry.
+        usageStats: { [defaultRef]: { usageCooldownUntil: Date.now() + 3_600_000 } },
+      },
+    });
+    expect(firstInOrder.kind).toBe("target");
+    if (firstInOrder.kind === "target") {
+      expect(firstInOrder.target.harness).toBe("antigravity");
+      expect(firstInOrder.target.signInHome).toBeUndefined();
+    }
+
+    // Reordering list puts namedRef first -> new sessions pick namedRef, while an existing session pinned to
+    // defaultRef keeps defaultRef on resume.
+    writeAccountPool({
+      id: "agy-pool",
+      name: "Team Pool",
+      isDefault: false,
+      accountOrder: [],
+      strategy: { kind: "inherit" },
+      allowedHarnesses: ["claude", "antigravity"],
+      harnessSignInRefs: [namedRef, defaultRef],
+    });
+    const reorderedNew = await resolveSessionStartTarget({
+      agentId: "pc-claude",
+      cfg: {},
+      poolScope: { agentId: "pc-claude" },
+      forAgent: true,
       store,
     });
-    expect(ambiguous.kind).toBe("refused");
-    if (ambiguous.kind === "refused") {
-      expect(ambiguous.code).toBe("pool_sign_in_ambiguous");
-      expect(ambiguous.error).toContain("dev-box (default home)");
-      expect(ambiguous.error).toContain("dev-box (~/agy2-home)");
-      expect(ambiguous.error).not.toContain("node-dev-id-1111");
-      expect(ambiguous.error).not.toContain("google-antigravity:");
+    expect(reorderedNew.kind).toBe("target");
+    if (reorderedNew.kind === "target") {
+      expect(reorderedNew.target.signInHome).toBe("agy2-home");
+    }
+    const pinnedKey = "agent:pc-claude:acp:33333333-3333-4333-8333-333333333333";
+    const pinnedTarget = createSessionTarget({
+      sessionKey: pinnedKey,
+      kind: "harness",
+      harness: "antigravity",
+      place: { kind: "sidekick", name: "dev-box", nodeId: "node-dev-id-1111" },
+      signIn: { provider: "google-antigravity", profileId: defaultRef },
+      recordedAt: 1,
+    });
+    expect(pinnedTarget.ok).toBe(true);
+    if (pinnedTarget.ok) {
+      const pinnedResume = await checkHarnessSessionPoolAllowed({
+        harness: "antigravity",
+        cfg: {},
+        sessionKey: pinnedKey,
+        entry: {
+          sessionId: "s-pinned-default",
+          updatedAt: 1,
+          acp: {
+            backend: "arc",
+            agent: "antigravity",
+            runtimeSessionName: pinnedKey,
+            mode: "persistent",
+            state: "idle",
+            lastActivityAt: 1,
+          },
+          sessionTarget: pinnedTarget.target,
+        },
+      });
+      expect(pinnedResume).toEqual({ ok: true });
+    }
+
+    // First entry signed out or agent-use off -> takes the second usable entry; when none usable -> refused.
+    const firstExpiredStore: AuthProfileStore = {
+      ...store,
+      profiles: {
+        ...store.profiles,
+        [namedRef]: {
+          type: "machine",
+          provider: "google-antigravity",
+          nodeId: "node-dev-id-1111",
+          home: "agy2-home",
+          status: "expired",
+          statusAt: 2,
+        },
+      },
+    };
+    const fallbackOnExpired = await resolveSessionStartTarget({
+      agentId: "pc-claude",
+      cfg: {},
+      poolScope: { agentId: "pc-claude" },
+      forAgent: true,
+      store: firstExpiredStore,
+    });
+    expect(fallbackOnExpired.kind).toBe("target");
+    if (fallbackOnExpired.kind === "target") {
+      expect(fallbackOnExpired.target.signInHome).toBeUndefined();
+    }
+
+    const noneUsableStore: AuthProfileStore = {
+      ...firstExpiredStore,
+      agentUse: {
+        [namedRef]: { allowed: true, by: "operator", at: "2026-12-01T00:00:00.000Z" },
+        [defaultRef]: { allowed: false, by: "operator", at: "2026-12-01T00:00:00.000Z" },
+      },
+    };
+    const noneUsable = await resolveSessionStartTarget({
+      agentId: "pc-claude",
+      cfg: {},
+      poolScope: { agentId: "pc-claude" },
+      forAgent: true,
+      store: noneUsableStore,
+    });
+    expect(noneUsable.kind).toBe("refused");
+    if (noneUsable.kind === "refused") {
+      expect(noneUsable.code).toBe("pool_sign_in_none_usable");
+      expect(noneUsable.error).toContain("Team Pool");
+      expect(noneUsable.error).toContain("Accounts");
+      expect(noneUsable.error).not.toContain("dev-box");
+      expect(noneUsable.error).not.toContain("agy2-home");
+      expect(noneUsable.error).not.toContain("default home");
+      expect(noneUsable.error).not.toContain("node-dev-id-1111");
+      expect(noneUsable.error).not.toContain("google-antigravity:");
     }
 
     // 5) Only another computer's sign-in in pool -> refused, zero raw ids.

@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { buildMcpHarnessRemoteAuthor } from "../../sessions/remote-author.js";
 import { OTHER_SPEAKERS } from "../../test-helpers/typed-entry-transcript.js";
-import { formatHistoryMessageHeader, historyMessageLabel, isChatHistoryMessage } from "./sessions-history-format.js";
+import {
+  formatHistoryMessageHeader,
+  historyMessageLabel,
+  isChatHistoryMessage,
+  sanitizeHistoryMessage,
+} from "./sessions-history-format.js";
 
 /**
  * Who the compact history says spoke. `chat_read`, the inbox and
@@ -133,5 +138,16 @@ describe("isChatHistoryMessage and the record of a refused run", () => {
     const words = { role: "user", content: "[system] rate-limit" };
     expect(isChatHistoryMessage(words, { includeSystem: false, includeTools: false })).toBe(true);
     expect(historyMessageLabel(words)).toBe("User");
+  });
+});
+
+describe("sanitizeHistoryMessage", () => {
+  it("drops a sound read's reference to the file, and keeps its text", () => {
+    const block = { type: "text", text: "Audio file [audio/wav]: clip.wav" };
+    const { message } = sanitizeHistoryMessage(
+      { role: "toolResult", toolName: "read", content: [{ ...block, playedSound: { path: "/srv/clip.wav" } }] },
+      { includeReasoning: false, includeTurnInfo: false },
+    );
+    expect((message as { content: unknown }).content).toEqual([block]);
   });
 });

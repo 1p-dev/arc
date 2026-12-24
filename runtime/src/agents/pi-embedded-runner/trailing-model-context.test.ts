@@ -107,6 +107,16 @@ describe("trailing model context", () => {
     expect((getEphemeralModelContent(next) ?? []).every((text) => relabelled.includes(text))).toBe(true);
   });
 
+  it("registers both parts of a call's new context, and none that something follows", () => {
+    const quoted = buildAgentTurnContextEntry("a tab", "quoted");
+    const rules = buildAgentTurnContextEntry("counters");
+    const marked = (...messages: AgentMessage[]) =>
+      getEphemeralModelContent(withNewAgentTurnContextMarkedEphemeral({ messages } as unknown as Context));
+    expect(marked(operator("hi"), quoted, rules)).toEqual(["a tab", "counters"]);
+    expect(marked(operator("hi"), quoted, operator("and?"), rules)).toEqual(["counters"]);
+    expect(marked(operator("hi"), quoted, rules, operator("and?"))).toBeUndefined();
+  });
+
   it("accumulates registrations so a later injection cannot erase an earlier one", () => {
     const once = withTrailingModelContext(baseContext(), "first");
     const twice = withTrailingModelContext(once, "second");

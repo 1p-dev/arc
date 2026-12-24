@@ -33,6 +33,8 @@ export const STORED_LAST_TURN_FIELDS = [
   "origin",
   "trigger",
   "messageTo",
+  // Where a scheduled job's answer went: a repeat of the turn has its tools, which are judged by it.
+  "answerTarget",
   "messageThreadId",
   "groupId",
   "groupChannel",

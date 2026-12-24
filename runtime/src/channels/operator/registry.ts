@@ -323,6 +323,11 @@ export type OperatorRequestAction =
       label?: string;
     };
 
+export type OperatorVaultRequestRef = {
+  kind: "access" | "capability";
+  id: string;
+};
+
 export type OperatorRequest = {
   id: string;
   token: string;
@@ -334,6 +339,8 @@ export type OperatorRequest = {
   status: OperatorRequestStatus;
   /** Optional one-click action for the in-app inbox (e.g. open a chat). */
   action?: OperatorRequestAction;
+  /** Vault request identity derived from a stored `vault-access:` or `vault-capability:` dedupe key (never exposes the key). */
+  vaultRequest?: OperatorVaultRequestRef;
   /** The choices a question offers; the answer is one of them, or free text. */
   options?: string[];
   /** Optional per-option icon and colour metadata stored inside the `options` JSON column. */
@@ -1574,10 +1581,28 @@ function parseStoredTags(raw: string | null | undefined): string[] | undefined {
   return undefined;
 }
 
+const VAULT_REQUEST_ID_RE = /^[A-Za-z0-9._:-]+$/;
+
+function parseVaultRequestFromDedupeKey(dedupeKey: string | null | undefined): OperatorVaultRequestRef | undefined {
+  if (typeof dedupeKey !== "string") {
+    return undefined;
+  }
+  if (dedupeKey.startsWith("vault-access:")) {
+    const id = dedupeKey.slice("vault-access:".length).trim();
+    return id && VAULT_REQUEST_ID_RE.test(id) ? { kind: "access", id } : undefined;
+  }
+  if (dedupeKey.startsWith("vault-capability:")) {
+    const id = dedupeKey.slice("vault-capability:".length).trim();
+    return id && VAULT_REQUEST_ID_RE.test(id) ? { kind: "capability", id } : undefined;
+  }
+  return undefined;
+}
+
 function rowToRequest(row: Row, contactNames?: ReadonlyMap<string, string>): OperatorRequest {
   const source = JSON.parse(row.source) as OperatorRequestSource;
   const channels = JSON.parse(row.channels) as string[];
   const action = row.action ? (JSON.parse(row.action) as OperatorRequestAction) : undefined;
+  const vaultRequest = parseVaultRequestFromDedupeKey(row.dedupeKey);
   const expectReply = row.expectsReply === 0 || row.expectsReply === 1 ? row.expectsReply === 1 : undefined;
   const recipientContactId = row.recipientContactId?.trim() || undefined;
   const liveDisplayName = recipientContactId ? contactNames?.get(recipientContactId) : undefined;
@@ -1604,6 +1629,7 @@ function rowToRequest(row: Row, contactNames?: ReadonlyMap<string, string>): Ope
     channels,
     status: row.status as OperatorRequestStatus,
     action,
+    ...(vaultRequest ? { vaultRequest } : {}),
     ...(parsedStoredOptions.options ? { options: parsedStoredOptions.options } : {}),
     ...(parsedStoredOptions.optionMeta ? { optionMeta: parsedStoredOptions.optionMeta } : {}),
     ...(row.recommendation ? { recommendation: row.recommendation } : {}),
@@ -3083,6 +3109,22 @@ const INTERNAL_NON_WITHDRAWAL_CANCEL_REASONS: ReadonlySet<string> = new Set([
   "runtime_tool_probe",
   "action_opened",
 ]);
+
+export const VAULT_DECISION_CANCEL_REASONS = Object.freeze({
+  accessApprove: "access_request_approve",
+  accessDeny: "access_request_deny",
+  capabilityApprove: "capability_request_approve",
+  capabilityDeny: "capability_request_deny",
+} as const);
+
+export type VaultDecisionCancelReason =
+  (typeof VAULT_DECISION_CANCEL_REASONS)[keyof typeof VAULT_DECISION_CANCEL_REASONS];
+
+const VAULT_DECISION_CANCEL_REASON_SET: ReadonlySet<string> = new Set(Object.values(VAULT_DECISION_CANCEL_REASONS));
+
+export function isVaultDecisionCancelReason(reason: unknown): boolean {
+  return typeof reason === "string" && VAULT_DECISION_CANCEL_REASON_SET.has(reason.trim().toLowerCase());
+}
 
 export async function cancelOperatorRequest(params: {
   requestId: string;

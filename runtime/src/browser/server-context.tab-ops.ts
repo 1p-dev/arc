@@ -1,3 +1,4 @@
+import { createSubsystemLogger } from "../logging/subsystem.js";
 import { CDP_JSON_NEW_TIMEOUT_MS } from "./cdp-timeouts.js";
 import { fetchJson, fetchOk, normalizeCdpHttpBaseForJsonEndpoints } from "./cdp.helpers.js";
 import { appendCdpPath, createTargetViaCdp, normalizeCdpWsUrl } from "./cdp.js";
@@ -20,6 +21,8 @@ import {
 } from "./server-context.constants.js";
 import type { BrowserServerState, BrowserTab, ProfileRuntimeState } from "./server-context.types.js";
 import { findSessionKeyForTrackedTarget } from "./session-tab-registry.js";
+
+const log = createSubsystemLogger("browser").child("tabs");
 
 function isIdleBlankTabUrl(url: string | undefined): boolean {
   const trimmed = (url ?? "").trim().toLowerCase();
@@ -184,9 +187,17 @@ export function createProfileTabOps({ profile, state, getProfileState }: TabOpsD
       isOwnedBySession: (targetId) => Boolean(findSessionKeyForTrackedTarget({ targetId, profile: profile.name })),
     });
     for (const tab of toEvict) {
-      void fetchOk(appendCdpPath(cdpHttpBase, `/json/close/${tab.targetId}`)).catch(() => {
-        // best-effort cleanup only
-      });
+      void fetchOk(appendCdpPath(cdpHttpBase, `/json/close/${tab.targetId}`)).then(
+        () => {
+          log.info(
+            `evt=browser.tab.closed profile="${profile.name}" reason=tab-limit targetId=${tab.targetId} ` +
+              `openTabs=${pageTabs.length} limit=${MANAGED_BROWSER_PAGE_TAB_LIMIT}`,
+          );
+        },
+        () => {
+          // best-effort cleanup only
+        },
+      );
     }
   };
 

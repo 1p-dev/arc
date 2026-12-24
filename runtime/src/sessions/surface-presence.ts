@@ -33,7 +33,7 @@ import type { SystemEntryType } from "./system-entry.js";
  * on every attach, detach, mode change and five-minute sweep of a dead
  * window's record, and both providers cache tools -> system -> messages, so in
  * the system block each of those transitions threw away every message token
- * behind it. The prompt builder carries it on `appendTrailingModelContext`
+ * behind it. The prompt builder carries it on `appendTrailingQuotedContext`
  * instead (agents/prompt/builder-hook.ts,
  * agents/pi-embedded-runner/trailing-model-context.ts).
  *
@@ -353,7 +353,8 @@ function surfaceFragment(attachment: {
   if (!tab) {
     return base;
   }
-  const named = tab.title ? `${tab.title} (${tab.host})` : tab.host;
+  // The page names itself, so its title is quoted.
+  const named = tab.title ? `${JSON.stringify(tab.title)} (${tab.host})` : tab.host;
   return `${base}; looking at ${named}`;
 }
 
@@ -618,7 +619,7 @@ export function recordSurfaceChange(opts: {
  * any surface (baseline or dynamic); absent for subagent / cron / script
  * sessions.
  *
- * The prompt builder carries this on `appendTrailingModelContext`, at the end
+ * The prompt builder carries this on `appendTrailingQuotedContext`, at the end
  * of the model-bound message array and after the final cache breakpoint, NEVER
  * in the system prompt. It is rebuilt from the registry every turn and moves
  * whenever a viewer attaches, detaches, changes mode or is swept five minutes

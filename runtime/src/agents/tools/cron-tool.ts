@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { Type } from "@sinclair/typebox";
 import { loadConfig } from "../../config/config.js";
 import { normalizeCronJobCreate, normalizeCronJobPatch } from "../../cron/normalize.js";
@@ -6,6 +7,7 @@ import { parentLineageOf } from "../../cron/scheduled-lineage.js";
 import type { CronDelivery, CronJobCreate, CronJobCreatedBy, CronMessageChannel } from "../../cron/types.js";
 import { compareAndUpdateWatchState, resolveCronWatchStatePath } from "../../cron/watch-state.js";
 import { normalizeHttpWebhookUrl } from "../../cron/webhook-url.js";
+import { wrapExternalContent } from "../../security/external-content.js";
 import { originToRecord, type TurnOrigin } from "../../sessions/message-origin.js";
 import { userSpeakerLabel } from "../../sessions/message-speaker.js";
 import { extractCronJobIdFromSessionKey, parseAgentSessionKey } from "../../sessions/session-key-utils.js";
@@ -385,6 +387,42 @@ function parseEveryMs(raw: unknown): number | undefined {
   return ms > 0 ? ms : undefined;
 }
 
+/** The stored texts of a run, and of a job's last one, that can hold words from outside: a provider's, a server's. */
+const RUN_TEXT_FIELDS = ["error", "summary", "deliveryError"] as const;
+const JOB_STATE_TEXT_FIELDS = ["lastError", "lastDeliveryError"] as const;
+
+function fenceTextFields(record: unknown, fields: readonly string[]): unknown {
+  if (!isRecord(record)) {
+    return record;
+  }
+  const fenced: Record<string, unknown> = { ...record };
+  for (const field of fields) {
+    const text = record[field];
+    if (typeof text === "string" && text) {
+      // The marker id comes from the text, so the same answer reads the same on every call: loop detection
+      // (`tool-loop-detection.ts`) compares answers. The wrapper replaces any marker in the text, whatever its id.
+      const markerId = createHash("sha256").update(`${field}\n${text}`).digest("hex").slice(0, 16);
+      fenced[field] = wrapExternalContent(text, { source: "unknown", includeWarning: false, markerId }).trimStart();
+    }
+  }
+  return fenced;
+}
+
+/** A copy of a job, a page of jobs or a page of runs as the agent reads it, its stored run texts fenced. */
+function fenceStoredRunTexts(result: unknown): unknown {
+  if (!isRecord(result)) {
+    return result;
+  }
+  return {
+    ...result,
+    ...(Array.isArray(result.entries)
+      ? { entries: result.entries.map((entry) => fenceTextFields(entry, RUN_TEXT_FIELDS)) }
+      : {}),
+    ...(Array.isArray(result.jobs) ? { jobs: result.jobs.map((job) => fenceStoredRunTexts(job)) } : {}),
+    ...(isRecord(result.state) ? { state: fenceTextFields(result.state, JOB_STATE_TEXT_FIELDS) } : {}),
+  };
+}
+
 export function createCronTool(opts?: CronToolOptions, deps?: CronToolDeps): AnyAgentTool {
   const callGateway = deps?.callGatewayTool ?? callGatewayTool;
   const compareWatchState = deps?.compareWatchState ?? compareAndUpdateWatchState;
@@ -434,7 +472,7 @@ export function createCronTool(opts?: CronToolOptions, deps?: CronToolDeps): Any
           if (sortDir !== undefined) {
             listParams.sortDir = sortDir;
           }
-          return jsonResult(await callGateway("cron.list", gatewayOpts, listParams));
+          return jsonResult(fenceStoredRunTexts(await callGateway("cron.list", gatewayOpts, listParams)));
         }
         case "add": {
           // Flat-params recovery: non-frontier models (e.g. Grok) sometimes flatten
@@ -741,7 +779,7 @@ export function createCronTool(opts?: CronToolOptions, deps?: CronToolDeps): Any
             isRecord(patch) && isRecord(patch.payload) ? patch.payload.model : undefined,
             loadConfig(),
           );
-          return jsonResult(withCronResultsDestination(updated));
+          return jsonResult(fenceStoredRunTexts(withCronResultsDestination(updated)));
         }
         case "remove": {
           const id = readStringParam(params, "jobId") ?? readStringParam(params, "id");
@@ -813,7 +851,7 @@ export function createCronTool(opts?: CronToolOptions, deps?: CronToolDeps): Any
           if (deliveryStatuses !== undefined) {
             runsParams.deliveryStatuses = deliveryStatuses;
           }
-          return jsonResult(await callGateway("cron.runs", gatewayOpts, runsParams));
+          return jsonResult(fenceStoredRunTexts(await callGateway("cron.runs", gatewayOpts, runsParams)));
         }
         case "wake": {
           const text = readStringParam(params, "text", { required: true });
@@ -831,10 +869,12 @@ export function createCronTool(opts?: CronToolOptions, deps?: CronToolDeps): Any
             );
           }
           return jsonResult(
-            await callGateway("cron.update", gatewayOpts, {
-              id: jobId,
-              patch: { enabled: false },
-            }),
+            fenceStoredRunTexts(
+              await callGateway("cron.update", gatewayOpts, {
+                id: jobId,
+                patch: { enabled: false },
+              }),
+            ),
           );
         }
         case "watch-state": {
@@ -953,7 +993,7 @@ export function createCronTool(opts?: CronToolOptions, deps?: CronToolDeps): Any
             schedule = { kind: "at", at: atRaw };
           }
           const patch = normalizeCronJobPatch({ schedule }) ?? { schedule };
-          return jsonResult(await callGateway("cron.update", gatewayOpts, { id: jobId, patch }));
+          return jsonResult(fenceStoredRunTexts(await callGateway("cron.update", gatewayOpts, { id: jobId, patch })));
         }
         case "delete-self": {
           // Terminal action for a self-managing job: remove it entirely (stop on

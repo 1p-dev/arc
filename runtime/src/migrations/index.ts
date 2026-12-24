@@ -62,6 +62,16 @@ function writeMarker(db: DatabaseSync, key: string, value: string): void {
   ).run(key, value);
 }
 
+/**
+ * Marks one-time checks as done, for a check that can't be a migration because
+ * it runs after startup and waits for something asynchronous. The caller names
+ * its own `player_one_meta` keys and calls this once the check has finished.
+ */
+export function markOneTimeChecksDone(db: DatabaseSync, keys: readonly string[]): void {
+  const doneAt = new Date().toISOString();
+  keys.forEach((key) => writeMarker(db, key, doneAt));
+}
+
 function rollbackQuietly(db: DatabaseSync): void {
   try {
     db.exec("ROLLBACK");

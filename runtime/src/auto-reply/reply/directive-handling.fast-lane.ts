@@ -82,6 +82,7 @@ export async function applyInlineDirectivesFastLane(
     currentVerboseLevel,
     currentReasoningLevel,
     currentElevatedLevel,
+    accountChat: params.accountChat,
     surface: ctx.Surface,
     gatewayClientScopes: ctx.GatewayClientScopes,
   });

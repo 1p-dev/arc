@@ -9,7 +9,7 @@
  * - `pools.create` (WRITE): `{ name?, accountOrder?, disabledKinds?, strategy?, placement?, harnessSignInRefs?, allowedHarnesses? }` -> `{ pool: PoolListRow }`
  * - `pools.update` (WRITE): `{ id, name?, accountOrder?, disabledKinds?, strategy?, placement?, harnessSignInRefs?, allowedHarnesses?, expectedRevision? }` -> `{ pool: PoolListRow }`
  *   (refuses with `pool_conflict` and `details: { poolId, currentRevision, pool }` when `expectedRevision` does not match or stored values are unreadable)
- * - `pools.delete` (WRITE): `{ id }` -> `{ ok: true }` (refuses `id === "default"`)
+ * - `pools.delete` (WRITE): `{ id }` -> `{ ok: true }` (refuses `id === "default"`, refuses legacy `moveOrphansTo` with `invalid_params`, and refuses while anything uses the pool with `pool_in_use`)
  * - `pools.assignProject` (ADMIN): `{ projectId, allowedPools?, defaultPoolId? }` -> `{ ok: true }`
  * - `pools.assignAgent` (ADMIN): `{ agentId, poolId }` -> `{ ok: true }`
  * - `pools.removeAccount` (WRITE): `{ profileId, poolId, alsoFromPoolIds? }` -> `{ removedFrom: string[] }`
@@ -19,10 +19,11 @@
  * that has none of its own, so it emits the `route.table_updated` route event (`routing.event` on the socket): the
  * channel every open chip, Chat settings page and model picker already re-reads routing on.
  *
- * No pool method leaves an account in no pool (D-1207: removing it from its last pool disconnects it). An update,
- * delete or remove that would refuses with `pool_remove_last_pool` and `details.accounts` naming them, and changes
- * nothing; the UI then disconnects them through `onboard.auth.remove`, which asks its own questions, or a delete moves
- * them to Default with `moveOrphansTo: "default"`.
+ * No pool method leaves an account in no pool (removing an account from its last pool disconnects it). An update or
+ * remove that would refuses with `pool_remove_last_pool` and `details.accounts` naming them, and changes nothing; the
+ * UI then disconnects them through `onboard.auth.remove`, which asks its own questions. Deleting a pool never moves
+ * accounts or clears references: it refuses with `pool_in_use` naming every project, agent, harness binding, non-ended
+ * session, live API key, and exclusive account that still uses it.
  */
 
 import { isCredentialExtensionInstalled } from "../../agents/auth-profiles/extension-ready.js";
@@ -44,6 +45,7 @@ import {
   writeAccountAddTarget,
 } from "../../agents/routing/pool-membership.js";
 import { finishOperatorPoolsWrite } from "../../agents/routing/pool-operator-write.js";
+import { buildPoolInUseRefusal, listAccountPoolUsers, POOL_IN_USE } from "../../agents/routing/pool-users.js";
 import {
   type AccountPool,
   AccountPoolConflictError,
@@ -84,7 +86,6 @@ import { type MachineSignInStatus, parseMachineSignInRef } from "../../canon/mac
 import { loadConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolveAvailableProviders } from "../../plugins/providers.runtime.js";
-import { listProjects, updateProject } from "../../projects/store.js";
 import { countLiveApiKeysByPool } from "../api-keys-store.js";
 import { isPlatformCallerClient } from "../platform-caller.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
@@ -309,6 +310,9 @@ function nonMachineAccountOrderByProvider(store: AuthProfileStore | null): Recor
 
 export const POOL_REMOVE_LAST_POOL = "pool_remove_last_pool";
 export const POOL_CONFLICT = "pool_conflict";
+export { POOL_IN_USE };
+
+const POOL_DELETE_MOVE_ORPHANS_REMOVED = "Pool delete no longer moves accounts; move them to another pool first.";
 
 function refusePoolConflict(
   respond: Parameters<GatewayRequestHandler>[0]["respond"],
@@ -885,6 +889,14 @@ const deletePool: GatewayRequestHandler = ({ params, respond, client }) => {
   if (!requireOwnerForPoolWrite(client, respond)) {
     return;
   }
+  if ("moveOrphansTo" in params && params.moveOrphansTo !== undefined) {
+    respond(
+      false,
+      { ok: false, code: "invalid_params", message: POOL_DELETE_MOVE_ORPHANS_REMOVED },
+      { code: "invalid_params", message: POOL_DELETE_MOVE_ORPHANS_REMOVED },
+    );
+    return;
+  }
   let id: string;
   try {
     id = normalizeAccountPoolId(params.id);
@@ -898,25 +910,43 @@ const deletePool: GatewayRequestHandler = ({ params, respond, client }) => {
   }
 
   try {
-    const orphans = readAccountPool(id) ? orphansOfPoolChange(new Map([[id, null]])) : [];
-    if (orphans.length > 0) {
-      if (params.moveOrphansTo !== DEFAULT_ACCOUNT_POOL_ID) {
-        refuseOrphans(respond, orphans);
-        return;
-      }
-      // Moving them to Default disconnects nothing, so it needs no other confirm.
-      const defaultPool = ensureDefaultPoolSeeded(safeReadAuthStore());
-      const have = new Set(defaultPool.accountOrder);
-      writeAccountPool({
-        id: defaultPool.id,
-        name: defaultPool.name,
-        isDefault: defaultPool.isDefault,
-        accountOrder: [...defaultPool.accountOrder, ...orphans.map((o) => o.id).filter((o) => !have.has(o))],
-        ...(defaultPool.disabledKinds ? { disabledKinds: defaultPool.disabledKinds } : {}),
-        strategy: defaultPool.strategy,
-        ...(defaultPool.placement ? { placement: defaultPool.placement } : {}),
+    const existing = readAccountPool(id);
+    if (!existing) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `Account pool "${id}" does not exist.`));
+      return;
+    }
+    let users: ReturnType<typeof listAccountPoolUsers>;
+    try {
+      users = listAccountPoolUsers(id);
+    } catch (usersErr) {
+      log.warn(`evt=pool-delete-users-check-failed id=${id} error=${String(usersErr)}`);
+      respond(
+        false,
+        undefined,
+        errorShape(
+          ErrorCodes.UNAVAILABLE,
+          `Arc couldn't check what uses ${existing.name}, so it wasn't deleted. Try again in a moment.`,
+        ),
+      );
+      return;
+    }
+    if (users.length > 0) {
+      const refusal = buildPoolInUseRefusal({
+        poolId: existing.id,
+        poolName: existing.name,
+        users,
+        redactForSoftwareCaller: isPlatformCallerClient(client),
       });
-      log.info(`evt=pool-orphans-moved from=${id} to=default count=${orphans.length}`);
+      respond(false, refusal, {
+        code: POOL_IN_USE,
+        message: refusal.message,
+        details: {
+          poolId: refusal.poolId,
+          poolName: refusal.poolName,
+          users: refusal.users,
+        },
+      });
+      return;
     }
     clearAccountAddTargetForPool(id);
     const deleted = deleteAccountPool(id);
@@ -925,28 +955,7 @@ const deletePool: GatewayRequestHandler = ({ params, respond, client }) => {
       return;
     }
     finishOperatorPoolsWrite();
-    // Remove dangling pool references from projects (bounded by project count).
-    try {
-      for (const project of listProjects()) {
-        const hasAllowed = project.allowedPools?.includes(id) === true;
-        const hasDefault = project.defaultPoolId === id;
-        if (!hasAllowed && !hasDefault) {
-          continue;
-        }
-        const nextAllowed = hasAllowed ? (project.allowedPools ?? []).filter((poolId) => poolId !== id) : undefined;
-        updateProject(project.id, {
-          ...(hasAllowed ? { allowedPools: nextAllowed && nextAllowed.length > 0 ? nextAllowed : null } : {}),
-          ...(hasDefault ? { defaultPoolId: null } : {}),
-        });
-      }
-    } catch (cleanupErr) {
-      log.warn(`evt=pool-delete-project-cleanup-failed id=${id} error=${String(cleanupErr)}`);
-    }
-    // Deliberately leave `api_keys.pool_id` intact: clearing it on pool delete would silently
-    // turn a pool-bound key into an unbound key that falls through to Default Pool. Keeping
-    // the deleted pool id ensures bound keys fail closed until edited or revoked.
-    const boundApiKeys = safeCountLiveApiKeysByPool(Date.now()).get(id) ?? 0;
-    log.info(`evt=pool-deleted id=${id} boundApiKeys=${boundApiKeys}`);
+    log.info(`evt=pool-deleted id=${id}`);
     respond(true, { ok: true }, undefined);
   } catch (err) {
     respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, String(err)));

@@ -80,7 +80,8 @@ export function readAgentOutsideRelayTargets(
     return {
       ok: false,
       error: "protected_system_agent",
-      message: "Engram's system configuration is fixed; outside relay targets cannot be set on it.",
+      message:
+        "Engram's system configuration is fixed; its list of chats that outside messages can reach cannot be set.",
     };
   }
   const entries = listAgentEntries(cfg);
@@ -119,7 +120,8 @@ export async function writeAgentOutsideRelayTargets(params: {
     return {
       ok: false,
       error: "protected_system_agent",
-      message: "Engram's system configuration is fixed; outside relay targets cannot be set on it.",
+      message:
+        "Engram's system configuration is fixed; its list of chats that outside messages can reach cannot be set.",
     };
   }
   const normalized = normalizeOutsideRelayTargetsValue(params.targets);
@@ -146,7 +148,7 @@ export async function writeAgentOutsideRelayTargets(params: {
       }
       const current = readCanonicalOutsideRelayTargets(entry.outsideRelayTargets);
       if (params.expectedPrevious !== undefined && !sameOutsideRelayTargets(current, params.expectedPrevious)) {
-        staleReason = `${agentId}'s outside relay targets changed since this was asked. Ask again.`;
+        staleReason = `${agentId}'s list of chats that outside messages can reach changed since this was asked. Ask again.`;
         return SKIP_WRITE;
       }
       if (
@@ -154,7 +156,8 @@ export async function writeAgentOutsideRelayTargets(params: {
         params.expectedDefaults !== undefined &&
         !sameOutsideRelayTargets(defaults, params.expectedDefaults)
       ) {
-        staleReason = "the site default outside relay targets changed since this was asked. Ask again.";
+        staleReason =
+          "the site default list of chats that outside messages can reach changed since this was asked. Ask again.";
         return SKIP_WRITE;
       }
       if (sameOutsideRelayTargets(current, nextTargets)) {
@@ -205,12 +208,12 @@ export function checkOutsideRelayTargetsRequest(
     return current.message;
   }
   if (!sameOutsideRelayTargets(current.targets, change.expectedPrevious)) {
-    return `${current.agentId}'s outside relay targets changed since this was asked`;
+    return `${current.agentId}'s list of chats that outside messages can reach changed since this was asked`;
   }
   if (change.targets === null) {
     const expectedDefaults = change.inheritedDefaults ?? [];
     if (!sameOutsideRelayTargets(current.defaults, expectedDefaults)) {
-      return "the site default outside relay targets changed since this was asked";
+      return "the site default list of chats that outside messages can reach changed since this was asked";
     }
   }
   return null;

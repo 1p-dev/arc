@@ -121,6 +121,51 @@ describe("noteProviderRateLimit (per-account trigger)", () => {
     expect(store.usageStats?.["openrouter:default"]?.usageCooldownReason).toBe("rate-limit-burst");
   });
 
+  it.each([
+    ["with a status", "429: API key concurrency limit reached: 1 active requests of 1 allowed."],
+    [
+      "as a bare body",
+      '{"error":{"type":"rate_limit_error","code":"rate_limit_exceeded","message":"API key concurrency limit reached: 1 active requests of 1 allowed."}}',
+    ],
+  ])("never cools an account for refusals of simultaneous requests, %s", async (_label, message) => {
+    const store = makeStore();
+    setAccountUsageProviderForTests(() => null);
+    for (const t of [NOW - 2000, NOW, NOW, NOW]) {
+      await noteProviderRateLimitAsync({
+        provider: "openrouter",
+        profileId: "openrouter:default",
+        store,
+        error: new Error(message),
+        now: t,
+      });
+    }
+    expect(isProfileInCooldown(store, "openrouter:default", NOW)).toBe(false);
+    expect(store.usageStats?.["openrouter:default"]?.usageCooldownUntil).toBeUndefined();
+  });
+
+  it.each([
+    ["429 Organization-level TPD limit reached"],
+    // Example wordings, not quoted from a provider.
+    ["429 Rate limit reached for requests"],
+    ["429 Usage limit reached for 5 hour. Your limit will reset at 2026-12-22 12:00:00"],
+  ])("still cools an account for an hour after three genuine limits: %s", async (message) => {
+    const store = makeStore();
+    setAccountUsageProviderForTests(() => null);
+    for (const t of [NOW - 2000, NOW - 1000, NOW]) {
+      await noteProviderRateLimitAsync({
+        provider: "openrouter",
+        profileId: "openrouter:default",
+        store,
+        error: new Error(message),
+        now: t,
+      });
+    }
+    expect(store.usageStats?.["openrouter:default"]).toMatchObject({
+      usageCooldownUntil: NOW + 60 * 60_000,
+      usageCooldownReason: "rate-limit-burst",
+    });
+  });
+
   it("does not cool a generic account below the burst threshold", async () => {
     const store = makeStore();
     setAccountUsageProviderForTests(() => null);

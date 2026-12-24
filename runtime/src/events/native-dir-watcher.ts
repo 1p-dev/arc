@@ -1345,8 +1345,35 @@ export function watchDirectory(options: WatchDirectoryOptions): DirWatcherHandle
     }
   }
 
+  /**
+   * A native delete can arrive after the same file was written again: the
+   * backend holds events back for its debounce. The file is there, so its
+   * delete is passed on as a change to it, which reads the new content.
+   *
+   * Files only. A folder that was replaced may have lost some of its entries,
+   * so its delete still untracks the tree and the post-burst reconcile reads
+   * the disk again. Repeated deletes and moved folders have their own guards.
+   */
+  function isDeleteOfLiveFile(ev: DirWatchEvent): boolean {
+    if (
+      ev.type !== "delete" ||
+      knownDirs.has(ev.path) ||
+      burstEmittedDeletes.has(ev.path) ||
+      isUnderMovedDirPrefix(ev.path)
+    ) {
+      return false;
+    }
+    try {
+      return !fs.lstatSync(toSubscribePath(ev.path)).isDirectory();
+    } catch {
+      return false;
+    }
+  }
+
   function processRawSlice(rawSlice: readonly ParcelWatcherEvent[]): void {
-    const filtered = filterNativeEvents(rawSlice);
+    const filtered = filterNativeEvents(rawSlice).map((ev) =>
+      isDeleteOfLiveFile(ev) ? { ...ev, type: "update" as const } : ev,
+    );
     if (!expandLinuxFolders) {
       for (const ev of filtered) {
         queue.push(ev);

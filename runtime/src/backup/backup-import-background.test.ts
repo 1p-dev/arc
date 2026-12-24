@@ -712,6 +712,53 @@ describe("what a full restore may write", () => {
     expect(detail).toContain("state:vault.db");
   });
 
+  it("refuses a newer build's backup as newer, not as damaged, when it lists a table this build does not know", async () => {
+    const addUnknownTable = (bundle: InstanceBundle): void => {
+      bundle.rows.push({
+        censusKey: "table:1p.db:added_by_a_later_build",
+        database: "1p.db",
+        table: "added_by_a_later_build",
+        archivePath: "instance/rows/1p.db/added_by_a_later_build.jsonl",
+        columns: [],
+        rowCount: 0,
+        sha256: "",
+        filter: null,
+        secret: false,
+      });
+    };
+    const newer = await previewed({
+      editBundle: (bundle) => {
+        bundle.sourceRuntimeVersion = "999.0.0";
+        addUnknownTable(bundle);
+      },
+    });
+    const preview = (await buildImportStatusResponse(getImport(newer)!)).preview!;
+    expect(preview.blockers.map((blocker) => blocker.code)).toEqual(["too_new"]);
+    expect(preview.blockers[0].detail).toMatchObject({ instanceOnly: true, sourceRuntimeVersion: "999.0.0" });
+    expect(preview.brings).toEqual([]);
+    expect(() => planImportV7(newer, everything)).toThrow("the restore is blocked: too_new");
+    const chosen: ImportResolutionV7 = { ...everything, selection: { mode: "all", except: [INSTANCE_ENTITY_KEY] } };
+    expect(planImportV7(newer, chosen).counts.create).toBe(1);
+
+    // The same table from a build of this version is still a bundle to refuse.
+    const same = await previewed({ editBundle: addUnknownTable });
+    const checked = (await buildImportStatusResponse(getImport(same)!)).preview!;
+    expect(checked.blockers.map((blocker) => blocker.code)).toEqual(["integrity"]);
+    expect(JSON.stringify(checked.blockers[0].detail)).toContain("1p.db:added_by_a_later_build");
+  });
+
+  it("still refuses a newer build's bundle that claims secrets from parts that are not encrypted", async () => {
+    const id = await previewed({
+      editBundle: (bundle) => {
+        bundle.sourceRuntimeVersion = "999.0.0";
+        bundle.includesSecrets = true;
+      },
+    });
+    const preview = (await buildImportStatusResponse(getImport(id)!)).preview!;
+    expect(preview.blockers.map((blocker) => blocker.code)).toEqual(["too_new", "integrity"]);
+    expect(JSON.stringify(preview.blockers[1].detail)).toContain("not encrypted");
+  });
+
   it("refuses the secrets config key from a backup without secrets: a secret provider can run a program", async () => {
     const id = await previewed({
       config: {

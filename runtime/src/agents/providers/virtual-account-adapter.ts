@@ -269,6 +269,11 @@ export type ClassifiedProviderError =
       kind: "upstream_error";
       retryable: boolean;
       reason: string;
+      /**
+       * The router is resting this account after a provider overload, and answers for it itself until then: asking the
+       * same account sooner only gets the same refusal, while another account may serve.
+       */
+      pausedUntil?: number;
       trace: VirtualAccountFailureTrace;
     };
 

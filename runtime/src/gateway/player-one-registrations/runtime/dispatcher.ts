@@ -21,6 +21,7 @@ import {
   MAIN_LIST_ID,
   touchContactLastSeen,
 } from "../../../flowdown/runtime/contacts.js";
+import { type FlowRunOutsideSource, OUTSIDE_TEXT_INGESTED_EVENT } from "../../../flowdown/runtime/email-run.js";
 import { getInternalBus, publishEvent } from "../../../flowdown/runtime/event-bus.js";
 import { findWinningChildMatcher, matchEvent } from "../../../flowdown/runtime/matcher.js";
 import {
@@ -36,6 +37,7 @@ import {
 import { findDueWakes, listOpenWaits, markMatched, markTimedOut } from "../../../flowdown/runtime/run-waits.js";
 import type { Contact } from "../../../flowdown/runtime/types.js";
 import type { EventMatcher, FlowEvent, FlowRunWait } from "../../../flowdown/runtime/types.js";
+import { appendRuntimeEvent } from "../../../flowdown/store/runs.js";
 import type { PlayerOnePluginApi } from "../../../plugins/types.js";
 import { wrapExternalContent } from "../../../security/external-content.js";
 import { callAgent } from "../flowRuntimeGateway.js";
@@ -288,6 +290,7 @@ async function safeResume(
   event: FlowEvent,
   matchedAwait: { kind: EventMatcher["kind"]; id?: string },
 ): Promise<void> {
+  noteOutsideWake(wait.runId, event);
   try {
     await resumeArtifactRun({ runId: wait.runId, matchedAwait, event });
   } catch (err) {
@@ -295,6 +298,42 @@ async function safeResume(
       `[runtime dispatch] resume failed run=${wait.runId} wait=${wait.waitId}: ${(err as Error).message}`,
     );
   }
+}
+
+/**
+ * A run woken by an email or a webhook now carries its text, as one resumed by an email reply to its ask does
+ * (`ask-reply.ts`): recorded before it resumes, so what it passes on is fenced (`flowRunOutsideSources`).
+ */
+function noteOutsideWake(runId: string, event: FlowEvent): void {
+  const source = outsideSourceOfEvent(event);
+  if (!source) {
+    return;
+  }
+  try {
+    appendRuntimeEvent(
+      runId,
+      OUTSIDE_TEXT_INGESTED_EVENT[source],
+      { source: "resume", channel: source, eventId: event.id },
+      "runtime",
+    );
+  } catch (err) {
+    // The run goes on unmarked, so what it passes on is not fenced: say so.
+    _api?.logger?.warn?.(
+      `[runtime dispatch] could not mark run=${runId} as carrying ${source} text: ${(err as Error).message}`,
+    );
+  }
+}
+
+function outsideSourceOfEvent(event: FlowEvent): FlowRunOutsideSource | undefined {
+  if (event.type === "webhook.fired") {
+    return "webhook";
+  }
+  const payload = event.payload ?? {};
+  const message =
+    payload.message && typeof payload.message === "object" ? (payload.message as Record<string, unknown>) : undefined;
+  const channels = [payload.channel, message?.channel];
+  const fromEmail = channels.some((value) => typeof value === "string" && value.trim().toLowerCase() === "email");
+  return event.type === "channel.message" && fromEmail ? "email" : undefined;
 }
 
 // ---------------------------------------------------------------------------
@@ -714,7 +753,8 @@ export async function parseReplyAgainstSchema(
           }
         : null,
     },
-    isEmailReply ? { skipFlowEmailFence: true } : undefined,
+    // The prompt is ours, whatever the run carries: only the reply in it is somebody else's.
+    { skipFlowFence: true },
   );
   const data = (res as { data?: unknown })?.data ?? res;
   return data && typeof data === "object" ? (data as Record<string, unknown>) : null;
@@ -901,4 +941,4 @@ function flattenDecisionSchema(schema: unknown): Record<string, unknown> {
 }
 
 /** Test seam: the inbound normaliser and the ask matcher, without the dispatcher's loops. */
-export const __dispatcherTesting = { normaliseChannelMessage, tryCompletePendingAskFromInbound };
+export const __dispatcherTesting = { normaliseChannelMessage, tryCompletePendingAskFromInbound, safeResume };

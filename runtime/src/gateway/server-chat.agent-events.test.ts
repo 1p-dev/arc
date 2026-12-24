@@ -391,6 +391,21 @@ describe("agent event handler", () => {
     );
   });
 
+  it("persists a run's start with the time its message was queued", async () => {
+    const { handler } = createHarness();
+    registerAgentRunContext("run-queued", {
+      sessionKey: "agent:main:subagent:worker",
+      inputProvenance: { kind: "inter_session", sourceSessionKey: "agent:main:subagent:lead", sourceTool: "teammate" },
+      queuedAt: 1_000,
+    });
+    handler({ runId: "run-queued", seq: 1, stream: "lifecycle", ts: Date.now(), data: { phase: "start" } });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+
+    expect(persistGatewaySessionLifecycleEventMock).toHaveBeenCalledWith(
+      expect.objectContaining({ turnFrom: "agent:main:subagent:lead", queuedAt: 1_000 }),
+    );
+  });
+
   it("persists a start with no sender when no message started it", async () => {
     const { handler } = createHarness();
     registerAgentRunContext("run-timer", { sessionKey: "agent:researcher:a2a:main" });

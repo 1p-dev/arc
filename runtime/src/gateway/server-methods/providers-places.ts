@@ -4,11 +4,17 @@ import {
   confirmAccountPlaces,
   placeAccountForKind,
 } from "../../agents/auth-profiles/account-place.js";
-import { accountUsedFor, type AccountUsedForRow } from "../../agents/auth-profiles/routability.js";
+import {
+  accountUsedFor,
+  billingPhraseOfStoredProfile,
+  type AccountUsedForRow,
+} from "../../agents/auth-profiles/routability.js";
 import { ensureAuthProfileStore } from "../../agents/auth-profiles/store.js";
+import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { emitCatalogChanged } from "../../agents/providers/events.js";
 import { readTurnedOffModelsOfProvider } from "../../agents/routing/store.js";
 import type { AccountPlace, RoutableKind } from "../../canon/account-routability.js";
+import { phraseCanBill, type BillingPhrase } from "../../canon/billing-phrase.js";
 import { ownSignInHarnessOfProvider } from "../../canon/harnesses/index.js";
 import { machineSignInHarnessOfProvider } from "../../canon/machine-sign-in.js";
 import { providerFromProfileId } from "../../canon/provider-account-subject.js";
@@ -49,6 +55,50 @@ const OPERATOR_ONLY_UP =
 
 const OPERATOR_ONLY_CONFIRM =
   "confirming what an account is used for is the operator's: they do it in the last step of adding it, on the Accounts page";
+
+const BILLING_CHANGED_MESSAGE =
+  "This use bills differently now, so it wasn't switched on. Reload the page and try again.";
+
+const OUTDATED_PAGE_BILLING_MESSAGE =
+  "This use can add to a bill, and this page is out of date. Reload it and try again.";
+
+export type ShownBillingParam = BillingPhrase | "not_asked" | undefined;
+
+/**
+ * Checks whether a move up on `providers.setAccountPlace` matches the account's current billing terms.
+ * Judges by `billingPhraseOfStoredProfile` so uses stored under another row (such as `realtime` and
+ * `call-listening` under `live-voice`) are checked identically; unknown accounts pass through so the
+ * write step still reports `"unknown provider account"`.
+ */
+export function checkShownBillingTerms(
+  authStore: AuthProfileStore,
+  profileId: string,
+  kind: RoutableKind,
+  shown: ShownBillingParam,
+): { ok: true } | { ok: false; phrase: BillingPhrase } {
+  if (!authStore.profiles?.[profileId]) {
+    return { ok: true };
+  }
+  const phrase = billingPhraseOfStoredProfile(authStore, profileId);
+  const canBill = phraseCanBill(phrase);
+  if (!canBill) {
+    return { ok: true };
+  }
+  if (!shown || shown === "not_asked") {
+    return { ok: false, phrase };
+  }
+  if (cardTermsVerdict([{ kind, phrase, canBill }], [kind], shown) !== "holds") {
+    return { ok: false, phrase };
+  }
+  return { ok: true };
+}
+
+function billingChangedError(kind: RoutableKind, phrase: BillingPhrase, shown: ShownBillingParam) {
+  const message = shown === undefined ? OUTDATED_PAGE_BILLING_MESSAGE : BILLING_CHANGED_MESSAGE;
+  return errorShape(ErrorCodes.INVALID_REQUEST, message, {
+    details: { reason: "billing_changed", kind, phrase },
+  });
+}
 
 function store() {
   return ensureAuthProfileStore(resolvePlayerOneCodingAgentDir(), { allowKeychainPrompt: false });
@@ -180,22 +230,49 @@ export const providerPlacesHandlers: GatewayRequestHandlers = {
       );
       return;
     }
-    const { profileId, place } = params as { profileId: string; place: AccountPlace | null };
+    const { profileId, place, shown } = params as {
+      profileId: string;
+      place: AccountPlace | null;
+      shown?: ShownBillingParam;
+    };
     const kind: RoutableKind = params.kind ?? "chat";
+    const currentStore = store();
+    const currentRows = accountUsedFor({ store: currentStore, profileId });
     // A use that cannot add to a bill (in a plan, included, free) is anyone's to switch on (`providers` use_for).
-    const cannotBill =
-      place === "routable" &&
-      accountUsedFor({ store: store(), profileId })?.find((row) => row.kind === kind)?.canBill === false;
+    const cannotBill = place === "routable" && currentRows?.find((row) => row.kind === kind)?.canBill === false;
     if (place !== "not_routable" && !cannotBill && !isOperatorCaller(client)) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, OPERATOR_ONLY_UP));
       return;
     }
+    if (place !== "not_routable") {
+      const termsCheck = checkShownBillingTerms(currentStore, profileId, kind, shown);
+      if (!termsCheck.ok) {
+        respond(false, undefined, billingChangedError(kind, termsCheck.phrase, shown));
+        return;
+      }
+    }
     try {
       const agentDir = resolvePlayerOneCodingAgentDir();
       const wasRoutableForChat = isRoutableOwnChatAccountNow(profileId);
+      let lockedRefusal: BillingPhrase | null = null;
+      const beforeWrite =
+        place !== "not_routable"
+          ? (lockedStore: AuthProfileStore) => {
+              const check = checkShownBillingTerms(lockedStore, profileId, kind, shown);
+              if (!check.ok) {
+                lockedRefusal = check.phrase;
+                return false;
+              }
+              return true;
+            }
+          : undefined;
       let clearedAllowed: string[] = [];
       if (place === null) {
-        await clearAccountPlace({ profileId, kind, agentDir });
+        await clearAccountPlace({ profileId, kind, beforeWrite, agentDir });
+        if (lockedRefusal !== null) {
+          respond(false, undefined, billingChangedError(kind, lockedRefusal, shown));
+          return;
+        }
       } else {
         // The operator's switch is their yes; anyone else may only switch on a use that cannot bill, which needs none.
         const written = await placeAccountForKind({
@@ -203,8 +280,13 @@ export const providerPlacesHandlers: GatewayRequestHandlers = {
           kind,
           place,
           ...(place === "routable" && isOperatorCaller(client) ? { yes: { via: "page" as const } } : {}),
+          ...(beforeWrite ? { beforeWrite } : {}),
           agentDir,
         });
+        if (lockedRefusal !== null) {
+          respond(false, undefined, billingChangedError(kind, lockedRefusal, shown));
+          return;
+        }
         if (!written.found) {
           respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `unknown provider account: ${profileId}`));
           return;

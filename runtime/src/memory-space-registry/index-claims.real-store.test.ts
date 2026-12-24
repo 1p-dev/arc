@@ -74,6 +74,19 @@ describe("a claim on a Fold project", () => {
     );
   });
 
+  it("is a half-bound Space that recorded only the project's slug, in any case", () => {
+    const now = new Date().toISOString();
+    getOrchestrationDb()
+      .prepare(
+        `INSERT INTO memory_systems (slug, workspace_path, system_root, access_json, fold_project, fold_project_id, created_at, updated_at)
+         VALUES ('legacy-space', ?, ?, '{"audience":"internal","owners":[],"agents":{}}', 'Shared-Slug', NULL, ?, ?)`,
+      )
+      .run(scratch, path.join(scratch, "legacy-space"), now, now);
+    expect(foldProjectClaim({ id: PROJECT, slug: "shared-slug" }, { workspaceId: "ws-1" })).toBe(
+      "memory-system:legacy-space",
+    );
+  });
+
   it("is a Fold source somebody added on it, at any endpoint and in any case", () => {
     createManualFoldSource({
       endpointUrl: "https://elsewhere.example",

@@ -54,6 +54,7 @@ import {
   applyModelDefaults,
   applySessionDefaults,
   applyTalkConfigNormalization,
+  findIntroducedModelAliasClashes,
 } from "./defaults.js";
 import { restoreEnvVarRefs } from "./env-preserve.js";
 import { type EnvSubstitutionWarning, containsEnvVarReference, resolveConfigEnvVars } from "./env-substitution.js";
@@ -2664,6 +2665,15 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
           if (introducedSandboxProblems.length > 0) {
             const first = introducedSandboxProblems[0];
             throw new Error(formatConfigValidationFailure(first.path, first.message));
+          }
+          // Two models answering to one alias: refused when this write adds
+          // the clash, never for one the file already holds.
+          const introducedAliasClash = findIntroducedModelAliasClashes({
+            previous: snapshot.valid && snapshot.exists ? snapshot.config : undefined,
+            next: validated.config,
+          })[0];
+          if (introducedAliasClash) {
+            throw new Error(formatConfigValidationFailure(introducedAliasClash.path, introducedAliasClash.message));
           }
 
           // Restore ${VAR} env var references that were resolved during config loading.

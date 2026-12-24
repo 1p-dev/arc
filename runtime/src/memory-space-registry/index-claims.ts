@@ -43,15 +43,15 @@ function workspaceClaim(id: string, asker: ClaimAsker): string | null {
 }
 
 function memorySystemClaim(project: FoldProjectRef, asker: ClaimAsker): string | null {
+  const id = lower(project.id);
+  const slug = lower(project.slug);
   const row = getOrchestrationDb()
     .prepare(
       `SELECT slug FROM memory_systems
-        WHERE slug <> ? AND ((?2 <> '' AND lower(fold_project_id) = ?2) OR (?3 <> '' AND fold_project = ?3))
+        WHERE slug <> ? AND ((? <> '' AND lower(fold_project_id) = ?) OR (? <> '' AND lower(fold_project) = ?))
         LIMIT 1`,
     )
-    .get(...sqlParams(asker.memorySlug ?? "", lower(project.id), project.slug?.trim() ?? "")) as
-    | { slug: string }
-    | undefined;
+    .get(...sqlParams(asker.memorySlug ?? "", id, id, slug, slug)) as { slug: string } | undefined;
   return row ? `memory-system:${row.slug}` : null;
 }
 

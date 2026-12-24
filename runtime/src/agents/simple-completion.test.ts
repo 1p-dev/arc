@@ -370,6 +370,90 @@ describe("completeSimpleText", () => {
     expect(noteGenuineProviderRateLimitAsync).toHaveBeenCalledTimes(1);
   });
 
+  describe("when the key has as many requests open as it may", () => {
+    const BUSY = "429: API key concurrency limit reached: 1 active requests of 1 allowed.";
+    const refuseByThrowing = () => completeSimple.mockRejectedValueOnce(new Error(BUSY));
+    const refuseByAnswering = () =>
+      completeSimple.mockResolvedValueOnce({ content: [], stopReason: "error", errorMessage: BUSY });
+    const complete = (timeoutMs: number) =>
+      completeSimpleText({
+        message: "title this",
+        cfg: {},
+        modelRef: { provider: "anthropic", model: "claude-haiku-4-5" },
+        maxTokens: 64,
+        timeoutMs,
+        throwOnProviderError: true,
+        logLabel: "auto-title",
+      });
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+      resolveModelAsync.mockResolvedValue({ model: ANTHROPIC_ROW });
+      getApiKeyForModel.mockResolvedValue({ apiKey: "key", mode: "api-key", profileId: "anthropic:acct-a" });
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it.each([
+      ["thrown", refuseByThrowing],
+      ["answered", refuseByAnswering],
+    ])("sends a refused completion again after a second and returns its text (%s refusal)", async (_label, refuse) => {
+      refuse();
+      const run = complete(10_000);
+
+      await vi.advanceTimersByTimeAsync(999);
+      expect(completeSimple).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1);
+
+      await expect(run).resolves.toBe("ranked");
+      expect(completeSimple).toHaveBeenCalledTimes(2);
+      expect(markAuthProfileFailure).not.toHaveBeenCalled();
+      expect(noteGenuineProviderRateLimitAsync).not.toHaveBeenCalled();
+    });
+
+    it("sends it again twice at most, then hands on the refusal and rests nothing", async () => {
+      refuseByAnswering();
+      refuseByThrowing();
+      refuseByAnswering();
+      const refused = expect(complete(10_000)).rejects.toThrow("concurrency limit reached");
+
+      await vi.advanceTimersByTimeAsync(9_000);
+
+      await refused;
+      expect(completeSimple).toHaveBeenCalledTimes(3);
+      expect(markAuthProfileFailure).not.toHaveBeenCalled();
+      expect(noteGenuineProviderRateLimitAsync).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [1_000, 1],
+      [1_500, 2],
+    ])("never waits past a time limit of %i ms", async (timeoutMs, sent) => {
+      refuseByThrowing();
+      refuseByThrowing();
+      refuseByThrowing();
+      const refused = expect(complete(timeoutMs)).rejects.toThrow("concurrency limit reached");
+
+      await vi.advanceTimersByTimeAsync(5_000);
+
+      await refused;
+      expect(completeSimple).toHaveBeenCalledTimes(sent);
+    });
+
+    it("sends a completion refused for a genuine limit only once", async () => {
+      completeSimple.mockRejectedValueOnce(new Error("429 Rate limit reached for requests"));
+      const refused = expect(complete(10_000)).rejects.toThrow("Rate limit reached");
+
+      await vi.advanceTimersByTimeAsync(5_000);
+
+      await refused;
+      expect(completeSimple).toHaveBeenCalledTimes(1);
+      expect(noteGenuineProviderRateLimitAsync).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it("threads poolId into resolveModelForJob and getApiKeyForModel alongside allowedProfiles", async () => {
     resolveModelForJob.mockReturnValue({
       ref: { provider: "anthropic", model: "claude-haiku-4-5" },

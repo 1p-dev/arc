@@ -51,9 +51,15 @@ import { chooseHarnessChatSettings } from "../harness-chat-model/write.js";
 import { harnessChatOpenRefusal, isAcpEnabledByPolicy } from "../harness-permissions/index.js";
 import { boundHarnessTargetConflict } from "./bound-target.js";
 import { claimGatewayUnfencedWarning } from "./gateway-unfenced-warning.js";
+import {
+  hasOrdinaryHarnessComputerConsent,
+  logOrdinaryHarnessComputerStart,
+  ordinaryHarnessNeedsComputerReach,
+} from "./ordinary-computer-consent.js";
 import { isOrdinaryAgentAuthorizedForHarnessTarget } from "./ordinary-eligibility.js";
-import { resolveSessionStartTarget } from "./session-target-decision.js";
+import { readOnlyOnArcRefusal, resolveSessionStartTarget } from "./session-target-decision.js";
 import { resolveHarnessAgentTarget } from "./start-target.js";
+import { type AgentHarnessRow, getAgentHarness } from "./store.js";
 
 const log = createSubsystemLogger("agent-harness");
 
@@ -231,10 +237,26 @@ export async function openHarnessAgentChat(
         return { kind: "none" };
       }
       if (
+        storedTarget.target.place.kind === "sidekick" &&
+        ordinaryHarnessNeedsComputerReach(storedTarget.target.harness) &&
+        !hasOrdinaryHarnessComputerConsent({
+          agentId,
+          nodeId: storedTarget.target.place.nodeId,
+        })
+      ) {
+        const harnessName = harnessDefinition(storedTarget.target.harness).displayName;
+        const computerName = storedTarget.target.place.name;
+        return {
+          kind: "refused",
+          message: `${harnessName} has no folder sandbox on ${computerName}, so ${agentId} runs there without a sandbox and can change anything on ${computerName}. Operator approval for ${agentId} on ${computerName} is missing or was revoked. Ask another agent in one of your chats to start ${agentId} on ${harnessName}, and approve the access card there once.`,
+        };
+      }
+      if (
         !isOrdinaryAgentAuthorizedForHarnessTarget({
           agentId,
           harness: storedTarget.target.harness,
           placeKind: storedTarget.target.place.kind,
+          ...(storedTarget.target.place.kind === "sidekick" ? { nodeId: storedTarget.target.place.nodeId } : {}),
           cfg: params.cfg,
         })
       ) {
@@ -320,6 +342,23 @@ export async function openHarnessAgentChat(
     });
     if (refusal) {
       return { kind: "refused", message: refusal };
+    }
+    if (target.ordinaryAgent && target.machine && ordinaryHarnessNeedsComputerReach(target.harness)) {
+      const computer = target.machine;
+      const harnessName = harnessDefinition(target.harness).displayName;
+      if (!hasOrdinaryHarnessComputerConsent({ agentId, nodeId: computer.nodeId })) {
+        return {
+          kind: "refused",
+          message: `${harnessName} has no folder sandbox on ${computer.name}, so ${agentId} will run there without a sandbox and can change anything on ${computer.name}. Nothing was started. Ask another agent in one of your chats to start ${agentId} on ${harnessName}, and approve the access card there once.`,
+        };
+      }
+      logOrdinaryHarnessComputerStart({
+        agentId,
+        harness: target.harness,
+        machine: computer.name,
+        nodeId: computer.nodeId,
+        sessionKey: params.sessionKey,
+      });
     }
     const picked = params.model?.trim();
     const pickedEffort = params.effort?.trim();
@@ -426,6 +465,28 @@ export async function openHarnessAgentChat(
       return { kind: "refused", message: moveRefusal };
     }
     if (storedTarget.status === "valid" && storedTarget.target.kind === "native") {
+      let readOnlyRow: AgentHarnessRow | undefined;
+      if (resolved.kind === "target") {
+        readOnlyRow = resolved.target.row.readOnly ? resolved.target.row : undefined;
+      } else {
+        try {
+          const stored = getAgentHarness(agentId);
+          if (stored?.readOnly) {
+            readOnlyRow = stored;
+          }
+        } catch {
+          return {
+            kind: "refused",
+            message: `Could not read ${agentId}'s harness settings.`,
+          };
+        }
+      }
+      if (readOnlyRow) {
+        return {
+          kind: "refused",
+          message: readOnlyOnArcRefusal(agentId, readOnlyRow.harness, { tail: "Open a new chat." }),
+        };
+      }
       const resumeScope = resolveHarnessScopeForSession({ sessionKey: params.sessionKey, agentId });
       const effectivePool = resolveEffectiveHarnessPool({
         harness: resolved.kind === "target" ? resolved.target.row.harness : "claude",
@@ -448,7 +509,10 @@ export async function openHarnessAgentChat(
         ...(poolScope ? { poolScope } : {}),
         ...(deps.store ? { store: deps.store } : {}),
       });
-      if (params.requestedHarness === "arc" && decision.kind === "refused") {
+      if (
+        decision.kind === "refused" &&
+        (params.requestedHarness === "arc" || decision.code === "harness_read_only_unsupported")
+      ) {
         return { kind: "refused", message: decision.error };
       }
       if (decision.kind === "native") {

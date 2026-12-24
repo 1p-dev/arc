@@ -116,6 +116,7 @@ export class HarnessComputerSide {
     const verdict: PlaceVerdict = this.where.check(definition, {
       agentId: resolveAgentIdFromSessionKey(sessionKey),
       reach: this.computer.reach,
+      ...(this.computer.ordinaryAgent ? { ordinaryAgent: true } : {}),
     });
     if (!verdict.ok) {
       throw new AcpRuntimeError("ACP_SESSION_INIT_FAILED", verdict.error);

@@ -12,7 +12,16 @@
 
 import type { DatabaseSync } from "node:sqlite";
 import { getPlayerOneDb, runPlayerOneDbWrite } from "../player-one-db/database.js";
-import type { LockEndReason, LockKind, LockNotice, LockRow, LockState, LockWakeMode } from "./types.js";
+import {
+  GRANT_NOT_DELIVERED,
+  GRANT_NOT_DELIVERED_TOLD,
+  type LockEndReason,
+  type LockKind,
+  type LockNotice,
+  type LockRow,
+  type LockState,
+  type LockWakeMode,
+} from "./types.js";
 
 export const LOCKS_TABLE = "locks";
 
@@ -177,6 +186,42 @@ export function listActiveLockRows(resource?: string): LockRow[] {
     .prepare(`SELECT * FROM ${LOCKS_TABLE} WHERE state IN ('held', 'waiting') ORDER BY resource, created_at, rowid`)
     .all() as Row[];
   return rows.map(fromRow);
+}
+
+/** One claim by its id, whatever its state, or undefined when the table has none. */
+export function readLockRow(id: string): LockRow | undefined {
+  const row = getPlayerOneDb().prepare(`SELECT * FROM ${LOCKS_TABLE} WHERE id = ?`).get(id) as Row | undefined;
+  return row ? fromRow(row) : undefined;
+}
+
+/**
+ * The session's claims that ended because it could not be told of the grant, and that it has not been told of since,
+ * oldest first. A lock it holds or waits for again is left out: what it did since is the newer word.
+ */
+export function listUntoldPassedOnGrants(sessionKey: string): LockRow[] {
+  const rows = getPlayerOneDb()
+    .prepare(
+      `SELECT * FROM ${LOCKS_TABLE} AS ended WHERE session_key = ? AND end_reason = 'released' AND end_note = ?
+         AND NOT EXISTS (
+           SELECT 1 FROM ${LOCKS_TABLE} AS live
+           WHERE live.resource = ended.resource AND live.session_key = ended.session_key
+             AND live.state IN ('held', 'waiting')
+         )
+       ORDER BY ended_at, rowid`,
+    )
+    .all(sessionKey, GRANT_NOT_DELIVERED) as Row[];
+  return rows.map(fromRow);
+}
+
+/** The session has been told that these locks were passed on. */
+export async function markPassedOnGrantsTold(ids: readonly string[]): Promise<void> {
+  const db = getPlayerOneDb();
+  await runPlayerOneDbWrite(() => {
+    const mark = db.prepare(`UPDATE ${LOCKS_TABLE} SET end_note = ? WHERE id = ? AND end_note = ?`);
+    for (const id of ids) {
+      mark.run(GRANT_NOT_DELIVERED_TOLD, id, GRANT_NOT_DELIVERED);
+    }
+  });
 }
 
 /** Whether `id` is still a held, unexpired claim in the table. */

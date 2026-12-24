@@ -42,8 +42,14 @@ import { resolveOperatorTimeZone } from "../../infra/operator-time-zone.js";
 import { speechLanguageName } from "../../infra/speech-language.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { externalDirectChatOf } from "../../sessions/external-direct-chat.js";
-import { parseAgentSessionKey } from "../../sessions/session-key-utils.js";
-import { readSessionSharedChat } from "../../sessions/session-origin.js";
+import { isCronSessionKey, parseAgentSessionKey } from "../../sessions/session-key-utils.js";
+import { MAX_LINEAGE_DEPTH } from "../../sessions/session-lineage.js";
+import {
+  readSessionParentKeys,
+  readSessionSharedChat,
+  readSessionStart,
+  readSessionStartedBy,
+} from "../../sessions/session-origin.js";
 import { getVoiceSession } from "../../voice/sessions.js";
 import { isUnconfirmedPinHoldingMetadata, readTelephonyCallMetadata } from "../../voice/telephony/entries.js";
 import { isAgentJailed } from "../policy/local-resource-principal.js";
@@ -60,12 +66,14 @@ export type WithholdsOperatorFactsParams = {
 };
 
 function isTelephonyCallerSessionKey(sessionKey: string): boolean {
-  const rest = parseAgentSessionKey(sessionKey.trim().toLowerCase())?.rest;
-  return Boolean(rest && (rest === "telephony" || rest.startsWith("telephony:")));
+  const key = sessionKey.trim().toLowerCase();
+  const rest = parseAgentSessionKey(key)?.rest ?? key;
+  return rest === "telephony" || rest.startsWith("telephony:");
 }
 
 function isNonOperatorInboundChannelKey(sessionKey: string): boolean {
-  const rest = parseAgentSessionKey(sessionKey.trim().toLowerCase())?.rest;
+  const key = sessionKey.trim().toLowerCase();
+  const rest = parseAgentSessionKey(key)?.rest ?? key;
   if (!rest) {
     return false;
   }
@@ -137,7 +145,7 @@ export function withholdsOperatorFacts(params: WithholdsOperatorFactsParams): bo
   if (!sessionKey) {
     return false;
   }
-  if (resolveA2aHostedTurn(sessionKey)) {
+  if (resolveA2aHostedTurn(sessionKey.toLowerCase())) {
     return true;
   }
   if (isUnconfirmedPinHoldingSession(sessionKey)) {
@@ -149,10 +157,142 @@ export function withholdsOperatorFacts(params: WithholdsOperatorFactsParams): bo
   if (isContactOrNonOperatorChannelChat(sessionKey)) {
     return true;
   }
-  if (isTelephonyCallerSessionKey(sessionKey) && params.senderIsOwner !== true) {
+  if (isTelephonyCallerSessionKey(sessionKey) && !(params.telephonyTurn === true && params.senderIsOwner === true)) {
     return true;
   }
   return false;
+}
+
+const MACHINE_CALLER_KINDS: ReadonlySet<string> = new Set([
+  "hook",
+  "software",
+  "openai",
+  "openai-user",
+  "openresponses",
+  "openresponses-user",
+]);
+
+/** A chat a webhook, HTTP API or software caller opens, by its key. */
+function isMachineCallerSessionKey(sessionKey: string): boolean {
+  const key = sessionKey.trim().toLowerCase();
+  const rest = parseAgentSessionKey(key)?.rest ?? key;
+  const kind = rest.split(":")[0];
+  return Boolean(kind && MACHINE_CALLER_KINDS.has(kind));
+}
+
+function isCronKey(sessionKey: string): boolean {
+  const key = sessionKey.trim().toLowerCase();
+  return isCronSessionKey(key) || key.startsWith("cron:");
+}
+
+/**
+ * Whether a chat is somebody else's by its own key and the origin its row
+ * records, any but the operator's. Two kinds take the turn's owner authority
+ * as well: the operator's own phone chat (on a live phone call), which records
+ * a caller's origin, and a scheduled run, which has it only when the operator
+ * made the job (`cron/isolated-agent/run.ts`).
+ */
+function isSomebodyElsesChat(
+  sessionKey: string,
+  start: ReturnType<typeof readSessionStart>,
+  turn?: Pick<WithholdsOperatorFactsParams, "telephonyTurn" | "senderIsOwner">,
+): boolean {
+  if (isMachineCallerSessionKey(sessionKey)) {
+    return true;
+  }
+  const startedBy = readSessionStartedBy(sessionKey);
+  if (startedBy?.toLowerCase().startsWith("software:")) {
+    return true;
+  }
+  if (start.origin !== undefined && start.origin !== "operator") {
+    const ownPhoneChat =
+      start.origin === "phone" && !start.agentCreated && turn?.telephonyTurn === true && turn?.senderIsOwner === true;
+    return !ownPhoneChat;
+  }
+  return isCronKey(sessionKey) && turn?.senderIsOwner !== true;
+}
+
+/**
+ * Whether this session, or any chat it descends from (following current lead,
+ * original starter and stored root across helpers, harnesses and moved chats),
+ * is not the operator's own (`isSomebodyElsesChat`). A helper of a scheduled
+ * run goes by the origin its own row records, which is the job's maker's. A
+ * store that will not read, a cycle, or a chain past `MAX_LINEAGE_DEPTH` says
+ * yes.
+ */
+function belongsToSomebodyElse(
+  sessionKey: string,
+  turn?: Pick<WithholdsOperatorFactsParams, "telephonyTurn" | "senderIsOwner">,
+): boolean {
+  try {
+    const start = readSessionStart(sessionKey);
+    if (isSomebodyElsesChat(sessionKey, start, turn)) {
+      return true;
+    }
+    const cleared = new Set<string>();
+    const active = new Set<string>([sessionKey.trim().toLowerCase()]);
+    const ancestorBelongsToSomebodyElse = (currentKey: string, depth: number): boolean => {
+      const parents = readSessionParentKeys(currentKey);
+      for (const parent of parents) {
+        if (depth >= MAX_LINEAGE_DEPTH) {
+          return true;
+        }
+        const folded = parent.trim().toLowerCase();
+        if (active.has(folded)) {
+          return true;
+        }
+        if (cleared.has(folded)) {
+          continue;
+        }
+        if (isCronKey(parent)) {
+          if (start.origin !== "operator") {
+            return true;
+          }
+          cleared.add(folded);
+          continue;
+        }
+        if (withholdsOperatorFacts({ sessionKey: parent }) || isSomebodyElsesChat(parent, readSessionStart(parent))) {
+          return true;
+        }
+        active.add(folded);
+        const blocked = ancestorBelongsToSomebodyElse(parent, depth + 1);
+        active.delete(folded);
+        if (blocked) {
+          return true;
+        }
+        cleared.add(folded);
+      }
+      return false;
+    };
+    return ancestorBelongsToSomebodyElse(sessionKey, 0);
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Does this turn's prompt leave out the agent's memory notes: `MEMORY.md` /
+ * `memory.md` and its primary Memory Space's `READ.md`? An ordinary agent's go
+ * into the operator's own chats, the runs of jobs the operator made, and the
+ * helpers started from either (`withholdsOperatorFacts`,
+ * `belongsToSomebodyElse`). It is the chat that decides, not who writes a turn
+ * in it. A sandboxed agent's are written for the people it serves, so they
+ * follow its prompt config and its registered Space.
+ */
+export function withholdsMemoryNotes(params: WithholdsOperatorFactsParams): boolean {
+  const sessionKey = params.sessionKey?.trim() || undefined;
+  const agentId = params.agentId?.trim() || (sessionKey ? resolveAgentIdFromSessionKey(sessionKey) : undefined);
+  if (agentId && isAgentJailed(agentId)) {
+    return isUnconfirmedPinHoldingSession(sessionKey);
+  }
+  return (
+    withholdsOperatorFacts(params) ||
+    (sessionKey !== undefined &&
+      belongsToSomebodyElse(sessionKey, {
+        telephonyTurn: params.telephonyTurn,
+        senderIsOwner: params.senderIsOwner,
+      }))
+  );
 }
 
 /**

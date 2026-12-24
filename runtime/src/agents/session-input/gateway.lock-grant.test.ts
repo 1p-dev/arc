@@ -11,6 +11,8 @@
  *    stale grant ever steers or starts a turn (11 Dec incident).
  * 3. Non-grant lock notices (`expired`, `broken`, `wait-expired`) and ordinary
  *    deliveries are untouched.
+ * 4. A `granted` notice given up on after its tries passes the lock on: the next
+ *    in line gets it, and the session's chat and its lead are told which lock.
  */
 
 import fs from "node:fs";
@@ -18,7 +20,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setLockServiceDepsForTests } from "../../locks/service-state.js";
-import { claimLock, releaseLock } from "../../locks/service.js";
+import { claimLock, listActiveLocksForResource, releaseLock } from "../../locks/service.js";
 import { stopLockService } from "../../locks/sweeper.js";
 import { readLockClaim } from "../../locks/validate.js";
 import { getPlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
@@ -27,13 +29,13 @@ import { createSessionInputQueueStore } from "./store.js";
 const mocks = vi.hoisted(() => ({
   loadSessionEntry: vi.fn((sessionKey: string) => ({
     cfg: { agents: { list: [{ id: "main", default: true }] } },
-    entry: { sessionId: `sid:${sessionKey}` },
+    entry: { sessionId: `sid:${sessionKey}` } as { sessionId: string; label?: string; spawnedBy?: string },
     canonicalKey: sessionKey,
     storePath: "missing-sessions.db",
   })),
   steerSystemEntryIntoActiveRun: vi.fn<(...args: unknown[]) => boolean>(() => false),
   steerIntoActiveRun: vi.fn<(...args: unknown[]) => boolean>(() => false),
-  appendSystemEntryInSessionLane: vi.fn(async () => ({ ok: true })),
+  appendSystemEntryInSessionLane: vi.fn(async (_entry: unknown) => ({ ok: true })),
   appendInlineUserTurnRejectionSystemEntry: vi.fn(async () => ({ ok: true })),
 }));
 
@@ -388,6 +390,80 @@ describe("lock grant wake delivery through session-input", () => {
       status: "processed",
     });
     expect(runFromStoredAuthority).toHaveBeenCalledTimes(2);
+  });
+
+  it("passes the lock on when a grant is given up on, and names it to the session's chat and its lead", async () => {
+    const { service, runFromStoredAuthority } = createService({
+      runFromStoredAuthority: async (run) => ({ runId: `run:${run.sessionKey}` }),
+      waitForRun: async ({ runId }) =>
+        runId === "run:agent:main:b"
+          ? { status: "error" as const, error: "the computer is not connected" }
+          : { status: "ok" as const },
+    });
+    mocks.appendSystemEntryInSessionLane.mockClear();
+    mocks.loadSessionEntry.mockImplementation((sessionKey: string) => ({
+      cfg: { agents: { list: [{ id: "main", default: true }] } },
+      entry: {
+        sessionId: `sid:${sessionKey}`,
+        ...(sessionKey === "agent:main:b" ? { label: "coder-1", spawnedBy: "agent:main:lead" } : {}),
+      },
+      canonicalKey: sessionKey,
+      storePath: "missing-sessions.db",
+    }));
+    setLockServiceDepsForTests({
+      now: () => now,
+      newId: () => `claim-${++ids}`,
+      deliver: async (params) => service.deliver(params),
+      cancel: async (params) => await service.cancel(params),
+    });
+    try {
+      await claimLock(holder("a"), claim(), { queue: false });
+      await claimLock(holder("b"), claim(), { queue: true });
+      await claimLock(holder("c"), claim(), { queue: true });
+      service.start();
+      await releaseLock("agent:main:a", "machine:worker-1");
+
+      // Three tries, each after its wait, then the grant is given up on.
+      for (let i = 0; i < 6; i += 1) {
+        await service.waitForIdle();
+        now += 10_000;
+        await service.drainNow();
+      }
+      await service.waitForIdle();
+    } finally {
+      mocks.loadSessionEntry.mockReset().mockImplementation((sessionKey: string) => ({
+        cfg: { agents: { list: [{ id: "main", default: true }] } },
+        entry: { sessionId: `sid:${sessionKey}` },
+        canonicalKey: sessionKey,
+        storePath: "missing-sessions.db",
+      }));
+    }
+
+    expect(
+      service.deliveryStatus({ sessionKey: "agent:main:b", idempotencyKey: "lock:claim-2:granted" }),
+    ).toMatchObject({ status: "dropped" });
+    expect(listActiveLocksForResource("machine:worker-1").map((row) => [row.sessionKey, row.state])).toEqual([
+      ["agent:main:c", "held"],
+    ]);
+    expect(
+      service.deliveryStatus({ sessionKey: "agent:main:c", idempotencyKey: "lock:claim-3:granted" }),
+    ).toMatchObject({ status: "processed" });
+
+    expect(mocks.appendSystemEntryInSessionLane).toHaveBeenCalledTimes(1);
+    expect(mocks.appendSystemEntryInSessionLane).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionKey: "agent:main:b",
+        type: "session-input-failed",
+        text: expect.stringContaining('The lock "machine:worker-1" came free for you'),
+      }),
+    );
+    const toLead = runFromStoredAuthority.mock.calls
+      .map(([run]) => run)
+      .filter((run) => run.sessionKey === "agent:main:lead");
+    expect(toLead).toHaveLength(1);
+    expect(toLead[0]?.message).toContain('The lock "machine:worker-1" came free for coder-1 (session agent:main:b)');
+    expect(toLead[0]?.message).toContain("It does not hold the lock and no longer waits for it.");
+    expect(toLead[0]?.message).not.toContain("not connected");
   });
 
   it("fails closed without delivering when the claim check throws, then retries on a later drain", async () => {

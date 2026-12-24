@@ -21,8 +21,8 @@ import {
   updateProject,
 } from "../../projects/store.js";
 import { applyPoolAssignRequest } from "../routing/pool-assign-request.js";
-import { writeAccountPool } from "../routing/pools-store.js";
-import { setInheritedOperatorPoolProver } from "../routing/session-pool-rule.js";
+import { writeAccountPool, writeAgentPool } from "../routing/pools-store.js";
+import { sessionRowPoolInput, setInheritedOperatorPoolProver } from "../routing/session-pool-rule.js";
 import { grantPoolSpawn, setRoutingDbPathForTests } from "../routing/store.js";
 import type { DeliverSessionInputParams } from "../session-input/types.js";
 import { closeTeamChatThreadStore, setTeamChatDbPathForTests } from "./thread-store.js";
@@ -118,6 +118,7 @@ describe("teammate action=start records child project before sessions.patch pool
     projectOf?: (sessionKey: string) => string | undefined;
     beforePatch?: (params: SessionsPatchParams) => void;
     labelTakeover?: Partial<import("./runtime-thread.js").TeamChatRuntimeDeps["labelTakeover"]>;
+    startProject?: import("./start-project.js").StartProjectDeps;
   }) {
     const starterKey = opts?.agentSessionKey ?? STARTER;
     const cfg = testConfig();
@@ -192,6 +193,7 @@ describe("teammate action=start records child project before sessions.patch pool
           agentIds: new Set(["main", "researcher", "local-lead"]),
         }),
         ...(opts?.labelTakeover ? { labelTakeover: opts.labelTakeover as never } : {}),
+        ...(opts?.startProject ? { startProject: opts.startProject } : {}),
       },
     );
     return { run, deliver, callGateway };
@@ -257,6 +259,50 @@ describe("teammate action=start records child project before sessions.patch pool
     expect(permissionMocks.askForAccess).not.toHaveBeenCalled();
   });
 
+  describe("a teammate of another agent in a project with no pool settings", () => {
+    afterEach(() => {
+      setInheritedOperatorPoolProver(undefined);
+    });
+
+    async function startResearcher() {
+      const bare = createProject({ name: "No Pool Settings" });
+      linkEntity("agent", "researcher", bare.id);
+      setSessionProjectId(STARTER, bare.id);
+      const reportUnproven = vi.fn();
+      setInheritedOperatorPoolProver({ prove: () => ({ kind: "unproven", cause: "no_parent" }), reportUnproven });
+      const { run } = makeRuntime();
+      const result = await run({ action: "start", agentId: "researcher", message: "Look something up" });
+      expect(result.details).toMatchObject({ status: "accepted" });
+      const childKey = (result.details as { sessionKey: string }).sessionKey;
+      return { child: store[childKey], childKey, reportUnproven };
+    }
+
+    it("stores no pool the teammate wouldn't pay from, so its first paying turn reports nothing", async () => {
+      writeAgentPool("main", "client-b");
+
+      const { child, childKey, reportUnproven } = await startResearcher();
+
+      expect(child?.spawnedBy).toBe(STARTER);
+      expect(child?.poolId).toBeUndefined();
+      expect(child?.poolAssignedBy).toBeUndefined();
+      expect(sessionRowPoolInput(child, { sessionKey: childKey })).toEqual({});
+      expect(reportUnproven).not.toHaveBeenCalled();
+    });
+
+    it("stores the pool the operator picked for the starter, with the mark", async () => {
+      store[STARTER] = {
+        sessionId: "s-main",
+        updatedAt: 1,
+        poolId: "client-b",
+        poolAssignedBy: "operator",
+      } as SessionEntry;
+
+      const { child } = await startResearcher();
+
+      expect(child).toMatchObject({ poolId: "client-b", poolAssignedBy: "inherited", poolInheritedFromOperator: true });
+    });
+  });
+
   describe("an older child chat starting a teammate", () => {
     const GRANDPARENT = "agent:main:aa:grandparent";
     const unreadableKeys = new Set<string>();
@@ -265,13 +311,13 @@ describe("teammate action=start records child project before sessions.patch pool
       unreadableKeys.clear();
     });
 
-    function oldStarterOnAgentPickedPool() {
+    function oldStarterOnPoolPickedBy(pickedBy: "agent" | "operator") {
       setSessionProjectId(STARTER, testingProjectId);
       store[GRANDPARENT] = {
         sessionId: "s-grand",
         updatedAt: 1,
         poolId: "client-b",
-        poolAssignedBy: "agent",
+        poolAssignedBy: pickedBy,
       } as SessionEntry;
       // As 4.0.74 wrote it: inherited, no mark.
       store[STARTER] = {
@@ -303,7 +349,7 @@ describe("teammate action=start records child project before sessions.patch pool
     }
 
     it("starts the teammate on the project's pools, with no mark, though the starter keeps its own", async () => {
-      oldStarterOnAgentPickedPool();
+      oldStarterOnPoolPickedBy("agent");
       const { run } = makeRuntime();
 
       const result = await run({ action: "start", agentId: "researcher", message: "Teammate of an old chat" });
@@ -315,7 +361,7 @@ describe("teammate action=start records child project before sessions.patch pool
     });
 
     it("refuses the start, before sessions.create, when the old starter's chain can't be read", async () => {
-      oldStarterOnAgentPickedPool();
+      oldStarterOnPoolPickedBy("agent");
       unreadableKeys.add(GRANDPARENT);
       const { run, callGateway, deliver } = makeRuntime();
 
@@ -328,7 +374,7 @@ describe("teammate action=start records child project before sessions.patch pool
     });
 
     it("asks the operator when the start names the pool the starter only keeps because it's old", async () => {
-      oldStarterOnAgentPickedPool();
+      oldStarterOnPoolPickedBy("agent");
       const { run, callGateway } = makeRuntime();
 
       const result = await run({
@@ -341,6 +387,24 @@ describe("teammate action=start records child project before sessions.patch pool
       expect(result.details).toMatchObject({ status: "pending", requiresConfirmation: true, poolId: "client-b" });
       expect(permissionMocks.askForAccess).toHaveBeenCalledTimes(1);
       expect(callGateway).not.toHaveBeenCalled();
+    });
+
+    it("passes the operator's pool on, marked and with no question, whether or not the start names it", async () => {
+      oldStarterOnPoolPickedBy("operator");
+      const { run } = makeRuntime();
+
+      for (const named of [{}, { poolId: "client-b" }]) {
+        const result = await run({ action: "start", agentId: "researcher", message: "Carry the pool on", ...named });
+
+        expect(result.details).toMatchObject({ status: "accepted" });
+        const childKey = (result.details as { sessionKey: string }).sessionKey;
+        expect(store[childKey]).toMatchObject({
+          poolId: "client-b",
+          poolAssignedBy: "inherited",
+          poolInheritedFromOperator: true,
+        });
+      }
+      expect(permissionMocks.askForAccess).not.toHaveBeenCalled();
     });
   });
 
@@ -686,5 +750,167 @@ describe("teammate action=start records child project before sessions.patch pool
     expect(store[takeoverChildKey]?.poolAssignedBy).toBe("operator");
     expect(store[subLeadKey]?.poolId).toBe("g1");
     expect(store[parentKey]?.poolId).toBe("g1");
+  });
+
+  it("does not carry starter pool or operator cover across projects on ordinary teammate start, including unpooled target projects and explicit poolId", async () => {
+    writeAccountPool({
+      id: "pool-a",
+      name: "Pool A",
+      isDefault: false,
+      accountOrder: ["anthropic:a-1"],
+      strategy: { kind: "inherit" },
+    });
+    writeAccountPool({
+      id: "pool-b",
+      name: "Pool B",
+      isDefault: false,
+      accountOrder: ["anthropic:b-1"],
+      strategy: { kind: "inherit" },
+    });
+    writeAccountPool({
+      id: "pool-coder",
+      name: "Pool Coder",
+      isDefault: false,
+      accountOrder: ["anthropic:coder-1"],
+      strategy: { kind: "inherit" },
+    });
+
+    const projectA = createProject({
+      name: "Project Alpha",
+      defaultPoolId: "pool-a",
+      allowedPools: ["pool-a", "pool-coder"],
+    });
+    const projectB = createProject({
+      name: "Project Beta",
+      defaultPoolId: "pool-b",
+      allowedPools: ["pool-b"],
+    });
+    const projectUnpooled = createProject({
+      name: "Project Unpooled",
+    });
+
+    for (const proj of [projectA, projectB, projectUnpooled]) {
+      linkEntity("agent", "researcher", proj.id);
+    }
+
+    // 1. Starter in Project B with operator-covering pool starts an ordinary child in Project A
+    //    and in unpooled Project U: neither inherits pool-b or poolInheritedFromOperator.
+    const opStarter = "agent:main:aa:xp-ord-op";
+    setSessionProjectId(opStarter, projectB.id);
+    store[opStarter] = {
+      sessionId: "sid-xp-ord-op",
+      updatedAt: 20,
+      poolId: "pool-b",
+      poolAssignedBy: "operator",
+      poolCoversChildren: true,
+    } as SessionEntry;
+
+    const { run: runOp } = makeRuntime({ agentSessionKey: opStarter });
+    const opIntoA = await runOp({
+      action: "start",
+      agentId: "researcher",
+      project: projectA.id,
+      message: "Run in Project Alpha",
+    });
+    expect(opIntoA.details).toMatchObject({ status: "accepted" });
+    const opIntoAKey = (opIntoA.details as { sessionKey: string }).sessionKey;
+    expect(getSessionProjectId(opIntoAKey)).toBe(projectA.id);
+    expect(store[opIntoAKey]?.poolId).toBeUndefined();
+    expect(store[opIntoAKey]?.poolInheritedFromOperator).toBeUndefined();
+
+    const opIntoU = await runOp({
+      action: "start",
+      agentId: "researcher",
+      project: projectUnpooled.id,
+      message: "Run in Unpooled Project",
+    });
+    expect(opIntoU.details).toMatchObject({ status: "accepted" });
+    const opIntoUKey = (opIntoU.details as { sessionKey: string }).sessionKey;
+    expect(getSessionProjectId(opIntoUKey)).toBe(projectUnpooled.id);
+    expect(store[opIntoUKey]?.poolId).toBeUndefined();
+    expect(store[opIntoUKey]?.poolInheritedFromOperator).toBeUndefined();
+
+    // 2. Explicit poolId + cross-project start from an operator-covering starter MUST ask
+    //    operator confirmation instead of borrowing parent cover across projects.
+    permissionMocks.askForAccess.mockClear();
+    const explicitCross = await runOp({
+      action: "start",
+      agentId: "researcher",
+      project: projectA.id,
+      poolId: "pool-b",
+      message: "Explicitly request starter pool in another project",
+    });
+    expect(explicitCross.details).toMatchObject({
+      status: "pending",
+      requiresConfirmation: true,
+      poolId: "pool-b",
+    });
+    expect(permissionMocks.askForAccess).toHaveBeenCalledTimes(1);
+
+    // 3. Starter in Project B with inherited/agent pool-b starts an ordinary child in unpooled Project U:
+    //    must NOT carry pool-b even though ordinary chats in unpooled projects accept Rule 2 session pools.
+    const inhStarter = "agent:main:aa:xp-ord-inh";
+    setSessionProjectId(inhStarter, projectB.id);
+    store[inhStarter] = {
+      sessionId: "sid-xp-ord-inh",
+      updatedAt: 21,
+      poolId: "pool-b",
+      poolAssignedBy: "inherited",
+    } as SessionEntry;
+    const { run: runInh } = makeRuntime({ agentSessionKey: inhStarter });
+    const inhIntoU = await runInh({
+      action: "start",
+      agentId: "researcher",
+      project: projectUnpooled.id,
+      message: "Inherited starter into unpooled project",
+    });
+    expect(inhIntoU.details).toMatchObject({ status: "accepted" });
+    const inhIntoUKey = (inhIntoU.details as { sessionKey: string }).sessionKey;
+    expect(getSessionProjectId(inhIntoUKey)).toBe(projectUnpooled.id);
+    expect(store[inhIntoUKey]?.poolId).toBeUndefined();
+
+    // 4. Plain starter (no session pool) in Project B starts ordinary child in Project A:
+    //    must NOT stamp pool-a onto the child row (leaving Rule 3 free for child agent's own pool).
+    const plainStarter = "agent:main:aa:xp-ord-plain";
+    setSessionProjectId(plainStarter, projectB.id);
+    store[plainStarter] = {
+      sessionId: "sid-xp-ord-plain",
+      updatedAt: 22,
+    } as SessionEntry;
+    const { run: runPlain } = makeRuntime({ agentSessionKey: plainStarter });
+    const plainIntoA = await runPlain({
+      action: "start",
+      agentId: "researcher",
+      project: projectA.id,
+      message: "Plain starter into Project Alpha",
+    });
+    expect(plainIntoA.details).toMatchObject({ status: "accepted" });
+    const plainIntoAKey = (plainIntoA.details as { sessionKey: string }).sessionKey;
+    expect(getSessionProjectId(plainIntoAKey)).toBe(projectA.id);
+    expect(store[plainIntoAKey]?.poolId).toBeUndefined();
+
+    // 5. Unreadable starter project fails closed on explicit poolId (asks confirmation, never borrows cover).
+    permissionMocks.askForAccess.mockClear();
+    const { run: runUnread } = makeRuntime({
+      agentSessionKey: opStarter,
+      projectOf: () => undefined,
+      startProject: {
+        resolveProject: (value) => value,
+        projectName: () => "Project Alpha",
+        memberAgents: () => new Set(["main", "researcher"]),
+        sessionProject: () => {
+          throw new Error("starter project unreadable");
+        },
+      },
+    });
+    const unreadExplicit = await runUnread({
+      action: "start",
+      agentId: "researcher",
+      poolId: "pool-b",
+      message: "Explicit poolId when starter project cannot be read",
+    });
+    expect(unreadExplicit.details).toMatchObject({
+      status: "error",
+    });
   });
 });

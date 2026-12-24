@@ -64,7 +64,11 @@ const WORKSPACE_HITS = [
   { id: "job-1", type: "job", source_id: "job-1", job_id: "job-1", title: "Job", body: "job" },
 ];
 
-type SearchQueryResponse = { status: string; hits: Array<Record<string, unknown>> };
+type SearchQueryResponse = {
+  status: string;
+  hits: Array<Record<string, unknown>>;
+  estimatedTotalHits?: number;
+};
 
 describe("search_query workspace and project scoping", () => {
   beforeEach(() => {
@@ -192,5 +196,21 @@ describe("search_query workspace and project scoping", () => {
     expect(ids).toContain("wf-proj");
     expect(ids).not.toContain("wf-other");
     expect(ids).not.toContain("wf-global");
+    expect(res.estimatedTotalHits).toBe(res.hits.length);
+  });
+
+  it("reports estimatedTotalHits from the filtered hits rather than the raw index count", async () => {
+    stubs.getSessionProjectId.mockReturnValue("proj-1");
+    stubs.querySearchIndex.mockResolvedValue({
+      hits: WORKSPACE_HITS,
+      query: "secret",
+      processingTimeMs: 1,
+      estimatedTotalHits: 99,
+    });
+    const tool = createSearchQueryTool("main", { sessionKey: "agent:main:aa:1", senderIsOwner: true });
+    const res = (await tool.execute("call-6", { q: "secret" })) as SearchQueryResponse;
+
+    expect(res.hits.map((h) => h.id)).toEqual(["wf-own", "wf-proj", "job-1"]);
+    expect(res.estimatedTotalHits).toBe(3);
   });
 });

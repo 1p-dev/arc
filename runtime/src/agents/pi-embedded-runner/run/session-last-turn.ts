@@ -54,6 +54,7 @@ const PER_TURN_FIELDS = [
   // can grant the router connection after the pin changed.
   "operatorPickedModel",
   "resumeFailedTurn",
+  "callerHasFallbacks",
   "acceptsModelSwitch",
   "preDispatchFallbackTransition",
   "fallbackTransition",

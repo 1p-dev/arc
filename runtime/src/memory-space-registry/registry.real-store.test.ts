@@ -12,7 +12,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { resolveEffectiveContextSources } from "../knowledge/context-source-resolver.js";
-import { deleteMemorySystem } from "../knowledge/memory-systems.js";
+import { deleteMemorySystem, registerMemorySystem } from "../knowledge/memory-systems.js";
 import { keptInOrderHere } from "../memory-providers/sleep.js";
 import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import {
@@ -169,6 +169,48 @@ describe("the level with the instance's own spaces", () => {
 
     expect(bringInstanceMemorySpacesLevel(systemsForLevel())).toBe(0);
     expect(memoryLinks()).toEqual([{ project_id: project.id, entity_id: id, access: "manage" }]);
+  });
+
+  it.each([
+    [
+      "a project's link",
+      "INSERT INTO project_links (project_id, entity_type, entity_id, created_at, access) VALUES (?, 'memory', 'team-notes', 'x', 'use')",
+      "SELECT entity_id AS id FROM project_links WHERE entity_type = 'memory'",
+    ],
+    [
+      "an every-project link",
+      "INSERT INTO global_links (entity_type, entity_id, access, created_at, updated_at) SELECT 'memory', 'team-notes', 'use', 'x', 'x' FROM projects WHERE id = ?",
+      "SELECT entity_id AS id FROM global_links WHERE entity_type = 'memory'",
+    ],
+    [
+      "a search setting",
+      "INSERT INTO project_knowledge_settings (project_id, item_type, item_id, pass_on, updated_at, search_mode) VALUES (?, 'memory', 'team-notes', 1, 'x', 'named')",
+      "SELECT item_id AS id FROM project_knowledge_settings WHERE item_type = 'memory'",
+    ],
+  ])("finds the slug where only %s names it", (_what, insert, read) => {
+    const project = createProject({ name: "Launches" });
+    getPlayerOneDb().prepare(insert).run(project.id);
+    const id = instanceSpace("team-notes");
+
+    expect(bringInstanceMemorySpacesLevel(systemsForLevel())).toBe(1);
+    expect(getPlayerOneDb().prepare(read).all()).toEqual([{ id }]);
+  });
+
+  it("is reached by registering a space: the space is recorded, and registering it again is fine", () => {
+    const root = path.join(scratch, "workspace", "memories", "team-notes");
+    fs.mkdirSync(path.join(root, "system"), { recursive: true });
+    for (const file of ["README.md", "READ.md", "WRITE.md"]) {
+      fs.writeFileSync(path.join(root, file), "# Team notes\n");
+    }
+    fs.writeFileSync(
+      path.join(root, "system", "access.json"),
+      JSON.stringify({ audience: "internal", owners: [], agents: { "*": { r: true, w: false, s: false } } }),
+    );
+    const input = { slug: "team-notes", workspace_path: path.join(scratch, "workspace"), system_root: root };
+
+    const registered = registerMemorySystem(input);
+    expect(readStoredMemorySpace(registered.memory_id)).toMatchObject({ kind: "instance" });
+    expect(registerMemorySystem(input).memory_id).toBe(registered.memory_id);
   });
 
   it("leaves a link alone whose slug is another space's registry id", () => {

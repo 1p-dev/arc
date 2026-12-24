@@ -20,6 +20,8 @@ export type AgentBootstrapHookContext = {
   sessionKey?: string;
   sessionId?: string;
   agentId?: string;
+  telephonyTurn?: boolean;
+  senderIsOwner?: boolean;
 };
 
 export type AgentBootstrapHookEvent = InternalHookEvent & {

@@ -163,6 +163,31 @@ describe("existing-session browser routes", () => {
     expect(chromeMcpMocks.takeChromeMcpScreenshot).toHaveBeenCalled();
   });
 
+  it("names the snapshot's own tab and steps when a hung snapshot named no tab", async () => {
+    // Imported after this file's resetModules, so the route and the watchdog share one step clock module.
+    const { runWatchedBrowserAction } = await import("../action-watchdog.js");
+    chromeMcpMocks.takeChromeMcpSnapshot.mockImplementationOnce(() => new Promise<never>(() => {}));
+    const handler = getSnapshotGetHandler();
+    const response = createBrowserRouteResponse();
+    const lines: string[] = [];
+
+    await runWatchedBrowserAction(
+      {
+        action: "snapshot",
+        profile: "chrome-live",
+        budgetMs: 1,
+        policy: { enabled: true, actionBudgetMs: 1, memoryCapBytes: null },
+      },
+      async () => await handler?.({ params: {}, query: { format: "ai" } }, response.res),
+      { recover: async () => "browser-restarted", onEvent: (line) => lines.push(line) },
+    ).catch(() => {});
+
+    expect(routeState.profileCtx.ensureTabAvailable).toHaveBeenCalledWith(undefined);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain("targetId=7 (resolved; the caller named none)");
+    expect(lines[0]).toMatch(/steps: tab=\d+ms action=\d+ms running=action$/);
+  });
+
   it("allows ref screenshots for existing-session profiles", async () => {
     const handler = getSnapshotPostHandler();
     const response = createBrowserRouteResponse();

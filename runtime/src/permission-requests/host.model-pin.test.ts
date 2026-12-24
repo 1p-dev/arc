@@ -6,8 +6,13 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { saveAuthProfileStore } from "../agents/auth-profiles.js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  clearRuntimeAuthProfileStoreSnapshots,
+  ensureAuthProfileStore,
+  saveAuthProfileStore,
+} from "../agents/auth-profiles.js";
+import { readAccountPlace, readAccountYes, storedAccountPlace } from "../agents/auth-profiles/routability.js";
 import { MODEL_PIN_GRANT_TTL_MS } from "../agents/model-pin-approval.js";
 import { oneCallGrantKey } from "../agents/one-call-grant.js";
 import {
@@ -20,6 +25,41 @@ import {
   setRoutingDbPathForTests,
 } from "../agents/routing/store.js";
 import type { PermissionRequestChange } from "../canon/permission-requests.js";
+
+const billingSpy = vi.hoisted(() => ({
+  override: undefined as ((provider: string, kind: string, modelId?: string) => string | undefined) | undefined,
+  switchError: undefined as Error | undefined,
+}));
+
+vi.mock("../agents/routing/store.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../agents/routing/store.js")>();
+  return {
+    ...actual,
+    setModelSwitch: (...args: Parameters<typeof actual.setModelSwitch>) => {
+      if (billingSpy.switchError) {
+        throw billingSpy.switchError;
+      }
+      return actual.setModelSwitch(...args);
+    },
+  };
+});
+
+vi.mock("../agents/model-billing.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../agents/model-billing.js")>();
+  return {
+    ...actual,
+    billingPhraseServingKind: (
+      provider: string,
+      kind: Parameters<typeof actual.billingPhraseServingKind>[1],
+      modelId?: string,
+      opts?: Parameters<typeof actual.billingPhraseServingKind>[3],
+    ) =>
+      (billingSpy.override?.(provider, kind, modelId) as
+        | ReturnType<typeof actual.billingPhraseServingKind>
+        | undefined) ?? actual.billingPhraseServingKind(provider, kind, modelId, opts),
+  };
+});
+
 import { createPermissionRequestHost } from "./host.js";
 import type { PermissionRequestRecord } from "./registry.js";
 
@@ -217,5 +257,100 @@ describe("the host and a model-pin request on an account kept out of chat", () =
     expect(await host.checkChange?.(helper, keptOut)).toBeNull();
     const served: PermissionRequestChange = { ...keptOut, provider: "anthropic", model: "opus" };
     expect(await host.checkChange?.(helper, served)).toContain("needs no approval");
+  });
+
+  it("switches on the account matching the row phrase when approving a model-allow card", async () => {
+    saveAuthProfileStore({
+      version: 1,
+      profiles: {
+        "anthropic:key": { type: "api_key", provider: "anthropic", key: "sk-a" }, // secret-scan-ok
+        "anthropic:plan": {
+          type: "oauth",
+          provider: "anthropic",
+          access: "a",
+          refresh: "r",
+          expires: Date.now() + 3_600_000,
+        },
+      },
+      order: { anthropic: ["anthropic:key", "anthropic:plan"] },
+      accountPlace: { "anthropic:key": "not_routable", "anthropic:plan": "not_routable" },
+    });
+
+    const allowCard: PermissionRequestChange = {
+      kind: "model-allow",
+      routingKind: "chat",
+      provider: "anthropic",
+      rowKey: "anthropic/claude-sonnet-4-6",
+      label: "Claude Sonnet",
+    };
+    await host.apply(record(allowCard));
+
+    clearRuntimeAuthProfileStoreSnapshots();
+    const store = ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
+    expect(readAccountPlace(store, "anthropic:plan", "chat")).toBe("routable");
+    expect(readAccountPlace(store, "anthropic:key", "chat")).toBe("not_routable");
+  });
+
+  it("refuses a model-allow card without writing the account or switch when no account matches the row phrase", async () => {
+    saveAuthProfileStore({
+      version: 1,
+      profiles: {
+        "anthropic:key": { type: "api_key", provider: "anthropic", key: "sk-a" }, // secret-scan-ok
+      },
+      accountPlace: { "anthropic:key": "not_routable" },
+    });
+
+    const allowCard: PermissionRequestChange = {
+      kind: "model-allow",
+      routingKind: "chat",
+      provider: "anthropic",
+      rowKey: "anthropic/claude-sonnet-4-6",
+      label: "Claude Sonnet",
+    };
+    billingSpy.override = () => "in_your_plan";
+    try {
+      await expect(host.apply(record(allowCard))).rejects.toThrow(
+        "No Claude account bills the way this model is shown, so nothing was switched on. To use one anyway, switch it on in Accounts & Pools, where you can see how each account bills.",
+      );
+    } finally {
+      billingSpy.override = undefined;
+    }
+
+    expect(readModelSwitches("chat").allowed).toEqual([]);
+    clearRuntimeAuthProfileStoreSnapshots();
+    const store = ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
+    expect(readAccountPlace(store, "anthropic:key", "chat")).toBe("not_routable");
+  });
+
+  it("restores the account's earlier place and yes without clearing other allowed models when setModelSwitch throws on a model-allow card", async () => {
+    setModelSwitch("chat", "anthropic/claude-opus-4-6", "always");
+    saveAuthProfileStore({
+      version: 1,
+      profiles: {
+        "anthropic:key": { type: "api_key", provider: "anthropic", key: "sk-a" }, // secret-scan-ok
+      },
+      accountPlace: { "anthropic:key": "not_routable" },
+    });
+
+    const allowCard: PermissionRequestChange = {
+      kind: "model-allow",
+      routingKind: "chat",
+      provider: "anthropic",
+      rowKey: "anthropic/claude-sonnet-4-6",
+      label: "Claude Sonnet",
+    };
+    billingSpy.switchError = new Error("routing store unavailable");
+    try {
+      await expect(host.apply(record(allowCard))).rejects.toThrow("routing store unavailable");
+    } finally {
+      billingSpy.switchError = undefined;
+    }
+
+    expect(readModelSwitches("chat").allowed).toEqual(["anthropic/claude-opus-4-6"]);
+    clearRuntimeAuthProfileStoreSnapshots();
+    const store = ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
+    expect(storedAccountPlace(store, "anthropic:key", "chat")).toBe("not_routable");
+    expect(readAccountYes(store, "anthropic:key", "chat")).toBeUndefined();
+    expect(readAccountPlace(store, "anthropic:key", "chat")).toBe("not_routable");
   });
 });

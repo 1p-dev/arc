@@ -277,7 +277,7 @@ describe("owner-flag gate on pools.* writes and onboard.auth.remove (T-1208)", (
   const POOL_WRITE_CASES: Array<{ method: keyof typeof poolsHandlers; params: () => Record<string, unknown> }> = [
     { method: "pools.create", params: () => ({ name: "Sneaky", accountOrder: ["anthropic:g1"] }) },
     { method: "pools.update", params: () => ({ id: "default", accountOrder: ["anthropic:a", "anthropic:g1"] }) },
-    { method: "pools.delete", params: () => ({ id: "g1", moveOrphansTo: DEFAULT_ACCOUNT_POOL_ID }) },
+    { method: "pools.delete", params: () => ({ id: "g1" }) },
     { method: "pools.assignProject", params: () => ({ projectId: "p1", allowedPools: ["default", "g1"] }) },
     { method: "pools.assignAgent", params: () => ({ agentId: "main", poolId: "g1" }) },
     { method: "pools.removeAccount", params: () => ({ profileId: "anthropic:a", poolId: "g1" }) },

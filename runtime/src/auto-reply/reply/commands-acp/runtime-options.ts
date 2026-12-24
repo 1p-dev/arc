@@ -1,4 +1,5 @@
 import { getAcpSessionManager } from "../../../acp/control-plane/manager.js";
+import { canonicalizeAcpSessionKey } from "../../../acp/control-plane/manager.utils.js";
 import {
   parseRuntimeTimeoutSecondsInput,
   validateRuntimeConfigOptionInput,
@@ -8,7 +9,10 @@ import {
   validateRuntimePermissionProfileInput,
 } from "../../../acp/control-plane/runtime-options.js";
 import { resolveAcpSessionIdentifierLinesFromIdentity } from "../../../acp/runtime/session-identifiers.js";
+import { readAcpSessionEntry } from "../../../acp/runtime/session-meta.js";
+import { splitTrailingAuthProfile } from "../../../agents/model-ref-profile.js";
 import type { CommandHandlerResult, HandleCommandsParams } from "../commands-types.js";
+import { harnessAccountRefusal } from "../harness-account-refusal.js";
 import {
   ACP_CWD_USAGE,
   ACP_MODEL_USAGE,
@@ -98,6 +102,35 @@ async function withSingleTargetValue<T>(params: {
     return resolved;
   }
   return await params.run(resolved);
+}
+
+/**
+ * The refusal of a model that names an account (`<provider/model>@<account>`), before anything is written: a harness
+ * chat takes the model alone, as with `/model`. Undefined when it names none, or when the session runs on no harness,
+ * which the session manager answers itself.
+ */
+function namedAccountRefusal(params: {
+  commandParams: HandleCommandsParams;
+  targetSessionKey: string;
+  /** The command as typed up to its model, for the one the answer suggests. */
+  command: string;
+  value: string;
+  /** The chat as typed after the model, when one was. */
+  typedChat: string | undefined;
+}): CommandHandlerResult | undefined {
+  const { model, profile } = splitTrailingAuthProfile(params.value);
+  if (!profile) {
+    return undefined;
+  }
+  const { cfg } = params.commandParams;
+  // The key the session manager writes under, so both read the same chat however its key is spelled.
+  const sessionKey = canonicalizeAcpSessionKey({ cfg, sessionKey: params.targetSessionKey });
+  const acp = readAcpSessionEntry({ cfg, sessionKey })?.acp;
+  if (!acp) {
+    return undefined;
+  }
+  const chat = params.typedChat?.trim();
+  return stopWithText(harnessAccountRefusal(acp.agent, `${params.command} ${model}${chat ? ` ${chat}` : ""}`));
 }
 
 export async function handleAcpStatusAction(
@@ -196,6 +229,18 @@ export async function handleAcpSetAction(
   }
   const key = parsed.value.key.trim();
   const value = parsed.value.value.trim();
+  if (key.toLowerCase() === "model") {
+    const refused = namedAccountRefusal({
+      commandParams: params,
+      targetSessionKey: target.sessionKey,
+      command: `/acp set ${key}`,
+      value,
+      typedChat: restTokens[2],
+    });
+    if (refused) {
+      return refused;
+    }
+  }
 
   return await withAcpCommandErrorBoundary({
     run: async () => {
@@ -335,7 +380,14 @@ export async function handleAcpModelAction(
     restTokens,
     usage: ACP_MODEL_USAGE,
     run: async ({ targetSessionKey, value }) =>
-      await withAcpCommandErrorBoundary({
+      namedAccountRefusal({
+        commandParams: params,
+        targetSessionKey,
+        command: "/acp model",
+        value,
+        typedChat: restTokens[1],
+      }) ??
+      (await withAcpCommandErrorBoundary({
         run: async () => {
           const model = validateRuntimeModelInput(value);
           const options = await getAcpSessionManager().setSessionConfigOption({
@@ -355,7 +407,7 @@ export async function handleAcpModelAction(
           stopWithText(
             `✅ Updated ACP model for ${targetSessionKey}: ${model}. Effective options: ${formatRuntimeOptionsText(options)}`,
           ),
-      }),
+      })),
   });
 }
 

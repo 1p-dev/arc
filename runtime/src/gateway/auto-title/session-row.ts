@@ -14,7 +14,7 @@ import {
   resolveSessionFilePathOptions,
   resolveStorePath,
 } from "../../config/sessions/paths.js";
-import type { SessionPoolAssignedBy } from "../../config/sessions/types.js";
+import type { SessionEntry, SessionPoolAssignedBy } from "../../config/sessions/types.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import type { SessionTitleSource } from "../../sessions/session-title-authority.js";
 
@@ -30,6 +30,15 @@ export type AutoTitleSessionRow = {
   authProfileOverride?: string;
   poolId?: string;
   poolAssignedBy?: SessionPoolAssignedBy;
+  /** The operator picked this inherited pool for the chat's parent: the chat, and its title, keep it. */
+  poolInheritedFromOperator?: true;
+  /**
+   * The chat's row as stored, for resolving the title's pool exactly as the chat
+   * resolves its own: the pool rule may read more of the row than the fields
+   * above (who started the chat, when it was restored), and a hand-picked copy
+   * would judge the title differently from the chat.
+   */
+  poolRow?: SessionEntry;
 };
 
 /** Read the chat's row, or undefined when the store has no entry for the key. */
@@ -52,5 +61,7 @@ export function readAutoTitleSessionRow(sessionKey: string): AutoTitleSessionRow
     ...(entry.authProfileOverride ? { authProfileOverride: entry.authProfileOverride } : {}),
     ...(entry.poolId ? { poolId: entry.poolId } : {}),
     ...(entry.poolAssignedBy ? { poolAssignedBy: entry.poolAssignedBy } : {}),
+    ...(entry.poolId && entry.poolInheritedFromOperator ? { poolInheritedFromOperator: true as const } : {}),
+    poolRow: entry,
   };
 }

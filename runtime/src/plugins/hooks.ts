@@ -264,6 +264,10 @@ export function createHookRunner(registry: PluginRegistry, options: HookRunnerOp
       left: acc?.appendTrailingModelContext,
       right: next.appendTrailingModelContext,
     }),
+    appendTrailingQuotedContext: concatOptionalTextSegments({
+      left: acc?.appendTrailingQuotedContext,
+      right: next.appendTrailingQuotedContext,
+    }),
     ...concatTranscriptSystemEntries(acc?.transcriptSystemEntries, next.transcriptSystemEntries),
     // G1 patch (tiered-tools-visibility): merge per-turn tool filters across plugins.
     // allow = intersection (every plugin must allow it for the tool to survive),

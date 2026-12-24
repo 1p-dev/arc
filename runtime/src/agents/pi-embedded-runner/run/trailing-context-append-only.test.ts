@@ -64,6 +64,8 @@ const ROW = realCatalogue.where(
 const TRAILING = '[Active surfaces: web chat]\n\n[Job "Rollout" status: 1 pending, 0 in progress, 0 done, 0 failed]';
 const CHANGED_TRAILING =
   '[Active surfaces: web chat]\n\n[Job "Rollout" status: 0 pending, 0 in progress, 1 done, 0 failed]';
+const RULES = "[Active conversation mode: Speak back]";
+const QUOTED = '[Active surfaces: browser; looking at "Basket" (shop.example)]';
 const CACHE_PARAMS = { cache_control: { type: "ephemeral", ttl: "1h" } };
 const API_KEY = "sk-ant-api03-trailing-append-only-test"; // secret-scan-ok: fake key, nothing is dispatched
 
@@ -261,6 +263,7 @@ async function runOnce(params: {
   history: AgentMessage[];
   transcript: SessionManager;
   trailing: string;
+  quoted?: string;
   prompt: string | AgentMessage;
   /** Queued before the prompt, as `run/attempt.ts` queues a teammate delivery's guidance. */
   steer?: AgentMessage[];
@@ -303,7 +306,11 @@ async function runOnce(params: {
   for (const message of params.steer ?? []) {
     agent.steer(message);
   }
-  attachTrailingModelContext(agent, { runId: params.runId, trailingModelContext: params.trailing });
+  attachTrailingModelContext(agent, {
+    runId: params.runId,
+    trailingModelContext: params.trailing,
+    ...(params.quoted ? { trailingQuotedContext: params.quoted } : {}),
+  });
   if (typeof params.prompt === "string") {
     await agent.prompt(params.prompt);
   } else {
@@ -463,6 +470,50 @@ describe("the trailing context is append-only (#888)", () => {
       expect(messages[copy]?.role).toBe("system");
     });
 
+    it("writes what quotes somebody and the rules as two copies, each only when its own text changes", async () => {
+      const policy = policyOf();
+      const transcript = SessionManager.inMemory();
+      const turn = async (prompt: string, quoted: string, trailing: string, script: AssistantMessage[]) =>
+        await runOnce({
+          policy,
+          history: transcript.getEntries().length > 0 ? await replay(transcript, policy) : [],
+          transcript,
+          trailing,
+          quoted,
+          prompt,
+          script,
+          runId: `run-${prompt}`,
+        });
+      const rolesOf = (payload: Payload) => (payload.messages as PayloadMessage[]).map(({ role }) => role);
+      const newOf = (payload: Payload, before: number) => rolesOf(payload).slice(before);
+      const TAB = QUOTED.replace("Basket", "Checkout");
+
+      const first = await turn("Read both files.", QUOTED, RULES, toolLoop());
+      // The rules last, where they still follow a user turn and end the request.
+      expect(rolesOf(first[0])).toEqual(["user", "user", "system"]);
+      expect(textsOf(first[0])[1]).toContain(QUOTED);
+      expect(textsOf(first[0])[2]).toContain(RULES);
+      // The cache marker stays on the operator's message, in front of both new copies.
+      expect(finalBreakpointIndex(first[0])).toBe(0);
+      expect(copiesIn(first[2], QUOTED) + copiesIn(first[2], RULES)).toBe(2);
+
+      let sent = first.at(-1) as Payload;
+      for (const [prompt, quoted, rules, roles] of [
+        ["Nothing changed.", QUOTED, RULES, ["user"]],
+        ["A tab opened.", TAB, RULES, ["user", "user"]],
+        ["The mode ended.", TAB, "## Component versions", ["user", "system"]],
+        ["Both changed.", QUOTED, RULES, ["user", "user", "system"]],
+      ] as const) {
+        const [payload] = await turn(prompt, quoted, rules, [answerTurn(prompt)]);
+        const before = serialisedMessages(sent);
+        // Every earlier request, replayed as it was sent; then the last reply, the new message and its new copies.
+        expect(serialisedMessages(payload).slice(0, before.length), prompt).toEqual(before);
+        expect(newOf(payload, before.length), prompt).toEqual(["assistant", ...roles]);
+        expect(finalBreakpointIndex(payload), prompt).toBe(before.length + 1);
+        sent = payload;
+      }
+    });
+
     it("replays the whole of the previous run in front of the next one", async () => {
       const policy = policyOf();
       const transcript = SessionManager.inMemory();
@@ -599,13 +650,14 @@ describe("the trailing context is append-only (#888)", () => {
     }) as unknown as AgentMessage;
 
   /** An operator run that asked a teammate, the run the reply woke, and the operator's next run. */
-  async function wokenThenNext(policy: TranscriptPolicy, wokenReply: AssistantMessage) {
+  async function wokenThenNext(policy: TranscriptPolicy, wokenReply: AssistantMessage, asked = "", later = asked) {
     const transcript = SessionManager.inMemory();
     await runOnce({
       policy,
       history: [],
       transcript,
       trailing: TRAILING,
+      quoted: asked,
       prompt: "Ask Sam for three rhymes with cat.",
       script: [answerTurn("Asked Sam.")],
       runId: "run-asked",
@@ -617,6 +669,7 @@ describe("the trailing context is append-only (#888)", () => {
       history: await replay(transcript, policy),
       transcript,
       trailing: TRAILING,
+      quoted: later,
       prompt: teammateReply(),
       steer: [guidance as AgentMessage],
       script: [wokenReply],
@@ -627,6 +680,7 @@ describe("the trailing context is append-only (#888)", () => {
       history: await replay(transcript, policy),
       transcript,
       trailing: TRAILING,
+      quoted: later,
       prompt: "What did Sam say?",
       script: [answerTurn("bat, hat, mat.")],
       runId: "run-next",
@@ -657,6 +711,21 @@ describe("the trailing context is append-only (#888)", () => {
       expect(guidanceIndex).toBeGreaterThan(-1);
       expect(nextMessages[guidanceIndex]?.role).toBe("system");
     });
+  });
+
+  it.each(POLICIES)("keeps the guidance promoted when what the context quotes has changed, $label", async (given) => {
+    const TAB = QUOTED.replace("Basket", "Checkout");
+    const { woken, next } = await wokenThenNext(given.policy(), answerTurn("Sam answered."), QUOTED, TAB);
+    const texts = textsOf(woken);
+    const roles = (payload: Payload) => (payload.messages as PayloadMessage[]).map(({ role }) => role);
+    // The teammate's words, the new copy, the guidance.
+    expect(roles(woken).slice(-3)).toEqual(["user", "user", "system"]);
+    expect(texts.at(-3)).toContain("bat, hat, mat");
+    expect(texts.at(-2)).toContain(TAB);
+    expect(texts.at(-1)?.startsWith('Use teammate(action="send"')).toBe(true);
+    // The next run sends all of it again as it was, the guidance's role included, and reads the cache up to the copy.
+    expect(serialisedMessages(next).slice(0, texts.length)).toEqual(serialisedMessages(woken));
+    expect(finalBreakpointIndex(woken)).toBe(texts.length - 2);
   });
 
   it("keeps the breakpoint readable when the woken run's reply leaves nothing on the wire", async () => {
@@ -776,6 +845,7 @@ describe("the trailing context is append-only (#888)", () => {
       history: await replay(transcript, policy),
       transcript,
       trailing: TRAILING,
+      quoted: QUOTED,
       prompt: "One more question.",
       script: [answerTurn("Go ahead.")],
       runId: "run-post-compaction",
@@ -783,7 +853,13 @@ describe("the trailing context is append-only (#888)", () => {
 
     const texts = textsOf(after[0]);
     expect(copiesIn(after[0], "[Active surfaces: web chat]")).toBe(1);
-    expect(texts.at(-2)).toContain("One more question.");
+    expect(texts.at(-3)).toContain("One more question.");
+    expect(texts.at(-2)).toContain(QUOTED);
     expect(texts.at(-1)).toContain("[Active surfaces: web chat]");
+    expect((after[0].messages as PayloadMessage[]).slice(-3).map(({ role }) => role)).toEqual([
+      "user",
+      "user",
+      "system",
+    ]);
   });
 });

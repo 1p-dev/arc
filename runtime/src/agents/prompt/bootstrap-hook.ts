@@ -13,7 +13,7 @@ import {
 } from "../prompt-config/config.js";
 import { rendersInstructionHierarchy } from "../prompt-config/instruction-files.js";
 import { resolveRoleHint } from "../prompt-config/roles.js";
-import { isUnconfirmedPinHoldingSession } from "./operator-section.js";
+import { withholdsMemoryNotes } from "./operator-section.js";
 
 /**
  * Filter and inject bootstrap files based on each agent's prompt config.
@@ -24,6 +24,7 @@ import { isUnconfirmedPinHoldingSession } from "./operator-section.js";
  *     built-in renderer should not see them)
  *   - drops standard files (AGENTS.md, ROLE.md, MEMORY.md, etc.) when the
  *     per-agent prompt-config toggle is off
+ *   - keeps MEMORY.md to the chats `withholdsMemoryNotes` gives it to
  *   - injects enabled custom files from the workspace, plus ROLE.md when
  *     the config has it enabled (ROLE.md is NOT a standard Player One
  *     bootstrap file so it needs explicit injection here)
@@ -48,9 +49,13 @@ export function installAgentBootstrapHook(api: PlayerOnePluginApi): void {
       // the only instruction file they ever see. Shared predicate so the two
       // call sites cannot disagree -- see instruction-files.ts.
       const jailed = isAgentJailed(ctx.agentId);
-      const omitMemoryFile = isUnconfirmedPinHoldingSession(
-        typeof ctx.sessionKey === "string" ? ctx.sessionKey : undefined,
-      );
+      // The prompt builder's own rule, so the two cannot disagree about which chats get the file.
+      const omitMemoryFile = withholdsMemoryNotes({
+        agentId: ctx.agentId,
+        sessionKey: typeof ctx.sessionKey === "string" ? ctx.sessionKey : undefined,
+        telephonyTurn: ctx.telephonyTurn === true ? true : undefined,
+        senderIsOwner: typeof ctx.senderIsOwner === "boolean" ? ctx.senderIsOwner : undefined,
+      });
       const rendersHierarchy = rendersInstructionHierarchy({
         agentId: ctx.agentId,
         sandboxed: jailed,
@@ -105,10 +110,11 @@ export function installAgentBootstrapHook(api: PlayerOnePluginApi): void {
       }
 
       for (const customPath of customPaths) {
-        if (jailed && isSelfOnboardingPlaybook(nodePath.basename(customPath))) {
+        const customBase = nodePath.basename(customPath.replace(/\\/g, "/"));
+        if (jailed && isSelfOnboardingPlaybook(customBase)) {
           continue;
         }
-        if (omitMemoryFile && /^memory\.md$/i.test(nodePath.basename(customPath))) {
+        if (omitMemoryFile && /^memory\.md$/i.test(customBase)) {
           continue;
         }
         try {

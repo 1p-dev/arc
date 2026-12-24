@@ -1,5 +1,6 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { normalizeLegacySidekickKey, normalizeLegacySystemEntryType } from "../canon/legacy-names.js";
+import { TELEPHONY_TRANSPORT } from "../voice/live-session-origin.js";
 
 /**
  * System transcript entries.
@@ -801,4 +802,149 @@ export const SYSTEM_ENTRY_MEMORY_POLICY = {
  */
 export function systemEntryMemoryPolicy(type: string | undefined): SystemEntryMemoryPolicy | undefined {
   return isSystemEntryType(type) ? SYSTEM_ENTRY_MEMORY_POLICY[type] : undefined;
+}
+
+export type SystemEntryModelRole = "system" | "user";
+
+/**
+ * The role an entry may go out in, where a provider knows a system role inside a conversation (Anthropic's,
+ * `extensions/anthropic/stream.ts`). Every entry is labelled `[System message]` in its own text either way.
+ *
+ * `system` is for words the model may take as the runtime's: fixed sentences around facts the runtime measured or
+ * chose itself, and the runtime's own orders and rules, which may name a session, a job or a pinned text by what the
+ * operator's agents called it.
+ * `user` is for the rest: any entry whose text can carry what somebody else wrote, whoever it is and however it is
+ * quoted. What an entry says is not worth less for it; it is only never given with the runtime's own weight.
+ *
+ * Every type is declared, so a new one cannot go out in the system role unexamined. When in doubt, `user`.
+ */
+export const SYSTEM_ENTRY_ROLE_POLICY = {
+  // The runtime's own words.
+  "run-incomplete": "system",
+  "inline-user-turn-rejected": "system", // a size limit, in byte counts
+  "user-prompt-answer-unverified": "system", // a warning about the message after it
+  "harness-model": "system", // which model a harness chat is pinned to
+  abort: "system", // a run was stopped, and by which kind of stop
+  "tool-guard": "system", // a guard stepped in after failed tool calls
+  "tool-call-recovery": "system",
+  "cli-watchdog": "system",
+  "session-input-failed": "system",
+  "disk-safeguard": "system", // the disk is full, and what may still be done
+  "connection-setup": "system",
+  "browser-handback": "system",
+  "browser-control-request": "system",
+  "a2a-undelivered": "system",
+  // The runtime's orders and rules.
+  "agent-turn-context": "system", // its `rules` part alone (`systemEntryModelRole`)
+  "mode-change": "system", // how to act while the mode is on; `user` for a phone call (`systemEntryModelRole`)
+  "team-chat-guidance": "system", // how to answer a teammate
+  "context-notice": "system", // how full the context is, and what to do about it
+  compaction: "system",
+  "compaction-warning": "system",
+  "pre-compaction-check": "system",
+  "post-compaction-check": "system",
+  "worker-cancelled": "system", // a stop
+  "worker-resumed": "system", // the end of that stop, so it weighs what the stop did
+  "job-cancelled-stop": "system", // a stop
+  // Somebody outside chose words in it: a share, another installation, a phone, a website, a program's output, a file.
+  "share-announcement": "user",
+  "share-wake": "user",
+  "share-request": "user",
+  "share-notice": "user",
+  "a2a-chat-joined": "user",
+  "a2a-delivery-failed": "user",
+  "a2a-transfer": "user",
+  "a2a-pair-requested": "user",
+  "a2a-pair-approved": "user",
+  "a2a-pair-revoked": "user",
+  "notification-event": "user",
+  "place-event": "user",
+  "exec-event": "user",
+  "exec-approval": "user",
+  "run-result": "user",
+  "panel-event": "user",
+  "inbound-media": "user",
+  "system-events": "user",
+  "system-notice": "user",
+  "prepared-agent-attachment": "user",
+  "prepared-agent-result": "user",
+  "audio-transcript-ready": "user",
+  "voice-request": "user",
+  "chat-import": "user",
+  "acp-progress": "user",
+  "sidekick-mode-changed": "user",
+  // A provider's or a service's own error text or names.
+  "api-error": "user",
+  "rate-limit": "user",
+  "usage-limit": "user",
+  "usage-notice": "user",
+  overloaded: "user",
+  billing: "user",
+  auth: "user",
+  timeout: "user",
+  "context-overflow": "user",
+  transport: "user",
+  "model-fallback": "user",
+  "account-failover": "user",
+  "model-refused": "user",
+  "connection-status": "user",
+  "provider-sign-in": "user",
+  "backup-job": "user",
+  "memory-copy": "user",
+  "gateway-restart": "user",
+  // Whoever speaks through it is a manager, and never with the operator's authority.
+  "pinned-files": "user",
+  "manager-stop": "user",
+  "gateway-restart-released": "user",
+  // It quotes the operator, or what an agent, a job or a flow of theirs wrote, which can repeat anybody.
+  "harness-session-fresh": "user",
+  "engram-session-context": "user",
+  "arc-moved": "user",
+  "session-end": "user",
+  "position-taken-over": "user",
+  "resource-pressure": "user",
+  "team-chat-undelivered": "user",
+  "job-completion": "user",
+  "job-cancelled": "user",
+  "timer-callback": "user",
+  lock: "user",
+  "harness-work-lost": "user",
+  "open-wait": "user",
+  "worker-overload": "user",
+  "wait-ended": "user",
+  "scheduled-task-alert": "user",
+  "exec-confirmed": "user",
+  "agent-confirmed": "user",
+  "vault-approval": "user",
+  "permission-request": "user",
+  "operator-request": "user",
+  "prepared-agent-task": "user",
+  "onboarding-kickoff": "user",
+  "storage-cleanup-requested": "user",
+  "fold-unindexed": "user",
+  "card-edit": "user",
+} as const satisfies Record<SystemEntryType, SystemEntryModelRole>;
+
+/**
+ * The two parts of a turn's own context (`agent-turn-context`), each an entry of its own, named in its `data.part`:
+ * the runtime's rules, and what quotes somebody (tab titles, a share's names, questions, file names, a job's files).
+ */
+export type AgentTurnContextPart = "rules" | "quoted";
+
+/** The part a turn-context entry holds; undefined for one written before there were two, which can hold both. */
+export function agentTurnContextPart(meta: Pick<SystemEntryMeta, "data">): AgentTurnContextPart | undefined {
+  const part = meta.data?.part;
+  return part === "rules" || part === "quoted" ? part : undefined;
+}
+
+/** The role this entry may go out in: its type's, but for the two types whose entries differ. */
+export function systemEntryModelRole(meta: Pick<SystemEntryMeta, "type" | "data">): SystemEntryModelRole {
+  // A phone call's entry names the caller by the number the phone provider passed on.
+  if (meta.type === "mode-change" && meta.data?.transport === TELEPHONY_TRANSPORT) {
+    return "user";
+  }
+  if (meta.type === "agent-turn-context" && agentTurnContextPart(meta) !== "rules") {
+    return "user";
+  }
+  return SYSTEM_ENTRY_ROLE_POLICY[meta.type];
 }

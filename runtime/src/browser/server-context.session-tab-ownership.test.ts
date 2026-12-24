@@ -17,6 +17,7 @@ vi.mock("../sessions/root-session-key.js", () => ({
 import "./server-context.chrome-test-harness.js";
 import { withAgentBrowserExecution } from "./agent-activity.js";
 import * as pwAiModule from "./pw-ai-module.js";
+import { rememberRecoveryClosedTargets } from "./recovery-closed-tabs.js";
 import { createRemoteRouteHarness, originalFetch } from "./server-context.remote-tab-ops.harness.js";
 import {
   __resetTrackedSessionBrowserTabsForTests,
@@ -240,6 +241,47 @@ describe("browser tab ownership across chats", () => {
 
       const helper = await withAgentBrowserExecution(CHAT_A_HELPER, () => remote.ensureTabAvailable("TAB_A"));
       expect(helper.targetId).toBe("TAB_A");
+    });
+  });
+
+  describe("after a recovery closed a chat's tab", () => {
+    async function chatBLosesItsTab(id: string, toldSessionKey?: string) {
+      const pages = [page("TAB_A", "https://a.example"), page(id, "https://b.example")];
+      mockPlaywrightPages(pages);
+      const { remote } = createRemoteRouteHarness();
+      await withAgentBrowserExecution(CHAT_A, () => remote.ensureTabAvailable("TAB_A"));
+      await withAgentBrowserExecution(CHAT_B, () => remote.ensureTabAvailable(id));
+      pages.splice(1, 1);
+      rememberRecoveryClosedTargets(remote.profile.cdpUrl, [
+        { targetId: id, url: "", ...(toldSessionKey ? { toldSessionKey } : {}) },
+      ]);
+      return remote;
+    }
+
+    it("says so when the chat names that tab", async () => {
+      const remote = await chatBLosesItsTab("CLOSED_1");
+      await expect(withAgentBrowserExecution(CHAT_B, () => remote.ensureTabAvailable("CLOSED_1"))).rejects.toThrow(
+        /page CLOSED_1 stopped answering and was closed by the browser's recovery/,
+      );
+    });
+
+    it("says so once when the chat names no tab, then lets it carry on in a tab of its own", async () => {
+      const remote = await chatBLosesItsTab("CLOSED_2");
+      const next = () => withAgentBrowserExecution(CHAT_B, () => remote.ensureTabAvailable());
+      await expect(next()).rejects.toThrow(/page CLOSED_2 stopped answering/);
+      expect((await next()).targetId).toBe("NEW1");
+    });
+
+    it("does not tell the chat whose own call hung a second time", async () => {
+      const remote = await chatBLosesItsTab("CLOSED_3", CHAT_B);
+      const tab = await withAgentBrowserExecution(CHAT_B, () => remote.ensureTabAvailable());
+      expect(tab.targetId).toBe("NEW1");
+    });
+
+    it("leaves other chats' tabs as they were", async () => {
+      const remote = await chatBLosesItsTab("CLOSED_4");
+      const a = await withAgentBrowserExecution(CHAT_A, () => remote.ensureTabAvailable());
+      expect(a.targetId).toBe("TAB_A");
     });
   });
 });

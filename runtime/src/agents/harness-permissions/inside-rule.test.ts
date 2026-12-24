@@ -717,6 +717,22 @@ describe("wake kinds seen live on mai (wake-kinds-ask.md, 24 Nov 12:42)", () => 
     }
   });
 
+  it("a chat's turn from outside is refused a start because of its origin, not as a harness", async () => {
+    const runId = "run:outside-start";
+    const turn = readTurnOrigin({ sessionKey: LYRA, ...fromSession(BRAM, "contact") });
+    const release = holdRunTurnOrigin(runId, turn, LYRA);
+    try {
+      const refusal = await harnessTeammateStartRefusal(
+        { starterKey: LYRA, runId, cfg },
+        { mayStartHarness: async () => true },
+      );
+      expect(refusal?.status).toBe("forbidden");
+      expect(refusal?.error).toContain("This turn came from outside, or from work an outside turn passed on");
+    } finally {
+      release();
+    }
+  });
+
   it("a harness's own turn starts no harness and reaches no computer, but messages another harness", async () => {
     const OTHER_HARNESS = "agent:claude:acp:22222222-2222-4222-8222-222222222222";
     store.rows.set(OTHER_HARNESS, { sessionId: "s-h2", spawnedBy: LYRA, messageOrigin: "operator" });
@@ -725,9 +741,14 @@ describe("wake kinds seen live on mai (wake-kinds-ask.md, 24 Nov 12:42)", () => 
     const runId = "run:harness-to-harness";
     const release = holdRunTurnOrigin(runId, turn, HARNESS);
     try {
+      // In its own words: its turn is inside, so its origin is not the reason.
       expect(
         await harnessTeammateStartRefusal({ starterKey: HARNESS, runId, cfg }, { mayStartHarness: async () => true }),
-      ).not.toBeNull();
+      ).toEqual({
+        status: "forbidden",
+        error:
+          "A coding harness can't start another harness. Ask your lead to start it, or message it if it's already running. Nothing was started.",
+      });
       expect(resolveOperatorDeviceDenial({ sessionKey: HARNESS, origin: turn, turnAct: true })).toBe("harness-session");
       expect(
         await harnessTargetRefusal({

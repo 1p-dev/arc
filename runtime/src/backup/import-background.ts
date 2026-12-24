@@ -212,13 +212,24 @@ export async function stagedPartsEncrypted(importId: string): Promise<boolean> {
  * asks for a write the census does not allow, or one that says it carries
  * secrets from an archive that is not encrypted (Player One encrypts every backup
  * with secrets, so such an archive is not one it made).
+ *
+ * A bundle a newer build made (`fromNewerBuild`) is not held to this build's
+ * bundle version or census, which cannot know the stores a later build added:
+ * its `too_new` blocker already refuses the restore, and says to update first.
  */
 export function instanceIntegrityBlockers(
   bundle: InstanceBundle,
   encrypted: boolean,
-  roots: RestoreRootDirs = resolveRestoreRoots(),
+  options: { fromNewerBuild: boolean },
 ): PreviewBlocker[] {
-  const problems = bundle?.bundleVersion === 1 ? bundleCensusProblems(bundle, roots) : ["unsupported bundle version"];
+  const problems: string[] = [];
+  if (!options.fromNewerBuild) {
+    problems.push(
+      ...(bundle?.bundleVersion === 1
+        ? bundleCensusProblems(bundle, resolveRestoreRoots())
+        : ["unsupported bundle version"]),
+    );
+  }
   if (bundle?.includesSecrets === true && !encrypted) {
     problems.push("the backup says it includes secrets, but its parts are not encrypted");
   }
@@ -282,15 +293,14 @@ async function freshInstanceBlockers(
   const bundle = readInstanceBundle(importExtractDir(importId), master);
   const encrypted = await stagedPartsEncrypted(importId);
   const fresh = await checkFresh(options.freshSources, undefined, options.ownTraces);
-  const blockers = [
-    ...(await instancePartBlockers({
-      sourceRuntimeVersion: bundle.sourceRuntimeVersion,
-      fresh,
-      runtimeVersion: options.runtimeVersion,
-      oldestMigrationRelease: options.oldestMigrationRelease,
-    })),
-    ...instanceIntegrityBlockers(bundle, encrypted),
-  ];
+  const partBlockers = await instancePartBlockers({
+    sourceRuntimeVersion: bundle.sourceRuntimeVersion,
+    fresh,
+    runtimeVersion: options.runtimeVersion,
+    oldestMigrationRelease: options.oldestMigrationRelease,
+  });
+  const fromNewerBuild = partBlockers.some((blocker) => blocker.code === "too_new");
+  const blockers = [...partBlockers, ...instanceIntegrityBlockers(bundle, encrypted, { fromNewerBuild })];
   return { fresh, blockers, bundle, encrypted };
 }
 
@@ -354,7 +364,8 @@ export async function buildPreviewSummary(
     // Kept on the import and sent on every poll: a few hundred names, and the count.
     leftBehind = unclassified.slice(0, MAX_LEFT_BEHIND_LISTED).map((item) => item.slice(0, MAX_LEFT_BEHIND_NAME));
     leftBehindCount = unclassified.length;
-    if (!blockers.some((blocker) => blocker.code === "integrity")) {
+    // Read only from a bundle this build has checked: a newer build's is not.
+    if (!blockers.some((blocker) => blocker.code === "integrity" || blocker.code === "too_new")) {
       brings = await readRestoreBrings(importId, master.exportId ?? null, bundle, resolveRestoreRoots());
     }
     // What the restore writes over of this instance's built-in items, from

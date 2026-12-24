@@ -484,6 +484,8 @@ export type FlowEventKind =
   // mail API credential request), so subsequent agent wakes on the run or its
   // child runs fence the email-carrying content (D-1211).
   | "email_content_ingested"
+  // The same for a webhook's text: recorded when a waiting run is woken by one.
+  | "webhook_content_ingested"
   // What healing DID, recorded when the healing subagent settles (#479). Before
   // these, a run that healed and a run whose healing died a second after
   // handover left identical trails. `healing_timed_out` means the observer

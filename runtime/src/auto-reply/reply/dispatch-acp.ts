@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import { withHarnessTurnOrigin } from "../../acp/control-plane/harness-turn-origin.js";
 import { getAcpSessionManager } from "../../acp/control-plane/manager.js";
 import type { AcpTurnAttachment } from "../../acp/control-plane/manager.types.js";
+import { readHarnessLockNote } from "../../acp/harness-lock-note.js";
 import { steerIntoHarnessTurn } from "../../acp/harness-steer.js";
 import { formatAcpRuntimeErrorText } from "../../acp/runtime/error-text.js";
 import { toAcpRuntimeError } from "../../acp/runtime/errors.js";
@@ -11,6 +12,7 @@ import { readAcpSessionEntry } from "../../acp/runtime/session-meta.js";
 import { harnessTurnModel } from "../../agents/harness-chat-model/chat-models.js";
 import {
   harnessAgentUseRefusal,
+  harnessTurnIsInside,
   harnessTurnOutsideRefusal,
   isPersonsOwnChatTurn,
   resolveAcpAgentPolicyError,
@@ -181,6 +183,29 @@ export type AcpDispatchAttemptResult = {
   counts: Record<ReplyDispatchKind, number>;
 };
 
+/**
+ * Whether this message is the harness's alone: its chat runs on a coding
+ * harness and its turn is from outside, or its origin cannot be read. Judged
+ * by the rule the harness's own door applies below (`harnessTurnIsInside`).
+ */
+export function isHarnessOnlyTurn(params: {
+  ctx: FinalizedMsgContext;
+  cfg: PlayerOneConfig;
+  sessionKey?: string;
+}): boolean {
+  const { ctx, cfg } = params;
+  const sessionKey = params.sessionKey?.trim();
+  if (!sessionKey || getAcpSessionManager().resolveSession({ cfg, sessionKey }).kind === "none") {
+    return false;
+  }
+  try {
+    const sender = resolveCommandAuthorization({ ctx, cfg, commandAuthorized: ctx.CommandAuthorized });
+    return !harnessTurnIsInside(readMessageTurnOrigin({ sessionKey, ctx, sender }), ctx.InputProvenance);
+  } catch {
+    return true;
+  }
+}
+
 export async function tryDispatchAcpReply(params: {
   ctx: FinalizedMsgContext;
   cfg: PlayerOneConfig;
@@ -206,6 +231,8 @@ export async function tryDispatchAcpReply(params: {
   markIdle: (reason: string) => void;
   /** The turn is a heartbeat's (`GetReplyOptions.isSentry`): the runtime's own, which nobody watches (T-1206). */
   isHeartbeat?: boolean;
+  /** Set when dispatching a queued composer command (`chat-queue-executors.ts`). */
+  queuedComposerCommand?: boolean;
 }): Promise<AcpDispatchAttemptResult | null> {
   const sessionKey = params.sessionKey?.trim();
   if (!sessionKey || params.bypassForCommand) {
@@ -299,7 +326,11 @@ export async function tryDispatchAcpReply(params: {
     const turnOrigin = readMessageTurnOrigin({ sessionKey, ctx: params.ctx, sender: authorization });
     const outsideRefusal = harnessTurnOutsideRefusal(sessionKey, turnOrigin, params.ctx.InputProvenance);
     if (outsideRefusal) {
-      throw new Error(outsideRefusal);
+      throw new Error(
+        params.queuedComposerCommand
+          ? `${outsideRefusal} Send it again when the harness has finished, or use the web chat.`
+          : outsideRefusal,
+      );
     }
     // A scheduled job's turn (its run's message, a heartbeat jobs woke) drives it only on a maker who could start it.
     const scheduledRefusal = await scheduledHarnessTurnRefusal({
@@ -436,13 +467,16 @@ export async function tryDispatchAcpReply(params: {
         params.onTurnWritten?.();
       }
     };
+    // A lock passed on while the harness could not be reached is said after the message, in the prompt only.
+    const lockNote = readHarnessLockNote(sessionKey);
     try {
       await acpManager.runTurn(
         withHarnessTurnOrigin(
           {
             cfg: params.cfg,
             sessionKey,
-            text: promptText,
+            text: lockNote.withNote(promptText),
+            onPromptSending: () => lockNote.sent(),
             attachments: attachments.length > 0 ? attachments : undefined,
             mode: "prompt",
             requestId: resolveAcpRequestId(params.ctx),

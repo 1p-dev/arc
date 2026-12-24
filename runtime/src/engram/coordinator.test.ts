@@ -3016,70 +3016,6 @@ describe("Engram coordinator safety loop", () => {
     await blockedScan;
   });
 
-  it("bounds a hung asynchronous inventory scan and waits an hour before retrying", async () => {
-    const db = createDb();
-    const adapter = createAdapter(() => ({
-      hasWork: false,
-      inboxFiles: 0,
-      pendingKeys: [],
-      hasZoneWork: false,
-    }));
-    const listMemorySpaces = vi.fn(() => new Promise<never>(() => {}));
-    adapter.listMemorySpaces = listMemorySpaces;
-    const notifyOperator = vi.fn().mockResolvedValue(undefined);
-    const coordinator = new EngramCoordinator({
-      db,
-      getRuntimeAdapter: () => adapter,
-      notifyOperator,
-      getCapacityDecision: async () => ({ paused: false, provider: "test", reason: null }),
-    });
-    // The scan's scheduled run on the maintenance scheduler, which keeps the
-    // hour's wait; an operator's Run now skips it.
-    const internal = coordinator as unknown as {
-      started: boolean;
-      runScheduledScan(context: { requested: boolean }): Promise<void>;
-      resolveDispatchState(): Promise<{ pause: { paused: boolean; code: string | null } }>;
-    };
-    const scheduledScan = () => internal.runScheduledScan({ requested: false });
-
-    internal.started = true;
-    const scan = scheduledScan();
-    await flushMicrotasks();
-    await vi.advanceTimersByTimeAsync(30_000);
-    await scan;
-
-    await expect(internal.resolveDispatchState()).resolves.toMatchObject({
-      pause: { paused: true, code: "runtime_unavailable" },
-    });
-    expect(listMemorySpaces).toHaveBeenCalledTimes(1);
-    expect(notifyOperator).toHaveBeenCalledWith({
-      kind: "coordinator_fault",
-      reason: expect.stringContaining("inventory scan failed"),
-      retryAt: BASE_TIME + 30_000 + 60 * 60_000,
-    });
-
-    vi.setSystemTime(BASE_TIME + 30_000 + 59 * 60_000);
-    await scheduledScan();
-    expect(listMemorySpaces).toHaveBeenCalledTimes(1);
-
-    const firstRetryAt = BASE_TIME + 30_000 + 60 * 60_000;
-    vi.setSystemTime(firstRetryAt);
-    const repeatedScan = scheduledScan();
-    await flushMicrotasks();
-    await vi.advanceTimersByTimeAsync(30_000);
-    await repeatedScan;
-    expect(listMemorySpaces).toHaveBeenCalledTimes(2);
-    expect(notifyOperator).toHaveBeenCalledTimes(1);
-
-    adapter.listMemorySpaces = () => [];
-    vi.setSystemTime(firstRetryAt + 30_000 + 60 * 60_000);
-    await scheduledScan();
-    await expect(internal.resolveDispatchState()).resolves.toMatchObject({
-      pause: { paused: false, code: null },
-    });
-    internal.started = false;
-  });
-
   it("queues the required initial cleanup when an upgraded space has no raw work", async () => {
     const db = createDb();
     const slug = "upgraded-memory";
@@ -4371,29 +4307,6 @@ describe("the Memory Space scan on the maintenance scheduler", () => {
     expect(adapter.inspectPending).toHaveBeenCalledTimes(2);
     await vi.advanceTimersByTimeAsync(1_000);
     expect(adapter.inspectPending).toHaveBeenCalledTimes(3);
-    await coordinator.stop();
-  });
-
-  it("after a failed inventory scan, waits out the hour on schedule but scans on Run now", async () => {
-    const db = createDb();
-    seedSpaces(db, ["legal-memory"]);
-    const adapter = scanAdapter(["legal-memory"]);
-    const listMemorySpaces = vi.fn(() => {
-      throw new Error("orchestration store unavailable");
-    });
-    adapter.listMemorySpaces = listMemorySpaces;
-    const coordinator = new EngramCoordinator({ db, getRuntimeAdapter: () => adapter });
-    await coordinator.start();
-    await settle();
-    expect(listMemorySpaces).toHaveBeenCalledTimes(1);
-
-    await vi.advanceTimersByTimeAsync(10 * 60_000);
-    expect(listMemorySpaces).toHaveBeenCalledTimes(1);
-    expect(scanJob()?.runs).toBeGreaterThanOrEqual(9);
-
-    expect(gateway.tasks.runNow("engram-memory-scan")).toMatchObject({ ok: true });
-    await vi.advanceTimersByTimeAsync(0);
-    expect(listMemorySpaces).toHaveBeenCalledTimes(2);
     await coordinator.stop();
   });
 

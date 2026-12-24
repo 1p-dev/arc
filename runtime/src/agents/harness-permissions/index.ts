@@ -16,6 +16,8 @@
  *   and who counts as a harness recipient in the Vault (`harnessRecipientOf`).
  * - `session.ts`: whose chat an ACP session key is (round contract 3), and a
  *   harness agent's key that is no ACP chat.
+ * - `arc-execution.ts`: whether a harness agent may run natively on Arc under
+ *   its read-only setting (`readOnlyHarnessArcCheck`, `assertAgentMayRunOnArc`).
  * - `start.ts`: who may start one (a `teammate` start, the spawn, a person
  *   opening a chat) and who may make or change one; "coding harnesses among
  *   its tools" is read here alone.
@@ -74,6 +76,8 @@
  *   `mcpServerNeedsSecret`, and for a change `harnessChangeTightens`.
  * - `agents/agent-harness/reach-request.ts`: `harnessScopeVerdict`, as the
  *   `harness-reach` card is raised and approved.
+ * - `auto-reply/reply/dispatch-acp.ts`: `harnessTurnIsInside`, for whether a
+ *   command in a harness's chat may start Arc's own model.
  * - `commands/agent.ts`, `auto-reply/reply/dispatch-acp.ts`: the switches,
  *   the allowed list, `harnessTurnOutsideRefusal`,
  *   `scheduledHarnessTurnRefusal` and `harnessAgentUseRefusal`, where a
@@ -122,12 +126,17 @@
  * - `gateway/server-methods/cron.ts`, `agents/tools/cron-tool.ts`:
  *   `jobTargetRefusal`, `makerStampAfterEdit`, `parentJobsAfterEdit`,
  *   `patchReshapesJob`, as a job is made or edited.
- * - `gateway/server-cron.ts`: `mainJobRunsIsolated`, as a main job fires.
+ * - `gateway/server-cron.ts`: `mainJobRunsIsolated`, as a main job fires, and
+ *   `readOnlyHarnessArcCheck`, when picking a chat for a scheduler owner notice.
  * - `context-connections/default-service.ts`,
  *   `knowledge/fold-sources/default-service.ts`: `harnessProjectChangeRefusal`,
  *   which their services ask before every changing action.
  * - `agents/tools/teammate-tool.ts`: `readHarnessAgentForRefusal`, whether a
  *   start names a harness agent, and none while that cannot be read.
+ * - `agents/pi-embedded-runner/run.ts`, `agents/pi-embedded-runner/compact.ts`,
+ *   `agents/cli-runner.ts`: `assertAgentMayRunOnArc`, shared native-runner gate.
+ * - `cron/isolated-agent/run.ts`, `cron/service/timer.ts`:
+ *   `readOnlyHarnessArcCheck`, `readOnlyCronJobCheck`, scheduled-run gate.
  *
  * Enforced by the service that owns the data, and so not here (AGENTS.md: a
  * permission is enforced in the service that owns the data): the Vault's grant
@@ -148,6 +157,16 @@ export {
   type PermissionOptionView,
 } from "./approvals.js";
 export { harnessSessionHasArcMcp } from "./arc-mcp.js";
+export {
+  assertAgentMayRunOnArc,
+  type ReadOnlyCheckRetryOptions,
+  readOnlyCronJobCheck,
+  readOnlyCronJobCheckAsync,
+  type ReadOnlyHarnessArcCheck,
+  readOnlyHarnessArcCheck,
+  readOnlyHarnessArcCheckAsync,
+  type ReadOnlyHarnessInfo,
+} from "./arc-execution.js";
 export {
   checkHarnessComputer,
   harnessFolderReachSettings,
@@ -172,6 +191,7 @@ export {
   harnessDriverStamp,
   type HarnessTargetSender,
   harnessTargetRefusal,
+  harnessTurnIsInside,
   harnessTurnOutsideRefusal,
   isHarnessSession,
 } from "./drive.js";

@@ -316,6 +316,8 @@ export async function handleHydratedSearch(
     footer.unshift(searched);
   }
 
+  const shownCandidates = new Set(shown.map(({ candidate }) => candidate));
+  const judgedCandidates = new Set(merged.judged.map(({ candidate }) => candidate));
   deps.log(
     buildLog({
       outcome: "ranked",
@@ -323,6 +325,9 @@ export async function handleHydratedSearch(
       latencyMs: merged.latencyMs,
       inputTokens: merged.inputTokens, // secret-scan-ok: a token count
       outputTokens: merged.outputTokens, // secret-scan-ok: a token count
+      unanswered: sent
+        .filter((candidate) => !judgedCandidates.has(candidate))
+        .map((candidate) => ({ key: "", candidate })),
       overBudget,
       unjudgeable,
       hydrate: {
@@ -331,10 +336,12 @@ export async function handleHydratedSearch(
         decisions: plan.decisions.map((d) => ({
           id: d.judged.candidate.id,
           kind: d.judged.candidate.kind,
+          source: d.judged.candidate.source,
           probability: d.judged.probability,
           action: d.action,
           reason: d.reason,
           bytes: d.bytes,
+          shown: shownCandidates.has(d.judged.candidate),
         })),
         failedGroups: merged.failed,
         pointersNotShown: notShown,
@@ -398,12 +405,22 @@ function emptyAccount(aimBytes: number) {
   return { candidateCount: 0, topProbability: null, strongLeftForSize: 0, alreadyHad: 0, usedBytes: 0, aimBytes };
 }
 
-/** What the hydrated search adds to the ranked search's log line: the plan,
- *  never a candidate's text. */
+/** What the hydrated search adds to the ranked search's record: the plan,
+ *  never a candidate's text. The log gets counts of it (context-search-log.ts). */
 export type HydrateLogExtra = {
   usedBytes: number;
   aimBytes: number;
-  decisions: Array<{ id: string; kind: string; probability: number; action: string; reason: string; bytes: number }>;
+  decisions: Array<{
+    id: string;
+    kind: string;
+    source: string;
+    probability: number;
+    action: string;
+    reason: string;
+    bytes: number;
+    /** Whether it reached the agent, as an attached tool, whole or as a pointer. */
+    shown: boolean;
+  }>;
   failedGroups: Array<{ group: string; reason: string; parts?: number; failedParts?: number }>;
   problems?: string[];
   /** Pointer rows past the caller's `limit`. */

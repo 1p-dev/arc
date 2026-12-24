@@ -381,6 +381,15 @@ export type ToolExecutedHookEvent = {
 };
 
 /**
+ * Tools that change a file. The agent loop runs the calls of one message side
+ * by side unless one of them is sequential, so a command sent together with the
+ * `write` of the file it uses could start before the file was there. A message
+ * with one of these runs its calls one at a time, in the order the model wrote
+ * them.
+ */
+const FILE_CHANGING_TOOLS: ReadonlySet<string> = new Set(["write", "edit", "apply_patch"]);
+
+/**
  * `maskScope` is the chat a run's results belong to. With it, every result is
  * passed through the tool-result mask before the model reads it
  * (`tool-result-mask/`), errors included, since a failing command prints too.
@@ -415,7 +424,7 @@ export function toToolDefinitions(
       prepareArguments: tool.parameters
         ? (args: unknown) => prepareCheckedToolArguments(tool, args)
         : tool.prepareArguments,
-      executionMode: tool.executionMode,
+      executionMode: tool.executionMode ?? (FILE_CHANGING_TOOLS.has(normalizedName) ? "sequential" : undefined),
       execute: async (...args: ToolExecuteArgs): Promise<AgentToolResult<unknown>> => {
         const { toolCallId, params, onUpdate, signal } = splitToolExecuteArgs(args);
         const masked = async (result: AgentToolResult<unknown>): Promise<AgentToolResult<unknown>> =>

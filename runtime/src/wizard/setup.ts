@@ -20,15 +20,14 @@ async function requireRiskAcknowledgement(params: { opts: OnboardOptions; prompt
     [
       "Security warning — please read.",
       "",
-      "Player One is a hobby project and still in beta. Expect sharp edges.",
-      "By default, Player One is a personal agent: one trusted operator boundary.",
+      "By default, Arc is a personal agent: one trusted operator boundary.",
       "This bot can read files and run actions if tools are enabled.",
       "A bad prompt can trick it into doing unsafe things.",
       "",
-      "Player One is not a hostile multi-tenant boundary by default.",
+      "Arc is not a hostile multi-tenant boundary by default.",
       "If multiple users can message one tool-enabled agent, they share that delegated tool authority.",
       "",
-      "If you’re not comfortable with security hardening and access control, don’t run Player One.",
+      "If you’re not comfortable with security hardening and access control, don’t run Arc.",
       "Ask someone experienced to help before enabling tools or exposing it to the internet.",
       "",
       "Recommended baseline:",
@@ -62,7 +61,7 @@ export async function runSetupWizard(
 ) {
   const onboardHelpers = await import("../commands/onboard-helpers.js");
   onboardHelpers.printWizardHeader(runtime);
-  await prompter.intro("Player One setup");
+  await prompter.intro("Arc setup");
   await requireRiskAcknowledgement({ opts, prompter });
 
   const snapshot = await readConfigFileSnapshot();

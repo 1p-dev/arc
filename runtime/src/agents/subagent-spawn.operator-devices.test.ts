@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { RunAnswerFacts } from "./answer-target-of-run.js";
 import { installAcceptedSubagentGatewayMock } from "./test-helpers/subagent-gateway.js";
 
 const hoisted = vi.hoisted(() => ({
@@ -99,12 +100,13 @@ function firstTask(): Record<string, unknown> | undefined {
   return (call?.[0] as { params?: Record<string, unknown> } | undefined)?.params;
 }
 
-async function spawnFrom(operatorDeviceTurn: Record<string, unknown> | undefined) {
+async function spawnFrom(operatorDeviceTurn: Record<string, unknown> | undefined, runAnswer?: RunAnswerFacts) {
   const { spawnSubagentDirect } = await import("./subagent-spawn.js");
   return spawnSubagentDirect({ task: "look at the PC", agentId: "main" }, {
     agentSessionKey: "agent:main:main",
     agentChannel: "whatsapp",
     ...(operatorDeviceTurn ? { operatorDeviceTurn } : {}),
+    ...(runAnswer ? { runAnswer } : {}),
     resolveAgentProjectScope: () => ({ projectId: "default", agentIds: new Set(["main"]) }),
   } as never);
 }
@@ -142,6 +144,16 @@ describe("spawnSubagentDirect and the origin of the turn that spawns", () => {
     expect(result.status, JSON.stringify(result)).toBe("accepted");
     expect(lineagePatch()).toMatchObject({ messageOrigin: "remote" });
     expect(firstTask()?.inputProvenance).toMatchObject({ origin: "remote" });
+  });
+
+  it("registers a helper with where the answer of the run that spawns it goes", async () => {
+    const answerTarget = { channel: "telegram", to: "-1001" };
+    const result = await spawnFrom(
+      { sessionKey: "agent:main:main", origin: { origin: "operator", passedOn: false } },
+      { answerTarget },
+    );
+    expect(result.status, JSON.stringify(result)).toBe("accepted");
+    expect(hoisted.registerSubagentRunMock).toHaveBeenCalledWith(expect.objectContaining({ answerTarget }));
   });
 
   it("starts a helper the operator's own turn spawns inside", async () => {

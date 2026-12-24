@@ -17,6 +17,7 @@ import {
 } from "../../agents/model-selection.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions.js";
+import { accountNoteFor, type AccountChat } from "../account-visibility.js";
 import type { ReplyPayload } from "../types.js";
 import { rejectUnauthorizedCommand } from "./command-gates.js";
 import type { CommandHandler } from "./commands-types.js";
@@ -187,22 +188,26 @@ function parseModelsArgs(raw: string): {
   };
 }
 
+/** The provider with its account, or with the sign-in type alone and the note that stands in for the account. */
 function resolveProviderLabel(params: {
   provider: string;
   cfg: PlayerOneConfig;
   agentDir?: string;
   sessionEntry?: SessionEntry;
-}): string {
+  accountChat?: AccountChat;
+}): { providerLabel: string; accountNote?: string } {
+  const accountNote = accountNoteFor(params.accountChat);
   const authLabel = resolveModelAuthLabel({
     provider: params.provider,
     cfg: params.cfg,
     sessionEntry: params.sessionEntry,
     agentDir: params.agentDir,
+    hideAccount: accountNote !== undefined,
   });
   if (!authLabel || authLabel === "unknown") {
-    return params.provider;
+    return { providerLabel: params.provider };
   }
-  return `${params.provider} · 🔑 ${authLabel}`;
+  return { providerLabel: `${params.provider} · 🔑 ${authLabel}`, accountNote };
 }
 
 export function formatModelsAvailableHeader(params: {
@@ -211,14 +216,12 @@ export function formatModelsAvailableHeader(params: {
   cfg: PlayerOneConfig;
   agentDir?: string;
   sessionEntry?: SessionEntry;
+  /** The chat the header is shown in. Left out, the account is hidden. */
+  accountChat?: AccountChat;
 }): string {
-  const providerLabel = resolveProviderLabel({
-    provider: params.provider,
-    cfg: params.cfg,
-    agentDir: params.agentDir,
-    sessionEntry: params.sessionEntry,
-  });
-  return `Models (${providerLabel}) — ${params.total} available`;
+  const { providerLabel, accountNote } = resolveProviderLabel(params);
+  const header = `Models (${providerLabel}) — ${params.total} available`;
+  return accountNote ? `${header}\n${accountNote}` : header;
 }
 
 export async function resolveModelsCommandReply(params: {
@@ -229,6 +232,8 @@ export async function resolveModelsCommandReply(params: {
   agentId?: string;
   agentDir?: string;
   sessionEntry?: SessionEntry;
+  /** The chat the reply goes to. Left out, the account is hidden. */
+  accountChat?: AccountChat;
 }): Promise<ReplyPayload | null> {
   const body = params.commandBodyNormalized.trim();
   if (!body.startsWith("/models")) {
@@ -282,16 +287,12 @@ export async function resolveModelsCommandReply(params: {
 
   const models = [...(byProvider.get(provider) ?? new Set<string>())].toSorted();
   const total = models.length;
-  const providerLabel = resolveProviderLabel({
-    provider,
-    cfg: params.cfg,
-    agentDir: params.agentDir,
-    sessionEntry: params.sessionEntry,
-  });
+  const { providerLabel, accountNote } = resolveProviderLabel({ ...params, provider });
 
   if (total === 0) {
     const lines: string[] = [
       `Models (${providerLabel}) — none`,
+      ...(accountNote ? [accountNote] : []),
       "",
       "Browse: /models",
       "Switch: /model <provider/model>",
@@ -314,13 +315,7 @@ export async function resolveModelsCommandReply(params: {
       pageSize: telegramPageSize,
     });
 
-    const text = formatModelsAvailableHeader({
-      provider,
-      total,
-      cfg: params.cfg,
-      agentDir: params.agentDir,
-      sessionEntry: params.sessionEntry,
-    });
+    const text = formatModelsAvailableHeader({ ...params, provider, total });
     return {
       text,
       channelData: { telegram: { buttons } },
@@ -348,7 +343,7 @@ export async function resolveModelsCommandReply(params: {
 
   const header = `Models (${providerLabel}) — showing ${startIndex + 1}-${endIndexExclusive} of ${total} (page ${safePage}/${pageCount})`;
 
-  const lines: string[] = [header];
+  const lines: string[] = accountNote ? [header, accountNote] : [header];
   for (const id of pageModels) {
     lines.push(`- ${provider}/${id}`);
   }
@@ -394,6 +389,12 @@ export const handleModelsCommand: CommandHandler = async (params, allowTextComma
     agentId: modelsAgentId,
     agentDir: modelsAgentDir,
     sessionEntry: params.sessionEntry,
+    accountChat: {
+      forOwner: params.command.senderIsOwner,
+      sessionKey: params.sessionKey,
+      isGroup: params.isGroup,
+      chatType: params.sessionEntry?.chatType,
+    },
   });
   if (!reply) {
     return null;

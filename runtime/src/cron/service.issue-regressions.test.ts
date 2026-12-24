@@ -342,12 +342,13 @@ describe("Cron issue regressions", () => {
     let resolveRun:
       | ((value: { status: "ok" | "error" | "skipped"; summary?: string; error?: string }) => void)
       | undefined;
-    const runIsolatedAgentJob = vi.fn(
-      async () =>
-        await new Promise<{ status: "ok" | "error" | "skipped"; summary?: string; error?: string }>((resolve) => {
-          resolveRun = resolve;
-        }),
-    );
+    const runStarted = createDeferred<void>();
+    const runIsolatedAgentJob = vi.fn(async () => {
+      runStarted.resolve();
+      return await new Promise<{ status: "ok" | "error" | "skipped"; summary?: string; error?: string }>((resolve) => {
+        resolveRun = resolve;
+      });
+    });
 
     const started = createDeferred<void>();
     const finished = createDeferred<void>();
@@ -382,6 +383,7 @@ describe("Cron issue regressions", () => {
     targetJobId = job.id;
     await vi.advanceTimersByTimeAsync(2);
     await started.promise;
+    await runStarted.promise;
     expect(runIsolatedAgentJob).toHaveBeenCalledTimes(1);
 
     const manualResult = await cron.run(job.id, "force");

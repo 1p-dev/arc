@@ -12,8 +12,19 @@ const doubles = vi.hoisted(() => ({
   workspaceGet: vi.fn(),
   listMemorySystems: vi.fn(),
   loadSessionMetaPoint: vi.fn(),
+  logInfo: vi.fn(),
 }));
 
+vi.mock("../logging/subsystem.js", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../logging/subsystem.js")>();
+  return {
+    ...original,
+    createSubsystemLogger: (name: string) => {
+      const logger = original.createSubsystemLogger(name);
+      return name === "context-search" ? { ...logger, info: doubles.logInfo } : logger;
+    },
+  };
+});
 vi.mock("../judge/service.js", () => ({
   judge: doubles.judge,
   resolveJudgementTarget: doubles.resolveJudgementTarget,
@@ -39,7 +50,7 @@ import { JudgementError } from "../judge/types.js";
 import type { Candidate } from "./context-search-candidates.js";
 import { HEADER_EXPLANATION, resetExplanationsForTests } from "./context-search-explained.js";
 import { createRankedSearchDeps } from "./context-search-ranker.runtime.js";
-import { assignCandidateKeys } from "./context-search-rankers.js";
+import { assignCandidateKeys, buildRankedSearchLog } from "./context-search-rankers.js";
 
 useFixtureCatalogue();
 
@@ -515,6 +526,24 @@ describe("what a session has been told (operator ruling)", () => {
 });
 
 describe("the rest of the turn", () => {
+  it("logs a search as counts, never a candidate's id", () => {
+    createRankedSearchDeps(ctx).log(
+      buildRankedSearchLog({ outcome: "failed", reason: "the ranker failed", sentUnranked: [KEYED[0].candidate] }),
+    );
+    expect(doubles.logInfo.mock.calls).toEqual([
+      [
+        "ranked search",
+        {
+          outcome: "failed",
+          reason: "other",
+          kinds: { skill: { found: 1, shown: 0, notShown: { unranked: 1 } } },
+          sources: { skills: 1 },
+          agentId: "main",
+        },
+      ],
+    ]);
+  });
+
   it("cannot tell attached tools without a session and a workspace", async () => {
     expect(await createRankedSearchDeps(ctx).attachedToolNames()).toBeNull();
   });

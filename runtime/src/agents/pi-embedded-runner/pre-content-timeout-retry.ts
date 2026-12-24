@@ -6,6 +6,7 @@ import {
 } from "@earendil-works/pi-ai";
 import { computeBackoff, sleepWithAbort } from "../../infra/backoff.js";
 import { buildStreamAbortedAssistantMessage, buildStreamErrorAssistantMessage } from "../stream-message-shared.js";
+import { reportHeldEvent } from "./held-stream-progress.js";
 import {
   assistantMessageHasOutputOrToolCall,
   DEFAULT_FAST_UPSTREAM_TIMEOUT_MAX_ELAPSED_MS,
@@ -287,6 +288,7 @@ export function wrapStreamFnPreContentTimeoutRetry(
               output.push(event);
             } else {
               pendingPreContentEvents.push(event);
+              reportHeldEvent(options, event);
             }
           }
 

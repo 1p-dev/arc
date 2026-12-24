@@ -364,17 +364,19 @@ function withoutAmbientTrustedRunAuthority(client: GatewayRequestOptions["client
   if (
     !client?.internal?.trustedRunAuthority &&
     !client?.internal?.ownerTurnAuthority &&
-    !client?.internal?.allowPoolOverride
+    !client?.internal?.allowPoolOverride &&
+    !client?.internal?.operatorQueuedMessage
   ) {
     return client;
   }
   // The owner's one turn is as un-inheritable as a trusted run: a nested
   // dispatch from inside it runs as the runtime, never as that turn.
-  // So is a queued row's pool stamp: it applies to that row's own `agent` call alone.
+  // So are a queued row's pool stamp and its operator's origin: each applies to that row's own `agent` call alone.
   const {
     trustedRunAuthority: _trustedRunAuthority,
     ownerTurnAuthority: _ownerTurnAuthority,
     allowPoolOverride: _allowPoolOverride,
+    operatorQueuedMessage: _operatorQueuedMessage,
     ...internal
   } = client.internal;
   return {
@@ -414,6 +416,8 @@ async function dispatchGatewayMethod<T>(
     ownerTurnAuthority?: true;
     /** Only for a durable row's own dispatch whose pool override the gateway stamped (`poolOverrideAuthorized`). */
     allowPoolOverride?: true;
+    /** Only for a durable row's own dispatch of a message the operator's connection queued. */
+    operatorQueuedMessage?: true;
     syntheticScopes?: string[];
     forceSyntheticClient?: boolean;
   },
@@ -449,7 +453,8 @@ async function dispatchGatewayMethod<T>(
     options?.engramAdmission !== undefined ||
     options?.trustedRunAuthority !== undefined ||
     options?.ownerTurnAuthority !== undefined ||
-    options?.allowPoolOverride === true;
+    options?.allowPoolOverride === true ||
+    options?.operatorQueuedMessage === true;
   const requestClient =
     addInternalPermission && baseClient
       ? {
@@ -464,6 +469,7 @@ async function dispatchGatewayMethod<T>(
             ...(options?.trustedRunAuthority ? { trustedRunAuthority: options.trustedRunAuthority } : {}),
             ...(options?.ownerTurnAuthority ? { ownerTurnAuthority: options.ownerTurnAuthority } : {}),
             ...(options?.allowPoolOverride ? { allowPoolOverride: true as const } : {}),
+            ...(options?.operatorQueuedMessage ? { operatorQueuedMessage: true as const } : {}),
           },
         }
       : baseClient;
@@ -653,6 +659,8 @@ function createGatewaySubagentRuntime(options?: {
     ownerTurnAuthorized?: true;
     /** The row's owner-connection pool stamp (`poolOverrideAuthorized`). */
     poolOverrideAuthorized?: true;
+    /** The operator's own connection queued the row's message (`isOperatorQueuedMessage`). */
+    operatorQueuedMessage?: true;
     /** When the row was queued: a harness turn it starts cuts only an older turn (`AcpRunTurnInput.queuedAt`). */
     queuedAt?: number;
     /** Queued UI card press payload (`uiResponse`) from the server-held composer queue (T-1214). */
@@ -914,6 +922,7 @@ function createGatewaySubagentRuntime(options?: {
           trustedRunAuthority: options?.sessionInputRow?.runAuthority,
           ownerTurnAuthority: options?.sessionInputRow?.ownerTurnAuthorized,
           ...(storedPoolOverrideAllowed ? { allowPoolOverride: true as const } : {}),
+          ...(options?.sessionInputRow?.operatorQueuedMessage ? { operatorQueuedMessage: true as const } : {}),
           // Only a validated durable row may carry a remote author, because
           // only a row the ingress wrote has an authenticated peer behind the
           // name. Ambient request scope grants nothing here.
@@ -975,12 +984,14 @@ export async function runGatewaySubagentFromSessionInput(
   queuedAt?: number,
   uiResponse?: unknown,
   poolOverrideAuthorized?: true,
+  operatorQueuedMessage?: true,
 ): Promise<SubagentRunResult> {
   const sessionInputRow = {
     ...(runAuthority ? { runAuthority } : {}),
     ...(modelOverrideAuthorized ? { modelOverrideAuthorized: true as const } : {}),
     ...(ownerTurnAuthorized ? { ownerTurnAuthorized: true as const } : {}),
     ...(poolOverrideAuthorized ? { poolOverrideAuthorized: true as const } : {}),
+    ...(operatorQueuedMessage ? { operatorQueuedMessage: true as const } : {}),
     ...(queuedAt !== undefined ? { queuedAt } : {}),
     ...(uiResponse !== undefined ? { uiResponse } : {}),
   };

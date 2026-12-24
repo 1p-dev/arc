@@ -136,8 +136,10 @@ export async function applyInlineDirectiveOverrides(params: {
     allowedModelCatalog: modelState.allowedModelCatalog,
     resetModelOverride: modelState.resetModelOverride,
   };
+  const accountChat = { forOwner: command.senderIsOwner, sessionKey, isGroup, chatType: sessionEntry.chatType };
   const createDirectiveHandlingBase = () => ({
     cfg,
+    accountChat,
     directives,
     sessionEntry,
     sessionStore,
@@ -271,6 +273,7 @@ export async function applyInlineDirectiveOverrides(params: {
       await loadDirectiveFastLane()
     ).applyInlineDirectivesFastLane({
       directives,
+      accountChat,
       commandAuthorized: command.isAuthorizedSender,
       ctx,
       cfg,

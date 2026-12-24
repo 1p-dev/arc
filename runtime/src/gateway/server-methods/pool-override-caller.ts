@@ -13,7 +13,8 @@ type Client = GatewayRequestHandlerOptions["client"];
 
 /**
  * The owner's own connection: admin scope, nothing the runtime marked on it (`client.internal`: no app, platform token,
- * loopback CLI, harness API key or runtime re-entry), and not a runtime backend client by its connect frame.
+ * loopback CLI, harness API key or runtime re-entry), and not a runtime backend client by its connect frame. The
+ * composer queue asks it too before it marks a row's text as the operator's (`operatorConnection`).
  */
 export function isOwnerConnectionForPoolPick(client: Client): boolean {
   if (!client || client.internal !== undefined) {

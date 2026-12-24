@@ -10,6 +10,9 @@ vi.mock("../../sidebar/operator-participation.js", async (importOriginal) => ({
   recordOperatorParticipation: participationMock.recordOperatorParticipation,
 }));
 
+const noteTurnMessage = vi.hoisted(() => vi.fn());
+vi.mock("../../agents/bash-tools.exec-wake-other-input.js", () => ({ noteTurnMessage }));
+
 vi.mock("../../agents/auth-profiles/session-override.js", () => ({
   resolveSessionAuthProfileOverride: vi.fn().mockResolvedValue(undefined),
 }));
@@ -252,6 +255,22 @@ describe("runPreparedReply media-only handling", () => {
       text: "I didn't receive any text in your message. Please resend or add a caption.",
     });
     expect(vi.mocked(runReplyAgent)).not.toHaveBeenCalled();
+  });
+
+  it("notes a message that starts a turn, and neither a heartbeat nor a message with nothing in it", async () => {
+    const params = baseParams();
+    await runPreparedReply(params);
+    expect(noteTurnMessage.mock.calls).toEqual([[params.sessionKey]]);
+
+    noteTurnMessage.mockClear();
+    await runPreparedReply(baseParams({ opts: { isSentry: true } }));
+    await runPreparedReply(
+      baseParams({
+        ctx: { Body: "", RawBody: "", CommandBody: "" },
+        sessionCtx: { Body: "", BodyStripped: "", Provider: "slack" },
+      }),
+    );
+    expect(noteTurnMessage).not.toHaveBeenCalled();
   });
 
   it("uses inbound origin channel for run messageProvider", async () => {

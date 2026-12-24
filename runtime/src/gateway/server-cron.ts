@@ -1,5 +1,5 @@
 import { isRegisteredAgentId, resolveDefaultAgentId } from "../agents/agent-scope.js";
-import { mainJobRunsIsolated } from "../agents/harness-permissions/index.js";
+import { mainJobRunsIsolated, readOnlyHarnessArcCheck } from "../agents/harness-permissions/index.js";
 import { jailedAgentTimerDropReason } from "../agents/sandbox/jailed-timers.js";
 import { SessionInputTargetNotFoundError } from "../agents/session-input/types.js";
 import { narrowNoticeOriginForSession } from "../agents/turn-origin.js";
@@ -36,7 +36,12 @@ import { requestSentryNow } from "../infra/sentry-wake.js";
 import { enqueueSystemEvent } from "../infra/system-events.js";
 import { createServiceLogger, type ServiceLogger } from "../logging.js";
 import { createPluginRuntime } from "../plugins/runtime/index.js";
-import { normalizeAgentId, toAgentStoreSessionKey } from "../routing/session-key.js";
+import {
+  isAcpSessionKey,
+  normalizeAgentId,
+  parseAgentSessionKey,
+  toAgentStoreSessionKey,
+} from "../routing/session-key.js";
 import { defaultRuntime } from "../runtime.js";
 import { scheduledJobsStamp } from "../sessions/turn-scheduled-jobs.js";
 import type { GatewayMessageChannel } from "../utils/message-channel.js";
@@ -169,6 +174,28 @@ async function postCronWebhook(params: {
   } finally {
     clearTimeout(timeout);
   }
+}
+
+/**
+ * Ordered candidate chats for a scheduler owner notice, dropping non-ACP chats
+ * whose agent cannot run natively on Arc so delivery falls back to the maker
+ * or default main chat without depending on another layer's refusal.
+ */
+export function resolveCronOwnerNoticeCandidates(params: {
+  primarySessionKey: string;
+  makerSessionKey?: string;
+  defaultMainSessionKey: string;
+}): string[] {
+  const unique = [params.primarySessionKey, params.makerSessionKey?.trim(), params.defaultMainSessionKey].filter(
+    (key, idx, list): key is string => Boolean(key) && list.indexOf(key) === idx,
+  );
+  return unique.filter((sessionKey) => {
+    if (isAcpSessionKey(sessionKey)) {
+      return true;
+    }
+    const targetAgentId = parseAgentSessionKey(sessionKey)?.agentId;
+    return !targetAgentId || readOnlyHarnessArcCheck(targetAgentId).allowed;
+  });
 }
 
 export function buildGatewayCronService(params: {
@@ -390,45 +417,68 @@ export function buildGatewayCronService(params: {
     postCronResultToChat: ({ sessionKey, post }) => postCronResultToChat({ sessionKey, post }),
     notifyCronJobOwner: async ({ job, notice }) => {
       // The owner's chat, resolved the way every other cron wake resolves it:
-      // the chat the task is bound to, else the agent's main session. It is
-      // deliberately not the job's delivery target -- a dead delivery path is
-      // one of the things this notice exists to report.
+      // the chat the task is bound to, else the agent's main session. If that
+      // session cannot receive notices (for example a harness agent's non-ACP
+      // session), fall back to the job's maker session and then the default
+      // agent's main session so the owner still sees the alert.
       const { agentId, cfg: runtimeConfig } = resolveCronAgent(job.agentId);
-      const sessionKey = resolveCronSessionKey({
+      const primarySessionKey = resolveCronSessionKey({
         runtimeConfig,
         agentId,
         requestedSessionKey: job.sessionKey,
       });
+      const defaultMainSessionKey = resolveAgentMainSessionKey({
+        cfg: runtimeConfig,
+        agentId: resolveDefaultAgentId(runtimeConfig),
+      });
+      const candidates = resolveCronOwnerNoticeCandidates({
+        primarySessionKey,
+        makerSessionKey: job.makerSessionKey,
+        defaultMainSessionKey,
+      });
       const jobOrigin = effectiveCronJobOrigin(job, runtimeConfig);
-      const noticeStamp = narrowNoticeOriginForSession({
-        sessionKey,
-        ...(jobOrigin ? { origin: jobOrigin } : {}),
-      });
-      const receipt = await sessionInputRuntime.deliver({
-        sessionKey,
-        // One notice per run, so a redelivery after a restart is discarded
-        // rather than said twice.
-        idempotencyKey: `cron:${job.id}:owner-notice:${notice.runAtMs}`,
-        input: {
-          kind: "system",
-          type: "scheduled-task-alert",
-          ...noticeStamp,
-          text: formatCronOwnerNoticeText(notice),
-          severity: notice.outcome === "recovered" ? "info" : "warn",
-          data: {
-            source: "cron-owner-notice",
-            originRecorded: true,
-            jobId: notice.jobId,
-            jobName: notice.jobName,
-            outcome: notice.outcome,
-            runAtMs: notice.runAtMs,
-            failureCount: notice.failureCount,
-            ...(notice.timeoutSeconds === undefined ? {} : { timeoutSeconds: notice.timeoutSeconds }),
-            ...(notice.reason === undefined ? {} : { reason: notice.reason }),
-          },
-        },
-      });
-      return receipt.status === "dropped" ? "dropped" : "accepted";
+      for (const sessionKey of candidates) {
+        const noticeStamp = narrowNoticeOriginForSession({
+          sessionKey,
+          ...(jobOrigin ? { origin: jobOrigin } : {}),
+        });
+        try {
+          const receipt = await sessionInputRuntime.deliver({
+            sessionKey,
+            // One notice per run, so a redelivery after a restart is discarded
+            // rather than said twice.
+            idempotencyKey: `cron:${job.id}:owner-notice:${notice.runAtMs}`,
+            input: {
+              kind: "system",
+              type: "scheduled-task-alert",
+              ...noticeStamp,
+              text: formatCronOwnerNoticeText(notice),
+              severity: notice.outcome === "recovered" ? "info" : "warn",
+              data: {
+                source: "cron-owner-notice",
+                originRecorded: true,
+                jobId: notice.jobId,
+                jobName: notice.jobName,
+                outcome: notice.outcome,
+                runAtMs: notice.runAtMs,
+                failureCount: notice.failureCount,
+                ...(notice.timeoutSeconds === undefined ? {} : { timeoutSeconds: notice.timeoutSeconds }),
+                ...(notice.reason === undefined ? {} : { reason: notice.reason }),
+                ...(notice.readOnlyAgent ? { readOnlyAgent: notice.readOnlyAgent } : {}),
+              },
+            },
+          });
+          if (receipt.status !== "dropped") {
+            return "accepted";
+          }
+        } catch (error) {
+          if (error instanceof SessionInputTargetNotFoundError) {
+            continue;
+          }
+          throw error;
+        }
+      }
+      return "dropped";
     },
     sendCronFailureAlert: async ({ job, text, channel, to, mode, accountId }) => {
       const { agentId, cfg: runtimeConfig } = resolveCronAgent(job.agentId);

@@ -91,7 +91,7 @@ export type CronRunTelemetry = {
  * owner notice can name a timeout or a dead delivery path without reading the
  * agent's reply, which would only ever work in one language.
  */
-export type CronRunErrorKind = "delivery-target" | "timeout";
+export type CronRunErrorKind = "delivery-target" | "timeout" | "read-only-agent";
 
 /**
  * What became of this run's delivery, decided at the point each decision is
@@ -137,6 +137,8 @@ export type CronRunOutcome = {
   deliveryError?: string;
   /** Safe delivery channel id when a run could not deliver because that channel isn't set up on this Arc. */
   missingDeliveryChannel?: string;
+  /** Runtime-recorded agent and coding app when a read-only harness agent cannot run on Arc. */
+  readOnlyAgent?: { agentId: string; codingApp: string };
   summary?: string;
   sessionId?: string;
   sessionKey?: string;

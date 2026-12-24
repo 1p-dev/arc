@@ -212,8 +212,10 @@ async function replyToAcceptedMessage(
   opts?.onTypingController?.(typing);
 
   const finalized = finalizeInboundContext(ctx);
+  // Set when only the chat's coding harness may answer this message: no model of Arc's own runs for it, here or below.
+  const handToHarness = opts?.onHandToHarness;
 
-  if (!isFastTestEnv) {
+  if (!isFastTestEnv && !handToHarness) {
     // Before the run, so outside its turn scope: the message's own turn judges the accounts that read its media (T-1207).
     await withInboundTurnUseScope({ ctx: finalized, cfg, trigger: opts?.isSentry ? "heartbeat" : "user" }, () =>
       applyMediaUnderstandingIfNeeded({
@@ -243,17 +245,19 @@ async function replyToAcceptedMessage(
     sessionKey: inboundSessionKey,
     workspaceDir,
   });
-  const inboundAttachments = await withInboundTurnUseScope(
-    { ctx: finalized, cfg, sessionKey: inboundSessionKey, trigger: opts?.isSentry ? "heartbeat" : "user" },
-    () =>
-      transcribeInboundVoiceNotes({
-        ctx: finalized,
-        cfg,
-        agentId,
-        sessionKey: inboundSessionKey,
-        imported: importedMedia,
-      }),
-  );
+  const inboundAttachments = handToHarness
+    ? importedMedia.files
+    : await withInboundTurnUseScope(
+        { ctx: finalized, cfg, sessionKey: inboundSessionKey, trigger: opts?.isSentry ? "heartbeat" : "user" },
+        () =>
+          transcribeInboundVoiceNotes({
+            ctx: finalized,
+            cfg,
+            agentId,
+            sessionKey: inboundSessionKey,
+            imported: importedMedia,
+          }),
+      );
   emitPreAgentMessageHooks({
     ctx: finalized,
     cfg,
@@ -353,25 +357,27 @@ async function replyToAcceptedMessage(
   // The same turn for a reply that has no run (a command's, an inline action's): what the dispatch speaks it by. A run
   // that starts later reports its own read over this one.
   opts?.onTurnUseContext?.(preRunTurn);
-  await runInTurnUseScope(preRunTurn, () =>
-    askAutoForChannelTurn({
-      cfg,
-      agentId,
-      agentDir,
-      sessionEntry,
-      sessionStore,
-      sessionKey,
-      storePath,
-      route,
-      routingContext,
-      prompt: triggerBodyNormalized,
-      arrivedOn: finalized.Provider,
-      provenanceKind: finalized.InputProvenance?.kind,
-      ...(opts?.abortSignal ? { signal: opts.abortSignal } : {}),
-      runNamesModel: hasResolvedSentryModelOverride || channelModelApplied,
-      automated: opts?.isSentry === true,
-    }),
-  );
+  if (!handToHarness) {
+    await runInTurnUseScope(preRunTurn, () =>
+      askAutoForChannelTurn({
+        cfg,
+        agentId,
+        agentDir,
+        sessionEntry,
+        sessionStore,
+        sessionKey,
+        storePath,
+        route,
+        routingContext,
+        prompt: triggerBodyNormalized,
+        arrivedOn: finalized.Provider,
+        provenanceKind: finalized.InputProvenance?.kind,
+        ...(opts?.abortSignal ? { signal: opts.abortSignal } : {}),
+        runNamesModel: hasResolvedSentryModelOverride || channelModelApplied,
+        automated: opts?.isSentry === true,
+      }),
+    );
+  }
 
   const directiveResult = await runInTurnUseScope(preRunTurn, () =>
     resolveReplyDirectives({
@@ -510,6 +516,12 @@ async function replyToAcceptedMessage(
   }
   directives = inlineActionResult.directives;
   abortedLastRun = inlineActionResult.abortedLastRun ?? abortedLastRun;
+
+  if (handToHarness) {
+    typing.cleanup();
+    handToHarness();
+    return undefined;
+  }
 
   await stageSandboxMedia({
     ctx,

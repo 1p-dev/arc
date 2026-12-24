@@ -48,7 +48,13 @@ const SIDEKICK: NodeListNode = {
   caps: ["vault.substitute"],
 };
 
-const NO_VAULT_SIDEKICK: NodeListNode = { ...SIDEKICK, caps: [] };
+const POSIX_SIDEKICK: NodeListNode = {
+  ...SIDEKICK,
+  displayName: "Studio",
+  platform: "darwin",
+};
+
+const NO_VAULT_SIDEKICK: NodeListNode = { ...POSIX_SIDEKICK, caps: [] };
 
 function baseParams(overrides: Record<string, unknown> = {}) {
   return {
@@ -396,6 +402,7 @@ describe("vault references", () => {
 
     await executeNodeShellCommand(
       baseParams({
+        node: POSIX_SIDEKICK,
         command: "curl -H 'Authorization: Bearer vault:{k1}' https://api.example.com/me",
         env: { TOKEN: "vault:{k1}" },
       }),
@@ -405,12 +412,35 @@ describe("vault references", () => {
     expect(lastInvoke().params.secrets).toEqual({});
   });
 
+  it("allows vault references on a Linux node", async () => {
+    registerVaultBridges();
+    let sentAtDispatch: Record<string, string> | undefined;
+    mocks.callGatewayTool.mockImplementation(async (_method: string, _opts: unknown, args: unknown) => {
+      const invoke = args as { params: { secrets?: Record<string, string> } };
+      sentAtDispatch = { ...invoke.params.secrets };
+      return runResult({
+        computer: { name: "devbox", platform: "linux", osVersion: "6.8" },
+        shell: { name: "bash", version: "5.2" },
+      });
+    });
+
+    await executeNodeShellCommand(
+      baseParams({
+        node: { ...POSIX_SIDEKICK, displayName: "devbox", platform: "linux" },
+        command: "echo vault:{k1}",
+        env: { TOKEN: "vault:{k1}" },
+      }),
+    );
+
+    expect(sentAtDispatch).toEqual({ "vault:{k1}": SECRET });
+  });
+
   it("scrubs the value out of stdout and stderr and counts the matches", async () => {
     registerVaultBridges();
     mocks.callGatewayTool.mockResolvedValue(
       runResult({ stdout: `token ${SECRET}\n`, stderr: `failed for ${SECRET}\n` }),
     );
-    const result = await executeNodeShellCommand(baseParams({ command: "echo vault:{k1}" }));
+    const result = await executeNodeShellCommand(baseParams({ node: POSIX_SIDEKICK, command: "echo vault:{k1}" }));
     const text = result.content[0].type === "text" ? result.content[0].text : "";
     expect(text).not.toContain(SECRET);
     expect(text).toContain("token [REDACTED]");
@@ -421,7 +451,7 @@ describe("vault references", () => {
   it("releases the vault sessions once the run has settled", async () => {
     const released = registerVaultBridges();
     mocks.callGatewayTool.mockResolvedValue(runResult());
-    await executeNodeShellCommand(baseParams({ command: "echo vault:{k1}" }));
+    await executeNodeShellCommand(baseParams({ node: POSIX_SIDEKICK, command: "echo vault:{k1}" }));
     expect(released).toEqual([["session-1"]]);
   });
 
@@ -433,20 +463,71 @@ describe("vault references", () => {
     expect(mocks.callGatewayTool).not.toHaveBeenCalled();
   });
 
+  it("refuses before dispatch and Vault resolution for a Windows node command or env reference", async () => {
+    registerAgentExecVaultReferenceSecretsHandler(async () => {
+      throw new Error("the vault must not be reached");
+    });
+
+    for (const node of [
+      { ...SIDEKICK, platform: "win32" },
+      { ...SIDEKICK, platform: "windows" },
+      { ...SIDEKICK, platform: undefined, caps: ["vault.substitute", "sidekick.shell:Windows PowerShell"] },
+      { ...SIDEKICK, platform: undefined, caps: ["vault.substitute", "sidekick.shell:PowerShell 7"] },
+      { ...SIDEKICK, platform: undefined, caps: ["vault.substitute", "sidekick.shell:pwsh"] },
+      { ...SIDEKICK, platform: "linux", caps: ["vault.substitute", "sidekick.shell:PowerShell 7"] },
+    ]) {
+      await expect(executeNodeShellCommand(baseParams({ node, command: "echo vault:{k1}" }))).rejects.toThrow(
+        /exec denied: Vault references are not supported on Frank's PC \(Windows\).*player-one-vault.*macOS or Linux/,
+      );
+      await expect(
+        executeNodeShellCommand(baseParams({ node, command: "Get-ChildItem", env: { TOKEN: "vault:{k1}" } })),
+      ).rejects.toThrow(
+        /exec denied: Vault references are not supported on Frank's PC \(Windows\).*player-one-vault.*macOS or Linux/,
+      );
+    }
+    await expect(
+      executeNodeShellCommand(
+        baseParams({
+          node: { ...SIDEKICK, platform: undefined, caps: ["vault.substitute"] },
+          command: "echo vault:{k1}",
+        }),
+      ),
+    ).rejects.toThrow(/only supported on macOS and Linux paired computers.*player-one-vault/);
+    await expect(
+      executeNodeShellCommand(
+        baseParams({
+          node: { ...POSIX_SIDEKICK, platform: "linux" },
+          requestedShell: "pwsh",
+          command: "echo vault:{k1}",
+        }),
+      ),
+    ).rejects.toThrow(/not supported with shell "pwsh".*player-one-vault/);
+    expect(mocks.callGatewayTool).not.toHaveBeenCalled();
+  });
+
+  it("runs a plain command without Vault references on a Windows node", async () => {
+    mocks.callGatewayTool.mockResolvedValue(runResult());
+    const result = await executeNodeShellCommand(
+      baseParams({ node: { ...SIDEKICK, platform: "win32" }, command: "Get-ChildItem" }),
+    );
+    expect(result.details?.status).toBe("completed");
+    expect(mocks.callGatewayTool).toHaveBeenCalledOnce();
+  });
+
   it("refuses before dispatch when a reference is not granted", async () => {
     registerAgentExecVaultReferenceSecretsHandler(async () => {
       throw new Error("Vault command use is not granted for k1.");
     });
-    await expect(executeNodeShellCommand(baseParams({ command: "echo vault:{k1}" }))).rejects.toThrow(
-      /not granted for k1/,
-    );
+    await expect(
+      executeNodeShellCommand(baseParams({ node: POSIX_SIDEKICK, command: "echo vault:{k1}" })),
+    ).rejects.toThrow(/not granted for k1/);
     expect(mocks.callGatewayTool).not.toHaveBeenCalled();
   });
 
   it("keeps the value out of the details the transcript stores", async () => {
     registerVaultBridges();
     mocks.callGatewayTool.mockResolvedValue(runResult({ stdout: `${SECRET}\n` }));
-    const result = await executeNodeShellCommand(baseParams({ command: "echo vault:{k1}" }));
+    const result = await executeNodeShellCommand(baseParams({ node: POSIX_SIDEKICK, command: "echo vault:{k1}" }));
     expect(JSON.stringify(result.details)).not.toContain(SECRET);
     const sessionId = result.details?.status === "completed" ? result.details.sessionId : "";
     expect(getFinishedSession(sessionId as string)?.aggregated).not.toContain(SECRET);
@@ -741,7 +822,8 @@ describe("paging an over-budget run through the process tool", () => {
 describe("shown computer name on labeled nodes", () => {
   it("uses the node's label in mode refusals, vault refusals, and backgrounded start text", async () => {
     const labeled: NodeListNode = {
-      ...SIDEKICK,
+      ...POSIX_SIDEKICK,
+      platform: "linux",
       displayName: "devbox",
       label: "devbox (2)",
     };
@@ -762,6 +844,15 @@ describe("shown computer name on labeled nodes", () => {
         }),
       ),
     ).rejects.toThrow(/exec denied: devbox \(2\) does not offer Vault substitution/);
+
+    await expect(
+      executeNodeShellCommand(
+        baseParams({
+          node: { ...labeled, platform: "win32" },
+          command: "echo vault:{11111111-2222-3333-4444-555555555555}",
+        }),
+      ),
+    ).rejects.toThrow(/exec denied: Vault references are not supported on devbox \(2\) \(Windows\)/);
 
     mocks.callGatewayTool.mockResolvedValue({
       payload: {

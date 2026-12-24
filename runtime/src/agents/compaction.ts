@@ -30,6 +30,10 @@ import {
 } from "./compactor-call.js";
 import { DEFAULT_CONTEXT_TOKENS } from "./defaults.js";
 import {
+  annotateIncomingTeamChatMessagesForModel,
+  type RemoteSpeakerLookup,
+} from "./pi-embedded-runner/team-chat-model-context.js";
+import {
   canonicalizeAssistantContent,
   repairToolUseResultPairing,
   stripToolResultDetails,
@@ -489,6 +493,8 @@ export async function summarizeInStagesV2(params: {
   minMessagesForSplit?: number;
   /** The session being compacted: each compactor call's usage is recorded under it. */
   sessionKey?: string;
+  /** Who a remote sender is in the directory, for their label; without it, the name their message was stored with. */
+  resolveSpeaker?: RemoteSpeakerLookup;
   /** Resolved auth profile id for the compacted session's binding, forwarded to the transport seam. */
   authProfileId?: string;
 }): Promise<PlayerOneCompactionArtifacts> {
@@ -516,7 +522,12 @@ export async function summarizeInStagesV2(params: {
     () => {
       const safeMessages = capToolCallArguments(
         capThinkingBlocks(
-          stripToolResultDetails(canonicalizeAssistantContent(params.messages)),
+          stripToolResultDetails(
+            canonicalizeAssistantContent(
+              // Each sender's label first: the summary outlives the messages it reads.
+              annotateIncomingTeamChatMessagesForModel(params.messages, params.resolveSpeaker),
+            ),
+          ),
           COMPACTION_THINKING_MAX_CHARS,
         ),
         COMPACTION_TOOL_ARGUMENT_MAX_CHARS,

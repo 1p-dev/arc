@@ -1,3 +1,4 @@
+import { markBrowserActionStep, noteBrowserActionTab } from "../action-steps.js";
 import { toBrowserErrorResponse } from "../errors.js";
 import type { PwAiModule } from "../pw-ai-module.js";
 import { getPwAiModule as getPwAiModuleBase } from "../pw-ai-module.js";
@@ -103,7 +104,10 @@ export async function withRouteTabContext<T>(params: RouteWithTabParams<T>): Pro
     return undefined;
   }
   try {
+    markBrowserActionStep("tab");
     const tab = await profileCtx.ensureTabAvailable(params.targetId);
+    noteBrowserActionTab(tab.targetId);
+    markBrowserActionStep("action");
     return await params.run({
       profileCtx,
       tab,

@@ -29,6 +29,7 @@ import { loadSessionMetaPoint } from "../sessions/session-files.js";
 import { workspaceGet } from "../workspaces/manager.js";
 import { indexedWorkspaceHeader } from "./context-search-candidates.js";
 import { takeExplanations } from "./context-search-explained.js";
+import { searchLogLine } from "./context-search-log.js";
 import type { IndexedWorkspace, RankedSearchDeps, RankerRun } from "./context-search-ranked.js";
 import {
   buildJudgeRequest,
@@ -246,7 +247,7 @@ export function createRankedSearchDeps(ctx: RankedSearchRuntimeContext): RankedS
     recordSearchedRepos: (repos) =>
       recordSessionSearchedRepos({ agentId: ctx.agentId, sessionKey: ctx.sessionKey }, repos),
     log: (entry) => {
-      log.info("ranked search", { ...entry, agentId: ctx.agentId });
+      log.info("ranked search", { ...searchLogLine(entry), agentId: ctx.agentId });
     },
   };
 }

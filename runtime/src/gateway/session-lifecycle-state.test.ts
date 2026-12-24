@@ -215,6 +215,13 @@ describe("session lifecycle state", () => {
       expect(Object.hasOwn(patch, "haltedBy")).toBe(false);
     });
 
+    it("stays when it is newer than the message that starts the turn, and only then", () => {
+      const patchFor = (queuedAt: number) =>
+        derivePersistedSessionLifecyclePatch({ entry: halted, event: start, turnFrom: MANAGER, queuedAt });
+      expect(Object.hasOwn(patchFor(899), "haltedAt")).toBe(false);
+      expect(Object.hasOwn(patchFor(900), "haltedAt")).toBe(true);
+    });
+
     // Arc lane F review, re-check 2: a halted manager woken by a callback is
     // still halted, and its message does not resume the session below it.
     it("stays when its own manager is itself halted", () => {

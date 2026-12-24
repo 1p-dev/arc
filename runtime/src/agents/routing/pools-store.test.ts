@@ -119,7 +119,7 @@ describe("account_pools store", () => {
     expect(listAccountPools().map((p) => p.id)).toEqual(["default", "studio", "client-x"]);
   });
 
-  it("refuses deleting the built-in Default Pool and cleans up agent_pools on non-default delete", () => {
+  it("refuses deleting the built-in Default Pool and performs a plain delete without cascading agent_pools", () => {
     writeAccountPool({
       id: DEFAULT_ACCOUNT_POOL_ID,
       name: DEFAULT_ACCOUNT_POOL_NAME,
@@ -141,7 +141,8 @@ describe("account_pools store", () => {
     expect(deleteAccountPool("pool-2")).toBe(true);
     expect(deleteAccountPool("pool-2")).toBe(false);
     expect(readAccountPool("pool-2")).toBeUndefined();
-    expect(readAgentPool("coder")).toBeUndefined();
+    // Low-level deleteAccountPool does not cascade-clear agent_pools; RPC callers refuse while used.
+    expect(readAgentPool("coder")).toBe("pool-2");
   });
 
   it("rejects malformed IDs, empty names, and invalid strategies at the boundary", () => {

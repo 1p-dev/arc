@@ -247,6 +247,12 @@ export const SessionsPatchParamsSchema = Type.Object(
      */
     initiatedBy: Type.Optional(Type.Literal("agent")),
     /**
+     * Beside a `model@account` on a spawned helper chat: the account was inherited from the spawn, so the row
+     * stores it as a user pin labeled `authProfileOverrideSpawned` (`config/sessions/account-pin-source.ts`). A
+     * label only. Only the runtime's own connection states it, and only a row with `spawnedBy` takes it.
+     */
+    accountPinSource: Type.Optional(Type.Literal("spawn")),
+    /**
      * Start the chat on Auto: its next turn asks the decision model for its
      * model and effort before it runs, and pins the answer (agents/auto-model).
      * Not beside a `model` or `thinkingLevel`, not on a pinned chat, and

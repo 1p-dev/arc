@@ -23,6 +23,7 @@ import { resolveTextCommand } from "../../auto-reply/commands-registry.js";
 import { stampSteerProvenance } from "../../auto-reply/reply/steer-origin.js";
 import { sessionIndexGet } from "../../chat-catalog/session-index.js";
 import { loadConfig } from "../../config/config.js";
+import { ACCOUNT_PIN_SOURCE_NOT_STATED } from "../../config/sessions/account-pin-source.js";
 import { getPlayerOneDb } from "../../player-one-db/database.js";
 import { getSessionProjectIds, listProjects } from "../../projects/store.js";
 import { parseAgentSessionKey } from "../../routing/session-key.js";
@@ -640,6 +641,7 @@ export async function enqueueComposerQueueMessage(params: {
     ...(requestsPool ? { poolOverrideAuthorized: true as const } : {}),
     ...(hostedOwnerTurn ? { ownerTurnAuthorized: true as const } : {}),
     ...(steerProvenance ? { steerProvenance } : {}),
+    ...(steerProvenance && isOwnerConnectionForPoolPick(params.client) ? { operatorConnection: true as const } : {}),
     composerAuthor,
   });
 
@@ -797,6 +799,11 @@ export const chatQueueHandlers: GatewayRequestHandlers = {
       const unsetFields = p.unsetFields ?? [];
       if (Object.hasOwn(patch, "scheduledJobMakers") || unsetFields.includes("scheduledJobMakers")) {
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, SCHEDULED_JOB_MAKERS_NOT_STATED));
+        return;
+      }
+      // A queued settings patch is a client's: who chose a pinned account is the spawn's to say alone.
+      if (Object.hasOwn(patch, "accountPinSource") || unsetFields.includes("accountPinSource")) {
+        respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, ACCOUNT_PIN_SOURCE_NOT_STATED));
         return;
       }
       if (Object.hasOwn(patch, "scheduledJobs") || unsetFields.includes("scheduledJobs")) {
@@ -962,6 +969,7 @@ export const chatQueueHandlers: GatewayRequestHandlers = {
       text: p.text,
       ...(p.displayText !== undefined ? { displayText: p.displayText } : {}),
       ...(steerProvenance ? { steerProvenance } : {}),
+      ...(steerProvenance && isOwnerConnectionForPoolPick(client) ? { operatorConnection: true as const } : {}),
       // The keep rule is the mint rule (`enqueueComposerQueueMessage`): the owner's steer stamp and the owner's own
       // connection, never a runtime backend client that happens to meet the steer bar.
       ...(steerProvenance && isOwnerConnectionForPoolPick(client) ? { keepsPoolStamp: true as const } : {}),

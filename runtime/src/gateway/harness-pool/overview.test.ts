@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { setAgentHarness } from "../../agents/agent-harness/store.js";
+import { defaultAgentHarnessRow, setAgentHarness } from "../../agents/agent-harness/store.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import type { AccountPool } from "../../agents/routing/pools-store.js";
 import { MACHINE_SIGN_IN_METADATA } from "../../canon/machine-sign-in.js";
@@ -19,6 +19,8 @@ import type { NodeListNode } from "../../shared/node-list-types.js";
 import { projectScopeOf } from "../method-project-scope.js";
 import { authorizeOperatorScopesForMethod, isAdminOnlyMethod, isReadMethod } from "../method-scopes.js";
 import { harnessesHandlers } from "../server-methods/harnesses.js";
+import { checkPoolAllowsHarness } from "./allowed-harnesses.js";
+import { readEffectiveHarnessListedAccounts, resolveEffectiveHarnessPool } from "./effective-pool.js";
 import { buildHarnessMachinesSummary } from "./machine-sessions.js";
 import {
   MAX_RUNNING_SESSIONS_PER_CODER,
@@ -155,6 +157,53 @@ describe("harnesses.overview.get & harnesses.pool.effective", () => {
       poolName: null,
       unreadable: true,
     });
+  });
+
+  it("reads a named pool behind a shut store as unreadable and a deleted one as gone, and starts no chat differently", async () => {
+    await setAgentHarness(defaultAgentHarnessRow("coder-a", "claude"));
+    const poolDeps = (available: boolean) => ({
+      readPool: () => undefined,
+      isRoutingStoreAvailable: () => available,
+      readAgentPoolStrict: () => ({ status: "present" as const, poolId: "pool-agent" }),
+      readProjectPoolPolicyStrict: () => ({ status: "absent" as const }),
+      readHarnessRecordStrict: () => ({ status: "absent" as const }),
+    });
+    const store: AuthProfileStore = {
+      version: 1,
+      profiles: { "anthropic:key": { type: "api_key", provider: "anthropic", key: "test-key" } }, // secret-scan-ok: fixture
+    };
+    for (const available of [false, true]) {
+      const effectivePoolDeps = poolDeps(available);
+      const chat = readEffectiveHarnessPoolForSession(
+        { sessionKey: "agent:coder-a:acp:s3", harness: "claude", store },
+        { resolveScope: () => ({ agentId: "coder-a" }), effectivePoolDeps },
+      );
+      expect(chat).toMatchObject({ source: "agent", poolId: "pool-agent", unreadable: !available });
+
+      const overview = await readHarnessOverview(
+        {},
+        {
+          listAccountPools: () => [],
+          listAgentPools: () => ({}),
+          listNodes: () => [],
+          sessions: () => [],
+          store: () => store,
+          effectivePoolDeps,
+        },
+      );
+      expect(overview.coders.find((coder) => coder.agentId === "coder-a")?.effectivePool).toMatchObject({
+        poolId: "pool-agent",
+        unreadable: !available,
+      });
+
+      // What a session may start on, and which accounts it has, is the same either way.
+      const scope = { agentId: "coder-a" };
+      for (const harness of ["antigravity", "claude"] as const) {
+        const effective = resolveEffectiveHarnessPool({ harness, scope, store }, effectivePoolDeps);
+        expect(checkPoolAllowsHarness(effective, harness)).toEqual({ ok: true });
+      }
+      expect(readEffectiveHarnessListedAccounts({ harness: "claude", scope, store }, effectivePoolDeps)).toEqual([]);
+    }
   });
 
   it("returns one bounded overview joining projects, per-project effective pools, machine sign-ins, seats, and capped sessions", async () => {

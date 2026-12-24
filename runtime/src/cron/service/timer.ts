@@ -1,4 +1,5 @@
 import { resolveFailoverReasonFromError } from "../../agents/failover-error.js";
+import { readOnlyCronJobCheckAsync } from "../../agents/harness-permissions/index.js";
 import { TIMER_CALLBACK_LATE_AFTER_MS } from "../../agents/session-input/timer-callback-lateness.js";
 import type { CronConfig, CronRetryOn } from "../../config/types.cron.js";
 import { registerMaintenanceJob } from "../../gateway/maintenance-scheduler.js";
@@ -497,6 +498,8 @@ export function applyJobResult(
     deliveryError?: string;
     /** Safe delivery channel id when delivery failed because the channel isn't set up on this Arc. */
     missingDeliveryChannel?: string;
+    /** Runtime-recorded agent and coding app when a read-only harness agent cannot run on Arc. */
+    readOnlyAgent?: { agentId: string; codingApp: string };
     startedAt: number;
     endedAt: number;
   },
@@ -716,6 +719,7 @@ export function applyJobResult(
       reason: job.state.lastErrorReason,
       deliveryOutcome: result.deliveryOutcome,
       missingDeliveryChannel: result.missingDeliveryChannel,
+      readOnlyAgent: result.readOnlyAgent,
       timeoutMs: result.timeoutMs,
       runAtMs: result.startedAt,
       incident: priorOwnerIncident,
@@ -750,6 +754,7 @@ function applyOutcomeToStoredJob(state: CronServiceState, result: TimedCronRunOu
     deliveryOutcome: result.deliveryOutcome ?? "not-requested",
     deliveryError: result.deliveryError,
     missingDeliveryChannel: result.missingDeliveryChannel,
+    readOnlyAgent: result.readOnlyAgent,
     startedAt: result.startedAt,
     endedAt: result.endedAt,
   });
@@ -1363,6 +1368,7 @@ async function runStartupCatchupCandidate(
       deliveryOutcome: result.deliveryOutcome,
       deliveryError: result.deliveryError,
       missingDeliveryChannel: result.missingDeliveryChannel,
+      readOnlyAgent: result.readOnlyAgent,
       delivered: result.delivered,
       interrupted: result.interrupted,
       sessionId: result.sessionId,
@@ -1500,6 +1506,30 @@ export async function executeJobCore(
   const agentId = normalizeAgentId(job.agentId ?? state.deps.defaultAgentId ?? DEFAULT_AGENT_ID);
   if (state.deps.isAgentIdAllowed && !state.deps.isAgentIdAllowed(agentId)) {
     return { status: "error", error: `cron: unavailable agent id "${agentId}"` };
+  }
+  const arcCheck = await readOnlyCronJobCheckAsync(
+    {
+      primaryAgentId: agentId,
+      sessionTarget: job.sessionTarget,
+      sessionKey: job.sessionKey,
+      payloadKind: job.payload.kind,
+    },
+    { sleep: waitWithAbort, signal: abortSignal },
+  );
+  if (abortSignal?.aborted) {
+    return resolveAbortError();
+  }
+  if (!arcCheck.allowed) {
+    return {
+      status: "error",
+      error: arcCheck.error,
+      ...(arcCheck.code === "harness_read_only_unsupported"
+        ? {
+            errorKind: "read-only-agent",
+            readOnlyAgent: { agentId: arcCheck.agentId, codingApp: arcCheck.codingApp },
+          }
+        : {}),
+    };
   }
   if (job.payload.kind === "sessionInput") {
     const deliver = state.deps.deliverSessionInput;
@@ -1712,6 +1742,7 @@ export async function executeJobCore(
     deliveryOutcome: res.deliveryOutcome,
     deliveryError: res.deliveryError,
     missingDeliveryChannel: res.missingDeliveryChannel,
+    readOnlyAgent: res.readOnlyAgent,
     sessionId: res.sessionId,
     sessionKey: res.sessionKey,
     model: res.model,
@@ -1758,6 +1789,7 @@ export async function executeJob(state: CronServiceState, job: CronJob, _nowMs: 
     deliveryOutcome: coreResult.deliveryOutcome ?? "not-requested",
     deliveryError: coreResult.deliveryError,
     missingDeliveryChannel: coreResult.missingDeliveryChannel,
+    readOnlyAgent: coreResult.readOnlyAgent,
     startedAt,
     endedAt,
   });

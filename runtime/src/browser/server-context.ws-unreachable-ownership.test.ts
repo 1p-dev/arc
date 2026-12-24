@@ -168,7 +168,12 @@ describe("a wedged managed browser the runtime holds no handle for (#737)", () =
     vi.mocked(chromeModule.readDurablePlayerOneChromeOwner).mockClear();
 
     httpUpWebsocketDown();
-    vi.mocked(chromeModule.isChromeCdpReady).mockResolvedValueOnce(false).mockResolvedValue(true);
+    // Silent on the first check and on the second look a live handle gets; the
+    // replacement answers.
+    vi.mocked(chromeModule.isChromeCdpReady)
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(false)
+      .mockResolvedValue(true);
 
     await expect(profile.ensureBrowserAvailable()).resolves.toBeUndefined();
 

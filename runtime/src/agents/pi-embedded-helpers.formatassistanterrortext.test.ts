@@ -230,6 +230,40 @@ describe("isTransientProviderLimitMessage", () => {
     ).toBe(false);
   });
 
+  it.each([
+    [
+      '429: {"code":"rate_limit_exceeded","message":"API key concurrency limit reached: 1 active requests of 1 allowed."}',
+    ],
+    // The Gemini wire hands on the bare body, with no status in front.
+    [
+      '{"error":{"type":"rate_limit_error","code":"rate_limit_exceeded","message":"API key concurrency limit reached: 1 active requests of 1 allowed."}}',
+    ],
+    ["429 Organization-level concurrency limit reached"],
+    // Example wordings, not quoted from a provider.
+    ["429 Request reached max concurrency: 1"],
+    ["429 Too many concurrent requests"],
+    ["429 rate_limit_error: Number of concurrent connections has exceeded your rate limit"],
+    ["429 Concurrent request limit exceeded"],
+    ["429 You exceeded your concurrent requests limit"],
+    ["429 Max concurrency reached"],
+    ["429 Too many simultaneous requests"],
+  ])("is true for a limit on simultaneous requests: %s", (message) => {
+    expect(isTransientProviderLimitMessage(message)).toBe(true);
+  });
+
+  it.each([
+    ["429 Organization-level TPD limit reached"],
+    // Example wordings, not quoted from a provider.
+    ["429 Usage limit reached for 5 hour. Your limit will reset at 2026-12-22 12:00:00"],
+    ["429 Rate limit reached for requests"],
+    ['429 API key subscription quota exhausted: "weekly" 100% of $20. Rate limit reached.'],
+    ["429 rate limit: concurrency limit reached and daily quota exceeded"],
+    ["429 rate limit: too many concurrent requests, 30000 tokens per minute exceeded"],
+    ["429 Rate limit exceeded: 500 RPM, 10 concurrent requests"],
+  ])("is false for a limit over time or in tokens, concurrency named or not: %s", (message) => {
+    expect(isTransientProviderLimitMessage(message)).toBe(false);
+  });
+
   it("does not fire on unrelated errors", () => {
     expect(isTransientProviderLimitMessage("")).toBe(false);
     expect(isTransientProviderLimitMessage("overloaded_error")).toBe(false);

@@ -4,6 +4,7 @@ import type { HarnessChatModels } from "../../agents/harness-chat-model/chat-mod
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { maybeHandleHarnessModelDirective } from "./directive-handling.harness-model.js";
+import { parseInlineDirectives } from "./directive-handling.parse.js";
 
 /**
  * Lane I gap 5 (21 Nov 2026): `/model` typed in a chat on a coding harness reached Arc's command layer and pinned the
@@ -124,6 +125,98 @@ describe("/model typed in a chat on a coding harness", () => {
   it("leaves a chat Arc runs to the ordinary /model", async () => {
     const ordinary = { sessionId: "s", updatedAt: 1 } as SessionEntry;
     expect(await run(SMALL.ref, ordinary).reply).toBeUndefined();
+  });
+});
+
+/** The message goes through the real parser, so the account is split off as it is for a typed one. */
+describe("/model with an account typed in a chat on a coding harness", () => {
+  const MODELS_WITH_EFFORT: HarnessChatModels = {
+    ...MODELS,
+    efforts: { [TOP.ref]: ["low", "high"], [SMALL.ref]: ["low", "high"] },
+    effortLevels: ["low", "high"],
+  };
+
+  function send(message: string, options: { harness?: string; models?: HarnessChatModels } = {}) {
+    const entry = harnessChat();
+    if (options.harness && entry.acp) {
+      entry.acp.agent = options.harness;
+    }
+    const store: Record<string, SessionEntry> = { [KEY]: structuredClone(entry) };
+    const updateKeys = vi.fn(
+      async (params: { mutate: (store: Record<string, SessionEntry>) => Promise<unknown> }) =>
+        await params.mutate(store),
+    );
+    const readModels = vi.fn(async () => options.models ?? MODELS_WITH_EFFORT);
+    const reply = maybeHandleHarnessModelDirective(
+      {
+        cfg,
+        sessionKey: KEY,
+        sessionEntry: entry,
+        sessionStore: {},
+        storePath: "/store/sessions.json",
+        directives: parseInlineDirectives(message),
+      },
+      { readModels: readModels as never, updateKeys: updateKeys as never },
+    );
+    return { reply, entry, store, updateKeys };
+  }
+
+  it.each([
+    ["alone", `/model ${SMALL.ref}@anthropic:work`],
+    ["with a /think", `/model ${SMALL.ref}@anthropic:work /think high`],
+    ["on a router's account", `/model ${SMALL.ref}@anthropic:via:cliproxy:a2`],
+  ])("is refused %s, writes nothing, and ends with the command that sets the model", async (_label, message) => {
+    const { reply, entry, store, updateKeys } = send(message);
+    expect((await reply)?.text).toBe(
+      `Nothing was changed: a chat on Claude Code can't be set to one account. Its accounts come from its account pool (Admin, Harnesses). To change only the model, send /model ${SMALL.ref}`,
+    );
+    expect(updateKeys).not.toHaveBeenCalled();
+    expect(store[KEY]).toEqual(harnessChat());
+    expect(entry).toEqual(harnessChat());
+  });
+
+  it("names the harness's own sign-in, not a pool, for a harness that runs on one", async () => {
+    const { reply, updateKeys } = send(`/model ${SMALL.ref}@anthropic:work`, { harness: "antigravity" });
+    expect((await reply)?.text).toBe(
+      `Nothing was changed: this chat runs on Antigravity CLI's own sign-in, so it can't be set to an account. To change only the model, send /model ${SMALL.ref}`,
+    );
+    expect(updateKeys).not.toHaveBeenCalled();
+  });
+
+  it("points to a new chat for a harness that keeps one model for the session", async () => {
+    const { reply, updateKeys } = send(`/model ${SMALL.ref}@anthropic:work`, { harness: "copilot" });
+    expect((await reply)?.text).toBe(
+      "Nothing was changed: a chat on GitHub Copilot CLI can't be set to one account. Its accounts come from its account pool (Admin, Harnesses). GitHub Copilot CLI keeps its model for the whole session: start a new chat to use another.",
+    );
+    expect(updateKeys).not.toHaveBeenCalled();
+  });
+
+  it("sets a model whose own name contains an @", async () => {
+    const dated = `${SMALL.ref}@20251001`;
+    const { reply, store } = send(`/model ${dated}`, { models: { ...MODELS, models: [TOP.ref, dated] } });
+    expect((await reply)?.text).toContain(`Model set to ${dated} for this chat on Claude Code`);
+    expect(store[KEY]?.acp?.runtimeOptions?.model).toBe(dated);
+  });
+
+  it("sets the model and the effort when no account is named", async () => {
+    const { reply, store } = send(`/model ${SMALL.ref} /think high`);
+    expect((await reply)?.text).toContain(`Model set to ${SMALL.ref} and effort to high`);
+    expect(store[KEY]?.acp?.runtimeOptions).toMatchObject({
+      model: SMALL.ref,
+      backendExtras: { thought_level: "high" },
+    });
+  });
+
+  it("leaves a chat Arc runs to the ordinary /model, account included", async () => {
+    const reply = maybeHandleHarnessModelDirective({
+      cfg,
+      sessionKey: KEY,
+      sessionEntry: { sessionId: "s", updatedAt: 1 } as SessionEntry,
+      sessionStore: {},
+      storePath: "/store/sessions.json",
+      directives: parseInlineDirectives(`/model ${SMALL.ref}@anthropic:work`),
+    });
+    expect(await reply).toBeUndefined();
   });
 });
 

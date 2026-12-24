@@ -40,6 +40,14 @@ export function announceQuestionChange(request: Pick<OperatorRequest, "source" |
   );
 }
 
+/** The longest a question may stay open. */
+const MAX_QUESTION_EXPIRY_MS = 30 * 24 * 60 * 60_000;
+
+/** Is this a time a question may stay open for, when it is asked, replaced or updated? */
+export function isQuestionExpiry(expiresInMs: number): boolean {
+  return expiresInMs > 0 && expiresInMs <= MAX_QUESTION_EXPIRY_MS;
+}
+
 /**
  * A quiet question is on Now and the bell only, and is pushed to the
  * operator's channels once if nobody has answered it after a while. The wait is

@@ -16,7 +16,9 @@ import {
   resolveUsageProviderId,
 } from "../../infra/provider-usage.js";
 import type { MediaUnderstandingDecision } from "../../media-understanding/types.js";
+import { accountHiddenLine, shouldHideAccount } from "../account-visibility.js";
 import { normalizeGroupActivation } from "../group-activation.js";
+import { buildHarnessStatusCard } from "../harness-status.js";
 import { resolveSelectedAndActiveModel } from "../model-runtime.js";
 import { buildStatusMessage } from "../status.js";
 import type { ElevatedLevel, ReasoningLevel, ThinkLevel, VerboseLevel } from "../thinking.js";
@@ -85,6 +87,21 @@ export async function buildStatusReply(params: {
     logVerbose(`Ignoring /status from unauthorized sender: ${command.senderId || "<unknown>"}`);
     return undefined;
   }
+  const hideAccount = shouldHideAccount({
+    forOwner: command.senderIsOwner,
+    sessionKey,
+    isGroup,
+    chatType: sessionEntry?.chatType,
+  });
+  const harnessStatus = await buildHarnessStatusCard({
+    cfg,
+    sessionKey,
+    sessionEntry,
+    hideAccount,
+  });
+  if (harnessStatus) {
+    return { text: harnessStatus };
+  }
   const statusAgentId = sessionKey ? resolveSessionAgentId({ sessionKey, config: cfg }) : resolveDefaultAgentId(cfg);
   const statusAgentDir = resolveAgentDir(cfg, statusAgentId);
   const modelRefs = resolveSelectedAndActiveModel({
@@ -97,6 +114,7 @@ export async function buildStatusReply(params: {
     cfg,
     sessionEntry,
     agentDir: statusAgentDir,
+    hideAccount,
   });
   const activeModelAuth = modelRefs.activeDiffers
     ? resolveModelAuthLabel({
@@ -104,6 +122,7 @@ export async function buildStatusReply(params: {
         cfg,
         sessionEntry,
         agentDir: statusAgentDir,
+        hideAccount,
       })
     : selectedModelAuth;
   const statusProfileOverride = sessionEntry?.authProfileOverride?.trim() || undefined;
@@ -136,6 +155,7 @@ export async function buildStatusReply(params: {
   })();
   let usageLine: string | null = null;
   if (
+    !hideAccount &&
     currentUsageProvider &&
     (meteredViaAccount ||
       shouldLoadUsageSummary({
@@ -252,7 +272,7 @@ export async function buildStatusReply(params: {
     resolvedElevated: resolvedElevatedLevel,
     modelAuth: selectedModelAuth,
     activeModelAuth,
-    usageLine: usageLine ?? undefined,
+    usageLine: usageLine ?? accountHiddenLine(hideAccount, selectedModelAuth, activeModelAuth),
     queue: {
       mode: queueSettings.mode,
       depth: queueDepth,

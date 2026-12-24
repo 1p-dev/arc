@@ -91,7 +91,7 @@ import { realtimeKindOrder } from "../../voice/realtime-kind.js";
 import { AUDIO_SAY_PROVIDERS } from "../../voice/resolver/audio-say.js";
 import { voiceBotSupports, voiceTunnelSlot } from "../../voice/tunnel-slot.js";
 import { listWebSearchProviders, webSearchCandidates } from "../../web-search/runtime.js";
-import { purposeLists, type PurposeLists } from "./model-purpose-lists.js";
+import { purposeLists, type PurposeListRowBilling, type PurposeLists } from "./model-purpose-lists.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 /**
@@ -273,9 +273,9 @@ export type ModelPurposesDeps = {
   judgementProviders: () => string[];
   /** The provider's account kind from its stored accounts (agents/model-billing.ts). Absent: none is known. */
   /** The kind of the accounts of `provider` that serve `kind` (the use a row is listed for), not its best account. */
-  accountKind?: (provider: string, kind: RoutingKind) => AccountKind | undefined;
+  accountKind?: (provider: string, kind: RoutingKind, modelId?: string) => AccountKind | undefined;
   /** Whether an account of the provider serving the kind can bill past its plan (`model-billing.ts`). */
-  chargedApart?: (provider: string, kind: RoutingKind) => boolean;
+  chargedApart?: (provider: string, kind: RoutingKind, modelId?: string) => boolean;
   /** Explicit owner-set billing phrase for a router/custom row, or undefined when unset/not configurable. */
   ownerBillingPhrase?: (provider: string, kind: RoutingKind, modelId?: string) => BillingPhrase | undefined;
   webSearchProviders: (cfg: PlayerOneConfig) => ReturnType<typeof listWebSearchProviders>;
@@ -390,29 +390,29 @@ function productionDeps(
       return result;
     },
     judgementProviders: judgementAdapterProviders,
-    accountKind: (provider, kind) => {
-      const key = `${provider}\0${kind}`;
+    accountKind: (provider, kind, modelId) => {
+      const key = `${provider}\0${kind}\0${modelId ?? ""}`;
       if (accountKindMemo.has(key)) {
         return accountKindMemo.get(key);
       }
       let result: AccountKind | undefined;
       try {
-        result = accountKindServingKind(provider, kind);
+        result = accountKindServingKind(provider, kind, modelId);
       } catch {
         result = undefined;
       }
       accountKindMemo.set(key, result);
       return result;
     },
-    chargedApart: (provider, kind) => {
-      const key = `${provider}\0${kind}`;
+    chargedApart: (provider, kind, modelId) => {
+      const key = `${provider}\0${kind}\0${modelId ?? ""}`;
       const cached = chargedApartMemo.get(key);
       if (cached !== undefined) {
         return cached;
       }
       let result: boolean;
       try {
-        result = providerDrawsPaidExtra(provider, kind);
+        result = providerDrawsPaidExtra(provider, kind, modelId);
       } catch {
         result = false;
       }
@@ -840,10 +840,11 @@ function buildModelPurposesPayload(deps: ModelPurposesDeps): ModelPurposesPayloa
     // Command-line describers the operator wrote run before the list.
     ...(commandLineEntries("image").length > 0 ? { custom: true as const } : {}),
   };
-  const rowBillingFor = (kind: RoutingKind) =>
-    deps.ownerBillingPhrase
-      ? (provider: string, modelId?: string) => deps.ownerBillingPhrase?.(provider, kind, modelId)
-      : undefined;
+  const rowBillingFor = (kind: RoutingKind): PurposeListRowBilling => ({
+    accountKind: deps.accountKind ? (p, m) => deps.accountKind?.(p, kind, m) : undefined,
+    chargedApart: deps.chargedApart ? (p, m) => deps.chargedApart?.(p, kind, m) === true : undefined,
+    ownerBilling: deps.ownerBillingPhrase ? (p, m) => deps.ownerBillingPhrase?.(p, kind, m) : undefined,
+  });
   imageDescription.lists = purposeLists(
     "image-description",
     imageOrder,

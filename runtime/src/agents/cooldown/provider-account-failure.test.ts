@@ -114,6 +114,21 @@ describe("createProviderAccountFailureReporter", () => {
     expect(noteGenuineProviderRateLimitAsync).not.toHaveBeenCalled();
   });
 
+  it("moves on from an account with too many requests open, and records nothing against it", async () => {
+    const verdict = await makeReporter().report(
+      new Error("429: API key concurrency limit reached: 1 active requests of 1 allowed."),
+    );
+
+    expect(verdict).toMatchObject({
+      failoverReason: "rate_limit",
+      profileFailureReason: null,
+      shouldRotate: true,
+      genuineRateLimit: false,
+    });
+    expect(markAuthProfileFailure).not.toHaveBeenCalled();
+    expect(noteGenuineProviderRateLimitAsync).not.toHaveBeenCalled();
+  });
+
   it("rotates on a deferred oauth refresh even though it presents as overloaded (#483)", async () => {
     const verdict = await makeReporter().report(
       new FailoverError("OAuth token refresh for openai-codex is temporarily delayed. Retry after 2970 seconds.", {

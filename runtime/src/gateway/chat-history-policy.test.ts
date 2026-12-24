@@ -7,6 +7,15 @@ import {
 } from "./chat-history-policy.js";
 
 describe("chat history policy", () => {
+  test("drops a sound read's reference to the file, and keeps its text", () => {
+    const block = { type: "text", text: "Audio file [audio/wav]: clip.wav" };
+    const sound = { path: "/srv/clip.wav", sha256: "00" };
+    const [message] = sanitizeChatHistoryMessages([
+      { role: "toolResult", toolName: "read", content: [{ ...block, playedSound: sound }] },
+    ]);
+    expect((message as { content: unknown }).content).toEqual([block]);
+  });
+
   test("applies envelope, display and silent-reply policy in one pass", () => {
     const unchanged = {
       role: "assistant",

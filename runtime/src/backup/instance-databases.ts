@@ -28,7 +28,7 @@ import { hasTokenShape, maskTokenShapesInText } from "./token-scan.js";
 /** Rows read per page before yielding to the event loop. */
 const PAGE_ROWS = 500;
 
-function quoteIdentifier(name: string): string {
+export function quoteIdentifier(name: string): string {
   return `"${name.replaceAll('"', '""')}"`;
 }
 

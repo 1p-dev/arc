@@ -9,6 +9,7 @@ import type { TeamChatCausalChain, TeamChatRunContext } from "../sessions/team-c
 import type { GatewayMessageChannel } from "../utils/message-channel.js";
 import { createWebPictures } from "../web-pictures/store.js";
 import { resolveSessionAgentId, resolveSessionAgentIds } from "./agent-scope.js";
+import type { RunAnswerFacts } from "./answer-target-of-run.js";
 import { withAuthProfileStoreReadScope } from "./auth-profiles/store.js";
 import { isAgentJailed } from "./policy/local-resource-principal.js";
 import type { SandboxBackendHandle } from "./sandbox/backend.js";
@@ -91,6 +92,8 @@ export function createPlayerOneTools(
     agentAccountId?: string;
     /** Delivery target (e.g. telegram:group:123:topic:456) for topic/thread routing. */
     agentTo?: string;
+    /** What the run says of where its answer goes (`answer-target-of-run.ts`). */
+    runAnswer?: RunAnswerFacts;
     /** Thread/topic identifier for routing replies to the originating thread. */
     agentThreadId?: string | number;
     agentDir?: string;
@@ -559,6 +562,7 @@ function buildPlayerOneTools(options?: Parameters<typeof createPlayerOneTools>[0
       agentChannel: options?.agentChannel,
       agentAccountId: options?.agentAccountId,
       agentTo: options?.agentTo,
+      runAnswer: options?.runAnswer,
       agentThreadId: options?.agentThreadId,
       agentGroupId: options?.agentGroupId,
       agentGroupChannel: options?.agentGroupChannel,
@@ -582,6 +586,9 @@ function buildPlayerOneTools(options?: Parameters<typeof createPlayerOneTools>[0
       config: resolvedConfig,
       sandboxed: options?.sandboxed,
       runId: options?.runId,
+      agentGroupId: options?.agentGroupId,
+      runAnswer: options?.runAnswer,
+      senderIsOwner: options?.senderIsOwner,
     }),
     createResourceStatusTool(),
     ...(summariseFileTool ? [summariseFileTool] : []),

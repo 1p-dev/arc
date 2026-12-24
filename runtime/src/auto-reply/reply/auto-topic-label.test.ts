@@ -160,6 +160,8 @@ describe("generateTopicLabel", () => {
       scope: "auto-title",
       account: { provider: "openai", model: "gpt-dm" },
       attended: true,
+      // The pool as resolved for the chat, with why, so the model is chosen under it.
+      resolvedPool: expect.objectContaining({ source: "default" }),
     });
     expect(resolveDefaultModelForAgent).not.toHaveBeenCalled();
     expect(resolveModelAsync).toHaveBeenCalledWith("openai", "gpt-test", "/tmp/agents/billing/agent", {});

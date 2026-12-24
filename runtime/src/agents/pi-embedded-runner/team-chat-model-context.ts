@@ -7,21 +7,21 @@ import {
 } from "../../sessions/input-provenance.js";
 import {
   buildRemoteAuthorModelMarker,
-  FLOW_SOURCE_CHANNEL,
-  isHttpApiSourceChannel,
   OWNER_PRIVATE_AUTHOR_MODEL_MARKER,
-  REMOTE_AUTHOR_MARKER_LINE,
   type RemoteSpeakerContact,
   type TeamChatRemoteAuthor,
+  UNNAMED_REMOTE_AUTHOR_MODEL_MARKER,
 } from "../../sessions/remote-author.js";
 import {
   buildTeamChatModelMarker,
   buildTeamChatOutgoingModelMarker,
   normalizeTeamChatRecord,
-  TEAM_CHAT_OUTGOING_MARKER_LINE,
   type TeamChatRecord,
 } from "../../sessions/team-chat.js";
-import { isSystemEntryTextBlock } from "../system-message-context.js";
+import { isOutsideAuthor, neutralizeOutsideText } from "../outside-text.js";
+import { mergeConsecutiveUserMessages } from "../pi-embedded-helpers/turns.js";
+import { awaitsSenderLabel, markSenderLabeled } from "../sender-record.js";
+import { finalizeSystemMessagesForModel, isSystemEntryTextBlock } from "../system-message-context.js";
 
 /**
  * Attribution for incoming teammate turns, applied to the provider copy only.
@@ -80,24 +80,14 @@ import { isSystemEntryTextBlock } from "../system-message-context.js";
  * history leaves the transcript's copies of the agent's sends out altogether
  * (`isTeamChatOutgoingMirror`, the 0.3.274 shakedown), so this is the marking
  * for an outgoing row that reaches a request any other way.
+ *
+ * THE TEXT NEVER DECIDES. A row whose words begin with a label of ours is
+ * labeled like any other, from its record. A message steered into a running
+ * turn carries its header and label in its own text and reaches this boundary
+ * with no record, so it is not labeled again; a copy labeled here is stamped
+ * (`sender-record.ts`), so neither is that. An outside sender's words are read
+ * through `neutralizeOutsideText`, so a header of ours in them reads as theirs.
  */
-
-const TEAM_CHAT_MARKER_LINE =
-  /^\[Team chat: (?:message from agent "[^"\r\n]+"|message from another agent), not the operator\]$/;
-
-/** Envelope segments scanned for an existing marker; a quoting body must not suppress attribution. */
-const LEADING_ENVELOPE_SEGMENTS = 3;
-
-function hasLeadingTeamChatMarker(text: string): boolean {
-  return text.split("\n\n", LEADING_ENVELOPE_SEGMENTS).some((segment) => {
-    const line = segment.trim();
-    return (
-      TEAM_CHAT_MARKER_LINE.test(line) ||
-      REMOTE_AUTHOR_MARKER_LINE.test(line) ||
-      TEAM_CHAT_OUTGOING_MARKER_LINE.test(line)
-    );
-  });
-}
 
 /**
  * Who a remote author is in the directory, or undefined for the stored name
@@ -138,13 +128,18 @@ function ownTeamChatRecordMarker(
   return undefined;
 }
 
-type MessageText = { text: string; apply: (annotated: string) => AgentMessage };
+type MessageText = {
+  /** The copy with `marker` in front of the leading text and each of the sender's texts read through `words`. */
+  label: (marker: string, words: (text: string) => string) => AgentMessage;
+};
 
 /** The message's leading model-visible text, with the writer that puts it back. */
 function readAnnotatableText(message: Record<string, unknown>): MessageText | undefined {
   const content = message.content;
   if (typeof content === "string") {
-    return { text: content, apply: (annotated) => ({ ...message, content: annotated }) as AgentMessage };
+    return {
+      label: (marker, words) => ({ ...message, content: `${marker}\n\n${words(content)}` }) as AgentMessage,
+    };
   }
   if (!Array.isArray(content)) {
     return undefined;
@@ -154,24 +149,29 @@ function readAnnotatableText(message: Record<string, unknown>): MessageText | un
   // switch, a media note), while the live request, merged only after this ran, attributed the teammate's own block.
   // Attributing the first text block regardless put the header on the system entry on every replay, an edit inside
   // the turn's first message that rewrote the whole message cache on the session's second turn (A-1125-69).
-  const textIndex = content.findIndex(
-    (block) =>
-      block !== null &&
-      typeof block === "object" &&
-      !Array.isArray(block) &&
-      (block as { type?: unknown }).type === "text" &&
-      typeof (block as { text?: unknown }).text === "string" &&
-      !isSystemEntryTextBlock(block),
-  );
+  const isSendersText = (block: unknown): block is { type: "text"; text: string } =>
+    block !== null &&
+    typeof block === "object" &&
+    !Array.isArray(block) &&
+    (block as { type?: unknown }).type === "text" &&
+    typeof (block as { text?: unknown }).text === "string" &&
+    !isSystemEntryTextBlock(block);
+  const textIndex = content.findIndex(isSendersText);
   if (textIndex === -1) {
-    return undefined;
+    // A message with no words of its own, such as an image: the label stands in front of it.
+    return content.length === 0
+      ? undefined
+      : { label: (marker) => ({ ...message, content: [{ type: "text", text: marker }, ...content] }) as AgentMessage };
   }
-  const block = content[textIndex] as Record<string, unknown>;
   return {
-    text: block.text as string,
-    apply: (annotated) => {
-      const nextContent = content.slice();
-      nextContent[textIndex] = { ...block, text: annotated };
+    label: (marker, words) => {
+      const nextContent = content.map((block, index) => {
+        if (!isSendersText(block)) {
+          return block;
+        }
+        const text = words(block.text);
+        return index === textIndex ? { ...block, text: `${marker}\n\n${text}` } : { ...block, text };
+      });
       return { ...message, content: nextContent } as AgentMessage;
     },
   };
@@ -189,31 +189,22 @@ export function annotateIncomingTeamChatMessagesForModel(
     // allocated. This walks every message of every provider request of every
     // run, so a payload with neither a teammate turn nor a peer's message in it
     // has to cost that and nothing more.
-    const provenance = message.provenance as Record<string, unknown> | undefined;
-    if (
-      message.role !== "user" ||
-      (!message.teamChat &&
-        provenance?.kind !== "remote_peer" &&
-        provenance?.localAuthor === undefined &&
-        !isHttpApiSourceChannel(provenance?.sourceChannel) &&
-        provenance?.sourceChannel !== FLOW_SOURCE_CHANNEL)
-    ) {
+    if (!awaitsSenderLabel(message)) {
       continue;
     }
+    const provenance = message.provenance as Record<string, unknown> | undefined;
     // A local source that is not a person (an app on the API, #772; a flow,
     // #770) is named by its own provenance, like a peer, and is never the
-    // operator typing. A flow is platform input, so this comes before the
-    // skip below that keeps every other platform row bare.
+    // operator typing.
     const localSourceMarker = localSourceModelMarker(provenance);
-    if (!localSourceMarker && provenance?.kind === "internal_system") {
-      continue;
-    }
     // The peer's own author wins when the message carries one: it is the
     // stronger claim about who actually spoke, and a record beside it names
     // this instance's handle for the conversation rather than the speaker.
     const remoteAuthor = localSourceMarker ? undefined : readRemotePeerAuthor(provenance);
     const recordMarker =
       localSourceMarker || remoteAuthor ? undefined : ownTeamChatRecordMarker(message, resolveSpeaker);
+    // A peer whose author cannot be read is still a peer, and its label says no more than that.
+    const unnamedPeerMarker = provenance?.kind === "remote_peer" ? UNNAMED_REMOTE_AUTHOR_MODEL_MARKER : undefined;
     // And the one voice in such a chat that IS the operator here: the owner,
     // writing privately in a chat another instance opened. Without a line of
     // its own it reaches the model bare, between two messages that each say
@@ -222,16 +213,23 @@ export function annotateIncomingTeamChatMessagesForModel(
       localSourceMarker ??
       (remoteAuthor
         ? buildRemoteAuthorModelMarker(remoteAuthor, resolveSpeaker?.(remoteAuthor))
-        : (recordMarker ?? (isHostedOwnerInputProvenance(provenance) ? OWNER_PRIVATE_AUTHOR_MODEL_MARKER : undefined)));
+        : (recordMarker ??
+          unnamedPeerMarker ??
+          (isHostedOwnerInputProvenance(provenance) ? OWNER_PRIVATE_AUTHOR_MODEL_MARKER : undefined)));
     if (!marker) {
       continue;
     }
     const text = readAnnotatableText(message);
-    if (!text || hasLeadingTeamChatMarker(text.text)) {
+    if (!text) {
       continue;
     }
+    const recordAuthor = recordMarker ? normalizeTeamChatRecord(message.teamChat)?.remoteAuthor : undefined;
+    const author = remoteAuthor ?? recordAuthor;
+    const outside =
+      localSourceMarker !== undefined ||
+      (author !== undefined ? isOutsideAuthor(author) : provenance?.kind === "remote_peer");
     annotated ??= messages.slice();
-    annotated[index] = text.apply(`${marker}\n\n${text.text}`);
+    annotated[index] = markSenderLabeled(text.label(marker, outside ? neutralizeOutsideText : (words) => words));
   }
   return annotated ?? messages;
 }
@@ -258,6 +256,20 @@ export function wrapStreamFnAnnotateIncomingTeamChat(baseFn: StreamFn, resolveSp
       ...(context as unknown as Record<string, unknown>),
       messages: annotated,
     } as unknown;
+    return baseFn(model, nextContext as typeof context, options);
+  };
+}
+
+/** Merge neighboring user messages of a request whose messages are labeled (`mergeConsecutiveUserMessages`). */
+export function wrapStreamFnMergeUserMessages(baseFn: StreamFn): StreamFn {
+  return (model, context, options) => {
+    const messages = context.messages as unknown as AgentMessage[];
+    const merged = mergeConsecutiveUserMessages(messages);
+    if (merged === messages) {
+      return baseFn(model, context, options);
+    }
+    // Finalized again, so the texts of one message stay apart.
+    const nextContext = { ...context, messages: finalizeSystemMessagesForModel(merged) } as unknown;
     return baseFn(model, nextContext as typeof context, options);
   };
 }

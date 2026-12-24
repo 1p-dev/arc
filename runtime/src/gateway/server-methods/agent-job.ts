@@ -27,6 +27,8 @@ export type AgentRunSnapshot = {
   failoverReason?: string;
   /** Epoch ms when the first cooling account resets, when cooldown-only exhaustion put the session in `waiting`. */
   cooldownResetAt?: number;
+  /** The code of the error that ended the run, when a waiter acts on it (`infra/run-error-code.ts`). */
+  errorCode?: string;
   ts: number;
 };
 
@@ -103,6 +105,7 @@ function createSnapshotFromLifecycleEvent(params: {
     data.cooldownResetAt > 0
       ? data.cooldownResetAt
       : undefined;
+  const errorCode = phase === "error" && typeof data?.errorCode === "string" ? data.errorCode : undefined;
   return {
     runId,
     status: phase === "error" ? "error" : data?.aborted ? "timeout" : "ok",
@@ -111,6 +114,7 @@ function createSnapshotFromLifecycleEvent(params: {
     error,
     ...(failoverReason ? { failoverReason } : {}),
     ...(cooldownResetAt !== undefined ? { cooldownResetAt } : {}),
+    ...(errorCode ? { errorCode } : {}),
     ts: Date.now(),
   };
 }

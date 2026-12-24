@@ -757,10 +757,13 @@ describe(GATE_HOST, () => {
 });
 
 describe(GATE_VAULT, () => {
-  const sidekickNode = (caps: string[]): NodeListNode => ({
+  const sidekickNode = (
+    caps: string[],
+    platform: string = SIDEKICK_DESKTOP_PLATFORM_WIRE_NAMES.macos,
+  ): NodeListNode => ({
     nodeId: "n-1",
     displayName: "Frank's PC",
-    platform: SIDEKICK_DESKTOP_PLATFORM_WIRE_NAMES.windows,
+    platform,
     deviceFamily: "desktop",
     caps,
     commands: [...SIDEKICK_VERBS],
@@ -789,7 +792,55 @@ describe(GATE_VAULT, () => {
     ).rejects.toThrow(/does not offer Vault substitution/);
   });
 
-  it("admits a node that declares the capability", async () => {
+  it("refuses a reference bound for a Windows node", async () => {
+    const windowsNode = sidekickNode(
+      [SIDEKICK_VAULT_SUBSTITUTE_CAP, `${SIDEKICK_MODE_CAP_PREFIX}full-access`],
+      SIDEKICK_DESKTOP_PLATFORM_WIRE_NAMES.windows,
+    );
+    await expect(
+      prepareNodeShellSecrets({
+        node: windowsNode,
+        command: "curl -H 'Authorization: Bearer vault:{k1}' https://api.example.com/me",
+        agentId: "agent-1",
+        workspaceRoot: "/tmp/sidekick-contract",
+      }),
+      `${GATE_VAULT}: Windows nodes refuse command Vault references`,
+    ).rejects.toThrow(/not supported on Frank's PC \(Windows\)/);
+    await expect(
+      prepareNodeShellSecrets({
+        node: windowsNode,
+        command: "Get-ChildItem",
+        env: { TOKEN: "vault:{k1}" },
+        agentId: "agent-1",
+        workspaceRoot: "/tmp/sidekick-contract",
+      }),
+      `${GATE_VAULT}: Windows nodes refuse env Vault references`,
+    ).rejects.toThrow(/not supported on Frank's PC \(Windows\)/);
+    await expect(
+      prepareNodeShellSecrets({
+        node: {
+          ...sidekickNode([SIDEKICK_VAULT_SUBSTITUTE_CAP, `${SIDEKICK_MODE_CAP_PREFIX}full-access`]),
+          platform: undefined,
+        },
+        command: "echo vault:{k1}",
+        agentId: "agent-1",
+        workspaceRoot: "/tmp/sidekick-contract",
+      }),
+      `${GATE_VAULT}: nodes without a macOS or Linux platform refuse Vault references`,
+    ).rejects.toThrow(/only supported on macOS and Linux paired computers/);
+    await expect(
+      prepareNodeShellSecrets({
+        node: sidekickNode([SIDEKICK_VAULT_SUBSTITUTE_CAP, `${SIDEKICK_MODE_CAP_PREFIX}full-access`]),
+        shell: "pwsh",
+        command: "echo vault:{k1}",
+        agentId: "agent-1",
+        workspaceRoot: "/tmp/sidekick-contract",
+      }),
+      `${GATE_VAULT}: pwsh shell refuses Vault references`,
+    ).rejects.toThrow(/not supported with shell "pwsh"/);
+  });
+
+  it("admits a non-Windows node that declares the capability", async () => {
     // The control for the refusal above: the same call on a node WITH the
     // capability gets past this gate and fails at the next one (the agent
     // identity the Vault use is bound to), so the refusal is the capability
@@ -807,7 +858,7 @@ describe(GATE_VAULT, () => {
   it("does nothing at all when the command holds no reference", async () => {
     await expect(
       prepareNodeShellSecrets({
-        node: sidekickNode([`${SIDEKICK_MODE_CAP_PREFIX}full-access`]),
+        node: sidekickNode([`${SIDEKICK_MODE_CAP_PREFIX}full-access`], SIDEKICK_DESKTOP_PLATFORM_WIRE_NAMES.windows),
         command: "Get-ChildItem",
         workspaceRoot: "/tmp/sidekick-contract",
       }),

@@ -681,6 +681,31 @@ describe("translated protocol proxy account health and cooldown reporting", () =
     );
   });
 
+  it.each(["fallover", "wait"] as const)(
+    "cools nothing when the router quotes a provider overload, and a harness set to wait stays on its account (%s)",
+    async (onLimit) => {
+      const { pool, limitMet, accountRefused } = makeHarnessPool();
+      limitMet.mockReturnValue(onLimit === "wait" ? {} : undefined);
+      testState.servingPool = { ...pool, onLimit };
+      inference.resolve.mockResolvedValue(resolvedKimi(undefined, "cliproxy:default"));
+      inference.run.mockReturnValue(
+        fakeEventStream({
+          result: errorAssistant(
+            `503 {"error":{"message":"auth_unavailable: no auth available (last upstream error: engine_overloaded_error: The engine is currently overloaded)","type":"server_error"}}`,
+          ),
+        }),
+      );
+
+      await runChat({ model: "kimi/k3.1-pro", stream: false, messages: [{ role: "user", content: "router" }] });
+
+      const stats = readStats("cliproxy:default");
+      expect(stats?.modelCooldowns).toBeUndefined();
+      expect(stats?.cooldownUntil).toBeUndefined();
+      expect(limitMet).toHaveBeenCalledExactlyOnceWith("cliproxy:default", undefined);
+      expect(accountRefused).toHaveBeenCalledTimes(onLimit === "wait" ? 0 : 1);
+    },
+  );
+
   it("never rests, cools, or bursts a client-key router account on statusless rate-limit errors for outside client keys", async () => {
     testState.servingPool = undefined;
     inference.resolve.mockResolvedValue(resolvedKimi(undefined, "cliproxy:default"));

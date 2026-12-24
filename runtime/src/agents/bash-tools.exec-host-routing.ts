@@ -175,7 +175,7 @@ export function elevatedNodeHostRefusal(params: { configuredHost: ExecHost }): E
 }
 
 const OPERATOR_FIX_KEYS = [
-  'agents.defaults.sandbox.mode: "all" -- give this session a sandbox runtime',
+  'agents.list[].sandbox.mode: "all" -- give a non-default agent a sandbox runtime',
   'tools.exec.host: "gateway" -- allow execution outside the sandbox',
   'tools.exec.nodeHost: "allow" -- let host="node" reach a paired Sidekick computer',
   "agents.list[].tools.exec.host -- per-agent override for this agent",
@@ -305,7 +305,7 @@ export function resolveExecHostRouting(params: ExecHostRoutingParams): ExecHostR
           code: "sandbox_runtime_unavailable",
           message: [
             "exec host=sandbox is configured, but sandbox runtime is unavailable for this session.",
-            'Enable sandbox mode (`agents.defaults.sandbox.mode="non-main"` or `"all"`) or set tools.exec.host to "gateway"/"node".',
+            'Enable sandboxing on a non-default agent (`agents.list[].sandbox.mode="all"`) or set tools.exec.host to "gateway"/"node".',
           ].join("\n"),
           nextAction: "escalate_to_operator",
           requestedHost,

@@ -7,6 +7,7 @@ import type { CompactionPreparation } from "@earendil-works/pi-coding-agent/core
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent/core/extensions/types";
 import { convertToLlm } from "@earendil-works/pi-coding-agent/core/messages";
 import { sessionEntryToContextMessages, type SessionEntry } from "@earendil-works/pi-coding-agent/core/session-manager";
+import { createRemoteSpeakerResolver } from "../../a2a/conversation/speaker-label.js";
 import { extractSections } from "../../auto-reply/reply/post-compaction-context.js";
 import { openBoundaryFile } from "../../infra/boundary-file-read.js";
 import { recordLoopHolderAround } from "../../infra/loop-holders.js";
@@ -52,6 +53,10 @@ import { isProviderKeyFromEnvironment } from "../model-auth-env.js";
 import { resolveApiKeyForProvider } from "../model-auth.js";
 import { describePiCredentialsLeftOut } from "../pi-auth-credentials.js";
 import { persistSessionAccountMove } from "../pi-embedded-runner/run/session-last-turn-store.js";
+import {
+  annotateIncomingTeamChatMessagesForModel,
+  type RemoteSpeakerLookup,
+} from "../pi-embedded-runner/team-chat-model-context.js";
 import { signInDestinationRefusal } from "../providers/sign-in-destination.js";
 import { isVirtualAccountProfileId } from "../providers/virtual-account-adapter.js";
 import { sanitizeForPromptLiteral, wrapUntrustedPromptDataBlock } from "../sanitize-for-prompt.js";
@@ -445,12 +450,21 @@ function buildMarkedCompactionSource(params: {
   };
 }
 
-function buildRetainedTrailContinuityHint(retainedTrailMessages: readonly AgentMessage[]): string | undefined {
+function buildRetainedTrailContinuityHint(
+  retainedTrailMessages: readonly AgentMessage[],
+  resolveSpeaker?: RemoteSpeakerLookup,
+): string | undefined {
   if (retainedTrailMessages.length === 0) {
     return undefined;
   }
   const serialized = serializeConversation(
-    convertToLlm(stripToolResultDetails(canonicalizeAssistantContent([...retainedTrailMessages]))),
+    convertToLlm(
+      stripToolResultDetails(
+        canonicalizeAssistantContent(
+          annotateIncomingTeamChatMessagesForModel([...retainedTrailMessages], resolveSpeaker),
+        ),
+      ),
+    ),
   ).trim();
   if (!serialized) {
     return undefined;
@@ -1265,6 +1279,7 @@ function registryAuthSource(registry: unknown, provider: string): string | undef
 /** The provider's connection as chat's dispatch resolves it, or undefined when it has none. */
 async function resolveConnectionAuth(
   provider: string,
+  modelId: string | undefined,
   cfg: Parameters<typeof resolveApiKeyForProvider>[0]["cfg"],
   agentDir: string | undefined,
   runId: string | undefined,
@@ -1276,6 +1291,7 @@ async function resolveConnectionAuth(
     const turnContext = readHeldRunTurnUseContext(runId);
     return await resolveApiKeyForProvider({
       provider,
+      ...(modelId ? { modelId } : {}),
       cfg,
       agentDir,
       routableFor: "chat",
@@ -1434,6 +1450,7 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
     ) {
       const connection = await resolveConnectionAuth(
         model.provider,
+        model.id,
         runtime?.cfg,
         runtime?.agentDir,
         runtime?.runId,
@@ -1540,8 +1557,9 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
       messagesToSummarize = preparation.messagesToSummarize;
       const managedTurnPrefixMessages = preparation.turnPrefixMessages;
       const operationCoveredRange = markedSource.source.coveredRange;
+      const resolveSpeaker = createRemoteSpeakerResolver(runtime?.sessionKey);
       const retainedTrailContinuityHint = prepareSource(() =>
-        buildRetainedTrailContinuityHint(markedSource.source.retainedTrailMessages),
+        buildRetainedTrailContinuityHint(markedSource.source.retainedTrailMessages, resolveSpeaker),
       );
       const instructionBlocks = buildV2CompactionInstructionBlocks(customInstructions, summarizationInstructions);
       const summaryInstructions = runtime?.reportInstructions
@@ -1649,6 +1667,7 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
             continuityHints: retainedTrailContinuityHint,
             expectedNonce: shortCompactionMarkerNonce(operationId),
             ...(runtime?.sessionKey ? { sessionKey: runtime.sessionKey } : {}),
+            resolveSpeaker,
             sourceUntrusted: runtime?.compactorSourceUntrusted === true,
           });
         },

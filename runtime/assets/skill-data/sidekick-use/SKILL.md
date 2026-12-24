@@ -48,7 +48,7 @@ A non-zero exit code is an ordinary result, not a refusal: the command ran and f
 
 ## Secrets
 
-Write the reference straight into the command, or into an `env` value: `vault:{item-id}`. The gateway resolves each reference you hold a use grant for, the value is substituted on the computer immediately before the command starts, and every exact occurrence of it comes back as `[REDACTED]`.
+On macOS and Linux computers, write the reference straight into the command, or into an `env` value: `vault:{item-id}`. The gateway resolves each reference you hold a use grant for, the value is substituted on the computer immediately before the command starts, and every exact occurrence of it comes back as `[REDACTED]`. On Windows computers, `exec` refuses Vault references: run commands that need a Vault item on the gateway host with `player-one-vault` or on a macOS or Linux paired computer instead.
 
 Two consequences worth knowing before you write the command:
 

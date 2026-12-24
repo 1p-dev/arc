@@ -73,7 +73,12 @@ import { resolveAgentModelChoice } from "../agent-model-choice.js";
 import { resolveAgentDir, resolveSessionAgentIds } from "../agent-scope.js";
 import { checkOnboardStatus } from "../auth-profiles/onboard-status.js";
 import { evaluateAvailability } from "../availability/evaluate.js";
-import { accountKindOfProfile, accountKindServed, isSubscriptionServed } from "../model-billing.js";
+import {
+  accountKindOfProfile,
+  accountKindServed,
+  accountKindServingKind,
+  isSubscriptionServed,
+} from "../model-billing.js";
 import { modelKey } from "../model-key.js";
 import { configuredModelPick } from "../model-picks.js";
 import { splitTrailingAuthProfile } from "../model-ref-profile.js";
@@ -1195,7 +1200,9 @@ async function executeAllow(
       provider: found.provider,
       rowKey: found.rowKey,
       label: found.label,
-      ...(accountKindServed(found.provider) ? { accountKind: accountKindServed(found.provider) } : {}),
+      ...(accountKindServingKind(found.provider, kind, found.model)
+        ? { accountKind: accountKindServingKind(found.provider, kind, found.model) }
+        : {}),
     },
     reason,
     sessionKey,

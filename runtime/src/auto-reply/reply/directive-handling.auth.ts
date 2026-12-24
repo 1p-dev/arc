@@ -50,6 +50,8 @@ export const resolveAuthLabel = async (
   _modelsPath: string,
   agentDir?: string,
   mode: ModelAuthDetailMode = "compact",
+  /** Verbose only: each account as its sign-in type, without its name, key or token, or its cooldown. */
+  hideAccounts = false,
 ): Promise<{ label: string; source: string }> => {
   const formatPath = (value: string) => shortenHomePath(value);
   const store = ensureAuthProfileStore(agentDir, {
@@ -115,6 +117,7 @@ export const resolveAuthLabel = async (
     }
 
     const labels = order.map((profileId) => {
+      const name = hideAccounts ? "" : `${profileId}=`;
       const profile = store.profiles[profileId];
       const configProfile = cfg.auth?.profiles?.[profileId];
       const flags: string[] = [];
@@ -124,7 +127,7 @@ export const resolveAuthLabel = async (
       if (lastGood && profileId === lastGood) {
         flags.push("lastGood");
       }
-      if (isProfileInCooldown(store, profileId)) {
+      if (!hideAccounts && isProfileInCooldown(store, profileId)) {
         const until = store.usageStats?.[profileId]?.cooldownUntil;
         if (typeof until === "number" && Number.isFinite(until) && until > now) {
           flags.push(`cooldown ${formatUntil(until)}`);
@@ -140,7 +143,7 @@ export const resolveAuthLabel = async (
           !(configProfile.mode === "oauth" && profile.type === "token"))
       ) {
         const suffix = formatFlagsSuffix(flags);
-        return `${profileId}=missing${suffix}`;
+        return `${name}missing${suffix}`;
       }
       if (profile.type === "api_key") {
         const keyLabel = resolveStoredCredentialLabel({
@@ -149,6 +152,9 @@ export const resolveAuthLabel = async (
           mode,
         });
         const suffix = formatFlagsSuffix(flags);
+        if (hideAccounts) {
+          return `api-key${suffix}`;
+        }
         return `${profileId}=${keyLabel}${suffix}`;
       }
       if (profile.type === "token") {
@@ -162,10 +168,13 @@ export const resolveAuthLabel = async (
           flags.push(expirationFlag);
         }
         const suffix = formatFlagsSuffix(flags);
+        if (hideAccounts) {
+          return `token${suffix}`;
+        }
         return `${profileId}=token:${tokenLabel}${suffix}`;
       }
       if (profile.type === "machine") {
-        return `${profileId}=machine:${profile.status}${formatFlagsSuffix(flags)}`;
+        return `${name}machine:${profile.status}${formatFlagsSuffix(flags)}`;
       }
       const display = resolveAuthProfileDisplayLabel({
         cfg,
@@ -173,7 +182,7 @@ export const resolveAuthLabel = async (
         profileId,
       });
       const suffix =
-        display === profileId
+        hideAccounts || display === profileId
           ? ""
           : display.startsWith(profileId)
             ? display.slice(profileId.length).trim()
@@ -184,7 +193,7 @@ export const resolveAuthLabel = async (
       }
       const suffixLabel = suffix ? ` ${suffix}` : "";
       const suffixFlags = formatFlagsSuffix(flags);
-      return `${profileId}=OAuth${suffixLabel}${suffixFlags}`;
+      return `${name}OAuth${suffixLabel}${suffixFlags}`;
     });
     return {
       label: labels.join(", "),

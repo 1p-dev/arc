@@ -3664,7 +3664,7 @@ description: test skill
           expect(finding?.severity).toBe("warn");
           expect(finding?.detail).toContain('channels.discord.groupPolicy="allowlist" with configured group targets');
           expect(finding?.detail).toContain("personal-assistant");
-          expect(finding?.remediation).toContain('agents.defaults.sandbox.mode="all"');
+          expect(finding?.remediation).toContain('agents.list[].sandbox.mode="all"');
         },
       },
       {

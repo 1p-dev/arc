@@ -1372,6 +1372,107 @@ describe("runEmbeddedPiAgent auth profile rotation", () => {
     });
   });
 
+  describe("a user-pinned account with too many requests open", () => {
+    const BUSY = "429: API key concurrency limit reached: 1 active requests of 1 allowed.";
+
+    it.each([
+      ["in the reply", mockFailedThenSuccessfulAttempt],
+      ["before the reply", mockPromptErrorThenSuccessfulAttempt],
+    ])("hands this turn to another account, and the next turn starts on the pin (%s)", async (_stage, mockBusy) => {
+      const { onAgentEvent } = await import("../infra/agent-events.js");
+      placementSpies.persistSessionAccountMove.mockClear();
+      runEmbeddedAttemptMock.mockReset();
+      const notices: unknown[] = [];
+      const stopEvents = onAgentEvent((evt) => {
+        if (evt.stream === "lifecycle" && evt.data?.phase === "account_failover") {
+          notices.push(evt.data.text);
+        }
+      });
+      try {
+        await withAgentWorkspace(async ({ agentDir, workspaceDir }) => {
+          await writeAuthStore(agentDir);
+          const turn = (runId: string) =>
+            runAutoPinnedOpenAiTurn({
+              agentDir,
+              workspaceDir,
+              sessionKey: "agent:test:busy-pin",
+              runId,
+              authProfileIdSource: "user",
+            });
+
+          mockBusy(BUSY);
+          await turn("run:busy-pin-1");
+          expect(notices).toEqual([expect.stringContaining("is busy with other requests; moved this turn to")]);
+          const p1 = (await readUsageStats(agentDir))["openai:p1"] as Record<string, unknown> | undefined;
+          for (const rest of ["cooldownUntil", "usageCooldownUntil", "disabledUntil", "failureCounts"]) {
+            expect(p1?.[rest]).toBeUndefined();
+          }
+
+          mockSingleSuccessfulAttempt();
+          await turn("run:busy-pin-2");
+        });
+      } finally {
+        stopEvents();
+      }
+
+      expect(runEmbeddedAttemptMock.mock.calls.map(([call]) => call)).toMatchObject([
+        { authProfileId: "openai:p1", authProfileIdSource: "user" },
+        { authProfileId: "openai:p2", authProfileIdSource: "auto" },
+        { authProfileId: "openai:p1", authProfileIdSource: "user" },
+      ]);
+      expect(notices).toHaveLength(1);
+      expect(placementSpies.persistSessionAccountMove).not.toHaveBeenCalled();
+    });
+
+    it("leaves the turn to the fallback model when the pin may use no other account", async () => {
+      runEmbeddedAttemptMock.mockReset();
+      await withAgentWorkspace(async ({ agentDir, workspaceDir }) => {
+        await writeAuthStore(agentDir);
+        mockSingleErrorAttempt({ errorMessage: BUSY });
+
+        await expect(
+          runEmbeddedPiAgentInline({
+            sessionId: "session:test",
+            sessionKey: "agent:test:busy-pin-alone",
+            sessionFile: path.join(workspaceDir, "session.jsonl"),
+            workspaceDir,
+            agentDir,
+            config: makeConfig({ fallbacks: ["openai/mock-2"] }),
+            prompt: "hello",
+            provider: "openai",
+            model: "mock-1",
+            authProfileId: "openai:p1",
+            authProfileIdSource: "user",
+            allowedProfileIds: ["openai:p1"],
+            timeoutMs: 5_000,
+            runId: "run:busy-pin-alone",
+          }),
+        ).rejects.toMatchObject({ name: "FailoverError", reason: "rate_limit" });
+
+        expect(runEmbeddedAttemptMock).toHaveBeenCalledTimes(1);
+        await expectProfileP2UsageUnchanged(agentDir);
+      });
+    });
+
+    it("stays on the pin for any other passing refusal", async () => {
+      runEmbeddedAttemptMock.mockReset();
+      await withAgentWorkspace(async ({ agentDir, workspaceDir }) => {
+        await writeAuthStore(agentDir);
+        mockSingleErrorAttempt({ errorMessage: "Rate limited" });
+        await runAutoPinnedOpenAiTurn({
+          agentDir,
+          workspaceDir,
+          sessionKey: "agent:test:throttled-pin",
+          runId: "run:throttled-pin",
+          authProfileIdSource: "user",
+        });
+
+        expect(runEmbeddedAttemptMock).toHaveBeenCalledTimes(1);
+        await expectProfileP2UsageUnchanged(agentDir);
+      });
+    });
+  });
+
   // Was "honors user-pinned profiles even when in cooldown". 62a9a37b7 closed
   // that as the order.ts preferred-to-front leak: select.ts:95 no longer passes
   // the pin to the ordering primitive, so "a cooled pin can never jump ahead of

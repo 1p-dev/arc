@@ -14,15 +14,13 @@ vi.mock("./chrome.js", () => ({
   ),
 }));
 
+import { closePlaywrightBrowserConnection, getPageForTargetId, PAGE_TARGET_ID_PROBE_TIMEOUT_MS } from "./pw-session.js";
 import {
-  closePlaywrightBrowserConnection,
   findRecoveryClosedTarget,
-  getPageForTargetId,
-  PAGE_TARGET_ID_PROBE_TIMEOUT_MS,
   RECOVERY_CLOSED_TARGETS_LIMIT,
   RECOVERY_CLOSED_TARGETS_TTL_MS,
   rememberRecoveryClosedTargets,
-} from "./pw-session.js";
+} from "./recovery-closed-tabs.js";
 
 // Each test uses its own CDP url: connections are cached per url by design.
 let urlSeq = 0;

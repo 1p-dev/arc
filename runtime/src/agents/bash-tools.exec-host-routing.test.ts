@@ -83,7 +83,7 @@ describe("resolveExecHostRouting", () => {
       if (decision.kind !== "refuse") {
         return;
       }
-      expect(decision.refusal.message).toContain("agents.defaults.sandbox.mode");
+      expect(decision.refusal.message).toContain("agents.list[].sandbox.mode");
       expect(decision.refusal.message).toContain("tools.exec.host");
     });
 

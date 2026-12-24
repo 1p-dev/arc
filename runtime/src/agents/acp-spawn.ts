@@ -43,7 +43,12 @@ import { callGateway } from "../gateway/call.js";
 import { loadSessionEntry } from "../gateway/session-utils.js";
 import { checkGovernor } from "../infra/resource-governor.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
-import { getSessionProjectId, inheritSessionProjectId, setSessionProjectId } from "../projects/store.js";
+import {
+  deleteSessionProjectIds,
+  getSessionProjectId,
+  inheritSessionProjectId,
+  setSessionProjectId,
+} from "../projects/store.js";
 import { normalizeAgentId, resolveAgentIdFromSessionKey } from "../routing/session-key.js";
 import { runtimeNoticeInputProvenance, stampInputProvenanceOrigin } from "../sessions/input-provenance.js";
 import { originToRecord } from "../sessions/message-origin.js";
@@ -63,7 +68,7 @@ import {
   resolveAcpAgentPolicyError,
 } from "./harness-permissions/index.js";
 import { stampHelperOwnerAuthority } from "./helper-owner-authority.js";
-import { resolveInheritedPoolIdForChild } from "./routing/active-pool.js";
+import { isChildCoveredByParentOperatorPool, resolveInheritedPoolIdForChild } from "./routing/active-pool.js";
 import { isAuthorizedSessionAgent } from "./session-agent-authority.js";
 import type { SessionOwnerAuthoritySource } from "./session-owner-authority.js";
 import type { OperatorDeviceTurn } from "./tools/policy/operator-devices.js";
@@ -374,22 +379,35 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
   // A harness agent's chat is keyed and stored by its own id, and runs on the
   // harness decided for this start, in its home.
   const targetAgentId = normalizeAgentId(params.agentId);
-  const effectiveProjectId =
-    params.projectId ??
-    (() => {
-      try {
-        return getSessionProjectId(requesterInternalKey)?.trim();
-      } catch {
-        return undefined;
-      }
-    })();
+  let starterProjectUnreadable = false;
+  const starterProjectId = (() => {
+    try {
+      return getSessionProjectId(requesterInternalKey)?.trim() || undefined;
+    } catch {
+      starterProjectUnreadable = true;
+      return undefined;
+    }
+  })();
+  const targetProjectId = params.projectId?.trim() || starterProjectId;
   const inheritedPoolId = resolveInheritedPoolIdForChild({
     parentSessionPoolId: requesterEntry?.poolId,
     parentSessionPoolAssignedBy: requesterEntry?.poolAssignedBy,
     parentSessionPoolInheritedFromOperator: requesterEntry?.poolInheritedFromOperator,
     parentSessionPoolCoversChildren: requesterEntry?.poolCoversChildren,
     parentAgentId: resolveAgentIdFromSessionKey(requesterInternalKey),
-    parentProjectId: effectiveProjectId,
+    parentProjectId: starterProjectId,
+    ...(targetProjectId ? { childProjectId: targetProjectId } : {}),
+    parentProjectUnreadable: starterProjectUnreadable,
+  });
+  const inheritedFromOperator = isChildCoveredByParentOperatorPool({
+    poolId: inheritedPoolId,
+    parentSessionPoolId: requesterEntry?.poolId,
+    parentSessionPoolAssignedBy: requesterEntry?.poolAssignedBy,
+    parentSessionPoolInheritedFromOperator: requesterEntry?.poolInheritedFromOperator,
+    parentSessionPoolCoversChildren: requesterEntry?.poolCoversChildren,
+    parentProjectId: starterProjectId,
+    childProjectId: targetProjectId,
+    parentProjectUnreadable: starterProjectUnreadable,
   });
   const harnessDecision = await resolveSessionStartTarget({
     agentId: targetAgentId,
@@ -398,8 +416,14 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
     ...(params.harness ? { requestedHarness: params.harness } : {}),
     poolScope: {
       agentId: targetAgentId,
-      ...(effectiveProjectId ? { projectId: effectiveProjectId } : {}),
-      ...(inheritedPoolId ? { sessionPoolId: inheritedPoolId, sessionPoolAssignedBy: "inherited" as const } : {}),
+      ...(targetProjectId ? { projectId: targetProjectId } : {}),
+      ...(inheritedPoolId
+        ? {
+            sessionPoolId: inheritedPoolId,
+            sessionPoolAssignedBy: "inherited" as const,
+            ...(inheritedFromOperator ? { sessionPoolInheritedFromOperator: true as const } : {}),
+          }
+        : {}),
     },
     forAgent: true,
   });
@@ -508,10 +532,19 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
     ctx.operatorDeviceTurn?.origin ?? readRunTurnOrigin(ctx.operatorDeviceTurn?.runId ?? undefined);
   let sessionPatchAttempted = false;
   let sessionCreated = false;
+  let projectRecorded = false;
   let initializedRuntime: AcpSpawnRuntimeCloseHandle | undefined;
   let modelNotice: string | undefined;
   let seatWait: HarnessSeatWaitInfo | undefined;
   try {
+    // Record the child's project before `sessions.patch` so the pool guard reads the child's real project
+    // instead of falling back to Default Project; rolled back below if creation fails.
+    if (params.projectId) {
+      setSessionProjectId(sessionKey, params.projectId);
+    } else {
+      inheritSessionProjectId(requesterInternalKey, sessionKey);
+    }
+    projectRecorded = true;
     sessionPatchAttempted = true;
     await callGateway({
       method: "sessions.patch",
@@ -542,14 +575,6 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
       callGateway,
       onError: (message) => log.warn(`acp spawn: title not written for ${sessionKey}: ${message}`),
     });
-    // The child lives in the spawner's Project so project-scoped surfaces
-    // (sidebar, Workspaces, Memory) show it next to its parent instead of
-    // falling back to Default Project (mirrors subagent-spawn).
-    if (params.projectId) {
-      setSessionProjectId(sessionKey, params.projectId);
-    } else {
-      inheritSessionProjectId(requesterInternalKey, sessionKey);
-    }
     if (target.ordinaryAgent) {
       await stampHelperOwnerAuthority({
         helperSessionKey: sessionKey,
@@ -611,6 +636,13 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
       deleteTranscript: true,
       runtimeCloseHandle: initializedRuntime,
     });
+    if (projectRecorded) {
+      try {
+        deleteSessionProjectIds([sessionKey]);
+      } catch {
+        // Best-effort rollback so a refused spawn leaves no orphaned session_projects row.
+      }
+    }
     return {
       status: "error",
       error: summarizeError(err),
@@ -679,6 +711,13 @@ export async function spawnAcpDirect(params: SpawnAcpParams, ctx: SpawnAcpContex
         deleteTranscript: true,
         runtimeCloseHandle: initializedRuntime,
       });
+      if (projectRecorded) {
+        try {
+          deleteSessionProjectIds([sessionKey]);
+        } catch {
+          // Best-effort rollback so a refused dispatch leaves no orphaned session_projects row.
+        }
+      }
       return {
         status: "error",
         error: summarizeError(err),

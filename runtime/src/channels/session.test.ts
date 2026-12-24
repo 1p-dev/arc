@@ -28,6 +28,23 @@ describe("recordInboundSession", () => {
     updateLastRouteMock.mockClear();
   });
 
+  it("only updates a chat's row, and leaves making one to its first message, unless told to", async () => {
+    const params = {
+      storePath: "/tmp/player-one-session-store.json",
+      sessionKey: "agent:main:telegram:group:-1001",
+      ctx,
+      onRecordError: vi.fn(),
+    };
+    await recordInboundSession(params);
+    expect(recordSessionMetaFromInboundMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ createIfMissing: false }),
+    );
+    await recordInboundSession({ ...params, createIfMissing: true });
+    expect(recordSessionMetaFromInboundMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ createIfMissing: true }),
+    );
+  });
+
   it("does not pass ctx when updating a different session key", async () => {
     await recordInboundSession({
       storePath: "/tmp/player-one-session-store.json",

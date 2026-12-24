@@ -200,9 +200,6 @@ const DATABASE_LOCATIONS: Record<string, CensusPathCandidate | null> = {
   "a full restore's staged copy of phone-lines.db": null,
   // The same for providers.db: `keepTargetProviderMetaKey` puts this install's Player One AI plan marker on it.
   "a full restore's staged copy of providers.db": null,
-  // easy-instance-conversion: the conversion's connections, which span several
-  // stores that each have their own row above. Removed with runtime/src/conversions/.
-  "every state database (WAL checkpoint), orchestration.db (Fold path rewrite) and sessions.db (marker read)": null,
 };
 
 describe("the census names one owner for every store", () => {

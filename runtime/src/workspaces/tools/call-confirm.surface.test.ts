@@ -9,7 +9,7 @@ import {
   WorkspaceSearchInput,
   WorkspaceWriteFileInput,
 } from "../../agents/tools/registry/tool-schemas.js";
-import { createWorkspaceGetTool } from "./workspace-crud.js";
+import { createWorkspaceDeleteTool, createWorkspaceGetTool } from "./workspace-crud.js";
 
 /**
  * Nothing about the confirm step is described on the tool surface (Frank, 26 Nov 2026 20:14: "it doesnt need to be
@@ -26,6 +26,7 @@ const SCHEMAS = {
   workspace_delete_file: WorkspaceDeleteFileInput,
   workspace_search: WorkspaceSearchInput,
   workspace_get: createWorkspaceGetTool().parameters,
+  workspace_delete: createWorkspaceDeleteTool().parameters,
 } as const;
 
 describe("the confirm step on the tool surface", () => {

@@ -24,9 +24,9 @@
  */
 import { buildInboundUserContextPrefix } from "../../auto-reply/reply/inbound-meta.js";
 import { resolveSenderLabel } from "../../channels/sender-label.js";
+import { TELEPHONY_SENDER_NAME } from "./caller-name.js";
 
-/** The sender name every phone caller wears. The number, when there is one, follows it. */
-export const TELEPHONY_SENDER_NAME = "Caller";
+export { TELEPHONY_SENDER_NAME };
 
 export type TelephonyCallerTurn = {
   /** The run's message: the untrusted-sender envelope, then the caller's words. */

@@ -1094,6 +1094,24 @@ describe("gateway agent handler", () => {
     });
   });
 
+  it("registers when the input queue took the message that starts the run", async () => {
+    primeMainAgentRun();
+    mocks.registerAgentRunContext.mockClear();
+
+    await invokeAgent({
+      message: "Carry on",
+      agentId: "main",
+      sessionKey: "agent:main:main",
+      idempotencyKey: "queued-run-1",
+      queuedAt: 1_000,
+    });
+
+    expect(mocks.registerAgentRunContext).toHaveBeenCalledWith(
+      "queued-run-1",
+      expect.objectContaining({ sessionKey: "agent:main:main", queuedAt: 1_000 }),
+    );
+  });
+
   it("preserves the target run correlation on a queued team-chat callback", async () => {
     primeMainAgentRun();
     mocks.agentCommand.mockClear();

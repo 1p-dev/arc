@@ -5,8 +5,10 @@ import {
   effectiveAllowedPoolsForProject,
   emptyFailClosedPool,
   evaluatePoolCapabilityWithAlternative,
+  isChildCoveredByParentOperatorPool,
   resolveActivePoolForContext,
   resolveInheritedPoolIdForChild,
+  resolveInheritedPoolIdToStore,
   UNREADABLE_ACTIVE_POOL_ID,
   UNREADABLE_POOL_DISPLAY_NAME,
 } from "./active-pool.js";
@@ -199,6 +201,7 @@ describe("active-pool resolution hierarchy", () => {
     expect(throwingPool.pool?.name).toBe(UNREADABLE_POOL_DISPLAY_NAME);
     expect(throwingPool.pool?.accountOrder).toEqual([]);
     expect(throwingPool.pool?.isDefault).toBe(false);
+    expect(throwingPool.storeUnavailableFenced).toBe(true);
 
     const throwingDefaultFenced = resolveActivePoolForContext(
       { agentId: "general", projectId: "proj-none" },
@@ -229,6 +232,44 @@ describe("active-pool resolution hierarchy", () => {
     expect(throwingDefaultUnfenced.exists).toBe(true);
     expect(throwingDefaultUnfenced.poolId).toBe(DEFAULT_ACCOUNT_POOL_ID);
     expect(throwingDefaultUnfenced.pool).toBeUndefined();
+  });
+
+  it("tells a named pool behind a shut store from a deleted one, and serves neither", () => {
+    const resolveMissing = (available: boolean) =>
+      resolveActivePoolForContext(
+        { sessionPoolId: "studio", sessionPoolAssignedBy: "operator" },
+        { ...deps, readPool: () => undefined, isRoutingStoreAvailable: () => available },
+      );
+    const shut = resolveMissing(false);
+    expect(shut).toMatchObject({ poolId: "studio", exists: false, storeUnavailableFenced: true });
+    expect(shut.pool?.accountOrder).toEqual([]);
+
+    const deleted = resolveMissing(true);
+    expect(deleted).toMatchObject({ poolId: "studio", exists: false });
+    expect(deleted).not.toHaveProperty("storeUnavailableFenced");
+    expect(deleted.pool?.accountOrder).toEqual([]);
+  });
+
+  it("leaves a pool the child would not pay from off its row while the pool store is shut", () => {
+    const stored = resolveInheritedPoolIdToStore(
+      {
+        parentSessionPoolId: "studio",
+        parentSessionPoolAssignedBy: "agent",
+        parentProjectId: "proj-studio",
+        childAgentId: "general",
+        childProjectId: "proj-x",
+      },
+      {
+        ...deps,
+        readPool: () => undefined,
+        isRoutingStoreAvailable: () => false,
+        readProjectPoolPolicyStrict: (projectId: string) => ({
+          status: "present" as const,
+          defaultPoolId: projectId === "proj-x" ? "client-x" : "studio",
+        }),
+      },
+    );
+    expect(stored).toBeUndefined();
   });
 
   it("resolves inherited pool for child sessions only when parent has an assigned/inherited/agent/project pool", () => {
@@ -288,6 +329,55 @@ describe("active-pool resolution hierarchy", () => {
       deps,
     );
     expect(childPreCreation).toMatchObject({ poolId: DEFAULT_ACCOUNT_POOL_ID, source: "default" });
+  });
+
+  it("stores an inherited pool on a new chat only when that chat pays from it", () => {
+    const start = { parentAgentId: "designer", parentProjectId: "proj-none", childProjectId: "proj-none" };
+    // Another agent's chat pays from Default Pool there; the same agent's chat pays from the agent's own pool.
+    expect(resolveInheritedPoolIdToStore({ ...start, childAgentId: "general" }, deps)).toBeUndefined();
+    expect(resolveInheritedPoolIdToStore({ ...start, childAgentId: "designer" }, deps)).toBe("studio");
+    // A chat in another project gets nothing from its parent, even a pool that project allows.
+    expect(
+      resolveInheritedPoolIdToStore({ ...start, childAgentId: "general", childProjectId: "proj-client" }, deps),
+    ).toBeUndefined();
+  });
+
+  it("stores a pool the operator's choice covers on a new chat, whatever its project allows", () => {
+    const start = {
+      parentSessionPoolId: "client-x",
+      parentAgentId: "general",
+      parentProjectId: "proj-none",
+      childAgentId: "general",
+      childProjectId: "proj-none",
+    };
+    expect(resolveInheritedPoolIdToStore({ ...start, parentSessionPoolAssignedBy: "operator" }, deps)).toBe("client-x");
+    expect(
+      resolveInheritedPoolIdToStore(
+        { ...start, parentSessionPoolAssignedBy: "inherited", parentSessionPoolInheritedFromOperator: true },
+        deps,
+      ),
+    ).toBe("client-x");
+  });
+
+  it("stores an inherited pool as passed on when the new chat's project isn't given or its agent can't be read", () => {
+    const start = { parentAgentId: "designer", parentProjectId: "proj-none", childAgentId: "general" };
+    const unreadProject = {
+      readPool: deps.readPool,
+      readDefaultPool: deps.readDefaultPool,
+      readAgentPool: deps.readAgentPool,
+      readProjectPoolPolicyStrict: (projectId: string) =>
+        projectId === "proj-unread" ? { status: "unavailable" as const } : { status: "absent" as const },
+    };
+    // Another project gets nothing from the parent, whether or not its pools can be read.
+    expect(resolveInheritedPoolIdToStore({ ...start, childProjectId: "proj-unread" }, unreadProject)).toBeUndefined();
+    expect(resolveInheritedPoolIdToStore(start, deps)).toBe("studio");
+    const unreadAgent = {
+      ...unreadProject,
+      isPoolFenceSeen: () => true,
+      readAgentPoolStrict: (agentId: string) =>
+        agentId === "designer" ? { status: "present" as const, poolId: "studio" } : { status: "unavailable" as const },
+    };
+    expect(resolveInheritedPoolIdToStore({ ...start, childProjectId: "proj-none" }, unreadAgent)).toBe("studio");
   });
 });
 
@@ -350,6 +440,91 @@ describe("a project with no pool settings borrows no other project's pool", () =
         deps,
       ),
     ).toMatchObject({ poolId: "g1", source: "session_inherited", exists: true });
+  });
+
+  it("never inherits a parent pool across projects or when either project is unreadable", () => {
+    expect(
+      resolveInheritedPoolIdForChild(
+        {
+          parentSessionPoolId: "studio",
+          parentSessionPoolAssignedBy: "operator",
+          parentSessionPoolCoversChildren: true,
+          parentAgentId: "designer",
+          parentProjectId: "proj-client",
+          childProjectId: "proj-client",
+        },
+        deps,
+      ),
+    ).toBe("studio");
+    expect(
+      resolveInheritedPoolIdForChild(
+        {
+          parentSessionPoolId: "studio",
+          parentSessionPoolAssignedBy: "operator",
+          parentSessionPoolCoversChildren: true,
+          parentAgentId: "designer",
+          parentProjectId: "proj-client",
+          childProjectId: "proj-none",
+        },
+        deps,
+      ),
+    ).toBeUndefined();
+    expect(
+      resolveInheritedPoolIdForChild(
+        {
+          parentSessionPoolId: "studio",
+          parentSessionPoolAssignedBy: "operator",
+          parentSessionPoolCoversChildren: true,
+          parentProjectId: "proj-client",
+          childProjectId: "proj-client",
+          parentProjectUnreadable: true,
+        },
+        deps,
+      ),
+    ).toBeUndefined();
+    expect(
+      resolveInheritedPoolIdForChild(
+        {
+          parentSessionPoolId: "studio",
+          parentSessionPoolAssignedBy: "operator",
+          parentSessionPoolCoversChildren: true,
+          parentProjectId: "proj-client",
+          childProjectId: "proj-client",
+          childProjectUnreadable: true,
+        },
+        deps,
+      ),
+    ).toBeUndefined();
+  });
+
+  it("checks same-project operator cover via isChildCoveredByParentOperatorPool and fails closed on unreadable projects", () => {
+    const base = {
+      poolId: "studio",
+      parentSessionPoolId: "studio",
+      parentSessionPoolAssignedBy: "operator" as const,
+      parentSessionPoolInheritedFromOperator: undefined,
+      parentSessionPoolCoversChildren: true,
+      parentProjectId: "proj-a",
+      childProjectId: "proj-a",
+    };
+    expect(isChildCoveredByParentOperatorPool(base)).toBe(true);
+    expect(
+      isChildCoveredByParentOperatorPool({
+        ...base,
+        parentSessionPoolAssignedBy: "inherited",
+        parentSessionPoolInheritedFromOperator: true,
+      }),
+    ).toBe(true);
+    expect(isChildCoveredByParentOperatorPool({ ...base, parentProjectId: undefined, childProjectId: undefined })).toBe(
+      true,
+    );
+    expect(isChildCoveredByParentOperatorPool({ ...base, childProjectId: "proj-b" })).toBe(false);
+    expect(isChildCoveredByParentOperatorPool({ ...base, childProjectId: undefined })).toBe(false);
+    expect(isChildCoveredByParentOperatorPool({ ...base, parentSessionPoolCoversChildren: false })).toBe(false);
+    expect(isChildCoveredByParentOperatorPool({ ...base, parentSessionPoolAssignedBy: "agent" })).toBe(false);
+    expect(isChildCoveredByParentOperatorPool({ ...base, poolId: "client-x" })).toBe(false);
+    expect(isChildCoveredByParentOperatorPool({ ...base, parentProjectUnreadable: true })).toBe(false);
+    expect(isChildCoveredByParentOperatorPool({ ...base, childProjectUnreadable: true })).toBe(false);
   });
 });
 

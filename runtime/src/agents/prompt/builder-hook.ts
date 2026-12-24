@@ -22,7 +22,7 @@ import { getPlayerOneBuildInfo } from "../../platform/build-info.js";
 import { buildComponentVersionsSection } from "../../platform/component-versions.js";
 import { renderHostRuleBlocks } from "../../plugins/operator-extensions/host-rules.js";
 import { getOperatorExtensions } from "../../plugins/operator-extensions/state.js";
-import type { PlayerOnePluginApi } from "../../plugins/types.js";
+import type { PlayerOnePluginApi, PluginHookBeforePromptBuildResult } from "../../plugins/types.js";
 import { getSessionProjectId } from "../../projects/store.js";
 import { resolveTurnSurface } from "../../routing/turn-surface.js";
 import { buildSurfaceContext } from "../../sessions/surface-presence.js";
@@ -82,6 +82,7 @@ import {
   buildOperatorPromptBlock,
   buildOperatorTimeZoneLine,
   isUnconfirmedPinHoldingSession,
+  withholdsMemoryNotes,
   withholdsOperatorFacts,
 } from "./operator-section.js";
 import { buildPrimaryMemoryReadSection } from "./primary-memory.js";
@@ -277,7 +278,7 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
     // attached to this session -- birth channel plus dynamic viewers (voice
     // call, web UI viewer, site-assist panel, Sidekick window) and the
     // machine line each attached window reports. It rides the model-bound tail,
-    // not the system prompt: see volatileModelContext below, and
+    // not the system prompt: see buildTrailingContext below, and
     // private-repo/1p/plans/chat-surface/sections/03-surface-presence.md.
     const surfaceContext = buildSurfaceContext(sessionKey, isFirstTurn);
 
@@ -307,12 +308,14 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
     // 2026-09-24). The Sidekick lines follow the same rule, and are not in
     // the prompt at all: they are transcript entries written when they change
     // for a chat (`sidekick-lines.ts`, attached by the hook handler above, #810).
-    const operatorFactsWithheld = withholdsOperatorFacts({
+    const operatorFactsTurn = {
       agentId,
       sessionKey,
       telephonyTurn: ctx.telephonyTurn === true ? true : undefined,
       senderIsOwner: typeof ctx.senderIsOwner === "boolean" ? ctx.senderIsOwner : undefined,
-    });
+    };
+    const operatorFactsWithheld = withholdsOperatorFacts(operatorFactsTurn);
+    const memoryNotesWithheld = withholdsMemoryNotes(operatorFactsTurn);
 
     // Player One identity and platform knowledge are in the
     // `system-knowledge` skill (hinted on main by default) and referenced from
@@ -413,7 +416,7 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
       }
     }
     const diskSafeguardSkillPrompt = diskSafeguardSkillEntry ? buildForceLoadedSection([diskSafeguardSkillEntry]) : "";
-    const primaryMemoryReadSection = await buildPrimaryMemoryReadSection(agentId);
+    const primaryMemoryReadSection = memoryNotesWithheld ? "" : await buildPrimaryMemoryReadSection(agentId);
 
     // The zone the agent gives the operator local times in: the card's, else
     // the browser's marked as a hint, never this host's. It changes only when
@@ -449,20 +452,14 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
       // cached base (#867; the tail's rule is spelled out below). So do the
       // open operator questions, which come and go with each question, and
       // the open todo count, which moves as items close.
-      const diskSafeguardTail = [
-        openTodosLine,
-        openOperatorQuestionsSection,
-        heldOperatorQuestionsSection,
-        diskSafeguardDirective,
-        diskSafeguardSkillPrompt,
-      ]
-        .filter(Boolean)
-        .join("\n\n");
+      const rulesTail = [openTodosLine, diskSafeguardDirective, diskSafeguardSkillPrompt].filter(Boolean).join("\n\n");
+      const quotedTail = [openOperatorQuestionsSection, heldOperatorQuestionsSection].filter(Boolean).join("\n\n");
       return {
         systemPrompt: joinPromptSections([hostRulesRun, updateGateDirective, customBase]),
         appendFinalSystemContext:
           joinPromptSections([operatorTimeZoneLine, promptFileRun(primaryMemoryReadSection)]) || undefined,
-        ...(diskSafeguardTail ? { appendTrailingModelContext: diskSafeguardTail } : {}),
+        ...(rulesTail ? { appendTrailingModelContext: rulesTail } : {}),
+        ...(quotedTail ? { appendTrailingQuotedContext: quotedTail } : {}),
       };
     }
 
@@ -623,8 +620,9 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
     // The operator, from their card, straight after ROLE.md: the notes for
     // a non-sandboxed agent in the operator's own chats, the name alone for a
     // sandboxed agent and in a chat somebody on another instance started, and
-    // omitted altogether (alongside MEMORY.md) in an unconfirmed telephony PIN
-    // holding chat until the PIN is confirmed (T-1213).
+    // omitted altogether in an unconfirmed telephony PIN holding chat until the
+    // PIN is confirmed (T-1213). The memory notes have their own rule beside it
+    // (`withholdsMemoryNotes`).
     const holdingPinUnconfirmed = isUnconfirmedPinHoldingSession(sessionKey);
     const operatorBlock =
       promptBlocks.operatorCard && !holdingPinUnconfirmed
@@ -637,7 +635,7 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
       workspaceDir,
       rendersHierarchy,
       operatorBlock,
-      omitMemoryFile: holdingPinUnconfirmed,
+      omitMemoryFile: memoryNotesWithheld,
     });
     subStages.push(`bootstrap=${Date.now() - tBootstrap}ms`);
 
@@ -727,7 +725,7 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
     // between attempts of a single turn. (The Sidekick lines rode here until
     // 2026-09-24. Re-created after the newest message on every call, they read
     // as news every time and derailed a helper, so they are now transcript
-    // entries written when they change: `sidekick-lines.ts`, #810.) They ride `appendTrailingModelContext`, which
+    // entries written when they change: `sidekick-lines.ts`, #810.) They ride the tail, which
     // lands after the final cache breakpoint as a hidden per-turn entry, so the
     // model still reads what is attached RIGHT NOW on every turn while a
     // transition costs only its own tokens (operator ruling 2026-09-11 -- the
@@ -750,36 +748,49 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
     // block, interrupts that exist only while an ask is open or an upload is
     // fresh. A change near the head leaves a provider almost nothing of the
     // prefix to reuse.
-    const volatileModelContext = [
-      componentVersionsSection,
-      surfaceContext,
-      conversationModeContext,
-      hostedTurnContext,
-      openTabsContext,
-      sharedContext,
-    ]
-      .filter(Boolean)
-      .join("\n\n");
-    const buildTrailingModelContext = (jobContextText?: string): string | undefined =>
-      // The interrupts go last, the loop-break warning last of all: the
-      // closest thing to the model's next token is where an interrupt belongs.
-      // PENDING_FLOW_ASKS and UPLOADED_FILES (which tells the agent to load
-      // the attachment skill: force-loading it moved the cached prompt), then
-      // the disk safeguard's directive and the skill it names.
-      [
-        volatileModelContext,
+    //
+    // The tail is two texts, each written as a copy of its own. Whatever
+    // quotes somebody (a tab's title, a share's names, a flow's or a chat's
+    // question, a file's name, a job's own files) goes in the first, which is
+    // always sent in the user role. The runtime's rules go in the second,
+    // which some providers take in a system role. A section that quotes
+    // anything belongs in the first.
+    const buildTrailingContext = (
+      jobContextText?: string,
+    ): Pick<PluginHookBeforePromptBuildResult, "appendTrailingModelContext" | "appendTrailingQuotedContext"> => {
+      const quoted = [
+        surfaceContext,
+        openTabsContext,
+        sharedContext,
         jobContextText,
-        openTodosLine,
+        // The interrupts last. UPLOADED_FILES tells the agent to load the
+        // attachment skill: force-loading it moved the cached prompt.
         pendingFlowAsksSection,
         openOperatorQuestionsSection,
         heldOperatorQuestionsSection,
         largeUploadSection,
+      ]
+        .filter(Boolean)
+        .join("\n\n");
+      const rules = [
+        componentVersionsSection,
+        conversationModeContext,
+        hostedTurnContext,
+        openTodosLine,
+        // The disk safeguard's directive and the skill it names, and the
+        // loop-break warning last of all: the closest thing to the model's
+        // next token is where an interrupt belongs.
         diskSafeguardDirective,
         diskSafeguardSkillTail,
         notFoundWarning,
       ]
         .filter(Boolean)
-        .join("\n\n") || undefined;
+        .join("\n\n");
+      return {
+        ...(rules ? { appendTrailingModelContext: rules } : {}),
+        ...(quoted ? { appendTrailingQuotedContext: quoted } : {}),
+      };
+    };
 
     // The skills blocks are runs of file blocks; the directives and the
 
@@ -810,7 +821,7 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
     // changes between the turns of one session, and anything in the system
     // block that moves invalidates the whole message cache behind it (both
     // providers cache tools -> system -> messages). They ride
-    // `appendTrailingModelContext` instead -- the model-bound message tail,
+    // the model-bound message tail instead (`buildTrailingContext`),
     // after the cache breakpoint. #631, and the ruling of 2026-09-11.
     const buildFinalSystemContext = (extraStaticContext?: string): string | undefined => {
       const sections: PromptSection[] = [
@@ -872,12 +883,11 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
     if (!isOrchestrationAgent(agentId)) {
       logPromptSubStages();
       // No job context on this path -- the volatile block is the whole tail.
-      const trailingModelContext = buildTrailingModelContext();
       return {
         systemPrompt: buildSharedSystemPrompt(),
         // Sandbox KNOWLEDGE is static for the turn, so it stays cached here.
         appendFinalSystemContext: buildFinalSystemContext(sandboxKnowledge || undefined),
-        ...(trailingModelContext ? { appendTrailingModelContext: trailingModelContext } : {}),
+        ...buildTrailingContext(),
       };
     }
 
@@ -892,12 +902,11 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
 
     logPromptSubStages();
 
-    const trailingModelContext = buildTrailingModelContext(jobContext?.appendSystemContext?.trim());
     return {
       systemPrompt: buildSharedSystemPrompt(),
       // Sandbox KNOWLEDGE is static for the turn, so it stays cached here.
       appendFinalSystemContext: buildFinalSystemContext(sandboxKnowledge || undefined),
-      ...(trailingModelContext ? { appendTrailingModelContext: trailingModelContext } : {}),
+      ...buildTrailingContext(jobContext?.appendSystemContext?.trim()),
     };
   };
 }

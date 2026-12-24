@@ -1,4 +1,6 @@
 import { isA2aPeerSendRecord } from "../a2a/conversation/peer-send.js";
+import { extractInboundSenderLabel } from "../auto-reply/reply/strip-inbound-meta.js";
+import { TELEPHONY_SENDER_NAME } from "../voice/telephony/caller-name.js";
 import { localSourceModelMarker, normalizeInputProvenance, readFlowInputSource } from "./input-provenance.js";
 import {
   buildRemoteAuthorModelMarker,
@@ -56,7 +58,9 @@ export type UserSpeakerKind =
   | "other_agent"
   | "remote_peer"
   | "app"
-  | "flow";
+  | "flow"
+  /** Someone on a phone call: the caller block `buildCallerTurn` writes heads the row, or its label was read off it. */
+  | "phone_caller";
 
 /**
  * The user kinds whose words come from outside this instance's people and
@@ -64,7 +68,39 @@ export type UserSpeakerKind =
  * API, a flow (which can carry a webhook's or a visitor's text). Readers show
  * them fenced as untrusted, search and history alike (review of A3, round 2, S3).
  */
-export const STRANGER_USER_SPEAKER_KINDS: ReadonlySet<UserSpeakerKind> = new Set(["remote_peer", "app", "flow"]);
+export const STRANGER_USER_SPEAKER_KINDS: ReadonlySet<UserSpeakerKind> = new Set([
+  "remote_peer",
+  "app",
+  "flow",
+  "phone_caller",
+]);
+
+/** The text of a user row: its string content, or its text blocks joined. */
+function userRowText(record: Record<string, unknown>): string {
+  const content = record.content;
+  if (typeof content === "string") {
+    return content;
+  }
+  if (!Array.isArray(content)) {
+    return "";
+  }
+  return content
+    .map((block) => (block && typeof block === "object" && typeof block.text === "string" ? block.text : ""))
+    .join("\n");
+}
+
+/**
+ * The caller's label when the row is a phone caller's words (`voice/telephony/caller-turn.ts`): `Caller`, or
+ * `Caller (<number>)`. A call after the owner's PIN is stored the same way, so it reads as a caller too. A page of
+ * history no longer holds the block: it is stripped and its label kept as `senderLabel` (`gateway/chat-sanitize.ts`).
+ */
+function phoneCallerLabel(record: Record<string, unknown>): string | undefined {
+  const stamped = typeof record.senderLabel === "string" ? record.senderLabel.trim() : "";
+  const label = stamped || extractInboundSenderLabel(userRowText(record));
+  return label && (label === TELEPHONY_SENDER_NAME || label.startsWith(`${TELEPHONY_SENDER_NAME} (`))
+    ? label
+    : undefined;
+}
 
 /** One classification for both the kind and the label, so the two cannot disagree. */
 function classifyUserSpeaker(record: Record<string, unknown>): { kind: UserSpeakerKind; label: string } {
@@ -95,6 +131,10 @@ function classifyUserSpeaker(record: Record<string, unknown>): { kind: UserSpeak
         ? "Agent, sent to the other side"
         : `Agent, sent to agent ${JSON.stringify(teamChat.toAgentId)}`,
     };
+  }
+  const caller = phoneCallerLabel(record);
+  if (caller) {
+    return { kind: "phone_caller", label: `${caller}, on the phone` };
   }
   if (provenance?.localAuthor?.kind === "owner") {
     return { kind: "owner", label: unbracketed(OWNER_PRIVATE_AUTHOR_MODEL_MARKER) };

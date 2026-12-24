@@ -38,6 +38,15 @@ export function rejectNonOwnerCommand(params: HandleCommandsParams, commandLabel
   return { shouldContinue: false };
 }
 
+/** For a command that starts Arc's own model: gives a message only the chat's coding harness may answer to it. */
+export function handCommandToHarness(params: Pick<HandleCommandsParams, "opts">): CommandHandlerResult | null {
+  if (!params.opts?.onHandToHarness) {
+    return null;
+  }
+  params.opts.onHandToHarness();
+  return { shouldContinue: false };
+}
+
 type GatewayClientScopeGate = {
   label: string;
   allowedScopes: string[];

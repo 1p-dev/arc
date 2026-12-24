@@ -62,6 +62,20 @@ describe("whether a harness agent's session can run on its paired computer", () 
     }
   });
 
+  it("refuses folder reach for an ordinary agent without naming a non-existent agent-page toggle", () => {
+    const verdict = check({
+      definition: ANTIGRAVITY_HARNESS,
+      computer: { ...folder, ordinaryAgent: true },
+    });
+    expect(verdict.ok).toBe(false);
+    if (!verdict.ok) {
+      expect(verdict.error).toContain("without a sandbox");
+      expect(verdict.error).toContain("Ask another agent in one of your chats");
+      expect(verdict.error).toContain("approve the access card there once");
+      expect(verdict.error).not.toContain("on its page");
+    }
+  });
+
   it("refuses Windows for harnesses that do not run on Windows yet, whatever the reach", () => {
     for (const platform of ["win32", "Windows 11"]) {
       const verdict = check({ computer, facts: { ...LINUX, platform } });

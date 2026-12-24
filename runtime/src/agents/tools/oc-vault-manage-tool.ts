@@ -1,4 +1,4 @@
-import { cancelOperatorRequestByDedupeKey } from "../../channels/operator/registry.js";
+import { cancelOperatorRequestByDedupeKey, VAULT_DECISION_CANCEL_REASONS } from "../../channels/operator/registry.js";
 import {
   createVaultOperatorContext,
   isVaultManagementSurfaceAllowed,
@@ -542,7 +542,10 @@ export function createOcVaultManageTool(context: VaultToolContext, dependencies:
           // better than an unwound approval.
           await cancelOperatorRequestByDedupeKey({
             dedupeKey: `vault-access:${requestId}`,
-            reason: `access_request_${decision}`,
+            reason:
+              decision === "approve"
+                ? VAULT_DECISION_CANCEL_REASONS.accessApprove
+                : VAULT_DECISION_CANCEL_REASONS.accessDeny,
           }).catch(() => undefined);
           return jsonResult({ ok: true, request });
         }
@@ -618,7 +621,10 @@ export function createOcVaultManageTool(context: VaultToolContext, dependencies:
           // decision gives above.
           await cancelOperatorRequestByDedupeKey({
             dedupeKey: `vault-capability:${requestId}`,
-            reason: `capability_request_${decision}`,
+            reason:
+              decision === "approve"
+                ? VAULT_DECISION_CANCEL_REASONS.capabilityApprove
+                : VAULT_DECISION_CANCEL_REASONS.capabilityDeny,
           }).catch(() => undefined);
           return jsonResult({ ok: true, request });
         }

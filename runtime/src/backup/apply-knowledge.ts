@@ -21,6 +21,7 @@ import { textFromUnknown } from "../shared/unknown-text.js";
 import { upsertRow } from "./apply-entities.js";
 import { assertUnder, mappedId, mergeDirWithUndo, readJsonFromStaging } from "./apply-fs.js";
 import type { EntityApplier } from "./apply-types.js";
+import { withMappedAgentLinks } from "./contact-list-agent-links.js";
 import { restoreContactListPictures } from "./contact-list-pictures.js";
 import { isSafeRelativePath } from "./full-contracts.js";
 import {
@@ -28,8 +29,10 @@ import {
   isOutsideArchiveOrigin,
   resolveImportedAutomationOrigin,
 } from "./import-origin.js";
+import { quoteIdentifier } from "./instance-databases.js";
 import { flowArchiveSegment } from "./pack.js";
 import { assertNoSymlinkBelow } from "./restore-roots.js";
+import { quotedRowColumns } from "./row-columns.js";
 import { getScheduledTaskAdapter, type PortableScheduledTask } from "./scheduled-task-adapter.js";
 
 // ---------------------------------------------------------------------------
@@ -231,10 +234,6 @@ function readContactsTableColumns(db: ReturnType<typeof getDb>): readonly TableC
   }));
 }
 
-function quoteColumnName(name: string): string {
-  return name === "order" ? `"order"` : name;
-}
-
 /**
  * Upsert a contact row in place without firing `ON DELETE CASCADE` on child tables
  * (`contact_modes`, `contact_active_modes`), while still matching `INSERT OR REPLACE`
@@ -251,12 +250,12 @@ function upsertContactRowPreservingChildren(
     return;
   }
   const keySet = new Set(keys);
-  const quoted = keys.map(quoteColumnName);
+  const quoted = quotedRowColumns("contacts", row, new Set(tableColumns.map((col) => col.name)));
   const placeholders = keys.map(() => "?").join(", ");
   const updates = tableColumns
     .filter((col) => col.name !== "id")
     .map((col) => {
-      const q = quoteColumnName(col.name);
+      const q = quoteIdentifier(col.name);
       return keySet.has(col.name) ? `${q} = excluded.${q}` : `${q} = ${col.dflt_value ?? "NULL"}`;
     });
   const values = keys.map((k) => row[k]);
@@ -281,10 +280,16 @@ export const contactListApplier: EntityApplier = {
       return false;
     }
     const bundleDir = `contactLists/${flowArchiveSegment(entity.id)}`;
-    const bundle = readJsonFromStaging<ContactListBundle>(ctx.stagingDir, `${bundleDir}/bundle.json`);
-    if (textFromUnknown(bundle.list.id ?? "") !== entity.id) {
+    const archived = readJsonFromStaging<ContactListBundle>(ctx.stagingDir, `${bundleDir}/bundle.json`);
+    if (textFromUnknown(archived.list.id ?? "") !== entity.id) {
       throw new Error(`contact list id mismatch: ${entity.id}`);
     }
+    // Before the protected cards are left out, so a card mapped onto a
+    // protected agent is one of them.
+    const bundle: ContactListBundle =
+      targetId === MAIN_CONTACT_LIST_ID
+        ? { ...archived, channels: withMappedAgentLinks(archived.channels, ctx) }
+        : archived;
     const db = getDb();
     const { contacts, channels, keptCardId, keptChannelIds } = withoutProtectedAgentCards(db, targetId, bundle);
     const contactIdMap = new Map<string, string>();

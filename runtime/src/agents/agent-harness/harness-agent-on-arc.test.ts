@@ -318,4 +318,143 @@ describe("Commit 7: harness agent running natively on Arc (harness=arc)", () => 
     );
     expect(acpRefused.kind).toBe("refused");
   });
+
+  it("refuses Arc starts, eligibility, native session authority, and resume for a read-only harness agent while keeping folder-reach agents allowed", async () => {
+    const store = makeStore({
+      "anthropic:sub": { type: "oauth", provider: "anthropic", access: "tok", expires: Date.now() + 3600_000 },
+    });
+    saveAuthProfileStore(store);
+
+    const project = createProject({ name: "Read-Only Arc Check" });
+    writeAccountPool({
+      id: "arc-pool",
+      name: "Arc Pool",
+      isDefault: false,
+      strategy: { kind: "inherit" },
+      accountOrder: ["anthropic:sub"],
+      allowedHarnesses: ["arc", "claude"],
+    });
+    updateProject(project.id, { defaultPoolId: "arc-pool", allowedPools: ["arc-pool"] });
+    writeRoutingTable({
+      rules: [
+        {
+          id: "rule-proj-arc",
+          when: [{ provider: "project", value: project.id }],
+          use: { models: ["anthropic/claude-opus-4-6[harness=arc]"] },
+        },
+      ],
+    });
+
+    // Default (folder) harness agent starts and runs on Arc as before.
+    const folderStart = await resolveSessionStartTarget(
+      { agentId: "coder-a", cfg, poolScope: { projectId: project.id }, requestedHarness: "arc", store },
+      { familyHarnessesOf: () => ["claude"] },
+    );
+    expect(folderStart.kind).toBe("native");
+
+    const nativeKey = "agent:coder-a:chat:44444444-4444-4444-8444-444444444444";
+    setSessionProjectId(nativeKey, project.id);
+    const openedWhileFolder = await openHarnessAgentChat(
+      { cfg, sessionKey: nativeKey, readEntry: () => undefined, byPerson: true, requestedHarness: "arc" },
+      { initialize: async () => {}, store },
+    );
+    expect(openedWhileFolder).toEqual({ kind: "opened" });
+    const storePath = resolveStorePath(cfg.session?.store, { agentId: "coder-a" });
+    const savedRow = SessionStore.get(storePath, nativeKey);
+
+    // Switch the agent to read-only (mayChange: "nothing").
+    await setAgentHarness({ ...defaultAgentHarnessRow("coder-a", "claude"), readOnly: true });
+
+    // Explicit runOn: "arc" is refused with the coding app and setting to choose instead.
+    const explicitDenied = await resolveSessionStartTarget(
+      { agentId: "coder-a", cfg, poolScope: { projectId: project.id }, requestedHarness: "arc", store },
+      { familyHarnessesOf: () => ["claude"] },
+    );
+    expect(explicitDenied).toMatchObject({ kind: "refused", code: "harness_read_only_unsupported" });
+    if (explicitDenied.kind === "refused") {
+      expect(explicitDenied.error).toContain("coder-a");
+      expect(explicitDenied.error).toContain("change nothing");
+      expect(explicitDenied.error).toContain("Claude Code");
+      expect(explicitDenied.error).toContain("What it may change");
+      expect(explicitDenied.error).toContain("Its folder");
+    }
+
+    // Routing rule with only [harness=arc] is refused; a fallback coding-harness entry is chosen instead.
+    const routedOnlyArc = await resolveSessionStartTarget(
+      {
+        agentId: "coder-a",
+        cfg,
+        poolScope: { projectId: project.id },
+        routingEntries: ["anthropic/claude-opus-4-6[harness=arc]"],
+        store,
+      },
+      { familyHarnessesOf: () => ["claude"] },
+    );
+    expect(routedOnlyArc).toMatchObject({ kind: "refused", code: "harness_read_only_unsupported" });
+
+    const routedFallback = await resolveSessionStartTarget(
+      {
+        agentId: "coder-a",
+        cfg,
+        poolScope: { projectId: project.id },
+        routingEntries: ["anthropic/claude-opus-4-6[harness=arc]", "anthropic/claude-opus-4-6[harness=claude]"],
+        store,
+      },
+      { familyHarnessesOf: () => ["claude"] },
+    );
+    expect(routedFallback.kind).toBe("target");
+    if (routedFallback.kind === "target") {
+      expect(routedFallback.target.harness).toBe("claude");
+    }
+
+    // Run on eligibility marks Arc ineligible with the same code and message.
+    const eligible = eligibleHarnessesForEntry(
+      { cfg, agentId: "coder-a", projectId: project.id, entry: "anthropic/claude-opus-4-6", store },
+      { familyHarnessesOf: () => ["claude"] },
+    );
+    const arcOption = eligible.harnesses.find((h) => h.harness === "arc");
+    expect(arcOption).toMatchObject({ eligible: false, code: "harness_read_only_unsupported" });
+    expect(arcOption?.reason).toContain("Claude Code");
+    expect(arcOption?.reason).toContain("Its folder");
+
+    // Opening a new Arc chat via openHarnessAgentChat is refused for both explicit runOn and a [harness=arc] rule.
+    const freshKey = "agent:coder-a:chat:55555555-5555-4555-8555-555555555555";
+    setSessionProjectId(freshKey, project.id);
+    for (const req of [{ requestedHarness: "arc" as const }, {}]) {
+      const refusedOpen = await openHarnessAgentChat(
+        { cfg, sessionKey: freshKey, readEntry: () => undefined, byPerson: true, ...req },
+        { initialize: async () => {}, store },
+      );
+      expect(refusedOpen.kind).toBe("refused");
+      if (refusedOpen.kind === "refused") {
+        expect(refusedOpen.message).toContain("change nothing");
+        expect(refusedOpen.message).toContain("Claude Code");
+        expect(refusedOpen.message).toContain("Its folder");
+      }
+    }
+
+    // Resuming an existing native Arc chat after the agent becomes read-only is refused too.
+    const refusedResume = await openHarnessAgentChat(
+      { cfg, sessionKey: nativeKey, readEntry: () => savedRow, byPerson: true },
+      { initialize: async () => {}, store },
+    );
+    expect(refusedResume.kind).toBe("refused");
+    if (refusedResume.kind === "refused") {
+      expect(refusedResume.message).toContain("change nothing");
+      expect(refusedResume.message).toContain("Claude Code");
+      expect(refusedResume.message).toContain("Open a new chat.");
+    }
+
+    // Native session authority refuses the native target row while read-only, and allows it once back on folder.
+    expect(harnessSessionKeyAuthority({ sessionKey: nativeKey, entry: savedRow, agentId: "coder-a", cfg })).toBe(
+      "refused",
+    );
+    expect(isAuthorizedSessionAgent({ cfg, sessionKey: nativeKey, entry: savedRow })).toBe(false);
+
+    await setAgentHarness(defaultAgentHarnessRow("coder-a", "claude"));
+    expect(harnessSessionKeyAuthority({ sessionKey: nativeKey, entry: savedRow, agentId: "coder-a", cfg })).toBe(
+      "not_a_harness_key",
+    );
+    expect(isAuthorizedSessionAgent({ cfg, sessionKey: nativeKey, entry: savedRow })).toBe(true);
+  });
 });

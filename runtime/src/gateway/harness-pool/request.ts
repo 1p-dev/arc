@@ -8,13 +8,14 @@
 import { DEFAULT_ACCOUNT_POOL_ID, readAccountPool } from "../../agents/routing/pools-store.js";
 import { phraseCanBill } from "../../canon/billing-phrase.js";
 import { harnessDefinitionOf } from "../../canon/harnesses/index.js";
-import type {
-  HarnessBindingRequestChange,
-  HarnessPoolRequestChange,
+import {
+  HARNESS_DEFAULT_MACHINE_REMOVED_REASON,
+  type HarnessBindingRequestChange,
+  type HarnessPoolRequestChange,
 } from "../../canon/permission-requests-harness-pool.js";
 import { loadConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
-import { PermissionRequestStaleError } from "../../permission-requests/registry.js";
+import { PermissionRequestStaleError, type PermissionRequestApplied } from "../../permission-requests/registry.js";
 import { defaultHarnessPoolEditDeps, editHarnessPool, type HarnessPoolEditDeps } from "./edits.js";
 import { HARNESS_POOL_OTHER_PROJECT_CODE } from "./other-pools.js";
 import { writeHarnessBinding, type HarnessBoundPoolDeps } from "./pool-binding.js";
@@ -73,19 +74,30 @@ export type ApplyHarnessBindingDeps = Pick<HarnessBoundPoolDeps, "readRecord" | 
 export function applyHarnessBindingRequest(
   change: HarnessBindingRequestChange,
   deps: ApplyHarnessBindingDeps = {},
-): void {
+): PermissionRequestApplied {
   const definition = harnessDefinitionOf(change.harness);
   if (!definition) {
     throw new Error(`Nothing was changed: Arc defines no harness ${change.harness}.`);
   }
+  const hadLegacyDefaultMachine =
+    "defaultMachineId" in change && (change as Record<string, unknown>).defaultMachineId !== undefined;
+  const hasEffectiveChange =
+    change.poolId !== undefined || change.routingProfile !== undefined || change.quotaHoldPercent !== undefined;
+  if (!hasEffectiveChange) {
+    log.debug(`evt=harness-binding-noop harness=${change.harness} reason=default-machine-removed by=card`);
+    return {
+      outcomeData: {
+        noOp: true,
+        reason: HARNESS_DEFAULT_MACHINE_REMOVED_REASON,
+      },
+    };
+  }
+  if (hadLegacyDefaultMachine) {
+    log.debug(`evt=harness-default-machine-ignored harness=${change.harness} via=card reason=removed`);
+  }
   if (change.poolId !== undefined && definition.transportMode !== "endpoint-routed") {
     throw new Error(
       `Nothing was changed: ${definition.displayName} runs in machine-signed-in mode and cannot bind to an account pool.`,
-    );
-  }
-  if (change.defaultMachineId !== undefined && definition.transportMode !== "machine-signed-in") {
-    throw new Error(
-      `Nothing was changed: ${definition.displayName} runs in endpoint-routed mode and does not use defaultMachineId.`,
     );
   }
   if (change.quotaHoldPercent !== undefined && definition.transportMode !== "machine-signed-in") {
@@ -114,12 +126,12 @@ export function applyHarnessBindingRequest(
     {
       ...(change.poolId !== undefined ? { poolId: change.poolId } : {}),
       ...(change.routingProfile !== undefined ? { routingProfile: change.routingProfile } : {}),
-      ...(change.defaultMachineId !== undefined ? { defaultMachineId: change.defaultMachineId } : {}),
       ...(change.quotaHoldPercent !== undefined ? { quotaHoldPercent: change.quotaHoldPercent } : {}),
     },
     deps,
   );
   log.info(
-    `evt=harness-binding-set harness=${change.harness} mode=${definition.transportMode} pool=${updated.poolId ?? "-"} profile=${updated.routingProfile ?? "-"} machine=${updated.defaultMachineId ?? "-"} quotaHoldPercent=${updated.quotaHoldPercent ?? "default"} by=card`,
+    `evt=harness-binding-set harness=${change.harness} mode=${definition.transportMode} pool=${updated.poolId ?? "-"} profile=${updated.routingProfile ?? "-"} quotaHoldPercent=${updated.quotaHoldPercent ?? "default"} by=card`,
   );
+  return undefined;
 }

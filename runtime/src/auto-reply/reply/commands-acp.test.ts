@@ -1309,6 +1309,78 @@ describe("/acp command", () => {
     expect(setCwd?.reply?.text).toContain("Updated ACP cwd");
   });
 
+  it.each(["/acp model", "/acp set model", "/acp set MODEL"])(
+    "refuses an account named with %s, writes nothing, and ends with the command that sets the model",
+    async (command) => {
+      mockBoundThreadSession();
+
+      const result = await handleAcpCommand(
+        createOperatorParams(`${command} openai-codex/gpt-5.4@openai-codex:work ${defaultAcpSessionKey}`),
+        true,
+      );
+
+      expect(result?.shouldContinue).toBe(false);
+      expect(result?.reply?.text).toBe(
+        `Nothing was changed: a chat on Codex can't be set to one account. Its accounts come from its account pool (Admin, Harnesses). To change only the model, send ${command} openai-codex/gpt-5.4 ${defaultAcpSessionKey}`,
+      );
+      expect(hoisted.setConfigOptionMock).not.toHaveBeenCalled();
+      expect(hoisted.upsertAcpSessionMetaMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it("reads the chat under the key the session manager writes to when an account is named", async () => {
+    mockSessionsResolveByKey();
+    hoisted.readAcpSessionEntryMock.mockImplementation((args: { sessionKey: string }) =>
+      args.sessionKey === "agent:codex:home" ? createAcpSessionEntry({ sessionKey: args.sessionKey }) : null,
+    );
+    const params = createOperatorParams("/acp model openai-codex/gpt-5.4@openai-codex:work agent:codex:main");
+    params.cfg = { ...baseCfg, session: { ...baseCfg.session, mainKey: "home" } };
+
+    const result = await handleAcpCommand(params, true);
+
+    expect(result?.reply?.text).toContain("a chat on Codex can't be set to one account");
+    expect(hoisted.setConfigOptionMock).not.toHaveBeenCalled();
+  });
+
+  it("leaves a chat that runs on no harness to the session manager's own refusal", async () => {
+    mockSessionsResolveByKey();
+    hoisted.setConfigOptionMock.mockRejectedValueOnce(
+      new AcpRuntimeError("ACP_SESSION_INIT_FAILED", `Session is not ACP-enabled: ${defaultAcpSessionKey}`),
+    );
+
+    const result = await handleAcpCommand(
+      createOperatorParams(`/acp model openai-codex/gpt-5.4@openai-codex:work ${defaultAcpSessionKey}`),
+      true,
+    );
+
+    expect(hoisted.setConfigOptionMock).toHaveBeenCalledTimes(1);
+    expect(result?.reply?.text).toContain("Session is not ACP-enabled");
+  });
+
+  it("sets a model whose own name ends in a date after an @", async () => {
+    mockBoundThreadSession();
+
+    const result = await handleAcpCommand(
+      createOperatorParams(`/acp model openai-codex/gpt-5.4@20260305 ${defaultAcpSessionKey}`),
+      true,
+    );
+
+    expect(hoisted.setConfigOptionMock).toHaveBeenCalledWith(
+      expect.objectContaining({ key: "model", value: "openai-codex/gpt-5.4@20260305" }),
+    );
+    expect(result?.reply?.text).toContain("Updated ACP model");
+  });
+
+  it("takes an @ in any other /acp set value as it is", async () => {
+    mockBoundThreadSession();
+
+    await handleAcpCommand(createOperatorParams(`/acp set owner team@example ${defaultAcpSessionKey}`), true);
+
+    expect(hoisted.setConfigOptionMock).toHaveBeenCalledWith(
+      expect.objectContaining({ key: "owner", value: "team@example" }),
+    );
+  });
+
   it("rejects non-absolute cwd values via ACP runtime option validation", async () => {
     mockBoundThreadSession();
 

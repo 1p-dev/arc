@@ -1524,6 +1524,7 @@ export function registerSubagentRun(params: {
   controllerSessionKey?: string;
   requesterSessionKey: string;
   requesterOrigin?: DeliveryContext;
+  answerTarget?: SubagentRunRecord["answerTarget"];
   requesterDisplayKey: string;
   task: string;
   cleanup: "delete" | "keep";
@@ -1557,6 +1558,7 @@ export function registerSubagentRun(params: {
     controllerSessionKey: params.controllerSessionKey ?? params.requesterSessionKey,
     requesterSessionKey: params.requesterSessionKey,
     requesterOrigin,
+    ...(params.answerTarget ? { answerTarget: params.answerTarget } : {}),
     requesterDisplayKey: params.requesterDisplayKey,
     task: params.task,
     cleanup: params.cleanup,

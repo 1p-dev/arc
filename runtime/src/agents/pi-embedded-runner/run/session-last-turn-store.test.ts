@@ -157,6 +157,20 @@ describe("the stored record", () => {
     expect(read).toEqual({ ok: true, fields: { provider: "anthropic", scheduledJobs: ["job-old"] }, request });
   });
 
+  it("keeps where a scheduled job's answer went, one that can't be told included", async () => {
+    for (const answerTarget of [{ channel: "telegram", to: "-1001" }, {}]) {
+      const target = store(row());
+
+      await persistSessionLastTurn(
+        { run: run({ trigger: "cron", answerTarget }), sessionIdUsed: "s-1", reply },
+        target,
+      );
+
+      const read = readStoredSessionLastTurn(target.row());
+      expect(read.ok && read.fields.answerTarget).toEqual(answerTarget);
+    }
+  });
+
   it("does not store the skills snapshot twice when it is the row's own, and reads it back from the row", () => {
     const skillsSnapshot = { prompt: "skills: alpha", skills: [{ name: "alpha" }] };
     const turn = toSessionLastTurn(run({ skillsSnapshot }));

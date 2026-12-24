@@ -1,5 +1,6 @@
-import { SIDEKICK_VAULT_SUBSTITUTE_CAP } from "../infra/sidekick-contract.js";
+import { SIDEKICK_SHELL_CAP_PREFIX, SIDEKICK_VAULT_SUBSTITUTE_CAP } from "../infra/sidekick-contract.js";
 import { logInfo } from "../logger.js";
+import { platformOf } from "../machines/platform.js";
 import { resolveShownDeviceName } from "../shared/device-name.js";
 import type { NodeListNode } from "../shared/node-list-types.js";
 import {
@@ -20,10 +21,9 @@ import { PlatformRefusalError } from "./tools/tool-refusal.js";
  * the companion substitutes them immediately before spawn (ruling 3 of
  * `private-repo/1p/plans/sidekick/sections/05-full-access.md`).
  *
- * That is only allowed for a node that declares `vault.substitute`. A node that
- * does not is refused exactly as before, because a placeholder sent to a
- * computer that cannot resolve it runs the command with a credential-shaped
- * string that is not a credential.
+ * That is only allowed for a non-Windows node that declares `vault.substitute`.
+ * Windows nodes and nodes without the capability are refused before any Vault
+ * value is resolved.
  */
 
 export const VAULT_SUBSTITUTE_CAP = SIDEKICK_VAULT_SUBSTITUTE_CAP;
@@ -51,10 +51,47 @@ export type NodeShellSecrets = {
  */
 export function nodeVaultWrapperRefusal(usedLauncher: boolean): string {
   const instead =
-    'write the reference straight into the command, or into an env value such as env: { OPENAI_API_KEY: "vault:{id}" }: the computer puts the value in just before the command starts and hides it in the output.';
+    'write the reference straight into the command, or into an env value such as env: { OPENAI_API_KEY: "vault:{id}" } (macOS and Linux computers only; on Windows, run the command on the gateway host with player-one-vault instead): the computer puts the value in just before the command starts and hides it in the output.';
   return usedLauncher
     ? `Not run: a paired computer has no player-one-vault launcher, so a command that starts with it cannot run there. Drop player-one-vault and ${instead}`
     : `Not run: vaultBinding, connectionRef and vaultImport work only on this installation's own machine, not on a paired computer. To use a secret on the computer, ${instead}`;
+}
+
+function isUnsupportedVaultShellName(raw: string | undefined): boolean {
+  const shell = raw?.trim().toLowerCase() ?? "";
+  return (
+    shell === "pwsh" || shell === "pwsh.exe" || shell === "cmd" || shell === "cmd.exe" || shell.includes("powershell")
+  );
+}
+
+export function isWindowsNodeShell(node: NodeListNode): boolean {
+  if (platformOf(node.platform) === "windows") {
+    return true;
+  }
+  if (Array.isArray(node.caps)) {
+    for (const cap of node.caps) {
+      if (typeof cap === "string" && cap.startsWith(SIDEKICK_SHELL_CAP_PREFIX)) {
+        if (isUnsupportedVaultShellName(cap.slice(SIDEKICK_SHELL_CAP_PREFIX.length))) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+export function windowsNodeVaultRefusal(computer: string): string {
+  return (
+    `exec denied: Vault references are not supported on ${computer} (Windows). ` +
+    'Run the command on the gateway host with player-one-vault (host="gateway"), or on a macOS or Linux paired computer instead.'
+  );
+}
+
+export function unsupportedNodePlatformVaultRefusal(computer: string): string {
+  return (
+    `exec denied: Vault references are only supported on macOS and Linux paired computers, and ${computer} did not report a macOS or Linux platform. ` +
+    'Run the command on the gateway host with player-one-vault (host="gateway"), or on a macOS or Linux paired computer instead.'
+  );
 }
 
 export function declaresVaultSubstitute(node: NodeListNode): boolean {
@@ -75,6 +112,7 @@ export async function prepareNodeShellSecrets(params: {
   node: NodeListNode;
   command: string;
   env?: Record<string, string>;
+  shell?: string;
   agentId?: string;
   sessionKey?: string;
   workspaceRoot: string;
@@ -84,6 +122,19 @@ export async function prepareNodeShellSecrets(params: {
     return null;
   }
   const computer = resolveShownDeviceName(params.node) ?? params.node.nodeId;
+  if (isWindowsNodeShell(params.node)) {
+    throw new PlatformRefusalError(windowsNodeVaultRefusal(computer));
+  }
+  if (isUnsupportedVaultShellName(params.shell)) {
+    throw new PlatformRefusalError(
+      `exec denied: Vault references are not supported with shell "${params.shell?.trim()}" on ${computer}. ` +
+        'Run the command in bash, zsh, or sh on a macOS or Linux paired computer, or on the gateway host with player-one-vault (host="gateway").',
+    );
+  }
+  const platform = platformOf(params.node.platform);
+  if (platform !== "macos" && platform !== "linux") {
+    throw new PlatformRefusalError(unsupportedNodePlatformVaultRefusal(computer));
+  }
   if (!declaresVaultSubstitute(params.node)) {
     throw new PlatformRefusalError(
       `exec denied: ${computer} does not offer Vault substitution, so the reference would reach the command as literal text. ` +

@@ -1,5 +1,6 @@
 import path from "node:path";
 import { ensureMediaDir, saveMediaBuffer } from "../../media/store.js";
+import { markBrowserActionStep, noteBrowserActionTab } from "../action-steps.js";
 import { captureScreenshot, snapshotAria } from "../cdp.js";
 import {
   evaluateChromeMcpScript,
@@ -393,7 +394,11 @@ export function registerBrowserAgentSnapshotRoutes(app: BrowserRouteRegistrar, c
     });
 
     try {
+      // Snapshot resolves its own tab, outside withRouteTabContext: mark the same steps for the watchdog's line.
+      markBrowserActionStep("tab");
       const tab = await profileCtx.ensureTabAvailable(targetId || undefined);
+      noteBrowserActionTab(tab.targetId);
+      markBrowserActionStep("action");
       if ((plan.labels || plan.mode === "efficient") && plan.format === "aria") {
         return jsonError(res, 400, "labels/mode=efficient require format=ai");
       }

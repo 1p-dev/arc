@@ -19,7 +19,7 @@ import {
   type InboxOptionFromCard,
 } from "./entry-fields.js";
 import { currentTurnCarriesOperatorAuthority, type HeldAnswerOwnerContext } from "./operator-turn-authority.js";
-import { asksForAnswer, quietReminderDelayMs } from "./question.js";
+import { asksForAnswer, isQuestionExpiry, quietReminderDelayMs } from "./question.js";
 import {
   cancelOperatorRequest,
   closeOperatorRequest,
@@ -108,8 +108,15 @@ function isUnreadInfoEntry(request: OperatorRequest): boolean {
   );
 }
 
-/** Why an info entry can no longer be changed: the operator read or dismissed it. */
+/**
+ * Why an info entry can no longer be changed: a chat closed it, or the operator
+ * read or dismissed it. Closing also stamps the read time, so the status is
+ * asked first.
+ */
 function infoSettledFailure(request: OperatorRequest): OwnQuestionFailure {
+  if (request.status === "closed") {
+    return closedFailure(request) ?? { ok: false, error: "already_closed" };
+  }
   return request.status === "dismissed"
     ? { ok: false, error: "already_dismissed" }
     : { ok: false, error: "already_read" };
@@ -146,6 +153,11 @@ export function closedFailure(request: OperatorRequest): OwnQuestionFailure | un
     ...(request.status === "answered" ? { answer: request.answer, answeredVia: request.answeredVia } : {}),
     ...(request.status === "closed" && request.outcome ? { outcome: request.outcome } : {}),
   };
+}
+
+/** Why an entry that is already settled cannot be acted on, whichever kind it is. */
+function settledEntryFailure(request: OperatorRequest): OwnQuestionFailure | undefined {
+  return isInfoEntry(request) && request.status !== "pending" ? infoSettledFailure(request) : closedFailure(request);
 }
 
 export const NOT_FOUND: OwnQuestionFailure = { ok: false, error: "not_found" };
@@ -222,7 +234,9 @@ export async function withdrawOwnQuestion(params: {
 /**
  * Close an entry owned by this chat (a pending question or an unread info entry)
  * with an outcome line. Delivers a `closed` turn to `replyTo` when `replyTo` is
- * a different session; skips self-echo when closing from `replyTo` itself.
+ * a different session; skips self-echo when closing from `replyTo` itself. An
+ * information entry the operator has read or dismissed is settled already, and
+ * says which.
  */
 export async function closeOwnEntry(params: {
   requestId: string;
@@ -234,7 +248,7 @@ export async function closeOwnEntry(params: {
     return NOT_FOUND;
   }
   if (request.status !== "pending" && !request.unread) {
-    return closedFailure(request) ?? { ok: false, error: `already_${request.status}` };
+    return settledEntryFailure(request) ?? { ok: false, error: `already_${request.status}` };
   }
   const outcome = params.outcome.trim();
   if (!outcome) {
@@ -248,7 +262,7 @@ export async function closeOwnEntry(params: {
     closedBySessionKey: params.sessionKey.trim(),
   });
   if (!result.ok) {
-    const settled = result.request && result.request.status !== "pending" ? closedFailure(result.request) : undefined;
+    const settled = result.request ? settledEntryFailure(result.request) : undefined;
     return settled ?? { ok: false, error: result.error ?? "not_closed" };
   }
   return { ok: true, outcome };
@@ -331,7 +345,8 @@ export async function answerOwnQuestionHere(params: {
  * after copies have reached channels: delivered copies are edited in place
  * where the channel supports `canUpdate` and left as-is elsewhere. Once the
  * operator has read or dismissed an information entry it answers
- * `already_read` or `already_dismissed`.
+ * `already_read` or `already_dismissed`, and `already_closed` once a chat has
+ * closed it.
  */
 export function updateOwnQuestion(params: {
   requestId: string;
@@ -348,28 +363,33 @@ export function updateOwnQuestion(params: {
   people?: string[];
   optionEffects?: Record<string, string>;
   tags?: readonly string[];
+  /** How long the question stays open from now, in place of the time it had left. */
+  expiresInMs?: number;
   /** Test seam for `replyTo` session-tree authority checks. */
   canReplyToSession?: (askingSessionKey: string, replyToSessionKey: string) => boolean;
   /** Test seam for looking up `ui_show` body cards for choice lifting. */
   getBodyCard?: (uiId: string) => InboxBodyCardSnapshot | null;
-}): OwnQuestionResult<{ revision?: number; warnings?: string[] }> {
+}): OwnQuestionResult<{ revision?: number; expiresAt?: string; warnings?: string[] }> {
   const request = getOwnEntry(params.requestId, params.sessionKey);
   if (!request) {
     return NOT_FOUND;
   }
   const unreadInfo = isUnreadInfoEntry(request);
   if (!unreadInfo) {
-    if (isInfoEntry(request) && request.status !== "pending") {
-      return infoSettledFailure(request);
-    }
-    const closed = closedFailure(request);
-    if (closed) {
-      return closed;
+    const settled = settledEntryFailure(request);
+    if (settled) {
+      return settled;
     }
   }
   // An information entry has nothing to answer, so it takes no choices.
   if (unreadInfo && (params.options !== undefined || params.recommendation !== undefined)) {
     return { ok: false, error: "info_takes_no_choices" };
+  }
+  if (unreadInfo && params.expiresInMs !== undefined) {
+    return { ok: false, error: "info_takes_no_expiry" };
+  }
+  if (params.expiresInMs !== undefined && !isQuestionExpiry(params.expiresInMs)) {
+    return { ok: false, error: "bad_expiry" };
   }
   const question = params.question?.trim();
   if (params.question !== undefined && !question) {
@@ -465,8 +485,11 @@ export function updateOwnQuestion(params: {
       nextOptionMeta = merged.optionMeta ?? null;
     }
   }
+  const now = Date.now();
+  const expiresAt = params.expiresInMs !== undefined ? new Date(now + params.expiresInMs).toISOString() : undefined;
   const result = updateOperatorQuestionText({
     requestId: request.id,
+    ...(expiresAt !== undefined ? { deadline: expiresAt } : {}),
     ...(question ? { question } : {}),
     ...(params.context !== undefined ? { context: params.context.trim() || null } : {}),
     ...(nextOptions !== undefined ? { options: nextOptions } : {}),
@@ -482,10 +505,18 @@ export function updateOwnQuestion(params: {
     ...(validatedTags !== undefined ? { tags: validatedTags } : {}),
     ...(unreadInfo ? { allowUnreadInfo: true } : {}),
   });
+  // A sooner expiry brings a waiting reminder with it, so the question is still pushed in time to be answered.
+  if (result.ok && params.expiresInMs !== undefined && request.remindAt && !request.escalatedAt) {
+    const reminderInMs = Date.parse(request.remindAt) - now;
+    if (reminderInMs > params.expiresInMs / 2) {
+      moveOwnReminder({ requestId: request.id, sessionKey: params.sessionKey, delayMs: reminderInMs });
+    }
+  }
   return result.ok
     ? {
         ok: true,
         ...(result.revision !== undefined ? { revision: result.revision } : {}),
+        ...(expiresAt !== undefined ? { expiresAt } : {}),
         ...(optionWarnings?.length ? { warnings: optionWarnings } : {}),
       }
     : { ok: false, error: result.error ?? "not_updated", ...(result.message ? { message: result.message } : {}) };

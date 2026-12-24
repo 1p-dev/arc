@@ -39,7 +39,10 @@ export type ActivePoolReport = PoolRef & {
   exists: boolean;
   /** Who pays for the pool, in the words the cross-payer card uses (`describePoolPayer`). */
   payerSummary: string;
-  /** True when a store was unreadable on a fenced install and the pool is an empty Default Pool fence. */
+  /**
+   * True when the pool in force could not be read: an empty Default Pool fence (`exists: true`), or a named pool that is
+   * not known to be deleted (`exists: false`).
+   */
   storeUnavailableFenced?: true;
   /** What the chat would be on with no pool of its own; present only when the chat has one. */
   inheritedFallback?: PoolRef;

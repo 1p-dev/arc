@@ -8,6 +8,7 @@ import {
   userSpeakerKind,
   userSpeakerLabel,
 } from "../../sessions/message-speaker.js";
+import { PLAYED_SOUND_KEY } from "../../sessions/played-sound-key.js";
 import { isRunRefusalEntry, isTypedSystemEntry, systemEntryLabel } from "../../sessions/system-entry-reader.js";
 import { truncateUtf16Safe } from "../../utils.js";
 
@@ -193,16 +194,13 @@ export function historyMessageSpeaker(value: unknown, sessionKey?: string): Hist
   }
   // A flow's, an app's or a remote peer's words keep their name and are
   // fenced, as search fences them (round 2, S3).
-  if (STRANGER_USER_SPEAKER_KINDS.has(userSpeakerKind(message))) {
-    return { label, untrusted: true };
+  const kind = userSpeakerKind(message);
+  const external = sessionKey ? externalSenderLabel(sessionKey) : undefined;
+  // A phone caller is one only off a channel: there the label is a contact's own name, and the row is that sender's.
+  if (external && (kind === "phone_caller" || label === OPERATOR_SPEAKER_LABEL)) {
+    return { label: `${external[0].toUpperCase()}${external.slice(1)}`, untrusted: true };
   }
-  if (sessionKey && label === OPERATOR_SPEAKER_LABEL) {
-    const external = externalSenderLabel(sessionKey);
-    if (external) {
-      return { label: `${external[0].toUpperCase()}${external.slice(1)}`, untrusted: true };
-    }
-  }
-  return { label, untrusted: false };
+  return { label, untrusted: STRANGER_USER_SPEAKER_KINDS.has(kind) };
 }
 
 function isReasoningBlock(block: unknown): boolean {
@@ -285,6 +283,7 @@ function sanitizeHistoryContentBlock(block: unknown): {
   const entry = { ...(block as Record<string, unknown>) };
   let truncated = false;
   let redacted = false;
+  delete entry[PLAYED_SOUND_KEY];
   const type = typeof entry.type === "string" ? entry.type : "";
   if (typeof entry.text === "string") {
     const res = truncateHistoryText(entry.text);

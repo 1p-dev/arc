@@ -88,6 +88,7 @@
  */
 import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { revokeOrdinaryHarnessComputerConsent } from "../agent-harness/ordinary-computer-consent.js";
 import { type AgentHarnessRow, removeAgentHarness, setAgentHarness } from "../agent-harness/store.js";
 import {
   type AgentProfileChoice,
@@ -233,6 +234,13 @@ async function settleHarnessRow(agentId: string, given: NewAgentRecord, notes: s
   } catch (error) {
     log.warn(
       `the harness row an earlier agent ${agentId} may have left could not be removed: ${formatErrorMessage(error)}`,
+    );
+  }
+  try {
+    revokeOrdinaryHarnessComputerConsent({ agentId, reason: "new_agent_settled" });
+  } catch (error) {
+    log.warn(
+      `the paired-computer consent an earlier agent ${agentId} may have left could not be removed: ${formatErrorMessage(error)}`,
     );
   }
 }

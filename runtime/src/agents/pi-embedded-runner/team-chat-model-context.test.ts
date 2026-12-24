@@ -1,7 +1,9 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import { convertToLlm } from "@earendil-works/pi-coding-agent/core/messages";
 import { describe, expect, it, vi } from "vitest";
 import type { TeamChatRecord } from "../../sessions/team-chat.js";
 import { mergeConsecutiveUserMessages } from "../pi-embedded-helpers.js";
+import { formatMidTurnSteerText, MID_TURN_CUSTOM_TYPE } from "../steering.js";
 import { prepareSystemMessagesForModel } from "../system-message-context.js";
 import {
   annotateIncomingTeamChatMessagesForModel,
@@ -144,16 +146,19 @@ describe("team-chat model context", () => {
     );
   });
 
-  // The mid-turn steer writes its own attribution into its content. Marking it
-  // again gave the model the header twice.
-  it("does not mark a mid-turn envelope that already carries the header", () => {
-    const midTurn = `[Mid-turn message from agent "main" — it arrived while you were working]\n\n${MARKER}\n\nStand down`;
-    const messages = [teammateTurn(midTurn)];
+  // The mid-turn steer writes its own attribution into its content, and its
+  // record reaches this boundary as a bare user message.
+  it("does not mark a mid-turn message again", () => {
+    const midTurn = formatMidTurnSteerText("Stand down", "inter_session", "main");
+    const messages = convertToLlm([
+      { role: "custom", customType: MID_TURN_CUSTOM_TYPE, content: midTurn, display: false, timestamp: 1 },
+    ] as never) as unknown as AgentMessage[];
 
     const annotated = annotateIncomingTeamChatMessagesForModel(messages);
 
     expect(annotated).toBe(messages);
     expect(firstText(annotated[0])).toBe(midTurn);
+    expect(midTurn.split(MARKER)).toHaveLength(2);
   });
 
   // A mid-turn USER steer says the operator spoke. Labelling it teammate speech
@@ -279,7 +284,7 @@ describe("team-chat model context", () => {
   // with the turn's record. The next turn's history merges them when it loads, so the teammate's message arrives
   // holding the system entry's block first. The header goes on the teammate's own block, as it did live, and the
   // system entry's block is sent as it was (A-1125-69; the real-path proof is attempt.cache-prefix.harness.test.ts).
-  it("puts the header on the teammate's own block when the history merged a system entry into its message", () => {
+  it("puts the header on the teammate's own block when a system entry merges into its message", () => {
     const modelSwitch = {
       role: "user",
       content: "[system] System: Model switched to anthropic/claude-sonnet-5-5 by the agent.",
@@ -290,10 +295,12 @@ describe("team-chat model context", () => {
     const merged = mergeConsecutiveUserMessages(
       prepareSystemMessagesForModel([modelSwitch, teammateTurn("Reply with the single word: ready.")]),
     );
-    expect(merged).toHaveLength(1);
+    // The history keeps the two apart until the teammate's message has its header.
+    expect(merged).toHaveLength(2);
     const blocks = (merged[0] as unknown as { content: Array<{ text: string }> }).content;
 
-    const annotated = annotateIncomingTeamChatMessagesForModel(merged);
+    const annotated = mergeConsecutiveUserMessages(annotateIncomingTeamChatMessagesForModel(merged));
+    expect(annotated).toHaveLength(1);
     const sent = (annotated[0] as unknown as { content: Array<{ text: string }> }).content;
 
     expect(sent[0]?.text).toBe(blocks[0]?.text);
@@ -405,12 +412,12 @@ describe("attributing a remote peer's turn", () => {
     expect(firstText(annotated[2])).toBe(`${REMOTE_AGENT_MARKER}\n\nsecond`);
   });
 
-  it("does not mark a message that already carries the marker", () => {
-    // The mid-turn path writes the marker into the steered text itself, so a
-    // replayed steer arrives already attributed and must not be marked twice.
-    const steered = peerTurn(`${REMOTE_HUMAN_MARKER}\n\nalready attributed`, REMOTE_HUMAN);
-    const messages = [steered];
-    expect(annotateIncomingTeamChatMessagesForModel(messages)).toBe(messages);
+  it("marks a message whose own text begins with a marker, once", () => {
+    const messages = [peerTurn(`${REMOTE_HUMAN_MARKER}\n\nmy own line`, REMOTE_HUMAN)];
+    const annotated = annotateIncomingTeamChatMessagesForModel(messages);
+    expect(firstText(annotated[0])?.startsWith(`${REMOTE_HUMAN_MARKER}\n\n`)).toBe(true);
+    expect(firstText(annotated[0])?.split(REMOTE_HUMAN_MARKER)).toHaveLength(2);
+    expect(annotateIncomingTeamChatMessagesForModel(annotated)).toBe(annotated);
   });
 
   it("leaves an ordinary operator turn alone", () => {
@@ -440,7 +447,7 @@ describe("attributing a remote peer's turn", () => {
     expect(annotateIncomingTeamChatMessagesForModel(annotated, resolve)).toBe(annotated);
   });
 
-  it("leaves a peer turn with no readable author alone rather than inventing one", () => {
+  it("says a peer turn with no readable author is a peer's, and names nobody", () => {
     const messages = [
       {
         role: "user",
@@ -448,7 +455,7 @@ describe("attributing a remote peer's turn", () => {
         provenance: { kind: "remote_peer", remoteAuthor: { kind: "human" } },
       } as unknown as AgentMessage,
     ];
-    expect(annotateIncomingTeamChatMessagesForModel(messages)).toBe(messages);
+    expect(firstText(annotateIncomingTeamChatMessagesForModel(messages)[0])).toBe("[remote]\n\nping");
   });
 });
 

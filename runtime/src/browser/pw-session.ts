@@ -5,8 +5,12 @@ import type { SsrFPolicy } from "../infra/net/ssrf.js";
 import { withTimeout } from "../infra/timeout.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
+import { markBrowserActionStep } from "./action-steps.js";
 import {
   getActiveBrowserAgentProfile,
+  getAgentBrowserSessionKey,
+  getAttachedBrowserAgentProfile,
+  getBrowserAgentActivity,
   markBrowserAgentConnectionAttached,
   markBrowserAgentConnectionDetached,
 } from "./agent-activity.js";
@@ -44,6 +48,7 @@ import {
 } from "./navigation-guard.js";
 import { isSnapshotRef } from "./pw-role-snapshot.js";
 import { withPageScopedCdpClient } from "./pw-session.page-cdp.js";
+import { findRecoveryClosedTarget, rememberRecoveryClosedTargets } from "./recovery-closed-tabs.js";
 import { ensureStickySecretFieldTracker } from "./secret-fields.isolated.js";
 import {
   installStickySecretFieldTrackerInPage,
@@ -53,58 +58,6 @@ import {
 import { getVisualBrowserBackendForCdpUrl, type VisualBrowserBackend } from "./visual-browser-registry.js";
 
 const log = createSubsystemLogger("browser").child("attach");
-
-/**
- * Pages the wedged-renderer recovery closed, per browser, so the next lookup
- * of one of them says what happened instead of "tab not found" (#625).
- * Bounded both ways: a few entries per browser, forgotten after a while.
- */
-export const RECOVERY_CLOSED_TARGETS_LIMIT = 20;
-export const RECOVERY_CLOSED_TARGETS_TTL_MS = 10 * 60 * 1000;
-type RecoveryClosedTarget = { targetId: string; url: string; atMs: number };
-const recoveryClosedByCdpUrl = new Map<string, RecoveryClosedTarget[]>();
-
-function liveRecoveryClosed(cdpUrl: string, nowMs: number): RecoveryClosedTarget[] {
-  const entries = (recoveryClosedByCdpUrl.get(cdpUrl) ?? []).filter(
-    (entry) => nowMs - entry.atMs < RECOVERY_CLOSED_TARGETS_TTL_MS,
-  );
-  if (entries.length === 0) {
-    recoveryClosedByCdpUrl.delete(cdpUrl);
-  } else {
-    recoveryClosedByCdpUrl.set(cdpUrl, entries);
-  }
-  return entries;
-}
-
-export function rememberRecoveryClosedTargets(
-  cdpUrl: string,
-  targets: ReadonlyArray<{ targetId: string; url: string }>,
-  nowMs = Date.now(),
-): void {
-  if (targets.length === 0) {
-    return;
-  }
-  const key = normalizeCdpUrl(cdpUrl);
-  const entries = liveRecoveryClosed(key, nowMs).filter(
-    (entry) => !targets.some((target) => target.targetId === entry.targetId),
-  );
-  for (const target of targets) {
-    entries.push({ targetId: target.targetId, url: target.url, atMs: nowMs });
-  }
-  recoveryClosedByCdpUrl.set(key, entries.slice(-RECOVERY_CLOSED_TARGETS_LIMIT));
-}
-
-export function findRecoveryClosedTarget(
-  cdpUrl: string,
-  targetId: string,
-  nowMs = Date.now(),
-): RecoveryClosedTarget | null {
-  const wanted = targetId.trim();
-  if (!wanted) {
-    return null;
-  }
-  return liveRecoveryClosed(normalizeCdpUrl(cdpUrl), nowMs).find((entry) => entry.targetId === wanted) ?? null;
-}
 
 export function isCdpAttachTimeoutError(error: unknown): boolean {
   const message = error instanceof Error ? error.message : textFromUnknown(error ?? "");
@@ -790,26 +743,58 @@ async function findPageByTargetIdViaTargetList(pages: Page[], targetId: string, 
   return matchPageByTargetList(pages, targets, targetId);
 }
 
-async function findPageByTargetId(browser: Browser, targetId: string, cdpUrl?: string): Promise<Page | null> {
+/** How one page lookup went, for the "listed but no page" line: counts only, never a page's address or title. */
+type PageLookupTally = { pages: number; otherId: number; timedOut: number; failed: number; byUrl: string };
+
+function describePageLookupTally(tally: PageLookupTally): string {
+  return `playwrightPages=${tally.pages} otherId=${tally.otherId} timedOut=${tally.timedOut} failed=${tally.failed} byUrl=${tally.byUrl}`;
+}
+
+async function findPageByTargetId(
+  browser: Browser,
+  targetId: string,
+  cdpUrl?: string,
+  tally?: PageLookupTally,
+): Promise<Page | null> {
   const pages = await getAllPages(browser);
+  if (tally) {
+    tally.pages = pages.length;
+  }
   let resolvedViaCdp = false;
   for (const page of pages) {
     let tid: string | null = null;
     try {
       tid = await pageTargetId(page);
       resolvedViaCdp = true;
+      if (tally && tid === null) {
+        // pageTargetId answers null when its session or its target read ran past the probe deadline (or, rarely, an empty id).
+        tally.timedOut += 1;
+      }
     } catch {
       tid = null;
+      if (tally) {
+        tally.failed += 1;
+      }
     }
     if (tid && tid === targetId) {
       return page;
     }
+    if (tid && tally) {
+      tally.otherId += 1;
+    }
   }
   if (cdpUrl) {
     try {
-      return await findPageByTargetIdViaTargetList(pages, targetId, cdpUrl);
+      const byUrl = await findPageByTargetIdViaTargetList(pages, targetId, cdpUrl);
+      if (tally) {
+        tally.byUrl = byUrl ? "matched" : "no-single-match";
+      }
+      return byUrl;
     } catch {
       // Ignore fetch errors and fall through to return null.
+      if (tally) {
+        tally.byUrl = "list-failed";
+      }
     }
   }
   if (!resolvedViaCdp && pages.length === 1) {
@@ -818,11 +803,16 @@ async function findPageByTargetId(browser: Browser, targetId: string, cdpUrl?: s
   return null;
 }
 
+function newPageLookupTally(): PageLookupTally {
+  return { pages: 0, otherId: 0, timedOut: 0, failed: 0, byUrl: "not-tried" };
+}
+
 async function resolvePageByTargetIdOrThrow(opts: { cdpUrl: string; targetId: string }): Promise<Page> {
   const { browser } = await connectBrowser(opts.cdpUrl);
-  const page = await findPageByTargetId(browser, opts.targetId, opts.cdpUrl);
+  const tally = newPageLookupTally();
+  const page = await findPageByTargetId(browser, opts.targetId, opts.cdpUrl, tally);
   if (!page) {
-    throw await tabNotFoundForTarget(opts.cdpUrl, opts.targetId);
+    throw await tabNotFoundForTarget(opts.cdpUrl, opts.targetId, tally);
   }
   return page;
 }
@@ -848,7 +838,11 @@ async function listBrowserPageTabs(cdpUrl: string): Promise<Array<{ targetId: st
  * says so when the browser lists the very id it asked for (seen on mai on
  * 2026-10-08: a freshly opened tab failed two snapshots this way, bare).
  */
-async function tabNotFoundForTarget(cdpUrl: string, targetId: string): Promise<BrowserTabNotFoundError> {
+async function tabNotFoundForTarget(
+  cdpUrl: string,
+  targetId: string,
+  tally?: PageLookupTally,
+): Promise<BrowserTabNotFoundError> {
   const closed = findRecoveryClosedTarget(cdpUrl, targetId);
   if (closed) {
     return new BrowserTabNotFoundError(describeRecoveryClosedTab(closed));
@@ -859,23 +853,31 @@ async function tabNotFoundForTarget(cdpUrl: string, targetId: string): Promise<B
   }
   const listed = tabs.find((tab) => tab.targetId === targetId);
   if (listed) {
-    log.warn(`target ${targetId} is listed by the browser but Playwright holds no page for it (${listed.url})`);
+    // Counts only: the tab's address stays in the error the agent reads, never in the log.
+    log.warn(
+      `target ${targetId} is listed by the browser but Playwright holds no page for it: listedTabs=${tabs.length}` +
+        (tally ? ` ${describePageLookupTally(tally)}` : ""),
+    );
     return new BrowserTabNotFoundError(describeUnreachableTab({ targetId, url: listed.url, tabs }));
   }
   return new BrowserTabNotFoundError(describeTabNotFound({ targetId, tabs }));
 }
 
 export async function getPageForTargetId(opts: { cdpUrl: string; targetId?: string }): Promise<Page> {
+  markBrowserActionStep("connect");
   const { browser } = await connectBrowser(opts.cdpUrl);
+  markBrowserActionStep("lookup");
   const pages = await getAllPages(browser);
   if (!pages.length) {
     throw new Error("No pages available in the connected browser.");
   }
   const first = pages[0];
   if (!opts.targetId) {
+    markBrowserActionStep("action");
     return first;
   }
-  const found = await findPageByTargetId(browser, opts.targetId, opts.cdpUrl);
+  const tally = newPageLookupTally();
+  const found = await findPageByTargetId(browser, opts.targetId, opts.cdpUrl, tally);
   if (!found) {
     // A page the recovery just closed is never silently swapped for another one.
     const closed = findRecoveryClosedTarget(opts.cdpUrl, opts.targetId);
@@ -884,10 +886,12 @@ export async function getPageForTargetId(opts: { cdpUrl: string; targetId?: stri
     }
     // If Playwright only exposes a single Page, use it as a best-effort fallback.
     if (pages.length === 1) {
+      markBrowserActionStep("action");
       return first;
     }
-    throw await tabNotFoundForTarget(opts.cdpUrl, opts.targetId);
+    throw await tabNotFoundForTarget(opts.cdpUrl, opts.targetId, tally);
   }
+  markBrowserActionStep("action");
   return found;
 }
 
@@ -1045,6 +1049,14 @@ export async function forceDisconnectPlaywrightForTarget(opts: {
   if (!cur) {
     return;
   }
+  // Read before the connection is marked detached, which forgets whose it was.
+  const profile = getAttachedBrowserAgentProfile(normalized);
+  const chat = getAgentBrowserSessionKey();
+  log.warn(
+    `evt=browser.connection.dropped profile=${profile ? `"${profile}"` : "unknown"} reason="${opts.reason ?? "not given"}"` +
+      `${opts.targetId ? ` targetId=${opts.targetId}` : ""}${chat ? ` session=${chat}` : ""}` +
+      ` runningCalls=${profile ? getBrowserAgentActivity(profile).activeCalls : "unknown"}`,
+  );
   cachedByCdpUrl.delete(normalized);
   markBrowserAgentConnectionDetached(normalized);
   // Also clear the per-url in-flight connect so the next call does a fresh connectOverCDP

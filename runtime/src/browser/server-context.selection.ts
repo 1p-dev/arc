@@ -9,11 +9,13 @@ import {
   BrowserTargetAmbiguousError,
   BrowserTargetOwnedByAnotherSessionError,
   describeOpenTabs,
+  describeRecoveryClosedTab,
   describeTabNotFound,
 } from "./errors.js";
 import { getBrowserProfileCapabilities } from "./profile-capabilities.js";
 import type { PwAiModule } from "./pw-ai-module.js";
 import { getPwAiModule } from "./pw-ai-module.js";
+import { findRecoveryClosedTarget } from "./recovery-closed-tabs.js";
 import type { BrowserTargetEntry } from "./server-context.tab-ops.js";
 import type { BrowserTab, ProfileRuntimeState } from "./server-context.types.js";
 import {
@@ -149,6 +151,13 @@ export function createProfileSelectionOps({
       if (stickyResolved && stickyResolved !== "AMBIGUOUS" && !ownedByAnotherSession(stickyResolved)) {
         return stickyResolved;
       }
+      // This chat's tab was closed under it by a recovery it was not told of.
+      // Say so once rather than carry on in some other tab.
+      const closed = sticky && !stickyResolved ? findRecoveryClosedTarget(profile.cdpUrl, sticky) : null;
+      if (closed && closed.toldSessionKey !== sessionKey) {
+        profileState.lastTargetIdBySession?.delete(sessionKey);
+        throw new BrowserTabNotFoundError(describeRecoveryClosedTab(closed));
+      }
 
       for (const owned of listTrackedTargetIdsForSession({ sessionKey, profile: profile.name })) {
         const resolved = resolveById(owned);
@@ -169,6 +178,10 @@ export function createProfileSelectionOps({
         throw new BrowserTargetAmbiguousError();
       }
       if (!requested) {
+        const closed = findRecoveryClosedTarget(profile.cdpUrl, targetId);
+        if (closed) {
+          throw new BrowserTabNotFoundError(describeRecoveryClosedTab(closed));
+        }
         throw new BrowserTabNotFoundError(
           describeTabNotFound({
             targetId,

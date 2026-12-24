@@ -1,5 +1,6 @@
 import { listSubagentRunsForController } from "../../agents/subagent-registry.js";
 import { logVerbose } from "../../globals.js";
+import { handCommandToHarness } from "./command-gates.js";
 import { handleSubagentsAgentsAction } from "./commands-subagents/action-agents.js";
 import { handleSubagentsFocusAction } from "./commands-subagents/action-focus.js";
 import { handleSubagentsHelpAction } from "./commands-subagents/action-help.js";
@@ -22,6 +23,9 @@ import type { CommandHandler } from "./commands-types.js";
 
 export { extractMessageText };
 
+/** The actions that give an agent work, and so start a model. */
+const MODEL_ACTIONS: ReadonlySet<string> = new Set(["spawn", "send", "steer"]);
+
 export const handleSubagentsCommand: CommandHandler = async (params, allowTextCommands) => {
   if (!allowTextCommands) {
     return null;
@@ -33,14 +37,19 @@ export const handleSubagentsCommand: CommandHandler = async (params, allowTextCo
     return null;
   }
 
+  const rest = normalized.slice(handledPrefix.length).trim();
+  const restTokens = rest.split(/\s+/).filter(Boolean);
+  const action = resolveSubagentsAction({ handledPrefix, restTokens });
+  const handedOver = action && MODEL_ACTIONS.has(action) ? handCommandToHarness(params) : null;
+  if (handedOver) {
+    return handedOver;
+  }
+
   if (!params.command.isAuthorizedSender) {
     logVerbose(`Ignoring ${handledPrefix} from unauthorized sender: ${params.command.senderId || "<unknown>"}`);
     return { shouldContinue: false };
   }
 
-  const rest = normalized.slice(handledPrefix.length).trim();
-  const restTokens = rest.split(/\s+/).filter(Boolean);
-  const action = resolveSubagentsAction({ handledPrefix, restTokens });
   if (!action) {
     return handleSubagentsHelpAction();
   }

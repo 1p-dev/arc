@@ -10,7 +10,7 @@ import {
   isVoiceSessionKey,
   parseAgentSessionKey,
 } from "./session-key-utils.js";
-import { leadKeyOf, leadLinkOf } from "./session-lineage.js";
+import { leadKeyOf, leadLinkOf, starterKeyOf } from "./session-lineage.js";
 import {
   mergeScheduledJobsCarriers,
   normalizeScheduledJobsCarrier,
@@ -140,6 +140,38 @@ function readSessionRow(sessionKey: string): Record<string, unknown> | undefined
 /** The session a session's row says it reports to (`leadKeyOf`), or undefined for none. Throws as the store throws. */
 export function readSessionLeadKey(sessionKey: string): string | undefined {
   return leadKeyOf(readSessionRow(sessionKey) as Parameters<typeof leadKeyOf>[0]) ?? undefined;
+}
+
+/**
+ * The parent keys a session's row records: its current lead (`leadKeyOf`), its
+ * original starter (`starterKeyOf`), and any stored `rootSessionKey` that names
+ * another session. Deduplicated, preserving order. Throws as the store throws.
+ */
+export function readSessionParentKeys(sessionKey: string): string[] {
+  const entry = readSessionRow(sessionKey) as
+    | (Parameters<typeof leadKeyOf>[0] & { rootSessionKey?: unknown })
+    | undefined;
+  if (!entry) {
+    return [];
+  }
+  const self = sessionKey.trim().toLowerCase();
+  const rawRoot = typeof entry.rootSessionKey === "string" ? entry.rootSessionKey.trim() : "";
+  const rootCandidate = rawRoot && rawRoot.toLowerCase() !== self ? rawRoot : null;
+  const seen = new Set<string>();
+  const parents: string[] = [];
+  for (const candidate of [leadKeyOf(entry), starterKeyOf(entry), rootCandidate]) {
+    const trimmed = candidate?.trim();
+    if (!trimmed) {
+      continue;
+    }
+    const folded = trimmed.toLowerCase();
+    if (seen.has(folded)) {
+      continue;
+    }
+    seen.add(folded);
+    parents.push(trimmed);
+  }
+  return parents;
 }
 
 /** The origin a session's row records, or undefined for a session with none. */

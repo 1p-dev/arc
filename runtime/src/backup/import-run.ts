@@ -33,6 +33,7 @@ import type { TurnOrigin } from "../sessions/message-origin.js";
 import { chatKindOf } from "../sessions/session-key-utils.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { INTERNAL_MESSAGE_CHANNEL } from "../utils/message-channel.js";
+import { canonicalAgentTargets } from "./agent-target-id.js";
 import {
   commitPreparedInstanceRestore,
   peekPreparedInstanceRestore,
@@ -151,6 +152,7 @@ export async function previewImport(importId: string): Promise<ImportDiff> {
 
   // 4. Build diff. A boot-default Workspace is the target's own (the plan maps it).
   const bootDefaultTargets = bootDefaultWorkspaceTargets(master, extractDir);
+  const agentTargets = isMasterManifestV2(master) ? canonicalAgentTargets(master.entities) : {};
   // An item that cannot be restored is not in the archive as far as its
   // dependants are concerned: they need it from this instance or a mapping.
   const archivedKeys = new Set(master.entities.map((e) => `${e.type}:${e.id}`));
@@ -184,7 +186,8 @@ export async function previewImport(importId: string): Promise<ImportDiff> {
       continue;
     }
     const applier = getApplier(entity.type);
-    let previewTargetId = bootDefaultTargets[`${entity.type}:${entity.id}`] ?? entity.id;
+    const entityKey = `${entity.type}:${entity.id}`;
+    let previewTargetId = bootDefaultTargets[entityKey] ?? agentTargets[entityKey] ?? entity.id;
     if (entity.type === "projectSkill") {
       const source = parseProjectSkillEntityId(entity.id);
       const targetProjectId = previewProjectIdMap[source.projectId];

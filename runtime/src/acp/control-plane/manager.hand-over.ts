@@ -13,6 +13,7 @@
 
 import { boundHarnessTargetConflict } from "../../agents/agent-harness/bound-target.js";
 import { buildHarnessHandOver } from "../../agents/agent-harness/hand-over.js";
+import { resolveOrdinaryHarnessComputerReach } from "../../agents/agent-harness/ordinary-computer-consent.js";
 import { isOrdinaryAgentAuthorizedForHarnessTarget } from "../../agents/agent-harness/ordinary-eligibility.js";
 import { resolveHarnessAgentTarget } from "../../agents/agent-harness/start-target.js";
 import { getAgentHarness } from "../../agents/agent-harness/store.js";
@@ -80,6 +81,7 @@ function assertBoundHarnessTargetMatchesResolved(params: {
         agentId: agentId ?? "",
         harness: boundTarget.harness,
         placeKind: boundTarget.place.kind,
+        ...(boundTarget.place.kind === "sidekick" ? { nodeId: boundTarget.place.nodeId } : {}),
         ...(cfg ? { cfg } : {}),
       });
     if (!seededSelf && !ordinaryAuthorized) {
@@ -193,6 +195,7 @@ export async function readHarnessSessionStart(params: {
         agentId,
         harness: ordinaryHarness,
         placeKind,
+        ...(ordinarySidekick ? { nodeId: ordinarySidekick.nodeId } : {}),
         cfg: params.cfg,
       })
     ) {
@@ -212,13 +215,19 @@ export async function readHarnessSessionStart(params: {
       };
       if (ordinarySidekick) {
         const effectiveSignInHome = boundTarget?.signIn?.home ?? params.signInHome;
+        const reach = resolveOrdinaryHarnessComputerReach({
+          agentId,
+          nodeId: ordinarySidekick.nodeId,
+          harness: ordinaryHarness,
+        });
         return {
           additionalDirectories: [],
           readOnly: false,
           computer: {
             name: ordinarySidekick.name,
             nodeId: ordinarySidekick.nodeId,
-            reach: "folder",
+            reach,
+            ordinaryAgent: true,
             ...(isMachineSignedInHarness(ordinaryHarness) && effectiveSignInHome ? { home: effectiveSignInHome } : {}),
           },
           handOver: deliveredHandOver,

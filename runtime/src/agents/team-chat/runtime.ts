@@ -52,7 +52,7 @@ import {
 } from "../harness-permissions/index.js";
 import type { QueuedRunState } from "../pi-embedded-runner/queued-runs.js";
 import { findActiveEmbeddedRunForChat } from "../pi-embedded-runner/runs.js";
-import { checkCrossPayerPoolAccess } from "../routing/active-pool.js";
+import { checkCrossPayerPoolAccess, isChildCoveredByParentOperatorPool } from "../routing/active-pool.js";
 import {
   DEFAULT_ACCOUNT_POOL_ID,
   DEFAULT_ACCOUNT_POOL_NAME,
@@ -565,19 +565,30 @@ export function createAgentChatRuntime(
             error: `Account pool "${explicitStartPoolId}" does not exist. Nothing was started.`,
           });
         }
-        const effectiveProjectId =
-          startProjectId ??
-          deps.projectOf(context.requesterSessionKey) ??
-          (() => {
-            try {
-              return (
-                (deps.startProject?.sessionProject ?? getSessionProjectId)(context.requesterSessionKey)?.trim() ||
-                undefined
-              );
-            } catch {
-              return undefined;
-            }
-          })();
+        const readSessionProjectForPool = (key: string): { projectId?: string; unreadable: boolean } => {
+          const indexed = deps.projectOf(key)?.trim();
+          if (indexed) {
+            return { projectId: indexed, unreadable: false };
+          }
+          try {
+            return {
+              projectId: (deps.startProject?.sessionProject ?? getSessionProjectId)(key)?.trim() || undefined,
+              unreadable: false,
+            };
+          } catch {
+            return { projectId: undefined, unreadable: true };
+          }
+        };
+        const effectiveProjectRead = startProjectId
+          ? { projectId: startProjectId, unreadable: false }
+          : readSessionProjectForPool(context.requesterSessionKey);
+        if (effectiveProjectRead.unreadable) {
+          return jsonResult({
+            status: "error",
+            error: "Could not read this session's project to verify the requested account pool. Nothing was started.",
+          });
+        }
+        const effectiveProjectId = effectiveProjectRead.projectId;
         const project = effectiveProjectId ? getProject(effectiveProjectId) : null;
         const access = checkCrossPayerPoolAccess({ requestedPool: targetPool, project });
         let grantParentKey = context.requesterSessionKey;
@@ -614,10 +625,20 @@ export function createAgentChatRuntime(
             return undefined;
           }
         })();
-        const alreadyApprovedOnParent =
-          parentEntry?.poolId?.trim().toLowerCase() === explicitStartPoolId &&
-          (parentEntry.poolAssignedBy === "operator" || rowPoolInheritedFromOperator(parentEntry)) &&
-          parentEntry.poolCoversChildren !== false;
+        const grantParentProjectRead = readSessionProjectForPool(grantParentKey);
+        const alreadyApprovedOnParent = isChildCoveredByParentOperatorPool({
+          poolId: explicitStartPoolId,
+          parentSessionPoolId: parentEntry?.poolId,
+          parentSessionPoolAssignedBy: parentEntry?.poolAssignedBy,
+          parentSessionPoolInheritedFromOperator: rowPoolInheritedFromOperator(parentEntry)
+            ? (true as const)
+            : undefined,
+          parentSessionPoolCoversChildren: parentEntry?.poolCoversChildren,
+          parentProjectId: grantParentProjectRead.projectId,
+          childProjectId: effectiveProjectId,
+          parentProjectUnreadable: grantParentProjectRead.unreadable,
+          childProjectUnreadable: effectiveProjectRead.unreadable,
+        });
         const hasSpawnGrant =
           !alreadyApprovedOnParent &&
           !access.allowed &&

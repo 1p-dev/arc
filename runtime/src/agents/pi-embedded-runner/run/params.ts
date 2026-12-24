@@ -1,4 +1,5 @@
 import type { ImageContent } from "@earendil-works/pi-ai";
+import type { AnswerTarget } from "../../../auto-reply/answer-target.js";
 import type { ReasoningLevel, ThinkLevel, VerboseLevel } from "../../../auto-reply/thinking.js";
 import type { ReplyPayload } from "../../../auto-reply/types.js";
 import type { PlayerOneConfig } from "../../../config/config.js";
@@ -43,6 +44,8 @@ export type RunEmbeddedPiAgentParams = {
   trigger?: string;
   /** Delivery target (e.g. telegram:group:123:topic:456) for topic/thread routing. */
   messageTo?: string;
+  /** Where a scheduled job's answer is delivered, when it is; empty when that can't be told. No tool policy reads it. */
+  answerTarget?: AnswerTarget;
   /** Thread/topic identifier for routing replies to the originating thread. */
   messageThreadId?: string | number;
   /** Group id for channel-level tool policy resolution. */
@@ -100,6 +103,11 @@ export type RunEmbeddedPiAgentParams = {
    * session.prompt() has recorded the original turn.
    */
   resumeFailedTurn?: boolean;
+  /**
+   * The caller's walk has models of its own behind this one (a scheduled job's saved fallbacks), so a failure goes back
+   * to it. Unset, the run knows only the fallbacks its session's route has.
+   */
+  callerHasFallbacks?: boolean;
   /**
    * The caller runs this inside the model-fallback walk, which takes a
    * `ModelSwitchRequest`: an agent's own model switch then moves the running

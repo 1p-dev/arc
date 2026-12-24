@@ -11,6 +11,7 @@ import { resolveSessionFilePath, resolveSessionFilePathOptions } from "../../con
 import { logVerbose } from "../../globals.js";
 import { readSessionProjectId } from "../../projects/pool-read.js";
 import { turnUseContext } from "../../sessions/turn-use-context.js";
+import { handCommandToHarness } from "./command-gates.js";
 import type { CommandHandler } from "./commands-types.js";
 import { stripMentions, stripStructuralPrefixes } from "./mentions.js";
 import { readMessageTurnOrigin } from "./message-turn-origin.js";
@@ -56,6 +57,10 @@ export const handleCompactCommand: CommandHandler = async (params) => {
     params.command.commandBodyNormalized === "/compact" || params.command.commandBodyNormalized.startsWith("/compact ");
   if (!compactRequested) {
     return null;
+  }
+  const handedOver = handCommandToHarness(params);
+  if (handedOver) {
+    return handedOver;
   }
   if (!params.command.isAuthorizedSender) {
     logVerbose(`Ignoring /compact from unauthorized sender: ${params.command.senderId || "<unknown>"}`);
@@ -119,6 +124,7 @@ export const handleCompactCommand: CommandHandler = async (params) => {
           cfg: params.cfg,
           entry: sessionEntry,
           provider: params.provider,
+          modelId: params.model,
           agentDir,
           personsOwnChat,
           poolId: activePoolId,

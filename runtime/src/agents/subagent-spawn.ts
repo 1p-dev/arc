@@ -28,9 +28,11 @@ import { mergeScheduledJobsCarriers, scheduledJobsStamp } from "../sessions/turn
 import { normalizeDeliveryContext } from "../utils/delivery-context.js";
 import { resolveAgentProjectScope } from "./agent-project-scope.js";
 import { isRegisteredAgentId, resolveAgentConfig } from "./agent-scope.js";
+import { readRunAnswerTarget, type RunAnswerFacts } from "./answer-target-of-run.js";
 import { stampHelperOwnerAuthority } from "./helper-owner-authority.js";
 import { AGENT_LANE_SUBAGENT } from "./lanes.js";
-import { childStartBlockedByUnconfirmedPool, resolveInheritedPoolIdForChild } from "./routing/active-pool.js";
+import { splitTrailingAuthProfile } from "./model-ref-profile.js";
+import { childStartBlockedByUnconfirmedPool, resolveInheritedPoolIdToStore } from "./routing/active-pool.js";
 import { isKnownRole } from "./routing/roles.js";
 import { rowPoolInheritedFromOperator } from "./routing/session-pool-rule.js";
 import { resolveSandboxRuntimeStatus } from "./sandbox/runtime-status.js";
@@ -147,6 +149,8 @@ export type SpawnSubagentContext = {
   agentChannel?: string;
   agentAccountId?: string;
   agentTo?: string;
+  /** What the spawning run says of where its answer goes; its helper keeps it. */
+  runAnswer?: RunAnswerFacts;
   agentThreadId?: string | number;
   agentGroupId?: string | null;
   agentGroupChannel?: string | null;
@@ -568,6 +572,7 @@ export async function spawnSubagentDirect(
       error: "The run this spawn names is not a running turn of the requesting session. Nothing was started.",
     };
   }
+  const spawningAnswerTarget = readRunAnswerTarget(ctx.runAnswer, requesterInternalKey);
   const heldSpawningOrigin: TurnOrigin = spawningRunId
     ? readRunTurnOrigin(spawningRunId)
     : noticeTurnForSession(requesterInternalKey);
@@ -865,19 +870,23 @@ export async function spawnSubagentDirect(
         "The pool of the chat starting this one can't be confirmed right now (its starting chat couldn't be read), so nothing was started. Try again.",
     };
   }
-  const inheritedPoolId = resolveInheritedPoolIdForChild({
+  const requesterProjectId = (() => {
+    try {
+      return getSessionProjectId(requesterInternalKey)?.trim();
+    } catch {
+      return undefined;
+    }
+  })();
+  const inheritedPoolId = resolveInheritedPoolIdToStore({
     parentSessionPoolId: requesterEntry?.poolId,
     parentSessionPoolAssignedBy: requesterEntry?.poolAssignedBy,
     parentSessionPoolInheritedFromOperator: rowPoolInheritedFromOperator(requesterEntry) ? (true as const) : undefined,
     parentSessionPoolCoversChildren: requesterEntry?.poolCoversChildren,
     parentAgentId: requesterAgentId,
-    parentProjectId: (() => {
-      try {
-        return getSessionProjectId(requesterInternalKey)?.trim();
-      } catch {
-        return undefined;
-      }
-    })(),
+    parentProjectId: requesterProjectId,
+    // The child is filed in its requester's project below.
+    childProjectId: requesterProjectId,
+    childAgentId: targetAgentId,
   });
   const initialChildSessionPatch: Record<string, unknown> = {
     // This patch makes the child's row, and only a row that does not exist
@@ -1013,6 +1022,11 @@ export async function spawnSubagentDirect(
       // cooldown checks evaluate against the pool this child will actually run in.
       if (spawnChoice.source === "spawn") {
         modelPatch.initiatedBy = "agent";
+      }
+      // An account the model names was inherited from this spawn, not picked in the child: the row stores it as a
+      // user pin labeled as the spawn's (`config/sessions/account-pin-source.ts`).
+      if (splitTrailingAuthProfile(resolvedModel).profile) {
+        modelPatch.accountPinSource = "spawn";
       }
     }
     if (thinkingOverride !== undefined) {
@@ -1295,6 +1309,7 @@ export async function spawnSubagentDirect(
       controllerSessionKey: requesterInternalKey,
       requesterSessionKey: requesterInternalKey,
       requesterOrigin,
+      answerTarget: spawningAnswerTarget,
       requesterDisplayKey,
       task,
       cleanup,

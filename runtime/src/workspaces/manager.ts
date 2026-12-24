@@ -8,14 +8,14 @@ import {
   emitWorkspaceFilesUpdated,
   emitWorkspaceUpdated,
 } from "../infra/domain-events/publishers.js";
-import { isFoldConfigured } from "../knowledge/fold-client.js";
-import { foldDetach } from "../knowledge/fold-manager.js";
+import type { WorkspaceFoldProjectRemoval } from "../knowledge/fold-manager.js";
 import { listMemorySystems, type MemorySystemRow } from "../knowledge/memory-systems.js";
 import { SyncDirection, SyncOperationStatus, Workspace, WorkspaceMountPoint } from "../orchestration/types.js";
 import { getOrchestrationDb as getDb, sqlParams } from "../player-one-db/orchestration-store.js";
 import { ensureProjectEntityLinked } from "../projects/entity-links.js";
 import { deleteLinksForEntity, listProjects, resolveProjectIdByIdOrName } from "../projects/store.js";
 import { resolveWorkspaceBase } from "./files.js";
+import { removeWorkspaceFoldProject, removeWorkspaceFoldProjectInTime } from "./fold-project-removal.js";
 import {
   assessMountMirror,
   assessWorkspaceMountCapacity,
@@ -48,16 +48,6 @@ function assertMutableWorkspace(row: Record<string, unknown>): void {
   if (row.agentId === ENGRAM_AGENT_ID) {
     throw new Error("protected_system_agent: Engram's agent workspace is fixed");
   }
-}
-
-/** Fire-and-forget: detach Fold from a workspace if it has a Fold project. */
-function autoDetachFold(workspaceId: string, foldProjectId: string | undefined): void {
-  if (!isFoldConfigured() || !foldProjectId) {
-    return;
-  }
-  foldDetach(workspaceId).catch(() => {
-    // Non-critical -- workspace deletion should not fail if Fold is down
-  });
 }
 
 function toIsoNow(): string {
@@ -312,9 +302,10 @@ export async function ensureAgentWorkspaces(
  * the old directory. The files are the caller's decision; the row names an
  * agent that no longer exists, so it goes either way.
  *
- * Each row goes the way `workspaceDelete` takes one: Fold detached (best
- * effort), its mount points, sync state and project links with it, and the
- * deletion published. A project's default workspace is not protected here: the
+ * Each row goes the way `workspaceDelete` takes one: its Fold project removed
+ * (in the background, a failure logged), its mount points, sync state and
+ * project links with it, and the deletion published.
+ * A project's default workspace is not protected here: the
  * agent is gone either way. The one removal for both deletes, `agents.delete`
  * and the forge's teardown (`agents/registry/delete.ts`, step 6). Answers the
  * ids removed.
@@ -324,17 +315,28 @@ export function forgetAgentWorkspaces(agentId: string): string[] {
     throw new Error("protected_system_agent: Engram's agent workspace is fixed");
   }
   const db = getDb();
-  const rows = db.prepare("SELECT id, foldProjectId FROM workspaces WHERE agentId = ?").all(agentId) as Array<{
+  const rows = db
+    .prepare("SELECT id, foldProjectId, foldSubdir, localPath FROM workspaces WHERE agentId = ?")
+    .all(agentId) as Array<{
     id: string;
     foldProjectId: string | null;
+    foldSubdir: string | null;
+    localPath: string;
   }>;
   for (const row of rows) {
-    autoDetachFold(row.id, row.foldProjectId ?? undefined);
     db.prepare("DELETE FROM workspace_mount_points WHERE workspaceId = ?").run(row.id);
     forgetSyncStateForWorkspace(row.id);
     db.prepare("DELETE FROM workspaces WHERE id = ?").run(row.id);
     deleteLinksForEntity("workspace", row.id);
     emitWorkspaceDeleted(row.id);
+    if (row.foldProjectId) {
+      void removeWorkspaceFoldProject({
+        workspaceId: row.id,
+        foldProjectId: row.foldProjectId,
+        localPath: row.localPath,
+        foldSubdir: row.foldSubdir,
+      });
+    }
   }
   return rows.map((row) => row.id);
 }
@@ -724,7 +726,24 @@ function memorySpacesDeleteRefusal(workspaceName: string, spaces: readonly Memor
   );
 }
 
-export async function workspaceDelete(id: string): Promise<{ deleted: true; id: string }> {
+export type WorkspaceDeletion = {
+  deleted: true;
+  id: string;
+  /** What became of its Fold project; absent when it had none. */
+  foldProject?: WorkspaceFoldProjectRemoval;
+};
+
+export type WorkspaceDeleteOptions = {
+  /**
+   * Called after every delete refusal guard passes and before any row is
+   * deleted, when the workspace is bound to a Fold project. May throw to
+   * pause the delete (for example, to ask an agent for a one-time confirm).
+   */
+  beforeDeleteFoldIndex?: (target: { id: string; name: string; foldProjectId: string }) => void;
+};
+
+/** Delete a workspace and its Fold project. Its folder stays on disk. */
+export async function workspaceDelete(id: string, options?: WorkspaceDeleteOptions): Promise<WorkspaceDeletion> {
   const db = getDb();
   const row = db.prepare("SELECT * FROM workspaces WHERE id = ?").get(id) as Record<string, unknown> | undefined;
   if (!row) {
@@ -745,7 +764,14 @@ export async function workspaceDelete(id: string): Promise<{ deleted: true; id: 
     throw new Error(memorySpacesDeleteRefusal(typeof row.name === "string" && row.name ? row.name : id, stranded));
   }
 
-  autoDetachFold(id, row.foldProjectId as string | undefined);
+  const foldProjectId = typeof row.foldProjectId === "string" ? row.foldProjectId.trim() : "";
+  if (foldProjectId && options?.beforeDeleteFoldIndex) {
+    options.beforeDeleteFoldIndex({
+      id,
+      name: typeof row.name === "string" && row.name ? row.name : id,
+      foldProjectId,
+    });
+  }
 
   db.prepare("DELETE FROM workspace_mount_points WHERE workspaceId = ?").run(id);
   forgetSyncStateForWorkspace(id);
@@ -753,7 +779,20 @@ export async function workspaceDelete(id: string): Promise<{ deleted: true; id: 
   deleteLinksForEntity("workspace", id);
 
   emitWorkspaceDeleted(id);
-  return { deleted: true, id };
+
+  if (!foldProjectId) {
+    return { deleted: true, id };
+  }
+  return {
+    deleted: true,
+    id,
+    foldProject: await removeWorkspaceFoldProjectInTime({
+      workspaceId: id,
+      foldProjectId,
+      localPath: typeof row.localPath === "string" ? row.localPath : "",
+      foldSubdir: typeof row.foldSubdir === "string" ? row.foldSubdir : null,
+    }),
+  };
 }
 
 // ---------------------------------------------------------------------------

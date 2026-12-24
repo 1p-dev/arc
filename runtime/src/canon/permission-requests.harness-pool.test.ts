@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
-import type { HarnessPoolRequestChange } from "./permission-requests-harness-pool.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { PermissionRequestHost } from "../permission-requests/registry.js";
+import type { HarnessBindingRequestChange, HarnessPoolRequestChange } from "./permission-requests-harness-pool.js";
 import {
   PERMISSION_REQUEST_KINDS,
   describePermissionRequest,
@@ -194,17 +195,6 @@ describe("the harness-binding card (confirmable agent path)", () => {
       describePermissionRequestOutcome({ requester: "Nova", target: "Nova", self: true }, mode1.change, "approved"),
     ).toContain("applies from the next request");
 
-    const mode2 = normalizePermissionRequestChange({
-      kind: "harness-binding",
-      harness: "antigravity",
-      harnessLabel: "Antigravity",
-      defaultMachineId: "mac-studio",
-    });
-    expect(mode2).toMatchObject({
-      ok: true,
-      change: { kind: "harness-binding", harness: "antigravity", defaultMachineId: "mac-studio" },
-    });
-
     // Empty patch or mixed Mode 1 + Mode 2 are rejected.
     expect(
       normalizePermissionRequestChange({ kind: "harness-binding", harness: "claude", harnessLabel: "Claude Code" }),
@@ -215,9 +205,232 @@ describe("the harness-binding card (confirmable agent path)", () => {
         harness: "claude",
         harnessLabel: "Claude Code",
         poolId: "studio",
-        defaultMachineId: "mac-studio",
+        quotaHoldPercent: 5,
       }),
     ).toMatchObject({ ok: false });
+  });
+
+  it("rejects defaultMachineId on new harness-binding cards and never shows it in card text", () => {
+    for (const raw of [
+      {
+        kind: "harness-binding",
+        harness: "antigravity",
+        harnessLabel: "Antigravity CLI",
+        defaultMachineId: "mac-studio",
+      },
+      { kind: "harness-binding", harness: "antigravity", harnessLabel: "Antigravity CLI", defaultMachineId: null },
+      {
+        kind: "harness-binding",
+        harness: "antigravity",
+        harnessLabel: "Antigravity CLI",
+        defaultMachineId: "mac-studio",
+        quotaHoldPercent: 5,
+      },
+    ]) {
+      const result = normalizePermissionRequestChange(raw);
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(result.reason).toMatch(/no default computer/i);
+        expect(result.reason).toMatch(/on the agent/i);
+      }
+    }
+
+    const legacyShaped: HarnessBindingRequestChange = Object.assign(
+      {
+        kind: "harness-binding" as const,
+        harness: "antigravity",
+        harnessLabel: "Antigravity CLI",
+        quotaHoldPercent: 5,
+      },
+      { defaultMachineId: "mac-studio" },
+    );
+    const who = { requester: "Nova", target: "Nova", self: true };
+    const question = describePermissionRequest(who, legacyShaped);
+    const outcome = describePermissionRequestOutcome(who, legacyShaped, "approved");
+    expect(question).not.toMatch(/default machine|mac-studio/i);
+    expect(question).toContain("5% quota left");
+    expect(outcome).not.toMatch(/default machine|mac-studio/i);
+  });
+
+  it("ignores defaultMachineId when applying a legacy pending harness-binding change, applying the rest or resolving as a no-op", async () => {
+    const { applyHarnessBindingRequest } = await import("../gateway/harness-pool/request.js");
+    const writes: unknown[] = [];
+    const deps = {
+      readRecord: () => ({ accounts: [], defaultMachineId: "stored-node", quotaHoldPercent: 10 }),
+      writeRecord: (_harness: string, record: unknown) => {
+        writes.push(record);
+      },
+    };
+
+    // Mixed legacy change: applies quotaHoldPercent only and preserves stored defaultMachineId untouched.
+    const mixedLegacy: HarnessBindingRequestChange = Object.assign(
+      {
+        kind: "harness-binding" as const,
+        harness: "antigravity",
+        harnessLabel: "Antigravity CLI",
+        quotaHoldPercent: 5,
+      },
+      { defaultMachineId: "mac-studio" },
+    );
+    const mixedResult = applyHarnessBindingRequest(mixedLegacy, deps);
+    expect(mixedResult).toBeUndefined();
+    expect(writes).toEqual([{ accounts: [], defaultMachineId: "stored-node", quotaHoldPercent: 5 }]);
+
+    // Default-machine-only legacy change: writes nothing and returns a no-op with the plain reason.
+    writes.length = 0;
+    const onlyLegacy: HarnessBindingRequestChange = Object.assign(
+      {
+        kind: "harness-binding" as const,
+        harness: "antigravity",
+        harnessLabel: "Antigravity CLI",
+      },
+      { defaultMachineId: "mac-studio" },
+    );
+    const onlyResult = applyHarnessBindingRequest(onlyLegacy, deps);
+    expect(writes).toEqual([]);
+    expect(onlyResult).toMatchObject({
+      outcomeData: {
+        noOp: true,
+        reason: expect.stringMatching(/no default computer/i),
+      },
+    });
+  });
+
+  describe("persisted pending harness-binding requests carrying defaultMachineId", () => {
+    afterEach(async () => {
+      const { resetPermissionRequestsForTests } = await import("../permission-requests/registry.js");
+      resetPermissionRequestsForTests();
+    });
+
+    it("restores and resolves an old pending defaultMachineId-only request as a no-op without writing, and applies remaining fields when mixed", async () => {
+      const { applyHarnessBindingRequest } = await import("../gateway/harness-pool/request.js");
+      const {
+        configurePermissionRequests,
+        listPermissionRequests,
+        resetPermissionRequestsForTests,
+        resolvePermissionRequest,
+        restorePendingPermissionRequests,
+      } = await import("../permission-requests/registry.js");
+      resetPermissionRequestsForTests();
+
+      const now = Date.now();
+      const storedRecords = new Map<string, Record<string, unknown>>([
+        ["antigravity", { accounts: [], defaultMachineId: "existing-node", quotaHoldPercent: 10 }],
+      ]);
+      const writeSpy = vi.fn((harness: string, record: Record<string, unknown>) => {
+        storedRecords.set(harness, record);
+      });
+      const deliverTurn = vi.fn<PermissionRequestHost["deliverTurn"]>(async () => {});
+      let pendingSnapshot: unknown[] = [
+        {
+          id: "req-legacy-only",
+          requesterId: "main",
+          requesterName: "Main",
+          targetId: "main",
+          targetName: "Main",
+          change: {
+            kind: "harness-binding",
+            harness: "antigravity",
+            harnessLabel: "Antigravity CLI",
+            defaultMachineId: "mac-studio",
+          },
+          question: "Main asks to change Antigravity CLI's binding to set its default machine to mac-studio",
+          asked: "change Antigravity CLI's binding to set its default machine to mac-studio",
+          sessionKey: "agent:main:main",
+          status: "pending",
+          createdAtMs: now - 10_000,
+          expiresAtMs: now + 60_000,
+        },
+        {
+          id: "req-legacy-mixed",
+          requesterId: "main",
+          requesterName: "Main",
+          targetId: "main",
+          targetName: "Main",
+          change: {
+            kind: "harness-binding",
+            harness: "antigravity",
+            harnessLabel: "Antigravity CLI",
+            defaultMachineId: "mac-studio",
+            quotaHoldPercent: 5,
+          },
+          question:
+            "Main asks to change Antigravity CLI's binding to set its default machine to mac-studio and hold its starts at 5% quota left",
+          asked:
+            "change Antigravity CLI's binding to set its default machine to mac-studio and hold its starts at 5% quota left",
+          sessionKey: "agent:main:main",
+          status: "pending",
+          createdAtMs: now - 10_000,
+          expiresAtMs: now + 60_000,
+        },
+      ];
+
+      configurePermissionRequests({
+        describeAgent: async (id) => ({ id, name: "Main", sandboxed: false }),
+        apply: async (record) => {
+          if (record.change.kind === "harness-binding") {
+            return applyHarnessBindingRequest(record.change, {
+              readRecord: (harness) => storedRecords.get(harness) as never,
+              writeRecord: (harness, next) => writeSpy(harness, next as unknown as Record<string, unknown>),
+            });
+          }
+          return undefined;
+        },
+        appendPassive: async () => {},
+        deliverTurn,
+        store: {
+          load: () => pendingSnapshot as never,
+          save: (next) => {
+            pendingSnapshot = [...next];
+          },
+        },
+      });
+
+      const restored = await restorePendingPermissionRequests(now);
+      expect(restored).toEqual({ restored: 2, expired: 0 });
+
+      const listed = listPermissionRequests({ status: "pending" });
+      for (const req of listed) {
+        expect(req.question).not.toMatch(/default machine|mac-studio/i);
+        expect(req.asked).not.toMatch(/default machine|mac-studio/i);
+        expect(req.change).not.toHaveProperty("defaultMachineId");
+      }
+
+      // 1. Default-machine-only pending request resolves as a no-op and writes nothing.
+      const onlyApproved = await resolvePermissionRequest({
+        id: "req-legacy-only",
+        decision: "approve",
+        resolvedBy: "operator",
+      });
+      expect(onlyApproved.ok).toBe(true);
+      expect(writeSpy).not.toHaveBeenCalled();
+      expect(storedRecords.get("antigravity")).toEqual({
+        accounts: [],
+        defaultMachineId: "existing-node",
+        quotaHoldPercent: 10,
+      });
+      expect(deliverTurn).toHaveBeenCalledTimes(1);
+      const onlyTurn = deliverTurn.mock.calls[0]?.[0];
+      expect(onlyTurn).toBeDefined();
+      expect(onlyTurn?.input.text).toMatch(/nothing changed/i);
+      expect(onlyTurn?.input.text).toMatch(/no default computer/i);
+      expect(onlyTurn?.input.text).toMatch(/on the agent/i);
+      expect(onlyTurn?.input.data).toMatchObject({ noOp: true });
+
+      // 2. Mixed pending request applies only quotaHoldPercent and leaves existing defaultMachineId untouched.
+      const mixedApproved = await resolvePermissionRequest({
+        id: "req-legacy-mixed",
+        decision: "approve",
+        resolvedBy: "operator",
+      });
+      expect(mixedApproved.ok).toBe(true);
+      expect(writeSpy).toHaveBeenCalledTimes(1);
+      expect(storedRecords.get("antigravity")).toEqual({
+        accounts: [],
+        defaultMachineId: "existing-node",
+        quotaHoldPercent: 5,
+      });
+    });
   });
 
   it("applies approved bindings via writeHarnessBinding and fails stale if the pool disappeared or renamed", async () => {

@@ -27,6 +27,8 @@ export function formatPinYieldNotice(params: {
   store: AuthProfileStore;
   pinnedProfileId: string;
   servedProfileId: string;
+  /** The pinned account refused only because it has too many requests open: the notice names no limit and no reset. */
+  busy?: boolean;
   modelId?: string;
   inPool?: boolean;
   unavailable?: boolean;
@@ -39,6 +41,10 @@ export function formatPinYieldNotice(params: {
   const soonest = getSoonestCooldownExpiry(params.store, [params.pinnedProfileId], params.modelId, now);
   const resetUntil = soonest !== null && Number.isFinite(soonest) && soonest > now ? soonest : undefined;
   const poolPhrase = params.inPool ? " in the same pool" : "";
+  if (params.busy) {
+    const text = `${fromLabel} is busy with other requests; moved this turn to ${toLabel}${poolPhrase}. Your pin stays on ${fromLabel}.`;
+    return { text, fromLabel, toLabel };
+  }
   const why =
     resetUntil !== undefined
       ? `${fromLabel} hit its limit (resets ${utcClockWithDate(resetUntil, now)})`

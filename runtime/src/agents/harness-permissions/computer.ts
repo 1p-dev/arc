@@ -13,7 +13,13 @@ import type { HarnessDefinition } from "../../canon/harnesses/index.js";
 import { type ComputerPlatform, platformOf } from "../../machines/platform.js";
 
 /** The computer a harness agent runs on, as its start resolved it (lane C's `HarnessAgentMachine`), and its reach. */
-export type HarnessComputerPlan = { name: string; nodeId: string; reach: "folder" | "computer" };
+export type HarnessComputerPlan = {
+  name: string;
+  nodeId: string;
+  reach: "folder" | "computer";
+  /** True when the session belongs to an ordinary Arc agent (no `agent_harness` row). */
+  ordinaryAgent?: boolean;
+};
 
 /** What the gateway knows about the computer now. */
 export type HarnessComputerFacts = {
@@ -92,6 +98,12 @@ export function checkHarnessComputer(params: {
   }
   if (definition.reach.folder && SANDBOXED_PLATFORMS.has(platform)) {
     return { ok: true, reach: "folder" };
+  }
+  if (computer.ordinaryAgent) {
+    return {
+      ok: false,
+      error: `${definition.displayName} has no sandbox on ${name} that could hold ${agentId} to its folder, so running there lets ${agentId} run without a sandbox and change anything on ${name}. It was not started because the operator has not approved ${agentId} on ${name} yet. Ask another agent in one of your chats to start ${agentId} on ${definition.displayName}, and approve the access card there once.`,
+    };
   }
   return {
     ok: false,

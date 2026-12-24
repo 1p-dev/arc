@@ -10,6 +10,8 @@ import { isRetryableAssistantError } from "@earendil-works/pi-ai";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { classifyFailoverReason } from "../pi-embedded-helpers.js";
 import {
+  DEFAULT_PROVIDER_FIRST_CONTENT_TIMEOUT_MS,
+  formatProviderFirstContentStallMessage,
   formatProviderStreamStallMessage,
   PROVIDER_STREAM_STALL_TIMEOUT_MS,
   wrapStreamFnFirstContentTimeout,
@@ -82,19 +84,49 @@ afterEach(() => {
 });
 
 describe("provider first-content timeout", () => {
-  it("still times out after start and an empty thinking_start event", async () => {
+  it("does not end a request at 180 seconds once thinking has begun", async () => {
     vi.useFakeTimers();
-    const harness = createHarness();
+    const harness = createHarness(DEFAULT_PROVIDER_FIRST_CONTENT_TIMEOUT_MS);
     const eventsPromise = collectEvents(harness.output);
     const partial = assistantMessage();
 
     harness.upstream.push({ type: "start", partial });
     harness.upstream.push({ type: "thinking_start", contentIndex: 0, partial });
 
-    await vi.advanceTimersByTimeAsync(25);
+    await vi.advanceTimersByTimeAsync(DEFAULT_PROVIDER_FIRST_CONTENT_TIMEOUT_MS);
+
+    expect(harness.onTimeout).not.toHaveBeenCalled();
+    expect(harness.signal()?.aborted).toBe(false);
+
+    const finalMessage = assistantMessage([{ type: "text", text: "answer" }]);
+    harness.upstream.push({ type: "text_delta", contentIndex: 1, delta: "answer", partial: finalMessage });
+    harness.upstream.push({ type: "done", reason: "stop", message: finalMessage });
     const events = await eventsPromise;
 
-    expect(events.map((event) => event.type)).toEqual(["start", "thinking_start", "error"]);
+    expect(events.map((event) => event.type)).toEqual(["start", "thinking_start", "text_delta", "done"]);
+    expect(harness.onTimeout).not.toHaveBeenCalled();
+    expect(harness.onStall).not.toHaveBeenCalled();
+  });
+
+  it("still ends a request at 180 seconds when nothing has arrived", async () => {
+    vi.useFakeTimers();
+    const harness = createHarness(DEFAULT_PROVIDER_FIRST_CONTENT_TIMEOUT_MS);
+    const eventsPromise = collectEvents(harness.output);
+
+    await vi.advanceTimersByTimeAsync(DEFAULT_PROVIDER_FIRST_CONTENT_TIMEOUT_MS - 1);
+    expect(harness.onTimeout).not.toHaveBeenCalled();
+    expect(harness.signal()?.aborted).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(1);
+    const events = await eventsPromise;
+
+    const last = events.at(-1);
+    expect(last?.type).toBe("error");
+    if (last?.type === "error") {
+      expect(last.error.errorMessage).toBe(
+        formatProviderFirstContentStallMessage(DEFAULT_PROVIDER_FIRST_CONTENT_TIMEOUT_MS),
+      );
+    }
     expect(harness.onTimeout).toHaveBeenCalledOnce();
     expect(harness.signal()?.aborted).toBe(true);
   });

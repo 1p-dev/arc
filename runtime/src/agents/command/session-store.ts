@@ -10,6 +10,11 @@ import { resolveContextTokensForModel } from "../context.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../defaults.js";
 import { isCliProvider } from "../model-selection.js";
 import { hasExplicitSessionModelPin } from "../session-model-authority.js";
+import {
+  resolveSessionOwnerAuthority,
+  type SessionOwnerAuthoritySource,
+  shouldStampSessionOwnerAuthority,
+} from "../session-owner-authority.js";
 import { deriveSessionTokenUsageSnapshot, hasNonzeroUsage } from "../usage.js";
 
 type RunResult = Awaited<ReturnType<(typeof import("../pi-embedded.js"))["runEmbeddedPiAgent"]>>;
@@ -161,6 +166,35 @@ export async function stampSessionOwnerAuthority(params: { storePath: string; se
   return stamped;
 }
 
+/**
+ * Pure. Whether a finished run marks its session as the owner's, by the one
+ * rule every writer of the mark shares (`shouldStampSessionOwnerAuthority`):
+ * only a turn that came from the operator's own connection does. A turn that is
+ * the owner's for itself alone (`delegated`, `owner-turn`) leaves the session
+ * as it was, and so does one that is the owner's by the session's mark.
+ *
+ * A run whose caller names no source is one whose caller judged the sender on
+ * its own connection and passed the verdict: the operator's local CLI and the
+ * startup `BOOT.md` run, the HTTP API on the installation's own credential, a
+ * phone call after the spoken PIN, and the owner speaking in a Discord voice
+ * channel. That verdict is the resolver's connection fact (`senderIsOwner`), so
+ * the resolver names its source. A caller whose turn can be the owner's by any
+ * other arm must pass the source the resolver gave it, as the `agent` RPC does.
+ */
+function runMarksSessionAsOwners(run: {
+  senderIsOwner?: boolean;
+  ownerAuthoritySource?: SessionOwnerAuthoritySource;
+}): boolean {
+  if (run.senderIsOwner !== true) {
+    return false;
+  }
+  return shouldStampSessionOwnerAuthority(
+    run.ownerAuthoritySource === undefined
+      ? resolveSessionOwnerAuthority({ connection: { senderIsOwner: true } })
+      : { isOwner: true, source: run.ownerAuthoritySource },
+  );
+}
+
 export async function updateSessionStoreAfterAgentRun(params: {
   cfg: PlayerOneConfig;
   /** `agents.defaults.contextTokens`: an upper bound, never the window (#573). */
@@ -177,21 +211,16 @@ export async function updateSessionStoreAfterAgentRun(params: {
   result: RunResult;
   incrementMemoryReminderReply?: boolean;
   /**
-   * Whether this run actually held owner authority. Recorded on the session so
-   * later platform-initiated turns into it (job callbacks, needs-input prompts)
-   * can inherit it instead of silently losing the owner-only tools. Stamped
-   * here because this is the one post-run write every ingress path shares:
-   * the agent RPC, the OpenAI-compatible HTTP routes, channel replies and the
-   * local CLI. Sticky-true and never cleared; a run without owner authority
-   * leaves an existing stamp alone rather than downgrading the session.
-   *
-   * Since 0.3.209 this is the resolved verdict of the one owner-authority
-   * resolver (`agents/session-owner-authority.ts`), so a `true` that came from
-   * the stamp itself re-writes a stamp the session already carries -- a no-op.
-   * Minting one still needs a connection that carries owner authority, which is
-   * what a write-scoped client never has.
+   * Whether this run held owner authority. Not enough on its own to mark the
+   * session: `ownerAuthoritySource` says which authority it was, and only the
+   * operator's own connection marks one (`runMarksSessionAsOwners`).
    */
   senderIsOwner?: boolean;
+  /**
+   * Which arm of the owner-authority resolver made this an owner run. Absent
+   * when the caller judged its sender itself; see `runMarksSessionAsOwners`.
+   */
+  ownerAuthoritySource?: SessionOwnerAuthoritySource;
 }) {
   const {
     cfg,
@@ -226,6 +255,7 @@ export async function updateSessionStoreAfterAgentRun(params: {
       fallbackContextTokens: DEFAULT_CONTEXT_TOKENS,
     }) ?? DEFAULT_CONTEXT_TOKENS;
 
+  const marksSessionAsOwners = runMarksSessionAsOwners(params);
   const updatedAt = Date.now();
   const cliSessionId = isCliProvider(providerUsed, cfg) ? result.meta.agentMeta?.sessionId?.trim() : undefined;
   const tokenSnapshot = deriveSessionTokenUsageSnapshot({
@@ -295,7 +325,7 @@ export async function updateSessionStoreAfterAgentRun(params: {
       if (params.incrementMemoryReminderReply) {
         next.memoryReminderReplyCount = Math.floor(resolveNonNegativeNumber(base.memoryReminderReplyCount) ?? 0) + 1;
       }
-      if (params.senderIsOwner === true) {
+      if (marksSessionAsOwners) {
         next.ownerAuthority = true;
       }
       return next;

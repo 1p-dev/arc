@@ -1,5 +1,6 @@
 import { extractLeadingHttpStatus } from "../../shared/assistant-error-format.js";
 import { bundledProviderDeclaresRouterWireBaseUrls } from "../providers/router-discovery-bundled.js";
+import { isRouterUpstreamOverload } from "../providers/router-upstream-overload.js";
 import { getProvider } from "../providers/store.js";
 import { getVirtualAccountAdapter, type ResponseHeaderInput } from "../providers/virtual-account-adapter.js";
 
@@ -26,6 +27,13 @@ export type ClientKeyRouterFailureClassification =
       modelId: string;
       retryAt: number;
       reason: string;
+      upstreamError?: string;
+    }
+  | {
+      /** The router is resting the model after a provider overload, until `pausedUntil`. Not a limit. */
+      kind: "upstream_overloaded";
+      pausedUntil: number;
+      reason: "upstream_overloaded";
       upstreamError?: string;
     }
   | {
@@ -477,6 +485,19 @@ export function classifyClientKeyRouterFailure(params: {
         ...(upstreamError ? { upstreamError } : {}),
       };
     }
+  }
+
+  // The router is resting the model after a provider overload: not a limit, so nothing is cooled.
+  if (
+    (effectiveStatus === 503 || effectiveStatus === undefined) &&
+    isRouterUpstreamOverload(`${effectiveCode ?? ""} ${rawMessage}`)
+  ) {
+    return {
+      kind: "upstream_overloaded",
+      pausedUntil: retryAt ?? params.now + DEFAULT_ROUTER_MODEL_COOLDOWN_MS,
+      reason: "upstream_overloaded",
+      ...(upstreamError ? { upstreamError } : {}),
+    };
   }
 
   const cooldown503 = matchCooldown503Reason(effectiveCode, rawMessage);

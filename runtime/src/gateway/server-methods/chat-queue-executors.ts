@@ -2,7 +2,8 @@ import { getAcpSessionManager } from "../../acp/control-plane/manager.js";
 import { resolveSessionAgentId } from "../../agents/agent-scope.js";
 import type { ModelCatalogEntry } from "../../agents/model-catalog.js";
 import { isEmbeddedPiRunActive } from "../../agents/pi-embedded-runner/runs.js";
-import type { QueuedSessionInput } from "../../agents/session-input/types.js";
+import { hasTrustedSteerProvenance, type QueuedSessionInput } from "../../agents/session-input/types.js";
+import { isOwnerAppProvenance } from "../../apps/permissions/index.js";
 import { resolveTextCommand } from "../../auto-reply/commands-registry.js";
 import { dispatchInboundMessage } from "../../auto-reply/dispatch.js";
 import { createReplyDispatcher } from "../../auto-reply/reply/reply-dispatcher.js";
@@ -10,6 +11,7 @@ import type { MsgContext } from "../../auto-reply/templating.js";
 import type { ReplyPayload } from "../../auto-reply/types.js";
 import { loadConfig } from "../../config/config.js";
 import { updateSessionStoreKeys } from "../../config/sessions.js";
+import { ACCOUNT_PIN_SOURCE_NOT_STATED } from "../../config/sessions/account-pin-source.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { createChannelReplyPipeline } from "../../plugin-sdk/channel-reply-pipeline.js";
 import { INTERNAL_MESSAGE_CHANNEL } from "../../utils/message-channel.js";
@@ -82,6 +84,9 @@ export function createComposerSessionSettingsApplier(params: {
     }
     if (Object.hasOwn(patchFields, "scheduledJobMakers") || Object.hasOwn(patchFields, "scheduledJobs")) {
       return { failed: "Queued session-settings patch cannot modify scheduled jobs." };
+    }
+    if (Object.hasOwn(patchFields, "accountPinSource")) {
+      return { failed: ACCOUNT_PIN_SOURCE_NOT_STATED };
     }
     try {
       const cfg = loadConfig();
@@ -230,12 +235,24 @@ export function createComposerCommandRunner(): (
       },
     });
 
+    // Whose command it is, as the gateway recorded it when the row was queued or edited: the steer stamp of the
+    // operator's own connection, or the provenance of an app that acts as the owner.
+    const statedProvenance = item.payload.input.inputProvenance;
+    const trustedProvenance = hasTrustedSteerProvenance(item.payload)
+      ? item.payload.steerProvenance
+      : isOwnerAppProvenance(statedProvenance)
+        ? statedProvenance
+        : undefined;
+    const operatorStamped = trustedProvenance?.origin === "operator";
+
     const ctx: MsgContext = {
       Body: rawMessage,
       BodyForAgent: rawMessage,
       BodyForCommands: rawMessage,
       RawBody: rawMessage,
       CommandBody: rawMessage,
+      ...(trustedProvenance ? { InputProvenance: trustedProvenance } : {}),
+      ...(operatorStamped ? { SessionOwnerAuthority: true } : {}),
       SessionKey: canonicalKey,
       Provider: INTERNAL_MESSAGE_CHANNEL,
       Surface: INTERNAL_MESSAGE_CHANNEL,
@@ -253,6 +270,7 @@ export function createComposerCommandRunner(): (
       replyOptions: {
         runId: item.idempotencyKey,
         abortSignal: signal,
+        queuedComposerCommand: true,
       },
     });
 

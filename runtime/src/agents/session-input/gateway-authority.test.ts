@@ -755,14 +755,24 @@ describe("trusted session input run authority", () => {
       const db = new (requireNodeSqlite().DatabaseSync)(":memory:");
       databases.push(db);
       migratePlayerOneDb(db);
-      const runs: Array<{ params: SubagentRunParams; poolOverrideAuthorized: unknown; argCount: number }> = [];
+      const runs: Array<{
+        params: SubagentRunParams;
+        poolOverrideAuthorized: unknown;
+        operatorQueuedMessage: unknown;
+        argCount: number;
+      }> = [];
       const service = createGatewaySessionInputDeliveryService({
         store: createSessionInputQueueStore(db),
         logger: { warn: vi.fn() },
         subagent: { waitForRun: vi.fn(async () => ({ status: "ok" as const })) },
         runFromStoredAuthority: async (...args: unknown[]) => {
           const params = args[0] as SubagentRunParams;
-          runs.push({ params, poolOverrideAuthorized: args[6], argCount: args.length });
+          runs.push({
+            params,
+            poolOverrideAuthorized: args[6],
+            operatorQueuedMessage: args[7],
+            argCount: args.length,
+          });
           return { runId: params.idempotencyKey ?? "run" };
         },
       });
@@ -772,7 +782,7 @@ describe("trusted session input run authority", () => {
     function queueVoiceNote(
       service: ReturnType<typeof setUp>["service"],
       key: string,
-      stamp: { poolOverrideAuthorized?: true; steerProvenance?: typeof OWNER_STEER },
+      stamp: { poolOverrideAuthorized?: true; steerProvenance?: typeof OWNER_STEER; operatorConnection?: true },
     ) {
       return service.enqueueComposerMessage({
         delivery: {
@@ -814,6 +824,22 @@ describe("trusted session input run authority", () => {
       expect(runs).toHaveLength(1);
       expect(runs[0]?.poolOverrideAuthorized).toBeUndefined();
       expect(runs[0]?.argCount).toBe(6);
+    });
+
+    it("a row the operator's own connection wrote is told so, with no pool permission", async () => {
+      const { runs, service } = setUp();
+      queueVoiceNote(service, "voice:operator", { steerProvenance: OWNER_STEER, operatorConnection: true });
+      await drain(service);
+      expect(runs).toHaveLength(1);
+      expect(runs[0]?.poolOverrideAuthorized).toBeUndefined();
+      expect(runs[0]?.operatorQueuedMessage).toBe(true);
+    });
+
+    it("that mark without the owner's steer stamp is not trusted: the row never runs with it", async () => {
+      const { runs, service } = setUp();
+      queueVoiceNote(service, "voice:marked", { operatorConnection: true });
+      await drain(service);
+      expect(runs.filter((run) => run.operatorQueuedMessage === true)).toHaveLength(0);
     });
 
     it("a stamp without the owner connection's steer stamp is not trusted: the row never runs with it", async () => {

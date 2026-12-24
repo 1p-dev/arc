@@ -12,6 +12,7 @@ import { resolveRunWorkspaceDir } from "../agents/workspace-run.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { writeTextAtomic } from "../infra/json-files.js";
 import { createManagedTempDir } from "../infra/managed-temp.js";
+import { extractAttachmentManifestFromText } from "../sessions/chat-attachment-manifest-codec.js";
 import type { InputSystemEntry } from "../sessions/system-entry.js";
 import { transcriptionChain } from "../voice/resolver/transcription.js";
 import {
@@ -67,6 +68,8 @@ export type PreparedWorkspaceAttachmentInput = {
   message: string;
   attachments: PreparedWorkspaceImageAttachment[];
   systemEntry?: Omit<InputSystemEntry, "idempotencyKey">;
+  /** Where a transcript too long for the message was saved. `message` or `systemEntry` tells the agent. */
+  savedTranscript?: { relativePath: string; bytes: number };
 };
 
 export type ResolvedWorkspaceAttachment = {
@@ -596,7 +599,8 @@ function transcriptDirectoryFor(agentId: string, sessionKey: string): Transcript
     : { directory: AUDIO_TRANSCRIPT_DIRECTORY, jailedChat: false };
 }
 
-function buildLargeTranscriptReferenceMessage(params: {
+/** The sender's message with where its long transcript was saved, for a turn that stays the sender's own. */
+export function buildLargeTranscriptReferenceMessage(params: {
   userMessage: string;
   relativePath: string;
   transcriptBytes: number;
@@ -604,8 +608,12 @@ function buildLargeTranscriptReferenceMessage(params: {
   const fileReference =
     `The attached audio transcript is saved at \`${params.relativePath}\` ` +
     `(${params.transcriptBytes.toLocaleString("en-GB")} UTF-8 bytes).`;
+  const typed = extractAttachmentManifestFromText(params.userMessage).text.trim();
+  const use = typed
+    ? "Use that file as the source for this request."
+    : "The transcript is this message: read it and respond to it.";
   const handling =
-    "Use that file as the source for this request. For a summary or analysis, use " +
+    `${use} For a summary or analysis, use ` +
     "`summarise_file` with the path instead of loading the whole transcript into this chat.";
   return [params.userMessage.trim(), fileReference, handling].filter(Boolean).join("\n\n");
 }
@@ -745,6 +753,7 @@ export async function prepareWorkspaceAttachmentInput(params: {
       .join("\n\n");
     let message = [transcriptText, params.message.trim()].filter(Boolean).join("\n\n");
     let systemEntry: PreparedWorkspaceAttachmentInput["systemEntry"];
+    let savedTranscript: PreparedWorkspaceAttachmentInput["savedTranscript"];
     if (transcriptText && Buffer.byteLength(transcriptText, "utf8") > AUDIO_TRANSCRIPT_INLINE_MAX_BYTES) {
       const persisted = await persistLargeAudioTranscript({
         workspaceRoot: runWorkspace.workspaceDir,
@@ -752,6 +761,7 @@ export async function prepareWorkspaceAttachmentInput(params: {
         deliveryId: params.deliveryId,
         transcript: transcriptText,
       });
+      savedTranscript = persisted;
       if (imageAttachments.length === 0) {
         message = params.message.trim();
         systemEntry = buildLargeTranscriptSystemEntry({
@@ -775,6 +785,7 @@ export async function prepareWorkspaceAttachmentInput(params: {
       message,
       attachments: imageAttachments,
       ...(systemEntry ? { systemEntry } : {}),
+      ...(savedTranscript ? { savedTranscript } : {}),
     };
   } catch (error) {
     await removeRegisteredScratch(params.deliveryId).catch(() => undefined);

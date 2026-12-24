@@ -12,14 +12,17 @@
  * same time and was still green at 11 passed, so it is being moved BEFORE it
  * rots rather than after.
  */
+import { AsyncLocalStorage } from "node:async_hooks";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PlayerOneConfig } from "../config/config.js";
+import { enqueueCommandInLane } from "../process/command-queue.js";
 import type { AuthProfileFailureReason } from "./auth-profiles.js";
 import { runWithModelFallback } from "./model-fallback.js";
+import { TurnContinuationError } from "./pi-embedded-runner/run/continued-turn-error.js";
 import type { EmbeddedRunAttemptResult } from "./pi-embedded-runner/run/types.js";
 
 process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
@@ -522,6 +525,44 @@ describe("runWithModelFallback + runEmbeddedPiAgent overload policy", () => {
     });
   });
 
+  it("asks no other account, and rests none, when the turn itself could not be continued", async () => {
+    await withAgentWorkspace(async ({ agentDir, workspaceDir }) => {
+      await fs.writeFile(
+        path.join(agentDir, "auth-profiles.json"),
+        JSON.stringify({
+          version: 1,
+          profiles: {
+            "openai:p1": { type: "api_key", provider: "openai", key: "sk-openai-one" },
+            "openai:p2": { type: "api_key", provider: "openai", key: "sk-openai-two" },
+            "groq:p1": { type: "api_key", provider: "groq", key: "sk-groq" },
+          },
+          usageStats: { "openai:p1": { lastUsed: 1 }, "openai:p2": { lastUsed: 2 }, "groq:p1": { lastUsed: 3 } },
+        }),
+      );
+      runEmbeddedAttemptMock.mockImplementation(async (params: unknown) =>
+        (params as { provider: string }).provider === "openai"
+          ? makeAttempt({ promptError: new TurnContinuationError("nothing to act on") })
+          : makeAttempt({
+              assistantTexts: ["fallback ok"],
+              lastAssistant: buildAssistant({ provider: "groq", model: "mock-2", stopReason: "stop" }),
+            }),
+      );
+
+      const result = await runEmbeddedFallback({
+        agentDir,
+        workspaceDir,
+        sessionKey: "agent:test:turn-not-continued",
+        runId: "run:turn-not-continued",
+      });
+
+      expect(result.provider).toBe("groq");
+      expectOpenAiThenGroqAttemptOrder({ expectOpenAiAuthProfileId: "openai:p1" });
+      const usageStats = await readUsageStats(agentDir);
+      expect(usageStats["openai:p1"]?.cooldownUntil).toBeUndefined();
+      expect(usageStats["openai:p1"]?.failureCounts).toBeUndefined();
+    });
+  });
+
   it("surfaces a bounded overloaded summary when every fallback candidate is overloaded", async () => {
     await withAgentWorkspace(async ({ agentDir, workspaceDir }) => {
       await writeAuthStore(agentDir);
@@ -853,7 +894,7 @@ describe("runWithModelFallback + runEmbeddedPiAgent tool-support policy", () => 
  * with the switch, and the target's attempt resumes the persisted turn.
  */
 describe("runWithModelFallback + runEmbeddedPiAgent: an agent's mid-turn model switch", () => {
-  async function runSwitching(params: { agentDir: string; workspaceDir: string; runId: string }) {
+  async function runSwitching(params: { agentDir: string; workspaceDir: string; runId: string; realLanes?: boolean }) {
     const cfg = makeConfig();
     let index = 0;
     return await runWithModelFallback({
@@ -885,11 +926,47 @@ describe("runWithModelFallback + runEmbeddedPiAgent: an agent's mid-turn model s
           isFallbackRetry,
           resumeFailedTurn: isFallbackRetry,
           acceptsModelSwitch: true,
-          enqueue: async (task) => await task(),
+          ...(params.realLanes ? {} : { enqueue: async (task) => await task() }),
         });
       },
     });
   }
+
+  it("goes on with the turn before a message that was already waiting in the chat", async () => {
+    const outsideTheTurn = AsyncLocalStorage.snapshot();
+    await withAgentWorkspace(async ({ agentDir, workspaceDir }) => {
+      await writeAuthStore(agentDir);
+      const order: string[] = [];
+      const waiting: Promise<void>[] = [];
+      runEmbeddedAttemptMock.mockImplementation(async (params: unknown) => {
+        const { provider } = params as { provider: string };
+        order.push(provider);
+        if (provider === "openai") {
+          waiting.push(
+            outsideTheTurn(() =>
+              enqueueCommandInLane("session:agent:test:switch", async () => {
+                order.push("waiting message");
+              }),
+            ),
+          );
+          return makeAttempt({
+            lastAssistant: buildAssistant({ provider: "openai", model: "mock-1", stopReason: "toolUse" }),
+            modelSwitchRequest: { provider: "mistral", model: "mock-3" },
+          });
+        }
+        return makeAttempt({
+          assistantTexts: ["done on mistral"],
+          lastAssistant: buildAssistant({ provider: "mistral", model: "mock-3", stopReason: "stop" }),
+        });
+      });
+
+      const result = await runSwitching({ agentDir, workspaceDir, runId: "run:switch-lane", realLanes: true });
+      await Promise.all(waiting);
+
+      expect(result.provider).toBe("mistral");
+      expect(order).toEqual(["openai", "mistral", "waiting message"]);
+    });
+  });
 
   it("continues the same turn on the model the agent switched to", async () => {
     await withAgentWorkspace(async ({ agentDir, workspaceDir }) => {

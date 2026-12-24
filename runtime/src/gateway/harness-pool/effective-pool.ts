@@ -23,7 +23,11 @@ import {
 } from "../../agents/auth-profiles/routability.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { harnessProviderOf } from "../../agents/harness-model.js";
-import { emptyFailClosedPool, resolveInheritedPoolIdForChild } from "../../agents/routing/active-pool.js";
+import {
+  emptyFailClosedPool,
+  isChildCoveredByParentOperatorPool,
+  resolveInheritedPoolIdForChild,
+} from "../../agents/routing/active-pool.js";
 import { isPoolFenceSeen, isRoutingStoreAvailable } from "../../agents/routing/pool-fence-seen.js";
 import {
   type AccountPool,
@@ -79,6 +83,11 @@ export type EffectiveHarnessPoolResult =
       poolId: string;
       pool: AccountPool;
       record?: HarnessPoolRecord;
+      /**
+       * The pool store can't be opened, so this empty named pool is not known to be deleted. Only what a screen reads
+       * tells the two apart (`overview.ts`); what a session may start or be served on is the same for both.
+       */
+      storeUnavailable?: true;
     }
   | {
       unreadable: false;
@@ -189,13 +198,17 @@ function resolveExplicitPoolById(params: {
       ...(record ? { record } : {}),
     };
   }
-  // Bound non-default pool was deleted or does not exist: fail closed with empty non-default pool.
+  // Bound non-default pool was deleted, does not exist, or can't be looked up: fail closed with empty non-default pool.
+  const storeUnavailable = deps.isRoutingStoreAvailable
+    ? !deps.isRoutingStoreAvailable()
+    : readPool === readAccountPool && !isRoutingStoreAvailable();
   return {
     unreadable: false,
     source,
     poolId,
     pool: emptyFailClosedPool(poolId),
     ...(record ? { record } : {}),
+    ...(storeUnavailable ? { storeUnavailable: true as const } : {}),
   };
 }
 
@@ -465,10 +478,9 @@ export function resolveHarnessScopeForStart(
     }
   }
   const explicitProjectId = params.projectId?.trim() || undefined;
-  const startProjectId =
-    explicitProjectId ??
-    (canonicalStarterKey ? readSessionProjectIdStrict(canonicalStarterKey) : undefined) ??
-    DEFAULT_PROJECT_ID;
+  const starterProjectId =
+    (canonicalStarterKey ? readSessionProjectIdStrict(canonicalStarterKey) : undefined) ?? DEFAULT_PROJECT_ID;
+  const startProjectId = explicitProjectId ?? starterProjectId;
   const parentAgentId = canonicalStarterKey ? resolveAgentIdFromSessionKey(canonicalStarterKey) : undefined;
   const inheritedPoolId = resolveInheritedPoolIdForChild({
     parentSessionPoolId: starterEntry?.poolId,
@@ -476,15 +488,19 @@ export function resolveHarnessScopeForStart(
     parentSessionPoolInheritedFromOperator: starterEntry?.poolInheritedFromOperator,
     parentSessionPoolCoversChildren: starterEntry?.poolCoversChildren,
     parentAgentId,
-    parentProjectId: startProjectId,
+    parentProjectId: starterProjectId,
+    childProjectId: startProjectId,
   });
   const normalizedInherited = normalizePoolRuleRef(inheritedPoolId);
-  const normalizedParentPool = normalizePoolRuleRef(starterEntry?.poolId);
-  const inheritedFromOperator =
-    Boolean(normalizedInherited) &&
-    normalizedParentPool === normalizedInherited &&
-    (starterEntry?.poolAssignedBy === "operator" || starterEntry?.poolInheritedFromOperator === true) &&
-    starterEntry?.poolCoversChildren !== false;
+  const inheritedFromOperator = isChildCoveredByParentOperatorPool({
+    poolId: normalizedInherited,
+    parentSessionPoolId: starterEntry?.poolId,
+    parentSessionPoolAssignedBy: starterEntry?.poolAssignedBy,
+    parentSessionPoolInheritedFromOperator: starterEntry?.poolInheritedFromOperator,
+    parentSessionPoolCoversChildren: starterEntry?.poolCoversChildren,
+    parentProjectId: starterProjectId,
+    childProjectId: startProjectId,
+  });
   return {
     ...(normalizedInherited
       ? {

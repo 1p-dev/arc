@@ -1,5 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  createBrowserActionStepClock,
+  describeBrowserActionSteps,
+  markBrowserActionStep,
+  noteBrowserActionTab,
+  runWithBrowserActionStepClock,
+} from "./action-steps.js";
+import {
   BROWSER_WATCHDOG_GRACE_MS,
   BROWSER_WATCHDOG_MIN_BUDGET_MS,
   BrowserActionTimedOutError,
@@ -75,7 +82,7 @@ describe("browser action watchdog: timeouts", () => {
     expect(error.status).toBe(504);
     expect(error.message).toContain('browser action timed out: "snapshot"');
     expect(error.message).toContain('on profile "ghl"');
-    expect(error.message).toContain("the tab was closed");
+    expect(error.message).toContain("its tab was closed because the call hung");
     expect(error.message).toContain("Do not repeat the same call unchanged.");
     expect(recover).toHaveBeenCalledWith({ reason: "timeout", targetId: "TAB-1" });
   });
@@ -268,5 +275,146 @@ describe("browser action watchdog: the text the agent reads", () => {
     expect(message).toContain("1795 MiB");
     expect(message).toContain("2048 MiB cap");
     expect(message).toContain("smaller viewport");
+  });
+});
+
+describe("browser action watchdog: where an abandoned call spent its time", () => {
+  async function abandonedLine(run: () => Promise<void>): Promise<string> {
+    const lines: string[] = [];
+    await runWatchedBrowserAction(
+      { action: "act:resize", profile: "player-one", targetId: "TAB-1", budgetMs: 60, policy: policy() },
+      run,
+      { recover: async () => "tab-closed", onEvent: (line) => lines.push(line) },
+    ).catch(() => {});
+    expect(lines).toHaveLength(1);
+    return lines[0] ?? "";
+  }
+
+  it.each(["tab", "connect", "lookup", "action"] as const)("names %s as the step still running", async (step) => {
+    const line = await abandonedLine(async () => {
+      markBrowserActionStep("tab");
+      for (const next of ["connect", "lookup", "action"] as const) {
+        if (step === "tab") {
+          break;
+        }
+        markBrowserActionStep(next);
+        if (next === step) {
+          break;
+        }
+      }
+      await never<void>();
+    });
+    expect(line).toContain(
+      `did not answer within ${BROWSER_WATCHDOG_MIN_BUDGET_MS}ms and was abandoned; recovery=tab-closed targetId=TAB-1 steps: `,
+    );
+    expect(line).toMatch(new RegExp(`${step}=\\d+ms running=${step}$`));
+  });
+
+  it("gives each step its own time", async () => {
+    const line = await abandonedLine(async () => {
+      markBrowserActionStep("tab");
+      await tick(5);
+      markBrowserActionStep("connect");
+      markBrowserActionStep("lookup");
+      await never<void>();
+    });
+    const ms = (step: string) => Number(new RegExp(`${step}=(\\d+)ms`).exec(line)?.[1] ?? Number.NaN);
+    expect(ms("tab")).toBeGreaterThanOrEqual(4);
+    expect(ms("connect")).toBeLessThan(5);
+    expect(ms("lookup")).toBeGreaterThanOrEqual(30);
+    expect(line).not.toContain("action=");
+  });
+
+  it("keeps two calls' times apart when they run at once", async () => {
+    const [slowLookup, inAction] = await Promise.all([
+      abandonedLine(async () => {
+        markBrowserActionStep("tab");
+        await tick(10);
+        markBrowserActionStep("lookup");
+        await never<void>();
+      }),
+      abandonedLine(async () => {
+        markBrowserActionStep("action");
+        await never<void>();
+      }),
+    ]);
+    expect(slowLookup).toMatch(/steps: tab=\d+ms lookup=\d+ms running=lookup$/);
+    expect(inAction).toMatch(/steps: action=\d+ms running=action$/);
+  });
+
+  it("says no step was marked when none was", async () => {
+    expect(await abandonedLine(() => never<void>())).toMatch(/steps: running=none$/);
+  });
+
+  async function lineWithoutNamedTab(run: () => Promise<void>, named?: string): Promise<string> {
+    const lines: string[] = [];
+    await runWatchedBrowserAction({ action: "act:evaluate", targetId: named, budgetMs: 60, policy: policy() }, run, {
+      recover: async () => "browser-restarted",
+      onEvent: (line) => lines.push(line),
+    }).catch(() => {});
+    return lines[0] ?? "";
+  }
+
+  it("names the tab the call resolved to when the caller named none, by id only", async () => {
+    const line = await lineWithoutNamedTab(async () => {
+      markBrowserActionStep("tab");
+      noteBrowserActionTab("TAB-RESOLVED");
+      markBrowserActionStep("action");
+      await never<void>();
+    });
+    expect(line).toContain(
+      "recovery=browser-restarted targetId=TAB-RESOLVED (resolved; the caller named none) steps: ",
+    );
+  });
+
+  it("says the tab is unknown when the call never resolved one", async () => {
+    const line = await lineWithoutNamedTab(async () => {
+      markBrowserActionStep("tab");
+      await never<void>();
+    });
+    expect(line).toContain("targetId=unknown (the caller named none) steps: ");
+  });
+
+  it("keeps the tab the caller named", async () => {
+    const line = await lineWithoutNamedTab(async () => {
+      noteBrowserActionTab("TAB-RESOLVED");
+      await never<void>();
+    }, "TAB-NAMED");
+    expect(line).toContain("targetId=TAB-NAMED steps: ");
+    expect(line).not.toContain("TAB-RESOLVED");
+  });
+
+  it("logs nothing new for a call that finishes in time", async () => {
+    const onEvent = vi.fn();
+    await runWatchedBrowserAction(
+      { action: "act:resize", budgetMs: 1_000, policy: policy() },
+      async () => {
+        markBrowserActionStep("tab");
+        markBrowserActionStep("action");
+      },
+      { recover: async () => "none", onEvent },
+    );
+    expect(onEvent).not.toHaveBeenCalled();
+  });
+
+  it("never fails the call when the timing itself breaks", async () => {
+    let calls = 0;
+    const clock = createBrowserActionStepClock(() => {
+      calls += 1;
+      if (calls > 1) {
+        throw new Error("clock broke");
+      }
+      return 0;
+    });
+    await expect(
+      runWithBrowserActionStepClock(clock, async () => {
+        markBrowserActionStep("tab");
+        markBrowserActionStep("action");
+        return "done";
+      }),
+    ).resolves.toBe("done");
+    expect(describeBrowserActionSteps(clock)).toBe("steps unavailable");
+    // Outside a watched call a mark does nothing.
+    expect(() => markBrowserActionStep("lookup")).not.toThrow();
   });
 });

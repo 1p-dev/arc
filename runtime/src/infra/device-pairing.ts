@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
+import { revokeOrdinaryHarnessComputerConsentForComputer } from "../agents/agent-harness/ordinary-computer-consent.js";
 import { normalizePlatformId } from "../gateway/node-command-policy.js";
 import { normalizeDeviceAuthScopes } from "../shared/device-auth.js";
 import {
@@ -1246,8 +1247,19 @@ export async function removePairedDevice(
     await persistState(state, baseDir);
     // Here, in the store, so every path that takes a device away (the Devices
     // page, a companion signing itself out, a reinstall's retired row) takes
-    // the phone's notification tokens with it and none has to remember to.
+    // the phone's notification tokens and any paired-computer harness consent
+    // with it and none has to remember to.
     await removePushRegistrationsForDevices([normalized], baseDir);
+    revokeOrdinaryHarnessComputerConsentForComputer({ nodeId: normalized, ...(baseDir ? { stateDir: baseDir } : {}) });
+    try {
+      const { getAcpSessionManager } = await import("../acp/control-plane/manager.js");
+      await getAcpSessionManager().endOrdinaryHarnessSessionsOnComputer({
+        nodeId: normalized,
+        reason: "device-unpaired",
+      });
+    } catch {
+      // Best-effort: runtime authorization and warm-handle checks also fail closed.
+    }
     return { deviceId: normalized };
   });
 }
@@ -1498,6 +1510,21 @@ export async function forgetStaleDevices(params: {
     if (forgotten.length > 0) {
       await persistState(state, params.baseDir);
       await removePushRegistrationsForDevices(forgotten, params.baseDir);
+      for (const deviceId of forgotten) {
+        revokeOrdinaryHarnessComputerConsentForComputer({
+          nodeId: deviceId,
+          ...(params.baseDir ? { stateDir: params.baseDir } : {}),
+        });
+        try {
+          const { getAcpSessionManager } = await import("../acp/control-plane/manager.js");
+          await getAcpSessionManager().endOrdinaryHarnessSessionsOnComputer({
+            nodeId: deviceId,
+            reason: "device-forgotten-stale",
+          });
+        } catch {
+          // Best-effort: runtime authorization and warm-handle checks also fail closed.
+        }
+      }
     }
     return { forgotten };
   });

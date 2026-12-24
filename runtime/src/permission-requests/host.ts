@@ -33,6 +33,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { agentNameFrom } from "../agents/agent-name.js";
 import { placeAccountForAllowedModel } from "../agents/auth-profiles/account-place.js";
+import { billingPhraseServingKind } from "../agents/model-billing.js";
 import { modelKey } from "../agents/model-key.js";
 import { MODEL_PIN_GRANT_TTL_MS } from "../agents/model-pin-approval.js";
 import { oneCallGrantKey } from "../agents/one-call-grant.js";
@@ -210,13 +211,19 @@ async function checkChange(
     return checked.ok ? null : checked.reason;
   }
   if (change.kind === "harness-reach") {
-    // The agent as it is now: still on the computer the card names, still changing only its folder there, and still
-    // needing the operator for this (agents/agent-harness/reach-request.ts).
-    const [{ checkHarnessReachRequest }, { getAgentHarness }] = await Promise.all([
+    // The agent as it is now: still on the computer the card names and still changing only its folder there
+    // (or, for an ordinary trusted agent, still eligible and not yet approved on that paired computer).
+    const [{ checkHarnessReachRequest }, { getAgentHarness }, { readMachine }, { loadConfig }] = await Promise.all([
       import("../agents/agent-harness/reach-request.js"),
       import("../agents/agent-harness/store.js"),
+      import("../machines/store.js"),
+      import("../config/config.js"),
     ]);
-    return checkHarnessReachRequest(target.id, change, { getHarness: getAgentHarness });
+    return checkHarnessReachRequest(target.id, change, {
+      getHarness: getAgentHarness,
+      readMachine,
+      config: loadConfig,
+    });
   }
   if (change.kind === "instructions-edit") {
     // Read again, so the card never asks for an edit already stale, and names the project as the runtime does.
@@ -349,14 +356,20 @@ export function createPermissionRequestHost(deps: PermissionRequestHostDeps): Pe
           if (off) {
             throw new Error(`Nothing was changed. ${off}`);
           }
-          // The model's "always" switch for the kind, as the kind's page writes it (canon/model-routability.ts).
-          if (isRoutingKind(change.routingKind)) {
-            setModelSwitch(change.routingKind, change.rowKey, "always");
-            // Its account is placed for the kind too, as the kind's page does, so the page and Accounts agree.
+          // Place the matching account before writing the allow switch so a refusal leaves both unchanged.
+          const routingKind = change.routingKind;
+          if (isRoutingKind(routingKind)) {
+            const slash = change.rowKey.indexOf("/");
+            const rowModelId = slash >= 0 ? change.rowKey.slice(slash + 1) : undefined;
             await placeAccountForAllowedModel({
               provider: change.provider,
-              kind: change.routingKind,
+              kind: routingKind,
+              ...(rowModelId ? { modelId: rowModelId } : {}),
+              rowPhrase: billingPhraseServingKind(change.provider, routingKind, rowModelId),
               via: "model-allow",
+              commit: () => {
+                setModelSwitch(routingKind, change.rowKey, "always");
+              },
             });
           }
           return;
@@ -405,10 +418,9 @@ export function createPermissionRequestHost(deps: PermissionRequestHostDeps): Pe
           return;
         }
         case "harness-binding": {
-          // Global Mode 1 (poolId, routingProfile) or Mode 2 (defaultMachineId) binding approved on a card.
+          // Global Mode 1 (poolId, routingProfile) or Mode 2 (quotaHoldPercent) binding approved on a card.
           const { applyHarnessBindingRequest } = await import("../gateway/harness-pool/request.js");
-          applyHarnessBindingRequest(change);
-          return;
+          return applyHarnessBindingRequest(change);
         }
         case "trash-purge": {
           // Exactly what the card counted, or nothing when the Trash changed since; how it ended rides the answer.
@@ -430,7 +442,15 @@ export function createPermissionRequestHost(deps: PermissionRequestHostDeps): Pe
             import("../agents/agent-harness/reach-request.js"),
             import("../agents/agent-harness/update-deps.js"),
           ]);
-          await applyHarnessReachRequest({ agentId: record.targetId, change }, defaultHarnessUpdateDeps());
+          await applyHarnessReachRequest(
+            {
+              agentId: record.targetId,
+              change,
+              ...(record.resolvedBy ? { resolvedBy: record.resolvedBy } : {}),
+              requestId: record.id,
+            },
+            defaultHarnessUpdateDeps(),
+          );
           return;
         }
         case "instructions-edit": {

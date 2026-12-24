@@ -1,8 +1,9 @@
-import { Agent, type AgentTool, type StreamFn } from "@earendil-works/pi-agent-core";
+import { Agent, type AgentMessage, type AgentTool, type StreamFn } from "@earendil-works/pi-agent-core";
 import { createAssistantMessageEventStream, type AssistantMessage, type Model } from "@earendil-works/pi-ai";
 import { Type } from "@sinclair/typebox";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { clearAgentRunContext, registerAgentRunContext } from "../../../infra/agent-events.js";
+import { buildSystemEntryMessage } from "../../../sessions/system-entry.js";
 import { AUDIO_SAY_TOOL_NAME } from "../../../voice/audio-say-tool.js";
 import { SPEAK_BACK_STANDING_CONTEXT } from "../../../voice/conversation-modes.js";
 import { attachTrailingModelContext } from "./attach-trailing-model-context.js";
@@ -180,6 +181,62 @@ describe("the Speak back block in the per-call trailing context (#748)", () => {
 
     const copy = JSON.parse(seen[0]) as { content?: unknown };
     expect(copy.content).toBe(`[system] ${SURFACE_LINE}`);
+  });
+
+  it("says once that nothing is left of a part whose text is gone, of one or of both", async () => {
+    const messages: AgentMessage[] = [];
+    const ask = async (trailingModelContext: string, trailingQuotedContext: string) => {
+      const streamFn = vi.fn<StreamFn>(() => completed(assistant([{ type: "text", text: "ok" }], "stop")));
+      const agent = new Agent({ initialState: { model, tools: [], messages: [...messages] }, streamFn });
+      const detach = attachTrailingModelContext(agent, { runId: "run-1", trailingModelContext, trailingQuotedContext });
+      await agent.prompt("hi");
+      detach();
+      const written = agent.state.messages.slice(messages.length).filter(isContextCopy);
+      messages.splice(0, messages.length, ...agent.state.messages);
+      return written.map((message) => String((message as { content?: unknown }).content));
+    };
+    const noTabs = expect.stringContaining("Nothing is open, shared or waiting");
+    const noRules = expect.stringContaining("None of the runtime's notes");
+    // Neither text, and no earlier copy to take back.
+    expect(await ask("", "")).toEqual([]);
+    expect(await ask("Rules.", SURFACE_LINE)).toEqual([`[system] ${SURFACE_LINE}`, "[system] Rules."]);
+    expect(await ask("Rules.", "")).toEqual([noTabs]);
+    expect(await ask("Rules.", "")).toEqual([]);
+    expect(await ask("", SURFACE_LINE)).toEqual([`[system] ${SURFACE_LINE}`, noRules]);
+    expect(await ask("Rules.", SURFACE_LINE)).toEqual(["[system] Rules."]);
+    expect(await ask("", "")).toEqual([noTabs, noRules]);
+    expect(await ask("", "")).toEqual([]);
+  });
+
+  it("puts the quoted copy in front of the runtime's own entry in the input, and behind any other", async () => {
+    const orderAfter = async (type: "worker-cancelled" | "system-notice") => {
+      const streamFn = vi.fn<StreamFn>(() => completed(assistant([{ type: "text", text: "ok" }], "stop")));
+      const agent = new Agent({ initialState: { model, tools: [], messages: [] }, streamFn });
+      attachTrailingModelContext(agent, {
+        runId: "run-1",
+        trailingModelContext: "Rules.",
+        trailingQuotedContext: SURFACE_LINE,
+      });
+      agent.steer(buildSystemEntryMessage({ type, text: "Entry." }));
+      await agent.prompt("hi");
+      return agent.state.messages.slice(1, 4).map((message) => (message as { content?: unknown }).content);
+    };
+    const [tabs, entry, rules] = [`[system] ${SURFACE_LINE}`, "[system] Entry.", "[system] Rules."];
+    expect(await orderAfter("worker-cancelled")).toEqual([tabs, entry, rules]);
+    expect(await orderAfter("system-notice")).toEqual([entry, tabs, rules]);
+  });
+
+  it("writes both parts after a copy from before there were two, which can hold both", async () => {
+    const older = buildSystemEntryMessage({ type: "agent-turn-context", text: `${SURFACE_LINE}\n\nRules.` });
+    const streamFn = vi.fn<StreamFn>(() => completed(assistant([{ type: "text", text: "ok" }], "stop")));
+    const agent = new Agent({ initialState: { model, tools: [], messages: [older] }, streamFn });
+    attachTrailingModelContext(agent, {
+      runId: "run-1",
+      trailingModelContext: "Rules.",
+      trailingQuotedContext: SURFACE_LINE,
+    });
+    await agent.prompt("hi");
+    expect(agent.state.messages.filter(isContextCopy)).toHaveLength(3);
   });
 
   it("restores the queues it wrapped when the attempt ends", async () => {

@@ -193,6 +193,27 @@ describe("runWithAuthProfileRotation", () => {
     expect(markAuthProfileFailure).not.toHaveBeenCalled();
   });
 
+  it("moves on from an account with too many requests open, and rests no account", async () => {
+    const seen: (string | undefined)[] = [];
+    const result = await runWithAuthProfileRotation({
+      model: MODEL,
+      preferredProfileId: "anthropic:one",
+      fallback: { apiKey: "inherited" },
+      attempt: async (binding) => {
+        seen.push(binding.profileId);
+        if (binding.profileId === "anthropic:one") {
+          throw new Error("429: API key concurrency limit reached: 1 active requests of 1 allowed.");
+        }
+        return "summary";
+      },
+    });
+
+    expect(result).toBe("summary");
+    expect(seen).toEqual(["anthropic:one", "anthropic:two"]);
+    expect(markAuthProfileFailure).not.toHaveBeenCalled();
+    expect(noteGenuineProviderRateLimitAsync).not.toHaveBeenCalled();
+  });
+
   it("does not rotate on a transient provider throttle", async () => {
     const attempt = vi.fn(async () => {
       throw new Error("Rate limited");

@@ -73,6 +73,16 @@ describe("agent run lifecycle registry", () => {
     expect(readAgentRunTerminalOutcome(plain)?.failoverReason).toBeUndefined();
   });
 
+  it("keeps the code of the error that ended a run, and none on a run that ended well", () => {
+    const failed = freshRunId("error-code");
+    lifecycle(failed, { phase: "error", endedAt: 20, error: "no free stream", errorCode: "SIDEKICK_STREAM_LIMIT" });
+    expect(readAgentRunTerminalOutcome(failed)?.errorCode).toBe("SIDEKICK_STREAM_LIMIT");
+
+    const ended = freshRunId("no-error-code");
+    lifecycle(ended, { phase: "end", endedAt: 20, errorCode: "SIDEKICK_STREAM_LIMIT" });
+    expect(readAgentRunTerminalOutcome(ended)).not.toHaveProperty("errorCode");
+  });
+
   it("forgets a parked error when the run starts again", () => {
     const runId = freshRunId("retried");
     lifecycle(runId, { phase: "error", endedAt: 20, error: "transient auth failover" });

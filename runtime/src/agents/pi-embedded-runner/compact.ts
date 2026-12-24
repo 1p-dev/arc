@@ -95,6 +95,7 @@ import { resolveContextWindowInfo } from "../context-window-guard.js";
 import { ensureCustomApiRegistered } from "../custom-api-registry.js";
 import { formatUserTime, resolveUserTimeFormat, resolveUserTimezone } from "../date-time.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../defaults.js";
+import { assertAgentMayRunOnArc } from "../harness-permissions/index.js";
 import { applyLocalNoAuthHeaderOverride, getApiKeyForModel, resolveModelAuthMode } from "../model-auth.js";
 import { noConnectedProviderFailure } from "../model-fallback-failure.js";
 import { supportsModelTools } from "../model-tool-support.js";
@@ -156,7 +157,7 @@ import {
   buildEmbeddedSystemPrompt,
   createSystemPromptOverride,
 } from "./system-prompt.js";
-import { wrapStreamFnAnnotateIncomingTeamChat } from "./team-chat-model-context.js";
+import { wrapStreamFnAnnotateIncomingTeamChat, wrapStreamFnMergeUserMessages } from "./team-chat-model-context.js";
 import { splitSdkTools } from "./tool-split.js";
 import type { EmbeddedPiCompactResult } from "./types.js";
 import { describeUnknownError, mapThinkingLevel } from "./utils.js";
@@ -976,6 +977,11 @@ export async function compactEmbeddedPiSessionDirect(
     agentId: headerAgentId,
     sessionKey: params.sessionKey,
   });
+  await assertAgentMayRunOnArc({
+    agentId: headerAgentId,
+    sessionKey: params.sessionKey,
+    config: params.config,
+  });
   if (!usesStandaloneCompactor) {
     ensureRuntimePluginsLoadedForAgent({
       agentId: headerAgentId,
@@ -1511,6 +1517,10 @@ export async function compactEmbeddedPiSessionDirect(
       // `run/attempt.ts`: gated on nothing, attribution from each message's own
       // record, a payload with no incoming record returned unchanged. No
       // fallback, no reading of the text to decide whose it is.
+      if (transcriptPolicy.validateAnthropicTurns) {
+        // The history kept each message that waits for its sender's label apart; labeled now, neighbors merge.
+        session.agent.streamFunction = wrapStreamFnMergeUserMessages(session.agent.streamFunction);
+      }
       session.agent.streamFunction = wrapStreamFnAnnotateIncomingTeamChat(
         session.agent.streamFunction,
         createRemoteSpeakerResolver(params.sessionKey),
@@ -2310,6 +2320,11 @@ export async function compactEmbeddedPiSession(
   return enqueueSessionAs(() =>
     enqueueGlobalAs(async () => {
       const { sessionAgentId } = resolveSessionAgentIds({
+        sessionKey: params.sessionKey,
+        config: params.config,
+      });
+      await assertAgentMayRunOnArc({
+        agentId: sessionAgentId,
         sessionKey: params.sessionKey,
         config: params.config,
       });

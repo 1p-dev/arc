@@ -412,7 +412,8 @@ async function titleSession(sessionKey: string, state: SessionAttemptState): Pro
   const agentDir = resolveAgentDir(cfg, agentId);
   const projectId = readSessionProjectId(sessionKey);
   const resolvedPool = resolveActivePoolForContext({
-    ...sessionRowPoolInput(row),
+    // The chat's row as stored, so the title's pool is the chat's own.
+    ...sessionRowPoolInput(row.poolRow ?? row),
     agentId,
     ...(projectId ? { projectId } : {}),
   });

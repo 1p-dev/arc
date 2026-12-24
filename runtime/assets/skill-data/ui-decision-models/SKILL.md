@@ -13,7 +13,7 @@ disable-model-invocation: true
 
 Decisions lives under **Admin → Routing & Models → Other Uses → Decisions** (`/admin/routing/other/decisions`; `/admin/decision-models` and `/admin/judgement-models` redirect here). It orders the models the `decide` tool answers with: typed questions about a piece of text (which option fits, where it sits on a scale, whether a statement is true), answered with probabilities in well under a second. Talk to the operator about "the model your decide calls use", not config keys.
 
-It uses the shared three-tier model list (**Right now**, **Used automatically**, **Only when you pick it**, collapsed **Switched off (N)**, drag/switch controls, **Allow** for **Needs your OK**, **Reset the order**, and **Add a decision provider**): the `ui-models` skill owns those list mechanics. When nothing can answer, **Right now** says so.
+It uses the shared three-tier model list (**Right now**, **Used automatically**, **Only when you pick it**, collapsed **Turned off (N)**, drag/switch controls, **Allow** for **Needs your OK**, **Reset the order**, and **Add a decision provider**): the `ui-models` skill owns those list mechanics. When nothing can answer, **Right now** says so.
 
 ## The order that decides a model
 

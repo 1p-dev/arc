@@ -196,7 +196,7 @@ describe("prepareScheduledTaskPostsForModel", () => {
       now: 1_700_000_000_010,
     }) as unknown as AgentMessage;
     const systemEntry = buildSystemEntryMessage({
-      type: "system-notice",
+      type: "harness-model",
       text: "Model switched to anthropic/claude-sonnet-4-6.",
       now: 1_700_000_000_011,
     }) as unknown as AgentMessage;

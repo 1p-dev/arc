@@ -22,7 +22,9 @@ import { readAcpSessionEntry } from "../../acp/runtime/session-meta.js";
 import { HARNESS_IDS } from "../../canon/harnesses/index.js";
 import { loadConfig } from "../../config/config.js";
 import { normalizeConfiguredMcpServers } from "../../config/mcp-config.js";
-import { listMachines } from "../../machines/store.js";
+import { isAgentConfigWriter } from "../../gateway/server-methods/agent-config-writer.js";
+import type { GatewayClient } from "../../gateway/server-methods/types.js";
+import { listMachines, readMachine } from "../../machines/store.js";
 import { harnessChatModels } from "../harness-chat-model/chat-models.js";
 import { mcpServerNeedsSecret } from "../harness-permissions/index.js";
 import { readRoutingProfiles } from "../routing/profiles.js";
@@ -30,6 +32,10 @@ import { CREATABLE_HARNESSES } from "./creatable.js";
 import { harnessHasReadOnly } from "./creation.js";
 import { rosterHarnessOf } from "./execution-kind.js";
 import { type HarnessOfferedModels, harnessOfferedModels } from "./offered-models.js";
+import {
+  listOrdinaryHarnessComputerConsents,
+  revokeOrdinaryHarnessComputerConsent,
+} from "./ordinary-computer-consent.js";
 import { HARNESS_CHANGE_SCOPES, type HarnessChangeScope } from "./scope.js";
 import { unavailableHarnessNotice } from "./start-target.js";
 import { getAgentHarnessOrUnavailable } from "./store.js";
@@ -40,7 +46,7 @@ type Respond = (ok: boolean, payload?: unknown) => void;
 type Host = {
   registerGatewayMethod: (
     name: string,
-    handler: (call: { params?: unknown; respond: Respond }) => Promise<void> | void,
+    handler: (call: { params?: unknown; client?: GatewayClient | null; respond: Respond }) => Promise<void> | void,
   ) => void;
 };
 
@@ -169,5 +175,73 @@ export function registerHarnessAgentRpcs(api: Host): void {
       changed: result.changed,
       ...(result.scopeNarrowed ? { scopeNarrowed: result.scopeNarrowed } : {}),
     });
+  });
+
+  // Operator-only listing of stored ordinary-agent paired-computer unsandboxed consents.
+  api.registerGatewayMethod("agent.harnessComputerConsent.list", ({ params, respond }) => {
+    const p = (params ?? {}) as { agentId?: unknown; nodeId?: unknown; machine?: unknown };
+    const agentId = typeof p.agentId === "string" && p.agentId.trim() ? p.agentId.trim() : undefined;
+    let nodeId = typeof p.nodeId === "string" && p.nodeId.trim() ? p.nodeId.trim() : undefined;
+    if (!nodeId && typeof p.machine === "string" && p.machine.trim()) {
+      const found = readMachine(p.machine.trim());
+      if (found?.kind === "sidekick") {
+        nodeId = found.nodeId;
+      } else {
+        respond(true, { consents: [] });
+        return;
+      }
+    }
+    respond(true, {
+      consents: listOrdinaryHarnessComputerConsents({
+        ...(agentId ? { agentId } : {}),
+        ...(nodeId ? { nodeId } : {}),
+      }),
+    });
+  });
+
+  // Operator-only revocation of stored ordinary-agent paired-computer unsandboxed consent.
+  api.registerGatewayMethod("agent.harnessComputerConsent.revoke", async ({ params, client, respond }) => {
+    if (isAgentConfigWriter(client)) {
+      respond(false, {
+        error: "operator_only",
+        message: "Only the operator can revoke paired-computer harness consent.",
+      });
+      return;
+    }
+    const p = (params ?? {}) as { agentId?: unknown; nodeId?: unknown; machine?: unknown };
+    const agentId = typeof p.agentId === "string" ? p.agentId.trim() : "";
+    if (!agentId) {
+      respond(false, { error: "invalid_params", message: "agentId is required." });
+      return;
+    }
+    let nodeId = typeof p.nodeId === "string" && p.nodeId.trim() ? p.nodeId.trim() : undefined;
+    if (!nodeId && typeof p.machine === "string" && p.machine.trim()) {
+      const machineName = p.machine.trim();
+      const found = readMachine(machineName);
+      if (found?.kind !== "sidekick") {
+        respond(false, {
+          error: "machine_not_found",
+          message: `No paired computer named "${machineName}" was found.`,
+        });
+        return;
+      }
+      nodeId = found.nodeId;
+    }
+    const revoked = revokeOrdinaryHarnessComputerConsent({
+      agentId,
+      ...(nodeId ? { nodeId } : {}),
+      reason: "operator_revoked",
+    });
+    try {
+      const { getAcpSessionManager } = await import("../../acp/control-plane/manager.js");
+      await getAcpSessionManager().endOrdinaryHarnessSessionsOnComputer({
+        agentId,
+        ...(nodeId ? { nodeId } : {}),
+        reason: "ordinary-computer-consent-revoked",
+      });
+    } catch {
+      // Best-effort: runtime authorization and warm-handle checks also fail closed.
+    }
+    respond(true, { agentId, ...(nodeId ? { nodeId } : {}), revoked });
   });
 }

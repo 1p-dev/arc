@@ -38,6 +38,8 @@ import {
   setInheritedOperatorPoolProver,
   type InheritedOperatorPoolProof,
   type InheritedOperatorPoolProver,
+  type ReportedPoolProof,
+  type SessionPoolChoiceDeps,
   type SessionRowPoolFields,
 } from "../agents/routing/session-pool-rule.js";
 import { loadConfig } from "../config/config.js";
@@ -303,12 +305,10 @@ async function writeMarkToStore(sessionKey: string, still: (live: SessionEntry) 
   return written;
 }
 
-type ReportedProof = Extract<InheritedOperatorPoolProof, { kind: "unproven" | "not_operator" }>;
-
 export type UnprovenPoolReport = {
   sessionKey: string;
   poolId: string;
-  proof: ReportedProof;
+  proof: ReportedPoolProof;
   /** True: the chat was made before the mark and keeps the pool. False: it follows the project's rule. */
   kept: boolean;
   chatName?: string;
@@ -317,8 +317,8 @@ export type UnprovenPoolReport = {
 export type UnprovenPoolReportDeps = {
   readSessionProjectId: (sessionKey: string) => string | undefined;
   readProjectPolicy: typeof readProjectPoolPolicyStrict;
-  /** The pool this chat pays from once the inherited one is set aside (the rule's later tiers). */
-  newPoolOf: (sessionKey: string, projectId: string) => string;
+  /** The id of the pool this chat pays from once the inherited one is set aside; `undefined` when it can't be read. */
+  newPoolOf: (sessionKey: string, projectId: string) => string | undefined;
   /** Was this chat and pool already reported, ever (persisted)? */
   isClaimed: (key: string) => boolean;
   /** Record that it was reported. */
@@ -341,9 +341,10 @@ export type UnprovenPoolReportDeps = {
 };
 
 /**
- * Is this inherited pool outside the chat's project's pools? Only a project
- * with pool settings whose list doesn't hold it; a project with none keeps it
- * for an ordinary chat (coding-harness chats never reach here).
+ * Is this inherited pool outside the chat's project's pools? As the shared rule
+ * reads them: a project with no pool settings, or no policy row, allows Default
+ * Pool alone. A policy that can't be read says nothing (coding-harness chats
+ * never reach here).
  */
 function poolOutsideProject(
   sessionKey: string,
@@ -352,17 +353,38 @@ function poolOutsideProject(
 ): { projectId: string } | undefined {
   const projectId = deps.readSessionProjectId(sessionKey) ?? DEFAULT_PROJECT_ID;
   const policy = deps.readProjectPolicy(projectId);
-  if (policy.status !== "present") {
+  if (policy.status === "unavailable") {
     return undefined;
   }
-  const hasSettings = Boolean(policy.defaultPoolId?.trim() || policy.allowedPools?.length);
-  if (!hasSettings) {
-    return undefined;
-  }
-  return effectiveAllowedPoolsForProject(policy).includes(poolId) ? undefined : { projectId };
+  const allowed = effectiveAllowedPoolsForProject(policy.status === "present" ? policy : undefined);
+  return allowed.includes(poolId) ? undefined : { projectId };
 }
 
-const CAUSE_TEXT: Record<Extract<ReportedProof, { kind: "unproven" }>["cause"] | "not_operator", string> = {
+/**
+ * The pool the shared rule picks for this chat without its inherited one: its
+ * agent's own pool where the project lets that count, else the project's, else
+ * Default Pool. `undefined` when a binding can't be read, so no payer is named.
+ */
+export function poolWithoutInherited(
+  sessionKey: string,
+  projectId: string,
+  deps: SessionPoolChoiceDeps = { readProjectPoolPolicyStrict, readAgentPoolStrict, isPoolFenceSeen },
+): string | undefined {
+  const agentId = resolveAgentIdFromSessionKey(sessionKey);
+  const choice = resolveSessionPoolChoice({ ...(agentId ? { agentId } : {}), projectId }, deps);
+  if (choice.kind === "unreadable") {
+    return undefined;
+  }
+  return choice.kind === "selected" ? choice.poolId : DEFAULT_ACCOUNT_POOL_ID;
+}
+
+type ReportedCause =
+  | Extract<ReportedPoolProof, { kind: "unproven" }>["cause"]
+  | "not_operator"
+  | "set_by_agent"
+  | "set_by_unrecorded";
+
+const CAUSE_TEXT: Record<ReportedCause, string> = {
   parent_gone: "the chat that started it no longer exists",
   parent_pool_changed: "the chat that started it now uses another pool",
   parent_pool_not_on_row: "the chat that started it doesn't record that pool on itself",
@@ -370,10 +392,15 @@ const CAUSE_TEXT: Record<Extract<ReportedProof, { kind: "unproven" }>["cause"] |
   no_parent: "there is no record of the chat that started it",
   too_deep: "the chain of chats that started it is too long to follow",
   not_operator: "its pool was chosen by an agent, or not passed on to the chats it starts",
+  set_by_agent: "an agent set it",
+  set_by_unrecorded: "there is no record of who set it",
 };
 
-function causeOf(proof: ReportedProof): string {
-  return CAUSE_TEXT[proof.kind === "not_operator" ? "not_operator" : proof.cause];
+function causeOf(proof: ReportedPoolProof): ReportedCause {
+  if (proof.kind === "own_pool") {
+    return `set_by_${proof.setBy}`;
+  }
+  return proof.kind === "not_operator" ? "not_operator" : proof.cause;
 }
 
 type NoticeParts = {
@@ -382,14 +409,22 @@ type NoticeParts = {
   newPool: string;
   project: string;
   cause: string;
+  /** False: the pool was set on the chat itself, so the notice doesn't say it was inherited. */
+  inherited: boolean;
 };
 
-/** The operator's inbox entry when an older chat keeps a pool nothing proves (made before the mark). */
+/**
+ * The operator's inbox entry when an older chat keeps a pool nothing proves (made
+ * before the mark). The chat's row holds that pool, and the chooser ignores a pick
+ * of the pool it already shows, so picking it again goes through Inherit.
+ */
 export function keptPoolInboxText(p: NoticeParts): string {
   return (
     `The chat "${p.chatName}" keeps paying from pool ${p.oldPool}, which it inherited from the chat that started it before Arc recorded who chose an inherited pool. ` +
     `Arc can't confirm you chose ${p.oldPool} for it (${p.cause}), and ${p.oldPool} isn't among project ${p.project}'s pools. ` +
-    `Nothing changed. To move it, open the chat and set a pool the project allows; to keep it, set it to ${p.oldPool} yourself.`
+    `Nothing changed for this chat, but it doesn't pass ${p.oldPool} on to helpers it starts in project ${p.project} from now on. ` +
+    `To move it, open the chat's account pool and choose one the project allows. ` +
+    `To keep it and pass it on to helpers in project ${p.project}, choose Inherit there, then choose ${p.oldPool} and confirm.`
   );
 }
 
@@ -397,16 +432,23 @@ export function keptPoolInboxText(p: NoticeParts): string {
 export function keptPoolChatText(p: NoticeParts): string {
   return (
     `This chat keeps paying from pool ${p.oldPool}, which isn't among project ${p.project}'s pools: ` +
-    `Arc can't confirm the operator chose it for this chat (${p.cause}). The operator has been told and can change it.`
+    `Arc can't confirm the operator chose it for this chat (${p.cause}). ` +
+    `It doesn't pass ${p.oldPool} on to helpers it starts in project ${p.project}, unless the operator chooses ${p.oldPool} for it or the project allows ${p.oldPool}. ` +
+    `The operator has been told and can change it.`
   );
 }
 
-/** The operator's inbox entry when a chat moves to a pool its project allows. */
+/**
+ * The operator's inbox entry when a chat moves to a pool its project allows. Its
+ * row still holds the old pool, so the way back goes through Inherit too.
+ */
 export function movedPoolInboxText(p: NoticeParts): string {
   return (
     `The chat "${p.chatName}" moved from pool ${p.oldPool} to ${p.newPool}. ` +
-    `It inherited ${p.oldPool} from the chat that started it, but Arc can't confirm you chose that pool (${p.cause}), and ${p.oldPool} isn't allowed in project ${p.project}. ` +
-    `To put it back, open the chat and set its pool to ${p.oldPool}.`
+    (p.inherited ? `It inherited ${p.oldPool} from the chat that started it, but ` : "") +
+    `Arc can't confirm you chose that pool (${p.cause}), and ${p.oldPool} isn't allowed in project ${p.project}. ` +
+    `It doesn't pass ${p.oldPool} on to helpers it starts in project ${p.project} from now on either. ` +
+    `To put it back, for the chat and the helpers it starts in project ${p.project} after that, open the chat's account pool, choose Inherit, then choose ${p.oldPool} and confirm.`
   );
 }
 
@@ -414,7 +456,9 @@ export function movedPoolInboxText(p: NoticeParts): string {
 export function movedPoolChatText(p: NoticeParts): string {
   return (
     `This chat now pays from pool ${p.newPool}, not ${p.oldPool}: ${p.oldPool} isn't allowed in project ${p.project}, ` +
-    `and Arc can't confirm the operator chose it for this chat (${p.cause}). The operator has been told and can set it back.`
+    `and Arc can't confirm the operator chose it for this chat (${p.cause}). ` +
+    `It doesn't pass ${p.oldPool} on to helpers it starts in project ${p.project} either, unless the operator chooses ${p.oldPool} for it or the project allows ${p.oldPool}. ` +
+    `The operator has been told and can set it back.`
   );
 }
 
@@ -450,14 +494,20 @@ export async function reportUnprovenInheritedPool(
   if (!outside) {
     return;
   }
+  // The agent's own pool can be the inherited one: the chat pays from it either way, so there is nothing to tell.
+  const newPoolId = deps.newPoolOf(report.sessionKey, outside.projectId);
+  if (newPoolId === report.poolId || (!newPoolId && !report.kept)) {
+    return;
+  }
   inFlight.add(onceKey);
   try {
     const parts: NoticeParts = {
       chatName: report.chatName?.trim() || report.sessionKey,
       oldPool: deps.poolName(report.poolId),
-      newPool: report.kept ? deps.poolName(report.poolId) : deps.newPoolOf(report.sessionKey, outside.projectId),
+      newPool: deps.poolName(report.kept || !newPoolId ? report.poolId : newPoolId),
       project: deps.projectName(outside.projectId),
-      cause: causeOf(report.proof),
+      cause: CAUSE_TEXT[causeOf(report.proof)],
+      inherited: report.proof.kind !== "own_pool",
     };
     if (chatOwed) {
       const saidInChat = deps.notifyChat({
@@ -478,10 +528,9 @@ export async function reportUnprovenInheritedPool(
         projectId: outside.projectId,
       });
       deps.claim(inboxKey);
-      const cause = report.proof.kind === "not_operator" ? "not_operator" : report.proof.cause;
       const parentKey = report.proof.kind === "unproven" ? report.proof.parentKey : undefined;
       deps.warn(
-        `evt=inherited-pool-${report.kept ? "kept" : "set-aside"} session=${report.sessionKey} pool=${report.poolId} project=${outside.projectId} cause=${cause}${parentKey ? ` parent=${parentKey}` : ""}`,
+        `evt=inherited-pool-${report.kept ? "kept" : "set-aside"} session=${report.sessionKey} pool=${report.poolId} project=${outside.projectId} cause=${causeOf(report.proof)}${parentKey ? ` parent=${parentKey}` : ""}`,
       );
     }
   } finally {
@@ -553,15 +602,7 @@ const DEFAULT_REPORT_DEPS: UnprovenPoolReportDeps = {
       .prepare("INSERT OR IGNORE INTO player_one_meta (key, value) VALUES (?, ?)")
       .run(key, new Date().toISOString());
   },
-  newPoolOf: (sessionKey, projectId) => {
-    const agentId = resolveAgentIdFromSessionKey(sessionKey);
-    const choice = resolveSessionPoolChoice(
-      { ...(agentId ? { agentId } : {}), projectId },
-      { readProjectPoolPolicyStrict, readAgentPoolStrict, isPoolFenceSeen },
-    );
-    const poolId = choice.kind === "selected" ? choice.poolId : DEFAULT_ACCOUNT_POOL_ID;
-    return DEFAULT_REPORT_DEPS.poolName(poolId);
-  },
+  newPoolOf: (sessionKey, projectId) => poolWithoutInherited(sessionKey, projectId),
   warn: (line) => log.warn(line),
   notifyChat: (notice) => writePoolChatNotice(notice),
   notify: raiseInboxEntry,

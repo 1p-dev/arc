@@ -124,6 +124,7 @@ export async function handleDirectiveOnly(params: HandleDirectiveOnlyParams): Pr
     resetModelOverride,
     surface: params.surface,
     sessionEntry,
+    accountChat: params.accountChat,
   });
   if (modelInfo) {
     return modelInfo;

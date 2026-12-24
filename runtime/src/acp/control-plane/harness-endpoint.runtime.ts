@@ -7,6 +7,7 @@ import {
   checkBoundHarnessSessionPoolPolicy,
   type PoolHarnessAllowance,
 } from "../../gateway/harness-pool/allowed-harnesses.js";
+import { parseAgentSessionKey } from "../../routing/session-key.js";
 import type { OwnSignInAccountFacts } from "./own-sign-in-account.js";
 export { harnessPoolRoutingAccount } from "../../gateway/harness-pool/plan-account.js";
 export { readHarnessEndpointModels } from "../../gateway/harness-pool/served-models.js";
@@ -113,6 +114,13 @@ export async function checkHarnessSessionPoolAllowed(params: {
     boundTarget = state.target;
     rowHarness = getAgentHarness(state.target.agentId)?.harness;
     isOrdinaryHarnessSession = rowHarness === undefined && !isHarnessId(state.target.agentId);
+  } else if (state.status === "absent") {
+    // Fresh start before `sessionTarget` is persisted: an ordinary agent (no `agent_harness` row)
+    // must settle its pool under `poolHarness: "arc"`, matching its target decision and later resumes.
+    const sessionAgentId = parseAgentSessionKey(params.sessionKey)?.agentId;
+    if (sessionAgentId && !isHarnessId(sessionAgentId) && getAgentHarness(sessionAgentId) === undefined) {
+      isOrdinaryHarnessSession = true;
+    }
   }
   const scope = resolveHarnessScopeForSession({ sessionKey: params.sessionKey });
   const effective = resolveEffectiveHarnessPool({

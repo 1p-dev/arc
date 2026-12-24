@@ -138,9 +138,11 @@ export const searchEventsHandlers: GatewayRequestHandlers = {
         },
         { admitWithinMs: 4_000 },
       );
+      const filteredHits = filterSearchHitsForProject(result.hits, membership).slice(0, requestedLimit);
       respond(true, {
         ...result,
-        hits: describeChatHits(filterSearchHitsForProject(result.hits, membership).slice(0, requestedLimit)),
+        hits: describeChatHits(filteredHits),
+        estimatedTotalHits: filteredHits.length,
         limit: requestedLimit,
       });
     } catch (error) {

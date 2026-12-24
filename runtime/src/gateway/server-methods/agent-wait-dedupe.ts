@@ -9,6 +9,8 @@ export type AgentWaitTerminalSnapshot = {
   failoverReason?: string;
   /** Epoch ms when the first cooling account resets (`AgentRunSnapshot.cooldownResetAt`). */
   cooldownResetAt?: number;
+  /** The code of the error that ended the run (`AgentRunSnapshot.errorCode`). */
+  errorCode?: string;
 };
 
 const AGENT_WAITERS_BY_RUN_ID = new Map<string, Set<() => void>>();
@@ -76,6 +78,7 @@ export function readTerminalSnapshotFromDedupeEntry(entry: DedupeEntry): AgentWa
         summary?: unknown;
         failoverReason?: unknown;
         cooldownResetAt?: unknown;
+        errorCode?: unknown;
       }
     | undefined;
   const status = typeof payload?.status === "string" ? payload.status : undefined;
@@ -110,6 +113,7 @@ export function readTerminalSnapshotFromDedupeEntry(entry: DedupeEntry): AgentWa
       error: errorMessage,
       ...(failoverReason ? { failoverReason } : {}),
       ...(cooldownResetAt !== undefined && cooldownResetAt > 0 ? { cooldownResetAt } : {}),
+      ...(typeof payload?.errorCode === "string" ? { errorCode: payload.errorCode } : {}),
     };
   }
   return null;

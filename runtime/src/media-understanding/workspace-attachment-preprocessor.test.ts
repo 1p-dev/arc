@@ -255,6 +255,7 @@ describe("prepareWorkspaceAttachmentInput", () => {
         audioCount: 1,
       },
     });
+    expect(result.savedTranscript).toEqual({ relativePath, bytes: Buffer.byteLength(transcript, "utf8") });
     expect(result.systemEntry?.text).toContain("Summarise the main claims.");
     expect(result.systemEntry?.text).toContain(`\`${relativePath}\``);
     expect(result.systemEntry?.text).toContain("`summarise_file`");

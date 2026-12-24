@@ -204,6 +204,18 @@ export async function attemptAccounts<T>(params: {
         return { refusal };
       }
 
+      // The router is resting the account after a provider overload. No limit, so nothing is recorded, but a harness
+      // set to wait stays on its account as it does at one, and is answered with this refusal.
+      if (classified.kind === "upstream_error" && classified.pausedUntil !== undefined) {
+        if (account.profileId && pool.limitMet(account.profileId, undefined)) {
+          return { refusal };
+        }
+        walk.liftRestriction();
+        lastNonLimitRefusal = refusal;
+        lastWasLimit = false;
+        continue;
+      }
+
       if (classified.retryable || shouldTryNextAccount(refusal.status, refusal.body)) {
         if (account.profileId) {
           pool.accountRefused(account.profileId);

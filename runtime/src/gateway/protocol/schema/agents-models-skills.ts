@@ -704,6 +704,11 @@ export const ProvidersSetAccountPlaceParamsSchema = Type.Object(
     /** The kind the place is for; chat when left out (the one place there was before). */
     kind: Type.Optional(RoutingKindSchema),
     place: Type.Union([Type.Literal("routable"), Type.Literal("not_routable"), Type.Null()]),
+    /**
+     * How the use billed as the page showed it when the operator confirmed, or `"not_asked"` when
+     * the page asked no question. Checked on moves up when the use can add to a bill.
+     */
+    shown: Type.Optional(Type.Union([BillingPhraseSchema, Type.Literal("not_asked")])),
   },
   { additionalProperties: false },
 );

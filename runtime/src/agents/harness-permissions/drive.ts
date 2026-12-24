@@ -72,6 +72,15 @@ const log = createSubsystemLogger("acp");
 export type HarnessTurnDriver = { driverSessionKey?: string };
 
 /**
+ * The inside rule (`insideTurnDrives`): the turn as the harness reads it, and the session the runtime stamped as its
+ * sender, when there is one, which must itself be one whose turns pass an inside origin on.
+ */
+export function harnessTurnIsInside(origin: TurnOrigin, driver?: HarnessTurnDriver): boolean {
+  const driverSessionKey = driver?.driverSessionKey?.trim();
+  return turnIsInside(origin) && (!driverSessionKey || insideSessionPassesOn(driverSessionKey));
+}
+
+/**
  * The refusal for a turn that may not drive a harness, or undefined when it
  * may. Logged once here, where the turn is refused. A message the runtime
  * stamped with its driver (`harnessDriverStamp`) passes only when that session
@@ -85,10 +94,7 @@ export function harnessTurnOutsideRefusal(
   origin: TurnOrigin,
   driver?: HarnessTurnDriver,
 ): string | undefined {
-  // The inside rule (`insideTurnDrives`): the turn as the harness reads it, and the session the runtime stamped as
-  // its sender, when there is one, which must itself be one whose turns pass an inside origin on.
-  const driverSessionKey = driver?.driverSessionKey?.trim();
-  if (turnIsInside(origin) && (!driverSessionKey || insideSessionPassesOn(driverSessionKey))) {
+  if (harnessTurnIsInside(origin, driver)) {
     return undefined;
   }
   log.info(

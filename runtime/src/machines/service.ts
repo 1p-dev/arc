@@ -10,6 +10,7 @@
  */
 
 import { readA2aPeerText } from "../a2a/peer-text.js";
+import { revokeOrdinaryHarnessComputerConsentForComputer } from "../agents/agent-harness/ordinary-computer-consent.js";
 import { listActiveLockRows } from "../locks/store.js";
 import type { LockRow } from "../locks/types.js";
 import { applyMachineSeatLimit, applyMachineUpdate, buildMachine, changedFields, type Stamp } from "./record.js";
@@ -258,7 +259,27 @@ export async function removeMachine(
     };
   }
   const activeSeats = seatsByMachine(deps).get(name)?.seats.length ?? 0;
-  return changeMachine<MachineResult<{ name: string; activeSeats: number }>>(name, (current) =>
-    current ? { remove: true, result: { ok: true, name, activeSeats } } : { result: NOT_FOUND(name) },
-  );
+  let removedSidekickNodeId: string | undefined;
+  const result = await changeMachine<MachineResult<{ name: string; activeSeats: number }>>(name, (current) => {
+    if (!current) {
+      return { result: NOT_FOUND(name) };
+    }
+    if (current.kind === "sidekick") {
+      removedSidekickNodeId = current.nodeId;
+    }
+    return { remove: true, result: { ok: true, name, activeSeats } };
+  });
+  if (result.ok && removedSidekickNodeId) {
+    revokeOrdinaryHarnessComputerConsentForComputer({ nodeId: removedSidekickNodeId });
+    try {
+      const { getAcpSessionManager } = await import("../acp/control-plane/manager.js");
+      await getAcpSessionManager().endOrdinaryHarnessSessionsOnComputer({
+        nodeId: removedSidekickNodeId,
+        reason: "machine-removed",
+      });
+    } catch {
+      // Best-effort: runtime authorization and warm-handle checks also fail closed.
+    }
+  }
+  return result;
 }

@@ -108,6 +108,13 @@ describe("the data in a line, for the recursive-delete scans", () => {
     expect(blankShellData(glued)).toContain("rm -rf build");
   });
 
+  it("reduces an indirect assigning default to a closed `${!}` and keeps the length", () => {
+    const line = 'echo "${!r:=a b}"';
+    const blanked = blankShellData(line);
+    expect(blanked).toBe('echo "${!}      "');
+    expect(blanked).toHaveLength(line.length);
+  });
+
   it("does not throw on deeply nested quotes and command substitutions", () => {
     const unbalanced = 'echo "$('.repeat(5000);
     expect(blankShellData(unbalanced)).toBe(unbalanced);

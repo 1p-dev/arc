@@ -64,6 +64,9 @@ function readShortString(value: unknown, maxChars: number): string | undefined {
 /**
  * The word a session's lead gets when a `run-result` notice for that session could not be delivered after all attempts
  * (T-1201). Carries `SENDER_NOTICE_ENTRY_TYPE` (not `run-result`, no `teamChat`), so its own failure can never loop.
+ *
+ * It carries the origin and scheduled jobs the failed notice carried. A notice that carried no origin names only fields
+ * of fixed shape (status, commit, exit code) and the notice id.
  */
 export function runNoticeFailureLeadNotice(params: {
   item: QueuedSessionInput;
@@ -81,12 +84,13 @@ export function runNoticeFailureLeadNotice(params: {
     return null;
   }
   const data = input.data ?? {};
+  const origin = input.origin;
   const endpointId = readShortString(data.endpointId, 80);
   const status = readShortString(data.status, 32);
-  const check = readShortString(data.check, 80);
-  const runner = readShortString(data.runner, 40);
+  const check = origin ? readShortString(data.check, 80) : undefined;
+  const runner = origin ? readShortString(data.runner, 40) : undefined;
   const sha = readShortString(data.sha, 40);
-  const logPath = readShortString(data.log, 300);
+  const logPath = origin ? readShortString(data.log, 300) : undefined;
   const rc = typeof data.rc === "number" && Number.isFinite(data.rc) ? data.rc : undefined;
   const facts = [
     status ? `status ${status}` : undefined,
@@ -105,6 +109,9 @@ export function runNoticeFailureLeadNotice(params: {
     input: {
       kind: "system",
       type: SENDER_NOTICE_ENTRY_TYPE,
+      ...(origin ? { origin } : {}),
+      ...(input.scheduledJobs?.length ? { scheduledJobs: [...input.scheduledJobs] } : {}),
+      ...(input.scheduledJobMakers ? { scheduledJobMakers: input.scheduledJobMakers } : {}),
       severity: "warn",
       text:
         `A run notice for ${who} (session ${item.sessionKey}) could not be delivered` +

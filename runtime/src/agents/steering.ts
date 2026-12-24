@@ -1,17 +1,23 @@
+import { allowOperatorAnswerForRun, isOperatorWordsEntry } from "../channels/operator/operator-answer-run-gate.js";
 import { generateSecureUuid } from "../infra/secure-random.js";
 import { getQueueSize } from "../process/command-queue.js";
 import {
   isHostedOwnerInputProvenance,
   type InputProvenance,
   readFlowInputSource,
+  readHttpApiApp,
+  readHttpApiSourceChannel,
 } from "../sessions/input-provenance.js";
 import { isSelfOriginatingSystemEntry, type MessageOrigin, turnIsInside } from "../sessions/message-origin.js";
 import {
   buildFlowModelMarker,
+  buildHttpApiModelMarker,
   buildRemoteAuthorModelMarker,
   type FlowInputSource,
+  type HttpApiApp,
   isHarnessSessionPeerId,
   MID_TURN_FLOW_HEADER,
+  MID_TURN_HTTP_API_HEADER,
   midTurnRemoteAuthorHeader,
   OWNER_PRIVATE_AUTHOR_MODEL_MARKER,
   type RemoteSpeakerContact,
@@ -30,11 +36,13 @@ import { MID_TURN_MESSAGE_CUSTOM_TYPE } from "../sessions/transcript-records.js"
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import type { UiResponseStamp } from "../ui-cards/stamp.js";
 import { buildQueueSummaryLine, buildQueueSummaryPrompt, type QueueDropPolicy } from "../utils/queue-helpers.js";
+import { isOutsideAuthor, neutralizeOutsideText } from "./outside-text.js";
 import { resolveSessionLane } from "./pi-embedded-runner/lanes.js";
 import {
   type EmbeddedRunOrigin,
   type EmbeddedSteerMessage,
   type EmbeddedSteerRejectReason,
+  getSteeredMessageRunId,
   hasPendingSessionTurn,
   isEmbeddedPiRunActive,
   steerEmbeddedPiMessages,
@@ -127,9 +135,14 @@ export function formatMidTurnSteerText(
    * the header and the tag then say a flow sent it, never the user.
    */
   flow?: FlowInputSource,
+  /** An app on the API that wrote a "user"-sourced steer, read from its provenance; its name when it gave one. */
+  httpApi?: { app?: HttpApiApp },
 ): string {
   if (flow && source === "user") {
-    return `${MID_TURN_FLOW_HEADER}\n\n${buildFlowModelMarker(flow)}\n\n${text}`;
+    return `${MID_TURN_FLOW_HEADER}\n\n${buildFlowModelMarker(flow)}\n\n${neutralizeOutsideText(text)}`;
+  }
+  if (httpApi && source === "user") {
+    return `${MID_TURN_HTTP_API_HEADER}\n\n${buildHttpApiModelMarker(httpApi.app)}\n\n${neutralizeOutsideText(text)}`;
   }
   const header =
     source === "runtime"
@@ -155,7 +168,8 @@ export function formatMidTurnSteerText(
           source === "user" && hostedOwner
           ? `${OWNER_PRIVATE_AUTHOR_MODEL_MARKER}\n\n`
           : "";
-  return `${header}\n\n${attribution}${text}`;
+  const words = source === "remote_peer" && isOutsideAuthor(remoteAuthor) ? neutralizeOutsideText(text) : text;
+  return `${header}\n\n${attribution}${words}`;
 }
 
 /**
@@ -248,6 +262,7 @@ type SteerPushParams = {
   /** The batch is ON pi's steering queue for a live run, not yet read by it. */
   onQueued?: () => void;
   onDrained?: () => void | Promise<void>;
+  liftsOperatorAnswerBlock?: boolean;
   onLost?: (reason: MidTurnSteerLostReason) => void | Promise<void>;
   onWithdrawn?: () => void | Promise<void>;
   /** Dropped before entering the model's context (stale while armed or at pi's drain seam). */
@@ -463,6 +478,13 @@ function pushOrArmSteer(params: SteerPushParams): boolean {
       return false;
     }
     if (steerId) {
+      const targetRunId = params.liftsOperatorAnswerBlock ? getSteeredMessageRunId(ref) : undefined;
+      const onDrained = targetRunId
+        ? () => {
+            allowOperatorAnswerForRun(targetRunId);
+            return params.onDrained?.();
+          }
+        : params.onDrained;
       // The steer push is synchronous and drain events arrive via pi's async
       // event loop, so registering here (same tick) cannot race the drain.
       registerPendingMidTurnSteer({
@@ -474,7 +496,7 @@ function pushOrArmSteer(params: SteerPushParams): boolean {
         ...(foldedOverflow ? { overflowSummary: foldedOverflow } : {}),
         ...(exemptFromCap ? { exemptFromCap: true } : {}),
         ...(requeueOnEvict ? { requeueOnEvict: true } : {}),
-        onDrained: params.onDrained,
+        onDrained,
         onLost: params.onLost,
         ...(params.onWithdrawn ? { onWithdrawn: params.onWithdrawn } : {}),
         ...(onEvictedCallback ? { onDropped: onEvictedCallback } : {}),
@@ -661,6 +683,10 @@ export function steerIntoActiveRun(
   const remoteAuthor = source === "remote_peer" ? opts?.inputProvenance?.remoteAuthor : undefined;
   const hostedOwner = source === "user" && isHostedOwnerInputProvenance(opts?.inputProvenance);
   const flow = source === "user" ? readFlowInputSource(opts?.inputProvenance) : undefined;
+  const httpApi =
+    source === "user" && readHttpApiSourceChannel(opts?.inputProvenance)
+      ? { app: readHttpApiApp(opts?.inputProvenance) }
+      : undefined;
   const buildMidTurnMessage = (overflowSummary?: string) => ({
     customType: MID_TURN_CUSTOM_TYPE,
     content: formatMidTurnSteerText(
@@ -671,6 +697,7 @@ export function steerIntoActiveRun(
       hostedOwner,
       opts?.remoteSpeaker,
       flow,
+      httpApi,
     ),
     // Keep the raw custom record hidden from pi's own TUI/export surfaces;
     // Player One's transcript readers project details.displayText instead.
@@ -756,6 +783,8 @@ export function steerIntoActiveRun(
     ...(steerId ? { steerId } : {}),
     ...(opts?.onQueued ? { onQueued: opts.onQueued } : {}),
     ...(onDrained ? { onDrained } : {}),
+    liftsOperatorAnswerBlock:
+      source === "user" && !flow && !outsideInput && opts?.inputProvenance?.kind !== "internal_system",
     ...(opts?.onLost ? { onLost: opts.onLost } : {}),
     ...(opts?.onWithdrawn ? { onWithdrawn: opts.onWithdrawn } : {}),
     ...(opts?.nextRun ? { nextRun: opts.nextRun } : {}),
@@ -877,6 +906,10 @@ export function steerSystemEntryIntoActiveRun(
     steerId: opts.steerId ?? generateSecureUuid(),
     ...(opts.onQueued ? { onQueued: opts.onQueued } : {}),
     ...(opts.onDrained ? { onDrained: opts.onDrained } : {}),
+    liftsOperatorAnswerBlock: isOperatorWordsEntry(
+      input,
+      opts.messageOrigin ? { kind: "internal_system", origin: opts.messageOrigin } : undefined,
+    ),
     ...(opts.onLost ? { onLost: opts.onLost } : {}),
     ...(opts.onDropped ? { onStaleDropped: opts.onDropped } : {}),
     ...(opts.shouldDropBeforePush ? { shouldDropBeforePush: opts.shouldDropBeforePush } : {}),

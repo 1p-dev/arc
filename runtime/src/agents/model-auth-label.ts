@@ -8,6 +8,8 @@ export function resolveModelAuthLabel(params: {
   cfg?: PlayerOneConfig;
   sessionEntry?: SessionEntry;
   agentDir?: string;
+  /** Leaves the account's name out and keeps the sign-in type, which the cost line is read from. */
+  hideAccount?: boolean;
 }): string | undefined {
   const resolvedProvider = params.provider?.trim();
   if (!resolvedProvider) {
@@ -32,11 +34,13 @@ export function resolveModelAuthLabel(params: {
     if (!profile || normalizeProviderId(profile.provider) !== providerKey) {
       continue;
     }
-    const label = resolveAuthProfileDisplayLabel({
-      cfg: params.cfg,
-      store,
-      profileId,
-    });
+    const label = params.hideAccount
+      ? undefined
+      : resolveAuthProfileDisplayLabel({
+          cfg: params.cfg,
+          store,
+          profileId,
+        });
     if (profile.type === "oauth") {
       return `oauth${label ? ` (${label})` : ""}`;
     }

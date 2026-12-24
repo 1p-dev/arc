@@ -3,6 +3,7 @@ import { normalizeTargetForProvider } from "../infra/outbound/target-normalizati
 import { mediaKindFromMime } from "../media/constants.js";
 import { isAudioFileName, mimeFromFilePath } from "../media/mime.js";
 import { splitMediaFromOutput } from "../media/parse.js";
+import { PLAYED_SOUND_KEY } from "../sessions/played-sound-key.js";
 import { truncateUtf16Safe } from "../utils.js";
 import { collectTextContentBlocks } from "./content-blocks.js";
 import { type MessagingToolSend } from "./pi-embedded-messaging.js";
@@ -84,7 +85,8 @@ export function sanitizeToolResult(result: unknown): unknown {
     const entry = item as Record<string, unknown>;
     const type = typeof entry.type === "string" ? entry.type : undefined;
     if (type === "text" && typeof entry.text === "string") {
-      return { ...entry, text: truncateToolText(entry.text) };
+      const { [PLAYED_SOUND_KEY]: _sound, ...shown } = entry;
+      return { ...shown, text: truncateToolText(entry.text) };
     }
     if (type === "image") {
       const data = typeof entry.data === "string" ? entry.data : undefined;

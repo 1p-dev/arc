@@ -23,6 +23,7 @@ import { normalizeProviderIdForAuth } from "../agents/provider-id.js";
 import { accountListsModel } from "../agents/providers/router-account-lists.js";
 import {
   checkCrossPayerPoolAccess,
+  isChildCoveredByParentOperatorPool,
   resolveActivePoolForContext,
   resolveInheritedPoolIdForChild,
   sessionRowPoolInput,
@@ -66,7 +67,7 @@ import {
   type SessionEntry,
 } from "../config/sessions.js";
 import { isTeamChatDisplayMode, TEAM_CHAT_DISPLAY_MODES } from "../infra/team-chat-display.js";
-import { getProject, getSessionProjectId } from "../projects/store.js";
+import { DEFAULT_PROJECT_ID, getProject, getSessionProjectId } from "../projects/store.js";
 import {
   isAcpSessionKey,
   isSubagentSessionKey,
@@ -729,9 +730,13 @@ export async function applySessionsPatchToStore(params: {
   const readSessionProject = (key: string) => {
     try {
       const projectId = getSessionProjectId(key)?.trim();
-      return { projectId: projectId || undefined, project: projectId ? getProject(projectId) : null };
+      return {
+        projectId: projectId || undefined,
+        project: projectId ? getProject(projectId) : null,
+        unreadable: false,
+      };
     } catch {
-      return { projectId: undefined, project: null };
+      return { projectId: undefined, project: null, unreadable: true };
     }
   };
 
@@ -1037,7 +1042,14 @@ export async function applySessionsPatchToStore(params: {
             model: resolved.ref.model,
             isDefault,
           },
-          ...(namedAccount ? { profileOverride: namedAccount, profileOverrideSource: "user" as const } : {}),
+          ...(namedAccount
+            ? {
+                profileOverride: namedAccount,
+                profileOverrideSource: "user" as const,
+                // A spawned helper's inherited account binds exactly as the user's; only the label says who chose it.
+                ...(patch.accountPinSource === "spawn" && next.spawnedBy ? { profileOverrideSpawned: true } : {}),
+              }
+            : {}),
           ...(patch.initiatedBy ? { initiatedBy: patch.initiatedBy } : {}),
         });
         acceptedModelSelection = true;
@@ -1074,7 +1086,12 @@ export async function applySessionsPatchToStore(params: {
     const rawPool = patch.poolId;
     if (rawPool === null) {
       if (patch.initiatedBy === "agent") {
-        const { projectId, project } = readSessionProject(storeKey);
+        const { projectId, project, unreadable: projectUnreadable } = readSessionProject(storeKey);
+        if (projectUnreadable) {
+          return invalid(
+            "cross_payer_confirmation_required: could not read this session's project to verify clearing its account pool; refusing cross-payer change",
+          );
+        }
         const fallback = resolveActivePoolForContext(
           { agentId: sessionAgentId, projectId },
           projectPolicyDeps(project),
@@ -1147,7 +1164,8 @@ export async function applySessionsPatchToStore(params: {
           : rowPoolInheritedFromOperator(parentEntry);
         const parentParsed = parseAgentSessionKey(parentKey);
         const parentAgentId = normalizeAgentId(parentParsed?.agentId ?? resolveDefaultAgentId(cfg));
-        const { projectId: parentProjectId, project: parentProject } = readSessionProject(parentKey);
+        const parentProjectRead = readSessionProject(parentKey);
+        const childProjectRead = readSessionProject(storeKey);
         const expectedInherited = resolveInheritedPoolIdForChild(
           {
             parentSessionPoolId: parentEntry?.poolId,
@@ -1155,17 +1173,27 @@ export async function applySessionsPatchToStore(params: {
             parentSessionPoolInheritedFromOperator: parentFromOperator ? (true as const) : undefined,
             parentSessionPoolCoversChildren: parentEntry?.poolCoversChildren,
             parentAgentId,
-            parentProjectId,
+            parentProjectId: parentProjectRead.projectId,
+            childProjectId: childProjectRead.projectId ?? DEFAULT_PROJECT_ID,
+            parentProjectUnreadable: parentProjectRead.unreadable,
+            childProjectUnreadable: childProjectRead.unreadable,
           },
-          projectPolicyDeps(parentProject),
+          projectPolicyDeps(parentProjectRead.project),
         );
         verifiedInherited = expectedInherited !== undefined && expectedInherited === normalizedPoolId;
-        const parentPoolNorm = parentEntry?.poolId?.trim().toLowerCase();
         verifiedInheritedFromOperator =
           verifiedInherited &&
-          parentPoolNorm === normalizedPoolId &&
-          (parentEntry?.poolAssignedBy === "operator" || parentFromOperator) &&
-          parentEntry?.poolCoversChildren !== false;
+          isChildCoveredByParentOperatorPool({
+            poolId: normalizedPoolId,
+            parentSessionPoolId: parentEntry?.poolId,
+            parentSessionPoolAssignedBy: parentEntry?.poolAssignedBy,
+            parentSessionPoolInheritedFromOperator: parentFromOperator ? (true as const) : undefined,
+            parentSessionPoolCoversChildren: parentEntry?.poolCoversChildren,
+            parentProjectId: parentProjectRead.projectId,
+            childProjectId: childProjectRead.projectId,
+            parentProjectUnreadable: parentProjectRead.unreadable,
+            childProjectUnreadable: childProjectRead.unreadable,
+          });
       }
       let assignedBy: "operator" | "agent" | "inherited" =
         patch.initiatedBy === "agent"
@@ -1190,7 +1218,12 @@ export async function applySessionsPatchToStore(params: {
         if (!targetPool) {
           return invalid(`account pool "${normalizedPoolId}" does not exist`);
         }
-        const { project } = readSessionProject(storeKey);
+        const { project, unreadable: childProjectUnreadable } = readSessionProject(storeKey);
+        if (childProjectUnreadable) {
+          return invalid(
+            `cross_payer_confirmation_required: could not read this session's project to verify account pool "${targetPool.name}"; refusing cross-payer change`,
+          );
+        }
         const access = checkCrossPayerPoolAccess({ requestedPool: targetPool, project });
         if (!access.allowed) {
           const spawnGrant =

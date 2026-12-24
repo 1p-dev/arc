@@ -13,6 +13,7 @@
  * `channels/operator/open-questions.ts` tells the conversation what is open.
  */
 
+import { isOperatorAnswerBlockedForRun } from "../../../channels/operator/operator-answer-run-gate.js";
 import { answerOperatorRequestFromConversation, getOperatorRequest } from "../../../channels/operator/registry.js";
 import { describeOperatorRequestSource } from "../../../channels/operator/request-entries.js";
 import type { PlayerOneConfig } from "../../../config/types.player-one.js";
@@ -21,6 +22,8 @@ import { deriveSessionChatType } from "../../../sessions/session-key-utils.js";
 import { toolRefusalResult } from "../registry/tool-result.js";
 
 const NOT_OPERATOR_REFUSAL = "Only the operator can answer operator questions.";
+const NOT_OPERATOR_TURN_REFUSAL =
+  "This turn was not started by the operator, so it cannot answer operator questions. The question is still open; the operator can answer here, with the button, or in the Inbox.";
 
 export type OperatorAnswerCallerContext = {
   cfg?: PlayerOneConfig;
@@ -28,6 +31,7 @@ export type OperatorAnswerCallerContext = {
   accountId?: string;
   senderId?: string;
   senderIsOwner?: boolean;
+  runId?: string;
   groupId?: string | null;
 };
 
@@ -78,6 +82,9 @@ export function createOperatorAnswerTool(sessionKey?: string, caller?: OperatorA
         })
       ) {
         return toolRefusalResult("owner_only", NOT_OPERATOR_REFUSAL);
+      }
+      if (isOperatorAnswerBlockedForRun(caller?.runId)) {
+        return toolRefusalResult("owner_only", NOT_OPERATOR_TURN_REFUSAL);
       }
       const result = await answerOperatorRequestFromConversation({
         requestId,

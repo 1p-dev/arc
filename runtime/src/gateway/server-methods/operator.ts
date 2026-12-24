@@ -25,6 +25,7 @@ import {
   finaliseOperatorRequestAction,
   getOperatorInboxThread,
   getOperatorRequest,
+  isVaultDecisionCancelReason,
   listOperatorRequests,
   markOperatorNoticesRead,
   normaliseChannelTargets,
@@ -912,6 +913,12 @@ export const operatorHandlers: GatewayRequestHandlers = {
     const params = readParams(raw);
     // An app's cancel is the operator's from that app, its reason the gateway's own, never what the app sent.
     const cancelledInApp = appAnswerer(client);
+    if (!cancelledInApp && isVaultDecisionCancelReason(params?.reason)) {
+      return respond(false, {
+        error: "reserved_cancel_reason",
+        message: "Vault decision reasons are recorded by the Vault only.",
+      });
+    }
     try {
       const result = await cancelOperatorRequest({
         requestId: params?.requestId,

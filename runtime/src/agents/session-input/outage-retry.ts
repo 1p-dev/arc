@@ -52,8 +52,10 @@ export class SessionInputTurnFailedError extends Error {
   readonly failoverReason?: string;
   /** Epoch ms when the first cooling account resets, when cooldown-only exhaustion put the session in `waiting`. */
   readonly cooldownResetAt?: number;
+  /** The code of the error that ended the turn (`infra/run-error-code.ts`), read as an error's own code is. */
+  readonly code?: string;
 
-  constructor(message: string, failoverReason?: string, cooldownResetAt?: number) {
+  constructor(message: string, failoverReason?: string, cooldownResetAt?: number, code?: string) {
     super(message);
     this.name = "SessionInputTurnFailedError";
     if (failoverReason) {
@@ -61,6 +63,9 @@ export class SessionInputTurnFailedError extends Error {
     }
     if (typeof cooldownResetAt === "number" && Number.isFinite(cooldownResetAt) && cooldownResetAt > 0) {
       this.cooldownResetAt = cooldownResetAt;
+    }
+    if (code) {
+      this.code = code;
     }
   }
 }

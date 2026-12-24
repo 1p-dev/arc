@@ -1160,6 +1160,57 @@ describe("native-dir-watcher (@parcel/watcher + chokidar fallback)", () => {
     );
   });
 
+  it("passes a late delete of a file that was written again on as a change, and a real delete as a delete", async () => {
+    const outer = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "parcel-late-delete-")));
+    tempDirs.push(outer);
+    const root = path.join(outer, "workspaces");
+    const note = path.join(root, "note.md");
+    const folder = path.join(root, "folder");
+    fs.mkdirSync(folder, { recursive: true });
+    fs.writeFileSync(note, "v1");
+
+    const captured: { cb: ((err: Error | null, events: ParcelWatcherEvent[]) => unknown) | null } = { cb: null };
+    const fakeParcel: ParcelWatcherModule = {
+      subscribe: async (dir, fn) => {
+        if (dir === root) {
+          captured.cb = fn;
+        }
+        return { unsubscribe: async () => {} };
+      },
+    };
+
+    const events: DirWatchEvent[] = [];
+    const handle = watchDirectory({
+      root,
+      backend: "parcel-watcher",
+      parcelLoader: async () => fakeParcel,
+      onBatch: (batch) => events.push(...batch),
+    });
+    openHandles.push(handle);
+    await handle.ready;
+
+    // Deleted and written again before the backend delivers: the create comes first, the delete after it.
+    fs.unlinkSync(note);
+    fs.writeFileSync(note, "v2");
+    captured.cb?.(null, [{ type: "create", path: note }]);
+    await vi.waitFor(() => expect(events.some((e) => e.path === note && e.type === "create")).toBe(true));
+
+    captured.cb?.(null, [{ type: "delete", path: note }]);
+    await vi.waitFor(() => expect(events.some((e) => e.path === note && e.type === "update")).toBe(true));
+    expect(events.some((e) => e.path === note && e.type === "delete")).toBe(false);
+
+    // Controls: a file that is gone, and a folder's delete, are still deletes.
+    fs.unlinkSync(note);
+    captured.cb?.(null, [
+      { type: "delete", path: note },
+      { type: "delete", path: folder },
+    ]);
+    await vi.waitFor(() => {
+      expect(events.filter((e) => e.path === note && e.type === "delete")).toHaveLength(1);
+      expect(events.filter((e) => e.path === folder && e.type === "delete")).toHaveLength(1);
+    });
+  });
+
   it("keeps isDirectory: true on a stalled directory delete past the 2 s dedup TTL, and clears it if recreated as a file (T-1211)", async () => {
     if (process.platform !== "linux") {
       return;

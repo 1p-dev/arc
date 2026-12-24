@@ -63,7 +63,7 @@ export const FIELD_HELP: Record<string, string> = {
   "update.channel": 'Update channel for git + npm installs ("stable", "beta", or "dev").',
   "update.checkOnStart":
     "Has no effect: Arc updates by image tag, and asks the npm registry for no versions, at start or in status (NPM_REGISTRY_CHECK_DISABLED in infra/npm-registry-check.ts).",
-  "update.auto.enabled": "Enable background auto-update for package installs (default: false).",
+  "update.auto.enabled": "Has no effect: Arc updates by image tag (default: false).",
   "update.auto.stableDelayHours": "Minimum delay before stable-channel auto-apply starts (default: 6).",
   "update.auto.stableJitterHours": "Extra stable-channel rollout spread window in hours (default: 12).",
   "update.auto.betaCheckIntervalHours": "How often beta-channel checks run in hours (default: 1).",

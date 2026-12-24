@@ -11,6 +11,7 @@ import * as embeddedModule from "../agents/pi-embedded.js";
 import { createSessionInputQueueStore } from "../agents/session-input/store.js";
 import * as guardModule from "../agents/session-tool-result-guard-wrapper.js";
 import { harnessDefinition } from "../canon/harnesses/index.js";
+import { curatedRowsForProvider } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import * as configModule from "../config/config.js";
 import { loadSessionStore } from "../config/sessions.js";
@@ -558,6 +559,50 @@ describe("agentCommand ACP runtime routing", () => {
         .mock.calls.map(([first]) => String(first))
         .join("\n");
       expect(logged).toContain("openai/gpt-x is not one of the models");
+    });
+  });
+
+  // A model the chat is served, so only the account decides between the two cases.
+  function servedCodexModel() {
+    const provider = harnessDefinition("codex").provider ?? "openai-codex";
+    const id = curatedRowsForProvider(provider)[0]?.id ?? "";
+    return { id, ref: `${provider}/${id}`, account: `${provider}:work` };
+  }
+
+  it("a /model with an account on a harness chat is refused, and neither the model nor the /think is written", async () => {
+    await withAcpSessionEnvInfo(async ({ storePath }) => {
+      const runTurn = vi.fn(async () => {});
+      mockAcpManager({ runTurn });
+      const { ref, account } = servedCodexModel();
+      await agentCommand(
+        { message: `/model ${ref}@${account} /think high`, sessionKey: "agent:codex:acp:test", printReply: true },
+        runtime,
+      );
+      expect(runTurn).not.toHaveBeenCalled();
+      const row = (loadSessionStore(storePath, "test") as Record<string, SessionEntryShape>)["agent:codex:acp:test"];
+      expect(row?.acp?.runtimeOptions).toBeUndefined();
+      expect(row?.modelOverride).toBeUndefined();
+      expect(row?.thinkingLevel).toBeUndefined();
+      expect(row).not.toHaveProperty("authProfileOverride");
+      const logged = vi
+        .mocked(runtime.log)
+        .mock.calls.map(([first]) => String(first))
+        .join("\n");
+      expect(logged).toContain("a chat on Codex can't be set to one account");
+      expect(logged).toContain(`To change only the model, send /model ${ref}`);
+    });
+  });
+
+  it("a /model without an account on a harness chat sets the harness's model", async () => {
+    await withAcpSessionEnvInfo(async ({ storePath }) => {
+      const runTurn = vi.fn(async () => {});
+      mockAcpManager({ runTurn });
+      const { id, ref } = servedCodexModel();
+      await agentCommand({ message: `/model ${ref}`, sessionKey: "agent:codex:acp:test", printReply: true }, runtime);
+      expect(runTurn).not.toHaveBeenCalled();
+      const row = (loadSessionStore(storePath, "test") as Record<string, SessionEntryShape>)["agent:codex:acp:test"];
+      expect(row?.acp?.runtimeOptions?.model).toBe(ref);
+      expect(row?.modelOverride).toBe(id);
     });
   });
 

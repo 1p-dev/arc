@@ -1,6 +1,7 @@
 import type { ModelAliasIndex } from "../../agents/model-selection.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions.js";
+import type { AccountChat } from "../account-visibility.js";
 import type { MsgContext } from "../templating.js";
 import type { InlineDirectives } from "./directive-handling.parse.js";
 import type { ElevatedLevel, ReasoningLevel, ThinkLevel, VerboseLevel } from "./directives.js";
@@ -28,6 +29,8 @@ export type HandleDirectiveOnlyCoreParams = {
   initialModelLabel: string;
   formatModelSwitchEvent: (label: string, alias?: string) => string;
   modelRefusalRequestId?: string;
+  /** The chat the reply goes to, for a reply that prints an account. */
+  accountChat?: AccountChat;
 };
 
 export type HandleDirectiveOnlyParams = HandleDirectiveOnlyCoreParams & {

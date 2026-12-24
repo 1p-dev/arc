@@ -33,6 +33,7 @@ import {
   SessionStore,
   updateSessionStoreKeys,
 } from "../../config/sessions.js";
+import { ACCOUNT_PIN_SOURCE_NOT_STATED } from "../../config/sessions/account-pin-source.js";
 import { isEngramAgentId } from "../../engram/runtime-policy.js";
 import { getResourceMonitorSnapshot, isResourceSnapshotStale } from "../../infra/resource-monitor.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -1676,6 +1677,13 @@ export const sessionsHandlers: GatewayRequestHandlers = {
     // (`sessions/turn-scheduled-jobs.ts`).
     if (p.scheduledJobMakers !== undefined && client?.internal?.allowMessageOrigin !== true) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, SCHEDULED_JOB_MAKERS_NOT_STATED));
+      return;
+    }
+
+    // Who chose a pinned account is the runtime's to say: only the spawn, on its own connection, labels its child's
+    // inherited account (`config/sessions/account-pin-source.ts`), so no client relabels a person's pick.
+    if (p.accountPinSource !== undefined && client?.internal?.allowMessageOrigin !== true) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, ACCOUNT_PIN_SOURCE_NOT_STATED));
       return;
     }
 

@@ -1,6 +1,7 @@
 import { queueDropped, queueEnqueued, queueFinished, queueStarted } from "../infra/queue-metrics.js";
 import { diagnosticLogger as diag, logLaneDequeue, logLaneEnqueue } from "../logging/diagnostic.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+import { LANE_HOLD_IDLE_MS, type LaneHold, laneHoldForTask, startUnderLaneHold } from "./lane-hold.js";
 import { CommandLane } from "./lanes.js";
 /**
  * A queued command that never ran because it was cancelled: its lane was cleared (a newer message interrupting the
@@ -122,6 +123,9 @@ type QueueEntry = {
   source?: string;
   /** The operator's own message: see EnqueueCommandOptions.operator. */
   operator?: boolean;
+  /** The turn this task belongs to, when that turn holds the lane (`lane-hold.ts`). */
+  hold?: LaneHold;
+  claimsLane?: boolean;
 };
 
 export type EnqueueCommandOptions = {
@@ -183,6 +187,12 @@ export type EnqueueCommandOptions = {
    * agents/pi-embedded-runner/operator-run.ts).
    */
   operator?: boolean;
+  /**
+   * This task is one attempt of a turn: once it has started, the lane is kept
+   * for the turn's next attempt until the turn is over (`lane-hold.ts`). It does
+   * nothing outside `holdLaneForTurn`.
+   */
+  claimsLane?: boolean;
 };
 
 type LaneState = {
@@ -198,6 +208,9 @@ type LaneState = {
   repumpScheduled: boolean;
   /** Task time this drain has spent since it last handed the loop a turn. */
   spentSinceYieldMs: number;
+  /** The turn the lane is kept for: only its tasks start (`lane-hold.ts`). */
+  heldBy?: LaneHold;
+  holdTimer?: ReturnType<typeof setTimeout>;
 };
 
 /**
@@ -365,12 +378,57 @@ export function redrainAllLanes(): void {
   }
 }
 
+function endLaneHold(state: LaneState, hold: LaneHold): void {
+  if (state.heldBy !== hold) {
+    return;
+  }
+  clearTimeout(state.holdTimer);
+  state.holdTimer = undefined;
+  state.heldBy = undefined;
+  // A re-pump already on its way starts the next task, after the loop has had its turn (`repump`).
+  if (!state.repumpScheduled) {
+    drainLane(state.lane);
+  }
+}
+
+/** The turn's attempt starts: keep the lane for it. */
+function keepLaneFor(state: LaneState, hold: LaneHold): void {
+  if (!hold.open) {
+    return;
+  }
+  state.heldBy = hold;
+  hold.release = () => endLaneHold(state, hold);
+}
+
+/** A held lane went idle: wait for the turn's next attempt, but not for ever. */
+function boundLaneHold(state: LaneState): void {
+  const hold = state.heldBy;
+  if (!hold || state.holdTimer) {
+    return;
+  }
+  state.holdTimer = setTimeout(() => {
+    diag.warn(`lane hold expired: lane=${state.lane} idleMs=${LANE_HOLD_IDLE_MS} queued=${state.queue.length}`);
+    endLaneHold(state, hold);
+  }, LANE_HOLD_IDLE_MS);
+  state.holdTimer.unref?.();
+}
+
+/** Take the next task that may start: any, or only the holder's while the lane is held. */
+function takeNextEntry(state: LaneState): QueueEntry | undefined {
+  if (!state.heldBy) {
+    return state.queue.shift();
+  }
+  const index = state.queue.findIndex((entry) => entry.hold === state.heldBy);
+  return index === -1 ? undefined : state.queue.splice(index, 1)[0];
+}
+
 function completeTask(state: LaneState, taskId: number, taskGeneration: number): boolean {
   if (taskGeneration !== state.generation) {
     return false;
   }
   state.activeTaskIds.delete(taskId);
   state.running.delete(taskId);
+  boundLaneHold(state);
   return true;
 }
 
@@ -477,7 +535,15 @@ function drainLane(lane: string) {
         state.spentSinceYieldMs = 0;
       }
       while (state.activeTaskIds.size < resolveEffectiveMaxConcurrent(state) && state.queue.length > 0) {
-        const entry = state.queue.shift() as QueueEntry;
+        const entry = takeNextEntry(state);
+        if (!entry) {
+          break; // kept for a turn that is between two attempts
+        }
+        clearTimeout(state.holdTimer);
+        state.holdTimer = undefined;
+        if (entry.claimsLane && entry.hold) {
+          keepLaneFor(state, entry.hold);
+        }
         entry.detachAbort?.(); // started: withdrawal is no longer possible
         const waitedMs = Date.now() - entry.enqueuedAt;
         queueStarted(laneSeriesName(lane), waitedMs);
@@ -524,7 +590,7 @@ function drainLane(lane: string) {
           // synchronous) duration.
           let synchronousMs: number | undefined;
           try {
-            const pending = entry.task();
+            const pending = startUnderLaneHold(entry.hold, entry.task);
             synchronousMs = Date.now() - startTime;
             const result = await pending;
             const durationMs = Date.now() - startTime;
@@ -625,6 +691,8 @@ export function enqueueCommandInLane<T>(
       onQueued: opts?.onQueued,
       source: opts?.source,
       operator: opts?.operator === true,
+      hold: laneHoldForTask(cleaned, opts?.claimsLane === true),
+      claimsLane: opts?.claimsLane === true,
     };
     const signal = opts?.signal;
     if (signal) {
@@ -761,6 +829,9 @@ export function resetAllLanes(): void {
     state.activeTaskIds.clear();
     state.running.clear();
     state.draining = false;
+    clearTimeout(state.holdTimer);
+    state.holdTimer = undefined;
+    state.heldBy = undefined;
     if (state.queue.length > 0) {
       lanesToDrain.push(state.lane);
     }

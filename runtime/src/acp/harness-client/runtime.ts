@@ -418,6 +418,7 @@ export class ArcHarnessRuntime implements AcpRuntime {
       const verdict = sidekickPlace(plan.computer, computerDeps).check(definition, {
         agentId: resolveAgentIdFromSessionKey(sessionKey),
         reach: plan.computer.reach,
+        ...(plan.computer.ordinaryAgent ? { ordinaryAgent: true } : {}),
       });
       if (!verdict.ok) {
         throw initError(verdict.error);

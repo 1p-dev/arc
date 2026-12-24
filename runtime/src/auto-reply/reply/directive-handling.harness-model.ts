@@ -7,17 +7,19 @@
  * levels its model takes, read inside the store's lock with the row they change, and written by the one write of a
  * harness chat's model and effort (`agents/harness-chat-model/write.ts`), so the session takes them at its next turn.
  * A message an agent sent (`initiatedBy: "agent"`) meets the operator's rules on models kept out of automatic use
- * there too. `/model` or `/think` alone says what the chat runs and may use, by the list's own names. Anything else,
- * and any chat not on a harness, is left to the ordinary handling.
+ * there too. `/model` or `/think` alone says what the chat runs and may use, by the list's own names. A `/model` that
+ * names an account (`<provider/model>@<account>`) is refused before anything is read or written, a `/think` beside it
+ * included: a harness chat's accounts come from its pool, or from the harness's own sign-in. Anything else, and any
+ * chat not on a harness, is left to the ordinary handling.
  */
 
 import { type HarnessChatModels, harnessChatModels } from "../../agents/harness-chat-model/chat-models.js";
 import { type HarnessChatModelWrite, writeHarnessChatModel } from "../../agents/harness-chat-model/write.js";
-import { harnessDefinitionOf } from "../../canon/harnesses/index.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { updateSessionStoreKeys } from "../../config/sessions/store.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import type { ReplyPayload } from "../types.js";
+import { harnessAccountRefusal, harnessNameOf } from "./harness-account-refusal.js";
 
 export type HarnessModelDirectiveDeps = {
   readModels: typeof harnessChatModels;
@@ -37,10 +39,6 @@ const DEFAULT_DEPS: HarnessModelDirectiveDeps = {
 function storedKeyOf(store: Record<string, SessionEntry>, sessionKey: string): string | undefined {
   const wanted = sessionKey.trim().toLowerCase();
   return Object.keys(store).find((key) => key.toLowerCase() === wanted);
-}
-
-function harnessNameOf(harness: string | undefined): string {
-  return harnessDefinitionOf(harness)?.displayName ?? harness ?? "its harness";
 }
 
 /** The turn's own copy of the row made the row written, so nothing later in the message's handling writes the old one. */
@@ -64,6 +62,8 @@ export async function maybeHandleHarnessModelDirective(
     directives: {
       hasModelDirective: boolean;
       rawModelDirective?: string;
+      /** The account written after the model (`<provider/model>@<account>`), split off by `extractModelDirective`. */
+      rawModelProfile?: string;
       hasThinkDirective?: boolean;
       rawThinkLevel?: string;
     };
@@ -79,6 +79,9 @@ export async function maybeHandleHarnessModelDirective(
   }
   const raw = directives.hasModelDirective ? directives.rawModelDirective?.trim() : undefined;
   const level = hasThink ? directives.rawThinkLevel?.trim().toLowerCase() : undefined;
+  if (raw && directives.rawModelProfile?.trim()) {
+    return { text: harnessAccountRefusal(sessionEntry.acp.agent, `/model ${raw}`) };
+  }
   if (!raw && !level) {
     const models = await deps.readModels({ cfg, sessionKey, entry: sessionEntry });
     return models ? { text: describeHarnessChat(models) } : undefined;

@@ -828,7 +828,7 @@ export function collectSandboxDockerNoopFindings(cfg: PlayerOneConfig): Security
       "These docker settings will not take effect until sandbox mode is enabled:\n" +
       configuredPaths.map((entry) => `- ${entry}`).join("\n"),
     remediation:
-      'Enable sandbox mode (`agents.defaults.sandbox.mode="non-main"` or `"all"`) where needed, or remove unused docker settings.',
+      'Enable sandboxing per non-default agent (`agents.list[].sandbox.mode="all"`) where needed, or remove unused docker settings.',
   });
 
   return findings;
@@ -1267,7 +1267,7 @@ export function collectSmallModelRiskFindings(params: {
       `\n` +
       "Small models are not recommended for untrusted inputs.",
     remediation:
-      'If you must use small models, enable sandboxing for all sessions (agents.defaults.sandbox.mode="all") and disable web_search/web_fetch/browser (tools.deny=["group:web","browser"]).',
+      'If you must use small models, enable sandboxing on those non-default agents (agents.list[].sandbox.mode="all") and disable web_search/web_fetch/browser (tools.deny=["group:web","browser"]).',
   });
 
   return findings;
@@ -1305,7 +1305,7 @@ export function collectExposureMatrixFindings(cfg: PlayerOneConfig): SecurityAud
         `Risky tool exposure contexts:\n${riskyContexts.map((line) => `- ${line}`).join("\n")}\n` +
         "Prompt injection in open groups can trigger command/file actions in these contexts.",
       remediation:
-        'For open groups, prefer tools.profile="messaging" (or deny group:runtime/group:fs), set tools.fs.workspaceOnly=true, and use agents.defaults.sandbox.mode="all" for exposed agents.',
+        'For open groups, prefer tools.profile="messaging" (or deny group:runtime/group:fs), set tools.fs.workspaceOnly=true, and use agents.list[].sandbox.mode="all" for exposed non-default agents.',
     });
   }
 
@@ -1338,7 +1338,7 @@ export function collectLikelyMultiUserSetupFindings(cfg: PlayerOneConfig): Secur
       `\n${impactLine}\n${riskyContextsDetail}\n` +
       "Player One's default security model is personal-assistant (one trusted operator boundary), not hostile multi-tenant isolation on one shared gateway.",
     remediation:
-      'If users may be mutually untrusted, split trust boundaries (separate gateways + credentials, ideally separate OS users/hosts). If you intentionally run shared-user access, set agents.defaults.sandbox.mode="all", keep tools.fs.workspaceOnly=true, deny runtime/fs/web tools unless required, and keep personal/private identities + credentials off that runtime.',
+      'If users may be mutually untrusted, split trust boundaries (separate gateways + credentials, ideally separate OS users/hosts). If you intentionally run shared-user access, set agents.list[].sandbox.mode="all" on exposed non-default agents, keep tools.fs.workspaceOnly=true, deny runtime/fs/web tools unless required, and keep personal/private identities + credentials off that runtime.',
   });
 
   return findings;

@@ -4,6 +4,7 @@ import { onComposerQueueChanged } from "../../agents/session-input/composer-queu
 import { createSessionInputDeliveryService } from "../../agents/session-input/service.js";
 import { createSessionInputQueueStore } from "../../agents/session-input/store.js";
 import type { QueueSnapshot } from "../../agents/session-input/types.js";
+import { ACCOUNT_PIN_SOURCE_NOT_STATED } from "../../config/sessions/account-pin-source.js";
 import { migratePlayerOneDb } from "../../player-one-db/schema.js";
 import {
   clearGatewayComposerQueueService,
@@ -442,6 +443,23 @@ describe("chat.queue.* RPCs", () => {
     });
     expect(unsetMakersRes.ok).toBe(false);
     expect(unsetMakersRes.error).toEqual(expect.objectContaining({ code: "INVALID_REQUEST" }));
+
+    // 3b. Who chose a pinned account is the spawn's to say: a queued patch may not state or clear it.
+    for (const [idempotencyKey, extra] of [
+      ["set-pin-source", { patch: { accountPinSource: "spawn" } }],
+      ["unset-pin-source", { patch: {}, unsetFields: ["accountPinSource"] }],
+    ] as const) {
+      const res = await callHandler("chat.queue.enqueue", {
+        sessionKey,
+        idempotencyKey,
+        kind: "session-settings",
+        ...extra,
+      });
+      expect(res.ok).toBe(false);
+      expect(res.error).toEqual(
+        expect.objectContaining({ code: "INVALID_REQUEST", message: ACCOUNT_PIN_SOURCE_NOT_STATED }),
+      );
+    }
 
     // 4. Invalid SessionsPatchParams field is refused by validateSessionsPatchParams.
     const invalidPatchRes = await callHandler("chat.queue.enqueue", {

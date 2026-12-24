@@ -58,7 +58,7 @@ export type PlacePaths = {
 export type PlaceRef = { kind: "gateway" } | { kind: "sidekick"; name: string; nodeId: string };
 
 /** The agent the check is for: its id, for the sentence, and its reach, which the operator chose. */
-export type PlaceAgent = { agentId: string; reach: "folder" | "computer" };
+export type PlaceAgent = { agentId: string; reach: "folder" | "computer"; ordinaryAgent?: boolean };
 
 /** Whether the harness may start there, and with which reach; or the sentence that says why not. */
 export type PlaceVerdict = { ok: true; reach?: "folder" | "computer" } | { ok: false; error: string };

@@ -1,4 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { noteBrowserActionTab } from "../action-steps.js";
+import { withAgentBrowserExecution } from "../agent-activity.js";
+import { BrowserTabNotFoundError } from "../errors.js";
+import { findRecoveryClosedTarget } from "../recovery-closed-tabs.js";
 import type { BrowserRouteContext } from "../server-context.js";
 import type { BrowserRequest, BrowserResponse, BrowserRouteRegistrar } from "./types.js";
 
@@ -13,10 +17,13 @@ type Behaviour = "hang" | "ok";
 const behaviour: Record<string, Behaviour> = { "/act": "hang", "/snapshot": "ok", "/tabs": "hang" };
 const pending = new Set<string>();
 const warnings: string[] = [];
+/** The tab the fake /act resolves to, as the real routes record it when the call starts. */
+let resolvedTab: ((req: BrowserRequest) => string | undefined) | undefined;
 let privateBytes: number | null = 10 * 1024 * 1024;
 
 function handler(path: string) {
   return async (req: BrowserRequest, res: BrowserResponse) => {
+    noteBrowserActionTab(resolvedTab?.(req));
     if (behaviour[path] === "hang") {
       pending.add(path);
       await new Promise<void>(() => {});
@@ -57,6 +64,7 @@ vi.mock("./tabs.js", () => ({
 const { createBrowserRouteDispatcher } = await import("./dispatcher.js");
 
 const closeTab = vi.fn(async (_targetId: string) => {});
+const isReachable = vi.fn(async (_timeoutMs?: number) => true);
 const stopRunningBrowser = vi.fn(async () => ({ stopped: true }));
 
 function makeCtx(watchdog: unknown): BrowserRouteContext {
@@ -65,6 +73,7 @@ function makeCtx(watchdog: unknown): BrowserRouteContext {
     forProfile: (name?: string) => ({
       profile: { name: name ?? "player-one", cdpUrl: "http://127.0.0.1:18800", driver: "player-one" },
       closeTab,
+      isReachable,
       stopRunningBrowser,
     }),
   } as unknown as BrowserRouteContext;
@@ -79,7 +88,9 @@ beforeEach(() => {
   pending.clear();
   warnings.length = 0;
   privateBytes = 10 * 1024 * 1024;
-  closeTab.mockClear();
+  resolvedTab = undefined;
+  closeTab.mockReset().mockResolvedValue(undefined);
+  isReachable.mockReset().mockResolvedValue(true);
   stopRunningBrowser.mockClear();
 });
 
@@ -102,7 +113,7 @@ describe("browser action watchdog wiring", () => {
     expect(timedOut.status).toBe(504);
     expect(String((timedOut.body as { error: string }).error)).toContain('browser action timed out: "act:click"');
     expect(String((timedOut.body as { error: string }).error)).toContain('on profile "ghl"');
-    expect(String((timedOut.body as { error: string }).error)).toContain("the tab was closed");
+    expect(String((timedOut.body as { error: string }).error)).toContain("its tab was closed because the call hung");
     expect(closeTab).toHaveBeenCalledWith("TAB-1");
     expect(warnings.join("\n")).toContain('browser watchdog: "act:click"');
     expect(warnings.join("\n")).toContain("targetId=TAB-1");
@@ -119,7 +130,78 @@ describe("browser action watchdog wiring", () => {
     expect(after).toEqual({ status: 200, body: { ok: "/act", targetId: "TAB-2" } });
   });
 
-  it("stops the browser when the hung action named no tab", async () => {
+  it("closes only the tab the hung call was using when it named none, and leaves the browser running", async () => {
+    resolvedTab = () => "TAB-USED";
+    const dispatcher = createBrowserRouteDispatcher(makeCtx(WATCHDOG));
+    const result = await dispatcher.dispatch({ method: "POST", path: "/act", body: { kind: "evaluate" } });
+
+    expect(result.status).toBe(504);
+    expect(closeTab.mock.calls).toEqual([["TAB-USED"]]);
+    expect(stopRunningBrowser).not.toHaveBeenCalled();
+    const message = String((result.body as { error: string }).error);
+    expect(message).toContain("its tab was closed because the call hung");
+    expect(message).toContain("its other tabs are still open");
+    const line = warnings.join("\n");
+    expect(line).toContain("recovery=tab-closed targetId=TAB-USED (resolved; the caller named none)");
+    expect(line).not.toContain("restartReason");
+  });
+
+  it("closes each call's own tab when two chats hang at once", async () => {
+    resolvedTab = (req) => `TAB-${(req.body as { kind: string }).kind}`;
+    const dispatcher = createBrowserRouteDispatcher(makeCtx(WATCHDOG));
+    await Promise.all([
+      dispatcher.dispatch({ method: "POST", path: "/act", body: { kind: "one" } }),
+      dispatcher.dispatch({ method: "POST", path: "/act", body: { kind: "two" } }),
+    ]);
+
+    expect(closeTab.mock.calls.map(([id]) => id).toSorted()).toEqual(["TAB-one", "TAB-two"]);
+    expect(stopRunningBrowser).not.toHaveBeenCalled();
+  });
+
+  it("restarts the browser when it still does not answer once the tab is closed", async () => {
+    resolvedTab = () => "TAB-USED";
+    isReachable.mockResolvedValue(false);
+    const dispatcher = createBrowserRouteDispatcher(makeCtx(WATCHDOG));
+    const result = await dispatcher.dispatch({ method: "POST", path: "/act", body: { kind: "evaluate" } });
+
+    expect(closeTab).toHaveBeenCalledWith("TAB-USED");
+    expect(stopRunningBrowser).toHaveBeenCalledTimes(1);
+    expect(String((result.body as { error: string }).error)).toContain("the browser was stopped");
+    expect(warnings.join("\n")).toContain("recovery=browser-restarted restartReason=silent-after-tab-close");
+  });
+
+  it("restarts the browser when the tab will not close", async () => {
+    closeTab.mockRejectedValue(new Error("fetch failed"));
+    const dispatcher = createBrowserRouteDispatcher(makeCtx(WATCHDOG));
+    await dispatcher.dispatch({ method: "POST", path: "/act", body: { kind: "click", targetId: "TAB-1" } });
+
+    expect(stopRunningBrowser).toHaveBeenCalledTimes(1);
+    expect(warnings.join("\n")).toContain("recovery=browser-restarted restartReason=tab-close-failed");
+  });
+
+  it("does not restart a browser that answers when the hung tab is already gone", async () => {
+    closeTab.mockRejectedValue(new BrowserTabNotFoundError("tab not found"));
+    const dispatcher = createBrowserRouteDispatcher(makeCtx(WATCHDOG));
+    await dispatcher.dispatch({ method: "POST", path: "/act", body: { kind: "click", targetId: "TAB-1" } });
+
+    expect(stopRunningBrowser).not.toHaveBeenCalled();
+    expect(warnings.join("\n")).toContain("recovery=tab-closed");
+  });
+
+  it("records the closed tab, and which chat its own error already told", async () => {
+    resolvedTab = () => "TAB-RECORDED";
+    const dispatcher = createBrowserRouteDispatcher(makeCtx(WATCHDOG));
+    await withAgentBrowserExecution("agent:main:chat-a", () =>
+      dispatcher.dispatch({ method: "POST", path: "/act", body: { kind: "evaluate" } }),
+    );
+
+    expect(findRecoveryClosedTarget("http://127.0.0.1:18800", "TAB-RECORDED")).toMatchObject({
+      targetId: "TAB-RECORDED",
+      toldSessionKey: "agent:main:chat-a",
+    });
+  });
+
+  it("stops the browser when the tab the hung action was using is not known", async () => {
     const dispatcher = createBrowserRouteDispatcher(makeCtx(WATCHDOG));
     const result = await dispatcher.dispatch({ method: "POST", path: "/act", body: { kind: "resize" } });
 
@@ -127,6 +209,7 @@ describe("browser action watchdog wiring", () => {
     expect(closeTab).not.toHaveBeenCalled();
     expect(stopRunningBrowser).toHaveBeenCalledTimes(1);
     expect(String((result.body as { error: string }).error)).toContain("the browser was stopped");
+    expect(warnings.join("\n")).toContain("recovery=browser-restarted restartReason=tab-unknown");
   });
 
   it("refuses a watched action over the memory cap and never runs it", async () => {
@@ -134,9 +217,16 @@ describe("browser action watchdog wiring", () => {
     behaviour["/snapshot"] = "hang";
     const dispatcher = createBrowserRouteDispatcher(makeCtx(WATCHDOG));
 
-    const result = await dispatcher.dispatch({ method: "GET", path: "/snapshot", query: { profile: "ghl" } });
+    const result = await dispatcher.dispatch({
+      method: "GET",
+      path: "/snapshot",
+      query: { profile: "ghl", targetId: "TAB-1" },
+    });
 
     expect(result.status).toBe(507);
+    // The cap is about the browser, not a tab: it stops the browser as before.
+    expect(closeTab).not.toHaveBeenCalled();
+    expect(warnings.join("\n")).not.toContain("restartReason");
     expect(pending.has("/snapshot")).toBe(false);
     expect(String((result.body as { error: string }).error)).toContain("above the 2048 MiB cap");
     expect(stopRunningBrowser).toHaveBeenCalledTimes(1);

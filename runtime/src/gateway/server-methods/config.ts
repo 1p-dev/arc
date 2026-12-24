@@ -37,6 +37,11 @@ import {
   validateConfigObjectWithPlugins,
   writeConfigFile,
 } from "../../config/config.js";
+import {
+  findIntroducedModelAliasClashes,
+  keepOnlySetModelAliases,
+  withoutFilledModelAliases,
+} from "../../config/defaults.js";
 import { formatConfigIssueLines } from "../../config/issue-format.js";
 import { applyLegacyMigrations } from "../../config/legacy.js";
 import { applyMergePatch } from "../../config/merge-patch.js";
@@ -408,6 +413,23 @@ function requireStreamingLiveTranscription(
   return false;
 }
 
+/** Refuses a write that gives one alias to a second model (the writer refuses it too; this says why). */
+function requireNoNewModelAliasClash(
+  snapshot: Awaited<ReturnType<typeof readConfigFileSnapshot>>,
+  next: PlayerOneConfig,
+  respond: RespondFn,
+): boolean {
+  // Only aliases someone set count: one the catalogue filled in on load gives
+  // way to a set one (the filler skips a claimed alias), so it is no clash.
+  const previous = withoutFilledModelAliases(snapshot.config, snapshot.config, snapshot.resolved);
+  const clash = findIntroducedModelAliasClashes({ previous, next })[0];
+  if (!clash) {
+    return true;
+  }
+  respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `${clash.path}: ${clash.message}`));
+  return false;
+}
+
 function parseRawConfigOrRespond(params: unknown, requestName: string, respond: RespondFn): string | null {
   const rawValue = (params as { raw?: unknown }).raw;
   if (typeof rawValue !== "string") {
@@ -434,7 +456,7 @@ function parseValidateConfigFromRawOrRespond(
   requestName: string,
   snapshot: Awaited<ReturnType<typeof readConfigFileSnapshot>>,
   respond: RespondFn,
-): { config: PlayerOneConfig; schema: ConfigSchemaResponse } | null {
+): { config: PlayerOneConfig; forWrite: PlayerOneConfig; schema: ConfigSchemaResponse } | null {
   const rawValue = parseRawConfigOrRespond(params, requestName, respond);
   if (!rawValue) {
     return null;
@@ -454,7 +476,11 @@ function parseValidateConfigFromRawOrRespond(
     );
     return null;
   }
-  const validated = validateConfigObjectWithPlugins(restored.result);
+  // Aliases the catalogue filled in (a round-tripped config.get carries them)
+  // are dropped before validation re-fills them, so the filler sees which
+  // aliases were set; only those are saved.
+  const unfilled = withoutFilledModelAliases(restored.result as PlayerOneConfig, snapshot.config, snapshot.resolved);
+  const validated = validateConfigObjectWithPlugins(unfilled);
   if (!validated.ok) {
     respond(
       false,
@@ -465,7 +491,7 @@ function parseValidateConfigFromRawOrRespond(
     );
     return null;
   }
-  return { config: validated.config, schema };
+  return { config: validated.config, forWrite: keepOnlySetModelAliases(validated.config, unfilled), schema };
 }
 
 function summarizeConfigValidationIssues(issues: ReadonlyArray<ConfigValidationIssue>): string {
@@ -681,7 +707,10 @@ export const configHandlers: GatewayRequestHandlers = {
     if (!requireStreamingLiveTranscription(snapshot.config, parsed.config, respond)) {
       return;
     }
-    if (!(await writeConfigOrRespond(parsed.config, writeOptions, respond))) {
+    if (!requireNoNewModelAliasClash(snapshot, parsed.forWrite, respond)) {
+      return;
+    }
+    if (!(await writeConfigOrRespond(parsed.forWrite, writeOptions, respond))) {
       return;
     }
     await pruneRemovedConfigProvidersFromModelsJson(snapshot.config, parsed.config);
@@ -742,7 +771,14 @@ export const configHandlers: GatewayRequestHandlers = {
       return;
     }
     const migrated = applyLegacyMigrations(restoredMerge.result);
-    const resolved = migrated.next ?? restoredMerge.result;
+    // See parseValidateConfigFromRawOrRespond: the merge base carries the
+    // aliases the catalogue filled in, and only aliases someone set are saved.
+    const resolved = withoutFilledModelAliases(
+      (migrated.next ?? restoredMerge.result) as PlayerOneConfig,
+      snapshot.config,
+      snapshot.resolved,
+      parsedRes.parsed,
+    );
     const validated = validateConfigObjectWithPlugins(resolved);
     if (!validated.ok) {
       respond(
@@ -803,6 +839,10 @@ export const configHandlers: GatewayRequestHandlers = {
     if (!requireStreamingLiveTranscription(snapshot.config, validated.config, respond)) {
       return;
     }
+    const forWrite = keepOnlySetModelAliases(validated.config, resolved);
+    if (!requireNoNewModelAliasClash(snapshot, forWrite, respond)) {
+      return;
+    }
     const changedPaths = diffConfigPaths(snapshot.config, validated.config);
     const actor = resolveControlPlaneActor(client);
     const reloadPlan = buildGatewayReloadPlan(changedPaths);
@@ -845,7 +885,7 @@ export const configHandlers: GatewayRequestHandlers = {
       context?.logGateway?.info(
         `config.patch write ${formatControlPlaneActor(actor)} changedPaths=${summarizeChangedPaths(changedPaths)} hot=true (no restart)`,
       );
-      if (!(await writeConfigOrRespond(validated.config, writeOptions, respond))) {
+      if (!(await writeConfigOrRespond(forWrite, writeOptions, respond))) {
         return;
       }
       await pruneRemovedConfigProvidersFromModelsJson(snapshot.config, validated.config);
@@ -879,7 +919,7 @@ export const configHandlers: GatewayRequestHandlers = {
     context?.logGateway?.info(
       `config.patch write ${formatControlPlaneActor(actor)} changedPaths=${summarizeChangedPaths(changedPaths)} restartReason=config.patch`,
     );
-    if (!(await writeConfigOrRespond(validated.config, writeOptions, respond))) {
+    if (!(await writeConfigOrRespond(forWrite, writeOptions, respond))) {
       return;
     }
     await pruneRemovedConfigProvidersFromModelsJson(snapshot.config, validated.config);
@@ -996,12 +1036,15 @@ export const configHandlers: GatewayRequestHandlers = {
     if (!requireStreamingLiveTranscription(snapshot.config, parsed.config, respond)) {
       return;
     }
+    if (!requireNoNewModelAliasClash(snapshot, parsed.forWrite, respond)) {
+      return;
+    }
     const changedPaths = diffConfigPaths(snapshot.config, parsed.config);
     const actor = resolveControlPlaneActor(client);
     context?.logGateway?.info(
       `config.apply write ${formatControlPlaneActor(actor)} changedPaths=${summarizeChangedPaths(changedPaths)} restartReason=config.apply`,
     );
-    if (!(await writeConfigOrRespond(parsed.config, writeOptions, respond))) {
+    if (!(await writeConfigOrRespond(parsed.forWrite, writeOptions, respond))) {
       return;
     }
     await pruneRemovedConfigProvidersFromModelsJson(snapshot.config, parsed.config);

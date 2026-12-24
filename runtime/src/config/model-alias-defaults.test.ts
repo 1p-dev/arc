@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { fixtureModel, realCatalogue, useFixtureCatalogue } from "../../test/helpers/models.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../agents/defaults.js";
-import { applyModelDefaults } from "./defaults.js";
+import { applyModelDefaults, findIntroducedModelAliasClashes, listModelAliasClashes } from "./defaults.js";
 import type { PlayerOneConfig } from "./types.js";
 
 describe("applyModelDefaults", () => {
@@ -107,6 +107,61 @@ describe("applyModelDefaults", () => {
       // A row the catalogue gives no alias, and a key it does not curate, stay unlabelled.
       expect(models?.[describer.ref]?.alias).toBeUndefined();
       expect(models?.["not-curated/some-model"]?.alias).toBeUndefined();
+    });
+
+    it("does not give a key an alias another key already answers to", () => {
+      const flagship = fixtureModel("l2-flagship");
+      const describer = fixtureModel("l2-describer");
+      // The operator moved the catalogue's alias to another model, in either key order.
+      for (const order of [
+        [flagship.ref, describer.ref],
+        [describer.ref, flagship.ref],
+      ]) {
+        const models: Record<string, { alias?: string }> = {};
+        for (const ref of order) {
+          models[ref] = ref === describer.ref ? { alias: "FIXTURE-L2-TOP" } : {};
+        }
+        const next = applyModelDefaults({ agents: { defaults: { models } } });
+        expect(next.agents?.defaults?.models?.[flagship.ref]?.alias, order.join(" then ")).toBeUndefined();
+        expect(next.agents?.defaults?.models?.[describer.ref]?.alias).toBe("FIXTURE-L2-TOP");
+        expect(listModelAliasClashes(next)).toEqual([]);
+      }
+    });
+  });
+
+  describe("alias clashes", () => {
+    const cfgWith = (models: Record<string, { alias?: string }>): PlayerOneConfig => ({
+      agents: { defaults: { models } },
+    });
+
+    it("lists aliases two keys answer to, ignoring case, blanks and unaliased keys", () => {
+      const cfg = cfgWith({
+        "a/one": { alias: "opus" },
+        "a/two": { alias: " Opus " },
+        "a/three": { alias: "" },
+        "a/four": {},
+      });
+      expect(listModelAliasClashes(cfg)).toEqual([{ alias: "opus", keys: ["a/one", "a/two"] }]);
+    });
+
+    it("names a clash only when the write introduces it", () => {
+      const previous = cfgWith({ "a/one": { alias: "opus" } });
+      const next = cfgWith({ "a/one": { alias: "opus" }, "a/two": { alias: "opus" } });
+      expect(findIntroducedModelAliasClashes({ previous, next })).toEqual([
+        {
+          path: "agents.defaults.models.a/two.alias",
+          message:
+            'alias "opus" is already used by a/one; one alias names one model (set alias to "" on the other key to move it)',
+        },
+      ]);
+      // A clash the file already holds does not block other writes, or the repair.
+      expect(findIntroducedModelAliasClashes({ previous: next, next })).toEqual([]);
+      expect(
+        findIntroducedModelAliasClashes({
+          previous: next,
+          next: cfgWith({ "a/one": { alias: "" }, "a/two": { alias: "opus" } }),
+        }),
+      ).toEqual([]);
     });
   });
 

@@ -242,6 +242,7 @@ function buildSessionAgentToolsInner(
           agentId: actor.agentId,
           harness: target.target.harness,
           placeKind: target.target.place.kind,
+          ...(target.target.place.kind === "sidekick" ? { nodeId: target.target.place.nodeId } : {}),
           cfg,
         })
       ) {

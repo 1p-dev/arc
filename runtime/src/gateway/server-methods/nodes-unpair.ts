@@ -1,3 +1,4 @@
+import { revokeOrdinaryHarnessComputerConsentForComputer } from "../../agents/agent-harness/ordinary-computer-consent.js";
 import { removePairedDevice } from "../../infra/device-pairing.js";
 import { removePushRegistrationsForDevices } from "../../infra/push-registrations.js";
 import { revokeCompanionKeysForRemovedDevice } from "../device-companion-keys.js";
@@ -45,6 +46,16 @@ export const nodeUnpairHandlers: GatewayRequestHandlers = {
     const removed = await removePairedDevice(deviceId, undefined, { revoke: false });
     if (!removed) {
       await removePushRegistrationsForDevices([deviceId]);
+      revokeOrdinaryHarnessComputerConsentForComputer({ nodeId: deviceId });
+      try {
+        const { getAcpSessionManager } = await import("../../acp/control-plane/manager.js");
+        await getAcpSessionManager().endOrdinaryHarnessSessionsOnComputer({
+          nodeId: deviceId,
+          reason: "device-unpaired",
+        });
+      } catch {
+        // Best-effort: runtime authorization and warm-handle checks also fail closed.
+      }
     }
     const companionKeysRemoved = await revokeCompanionKeysForRemovedDevice(deviceId);
     const connId = client?.connId;

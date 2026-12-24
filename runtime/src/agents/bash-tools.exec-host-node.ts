@@ -33,6 +33,10 @@ import { callGatewayTool } from "./tools/gateway.js";
 import { listNodes } from "./tools/nodes-utils.js";
 import { PlatformRefusalError } from "./tools/tool-refusal.js";
 
+const INVOKE_TIMEOUT_MARGIN_MS = 5_000;
+/** The longest a timer runs, less the margin the gateway call adds. */
+const MAX_INVOKE_TIMEOUT_MS = 2_147_483_647 - INVOKE_TIMEOUT_MARGIN_MS;
+
 export type ExecuteNodeHostCommandParams = {
   command: string;
   workdir: string;
@@ -270,11 +274,22 @@ export async function executeNodeHostCommand(
       }),
     );
   }
-  const invokeTimeoutMs = Math.max(
-    10_000,
-    (typeof params.timeoutSec === "number" ? params.timeoutSec : params.defaultTimeoutSec) * 1000 + 5_000,
+  const limitSec = typeof params.timeoutSec === "number" ? params.timeoutSec : params.defaultTimeoutSec;
+  // Whole milliseconds, which is all the gateway takes. The margin lets the computer's own timeout answer arrive.
+  const invokeTimeoutMs = Math.min(
+    MAX_INVOKE_TIMEOUT_MS,
+    Math.max(10_000, Math.ceil(limitSec * 1000) + INVOKE_TIMEOUT_MARGIN_MS),
   );
+  // A command that went through an approval card runs outside the turn, so it is waited for as long as it may run. One
+  // that never asked holds the turn: only a limit the agent named, for a command it did not ask to start in the
+  // background, is waited out. Without a time, the gateway waits 30 seconds (`gateway/node-registry.ts`).
+  const directWaitsOutLimit = typeof params.timeoutSec === "number" && !params.startRequested;
+  // The call to the gateway outlasts the gateway's own wait for the computer, so its answer still gets here.
+  const gatewayCall = (waitsOutLimit: boolean) => ({
+    timeoutMs: invokeTimeoutMs + (waitsOutLimit ? INVOKE_TIMEOUT_MARGIN_MS : 0),
+  });
   const buildInvokeParams = (
+    waitsOutLimit: boolean,
     approvedByAsk: boolean,
     approvalDecision: "allow-once" | "allow-always" | null,
     runId?: string,
@@ -283,6 +298,7 @@ export async function executeNodeHostCommand(
     ({
       nodeId,
       command: "system.run",
+      ...(waitsOutLimit ? { timeoutMs: invokeTimeoutMs } : {}),
       params: {
         command: runArgv,
         rawCommand: runRawCommand,
@@ -417,8 +433,8 @@ export async function executeNodeHostCommand(
           };
         }>(
           "node.invoke",
-          { timeoutMs: invokeTimeoutMs },
-          buildInvokeParams(approvedByAsk, approvalDecision, approvalId, true),
+          gatewayCall(true),
+          buildInvokeParams(true, approvedByAsk, approvalDecision, approvalId, true),
         );
         const payload =
           raw?.payload && typeof raw.payload === "object"
@@ -478,7 +494,11 @@ export async function executeNodeHostCommand(
   }
 
   const startedAt = Date.now();
-  const raw = await callGatewayTool("node.invoke", { timeoutMs: invokeTimeoutMs }, buildInvokeParams(false, null));
+  const raw = await callGatewayTool(
+    "node.invoke",
+    gatewayCall(directWaitsOutLimit),
+    buildInvokeParams(directWaitsOutLimit, false, null),
+  );
   const payload = raw && typeof raw === "object" ? (raw as { payload?: unknown }).payload : undefined;
   const payloadObj = payload && typeof payload === "object" ? (payload as Record<string, unknown>) : {};
   const stdout = typeof payloadObj.stdout === "string" ? payloadObj.stdout : "";

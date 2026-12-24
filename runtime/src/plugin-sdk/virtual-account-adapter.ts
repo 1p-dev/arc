@@ -40,6 +40,7 @@ export {
   type VirtualAccountSnapshot,
   type VirtualAccountVia,
 } from "../agents/providers/virtual-account-adapter.js";
+export { isRouterUpstreamOverload } from "../agents/providers/router-upstream-overload.js";
 export {
   guardRouterManagementFetch,
   ROUTER_REJECTED_KEY_HOLD_MS,

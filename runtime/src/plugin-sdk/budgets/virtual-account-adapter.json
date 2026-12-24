@@ -1,9 +1,10 @@
 {
   "subpath": "virtual-account-adapter",
-  "modules": 4,
+  "modules": 5,
   "note": [
     "Leaf-only VirtualAccountAdapter seam: pure types, global-singleton adapter",
     "registry + profile-id/redaction helpers, and management-hold fetch guard.",
+    "Plus the leaf rule for a router's refusal that quotes a provider overload.",
     "Reaches zero auth-profiles/store, embeddings, or channel extension modules."
   ]
 }

@@ -391,8 +391,8 @@ export type SessionEntry = {
   updatedAt: number;
   sessionFile?: string;
   /**
-   * True once this session has run under owner authority (an admin-scoped
-   * client drove a turn). Platform-initiated re-entries into the same session
+   * True once a turn here came from the operator's own connection, or the
+   * operator's turn started this session. Platform-initiated re-entries into it
    * -- job completion callbacks, needs-input prompts, announce turns -- arrive
    * on a synthetic WRITE-scope client, so without this the owner-only tool set
    * (`oc_cron`, `webhook`, `runtime`, ...) would silently disappear for exactly
@@ -590,6 +590,11 @@ export type SessionEntry = {
   authProfileOverride?: string;
   authProfileOverrideSource?: "auto" | "user";
   authProfileOverrideCompactionCount?: number;
+  /**
+   * Beside source `user` only: the account was inherited by a spawned helper from the `model@account` its spawn
+   * named, not picked in this chat. A label; routing reads the source alone (`config/sessions/account-pin-source.ts`).
+   */
+  authProfileOverrideSpawned?: true;
   /**
    * The session's last move between accounts of one provider (account placement, part 6): the placer's choice when
    * its account hit a limit (`limit`), when its cache had gone cold on an account past its stop point (`cache_cold`),

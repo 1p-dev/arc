@@ -88,9 +88,11 @@ export type ResolvedActivePool = {
   /** False when a non-default pool ID was requested/configured but missing in `account_pools`. */
   exists: boolean;
   /**
-   * True when `routing.db` (or `1p.db`) could not be read on a fenced install
-   * and resolution fell back to an empty-list Default Pool fence so stored
-   * accounts fail closed while keyless/env sources remain available.
+   * True when the pool in force could not be read from `routing.db` (or `1p.db`):
+   * - with `exists: true`, an empty-list Default Pool fence on a fenced install:
+   *   stored accounts fail closed while keyless/env sources remain available;
+   * - with `exists: false`, a named pool that could not be read: nothing serves,
+   *   and the pool is not known to be deleted. A deleted pool carries no flag.
    */
   storeUnavailableFenced?: true;
 };
@@ -230,6 +232,7 @@ export function resolveActivePoolForContext(
         pool: emptyFailClosedPool(UNREADABLE_ACTIVE_POOL_ID),
         source,
         exists: false,
+        storeUnavailableFenced: true,
       };
     }
     if (found) {
@@ -241,7 +244,14 @@ export function resolveActivePoolForContext(
       }
       return { poolId: DEFAULT_ACCOUNT_POOL_ID, pool: undefined, source, exists: true };
     }
-    return { poolId, pool: emptyFailClosedPool(poolId), source, exists: false };
+    return {
+      poolId,
+      pool: emptyFailClosedPool(poolId),
+      source,
+      exists: false,
+      // `readAccountPool` answers nothing both for a deleted pool and for a store that can't be opened.
+      ...(isStoreUnavailable(readPool === readAccountPool) ? { storeUnavailableFenced: true as const } : {}),
+    };
   };
 
   const resolvedInputPoolId = normalizePoolRef(params.resolvedPool?.poolId);
@@ -289,6 +299,7 @@ export function resolveActivePoolForContext(
         pool: emptyFailClosedPool(UNREADABLE_ACTIVE_POOL_ID),
         source: "session_inherited",
         exists: false,
+        storeUnavailableFenced: true,
       };
     }
     if (choice.source === "project") {
@@ -325,6 +336,47 @@ export function resolveActivePoolForContext(
     source: "default",
     exists: true,
   };
+}
+
+function normalizeProjectScopeId(projectId: string | null | undefined): string {
+  return projectId?.trim() || DEFAULT_PROJECT_ID;
+}
+
+/**
+ * Whether a child session in `childProjectId` is covered by its parent's
+ * operator-approved (or transitively operator-inherited) pool for `poolId`.
+ *
+ * Operator cover holds only within the parent's own project and fails closed
+ * when either project could not be read.
+ */
+export function isChildCoveredByParentOperatorPool(params: {
+  poolId: string | undefined;
+  parentSessionPoolId: string | undefined;
+  parentSessionPoolAssignedBy: SessionPoolAssignedBy | undefined;
+  parentSessionPoolInheritedFromOperator: true | undefined;
+  parentSessionPoolCoversChildren: boolean | undefined;
+  parentProjectId: string | undefined;
+  childProjectId: string | undefined;
+  /** True when the caller could not read the parent's project (fail closed). */
+  parentProjectUnreadable?: boolean;
+  /** True when the caller could not read the child's project (fail closed). */
+  childProjectUnreadable?: boolean;
+}): boolean {
+  if (params.parentProjectUnreadable || params.childProjectUnreadable) {
+    return false;
+  }
+  const normalizedPool = normalizePoolRef(params.poolId);
+  const normalizedParentPool = normalizePoolRef(params.parentSessionPoolId);
+  if (!normalizedPool || normalizedParentPool !== normalizedPool) {
+    return false;
+  }
+  if (params.parentSessionPoolAssignedBy !== "operator" && params.parentSessionPoolInheritedFromOperator !== true) {
+    return false;
+  }
+  if (params.parentSessionPoolCoversChildren === false) {
+    return false;
+  }
+  return normalizeProjectScopeId(params.parentProjectId) === normalizeProjectScopeId(params.childProjectId);
 }
 
 /**
@@ -368,9 +420,12 @@ export function childStartBlockedByUnconfirmedPool(
  * its parent (`poolAssignedBy: "inherited"`).
  *
  * Returns a pool ID whenever the parent has an explicit session pool, an
- * inherited pool, an agent pool binding, or a project default pool. Returns
- * `undefined` only when the parent had no pool assignment at all (plain implicit
- * Default Pool), so a child agent with its own pool binding is not shadowed.
+ * inherited pool, an agent pool binding, or a project default pool inside the
+ * same project. Returns `undefined` when the child is started in a different
+ * project (so it resolves on its own project's pools without borrowing from
+ * its starter), when either project could not be read, or when the parent had
+ * no pool assignment at all (plain implicit Default Pool) so a child agent
+ * with its own pool binding is not shadowed.
  */
 export function resolveInheritedPoolIdForChild(
   params: {
@@ -381,9 +436,24 @@ export function resolveInheritedPoolIdForChild(
     parentSessionPoolCoversChildren?: boolean;
     parentAgentId?: string;
     parentProjectId?: string;
+    /** Child's target project; when it differs from `parentProjectId`, nothing is inherited across projects. */
+    childProjectId?: string;
+    /** Fail closed (return `undefined`) when the parent's project could not be read. */
+    parentProjectUnreadable?: boolean;
+    /** Fail closed (return `undefined`) when the child's project could not be read. */
+    childProjectUnreadable?: boolean;
   },
   deps?: ActivePoolResolutionDeps,
 ): string | undefined {
+  if (params.parentProjectUnreadable || params.childProjectUnreadable) {
+    return undefined;
+  }
+  const parentProject = normalizeProjectScopeId(params.parentProjectId);
+  const childProject =
+    params.childProjectId !== undefined ? normalizeProjectScopeId(params.childProjectId) : parentProject;
+  if (childProject !== parentProject) {
+    return undefined;
+  }
   const inheritParentSession = params.parentSessionPoolCoversChildren !== false;
   const resolved = resolveActivePoolForContext(
     {
@@ -405,6 +475,40 @@ export function resolveInheritedPoolIdForChild(
     return undefined;
   }
   return resolved.poolId;
+}
+
+/**
+ * The inherited pool a new chat's row stores: what its parent passes on, if the
+ * new chat pays from it by the shared rule. One it wouldn't pay from is left off
+ * the row, because a stored pool that is set aside is told as a move. A pool
+ * that can't be judged now (its project or agent can't be read) is stored.
+ */
+export function resolveInheritedPoolIdToStore(
+  params: Parameters<typeof resolveInheritedPoolIdForChild>[0] & { childAgentId: string; childProjectId?: string },
+  deps?: ActivePoolResolutionDeps,
+): string | undefined {
+  const poolId = resolveInheritedPoolIdForChild(params, deps);
+  if (!poolId || poolId === UNREADABLE_ACTIVE_POOL_ID || !params.childProjectId) {
+    return poolId;
+  }
+  const coveredByOperator =
+    params.parentSessionPoolCoversChildren !== false &&
+    normalizePoolRef(params.parentSessionPoolId) === poolId &&
+    (params.parentSessionPoolAssignedBy === "operator" || params.parentSessionPoolInheritedFromOperator === true);
+  const paysFrom = resolveActivePoolForContext(
+    {
+      sessionPoolId: poolId,
+      sessionPoolAssignedBy: "inherited",
+      ...(coveredByOperator ? { sessionPoolInheritedFromOperator: true as const } : {}),
+      agentId: params.childAgentId,
+      projectId: params.childProjectId,
+    },
+    deps,
+  );
+  // A named pool that can't be read is still the one the rule chose, so it is compared by id like any other.
+  const unreadable =
+    (paysFrom.storeUnavailableFenced && paysFrom.exists) || paysFrom.poolId === UNREADABLE_ACTIVE_POOL_ID;
+  return unreadable || paysFrom.poolId === poolId ? poolId : undefined;
 }
 
 // ── Cross-payer boundary policy (pure) ───────────────────────────────────────

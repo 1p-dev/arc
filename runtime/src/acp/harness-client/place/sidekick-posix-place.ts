@@ -259,7 +259,11 @@ export class SidekickPosixPlace implements HarnessPlace {
   check(definition: HarnessDefinition, agent: PlaceAgent): HarnessComputerVerdict {
     return checkHarnessComputer({
       definition,
-      computer: { ...this.computer, reach: agent.reach },
+      computer: {
+        ...this.computer,
+        reach: agent.reach,
+        ...(agent.ordinaryAgent ? { ordinaryAgent: true } : {}),
+      },
       facts: this.deps.facts(this.computer.nodeId),
       agentId: agent.agentId,
     });

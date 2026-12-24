@@ -8,7 +8,55 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { closeRoutingStore, readKindLists, setRoutingDbPathForTests } from "../../agents/routing/store.js";
+import {
+  clearRuntimeAuthProfileStoreSnapshots,
+  ensureAuthProfileStore,
+  saveAuthProfileStore,
+} from "../../agents/auth-profiles.js";
+import { readAccountPlace, readAccountYes, storedAccountPlace } from "../../agents/auth-profiles/routability.js";
+import {
+  closeRoutingStore,
+  readKindLists,
+  readModelSwitches,
+  setModelSwitch,
+  setRoutingDbPathForTests,
+} from "../../agents/routing/store.js";
+import { withStateDirEnv } from "../../test-helpers/state-dir-env.js";
+
+const billingSpy = vi.hoisted(() => ({
+  override: undefined as ((provider: string, kind: string, modelId?: string) => string | undefined) | undefined,
+  switchError: undefined as Error | undefined,
+}));
+
+vi.mock("../../agents/routing/store.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../agents/routing/store.js")>();
+  return {
+    ...actual,
+    setModelSwitch: (...args: Parameters<typeof actual.setModelSwitch>) => {
+      if (billingSpy.switchError) {
+        throw billingSpy.switchError;
+      }
+      return actual.setModelSwitch(...args);
+    },
+  };
+});
+
+vi.mock("../../agents/model-billing.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../agents/model-billing.js")>();
+  return {
+    ...actual,
+    billingPhraseServingKind: (
+      provider: string,
+      kind: Parameters<typeof actual.billingPhraseServingKind>[1],
+      modelId?: string,
+      opts?: Parameters<typeof actual.billingPhraseServingKind>[3],
+    ) =>
+      (billingSpy.override?.(provider, kind, modelId) as
+        | ReturnType<typeof actual.billingPhraseServingKind>
+        | undefined) ?? actual.billingPhraseServingKind(provider, kind, modelId, opts),
+  };
+});
+
 import { routingKindListsHandlers } from "./routing-kind-lists.js";
 
 vi.mock("../../config/config.js", async (importOriginal) => ({
@@ -106,5 +154,67 @@ describe("a kind's two lists over the routing RPCs", () => {
     expect((await call("routing.kind.set", { kind: "judgement", routable: [""], notRoutable: [] }))[0]).toBe(false);
     expect((await call("routing.kind.set", { kind: "judgement", routable: [] }))[0]).toBe(false);
     expect(readKindLists("judgement")).toEqual({ routable: [], notRoutable: [] });
+  });
+
+  it("refuses routing.model.setSwitch without writing the account or switch when no account matches the row phrase", async () => {
+    await withStateDirEnv("routing-kind-lists-refusal-", async () => {
+      saveAuthProfileStore({
+        version: 1,
+        profiles: {
+          "anthropic:key": { type: "api_key", provider: "anthropic", key: "sk-a" }, // secret-scan-ok
+        },
+        accountPlace: { "anthropic:key": "not_routable" },
+      });
+      billingSpy.override = () => "in_your_plan";
+      try {
+        const [ok, , err] = await call("routing.model.setSwitch", {
+          kind: "chat",
+          modelKey: "anthropic/claude-sonnet-4-6",
+          switch: "always",
+        });
+        expect(ok).toBe(false);
+        expect(err?.message).toBe(
+          "No Claude account bills the way this model is shown, so nothing was switched on. To use one anyway, switch it on in Accounts & Pools, where you can see how each account bills.",
+        );
+      } finally {
+        billingSpy.override = undefined;
+      }
+      expect(readModelSwitches("chat").allowed).toEqual([]);
+      clearRuntimeAuthProfileStoreSnapshots();
+      const store = ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
+      expect(readAccountPlace(store, "anthropic:key", "chat")).toBe("not_routable");
+    });
+  });
+
+  it("restores the account's earlier place and yes without clearing other allowed models when setModelSwitch throws", async () => {
+    await withStateDirEnv("routing-kind-lists-rollback-", async () => {
+      const now = Date.now();
+      setModelSwitch("chat", "anthropic/claude-opus-4-6", "always");
+      saveAuthProfileStore({
+        version: 1,
+        accountYesSince: now - 3_600_000,
+        profiles: {
+          "anthropic:key": { type: "api_key", provider: "anthropic", key: "sk-a" }, // secret-scan-ok
+        },
+        // No place stored (undefined), held only because accountYesSince is set and no yes is recorded.
+      });
+      billingSpy.switchError = new Error("routing store unavailable");
+      try {
+        const [ok] = await call("routing.model.setSwitch", {
+          kind: "chat",
+          modelKey: "anthropic/claude-sonnet-4-6",
+          switch: "always",
+        });
+        expect(ok).toBe(false);
+      } finally {
+        billingSpy.switchError = undefined;
+      }
+      expect(readModelSwitches("chat").allowed).toEqual(["anthropic/claude-opus-4-6"]);
+      clearRuntimeAuthProfileStoreSnapshots();
+      const store = ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
+      expect(storedAccountPlace(store, "anthropic:key", "chat")).toBeUndefined();
+      expect(readAccountYes(store, "anthropic:key", "chat")).toBeUndefined();
+      expect(readAccountPlace(store, "anthropic:key", "chat")).toBe("not_routable");
+    });
   });
 });

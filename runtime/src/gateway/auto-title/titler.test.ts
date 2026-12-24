@@ -569,6 +569,26 @@ describe("scheduleAutoTitle", () => {
         allowedProfileIds: ["anthropic:work"],
       });
 
+      // The pool is resolved from the chat's row as stored, not from the reader's own copy of its pool fields.
+      completeSimpleText.mockClear();
+      resetAutoTitleStateForTest();
+      readAutoTitleSessionRow.mockReturnValue({
+        agentId: "main",
+        transcriptPath: "/state/x.jsonl",
+        title: null,
+        titleSource: null,
+        poolRow: { sessionId: "s-1", updatedAt: 1, poolId: "pool-client-b", poolAssignedBy: "operator" },
+      });
+
+      scheduleAutoTitle({ sessionKey: CHAT });
+      await flush();
+
+      expect(completeSimpleText).toHaveBeenCalledTimes(1);
+      expect(completeSimpleText.mock.calls[0]?.[0]).toMatchObject({
+        poolId: "pool-client-b",
+        resolvedPool: { poolId: "pool-client-b" },
+      });
+
       completeSimpleText.mockClear();
       resetAutoTitleStateForTest();
       readAutoTitleSessionRow.mockReturnValue({

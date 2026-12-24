@@ -1,5 +1,8 @@
+import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveRootSessionKey } from "../sessions/root-session-key.js";
 import { browserCloseTab } from "./client.js";
+
+const log = createSubsystemLogger("browser").child("tabs");
 
 export type TrackedSessionBrowserTab = {
   sessionKey: string;
@@ -335,6 +338,7 @@ export async function closeTrackedBrowserTabsForSessions(params: {
       });
     });
   let closed = 0;
+  const closedTabs: string[] = [];
   for (const tab of tabs) {
     try {
       await closeTab({
@@ -343,11 +347,18 @@ export async function closeTrackedBrowserTabsForSessions(params: {
         profile: tab.profile,
       });
       closed += 1;
+      closedTabs.push(`${tab.profile ?? "default"}/${tab.targetId}`);
     } catch (err) {
       if (!isIgnorableCloseError(err)) {
         params.onWarn?.(`failed to close tracked browser tab ${tab.targetId}: ${String(err)}`);
       }
     }
+  }
+  if (closed > 0) {
+    log.info(
+      `evt=browser.tabs.closed reason=chat-ended session=${tabs[0]?.sessionKey ?? "unknown"} closed=${closed} of=${tabs.length} ` +
+        `tabs=${closedTabs.join(",")}`,
+    );
   }
   return closed;
 }

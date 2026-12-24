@@ -38,6 +38,8 @@ const ADVERTISED = [
   "agent.harness.get",
   "agent.harness.models",
   "agent.harness.set",
+  "agent.harnessComputerConsent.list",
+  "agent.harnessComputerConsent.revoke",
   "agent.identity.get",
   "agent.outsideRelayTargets.get",
   "agent.outsideRelayTargets.set",

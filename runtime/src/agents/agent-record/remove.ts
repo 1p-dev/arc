@@ -38,6 +38,7 @@ import fs from "node:fs/promises";
 import type { DatabaseSync } from "node:sqlite";
 import { formatErrorMessage } from "../../infra/errors.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { revokeOrdinaryHarnessComputerConsent } from "../agent-harness/ordinary-computer-consent.js";
 import { getAgentHarness, removeAgentHarness } from "../agent-harness/store.js";
 import { deleteAgentProfileRow } from "../agent-profiles/store.js";
 import { removeAllAgentOwnMcpServers } from "../harness-mcp-own-store.js";
@@ -72,6 +73,8 @@ export const STORED_PLACES = [
   "harness_homes",
   /** Its row of agent_harness (1p.db), when it is a harness agent. */
   "harness_row",
+  /** Its stored paired-computer consent for unsandboxed ordinary-agent harness starts. */
+  "ordinary_harness_computer_consent",
   /** Its own MCP servers (1p.db `agent_mcp_servers`), when it is a harness agent that added any. */
   "own_mcp_servers",
   /** The Vault's grants to it as a harness recipient, so a new agent of the id is given none of them. */
@@ -187,6 +190,11 @@ export async function removeAgentRecord(
   // A new agent of the id is no harness agent until it is made one.
   await attempt("harness_row", () => {
     removeAgentHarness(agentId);
+  });
+  // A new agent of the id must ask the operator again before running unsandboxed on a paired computer.
+  await attempt("ordinary_harness_computer_consent", () => {
+    const removed = revokeOrdinaryHarnessComputerConsent({ agentId, reason: "agent_deleted" });
+    return removed > 0 ? `${removed} removed` : "no entry";
   });
   // A new agent of the id is given none of them.
   await attempt("own_mcp_servers", () => {

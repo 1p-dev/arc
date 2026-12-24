@@ -11,7 +11,7 @@
  * with `operator_answer` or asks the operator which question they mean. It
  * never guesses.
  *
- * Rides the model-bound tail (`appendTrailingModelContext`): the list changes
+ * Rides the model-bound tail (`appendTrailingQuotedContext`): the list changes
  * whenever a question is asked or settled, and anything volatile in the system
  * prompt would throw away the conversation's cache.
  */

@@ -36,16 +36,17 @@ export type InstanceSpaceIdentity = {
   memory_id: string;
 };
 
+/** Plain `?` only: Node 22.19.0 refuses a value for a numbered parameter (`?1`) with "column index out of range". */
 function namesSlug(db: DatabaseSync, slug: string): boolean {
   return (
     db
       .prepare(
-        `SELECT 1 FROM project_links WHERE entity_type = 'memory' AND entity_id = ?1
-         UNION ALL SELECT 1 FROM global_links WHERE entity_type = 'memory' AND entity_id = ?1
-         UNION ALL SELECT 1 FROM project_knowledge_settings WHERE item_type = 'memory' AND item_id = ?1
+        `SELECT 1 FROM project_links WHERE entity_type = 'memory' AND entity_id = ?
+         UNION ALL SELECT 1 FROM global_links WHERE entity_type = 'memory' AND entity_id = ?
+         UNION ALL SELECT 1 FROM project_knowledge_settings WHERE item_type = 'memory' AND item_id = ?
          LIMIT 1`,
       )
-      .get(slug) !== undefined
+      .get(slug, slug, slug) !== undefined
   );
 }
 

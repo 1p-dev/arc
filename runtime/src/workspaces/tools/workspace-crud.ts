@@ -18,7 +18,9 @@ import {
   workspaceAccessRefusal,
   type WorkspaceCallerContext,
 } from "../access.js";
+import { confirmWorkspaceFoldIndexDeletion, WorkspaceDeleteConfirmError } from "../fold-project-removal.js";
 import { workspaceDelete, workspaceUpdate } from "../manager.js";
+import { isWorkspaceRootMissing } from "../root-folder.js";
 import { confirmAnswerOf, withCallConfirm } from "./call-confirm.js";
 
 // ---------------------------------------------------------------------------
@@ -38,28 +40,36 @@ function workspaceProjects(workspaceId: string, kind: string | undefined, contex
   }));
 }
 
+/** Present only when the root folder is gone, so an agent does not pick a workspace whose files are not there. */
+async function missingFolderField(localPath: string): Promise<{ folderMissing?: true }> {
+  return (await isWorkspaceRootMissing(localPath)) ? { folderMissing: true } : {};
+}
+
 export function createWorkspaceListTool(context: WorkspaceCallerContext = {}) {
   return {
     name: "workspace_list",
     label: "List Workspaces",
     description:
-      "List accessible Workspaces, including agent ownership and Project membership. Project-owned files such as flows belong in the current Project's default Workspace, identified by projects[].isCurrent and projects[].isDefaultWorkspace. Agent Workspaces (kind: agent) are private owner work areas, not Project file destinations.",
+      "List accessible Workspaces, including agent ownership and Project membership. Project-owned files such as flows belong in the current Project's default Workspace, identified by projects[].isCurrent and projects[].isDefaultWorkspace. Agent Workspaces (kind: agent) are private owner work areas, not Project file destinations. folderMissing: true marks a Workspace whose folder is gone from disk: do not write to it, tell the operator.",
     parameters: {},
     async execute() {
       try {
         const all = await listAccessibleWorkspaces(context);
-        const summary = all.map(({ workspace: ws, access }) => ({
-          id: ws.id,
-          name: ws.name,
-          slug: ws.slug,
-          localPath: ws.localPath,
-          isDefault: ws.isDefault,
-          agentId: ws.agentId || undefined,
-          kind: ws.kind || "workspace",
-          description: ws.description || undefined,
-          access: access.manage ? "manage" : "use",
-          projects: workspaceProjects(ws.id, ws.kind, context),
-        }));
+        const summary = await Promise.all(
+          all.map(async ({ workspace: ws, access }) => ({
+            id: ws.id,
+            name: ws.name,
+            slug: ws.slug,
+            localPath: ws.localPath,
+            ...(await missingFolderField(ws.localPath)),
+            isDefault: ws.isDefault,
+            agentId: ws.agentId || undefined,
+            kind: ws.kind || "workspace",
+            description: ws.description || undefined,
+            access: access.manage ? "manage" : "use",
+            projects: workspaceProjects(ws.id, ws.kind, context),
+          })),
+        );
         return ok(summary);
       } catch (error) {
         return err("workspace_list_failed", (error as Error).message);
@@ -76,7 +86,8 @@ export function createWorkspaceGetTool(baseContext: WorkspaceCallerContext = {})
   return {
     name: "workspace_get",
     label: "Get Workspace",
-    description: "Get details of one Workspace by ID, including agent ownership and Project membership.",
+    description:
+      "Get details of one Workspace by ID, including agent ownership and Project membership. folderMissing: true means its folder is gone from disk.",
     parameters: {
       type: "object",
       required: ["workspaceId"],
@@ -95,6 +106,7 @@ export function createWorkspaceGetTool(baseContext: WorkspaceCallerContext = {})
           name: ws.name,
           slug: ws.slug,
           localPath: ws.localPath,
+          ...(await missingFolderField(ws.localPath)),
           isDefault: ws.isDefault,
           agentId: ws.agentId || undefined,
           kind: ws.kind || "workspace",
@@ -125,21 +137,49 @@ export function createWorkspaceDeleteTool(context: WorkspaceCallerContext = {}) 
   return {
     name: "workspace_delete",
     label: "Delete Workspace",
-    description: "Delete a workspace by ID. Does not remove files from disk.",
+    description:
+      "Delete a workspace by ID. Does not remove files from disk. Its Fold index, when it has one, is deleted too; the answer says so when it was not.",
     parameters: {
       type: "object",
       required: ["workspaceId"],
       properties: {
         workspaceId: { type: "string", description: "Workspace ID to delete" },
+        ...CALL_CONFIRM_PROPERTIES,
       },
     },
     async execute(_id: string, params: Record<string, unknown>) {
       const { workspaceId } = params as { workspaceId: string };
       try {
         const { workspace } = await requireWorkspaceAccess(workspaceId, context, "manage");
-        const result = await workspaceDelete(workspace.id);
-        return ok({ deleted: true, id: result.id, message: "Workspace deleted." });
+        const confirmed: { record?: () => void } = {};
+        const result = await workspaceDelete(workspace.id, {
+          beforeDeleteFoldIndex: (target) => {
+            confirmed.record =
+              confirmWorkspaceFoldIndexDeletion({
+                workspaceId: target.id,
+                workspaceName: target.name,
+                foldProjectId: target.foldProjectId,
+                params,
+                sessionKey: context.sessionKey,
+                runId: context.runId,
+              }) ?? undefined;
+          },
+        });
+        confirmed.record?.();
+        const { foldProject } = result;
+        return ok({
+          deleted: true,
+          id: result.id,
+          ...(foldProject ? { foldProject } : {}),
+          message:
+            foldProject?.outcome === "failed"
+              ? "Workspace deleted, but its Fold index was not confirmed removed, so what was indexed may still be stored there. Tell the operator."
+              : "Workspace deleted.",
+        });
       } catch (error) {
+        if (error instanceof WorkspaceDeleteConfirmError) {
+          return refuse(error.code, error.message);
+        }
         const accessRefusal = workspaceAccessRefusal(error);
         if (accessRefusal) {
           return refuse(accessRefusal.code, accessRefusal.message);

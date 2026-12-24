@@ -1,0 +1,170 @@
+{
+  "accessPending": {
+    "id": "op-vault-access-1",
+    "token": "<token>",
+    "question": "worker-a is asking to let worker-a in “Billing” use “Stripe key” for call the billing API. Please approve or deny this request in Arc: https://arc.example.test/manage/vault?request=vreq-access-1",
+    "context": "{\"request\":{\"id\":\"vreq-access-1\",\"target\":{\"principalType\":\"agent\",\"principalId\":\"worker-a\",\"projectId\":\"proj-billing\"},\"effect\":\"allow\",\"actions\":[\"discover\",\"use\"],\"reason\":\"call the billing API\"},\"ref\":{\"source\":\"vault\",\"provider\":\"player-one\",\"id\":\"item-1\"}}",
+    "source": {
+      "kind": "agent",
+      "agentId": "worker-a",
+      "sessionKey": "agent:worker-a:aa:chat-1",
+      "agentName": "worker-a"
+    },
+    "sender": {
+      "kind": "agent",
+      "id": "worker-a",
+      "label": "worker-a",
+      "sessionKey": "agent:worker-a:aa:chat-1"
+    },
+    "urgency": "normal",
+    "channels": [],
+    "status": "pending",
+    "action": {
+      "kind": "open_path",
+      "path": "/manage/vault?request=vreq-access-1",
+      "label": "Review in Vault"
+    },
+    "expectReply": false,
+    "createdAt": "2026-12-22T08:42:00.000Z",
+    "tags": ["source:agent", "kind:notice", "recipient:operator", "project:proj-billing"],
+    "replyTo": "agent:worker-a:aa:chat-1",
+    "revision": 1,
+    "updatedAt": "2026-12-22T08:42:00.000Z",
+    "vaultRequest": {
+      "kind": "access",
+      "id": "vreq-access-1"
+    },
+    "unread": false,
+    "inboxKind": "action",
+    "projectId": "proj-billing",
+    "projectName": "Billing"
+  },
+  "capabilityPending": {
+    "id": "op-vault-cap-1",
+    "token": "<token>",
+    "question": "worker-a is asking for Process inspection in “Billing” (Reads another process's /proc entry). Please approve or deny this request in Arc: https://arc.example.test/manage/vault?request=vreq-cap-1",
+    "context": "{\"request\":{\"id\":\"vreq-cap-1\",\"capabilityId\":\"capability:process-inspection\",\"requester\":{\"principalType\":\"agent\",\"principalId\":\"worker-a\",\"projectId\":\"proj-billing\"},\"target\":{\"principalType\":\"agent\",\"principalId\":\"worker-a\",\"projectId\":\"proj-billing\"},\"reason\":\"Reads another process's /proc entry\",\"status\":\"pending\",\"createdAt\":1,\"expiresAt\":2}}",
+    "recipientContactId": "contact-owner",
+    "recipientDisplayName": "Player One",
+    "source": {
+      "kind": "agent",
+      "agentId": "worker-a",
+      "sessionKey": "agent:worker-a:aa:chat-1",
+      "agentName": "worker-a"
+    },
+    "sender": {
+      "kind": "agent",
+      "id": "worker-a",
+      "label": "worker-a",
+      "sessionKey": "agent:worker-a:aa:chat-1"
+    },
+    "urgency": "normal",
+    "channels": [],
+    "status": "pending",
+    "action": {
+      "kind": "open_path",
+      "path": "/manage/vault?request=vreq-cap-1",
+      "label": "Review in Vault"
+    },
+    "expectReply": false,
+    "createdAt": "2026-12-22T08:42:00.000Z",
+    "tags": ["source:agent", "kind:notice", "recipient:operator", "project:proj-billing"],
+    "replyTo": "agent:worker-a:aa:chat-1",
+    "revision": 1,
+    "updatedAt": "2026-12-22T08:42:00.000Z",
+    "vaultRequest": {
+      "kind": "capability",
+      "id": "vreq-cap-1"
+    },
+    "unread": false,
+    "inboxKind": "action",
+    "projectId": "proj-billing",
+    "projectName": "Billing"
+  },
+  "accessApprovedHistory": {
+    "id": "op-vault-access-1",
+    "token": "<token>",
+    "question": "worker-a is asking to let worker-a in “Billing” use “Stripe key” for call the billing API. Please approve or deny this request in Arc: https://arc.example.test/manage/vault?request=vreq-access-1",
+    "context": "{\"request\":{\"id\":\"vreq-access-1\",\"target\":{\"principalType\":\"agent\",\"principalId\":\"worker-a\",\"projectId\":\"proj-billing\"},\"effect\":\"allow\",\"actions\":[\"discover\",\"use\"],\"reason\":\"call the billing API\"},\"ref\":{\"source\":\"vault\",\"provider\":\"player-one\",\"id\":\"item-1\"}}",
+    "source": {
+      "kind": "agent",
+      "agentId": "worker-a",
+      "sessionKey": "agent:worker-a:aa:chat-1",
+      "agentName": "worker-a"
+    },
+    "sender": {
+      "kind": "agent",
+      "id": "worker-a",
+      "label": "worker-a",
+      "sessionKey": "agent:worker-a:aa:chat-1"
+    },
+    "urgency": "normal",
+    "channels": [],
+    "status": "cancelled",
+    "action": {
+      "kind": "open_path",
+      "path": "/manage/vault?request=vreq-access-1",
+      "label": "Review in Vault"
+    },
+    "expectReply": false,
+    "createdAt": "2026-12-22T08:42:00.000Z",
+    "cancelledAt": "2026-12-22T08:42:00.000Z",
+    "cancelReason": "access_request_approve",
+    "tags": ["source:agent", "kind:notice", "recipient:operator", "project:proj-billing"],
+    "replyTo": "agent:worker-a:aa:chat-1",
+    "revision": 1,
+    "updatedAt": "2026-12-22T08:42:00.000Z",
+    "vaultRequest": {
+      "kind": "access",
+      "id": "vreq-access-1"
+    },
+    "unread": false,
+    "inboxKind": "action",
+    "projectId": "proj-billing",
+    "projectName": "Billing"
+  },
+  "capabilityDeniedHistory": {
+    "id": "op-vault-cap-1",
+    "token": "<token>",
+    "question": "worker-a is asking for Process inspection in “Billing” (Reads another process's /proc entry). Please approve or deny this request in Arc: https://arc.example.test/manage/vault?request=vreq-cap-1",
+    "context": "{\"request\":{\"id\":\"vreq-cap-1\",\"capabilityId\":\"capability:process-inspection\",\"requester\":{\"principalType\":\"agent\",\"principalId\":\"worker-a\",\"projectId\":\"proj-billing\"},\"target\":{\"principalType\":\"agent\",\"principalId\":\"worker-a\",\"projectId\":\"proj-billing\"},\"reason\":\"Reads another process's /proc entry\",\"status\":\"pending\",\"createdAt\":1,\"expiresAt\":2}}",
+    "recipientContactId": "contact-owner",
+    "recipientDisplayName": "Player One",
+    "source": {
+      "kind": "agent",
+      "agentId": "worker-a",
+      "sessionKey": "agent:worker-a:aa:chat-1",
+      "agentName": "worker-a"
+    },
+    "sender": {
+      "kind": "agent",
+      "id": "worker-a",
+      "label": "worker-a",
+      "sessionKey": "agent:worker-a:aa:chat-1"
+    },
+    "urgency": "normal",
+    "channels": [],
+    "status": "cancelled",
+    "action": {
+      "kind": "open_path",
+      "path": "/manage/vault?request=vreq-cap-1",
+      "label": "Review in Vault"
+    },
+    "expectReply": false,
+    "createdAt": "2026-12-22T08:42:00.000Z",
+    "cancelledAt": "2026-12-22T08:42:00.000Z",
+    "cancelReason": "capability_request_deny",
+    "tags": ["source:agent", "kind:notice", "recipient:operator", "project:proj-billing"],
+    "replyTo": "agent:worker-a:aa:chat-1",
+    "revision": 1,
+    "updatedAt": "2026-12-22T08:42:00.000Z",
+    "vaultRequest": {
+      "kind": "capability",
+      "id": "vreq-cap-1"
+    },
+    "unread": false,
+    "inboxKind": "action",
+    "projectId": "proj-billing",
+    "projectName": "Billing"
+  }
+}

@@ -108,8 +108,9 @@ const CENSUS: Record<string, { branches: number; machine: string }> = {
   "src/agents/model-auth-label.ts": { branches: 2, machine: "its own label" },
   "src/agents/model-auth.ts": { branches: 1, machine: "not an API key; resolves to nothing" },
   "src/agents/model-billing.ts": {
-    branches: 2,
-    machine: "its provider serves no kind; machine is not a sign-in",
+    branches: 3,
+    machine:
+      "its provider serves no kind; machine is not a sign-in; isStandInKeyCredential accepts api_key only, so it never counts as a stand-in key",
   },
   "src/agents/models-config.providers.ts": { branches: 3, machine: "skipped as a provider's auth" },
   "src/agents/pi-auth-credentials.ts": { branches: 7, machine: "converts to nothing" },
@@ -312,6 +313,10 @@ const MACHINE_CENSUS: Record<string, { mentions: number; does: string }> = {
     mentions: 1,
     does: "filtered out when seeding or synthesizing Default Pool",
   },
+  "src/agents/routing/pool-users.ts": {
+    mentions: 1,
+    does: "left out of the accounts that deleting a pool would leave in no pool",
+  },
   "src/agents/routing/router.ts": { mentions: 3, does: "skipped" },
   "src/agents/tools/account-usage-load.ts": { mentions: 1, does: "listed apart; no read" },
   "src/auto-reply/reply/directive-handling.auth.ts": { mentions: 2, does: "its own label" },
@@ -325,6 +330,10 @@ const MACHINE_CENSUS: Record<string, { mentions: number; does: string }> = {
     does: 'display-only plainAccountKindLabel maps machine to "sign-in" for notice/refusal wording; nothing routes, refuses or chooses on it',
   },
   "src/commands/models/list.auth-overview.ts": { mentions: 1, does: "its own line" },
+  "src/gateway/harness-pool/allowed-harnesses.ts": {
+    mentions: 1,
+    does: "checks machine sign-in expiry when selecting the first usable pool sign-in in list order (no quota or call path)",
+  },
   "src/gateway/harness-pool/credential-identity.ts": { mentions: 1, does: "its computer is its identity" },
   "src/gateway/harness-pool/effective-pool.ts": { mentions: 1, does: "skipped" },
   "src/gateway/harness-pool/list.ts": { mentions: 1, does: "a machine-signed-in harness lists only these" },

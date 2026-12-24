@@ -828,26 +828,38 @@ describe("two projects on one computer: strict bidirectional pool and sign-in is
       starterEntry: Partial<SessionEntry>;
       childKey: string;
       explicitProjectId?: string;
-    }): Promise<{ ok: true; resolvedPoolId: string } | { ok: false; patchError: string }> => {
+      recordProjectBeforePatch?: boolean;
+    }): Promise<
+      | { ok: true; childEntry: SessionEntry; resolvedPoolId: string; ordinaryPoolId: string }
+      | { ok: false; patchError: string }
+    > => {
       const starterAgent = resolveAgentIdFromSessionKey(params.starterKey);
       const starterStorePath = resolveStorePath(undefined, { agentId: starterAgent });
       const childStorePath = resolveStorePath(undefined, { agentId: "claude-shared" });
       const childStore: Record<string, SessionEntry> = {};
-      const parentProjectId =
-        params.explicitProjectId ??
-        (
-          db.prepare("SELECT project_id FROM session_projects WHERE session_key = ?").get(params.starterKey) as
-            | { project_id: string }
-            | undefined
-        )?.project_id;
+      const starterProjectId = (
+        db.prepare("SELECT project_id FROM session_projects WHERE session_key = ?").get(params.starterKey) as
+          | { project_id: string }
+          | undefined
+      )?.project_id;
+      const targetProjectId = params.explicitProjectId ?? starterProjectId;
       const inheritedPoolId = resolveInheritedPoolIdForChild({
         parentSessionPoolId: params.starterEntry.poolId,
         parentSessionPoolAssignedBy: params.starterEntry.poolAssignedBy,
         parentSessionPoolInheritedFromOperator: params.starterEntry.poolInheritedFromOperator,
         parentSessionPoolCoversChildren: params.starterEntry.poolCoversChildren,
         parentAgentId: starterAgent,
-        parentProjectId,
+        parentProjectId: starterProjectId,
+        ...(params.explicitProjectId ? { childProjectId: params.explicitProjectId } : {}),
       });
+      const recordBeforePatch = params.recordProjectBeforePatch !== false;
+      if (recordBeforePatch) {
+        if (params.explicitProjectId) {
+          setSessionProjectId(params.childKey, params.explicitProjectId);
+        } else {
+          inheritSessionProjectId(params.starterKey, params.childKey);
+        }
+      }
       const patchRes = await applySessionsPatchToStore({
         cfg: {},
         store: childStore,
@@ -862,22 +874,37 @@ describe("two projects on one computer: strict bidirectional pool and sign-in is
         loadGatewayModelCatalog: async () => [],
       });
       if (!patchRes.ok) {
+        if (recordBeforePatch) {
+          db.prepare("DELETE FROM session_projects WHERE session_key = ?").run(params.childKey);
+        }
         return { ok: false, patchError: patchRes.error.message };
       }
       await saveSessionStore(childStorePath, childStore);
-      if (params.explicitProjectId) {
-        setSessionProjectId(params.childKey, params.explicitProjectId);
-      } else {
-        inheritSessionProjectId(params.starterKey, params.childKey);
+      if (!recordBeforePatch) {
+        if (params.explicitProjectId) {
+          setSessionProjectId(params.childKey, params.explicitProjectId);
+        } else {
+          inheritSessionProjectId(params.starterKey, params.childKey);
+        }
       }
       // Keep starter store intact.
       expect(starterStorePath).toBeTruthy();
+      const childEntry = childStore[params.childKey];
       const scope = resolveHarnessScopeForSession({ sessionKey: params.childKey, agentId: "claude-shared" });
       const effective = resolveEffectiveHarnessPool({ harness: "claude", scope });
+      const ordinary = resolveActivePoolForContext({
+        sessionPoolId: childEntry.poolId,
+        sessionPoolAssignedBy: childEntry.poolAssignedBy,
+        ...(childEntry.poolInheritedFromOperator ? { sessionPoolInheritedFromOperator: true as const } : {}),
+        agentId: "claude-shared",
+        projectId: targetProjectId,
+      });
       return {
         ok: true,
+        childEntry,
         resolvedPoolId:
           effective.unreadable === false && effective.source !== "legacy" ? effective.poolId : effective.source,
+        ordinaryPoolId: ordinary.poolId,
       };
     };
 
@@ -1147,142 +1174,218 @@ describe("two projects on one computer: strict bidirectional pool and sign-in is
     ).toContain("Let my agents use it");
 
     // Explicit cross-project start on the real spawn path:
-    // 1. Starter in Project B naming Project A (default pool-a):
-    //    `acp-spawn` passes `pool-a` as inherited, while `sessions.patch` recomputes expected inheritance from the
-    //    parent's own project (`project-b` -> `pool-b`), downgrades `poolAssignedBy` to `"agent"`, and checks the
-    //    child's unfiled project (Default Project -> allowed `["default"]`), refusing with
-    //    `cross_payer_confirmation_required` for both pool-a off and pool-a on. The early check refuses when pool-a
-    //    is off and allows through to the spawn's own refusal when pool-a is on (never refusing anything the real
-    //    spawn would have let through).
-    clearAgentPool("claude-shared");
-    await writeStarter("agent:lead-xproj:main", {}, "project-b");
-    saveAuthProfileStore(makeExtendedStore(["anthropic:project-b-1"]));
-    clearRuntimeAuthProfileStoreSnapshots();
-    const xprojOffEarly = await harnessTeammateStartRefusal(
-      {
-        starterKey: "agent:lead-xproj:main",
-        runId: undefined,
-        cfg: {},
-        agentId: "claude-shared",
-        resolveProject: () => ({ ok: true, projectId: "project-a" }),
-      },
-      { drives: () => true, mayStartHarness: async () => true },
-    );
-    const xprojOffSpawn = await spawnRealChild({
-      starterKey: "agent:lead-xproj:main",
-      starterEntry: {},
-      childKey: "agent:claude-shared:acp:xproj-off",
-      explicitProjectId: "project-a",
-    });
-    expect(xprojOffEarly).toMatchObject({ status: "forbidden" });
-    expect(xprojOffSpawn.ok).toBe(false);
-    if (!xprojOffSpawn.ok) {
-      expect(xprojOffSpawn.patchError).toContain("cross_payer_confirmation_required");
-    }
-
-    saveAuthProfileStore(makeExtendedStore(["anthropic:project-a-1"]));
-    clearRuntimeAuthProfileStoreSnapshots();
-    const xprojOnEarly = await harnessTeammateStartRefusal(
-      {
-        starterKey: "agent:lead-xproj:main",
-        runId: undefined,
-        cfg: {},
-        agentId: "claude-shared",
-        resolveProject: () => ({ ok: true, projectId: "project-a" }),
-      },
-      { drives: () => true, mayStartHarness: async () => true },
-    );
-    const xprojOnSpawn = await spawnRealChild({
-      starterKey: "agent:lead-xproj:main",
-      starterEntry: {},
-      childKey: "agent:claude-shared:acp:xproj-on",
-      explicitProjectId: "project-a",
-    });
-    expect(xprojOnEarly).toBeNull();
-    expect(xprojOnSpawn.ok).toBe(false);
-    if (!xprojOnSpawn.ok) {
-      expect(xprojOnSpawn.patchError).toContain("cross_payer_confirmation_required");
-    }
-
-    // 2. Cross-project starts that the real `sessions.patch` DOES accept match early vs session-time parity:
-    //    (a) Starter in Project B naming an unpooled project (no inherited pool stamped -> Default fallback).
-    for (const [label, allowedProfiles, expectAllowed] of [
-      ["xproj-unpooled-off", ["anthropic:project-b-1"], false],
-      ["xproj-unpooled-on", ["anthropic:default-1"], true],
-    ] as const) {
-      saveAuthProfileStore(makeExtendedStore(allowedProfiles));
-      clearRuntimeAuthProfileStoreSnapshots();
-      const early = await harnessTeammateStartRefusal(
-        {
-          starterKey: "agent:lead-xproj:main",
-          runId: undefined,
-          cfg: {},
-          agentId: "claude-shared",
-          resolveProject: () => ({ ok: true, projectId: "project-unpooled" }),
-        },
-        { drives: () => true, mayStartHarness: async () => true },
-      );
-      const childKey = `agent:claude-shared:acp:${label}`;
-      const spawned = await spawnRealChild({
-        starterKey: "agent:lead-xproj:main",
-        starterEntry: {},
-        childKey,
-        explicitProjectId: "project-unpooled",
-      });
-      expect(spawned.ok, label).toBe(true);
-      if (spawned.ok) {
-        expect(spawned.resolvedPoolId, label).toBe(DEFAULT_ACCOUNT_POOL_ID);
-      }
-      const session = await harnessAgentUseRefusal({
-        sessionKey: childKey,
-        origin: { origin: "operator", passedOn: true },
-      });
-      expect(early === null, label).toBe(expectAllowed);
-      expect(session === undefined, label).toBe(expectAllowed);
-    }
-
-    //    (b) Starter in Project B holding an operator-approved covering pool naming Project A:
-    //        `sessions.patch` verifies Rule 1 against parent, stamps `poolInheritedFromOperator: true`, and accepts.
-    const xprojOpEntry: Partial<SessionEntry> = {
-      poolId: "pool-b",
-      poolAssignedBy: "operator",
-      poolCoversChildren: true,
+    // A child started into a DIFFERENT project inherits NO pool from its starter (neither operator-covered,
+    // operator without cover, inherited/agent-assigned, nor starter's agent/project pool) and resolves purely
+    // on its own project's pools, with early check and real session creation agreeing on every row.
+    type CrossProjectRow = {
+      name: string;
+      starterKey: string;
+      starterEntry: Partial<SessionEntry>;
+      starterAgentPool?: string;
+      childAgentPool?: string;
+      targetProjectId: string;
+      expectedPoolId: string;
+      offAllowedProfiles: string[];
+      onAllowedProfiles: string[];
     };
-    await writeStarter("agent:lead-xproj-op:main", xprojOpEntry, "project-b");
-    for (const [label, allowedProfiles, expectAllowed] of [
-      ["xproj-op-off", ["anthropic:project-a-1"], false],
-      ["xproj-op-on", ["anthropic:project-b-1"], true],
-    ] as const) {
-      saveAuthProfileStore(makeExtendedStore(allowedProfiles));
-      clearRuntimeAuthProfileStoreSnapshots();
-      const early = await harnessTeammateStartRefusal(
-        {
-          starterKey: "agent:lead-xproj-op:main",
-          runId: undefined,
-          cfg: {},
-          agentId: "claude-shared",
-          resolveProject: () => ({ ok: true, projectId: "project-a" }),
+
+    const crossProjectRows: CrossProjectRow[] = [
+      {
+        name: "(a) operator+cover starter in Project B naming Project A -> child pays from pool-a, no cover inherited",
+        starterKey: "agent:lead-xp-op-a:main",
+        starterEntry: { poolId: "pool-b", poolAssignedBy: "operator", poolCoversChildren: true },
+        targetProjectId: "project-a",
+        expectedPoolId: "pool-a",
+        offAllowedProfiles: ["anthropic:project-b-1", "anthropic:default-1"],
+        onAllowedProfiles: ["anthropic:project-a-1"],
+      },
+      {
+        name: "(a) operator-inherited+cover starter in Project B naming Project A -> child pays from pool-a, no cover inherited",
+        starterKey: "agent:lead-xp-opinh-a:main",
+        starterEntry: {
+          poolId: "pool-b",
+          poolAssignedBy: "inherited",
+          poolInheritedFromOperator: true,
+          poolCoversChildren: true,
         },
-        { drives: () => true, mayStartHarness: async () => true },
-      );
-      const childKey = `agent:claude-shared:acp:${label}`;
-      const spawned = await spawnRealChild({
-        starterKey: "agent:lead-xproj-op:main",
-        starterEntry: xprojOpEntry,
-        childKey,
-        explicitProjectId: "project-a",
-      });
-      expect(spawned.ok, label).toBe(true);
-      if (spawned.ok) {
-        expect(spawned.resolvedPoolId, label).toBe("pool-b");
+        targetProjectId: "project-a",
+        expectedPoolId: "pool-a",
+        offAllowedProfiles: ["anthropic:project-b-1"],
+        onAllowedProfiles: ["anthropic:project-a-1"],
+      },
+      {
+        name: "(a) operator+cover starter in Project B naming unpooled Project U -> child pays from Default (not pool-b)",
+        starterKey: "agent:lead-xp-op-u:main",
+        starterEntry: { poolId: "pool-b", poolAssignedBy: "operator", poolCoversChildren: true },
+        targetProjectId: "project-unpooled",
+        expectedPoolId: DEFAULT_ACCOUNT_POOL_ID,
+        offAllowedProfiles: ["anthropic:project-b-1"],
+        onAllowedProfiles: ["anthropic:default-1"],
+      },
+      {
+        name: "(b) operator without cover starter in Project B naming Project A -> child succeeds on pool-a (no cross_payer refusal)",
+        starterKey: "agent:lead-xp-nc-a:main",
+        starterEntry: { poolId: "pool-b", poolAssignedBy: "operator", poolCoversChildren: false },
+        targetProjectId: "project-a",
+        expectedPoolId: "pool-a",
+        offAllowedProfiles: ["anthropic:project-b-1"],
+        onAllowedProfiles: ["anthropic:project-a-1"],
+      },
+      {
+        name: "(b) operator without cover starter in Project B naming Project A Multi with child agent pool -> child uses own allowed pool-coder",
+        starterKey: "agent:lead-xp-nc-am:main",
+        starterEntry: { poolId: "pool-b", poolAssignedBy: "operator", poolCoversChildren: false },
+        childAgentPool: "pool-coder",
+        targetProjectId: "project-a-multi",
+        expectedPoolId: "pool-coder",
+        offAllowedProfiles: ["anthropic:project-a-1", "anthropic:project-b-1"],
+        onAllowedProfiles: ["anthropic:coder-1"],
+      },
+      {
+        name: "(b) operator without cover starter in Project B naming unpooled Project U (starter has agent pool) -> child uses Default, never starter agent pool",
+        starterKey: "agent:lead-xp-nc-u:main",
+        starterEntry: { poolId: "pool-b", poolAssignedBy: "operator", poolCoversChildren: false },
+        starterAgentPool: "pool-lead",
+        targetProjectId: "project-unpooled",
+        expectedPoolId: DEFAULT_ACCOUNT_POOL_ID,
+        offAllowedProfiles: ["anthropic:lead-1", "anthropic:project-b-1"],
+        onAllowedProfiles: ["anthropic:default-1"],
+      },
+      {
+        name: "(c) inherited/agent starter pool in Project B naming Project A -> child succeeds on pool-a",
+        starterKey: "agent:lead-xp-inh-a:main",
+        starterEntry: { poolId: "pool-b", poolAssignedBy: "inherited" },
+        targetProjectId: "project-a",
+        expectedPoolId: "pool-a",
+        offAllowedProfiles: ["anthropic:project-b-1"],
+        onAllowedProfiles: ["anthropic:project-a-1"],
+      },
+      {
+        name: "(c) inherited starter pool in Project B naming unpooled Project U -> neither ordinary nor harness child takes starter pool-b",
+        starterKey: "agent:lead-xp-inh-u:main",
+        starterEntry: { poolId: "pool-b", poolAssignedBy: "inherited" },
+        targetProjectId: "project-unpooled",
+        expectedPoolId: DEFAULT_ACCOUNT_POOL_ID,
+        offAllowedProfiles: ["anthropic:project-b-1"],
+        onAllowedProfiles: ["anthropic:default-1"],
+      },
+      {
+        name: "(c) agent-assigned starter pool in Project B naming unpooled Project U with child agent pool -> child uses own pool-coder, never pool-b",
+        starterKey: "agent:lead-xp-ag-u:main",
+        starterEntry: { poolId: "pool-b", poolAssignedBy: "agent" },
+        childAgentPool: "pool-coder",
+        targetProjectId: "project-unpooled",
+        expectedPoolId: "pool-coder",
+        offAllowedProfiles: ["anthropic:project-b-1", "anthropic:default-1"],
+        onAllowedProfiles: ["anthropic:coder-1"],
+      },
+      {
+        name: "(d) plain starter in Project B naming Project A -> child succeeds on pool-a (fixes cross-project refusal)",
+        starterKey: "agent:lead-xp-none-a:main",
+        starterEntry: {},
+        targetProjectId: "project-a",
+        expectedPoolId: "pool-a",
+        offAllowedProfiles: ["anthropic:project-b-1"],
+        onAllowedProfiles: ["anthropic:project-a-1"],
+      },
+      {
+        name: "(d) plain starter in Project B naming Project A Multi with child agent pool -> child uses own allowed pool-coder",
+        starterKey: "agent:lead-xp-none-am:main",
+        starterEntry: {},
+        childAgentPool: "pool-coder",
+        targetProjectId: "project-a-multi",
+        expectedPoolId: "pool-coder",
+        offAllowedProfiles: ["anthropic:project-a-1", "anthropic:project-b-1"],
+        onAllowedProfiles: ["anthropic:coder-1"],
+      },
+      {
+        name: "(d) plain starter in Project B naming unpooled Project U -> child resolves on Default fallback",
+        starterKey: "agent:lead-xp-none-u:main",
+        starterEntry: {},
+        targetProjectId: "project-unpooled",
+        expectedPoolId: DEFAULT_ACCOUNT_POOL_ID,
+        offAllowedProfiles: ["anthropic:project-b-1"],
+        onAllowedProfiles: ["anthropic:default-1"],
+      },
+    ];
+
+    for (let i = 0; i < crossProjectRows.length; i++) {
+      const row = crossProjectRows[i];
+      clearAgentPool("claude-shared");
+      const starterAgent = resolveAgentIdFromSessionKey(row.starterKey);
+      clearAgentPool(starterAgent);
+      if (row.starterAgentPool) {
+        writeAgentPool(starterAgent, row.starterAgentPool);
       }
-      const session = await harnessAgentUseRefusal({
-        sessionKey: childKey,
-        origin: { origin: "operator", passedOn: true },
-      });
-      expect(early === null, label).toBe(expectAllowed);
-      expect(session === undefined, label).toBe(expectAllowed);
+      if (row.childAgentPool) {
+        writeAgentPool("claude-shared", row.childAgentPool);
+      }
+      await writeStarter(row.starterKey, row.starterEntry, "project-b");
+
+      for (const [phase, allowedProfiles, expectAllowed] of [
+        ["off", row.offAllowedProfiles, false],
+        ["on", row.onAllowedProfiles, true],
+      ] as const) {
+        const label = `${row.name} [${phase}]`;
+        saveAuthProfileStore(makeExtendedStore(allowedProfiles));
+        clearRuntimeAuthProfileStoreSnapshots();
+
+        const early = await harnessTeammateStartRefusal(
+          {
+            starterKey: row.starterKey,
+            runId: undefined,
+            cfg: {},
+            agentId: "claude-shared",
+            resolveProject: () => ({ ok: true, projectId: row.targetProjectId }),
+          },
+          { drives: () => true, mayStartHarness: async () => true },
+        );
+        const childKey = `agent:claude-shared:acp:xproj-${i}-${phase}`;
+        const spawned = await spawnRealChild({
+          starterKey: row.starterKey,
+          starterEntry: row.starterEntry,
+          childKey,
+          explicitProjectId: row.targetProjectId,
+        });
+        expect(spawned.ok, `${label}: real spawn patch must succeed`).toBe(true);
+        if (!spawned.ok) {
+          continue;
+        }
+        expect(spawned.childEntry.poolId, `${label}: child row must not inherit starter pool`).toBeUndefined();
+        expect(
+          spawned.childEntry.poolInheritedFromOperator,
+          `${label}: child row must not inherit operator cover across projects`,
+        ).toBeUndefined();
+        expect(spawned.resolvedPoolId, `${label}: harness child pool`).toBe(row.expectedPoolId);
+        expect(spawned.ordinaryPoolId, `${label}: ordinary child pool`).toBe(row.expectedPoolId);
+        const session = await harnessAgentUseRefusal({
+          sessionKey: childKey,
+          origin: { origin: "operator", passedOn: true },
+        });
+        expect(early === null, `${label}: early check verdict`).toBe(expectAllowed);
+        expect(session === undefined, `${label}: session-time check verdict`).toBe(expectAllowed);
+        expect(early === null, `${label}: early/session parity`).toBe(session === undefined);
+      }
     }
+
+    // Explicit cross-project start still fails closed when the starter's own session_projects read fails.
+    const xprojScopeStarter = "agent:lead-xp-unreadable:main";
+    await writeStarter(
+      xprojScopeStarter,
+      { poolId: "pool-b", poolAssignedBy: "operator", poolCoversChildren: true },
+      "project-b",
+    );
+    clearAgentPool("claude-shared");
+    expect(
+      resolveHarnessScopeForStart({
+        starterSessionKey: xprojScopeStarter,
+        agentId: "claude-shared",
+        projectId: "project-a",
+      }),
+    ).toEqual({
+      projectId: "project-a",
+      agentId: "claude-shared",
+    });
 
     // Starter with legitimately no stored session row resolves without throwing.
     setSessionProjectId("agent:lead-no-row:main", "project-a");
@@ -1339,5 +1442,127 @@ describe("two projects on one computer: strict bidirectional pool and sign-in is
     );
     expect(unreadableRefusal).toMatchObject({ status: "forbidden" });
     expect(unreadableRefusal?.error).toContain("Could not read the account pool or project pool setting");
+
+    // Unreadable starter session_projects fails closed even when an explicit project is named.
+    db.exec("DROP TABLE session_projects");
+    expect(() =>
+      resolveHarnessScopeForStart({
+        starterSessionKey: xprojScopeStarter,
+        agentId: "claude-shared",
+        projectId: "project-b",
+      }),
+    ).toThrow();
+    const unreadableStarterProjRefusal = await harnessTeammateStartRefusal(
+      {
+        starterKey: xprojScopeStarter,
+        runId: undefined,
+        cfg: {},
+        agentId: "claude-shared",
+        resolveProject: () => ({ ok: true, projectId: "project-b" }),
+      },
+      { drives: () => true, mayStartHarness: async () => true },
+    );
+    expect(unreadableStarterProjRefusal).toMatchObject({ status: "forbidden" });
+    expect(unreadableStarterProjRefusal?.error).toContain("Could not read the account pool or project pool setting");
+  });
+
+  it("stops a starter pool from crossing into another project with no pool settings for both ordinary and harness children", async () => {
+    await setAgentHarness({
+      agentId: "claude-shared",
+      harness: "claude",
+      machine: null,
+      reach: "computer",
+      readOnly: false,
+      model: null,
+      models: [],
+      effort: null,
+      mcpServers: [],
+      routingProfile: null,
+      modelSetBy: null,
+      signInHome: null,
+    });
+    const db = getPlayerOneDb();
+    const now = Date.now();
+    db.prepare(
+      `INSERT OR REPLACE INTO projects (id, name, default_pool_id, allowed_pools_json, created_at, updated_at)
+       VALUES (?, ?, NULL, NULL, ?, ?)`,
+    ).run("project-unpooled-cross", "Unpooled Cross Target", now, now);
+
+    const starterKey = "agent:lead-b-unpooled:main";
+    const starterEntry: SessionEntry = {
+      sessionId: "sid-lead-b-unpooled",
+      updatedAt: now,
+      poolId: "pool-b",
+      poolAssignedBy: "inherited",
+    };
+    const starterStorePath = resolveStorePath(undefined, { agentId: "lead-b-unpooled" });
+    await saveSessionStore(starterStorePath, { [starterKey]: starterEntry });
+    setSessionProjectId(starterKey, "project-b");
+
+    // Same-project unpooled ordinary chat STILL keeps an inherited pool, while cross-project does NOT.
+    const inheritedCross = resolveInheritedPoolIdForChild({
+      parentSessionPoolId: starterEntry.poolId,
+      parentSessionPoolAssignedBy: starterEntry.poolAssignedBy,
+      parentSessionPoolCoversChildren: starterEntry.poolCoversChildren,
+      parentAgentId: "lead-b-unpooled",
+      parentProjectId: "project-b",
+      childProjectId: "project-unpooled-cross",
+    });
+    expect(inheritedCross).toBeUndefined();
+
+    // Real creation path for an ordinary child in project-unpooled-cross:
+    const ordChildKey = "agent:general:subagent:cross-unpooled-ord";
+    setSessionProjectId(ordChildKey, "project-unpooled-cross");
+    const ordStore: Record<string, SessionEntry> = {};
+    const ordPatch = await applySessionsPatchToStore({
+      cfg: {},
+      store: ordStore,
+      storeKey: ordChildKey,
+      patch: {
+        key: ordChildKey,
+        failIfExists: true,
+        initiatedBy: "agent",
+        spawnedBy: starterKey,
+        ...(inheritedCross ? { poolId: inheritedCross, poolAssignedBy: "inherited" as const } : {}),
+      },
+      loadGatewayModelCatalog: async () => [],
+    });
+    expect(ordPatch.ok).toBe(true);
+    expect(ordStore[ordChildKey]?.poolId).toBeUndefined();
+    const ordResolved = resolveActivePoolForContext({
+      sessionPoolId: ordStore[ordChildKey]?.poolId,
+      sessionPoolAssignedBy: ordStore[ordChildKey]?.poolAssignedBy,
+      agentId: "general",
+      projectId: "project-unpooled-cross",
+    });
+    expect(ordResolved.poolId).toBe(DEFAULT_ACCOUNT_POOL_ID);
+
+    // Real creation path for a harness child in project-unpooled-cross:
+    const harnChildKey = "agent:claude-shared:acp:cross-unpooled-harn";
+    setSessionProjectId(harnChildKey, "project-unpooled-cross");
+    const harnStore: Record<string, SessionEntry> = {};
+    const harnPatch = await applySessionsPatchToStore({
+      cfg: {},
+      store: harnStore,
+      storeKey: harnChildKey,
+      patch: {
+        key: harnChildKey,
+        failIfExists: true,
+        initiatedBy: "agent",
+        spawnedBy: starterKey,
+        ...(inheritedCross ? { poolId: inheritedCross, poolAssignedBy: "inherited" as const } : {}),
+      },
+      loadGatewayModelCatalog: async () => [],
+    });
+    expect(harnPatch.ok).toBe(true);
+    expect(harnStore[harnChildKey]?.poolId).toBeUndefined();
+    const harnScope = resolveHarnessScopeForStart({
+      starterSessionKey: starterKey,
+      agentId: "claude-shared",
+      projectId: "project-unpooled-cross",
+    });
+    expect(harnScope).toEqual({ projectId: "project-unpooled-cross", agentId: "claude-shared" });
+    const harnEff = resolveEffectiveHarnessPool({ harness: "claude", scope: harnScope });
+    expect(harnEff).toMatchObject({ unreadable: false, source: "harness", poolId: DEFAULT_ACCOUNT_POOL_ID });
   });
 });

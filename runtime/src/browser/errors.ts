@@ -134,7 +134,7 @@ export function describeTabIndexNotFound(params: {
   return `tab not found: ${asked}${range}. ${describeOpenTabs(params.tabs)}`;
 }
 
-/** The same refusal when the page was closed by the wedged-renderer recovery. */
+/** The same refusal when a recovery closed the page because it stopped answering. */
 export function describeRecoveryClosedTab(params: {
   targetId: string;
   url: string;
@@ -142,8 +142,9 @@ export function describeRecoveryClosedTab(params: {
   nowMs?: number;
 }): string {
   const nowMs = params.nowMs ?? Date.now();
+  const page = params.url ? `${params.url} (${params.targetId})` : params.targetId;
   return (
-    `tab not found: page ${params.url || params.targetId} (${params.targetId}) stopped answering and was closed by the browser's recovery ${secondsAgo(params.atMs, nowMs)}. ` +
+    `tab not found: page ${page} stopped answering and was closed by the browser's recovery ${secondsAgo(params.atMs, nowMs)}. ` +
     "Open it again and retry; if it hangs again, the page is too heavy for this instance."
   );
 }

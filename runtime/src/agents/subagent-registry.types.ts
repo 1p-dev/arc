@@ -1,3 +1,4 @@
+import type { AnswerTarget } from "../auto-reply/answer-target.js";
 import type { DeliveryContext } from "../utils/delivery-context.js";
 import type { SubagentRunOutcome } from "./subagent-announce.js";
 import type { SubagentLifecycleEndedReason } from "./subagent-lifecycle-events.js";
@@ -9,6 +10,8 @@ export type SubagentRunRecord = {
   controllerSessionKey?: string;
   requesterSessionKey: string;
   requesterOrigin?: DeliveryContext;
+  /** Where the answer of the run that started it goes (`answer-target-of-run.ts`). */
+  answerTarget?: AnswerTarget;
   requesterDisplayKey: string;
   task: string;
   cleanup: "delete" | "keep";

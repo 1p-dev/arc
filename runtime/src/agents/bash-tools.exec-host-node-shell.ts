@@ -536,10 +536,13 @@ async function attemptNodeShellCommand(
   const invokeTimeoutMs = params.startRequested
     ? MIN_INVOKE_TIMEOUT_MS
     : Math.max(MIN_INVOKE_TIMEOUT_MS, timeoutMs + INVOKE_TIMEOUT_MARGIN_MS);
+  const effectiveShell =
+    normalizeNodeShellName(params.requestedShell) ?? lastSeenNodeShell(nodeId, shellSessionKeyFor(params))?.shell;
   const secrets = await prepareNodeShellSecrets({
     node: params.node,
     command: params.command,
     env: params.env,
+    shell: effectiveShell,
     agentId: params.agentId,
     sessionKey: params.sessionKey,
     workspaceRoot: params.vaultWorkspaceRoot,

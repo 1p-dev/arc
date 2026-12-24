@@ -337,6 +337,8 @@ type RegistrationTarget = {
    * scheduler started), and returns how it sits there.
    */
   add: (job: MaintenanceJob, dueAt: number) => Omit<Attachment, "target"> | Refusal;
+  /** Whether the operator has paused the job of this name on it. */
+  isPaused: (name: string) => boolean;
   log: MaintenanceSchedulerLog;
 };
 
@@ -558,6 +560,11 @@ export function registerMaintenanceJob(job: MaintenanceJob): () => void {
     registration.attachment = null;
     attachment?.remove();
   };
+}
+
+/** Whether the operator has paused this registered job on Background Tasks, for its owner to say when it next runs. */
+export function isMaintenanceJobPaused(name: string): boolean {
+  return registrationState().target?.isPaused(name) ?? false;
 }
 
 /** Forgets every registration, which scheduler takes them, and the runs carried between schedulers. Tests only. */
@@ -1207,7 +1214,7 @@ export function startMaintenanceScheduler(opts: {
   };
 
   if (opts.acceptRegistrations) {
-    registrationTarget = { add, log };
+    registrationTarget = { add, isPaused: (name) => pausedAt.has(name), log };
     // Before any job can be armed: a boot job or a registration of a name with
     // a carried run in flight waits for that run.
     adoptCarriedRuns();

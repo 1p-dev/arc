@@ -35,6 +35,12 @@ export type GatewayClient = {
      * owner connection (`poolOverrideAuthorized`): the `agent` RPC applies that one row's pool as the owner's pick.
      */
     allowPoolOverride?: true;
+    /**
+     * In-process only. The durable queue is dispatching a message the operator's own connection queued
+     * (`isOperatorQueuedMessage`): the `agent` RPC stamps that one turn's message with the operator's origin. It is no
+     * owner authority: the turn's owner tools are decided as for any queued row.
+     */
+    operatorQueuedMessage?: true;
     allowInternalSystemEntry?: boolean;
     allowEphemeralSessionDelete?: boolean;
     /** Trusted ACP bridge may initialize a missing ACP session before metadata is attached. */

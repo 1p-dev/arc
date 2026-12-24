@@ -18,6 +18,10 @@ vi.mock("../../a2a/conversation/hosted-turn.js", async (importOriginal) => ({
     sessionKey?.startsWith("agent:main:a2a:") ? { context: null } : null,
 }));
 
+import { resolveStorePath } from "../../config/sessions/paths.js";
+import { SessionStore } from "../../config/sessions/session-store.js";
+import { closeSessionsDb, setSessionsDbPathForTests } from "../../config/sessions/sessions-db.js";
+import type { SessionEntry } from "../../config/sessions/types.js";
 import {
   registerOperatorCardFacts,
   registerOperatorChannelTargetCheck,
@@ -26,6 +30,7 @@ import {
 } from "../../infra/operator-card-facts.js";
 import { resetOperatorTimeZoneForTests, setOperatorTimeZoneHint } from "../../infra/operator-time-zone.js";
 import type { PlayerOnePluginApi } from "../../plugins/types.js";
+import { forgetRootSessionKeys } from "../../sessions/root-session-key.js";
 import { restoreStateDirEnv, setStateDirEnv, snapshotStateDirEnv } from "../../test-helpers/state-dir-env.js";
 import { endVoiceSession, startVoiceSession, updateVoiceSessionMetadata } from "../../voice/sessions.js";
 import { getPromptConfigCached, PROMPT_CONFIG_FILENAME } from "../prompt-config/config.js";
@@ -38,6 +43,7 @@ import {
   isUnconfirmedPinHoldingSession,
   operatorLanguageForTurn,
   operatorTimeZoneForTurn,
+  withholdsMemoryNotes,
   withholdsOperatorFacts,
 } from "./operator-section.js";
 
@@ -453,5 +459,282 @@ describe("who is told the operator's zone and notes", () => {
     } finally {
       endVoiceSession({ sessionKey: holdingKey });
     }
+  });
+});
+
+describe("which chats an agent's memory notes go into", () => {
+  const OWN = "agent:main:main";
+  const OWN_DM = "agent:main:telegram:direct:owner-tg";
+  const CONTACT_DM = "agent:main:telegram:direct:guest-7";
+  const GROUP = "agent:main:telegram:group:-100123456";
+  const HOSTED = "agent:main:a2a:abc123";
+
+  const seed = (sessionKey: string, entry: Partial<SessionEntry>) =>
+    SessionStore.upsert(resolveStorePath(undefined, { agentId: "main" }), sessionKey, {
+      sessionId: sessionKey,
+      updatedAt: 1,
+      ...entry,
+    } as SessionEntry);
+
+  beforeEach(() => {
+    setSessionsDbPathForTests(path.join(stateDir, "sessions.db"));
+    forgetRootSessionKeys();
+    registerChannelChatOwnerCheck((chat) => chat.channel === "telegram" && chat.peerId === "owner-tg");
+  });
+
+  afterEach(() => {
+    closeSessionsDb();
+    setSessionsDbPathForTests(null);
+    forgetRootSessionKeys();
+  });
+
+  it("gives them to the operator's own chats and calls", () => {
+    for (const params of [
+      { agentId: "main", sessionKey: OWN },
+      { agentId: "main", sessionKey: "agent:main:aa:chat-1" },
+      { agentId: "main", sessionKey: OWN_DM },
+      { agentId: "main", sessionKey: OWN, telephonyTurn: true, senderIsOwner: true },
+      { agentId: "main" },
+    ]) {
+      expect(withholdsMemoryNotes(params), JSON.stringify(params)).toBe(false);
+    }
+  });
+
+  it("gives them to the operator's own phone chat, which records a caller's origin", async () => {
+    const phoneChat = "agent:main:telephony:line-1:direct:+35699000001";
+    await seed(phoneChat, { messageOrigin: "phone" });
+    const call = { agentId: "main", sessionKey: phoneChat, telephonyTurn: true };
+    expect(withholdsMemoryNotes({ ...call, senderIsOwner: true })).toBe(false);
+    expect(withholdsMemoryNotes({ ...call, senderIsOwner: false })).toBe(true);
+  });
+
+  it("leaves them out of other people's chats, groups and calls, whoever writes there", () => {
+    for (const params of [
+      { agentId: "main", sessionKey: CONTACT_DM },
+      { agentId: "main", sessionKey: CONTACT_DM, senderIsOwner: true },
+      { sessionKey: CONTACT_DM },
+      { agentId: "main", sessionKey: GROUP },
+      { agentId: "main", sessionKey: HOSTED },
+      { agentId: "main", sessionKey: "agent:main:telephony:line-1:direct:+15550001111" },
+      { agentId: "main", sessionKey: OWN, telephonyTurn: true, senderIsOwner: false },
+    ]) {
+      expect(withholdsMemoryNotes(params), JSON.stringify(params)).toBe(true);
+    }
+  });
+
+  it("follows a helper to the chat it was started from", async () => {
+    const helperOf = async (name: string, entry: Partial<SessionEntry>) => {
+      const key = `agent:main:subagent:${name}`;
+      await seed(key, entry);
+      return withholdsMemoryNotes({ agentId: "main", sessionKey: key });
+    };
+    expect(await helperOf("own", { spawnedBy: OWN, messageOrigin: "operator" })).toBe(false);
+    expect(await helperOf("own-unstamped", { spawnedBy: OWN })).toBe(false);
+    expect(await helperOf("contact", { spawnedBy: CONTACT_DM, messageOrigin: "direct" })).toBe(true);
+    // By the chat above it, and by what its own row records, each alone.
+    expect(await helperOf("contact-unstamped", { spawnedBy: CONTACT_DM })).toBe(true);
+    expect(await helperOf("group-origin", { messageOrigin: "group" })).toBe(true);
+    expect(await helperOf("remote-origin", { messageOrigin: "remote" })).toBe(true);
+    // A helper of a helper is judged by the chat at the top.
+    expect(await helperOf("nested", { spawnedBy: "agent:main:subagent:contact-unstamped" })).toBe(true);
+  });
+
+  it("leaves them out of a webhook's and a software caller's chat, and their helpers", async () => {
+    const chats = {
+      hook: "agent:main:hook:build-1",
+      software: "agent:main:software:openai:one",
+      app: "agent:main:dashboard:app-1",
+    };
+    // By the key alone: no row is written yet.
+    for (const sessionKey of [chats.hook, chats.software]) {
+      expect(withholdsMemoryNotes({ agentId: "main", sessionKey }), sessionKey).toBe(true);
+      expect(withholdsMemoryNotes({ agentId: "main", sessionKey, senderIsOwner: true }), sessionKey).toBe(true);
+    }
+    await seed(chats.hook, { messageOrigin: "hook" });
+    await seed(chats.software, { messageOrigin: "api", startedBy: "software:one" });
+    await seed(chats.app, { messageOrigin: "api" });
+    for (const [name, sessionKey] of Object.entries(chats)) {
+      expect(withholdsMemoryNotes({ agentId: "main", sessionKey }), name).toBe(true);
+      const unstamped = `agent:main:subagent:${name}-unstamped`;
+      await seed(unstamped, { spawnedBy: sessionKey });
+      expect(withholdsMemoryNotes({ agentId: "main", sessionKey: unstamped }), unstamped).toBe(true);
+    }
+    // By what the helper's own row records, whatever chat is above it.
+    for (const messageOrigin of ["hook", "api", "cron"] as const) {
+      const stamped = `agent:main:subagent:${messageOrigin}-stamped`;
+      await seed(stamped, { spawnedBy: OWN, messageOrigin });
+      expect(withholdsMemoryNotes({ agentId: "main", sessionKey: stamped }), stamped).toBe(true);
+    }
+  });
+
+  it("gives them to a scheduled run and its helpers when the operator made the job", async () => {
+    for (const sessionKey of ["agent:main:cron:job-1", "agent:main:cron:job-1:run:run-1"]) {
+      const run = { agentId: "main", sessionKey };
+      expect(withholdsMemoryNotes({ ...run, senderIsOwner: true }), sessionKey).toBe(false);
+      expect(withholdsMemoryNotes({ ...run, senderIsOwner: false }), sessionKey).toBe(true);
+      expect(withholdsMemoryNotes(run), sessionKey).toBe(true);
+    }
+    const helperOfRun = async (name: string, entry: Partial<SessionEntry>) => {
+      const sessionKey = `agent:main:subagent:${name}`;
+      await seed(sessionKey, { spawnedBy: "agent:main:cron:job-1", ...entry });
+      return withholdsMemoryNotes({ agentId: "main", sessionKey });
+    };
+    expect(await helperOfRun("run-operator", { messageOrigin: "operator" })).toBe(false);
+    expect(await helperOfRun("run-direct", { messageOrigin: "direct" })).toBe(true);
+    expect(await helperOfRun("run-unstamped", {})).toBe(true);
+  });
+
+  it("leaves a sandboxed agent's to its own set-up", () => {
+    expect(withholdsMemoryNotes({ agentId: "jailbot", sessionKey: "agent:jailbot:telegram:direct:guest-7" })).toBe(
+      false,
+    );
+    expect(withholdsMemoryNotes({ sessionKey: "agent:jailbot:aa:k" })).toBe(false);
+    expect(withholdsMemoryNotes({ sessionKey: "agent:jailbot:hook:build-1" })).toBe(false);
+  });
+
+  it("the bootstrap filter keeps the file, the lower-case name and a custom path to the same chats", async () => {
+    const wsDir = path.join(stateDir, "ws-memory-chats");
+    fs.mkdirSync(path.join(wsDir, "notes"), { recursive: true });
+    fs.writeFileSync(path.join(wsDir, "notes", "MEMORY.md"), "# Memory\nA second file.\n");
+    fs.writeFileSync(path.join(wsDir, "NOTES.md"), "# Notes\nHouse style.\n");
+    fs.writeFileSync(
+      path.join(wsDir, PROMPT_CONFIG_FILENAME),
+      JSON.stringify({
+        version: 2,
+        bootstrap: {
+          standard: { "ROLE.md": false, "MEMORY.md": true, "memory.md": true },
+          custom: [
+            { path: "notes/MEMORY.md", enabled: true },
+            { path: "NOTES.md", enabled: true },
+          ],
+        },
+      }),
+    );
+    const handlers: Array<(event: { context: Record<string, unknown> }) => Promise<void>> = [];
+    installAgentBootstrapHook({
+      registerHook: (_name: string, fn: (event: { context: Record<string, unknown> }) => Promise<void>) =>
+        handlers.push(fn),
+    } as unknown as PlayerOnePluginApi);
+    const filesIn = async (sessionKey: string) => {
+      const context = {
+        workspaceDir: wsDir,
+        agentId: "main",
+        sessionKey,
+        bootstrapFiles: ["MEMORY.md", "memory.md"].map((name) => ({
+          name,
+          path: path.join(wsDir, name),
+          content: "kept",
+          missing: false,
+        })),
+      };
+      await handlers[0]({ context });
+      return context.bootstrapFiles.map((file) => path.relative(wsDir, file.path));
+    };
+    expect(await filesIn(OWN)).toEqual(["MEMORY.md", "memory.md", path.join("notes", "MEMORY.md"), "NOTES.md"]);
+    for (const sessionKey of [CONTACT_DM, GROUP, HOSTED, "agent:main:hook:build-1", "agent:main:software:one"]) {
+      expect(await filesIn(sessionKey), sessionKey).toEqual(["NOTES.md"]);
+    }
+
+    // Turn-level telephony and owner flags travel through the bootstrap filter too.
+    const filesInTurn = async (sessionKey: string, extra: { telephonyTurn?: boolean; senderIsOwner?: boolean }) => {
+      const context = {
+        workspaceDir: wsDir,
+        agentId: "main",
+        sessionKey,
+        ...extra,
+        bootstrapFiles: ["MEMORY.md", "memory.md"].map((name) => ({
+          name,
+          path: path.join(wsDir, name),
+          content: "kept",
+          missing: false,
+        })),
+      };
+      await handlers[0]({ context });
+      return context.bootstrapFiles.map((file) => path.relative(wsDir, file.path));
+    };
+    expect(await filesInTurn(OWN, { telephonyTurn: true, senderIsOwner: false })).toEqual(["NOTES.md"]);
+    expect(await filesInTurn("agent:main:cron:job-1", { senderIsOwner: true })).toEqual([
+      "MEMORY.md",
+      "memory.md",
+      path.join("notes", "MEMORY.md"),
+      "NOTES.md",
+    ]);
+    expect(await filesInTurn("agent:main:cron:job-1", { senderIsOwner: false })).toEqual(["NOTES.md"]);
+  });
+
+  it("follows non-subagent, moved, deep and cyclic lineage and checks HTTP, unprefixed, mixed-case and non-call phone turns", async () => {
+    const phoneChat = "agent:main:telephony:line-1:direct:+15550001111";
+    await seed(phoneChat, { messageOrigin: "phone" });
+    // Typing into a phone chat outside a live owner phone call still withholds.
+    expect(withholdsOperatorFacts({ agentId: "main", sessionKey: phoneChat, senderIsOwner: true })).toBe(true);
+    expect(withholdsMemoryNotes({ agentId: "main", sessionKey: phoneChat, senderIsOwner: true })).toBe(true);
+
+    // Mixed-case hosted keys, unprefixed keys, and HTTP API keys withhold.
+    for (const sessionKey of [
+      "agent:main:A2A:abc123",
+      "AGENT:main:a2a:abc123",
+      "hook:build-1",
+      "software:one",
+      "cron:job-1",
+      "telephony:line-1:direct:+15550001111",
+      "email:direct:sender@example.com",
+      "agent:main:openai:11111111-1111-4111-8111-111111111111",
+      "agent:main:openai-user:u1",
+      "agent:main:openresponses:11111111-1111-4111-8111-111111111111",
+      "agent:main:openresponses-user:u1",
+    ]) {
+      expect(withholdsMemoryNotes({ agentId: "main", sessionKey }), sessionKey).toBe(true);
+    }
+
+    // Software starter without messageOrigin still withholds.
+    const swChat = "agent:main:aa:software-starter";
+    await seed(swChat, { startedBy: "software:product:fold" });
+    expect(withholdsMemoryNotes({ agentId: "main", sessionKey: swChat })).toBe(true);
+
+    // Non-subagent spawned chats (ACP, flowdown, teammate) and their children follow ancestry.
+    const acpFromContact = "agent:main:acp:from-contact";
+    await seed(acpFromContact, { spawnedBy: CONTACT_DM });
+    expect(withholdsMemoryNotes({ agentId: "main", sessionKey: acpFromContact })).toBe(true);
+
+    const subOfAcp = "agent:main:subagent:under-acp";
+    await seed(subOfAcp, { spawnedBy: acpFromContact });
+    expect(withholdsMemoryNotes({ agentId: "main", sessionKey: subOfAcp })).toBe(true);
+
+    const teammateFromGroup = "agent:main:aa:teammate-from-group";
+    await seed(teammateFromGroup, { spawnedBy: GROUP });
+    expect(withholdsMemoryNotes({ agentId: "main", sessionKey: teammateFromGroup })).toBe(true);
+
+    // Detached or reparented chats keep checking their original starter.
+    const detached = "agent:main:subagent:detached-from-contact";
+    await seed(detached, { spawnedBy: CONTACT_DM, reportsTo: "!top" });
+    expect(withholdsMemoryNotes({ agentId: "main", sessionKey: detached })).toBe(true);
+
+    const reparented = "agent:main:subagent:reparented-to-own";
+    await seed(reparented, { spawnedBy: CONTACT_DM, reportsTo: OWN });
+    expect(withholdsMemoryNotes({ agentId: "main", sessionKey: reparented })).toBe(true);
+
+    // A reparented helper whose starter and current lead both descend from the operator stays allowed.
+    const leadA = "agent:main:subagent:diamond-a";
+    const leadB = "agent:main:subagent:diamond-b";
+    const diamond = "agent:main:subagent:diamond-leaf";
+    await seed(leadA, { spawnedBy: OWN });
+    await seed(leadB, { spawnedBy: OWN });
+    await seed(diamond, { spawnedBy: leadA, reportsTo: leadB });
+    expect(withholdsMemoryNotes({ agentId: "main", sessionKey: diamond })).toBe(false);
+
+    // Cycles and chains past MAX_LINEAGE_DEPTH fail closed.
+    const cycleA = "agent:main:subagent:cycle-a";
+    const cycleB = "agent:main:subagent:cycle-b";
+    await seed(cycleA, { spawnedBy: cycleB });
+    await seed(cycleB, { spawnedBy: cycleA });
+    expect(withholdsMemoryNotes({ agentId: "main", sessionKey: cycleA })).toBe(true);
+
+    let prev = OWN;
+    for (let i = 1; i <= 10; i += 1) {
+      const next = `agent:main:subagent:deep-${i}`;
+      await seed(next, { spawnedBy: prev });
+      prev = next;
+    }
+    expect(withholdsMemoryNotes({ agentId: "main", sessionKey: prev })).toBe(true);
   });
 });

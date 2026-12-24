@@ -2,6 +2,7 @@ import { withHarnessTurnOrigin } from "../acp/control-plane/harness-turn-origin.
 import { getAcpSessionManager } from "../acp/control-plane/manager.js";
 import { harnessResumeOf, harnessResumeStillDue, type HarnessResumeOf } from "../acp/harness-heartbeat.js";
 import { buildHarnessInputText } from "../acp/harness-input-text.js";
+import { readHarnessLockNote } from "../acp/harness-lock-note.js";
 import { buildHarnessSystemNoticeText, harnessSystemEntryRefusal } from "../acp/harness-system-notice.js";
 import { isArcMcpMissingMessage } from "../acp/runtime/arc-mcp-missing.js";
 import { AcpRuntimeError, toAcpRuntimeError } from "../acp/runtime/errors.js";
@@ -27,6 +28,7 @@ import { withSessionPassOnMark } from "../agents/tools/policy/inside-session.js"
 // See engram: 2026-06-01-two-agent-command-implementations.
 import { readTurnUseContextOfRun, withTurnPool } from "../agents/turn-use-context-of-run.js";
 import { runInTurnUseScope } from "../agents/turn-use-scope.js";
+import { clearOperatorAnswerRunGate } from "../channels/operator/operator-answer-run-gate.js";
 import { withEngramRunAdmission } from "../engram/admission.js";
 import {
   assertEngramEmbeddedRuntime,
@@ -233,6 +235,7 @@ import {
   type TurnCut,
 } from "../infra/agent-events.js";
 import { buildOutboundSessionContext } from "../infra/outbound/session-context.js";
+import { runErrorCode } from "../infra/run-error-code.js";
 import { getRemoteSkillEligibility } from "../infra/skills-remote.js";
 import { resolveSystemEventOriginClass } from "../infra/system-event-origin.js";
 import { lockGrantClaimIdFromEntry } from "../locks/notice.js";
@@ -1360,6 +1363,7 @@ async function agentCommandInternalAdmitted(
               directives: {
                 hasModelDirective: modelDirective.hasDirective,
                 ...(modelDirective.rawModel ? { rawModelDirective: modelDirective.rawModel } : {}),
+                ...(modelDirective.rawProfile ? { rawModelProfile: modelDirective.rawProfile } : {}),
                 hasThinkDirective: harnessThink?.hasDirective === true,
                 ...(harnessThink?.rawLevel ? { rawThinkLevel: harnessThink.rawLevel } : {}),
               },
@@ -1655,9 +1659,11 @@ async function agentCommandInternalAdmitted(
               ...(opts.inputProvenance ? { inputProvenance: opts.inputProvenance } : {}),
               startsTurn: { sessionKey },
             });
+        // A lock passed on while it could not be reached is said here: it reads no entry of its own chat.
+        const lockNote = readHarnessLockNote(sessionKey);
         const timedPrompt = buildAgentTurnPromptWithTimeContext({
           requestSystemContext,
-          prompt: acpPrompt,
+          prompt: lockNote.withNote(acpPrompt),
           requestTimestampMs,
           replyTimestampMs: Date.now(),
           forceReplyTimestamp: isNewSession,
@@ -1727,7 +1733,10 @@ async function agentCommandInternalAdmitted(
               },
               // Taken off just before the prompt goes, not after: a crash in between then loses the message (a few
               // milliseconds, as before this mark), where taking it off after could deliver it twice.
-              onPromptSending: () => harnessPrompt.sent(),
+              onPromptSending: async () => {
+                harnessPrompt.sent();
+                await lockNote.sent();
+              },
               onTurnSettled: ({ failed, cancelled, supersededBy: cutBy }) => {
                 // A turn cut short on purpose (a newer message, Stop) is not an
                 // answer, and the harness may report its end or a failure as it
@@ -1865,6 +1874,7 @@ async function agentCommandInternalAdmitted(
             )
             .catch(() => undefined);
         }
+        const errorCode = runErrorCode(acpError);
         emitAgentEvent({
           runId,
           stream: "lifecycle",
@@ -1873,6 +1883,7 @@ async function agentCommandInternalAdmitted(
             error: acpError.message,
             // The harness client's own words for a mid-turn end, which the lead's notice carries.
             ...(acpError.endReason ? { harnessEndReason: acpError.endReason } : {}),
+            ...(errorCode ? { errorCode } : {}),
             endedAt: Date.now(),
           },
         });
@@ -3344,6 +3355,7 @@ async function agentCommandInternalAdmitted(
         result,
         incrementMemoryReminderReply,
         senderIsOwner: opts.senderIsOwner,
+        ownerAuthoritySource: opts.ownerAuthoritySource,
       });
     }
 
@@ -3361,6 +3373,9 @@ async function agentCommandInternalAdmitted(
       sessionKey,
     });
   } finally {
+    if (runId !== sessionId) {
+      clearOperatorAnswerRunGate(runId); // Several turns can share the session id, so it is not one turn's to clear.
+    }
     clearAgentRunContext(runId);
   }
 }

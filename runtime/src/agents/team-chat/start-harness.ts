@@ -1,5 +1,6 @@
 import { getAcpRuntimeBackend } from "../../acp/runtime/registry.js";
 import {
+  HARNESSES,
   harnessDefinitionOf,
   type HarnessId,
   harnessKeyFileDelivery,
@@ -7,6 +8,7 @@ import {
   harnessOwnModelValue,
 } from "../../canon/harnesses/index.js";
 import { loadConfig, type PlayerOneConfig } from "../../config/config.js";
+import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import { readArcTeamEntryFromStore, writeArcTeam } from "../../sessions/arc-team-store.js";
 import { decideArcStartTeam, parseArcStart, readArcTeamPlace } from "../../sessions/arc-team.js";
 import { writeHarnessKeys } from "../../sessions/harness-keys-store.js";
@@ -22,6 +24,11 @@ import {
 } from "../../sessions/team-chat.js";
 import { spawnAcpDirect } from "../acp-spawn.js";
 import { claimGatewayUnfencedWarning } from "../agent-harness/gateway-unfenced-warning.js";
+import {
+  hasOrdinaryHarnessComputerConsent,
+  logOrdinaryHarnessComputerStart,
+  ordinaryHarnessNeedsComputerReach,
+} from "../agent-harness/ordinary-computer-consent.js";
 import { resolveSessionStartTarget } from "../agent-harness/session-target-decision.js";
 import { parseRequestedRunOn } from "../agent-harness/session-target-decision.js";
 import { resolveHarnessAgentTarget } from "../agent-harness/start-target.js";
@@ -39,6 +46,7 @@ import {
   scheduledHarnessTurnRefusal,
   sessionMayStartHarness,
 } from "../harness-permissions/index.js";
+import { askForAccess } from "../tools/permission-request-tool.js";
 import { startOutsideRouting } from "../tools/teammate-outside-routing.js";
 import { HARNESS_START_KEEPS_NO_HEADLINE } from "./headline-warnings.js";
 import { type ResolvePairWithDeps, resolvePairWithTarget } from "./pair-with.js";
@@ -133,6 +141,8 @@ export type StartHarnessDeps = {
   computerSupportsOpenKeys?: (nodeId: string) => boolean;
   /** Optional auth profile store override for tests. */
   store?: AuthProfileStore;
+  /** Optional override for raising an operator permission card when an ordinary agent needs computer consent. */
+  askForAccess?: typeof askForAccess;
 };
 
 function defaultComputerSupportsOpenKeys(nodeId: string): boolean {
@@ -471,6 +481,52 @@ export async function startHarnessTeammate(
     if (switchedAgentUse) {
       return refuse(`${switchedAgentUse} Nothing was started.`, "forbidden");
     }
+  }
+  if (subject.isOrdinaryAgent && resolvedDecidedTarget?.machine && ordinaryHarnessNeedsComputerReach(harness)) {
+    const computer = resolvedDecidedTarget.machine;
+    const harnessName = HARNESSES[harness].displayName;
+    if (!hasOrdinaryHarnessComputerConsent({ agentId: subject.agentId, nodeId: computer.nodeId })) {
+      const requesterId = resolveAgentIdFromSessionKey(starterKey);
+      const asked = await (deps.askForAccess ?? askForAccess)({
+        requesterId,
+        targetId: subject.agentId,
+        change: {
+          kind: "harness-reach",
+          from: "folder",
+          to: "anything",
+          machine: computer.name,
+          harness,
+          nodeId: computer.nodeId,
+        },
+        reason: `${harnessName} has no folder sandbox on ${computer.name}: ${subject.agentId} will run there without a sandbox and can change anything on ${computer.name}.`,
+        sessionKey: starterKey,
+        operatorDeviceTurn: options.operatorDeviceTurn ?? {
+          sessionKey: starterKey,
+          agentId: requesterId,
+          runId,
+          origin: startingTurn,
+          turnAct: true,
+        },
+      });
+      if (!asked.ok) {
+        return refuse(
+          `${harnessName} has no folder sandbox on ${computer.name}, so ${subject.agentId} would run there without a sandbox and can change anything on ${computer.name}. Nothing was started. ${asked.denial ? "Only the operator can approve this once in their own chat." : asked.message}`,
+          asked.denial ? "forbidden" : "error",
+        );
+      }
+      return {
+        status: "error",
+        code: "operator_approval_required",
+        permissionRequestId: asked.requestId,
+        error: `${harnessName} has no folder sandbox on ${computer.name}, so ${subject.agentId} would run there without a sandbox and can change anything on ${computer.name}. Nothing was started. ${asked.alreadyAsked ? "An approval card is already waiting in this chat" : "An approval card has been posted in this chat"} for the operator to approve once; retry after approval.`,
+      };
+    }
+    logOrdinaryHarnessComputerStart({
+      agentId: subject.agentId,
+      harness,
+      machine: computer.name,
+      nodeId: computer.nodeId,
+    });
   }
   const paired = resolvePairWithTarget({ raw: args.pairWith, starterKey }, deps.pairWith?.resolve);
   if (!paired.ok) {

@@ -1,6 +1,6 @@
 import { runBtwSideQuestion } from "../../agents/btw.js";
 import { extractBtwQuestion } from "./btw-command.js";
-import { rejectUnauthorizedCommand } from "./command-gates.js";
+import { handCommandToHarness, rejectUnauthorizedCommand } from "./command-gates.js";
 import type { CommandHandler } from "./commands-types.js";
 
 const BTW_USAGE = "Usage: /btw <side question>";
@@ -12,6 +12,10 @@ export const handleBtwCommand: CommandHandler = async (params, allowTextCommands
   const question = extractBtwQuestion(params.command.commandBodyNormalized);
   if (question === null) {
     return null;
+  }
+  const handedOver = question ? handCommandToHarness(params) : null;
+  if (handedOver) {
+    return handedOver;
   }
   const unauthorized = rejectUnauthorizedCommand(params, "/btw");
   if (unauthorized) {

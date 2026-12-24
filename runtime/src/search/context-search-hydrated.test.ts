@@ -36,9 +36,11 @@ vi.mock("./context-search-ranked.js", async (importOriginal) => ({
 import {
   handleHydratedSearch,
   type HydratedSearchDeps,
+  type HydratedSearchLog,
   type HydratedSearchResult,
   type HydrateLogExtra,
 } from "./context-search-hydrated.js";
+import { searchLogLine } from "./context-search-log.js";
 import { classifyContextSearchCall } from "./context-search-ranked.js";
 import { RAW_RETRY_AFTER_FAILURE_LINE } from "./context-search-rankers.js";
 import { readHydrateOptions } from "./hydrate/options.js";
@@ -83,7 +85,9 @@ const CANDIDATES: Candidate[] = [
 ];
 
 /** The judge's answer, by candidate id; anything missing is unanswered. */
+const PRIVATE_FILE = "/home/someone/private/zanzibar-seating.md";
 const SCORES: Record<string, number> = {
+  [`${PRIVATE_FILE}:1-9`]: 0.9,
   "schedule-router": 0.86,
   "huge-skill": 0.8,
   // Lower band: a pointer, never inlined. Under the lower threshold would be
@@ -182,6 +186,42 @@ function lastPlan(h: Harness): HydrateLogExtra {
 beforeEach(() => {
   stubs.sent = CANDIDATES;
   stubs.refused = undefined;
+});
+
+describe("the log line of a hydrated search", () => {
+  it("counts what was found and shown, and names no title, path or id", async () => {
+    const title = "Zanzibar wedding seating plan";
+    stubs.sent = [
+      ...CANDIDATES,
+      candidate("file", `${PRIVATE_FILE}:1-9`, title, { fileKey: PRIVATE_FILE, names: [title] }),
+      candidate("agent", "seating-helper", "An agent the judge leaves out of its answer."),
+    ];
+    const h = harness();
+    h.deps.readSpan = async () => {
+      throw new Error(`could not open ${PRIVATE_FILE}`);
+    };
+    await search(h);
+
+    const plan = lastPlan(h);
+    // The record in memory does name them, and a problem quotes the path.
+    expect(plan.decisions.map((d) => d.id)).toContain(`${PRIVATE_FILE}:1-9`);
+    expect(plan.problems?.join()).toContain(PRIVATE_FILE);
+    const line = searchLogLine(h.logs.at(-1) as HydratedSearchLog);
+    const written = JSON.stringify(line);
+    for (const { id, label } of stubs.sent) {
+      expect(written).not.toContain(id);
+      expect(written).not.toContain(label);
+    }
+    expect(written).not.toMatch(/zanzibar/i);
+
+    const kinds = Object.values(line.kinds);
+    expect(kinds.reduce((sum, kind) => sum + kind.found, 0)).toBe(stubs.sent.length);
+    expect(line.kinds.agent).toEqual({ found: 1, shown: 0, notShown: { unanswered: 1 } });
+    expect(kinds.reduce((sum, kind) => sum + kind.shown, 0)).toBe(plan.decisions.filter((d) => d.shown).length);
+    expect(line.kinds.skill?.shown).toBeGreaterThan(0);
+    expect(line).toMatchObject({ search: "hydrated", outcome: "ranked", model: "jev-1.13.0", latencyMs: 120 });
+    expect(line.hydrate?.actions).toMatchObject({ attach: 1 });
+  });
 });
 
 describe("a fresh chat's first search", () => {

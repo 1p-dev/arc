@@ -34,6 +34,8 @@ export type AgentRunContext = {
   /** Preserve the external destination if a terminal recovery starts a fresh turn. */
   delivery?: SessionInputRunDelivery;
   teamChat?: TeamChatRunContext;
+  /** When the input queue took the message that started this run: its start lifts no halt newer than that. */
+  queuedAt?: number;
   /** Whether control UI clients should receive chat/agent updates for this run. */
   isControlUiVisible?: boolean;
   /**
@@ -118,6 +120,9 @@ export function registerAgentRunContext(runId: string, context: AgentRunContext)
   }
   if (context.teamChat) {
     existing.teamChat = context.teamChat;
+  }
+  if (context.queuedAt !== undefined) {
+    existing.queuedAt = context.queuedAt;
   }
   if (context.initiatorConnId) {
     existing.initiatorConnId = context.initiatorConnId;

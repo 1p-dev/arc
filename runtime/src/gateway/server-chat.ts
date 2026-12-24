@@ -829,6 +829,8 @@ export function createAgentEventHandler({
     keepMarker?: boolean;
     /** The session whose message started this run; a halted session's own manager lifts its halt. */
     turnFrom?: string;
+    /** When that message was queued, if the input queue started the run: a halt newer than it stands. */
+    queuedAt?: number;
     /** Who started the run that ended, for its manager's notice of the end. */
     startedBy?: RunStarter;
   }) => {
@@ -852,6 +854,7 @@ export function createAgentEventHandler({
           sessionKey: params.sessionKey,
           event: params.event,
           ...(params.turnFrom ? { turnFrom: params.turnFrom } : {}),
+          ...(params.queuedAt !== undefined ? { queuedAt: params.queuedAt } : {}),
           ...(params.startedBy ? { startedBy: params.startedBy } : {}),
         }).catch(() => undefined);
       }
@@ -1601,6 +1604,7 @@ export function createAgentEventHandler({
         terminal: lifecyclePhase === "end" || lifecyclePhase === "error",
         keepMarker: runWasAborted && Boolean(getGatewayDrainCause()),
         ...(turnFrom ? { turnFrom } : {}),
+        ...(turnFrom && runContext?.queuedAt !== undefined ? { queuedAt: runContext.queuedAt } : {}),
         ...(startedBy ? { startedBy } : {}),
       });
     }

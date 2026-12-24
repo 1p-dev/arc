@@ -50,6 +50,7 @@ import { emitAgentEvent, onAgentEvent, registerAgentRunContext } from "../../inf
 import { resolveAgentDeliveryPlan, resolveAgentOutboundTarget } from "../../infra/outbound/agent-delivery.js";
 import { resolveMessageChannelSelection } from "../../infra/outbound/channel-selection.js";
 import { checkGovernor, getResourceGovernorStatus } from "../../infra/resource-governor.js";
+import { runErrorCode } from "../../infra/run-error-code.js";
 import { traceChat } from "../../logging/chat-trace.js";
 import { RECORDING_TRANSCRIPTION_FAILED } from "../../media-understanding/recording-transcription-messages.js";
 import { CANCELLED_TURN_MESSAGE, isCommandLaneCancelled } from "../../process/command-queue.js";
@@ -408,10 +409,12 @@ function dispatchAgentRunFromGateway(params: {
         runId: params.runId,
       });
       const error = errorShape(ErrorCodes.UNAVAILABLE, String(err));
+      const errorCode = runErrorCode(err);
       const payload = {
         runId: params.runId,
         status: "error" as const,
         summary: String(err),
+        ...(errorCode ? { errorCode } : {}),
         // Why every model failed, as a code a waiter can act on (`AgentRunSnapshot.failoverReason`, T-1206).
         ...(isModelFallbackFailureError(err) ? { failoverReason: err.presentation.reason } : {}),
         ...(isModelFallbackFailureError(err)
@@ -948,7 +951,13 @@ export const agentHandlers: GatewayRequestHandlers = {
       appSenderFields(client).turnProvenance ??
       declaredInputProvenance ??
       ((chatUiClient || operatorWriteClient) && !internalSystemEntryTurn
-        ? { kind: "external_user" as const, sourceChannel: "webchat" }
+        ? {
+            kind: "external_user" as const,
+            sourceChannel: "webchat",
+            // The operator's own message that waited in the queue: the queue dispatches it on the runtime's client, which
+            // says nothing of who wrote it, so the row's stamp does. Its origin only, and never a declared external user.
+            ...(client?.internal?.operatorQueuedMessage === true ? { origin: "operator" as const } : {}),
+          }
         : undefined);
     const teamChat = normalizeTeamChatRunContext(request.teamChat);
     const teamChatRunId = teamChat?.captureReply === false && teamChat.runId ? teamChat.runId : idem;
@@ -1929,6 +1938,7 @@ export const agentHandlers: GatewayRequestHandlers = {
         ...(initiatorConnId ? { initiatorConnId } : {}),
         ...(inputProvenance ? { inputProvenance } : {}),
         ...(inputSystemEntry ? { inputSystemEntry } : {}),
+        ...(request.queuedAt !== undefined ? { queuedAt: request.queuedAt } : {}),
         ...(teamChat
           ? {
               teamChat: {
@@ -2428,6 +2438,7 @@ export const agentHandlers: GatewayRequestHandlers = {
         ...(cachedGatewaySnapshot.cooldownResetAt !== undefined
           ? { cooldownResetAt: cachedGatewaySnapshot.cooldownResetAt }
           : {}),
+        ...(cachedGatewaySnapshot.errorCode ? { errorCode: cachedGatewaySnapshot.errorCode } : {}),
       });
       return;
     }
@@ -2499,6 +2510,7 @@ export const agentHandlers: GatewayRequestHandlers = {
       error: snapshot.error,
       ...(snapshot.failoverReason ? { failoverReason: snapshot.failoverReason } : {}),
       ...(snapshot.cooldownResetAt !== undefined ? { cooldownResetAt: snapshot.cooldownResetAt } : {}),
+      ...(snapshot.errorCode ? { errorCode: snapshot.errorCode } : {}),
     });
   },
 };

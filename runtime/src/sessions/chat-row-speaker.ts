@@ -48,6 +48,7 @@ export type ChatRowSpeakerKind =
   | "flow"
   | "app"
   | "remote_peer"
+  | "phone_caller"
   | "visitor"
   | "external"
   | "system"
@@ -77,6 +78,7 @@ const INDEXED_KINDS: ReadonlySet<string> = new Set<MessageSpeakerKind>([
   "remote_peer",
   "app",
   "flow",
+  "phone_caller",
   "agent",
   "system",
   "tool",
@@ -260,6 +262,12 @@ export function chatRowSpeaker(params: {
       return make("app", "an app via the API");
     case "flow":
       return make("flow", "a flow");
+    case "phone_caller":
+      // On a channel the label is a contact's own name: the row is that external sender's.
+      if (origin.kind !== "external") {
+        return make("phone_caller", "a caller on the phone");
+      }
+      break;
     default:
       break;
   }

@@ -66,6 +66,7 @@ import { makeAbortReason, readAbortReason } from "../../abort-reason.js";
 import { resolvePlayerOneCodingAgentDir } from "../../agent-paths.js";
 import { resolveSessionAgentIds } from "../../agent-scope.js";
 import { isBedrockConverseApi } from "../../amazon-bedrock-region.js";
+import { runAnswerFactsOf } from "../../answer-target-of-run.js";
 import { createAnthropicPayloadLogger } from "../../anthropic-payload-log.js";
 import { createAnthropicVertexStreamFnForModel } from "../../anthropic-vertex-stream.js";
 import {
@@ -148,6 +149,7 @@ import { installToolResultErrorAlignment } from "../../pi-tool-result-error.js";
 import { createPlayerOneCodingTools, resolveToolLoopDetectionConfig } from "../../pi-tools.js";
 import { readPreCompactionPinsForSession } from "../../pins/pre-compaction-pins.js";
 import { turnOriginIsOperator } from "../../pins/turn-origin-is-operator.js";
+import { resolveSoundReach } from "../../played-sound.js";
 import { readAgentJailStatus } from "../../policy/local-resource-principal.js";
 import { wrapStreamFnPromptShapeLog } from "../../prompt-shape-log.js";
 import { operatorTimeZoneForTurn } from "../../prompt/operator-section.js";
@@ -207,6 +209,7 @@ import { buildModelAliasLines } from "../model.js";
 import { shouldEnableOpenAIResponsesServerCompaction } from "../openai-stream-wrappers.js";
 import { withoutKnownContextWindow, wrapStreamFnOutputAllowanceGuard } from "../output-allowance-guard.js";
 import { preparePinnedFiles } from "../pinned-files-context.js";
+import { wrapStreamFnPlayedSound } from "../played-sound-stream.js";
 import {
   attachRetryBudgetRestore,
   createAttemptRetryBudgetCoordinator,
@@ -1644,6 +1647,10 @@ export async function resolvePromptBuildHookResult(params: {
       promptBuildResult?.appendTrailingModelContext,
       legacyResult?.appendTrailingModelContext,
     ]),
+    appendTrailingQuotedContext: joinPresentTextSegments([
+      promptBuildResult?.appendTrailingQuotedContext,
+      legacyResult?.appendTrailingQuotedContext,
+    ]),
     // G1 patch (tiered-tools-visibility): pass the per-turn tools filter
     // through. Only meaningful on the "tools" phase; ignored elsewhere.
     tools: promptBuildResult?.tools,
@@ -1894,6 +1901,8 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           config: params.config,
           sessionKey: params.sessionKey,
           sessionId: params.sessionId,
+          telephonyTurn: params.telephonyTurn,
+          senderIsOwner: params.senderIsOwner,
           warn: makeBootstrapWarn({ sessionLabel, warn: (message) => log.warn(message) }),
           contextMode: params.bootstrapContextMode,
           runKind: params.bootstrapContextRunKind,
@@ -2026,6 +2035,14 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           messageProvider: params.messageChannel ?? params.messageProvider,
           agentAccountId: params.agentAccountId,
           messageTo: params.messageTo,
+          runAnswer: runAnswerFactsOf({
+            answerTarget: params.answerTarget,
+            trigger: params.trigger,
+            channel: params.messageChannel ?? params.messageProvider,
+            to: params.messageTo,
+            accountId: params.agentAccountId,
+            inputProvenance: params.inputProvenance,
+          }),
           messageThreadId: params.messageThreadId,
           groupId: params.groupId,
           groupChannel: params.groupChannel,
@@ -2074,6 +2091,8 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           replyToMode: params.replyToMode,
           hasRepliedRef: params.hasRepliedRef,
           modelHasVision,
+          // An attempt keeps one account: a turn that falls back to another account runs a new attempt.
+          soundReach: resolveSoundReach(params.model, params.authProfileId),
           requireExplicitMessageTarget: params.requireExplicitMessageTarget ?? isSubagentSessionKey(params.sessionKey),
           disableMessageTool: params.disableMessageTool,
           onYield: (message) => {
@@ -3693,6 +3712,18 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         activeSession.agent.streamFunction = anthropicPayloadLogger.wrapStreamFn(activeSession.agent.streamFunction);
       }
 
+      // Attaches the sound the read tool opened. Outside every wrapper that measures or rewrites the context, so
+      // none of them handles the sound, and inside the retries, so a request resent without it is one call to them.
+      activeSession.agent.streamFunction = wrapStreamFnPlayedSound(activeSession.agent.streamFunction, {
+        sessionId: params.sessionId,
+        ...(params.authProfileId ? { authProfileId: params.authProfileId } : {}),
+        onDropped: ({ model, sounds }) => {
+          log.warn(
+            `evt=played_sound_dropped runId=${params.runId} sessionId=${params.sessionId} model=${model} sounds=${sounds}`,
+          );
+        },
+      });
+
       // G1 patch (turn-timing): outermost streamFn wrap — logs provider
       // request -> first stream event (time-to-first-token) per LLM call.
       activeSession.agent.streamFunction = wrapStreamFnTurnTiming(
@@ -4291,12 +4322,12 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           // reply-time context, so a copy follows that turn's time line. See
           // trailing-model-context.ts. Speak back's "call audio_say first"
           // block leaves the next copy once audio_say has spoken (#748).
-          const trailingModelContext = hookResult?.appendTrailingModelContext?.trim();
           // Written after a turn's input, so a run that only compacts, which has none, writes none.
-          if (trailingModelContext && !params.compactOnly) {
+          if (!params.compactOnly) {
             removeTrailingModelContext = attachTrailingModelContext(activeSession.agent, {
               runId: params.runId,
-              trailingModelContext,
+              trailingModelContext: hookResult?.appendTrailingModelContext ?? "",
+              trailingQuotedContext: hookResult?.appendTrailingQuotedContext ?? "",
             });
           }
         }
@@ -4780,7 +4811,14 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
                 sessionAgentId,
               });
               await abortable(
-                continueFailedTurn(activeSession, fallbackSystemEntry?.idempotencyKey, runAbortController.signal),
+                continueFailedTurn(activeSession, fallbackSystemEntry?.idempotencyKey, runAbortController.signal, {
+                  messages: sessionManager
+                    .getBranch()
+                    .flatMap((entry) => (entry.type === "message" ? [entry.message] : [])),
+                  inputKeys: [params.inputSystemEntry, ...(params.inputSystemEntries ?? [])].flatMap((input) =>
+                    input ? [input.idempotencyKey] : [],
+                  ),
+                }),
               );
             } else if (params.inputSystemEntries) {
               await abortable(

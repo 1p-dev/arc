@@ -80,6 +80,15 @@ describe("runEmbeddedPiAgent carries the owner-authority source to tool registra
     );
   });
 
+  it("hands the attempt where a scheduled job's answer is delivered", async () => {
+    mockedRunEmbeddedAttempt.mockResolvedValue(makeAttemptResult());
+    const answerTarget = { channel: "telegram", to: "-1001" };
+
+    await runEmbeddedPiAgent({ ...overflowBaseRunParams, trigger: "cron", answerTarget });
+
+    expect(mockedRunEmbeddedAttempt).toHaveBeenCalledWith(expect.objectContaining({ trigger: "cron", answerTarget }));
+  });
+
   it("carries it into the compaction run's runtime context too", async () => {
     mockOverflowRetrySuccess({
       runEmbeddedAttempt: mockedRunEmbeddedAttempt,

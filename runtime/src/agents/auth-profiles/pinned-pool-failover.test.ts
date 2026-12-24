@@ -705,6 +705,31 @@ describe("T-1210 pinned session in-pool failover and cooldown wait", () => {
     ).toEqual([agy1]);
   });
 
+  it("formatPinYieldNotice says a busy pinned account is busy, and names no limit or reset", () => {
+    const now = Date.parse("2026-12-10T16:52:00Z");
+    const store = makeLocalStore({
+      usageStats: {
+        [A2_VIA]: {
+          errorCount: 1,
+          modelCooldowns: { [MODEL]: { until: now + 60_000, reason: "model_cooldown" } },
+        },
+      },
+    });
+    const notice = formatPinYieldNotice({
+      store,
+      pinnedProfileId: A2_VIA,
+      servedProfileId: DIRECT_D1,
+      modelId: MODEL,
+      inPool: true,
+      busy: true,
+      now,
+    });
+    expect(notice.text).toBe(
+      "D2 G1 · via CLIProxyAPI is busy with other requests; moved this turn to D1 G1 in the same pool. Your pin stays on D2 G1 · via CLIProxyAPI.",
+    );
+    expect(notice.resetUntil).toBeUndefined();
+  });
+
   it("formatPinYieldNotice writes plain-fact line with pinned account, sibling, reset time, and pin retention", () => {
     const now = Date.parse("2026-12-10T16:52:00Z");
     const resetAt = Date.parse("2026-12-10T18:20:00Z");

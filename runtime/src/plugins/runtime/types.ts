@@ -212,6 +212,8 @@ export type SubagentWaitResult = {
   failoverReason?: string;
   /** On a cooldown-only error: epoch ms when the first cooling account resets. */
   cooldownResetAt?: number;
+  /** On an error: its code, when a waiter acts on it (`infra/run-error-code.ts`). */
+  errorCode?: string;
   /** On a timeout, a run still waiting in a lane to start: where, and behind how many. */
   queued?: QueuedRunState;
 };

@@ -36,6 +36,8 @@ export type GatewayComposerQueueService = {
     poolOverrideAuthorized?: true;
     ownerTurnAuthorized?: true;
     steerProvenance?: InputProvenance;
+    /** The operator's own connection wrote the text (`StoredSessionInputPayload.operatorConnection`). */
+    operatorConnection?: true;
     composerAuthor?: ComposerRowAuthor;
   }): {
     status: "queued" | "duplicate" | "processed" | "dropped";
@@ -61,6 +63,8 @@ export type GatewayComposerQueueService = {
     text: string;
     displayText?: string;
     steerProvenance?: InputProvenance;
+    /** The operator's own connection wrote the text (`StoredSessionInputPayload.operatorConnection`). */
+    operatorConnection?: true;
     keepsPoolStamp?: true;
     keepsModelStamp?: true;
     editor: ComposerRowEditor;

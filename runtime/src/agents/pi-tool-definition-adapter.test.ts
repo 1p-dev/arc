@@ -60,6 +60,27 @@ describe("pi tool definition adapter", () => {
     });
   });
 
+  it("runs a message that changes a file in order, and leaves other tools side by side", () => {
+    const tool = (name: string, executionMode?: "parallel") =>
+      ({
+        name,
+        label: name,
+        description: name,
+        parameters: Type.Object({}),
+        ...(executionMode ? { executionMode } : {}),
+        execute: async () => ({ content: [], details: {} }),
+      }) satisfies AgentTool;
+    const modes = (tools: AgentTool[]) => toToolDefinitions(tools).map((definition) => definition.executionMode);
+
+    expect(modes([tool("write"), tool("edit"), tool("apply_patch")])).toEqual([
+      "sequential",
+      "sequential",
+      "sequential",
+    ]);
+    expect(modes([tool("read"), tool("exec")])).toEqual([undefined, undefined]);
+    expect(modes([tool("write", "parallel")])).toEqual(["parallel"]);
+  });
+
   it("wraps tool errors into a tool result", async () => {
     const result = await executeThrowingTool("boom", "call1");
 

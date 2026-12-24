@@ -38,6 +38,7 @@ import {
 } from "../agents/test-helpers/model-fallback-config-fixture.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions.js";
+import { isSpawnedAccountPin } from "../config/sessions/account-pin-source.js";
 import { applySessionsPatchToStore } from "./sessions-patch.js";
 
 const SUBAGENT_MODEL = "synthetic/hf:moonshotai/Kimi-K2.5";
@@ -1071,6 +1072,66 @@ describe("an account named with the model (model@account)", () => {
       authProfileOverride: "anthropic:d1",
       authProfileOverrideSource: "user",
     });
+  });
+
+  test("a spawned helper's inherited account is a user pin labeled as the spawn's", async () => {
+    authStoreMock.store = accounts();
+    const childKey = "agent:main:subagent:child";
+    const entry = expectPatchOk(
+      await runPatch({
+        cfg: createAllowlistedAnthropicModelCfg(),
+        storeKey: childKey,
+        store: { [childKey]: { sessionId: "s-child", updatedAt: 1, spawnedBy: MAIN_SESSION_KEY } },
+        patch: { key: childKey, model: "anthropic/claude-sonnet-4-6@anthropic:d1", accountPinSource: "spawn" },
+        loadGatewayModelCatalog: catalogue,
+      }),
+    );
+    // Stored as `user`, so every routing reader (and a build without the label) binds it exactly as one.
+    expect(entry).toMatchObject({
+      authProfileOverride: "anthropic:d1",
+      authProfileOverrideSource: "user",
+      authProfileOverrideSpawned: true,
+    });
+    expect(isSpawnedAccountPin(entry)).toBe(true);
+  });
+
+  test("the spawn's label is ignored on a chat no spawn made: the pick stays the user's", async () => {
+    authStoreMock.store = accounts();
+    const entry = expectPatchOk(
+      await runPatch({
+        cfg: createAllowlistedAnthropicModelCfg(),
+        store: liveMainSession(),
+        patch: { key: MAIN_SESSION_KEY, model: "anthropic/claude-sonnet-4-6@anthropic:d1", accountPinSource: "spawn" },
+        loadGatewayModelCatalog: catalogue,
+      }),
+    );
+    expect(entry).toMatchObject({ authProfileOverride: "anthropic:d1", authProfileOverrideSource: "user" });
+    expect(entry.authProfileOverrideSpawned).toBeUndefined();
+  });
+
+  test("a later pick in a spawned helper's chat, with no spawn label, is the user's", async () => {
+    authStoreMock.store = accounts();
+    const childKey = "agent:main:subagent:child";
+    const entry = expectPatchOk(
+      await runPatch({
+        cfg: createAllowlistedAnthropicModelCfg(),
+        storeKey: childKey,
+        store: {
+          [childKey]: {
+            sessionId: "s-child",
+            updatedAt: 1,
+            spawnedBy: MAIN_SESSION_KEY,
+            authProfileOverride: "anthropic:d1",
+            authProfileOverrideSource: "user",
+            authProfileOverrideSpawned: true,
+          },
+        },
+        patch: { key: childKey, model: "anthropic/claude-sonnet-4-6@anthropic:d1" },
+        loadGatewayModelCatalog: catalogue,
+      }),
+    );
+    expect(entry.authProfileOverrideSource).toBe("user");
+    expect(entry.authProfileOverrideSpawned).toBeUndefined();
   });
 
   test("is refused when no account of the model's provider has that id", async () => {

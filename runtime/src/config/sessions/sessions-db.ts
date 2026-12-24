@@ -1540,6 +1540,49 @@ export function dbReadEntryAnyNamespace(sessionKey: string): SessionNamespacedEn
   return entry ? { namespace: row.agent_id, sessionKey: row.session_key, entry } : undefined;
 }
 
+/**
+ * List every non-ended session row across all namespaces in `sessions.db` whose
+ * own `poolId` matches `poolId` (case- and whitespace-insensitively).
+ * Returns `null` when `sessions.db` cannot be opened so callers that guard
+ * destructive actions can fail closed. A session is ended when its status is
+ * terminal (`done`, `failed`, `killed`, `timeout`) or `endedAt` is set (except
+ * while `status` is `running` or `waiting`, e.g. waiting for a cooldown reset).
+ */
+export function dbListNonEndedSessionsWithPool(poolId: string): SessionNamespacedEntry[] | null {
+  const s = open();
+  if (!s) {
+    return null;
+  }
+  const normalized = poolId.trim().toLowerCase();
+  if (!normalized) {
+    return [];
+  }
+  const rows = stmt(
+    s,
+    `SELECT agent_id, session_key, data_json, title, titleSource, titleUpdatedAt
+       FROM sessions
+      WHERE json_valid(data_json)
+        AND json_type(data_json, '$.poolId') = 'text'
+        AND LOWER(TRIM(json_extract(data_json, '$.poolId'))) = ?
+        AND (
+          json_extract(data_json, '$.status') IN ('running', 'waiting')
+          OR (
+            json_extract(data_json, '$.endedAt') IS NULL
+            AND COALESCE(json_extract(data_json, '$.status'), '') NOT IN ('done', 'failed', 'killed', 'timeout')
+          )
+        )
+      ORDER BY agent_id ASC, session_key ASC`,
+  ).all(normalized) as Array<RawSessionDataRow & { agent_id: string; session_key: string }>;
+  const out: SessionNamespacedEntry[] = [];
+  for (const row of rows) {
+    const entry = deserializeSessionRow(row);
+    if (entry) {
+      out.push({ namespace: row.agent_id, sessionKey: row.session_key, entry });
+    }
+  }
+  return out;
+}
+
 export function dbReadAllEntries(storePath: string, caller: string): Record<string, SessionEntry> {
   const s = open();
   if (!s) {

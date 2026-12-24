@@ -509,6 +509,10 @@ export function withdrawEmbeddedPiSteer(refs: readonly object[]): EmbeddedSteerW
   return handle.unsteer(refs);
 }
 
+export function getSteeredMessageRunId(ref: object): string | undefined {
+  return STEER_OWNERS.get(ref)?.runId;
+}
+
 /**
  * Inject an already-canonical message into an active run. This is used for
  * typed system entries, whose provenance and playerOneSystem metadata must be

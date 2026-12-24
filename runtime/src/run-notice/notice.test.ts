@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { SYSTEM_ENTRY_TYPE_VALUES } from "../sessions/system-entry.js";
 import { RUN_RESULT_SYSTEM_ENTRY_TYPE, runNoticeExpiredDelivery, runResultDelivery } from "./notice.js";
+import { readRunResult } from "./payload.js";
 
 /**
  * A run's result reaches its session as a typed system turn through the
@@ -107,5 +108,19 @@ describe("a URL that expired with no result, as the notice its session gets", ()
       refusedPost: true,
     });
     expect(textOf(refused)).toContain("A post did reach it, but it was refused, so no result was delivered.");
+  });
+});
+
+describe("a posted label with spaces", () => {
+  it("reaches the notice hyphenated, as one token", () => {
+    const read = readRunResult({ status: "fail", check: "tsgo check", rc: 2 });
+    if (!read.ok) {
+      throw new Error(read.error);
+    }
+    const posted = runResultDelivery({ endpointId: "whk_def", sessionKey: "agent:main:main", result: read.result });
+    const text = posted.input.kind === "system" ? posted.input.text : "";
+    expect(text).toContain("it failed (tsgo-check, exit code 2)");
+    expect(text).not.toContain("tsgo check");
+    expect(posted.input.kind === "system" ? posted.input.data?.uiMessage : undefined).toBe("Run fail: tsgo-check");
   });
 });

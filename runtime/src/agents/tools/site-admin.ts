@@ -240,7 +240,7 @@ const SiteAdminInput = {
           type: ["array", "null"],
           items: { type: "string" },
           description:
-            "Canonical agent:<id>:subagent:<id> session keys that this agent's outside turns (webhooks, cron, email, contacts) may message, or null to clear the per-agent override. Must be its own update_agent call and always requires operator approval on a confirm card (never written directly).",
+            "The agent's list of chats that outside messages can reach: canonical agent:<id>:subagent:<id> session keys it may message when an outside turn starts it (a webhook, an email, a contact, another person's phone call, another Arc instance, or a scheduled job one of those set or whose maker isn't recorded; an API app's turn is held to its own session tree), or null to clear the per-agent list. Must be its own update_agent call and always requires operator approval on a confirm card (never written directly).",
         },
         trustedRelayHooks: {
           type: ["array", "null"],

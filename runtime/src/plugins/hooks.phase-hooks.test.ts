@@ -108,6 +108,8 @@ describe("phase hooks merger", () => {
         prependSystemContext: "prepend A",
         appendSystemContext: "append A",
         appendFinalSystemContext: "final A",
+        appendTrailingModelContext: "rules A",
+        appendTrailingQuotedContext: "quoted A",
       }),
       10,
     );
@@ -119,6 +121,8 @@ describe("phase hooks merger", () => {
         prependSystemContext: "prepend B",
         appendSystemContext: "append B",
         appendFinalSystemContext: "final B",
+        appendTrailingModelContext: "rules B",
+        appendTrailingQuotedContext: "quoted B",
       }),
       1,
     );
@@ -129,6 +133,8 @@ describe("phase hooks merger", () => {
     expect(result?.prependSystemContext).toBe("prepend A\n\nprepend B");
     expect(result?.appendSystemContext).toBe("append A\n\nappend B");
     expect(result?.appendFinalSystemContext).toBe("final A\n\nfinal B");
+    expect(result?.appendTrailingModelContext).toBe("rules A\n\nrules B");
+    expect(result?.appendTrailingQuotedContext).toBe("quoted A\n\nquoted B");
   });
 
   it("targets prompt output by exact loaded plugin identity", async () => {

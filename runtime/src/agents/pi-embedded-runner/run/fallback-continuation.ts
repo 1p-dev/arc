@@ -10,8 +10,11 @@ import {
 import { textFromUnknown } from "../../../shared/unknown-text.js";
 import type { ModelFallbackTransition } from "../../model-fallback.js";
 import { isFailedAssistantMessage } from "../../session-transcript-repair.js";
+import { stripSystemMessagePrefix } from "../../system-message-context.js";
 import { continueAgentRun } from "./continue-agent-run.js";
+import { TurnContinuationError } from "./continued-turn-error.js";
 import { noteRunFallbackEntry } from "./fallback-entry-ledger.js";
+import { SYSTEM_ENTRY_TOOLS_UNAVAILABLE_MODEL_NOTICE } from "./input-system-entry.js";
 
 function formatModelRef(provider: string, model: string): string {
   return [provider.trim(), model.trim()].filter(Boolean).join("/");
@@ -24,7 +27,8 @@ function asMessageRecord(message: unknown): Record<string, unknown> | undefined 
 }
 
 function isCompletedAssistantBoundary(message: Record<string, unknown> | undefined): boolean {
-  if (message?.role !== "assistant") {
+  // A failed reply, or one cut off while still thinking, is no reply: the turn before it is still open.
+  if (message?.role !== "assistant" || isFailedAssistantMessage(message)) {
     return false;
   }
   return !["error", "aborted", "toolUse"].includes(textFromUnknown(message.stopReason ?? ""));
@@ -130,19 +134,59 @@ function hasActionableCurrentTurn(params: {
   messages: readonly unknown[];
   fallbackEntryIdempotencyKey?: string;
 }): boolean {
-  const records = params.messages.map(asMessageRecord);
   const fallbackKeyBase = fallbackEntryKeyBase(params.fallbackEntryIdempotencyKey);
-  let segmentStart = 0;
-  for (let index = records.length - 1; index >= 0; index -= 1) {
-    if (isCompletedAssistantBoundary(records[index])) {
-      segmentStart = index + 1;
-      break;
-    }
-  }
-  return records.some(
-    (message, index) =>
-      index >= segmentStart && !isFallbackTransitionEntry(message, fallbackKeyBase) && isActionableTurnInput(message),
+  return currentSegment(params.messages).some(
+    (message) => !isFallbackTransitionEntry(message, fallbackKeyBase) && isActionableTurnInput(message),
   );
+}
+
+/** The rows after the last finished reply. */
+function currentSegment(messages: readonly unknown[]): Array<Record<string, unknown> | undefined> {
+  const records = messages.map(asMessageRecord);
+  return records.slice(records.findLastIndex(isCompletedAssistantBoundary) + 1);
+}
+
+/**
+ * Whether a row the model is about to get holds the run's own prompt under another row's name. A reload drops the
+ * types of the platform's rows, and for some providers joins neighbouring user rows into one that keeps only the later
+ * row's stamp and key: a prompt with a fallback entry behind it then reads as that entry. The stored rows are each still
+ * their own, so they say what the prompt is: an untyped row, or the typed entry the turn was started with. Joining keeps
+ * the blocks apart, so the prompt is in the request when its own blocks are, whole.
+ */
+function carriesStoredPrompt(messages: readonly unknown[], stored: StoredTurn): boolean {
+  const prompts = currentSegment(stored.messages).filter(
+    (message) =>
+      message?.role === "user" &&
+      (!normalizeSystemEntryMeta(message.playerOneSystem) ||
+        (typeof message.idempotencyKey === "string" && stored.inputKeys?.includes(message.idempotencyKey) === true)),
+  );
+  const rows = currentSegment(messages)
+    .filter((message) => message?.role === "user")
+    .map((message) => new Set(textBlocks(message?.content)));
+  return prompts.some((prompt) => {
+    const words = textBlocks(prompt?.content);
+    return words.length > 0 && rows.some((row) => words.every((text) => row.has(text)));
+  });
+}
+
+/** The session's own record of the turn, which keeps what a reload takes off the rows the model gets. */
+export type StoredTurn = {
+  messages: readonly unknown[];
+  /** The keys of the typed entries the turn was started with (a timer's callback, the operator's answer). */
+  inputKeys?: readonly string[];
+};
+
+/** A row's text blocks without what the platform puts around an entry's own words, in storage or for the model. */
+function textBlocks(content: unknown): string[] {
+  const blocks = typeof content === "string" ? [content] : Array.isArray(content) ? content : [];
+  return blocks.flatMap((block) => {
+    const text = typeof block === "string" ? block : asMessageRecord(block)?.text;
+    const words =
+      typeof text === "string"
+        ? stripSystemMessagePrefix(text.replace(SYSTEM_ENTRY_TOOLS_UNAVAILABLE_MODEL_NOTICE, "")).trim()
+        : "";
+    return words ? [words] : [];
+  });
 }
 
 export function stripTrailingFailedAssistantMessages(session: AgentSession): void {
@@ -507,6 +551,7 @@ export async function continueFailedTurn(
   fallbackEntryIdempotencyKey?: string,
   /** The attempt's abort signal: once it aborts, a steer left queued does not start another call. */
   runAbortSignal?: AbortSignal,
+  stored: StoredTurn = { messages: [] },
 ): Promise<void> {
   stripTrailingFailedAssistantMessages(session);
   const messages = session.agent.state.messages;
@@ -527,9 +572,9 @@ export async function continueFailedTurn(
     !hasFallbackEntry ||
     messages.length === 0 ||
     asMessageRecord(messages.at(-1))?.role === "assistant" ||
-    !hasActionableCurrentTurn({ messages, fallbackEntryIdempotencyKey })
+    !(hasActionableCurrentTurn({ messages, fallbackEntryIdempotencyKey }) || carriesStoredPrompt(messages, stored))
   ) {
-    throw new Error(
+    throw new TurnContinuationError(
       fallbackEntryIdempotencyKey
         ? "Fallback continuation requires its typed system entry and an actionable current turn"
         : "Failed-turn continuation requires an actionable current turn",

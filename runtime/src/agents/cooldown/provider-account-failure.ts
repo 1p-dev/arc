@@ -17,7 +17,10 @@ import { markProfileUsageCooldown } from "../auth-profiles/usage.js";
 import { isVirtualAccountCredential } from "../auth-profiles/virtual-account-fields.js";
 import { describeFailoverError, providerRefusalCode } from "../failover-error.js";
 import { classifyFailoverReason, type FailoverReason } from "../pi-embedded-helpers.js";
-import { isTransientNetworkOrStreamDropMessage } from "../pi-embedded-helpers/failover-matches.js";
+import {
+  isConcurrencyLimitMessage,
+  isTransientNetworkOrStreamDropMessage,
+} from "../pi-embedded-helpers/failover-matches.js";
 import { OutboundTransportError } from "../providers/outbound-transport.js";
 import {
   getVirtualAccountAdapter,
@@ -45,6 +48,11 @@ export type ProviderAccountFailureVerdict = {
   transientRetryable?: boolean;
   /** Epoch ms when a recorded per-model or provider-stated cooldown expires, when known. */
   cooldownUntil?: number;
+  /**
+   * Epoch ms until which the router rests this account after a provider overload. Nothing is recorded on the account:
+   * this run leaves it for another one, a user's pin included, and the next turn starts from it again.
+   */
+  routerPausedUntil?: number;
 };
 
 export type ProviderAccountFailureReporterParams = {
@@ -121,6 +129,14 @@ export const providerAccountFailureTesting = {
   },
 };
 
+/**
+ * The account refused because it has too many requests open. It is busy, not used up: nothing is recorded against it, and
+ * another account can serve the request now.
+ */
+export function isBusyAccountRefusal(failoverReason: FailoverReason | null, message: string): boolean {
+  return failoverReason === "rate_limit" && isConcurrencyLimitMessage(message);
+}
+
 /** Classify a provider failure without mutating account state. */
 export function classifyProviderAccountFailure(error: unknown): ProviderAccountFailureVerdict {
   const { reason, message, code } = describeFailoverError(error);
@@ -147,7 +163,10 @@ export function classifyProviderAccountFailure(error: unknown): ProviderAccountF
       // never asked. Deliberately keyed on the canon column pair and not on the
       // failover reason outright, so the transient-throttle exception (a
       // `rate_limit` whose message is a provider throttle) keeps its answer.
-      rotatesWithoutBenching(failoverReason),
+      rotatesWithoutBenching(failoverReason) ||
+      // A compaction has no other way on from a busy account: it is cancelled
+      // when its account refuses and no other is tried.
+      isBusyAccountRefusal(failoverReason, message),
     genuineRateLimit,
     message,
   };
@@ -431,7 +450,10 @@ async function recordProviderAccountFailure(
             shouldRotate: true,
             genuineRateLimit: false,
             message,
-            transientRetryable: true,
+            // An account the router is resting would only refuse again, so it gets no second try in place.
+            ...(classified.pausedUntil === undefined
+              ? { transientRetryable: true }
+              : { routerPausedUntil: classified.pausedUntil }),
           };
         }
       }
@@ -476,6 +498,16 @@ async function recordProviderAccountFailure(
           genuineRateLimit: false,
           message,
           cooldownUntil: routerClass.retryAt,
+        };
+      }
+      if (routerClass?.kind === "upstream_overloaded") {
+        return {
+          failoverReason: "overloaded",
+          profileFailureReason: null,
+          shouldRotate: true,
+          genuineRateLimit: false,
+          message,
+          routerPausedUntil: routerClass.pausedUntil,
         };
       }
       if (routerClass?.kind === "key_concurrency_throttle") {

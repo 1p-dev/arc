@@ -141,7 +141,7 @@ export function createSearchQueryTool(agentId: string, options: SearchQueryToolO
           ...(hits.some((hit) => typeof hit.untrusted_text === "string") ? { notice: UNTRUSTED_CHAT_NOTICE } : {}),
           query: result.query,
           processingTimeMs: result.processingTimeMs,
-          estimatedTotalHits: result.estimatedTotalHits,
+          estimatedTotalHits: hits.length,
         });
       } catch (error) {
         return err("search_query_failed", (error as Error).message);

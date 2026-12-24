@@ -609,5 +609,24 @@ describe("Commit 8: per-chat explicit runOn harness pick at start (no mid-chat m
       __nativeSessionTarget: true,
     });
     expect((forged.details as { status?: string }).status).toBe("error");
+
+    // A read-only harness agent is refused on teammate runOn: "arc" without creating a chat or delivering a turn.
+    await setAgentHarness({ ...defaultAgentHarnessRow("coder-a", "claude"), readOnly: true });
+    delivered.length = 0;
+    const roRes = await tool.execute("tc-ro-arc", {
+      action: "start",
+      agentId: "coder-a",
+      title: "Read-only Arc start",
+      message: "Try on Arc",
+      project: project.id,
+      runOn: "arc",
+    });
+    const roDetails = roRes.details as { status?: string; sessionKey?: string; error?: string };
+    expect(roDetails.status).toBe("error");
+    expect(roDetails.sessionKey).toBeUndefined();
+    expect(roDetails.error).toContain("change nothing");
+    expect(roDetails.error).toContain("Claude Code");
+    expect(roDetails.error).toContain("Its folder");
+    expect(delivered).toEqual([]);
   });
 });

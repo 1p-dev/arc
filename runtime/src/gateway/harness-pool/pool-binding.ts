@@ -362,13 +362,12 @@ export function resolveHarnessBoundPool(
   };
 }
 
-/** Update a harness's Mode 1 (`poolId`, `routingProfile`) or Mode 2 (`defaultMachineId`) binding. */
+/** Update a harness's Mode 1 (`poolId`, `routingProfile`) or Mode 2 (`quotaHoldPercent`) binding. */
 export function writeHarnessBinding(
   harness: string,
   patch: {
     poolId?: string | null;
     routingProfile?: string | null;
-    defaultMachineId?: string | null;
     quotaHoldPercent?: number | null;
   },
   deps: Pick<HarnessBoundPoolDeps, "readRecord" | "readRecordStrict" | "writeRecord"> = {},
@@ -393,6 +392,7 @@ export function writeHarnessBinding(
     ...(current?.connectors ? { connectors: current.connectors } : {}),
     ...(current?.poolId ? { poolId: current.poolId } : {}),
     ...(current?.routingProfile ? { routingProfile: current.routingProfile } : {}),
+    // Preserve any legacy stored defaultMachineId untouched and unread; do not mutate or delete it.
     ...(current?.defaultMachineId ? { defaultMachineId: current.defaultMachineId } : {}),
     ...(current?.quotaHoldPercent !== undefined ? { quotaHoldPercent: current.quotaHoldPercent } : {}),
   };
@@ -409,13 +409,6 @@ export function writeHarnessBinding(
       delete next.routingProfile;
     } else if (patch.routingProfile !== undefined) {
       next.routingProfile = patch.routingProfile.trim();
-    }
-  }
-  if ("defaultMachineId" in patch) {
-    if (patch.defaultMachineId === null || patch.defaultMachineId === "") {
-      delete next.defaultMachineId;
-    } else if (patch.defaultMachineId !== undefined) {
-      next.defaultMachineId = patch.defaultMachineId.trim();
     }
   }
   if ("quotaHoldPercent" in patch) {

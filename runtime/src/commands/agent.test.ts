@@ -992,6 +992,17 @@ describe("agentCommand", () => {
       });
     }
 
+    it("sets the model and the account an operator names in an ordinary chat", async () => {
+      const { saved } = await runDirectiveCase({ message: "/model openai/gpt-6.2-sol@openai:default" });
+
+      expect(saved).toMatchObject({
+        providerOverride: "openai",
+        modelOverride: "gpt-6.2-sol",
+        authProfileOverride: "openai:default",
+        authProfileOverrideSource: "user",
+      });
+    });
+
     it.each([
       ["mid-sentence relayed error prose", SMOKING_GUN_PROSE],
       ["standalone line-start /model", "/model openai/gpt-6.2-sol@openai:default"],

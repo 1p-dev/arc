@@ -81,6 +81,18 @@ export function normalizeOutsideRelayTargetsRequestChange(
 }
 
 /**
+ * Who reaches a chat on the list, as the end of the card's sentence: every outside start the team-chat fence reads
+ * the list for (`team-chat/target.ts`). An app on the API is held to its own session tree and never reads the list,
+ * and the operator's own phone call is inside once its PIN is confirmed.
+ */
+function whenOutsideStarts(subjectIs: string): string {
+  return (
+    `when ${subjectIs} started by a webhook, an email, a contact, another person's phone call, another Arc instance, ` +
+    "or a scheduled job that one of them set or whose maker isn't recorded"
+  );
+}
+
+/**
  * What approving lets the target agent do, as the end of
  * "Mai asks to let Local Lead <this>" (or "Local Lead asks to <this>").
  * Names the exact target sessions and what outside turns could then reach.
@@ -89,16 +101,16 @@ export function describeOutsideRelayTargetsChangeAsked(change: OutsideRelayTarge
   if (change.targets === null) {
     if (change.inheritedDefaults && change.inheritedDefaults.length > 0) {
       return (
-        `clear its own outside relay targets and fall back to the site default (${list(change.inheritedDefaults)}), ` +
-        "allowing outside turns (webhooks, cron, email, contacts) to message those sessions"
+        `clear its own list of chats that outside messages can reach and use the site default (${list(change.inheritedDefaults)}), ` +
+        `so it can message those chats ${whenOutsideStarts("it is")}`
       );
     }
-    return "clear its outside relay targets so outside turns (webhooks, cron, email, contacts) can no longer message configured relay targets";
+    return `clear its list of chats that outside messages can reach, so it can no longer message them ${whenOutsideStarts("it is")}`;
   }
   if (change.targets.length === 0) {
-    return "block outside turns (webhooks, cron, email, contacts) from messaging any configured relay target";
+    return `empty its list of chats that outside messages can reach, so it can't message any chat on it or on the site default list ${whenOutsideStarts("it is")}`;
   }
-  return `allow outside turns (webhooks, cron, email, contacts) to message ${list(change.targets)}`;
+  return `message ${list(change.targets)} ${whenOutsideStarts("it is")}`;
 }
 
 /** What the asking agent is told once the card is settled; `self` when it asked for itself. */
@@ -108,16 +120,17 @@ export function describeOutsideRelayTargetsRequestOutcome(
   status: "approved" | "denied" | "expired",
 ): string {
   const who = parties.self ? "you" : parties.target;
+  const whose = parties.self ? "your" : `${parties.target}'s`;
   const asked = describeOutsideRelayTargetsChangeAsked(change);
   switch (status) {
     case "approved":
       if (change.targets === null) {
-        return `The operator approved your request: ${who}'s per-agent outsideRelayTargets override was cleared. Continue the task.`;
+        return `The operator approved your request: ${whose} own list of chats that outside messages can reach (outsideRelayTargets) was cleared. Continue the task.`;
       }
       if (change.targets.length === 0) {
-        return `The operator approved your request: ${who}'s outsideRelayTargets is now empty, blocking configured outside relay targets. Continue the task.`;
+        return `The operator approved your request: ${whose} list of chats that outside messages can reach (outsideRelayTargets) is now empty, blocking the site default list too. Continue the task.`;
       }
-      return `The operator approved your request: ${who}'s outside turns can now message ${list(change.targets)}. Continue the task.`;
+      return `The operator approved your request: ${whenOutsideStarts(parties.self ? "you are" : `${parties.target} is`)}, ${parties.self ? "you" : "it"} can now message ${list(change.targets)}. Continue the task.`;
     case "denied":
       return `The operator said no to letting ${who} ${asked}. Nothing changed. Continue the task without it.`;
     case "expired":

@@ -98,4 +98,21 @@ describe("resolveModelAuthLabel", () => {
 
     expect(label).toBe("oauth (anthropic:oauth)");
   });
+
+  it("keeps only the sign-in type when the account is hidden", () => {
+    resolveAuthProfileOrderMock.mockReturnValue(["acme:main"]);
+    resolveAuthProfileDisplayLabelMock.mockReturnValue("acme:main");
+    for (const [type, expected] of [
+      ["oauth", "oauth"],
+      ["token", "token"],
+      ["api_key", "api-key"],
+      ["machine", "sign-in on a computer"],
+    ]) {
+      ensureAuthProfileStoreMock.mockReturnValue({
+        version: 1,
+        profiles: { "acme:main": { type, provider: "acme" } },
+      } as never);
+      expect(resolveModelAuthLabel({ provider: "acme", cfg: {}, hideAccount: true })).toBe(expected);
+    }
+  });
 });

@@ -367,6 +367,91 @@ describe("resolveSessionStartTarget: ordinary, arc, and machine-signed-in refusa
   });
 });
 
+describe("resolveSessionStartTarget: a routing entry that names an account", () => {
+  const CODEX_ENTRY = "openai-codex/gpt-5.3-codex@openai-codex:plan[harness=codex]";
+  const NEXT_ENTRY = "openai-codex/gpt-5.3-codex[harness=codex]";
+  const store = () => makeStore({ "anthropic:plan": PLAN_ANTHROPIC, "openai-codex:plan": PLAN_CODEX });
+
+  function writeWorkPool(agentId: string) {
+    writeAccountPool({
+      id: "work",
+      name: "Work",
+      isDefault: false,
+      accountOrder: ["anthropic:plan", "openai-codex:plan"],
+      strategy: { kind: "inherit" },
+    });
+    writeAgentPool(agentId, "work");
+  }
+
+  async function decide(agentId: string, routingEntries: string[]) {
+    return await resolveSessionStartTarget({
+      agentId,
+      cfg: {},
+      poolScope: { agentId },
+      store: store(),
+      routingEntries,
+    });
+  }
+
+  it("refuses the start when it moves a harness agent to another harness, and tries no later entry", async () => {
+    await setAgentHarness(defaultAgentHarnessRow("pc-claude", "claude"));
+    writeWorkPool("pc-claude");
+    const decided = await decide("pc-claude", [CODEX_ENTRY, NEXT_ENTRY]);
+    expect(decided).toMatchObject({ kind: "refused", code: "entry_account_not_held" });
+    if (decided.kind === "refused") {
+      expect(decided.error).toContain(`The routing entry ${NEXT_ENTRY} moves pc-claude to Codex and names an account`);
+      expect(decided.error).not.toContain("openai-codex:plan");
+      expect(decided.error).toContain(
+        "Take the account out of the entry, or keep pc-claude on Arc (harness=arc) or on Claude Code (harness=claude).",
+      );
+    }
+  });
+
+  it("refuses the start when the entry names its model without a provider", async () => {
+    await setAgentHarness(defaultAgentHarnessRow("pc-claude", "claude"));
+    writeWorkPool("pc-claude");
+    const bare = "gpt-5.3-codex@openai-codex:plan[harness=codex]";
+    expect(await decide("pc-claude", [bare, NEXT_ENTRY])).toMatchObject({
+      kind: "refused",
+      code: "entry_account_not_held",
+      error: expect.stringContaining("The routing entry gpt-5.3-codex[harness=codex] moves"),
+    });
+  });
+
+  it("goes on to the next entry when the account of the first cannot serve", async () => {
+    await setAgentHarness(defaultAgentHarnessRow("pc-claude", "claude"));
+    writeWorkPool("pc-claude");
+    const unusable = "openai-codex/gpt-5.3-codex@openai-codex:other[harness=codex]";
+    expect(await decide("pc-claude", [unusable, NEXT_ENTRY])).toMatchObject({
+      kind: "target",
+      target: { harness: "codex" },
+      diagnostics: [{ entry: unusable, code: "pool_no_usable_account" }],
+    });
+  });
+
+  it("starts on the other harness when the entry names no account", async () => {
+    await setAgentHarness(defaultAgentHarnessRow("pc-claude", "claude"));
+    writeWorkPool("pc-claude");
+    expect(await decide("pc-claude", [NEXT_ENTRY])).toMatchObject({ kind: "target", target: { harness: "codex" } });
+  });
+
+  it("starts when the entry names an account on the agent's own harness", async () => {
+    await setAgentHarness(defaultAgentHarnessRow("pc-codex", "codex"));
+    writeWorkPool("pc-codex");
+    expect(await decide("pc-codex", [CODEX_ENTRY])).toMatchObject({
+      kind: "target",
+      target: { harness: "codex", switched: false, entryProfileId: "openai-codex:plan" },
+    });
+  });
+
+  it("keeps an ordinary agent on Arc when the entry names an account there", async () => {
+    writeWorkPool("robin");
+    expect(await decide("robin", ["openai-codex/gpt-5.3-codex@openai-codex:plan[harness=arc]"])).toEqual({
+      kind: "none",
+    });
+  });
+});
+
 describe("resolveSessionStartTarget: endpoint-to-endpoint, pool first, reach guards, consent", () => {
   it("honors a saved [harness=codex] routing entry for a Claude agent on gateway and paired computer without leaking computer.home", async () => {
     await addSidekickMachine("dev-box", "node-dev-box-0003");

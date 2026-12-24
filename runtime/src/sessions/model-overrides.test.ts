@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SessionEntry } from "../config/sessions.js";
+import { isSpawnedAccountPin } from "../config/sessions/account-pin-source.js";
 import {
   applyModelOverrideToSessionEntry,
   applyModelRefOverrideToSessionEntry,
@@ -309,5 +310,65 @@ describe("applyModelRefOverrideToSessionEntry", () => {
       expect(entry.providerOverride).toBeUndefined();
       expect(entry.modelOverride).toBeUndefined();
     }
+  });
+});
+
+describe("a spawned helper's inherited account", () => {
+  const pick = (entry: SessionEntry, spawned?: boolean) =>
+    applyModelOverrideToSessionEntry({
+      entry,
+      selection: { provider: "anthropic", model: "claude-sonnet-4-6" },
+      profileOverride: "anthropic:d1",
+      ...(spawned ? { profileOverrideSpawned: true } : {}),
+    });
+
+  it("is a user pin with the spawn's label beside it", () => {
+    const entry: SessionEntry = { sessionId: "s", updatedAt: 1 };
+    pick(entry, true);
+    expect(entry).toMatchObject({
+      authProfileOverride: "anthropic:d1",
+      authProfileOverrideSource: "user",
+      authProfileOverrideSpawned: true,
+    });
+    expect(isSpawnedAccountPin(entry)).toBe(true);
+  });
+
+  it("loses the label on any other pick, and when the account is cleared", () => {
+    const repicked: SessionEntry = { sessionId: "s", updatedAt: 1 };
+    pick(repicked, true);
+    expect(pick(repicked).updated).toBe(true);
+    expect(repicked.authProfileOverrideSpawned).toBeUndefined();
+    expect(repicked.authProfileOverrideSource).toBe("user");
+
+    const cleared: SessionEntry = { sessionId: "s", updatedAt: 1 };
+    pick(cleared, true);
+    applyModelOverrideToSessionEntry({
+      entry: cleared,
+      selection: { provider: "anthropic", model: "claude-sonnet-4-6" },
+    });
+    expect(cleared.authProfileOverride).toBeUndefined();
+    expect(cleared.authProfileOverrideSpawned).toBeUndefined();
+  });
+
+  it("never labels a placer's account, and a stale label beside one is inert", () => {
+    const placed: SessionEntry = { sessionId: "s", updatedAt: 1 };
+    applyModelOverrideToSessionEntry({
+      entry: placed,
+      selection: { provider: "anthropic", model: "claude-sonnet-4-6" },
+      profileOverride: "anthropic:d1",
+      profileOverrideSource: "auto",
+      profileOverrideSpawned: true,
+    });
+    expect(placed.authProfileOverrideSpawned).toBeUndefined();
+    // The placer writes `auto` over a row without going through this writer; the old label then counts for nothing.
+    expect(
+      isSpawnedAccountPin({
+        authProfileOverride: "anthropic:d2",
+        authProfileOverrideSource: "auto",
+        authProfileOverrideSpawned: true,
+      }),
+    ).toBe(false);
+    // A row from before the source was recorded is never read as a spawn's.
+    expect(isSpawnedAccountPin({ authProfileOverride: "anthropic:d2", authProfileOverrideSpawned: true })).toBe(false);
   });
 });

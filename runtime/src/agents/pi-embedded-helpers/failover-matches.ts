@@ -1,3 +1,4 @@
+import { isRouterUpstreamOverload } from "../providers/router-upstream-overload.js";
 import { parseVendorSuspension } from "../providers/virtual-account-adapter.js";
 /**
  * The vendor suspended this account (Google's 403 `TOS_VIOLATION`):
@@ -20,6 +21,24 @@ const PERIODIC_USAGE_LIMIT_RE =
 // limited" with no detail. Used to tell the two apart.
 const GENUINE_RATE_LIMIT_SPECIFICS_RE =
   /exceed(?:ed|s)?|reached|per[- ](?:minute|second|day|hour)|(?:requests?|tokens?)\s+per|\btpm\b|\brpm\b|\bitpm\b|\botpm\b|limit:\s*\d|retry[-_ ]?after|\bquota\b|\b\d+\s*\/\s*(?:min|sec|day|hour)/i;
+
+/**
+ * Too many requests AT ONCE on one key: "concurrency limit reached", "reached max concurrency", "too many
+ * concurrent requests". It clears as soon as another request ends, so it says nothing about the account's usage, although
+ * it carries the "reached" of a genuine limit.
+ */
+const CONCURRENCY_LIMIT_PATTERNS: readonly RegExp[] = [
+  /\bconcurrency limit (?:has been )?(?:reached|exceeded)\b/i,
+  /\bmax(?:imum)? concurrency (?:has been )?(?:reached|exceeded)\b/i,
+  /\b(?:reached|exceed(?:ed|s)?)\b[^."\n]{0,40}\bmax(?:imum)? concurrency\b/i,
+  /\btoo many (?:concurrent|simultaneous) (?:requests|connections)\b/i,
+  /\b(?:concurrent|simultaneous) (?:requests?|connections?)\b[^."\n]{0,40}\b(?:reached|exceeded)\b/i,
+  /\b(?:reached|exceed(?:ed|s)?) (?:your |the )?(?:max(?:imum)? )?(?:number of )?(?:concurrent|simultaneous) (?:requests?|connections?)\b/i,
+];
+
+/** An allowance over time or in tokens. A message that names one is a genuine limit, whatever it says of concurrency. */
+const ALLOWANCE_RE =
+  /\bquota\b|\btokens?\b|\b[tr]p[mdh]\b|\b(?:minute|hour|day|week|month)s?\b|\b(?:hourly|daily|weekly|monthly)\b|\b(?:usage|spend(?:ing)?) limits?\b/i;
 
 /**
  * The plan noun as the surfaces spell it: "your plan", "your current plan",
@@ -240,7 +259,8 @@ export function matchesFormatErrorPattern(raw: string): boolean {
 }
 
 export function isRateLimitErrorMessage(raw: string): boolean {
-  return matchesErrorPatterns(raw, ERROR_PATTERNS.rateLimit);
+  // "auth_unavailable" is a limit unless the router says the provider was overloaded.
+  return matchesErrorPatterns(raw, ERROR_PATTERNS.rateLimit) && !isRouterUpstreamOverload(raw);
 }
 
 export function isTimeoutErrorMessage(raw: string): boolean {
@@ -336,7 +356,12 @@ export function isAuthErrorMessage(raw: string): boolean {
 }
 
 export function isOverloadedErrorMessage(raw: string): boolean {
-  return matchesErrorPatterns(raw, ERROR_PATTERNS.overloaded);
+  return matchesErrorPatterns(raw, ERROR_PATTERNS.overloaded) || isRouterUpstreamOverload(raw);
+}
+
+/** The key has as many requests open as it may, and nothing else is wrong: the same request serves once one ends. */
+export function isConcurrencyLimitMessage(raw: string): boolean {
+  return CONCURRENCY_LIMIT_PATTERNS.some((pattern) => pattern.test(raw)) && !ALLOWANCE_RE.test(raw);
 }
 
 /**
@@ -354,7 +379,8 @@ export function isOverloadedErrorMessage(raw: string): boolean {
  * transient throttle.
  *
  * Also matches Anthropic's explicit "(not your usage limit)" / "temporarily
- * limiting requests" phrasings outright.
+ * limiting requests" phrasings outright, and a limit on simultaneous requests
+ * (`isConcurrencyLimitMessage`), which does say "reached".
  */
 export function isTransientProviderLimitMessage(raw: string): boolean {
   if (!raw) {
@@ -362,6 +388,9 @@ export function isTransientProviderLimitMessage(raw: string): boolean {
   }
   const lower = raw.toLowerCase();
   if (lower.includes("not your usage limit") || lower.includes("temporarily limiting requests")) {
+    return true;
+  }
+  if (isConcurrencyLimitMessage(raw)) {
     return true;
   }
   const looksRateLimited = lower.includes("rate_limit_error") || /\brate[ _]?limit(?:ed)?\b/.test(lower);

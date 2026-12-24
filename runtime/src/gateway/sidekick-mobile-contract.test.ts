@@ -10,11 +10,13 @@
  *
  * An entry with `when` is a feature the phones use only where the gateway
  * says so (`auth.renew` behind `signIn.platformToken` on gateway-status); this
- * gateway offers every one of them, so they are held here like the rest. The
- * copy leaves out what the phones send whose gateway half has not landed on
- * main yet, and each comes back with its work: `push.declineCall` and
- * `push.register`'s `voip` (feature/sidekick-incoming-calls), and
- * `push.register`'s `liveActivity` (feature/sidekick-live-push).
+ * gateway offers every one of them, so they are held here like the rest.
+ *
+ * The copy holds everything in the phones' list. It adds one thing: the
+ * `schema` and `note` of `cron.list`, which theirs does not name. Without a
+ * schema only the method's name is checked, so keep both when the list is
+ * copied again. What the operator's Inbox answers with is held in
+ * `sidekick-mobile-contract.inbox.test.ts`.
  *
  * The protocol changes only by adding. If this fails, the change breaks
  * phones already in people's hands: keep the old shape beside the new one,

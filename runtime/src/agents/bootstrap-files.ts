@@ -71,6 +71,8 @@ export async function resolveBootstrapFilesForRun(params: {
   sessionKey?: string;
   sessionId?: string;
   agentId?: string;
+  telephonyTurn?: boolean;
+  senderIsOwner?: boolean;
   warn?: (message: string) => void;
   contextMode?: BootstrapContextMode;
   runKind?: BootstrapContextRunKind;
@@ -95,6 +97,8 @@ export async function resolveBootstrapFilesForRun(params: {
     sessionKey: params.sessionKey,
     sessionId: params.sessionId,
     agentId: params.agentId,
+    telephonyTurn: params.telephonyTurn,
+    senderIsOwner: params.senderIsOwner,
   });
   return sanitizeBootstrapFiles(updated, params.warn);
 }
@@ -105,6 +109,8 @@ export async function resolveBootstrapContextForRun(params: {
   sessionKey?: string;
   sessionId?: string;
   agentId?: string;
+  telephonyTurn?: boolean;
+  senderIsOwner?: boolean;
   warn?: (message: string) => void;
   contextMode?: BootstrapContextMode;
   runKind?: BootstrapContextRunKind;

@@ -2,6 +2,7 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { AgentSession } from "@earendil-works/pi-coding-agent/core/agent-session";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { buildSystemEntryMessage } from "../../../sessions/system-entry.js";
 import type { ModelFallbackTransition } from "../../model-fallback.js";
 import { validateAnthropicTurns, validateGeminiTurns } from "../../pi-embedded-helpers.js";
 import { prepareSystemMessagesForModel } from "../../system-message-context.js";
@@ -647,6 +648,94 @@ describe("fallback continuation", () => {
       ["a platform note", [{ ...prompt, provenance: { kind: "internal_system" } }]],
     ])("refuses to continue on %s", async (_what, messages) => {
       await expect(continueWith(messages)).rejects.toThrow("an actionable current turn");
+    });
+  });
+
+  describe("a prompt joined with the fallback entry behind it", () => {
+    const heartbeat = { kind: "internal_system", sourceChannel: "heartbeat", sourceTool: "sentry.heartbeat" };
+    /** The rows a reload hands the next model, joined as Anthropic's are, and the new candidate's entry. */
+    const reload = (prompt: AgentMessage | undefined, first: Partial<typeof transition> = {}) => {
+      const harness = createHarness(prompt ? [prompt] : []);
+      appendFallbackTransitionSystemEntry({
+        session: harness.session,
+        sessionManager: harness.sessionManager,
+        transition: { ...transition, ...first },
+        runId: "run-joined",
+        resumeFailedTurn: true,
+      });
+      const stored = [...harness.getAgentMessages()];
+      harness.session.agent.state.messages = validateAnthropicTurns(prepareSystemMessagesForModel(stored));
+      expect(harness.getAgentMessages()).toHaveLength(1);
+      const entry = appendFallbackTransitionSystemEntry({
+        session: harness.session,
+        sessionManager: harness.sessionManager,
+        transition: { ...transition, attempt: transition.attempt + 1 },
+        runId: "run-joined",
+        resumeFailedTurn: true,
+      });
+      return {
+        harness,
+        stored,
+        entry,
+        go: (messages: unknown[], inputKeys?: string[]) =>
+          continueFailedTurn(harness.session, entry.idempotencyKey, undefined, {
+            messages,
+            ...(inputKeys ? { inputKeys } : {}),
+          }),
+      };
+    };
+
+    it.each([
+      ["a person's message", userMessage],
+      ["a heartbeat's prompt", { ...userMessage, provenance: heartbeat } as unknown as AgentMessage],
+    ])("continues, as the request holds %s", async (_name, prompt) => {
+      const { harness, stored, go } = reload(prompt);
+      await go(stored);
+      expect(harness.continueRun).toHaveBeenCalledOnce();
+    });
+
+    it("continues a turn a typed entry started, by that entry's key alone", async () => {
+      const callback = buildSystemEntryMessage({
+        type: "timer-callback",
+        text: "Check the oven.",
+        idempotencyKey: "timer:1",
+      }) as unknown as AgentMessage;
+      const own = reload(callback);
+      await own.go(own.stored, ["timer:1"]);
+      expect(own.harness.continueRun).toHaveBeenCalledOnce();
+
+      const other = reload(callback);
+      await expect(other.go(other.stored, ["timer:2"])).rejects.toThrow("an actionable current turn");
+    });
+
+    it("continues after a reply that was cut off while still thinking", async () => {
+      const { harness, stored, go } = reload(userMessage);
+      const cutOff = { role: "assistant", content: [{ type: "thinking", thinking: "Let me" }], stopReason: "length" };
+      await go([...stored, cutOff]);
+      expect(harness.continueRun).toHaveBeenCalledOnce();
+    });
+
+    it("doesn't find a short prompt in the fallback entry's own words", async () => {
+      const { harness, go } = reload(undefined, { toProvider: "xai", toModel: "grok-4.5" });
+      await expect(go([{ ...userMessage, content: "ok" }])).rejects.toThrow("an actionable current turn");
+      expect(harness.continueRun).not.toHaveBeenCalled();
+    });
+
+    it("refuses when only fallback entries are stored", async () => {
+      const { stored, go } = reload(undefined);
+      await expect(go(stored)).rejects.toThrow("an actionable current turn");
+    });
+
+    it("refuses when the stored prompt isn't in the request", async () => {
+      const { harness, go } = reload(undefined);
+      await expect(go([userMessage])).rejects.toThrow("an actionable current turn");
+      expect(harness.continueRun).not.toHaveBeenCalled();
+    });
+
+    it("refuses on a prompt an earlier turn has answered", async () => {
+      const { stored, go } = reload(undefined);
+      const answered = { role: "assistant", content: [{ type: "text", text: "Done." }], stopReason: "stop" };
+      await expect(go([userMessage, answered, ...stored])).rejects.toThrow("an actionable current turn");
     });
   });
 

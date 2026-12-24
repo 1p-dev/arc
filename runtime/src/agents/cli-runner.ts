@@ -38,6 +38,7 @@ import {
 } from "./cli-runner/helpers.js";
 import { buildDiskSafeguardBlockedRunResult, checkDiskSafeguardAdmission } from "./disk-safeguard.js";
 import { FailoverError, resolveFailoverStatus } from "./failover-error.js";
+import { assertAgentMayRunOnArc } from "./harness-permissions/index.js";
 import {
   classifyFailoverReason,
   isFailoverErrorMessage,
@@ -104,6 +105,11 @@ export async function runCliAgent(params: {
 }): Promise<EmbeddedPiRunResult> {
   const started = Date.now();
   params.abortSignal?.throwIfAborted();
+  await assertAgentMayRunOnArc({
+    agentId: params.agentId,
+    sessionKey: params.sessionKey,
+    config: params.config,
+  });
   const workspaceResolution = resolveRunWorkspaceDir({
     workspaceDir: params.workspaceDir,
     sessionKey: params.sessionKey,

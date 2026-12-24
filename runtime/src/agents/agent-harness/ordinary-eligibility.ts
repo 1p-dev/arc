@@ -27,6 +27,7 @@ import { resolveToolProfilePolicy } from "../tool-policy-shared.js";
 import { mergeAlsoAllowPolicy } from "../tool-policy.js";
 import { readAgentToolPolicySync } from "../tools/policy/allowlist.js";
 import { readHarnessAgentState } from "./execution-kind.js";
+import { hasOrdinaryHarnessComputerConsent, ordinaryHarnessNeedsComputerReach } from "./ordinary-computer-consent.js";
 
 const REQUIRED_GATEWAY_SHELL_AND_FILE_TOOLS = ["exec", "read", "write", "edit"] as const;
 
@@ -153,12 +154,15 @@ export function checkOrdinaryAgentGatewayEligibility(
 /**
  * Whether an ordinary agent is allowed to hold a live harness session on the
  * given harness and place, requiring a readable `agent_harness` table (so a
- * dropped/unreadable table always fails closed).
+ * dropped/unreadable table always fails closed). When running on a paired
+ * computer with a harness that has no folder sandbox, also requires active
+ * operator consent for `(agentId, nodeId)`.
  */
 export function isOrdinaryAgentAuthorizedForHarnessTarget(params: {
   agentId: string;
   harness: HarnessId;
   placeKind: "gateway" | "sidekick";
+  nodeId?: string;
   cfg?: PlayerOneConfig;
 }): boolean {
   if (readHarnessAgentState(params.agentId) !== "ordinary") {
@@ -168,6 +172,12 @@ export function isOrdinaryAgentAuthorizedForHarnessTarget(params: {
   const sidekickMachineSignIn = params.placeKind === "sidekick" && isMachineSignedInHarness(params.harness);
   if (!gatewayEndpoint && !sidekickMachineSignIn) {
     return false;
+  }
+  if (params.placeKind === "sidekick" && ordinaryHarnessNeedsComputerReach(params.harness)) {
+    const nodeId = params.nodeId?.trim();
+    if (!nodeId || !hasOrdinaryHarnessComputerConsent({ agentId: params.agentId, nodeId })) {
+      return false;
+    }
   }
   const cfg = params.cfg ?? loadConfig();
   return checkOrdinaryAgentGatewayEligibility(params.agentId, cfg).ok;

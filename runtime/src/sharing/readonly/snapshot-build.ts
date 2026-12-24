@@ -155,6 +155,10 @@ function otherSpeaker(
   if (kind === "other_agent") {
     return "Another agent";
   }
+  // Never the number: the copy goes to anyone who has the link.
+  if (kind === "phone_caller") {
+    return "A caller";
+  }
   return userSpeakerLabel(message);
 }
 

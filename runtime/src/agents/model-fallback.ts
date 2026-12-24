@@ -15,6 +15,7 @@ import type { ModelCapabilityGrade } from "../config/types.models.js";
 import { emitAgentEvent } from "../infra/agent-events.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { getGatewayDrainCause, isCommandLaneCancelled, isGatewayDrainingError } from "../process/command-queue.js";
+import { holdLaneForTurn } from "../process/lane-hold.js";
 import {
   candidateModelFitsThread,
   formatContextFit,
@@ -1432,7 +1433,7 @@ function resolveCooldownDecision(params: {
  */
 type SwitchQueued = WeakSet<ModelCandidate>;
 
-export async function runWithModelFallback<T>(params: {
+export type RunWithModelFallbackParams<T> = {
   cfg: PlayerOneConfig | undefined;
   provider: string;
   model: string;
@@ -1534,7 +1535,16 @@ export async function runWithModelFallback<T>(params: {
   nextRecommendedModel?: () => ModelCandidate | undefined;
   run: ModelFallbackRunFn<T>;
   onError?: ModelFallbackErrorHandler;
-}): Promise<ModelFallbackRunResult<T>> {
+};
+
+/** Run a turn on its model, then on the next ones. Its session's lane is kept for it until the walk ends. */
+export async function runWithModelFallback<T>(
+  params: RunWithModelFallbackParams<T>,
+): Promise<ModelFallbackRunResult<T>> {
+  return await holdLaneForTurn(() => walkModelFallback(params));
+}
+
+async function walkModelFallback<T>(params: RunWithModelFallbackParams<T>): Promise<ModelFallbackRunResult<T>> {
   // The candidates are judged against one accounts store, however many there are (whole-scan audit, row 3): the
   // scope covers only this synchronous part, and the walk below keeps the store it was given, as it always did.
   const { authStore, candidates, notRoutablePassedOver, notRoutableCandidates } = withAuthProfileStoreReadScope(() => {

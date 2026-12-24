@@ -196,7 +196,9 @@ describe("site_admin update_agent outsideRelayTargets requires operator confirm 
     // The card names the target agent, the target session, and what outside turns could then reach.
     expect(res.question).toContain("local-lead");
     expect(res.question).toContain(TARGET_LEAD);
-    expect(res.question).toContain("outside turns (webhooks, cron, email, contacts)");
+    expect(res.question).toContain(
+      "when it is started by a webhook, an email, a contact, another person's phone call, another Arc instance, or a scheduled job that one of them set or whose maker isn't recorded",
+    );
     // Nothing written to disk before the operator approves.
     expect(persisted().agents.list.find((a: any) => a.id === "local-lead").outsideRelayTargets).toBeUndefined();
     // Passive card appended immediately (non-blocking).

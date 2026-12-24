@@ -25,6 +25,7 @@ import {
   MAX_MACHINE_QUOTA_HOLD_PERCENT,
   normalizeQuotaHoldPercent,
 } from "../../canon/harnesses/quota-hold.js";
+import { HARNESS_DEFAULT_MACHINE_REMOVED_REASON } from "../../canon/permission-requests-harness-pool.js";
 import { describeHarnessPoolAccount } from "../../gateway/harness-pool/edits.js";
 import { readHarnessPoolRecord } from "../../gateway/harness-pool/list-store.js";
 import {
@@ -455,8 +456,8 @@ async function add(ctx: HarnessPoolsToolContext, agentId: string, harness: strin
 }
 
 /**
- * Global harness binding changes (`poolId`, `routingProfile`, `defaultMachineId`, `quotaHoldPercent`) alter payer,
- * routing or machine boundaries, or how much of a machine's quota starts may spend, across sessions. Direct RPC
+ * Global harness binding changes (`poolId`, `routingProfile`, `quotaHoldPercent`) alter payer,
+ * routing, or how much of a machine's quota starts may spend, across sessions. Direct RPC
  * writes require trusted operator origin, so the agent path always raises a `harness-binding` confirmation card for
  * the operator to approve.
  */
@@ -512,20 +513,6 @@ async function requestBindingChange(
     }
   }
 
-  let defaultMachineId: string | null | undefined;
-  if ("defaultMachineId" in params && params.defaultMachineId !== undefined) {
-    if (definition.transportMode !== "machine-signed-in") {
-      return err("invalid_params", `${name} runs in endpoint-routed mode and does not use defaultMachineId.`);
-    }
-    if (params.defaultMachineId === null || params.defaultMachineId === "") {
-      defaultMachineId = null;
-    } else if (typeof params.defaultMachineId === "string" && params.defaultMachineId.trim().length <= 200) {
-      defaultMachineId = params.defaultMachineId.trim();
-    } else {
-      return err("invalid_params", "defaultMachineId must be a short node id or null.");
-    }
-  }
-
   let quotaHoldPercent: number | null | undefined;
   if ("quotaHoldPercent" in params && params.quotaHoldPercent !== undefined) {
     if (definition.transportMode !== "machine-signed-in") {
@@ -558,7 +545,6 @@ async function requestBindingChange(
       ...(poolId !== undefined ? { poolId } : {}),
       ...(poolName ? { poolName } : {}),
       ...(routingProfile !== undefined ? { routingProfile } : {}),
-      ...(defaultMachineId !== undefined ? { defaultMachineId } : {}),
       ...(quotaHoldPercent !== undefined ? { quotaHoldPercent } : {}),
     },
     reason,
@@ -577,7 +563,6 @@ async function requestBindingChange(
     ...(asking.alreadyAsked ? { alreadyAsked: true } : {}),
     ...(poolId !== undefined ? { poolId } : {}),
     ...(routingProfile !== undefined ? { routingProfile } : {}),
-    ...(defaultMachineId !== undefined ? { defaultMachineId } : {}),
     ...(quotaHoldPercent !== undefined ? { quotaHoldPercent } : {}),
     note: `${asking.message} Changing ${name}'s binding requires the operator's Allow on the card in this chat. Nothing changes until they answer.`,
   });
@@ -587,15 +572,15 @@ async function requestBindingChange(
  * One of the harness's settings, set only on the operator's own message in this turn, as the page sets it only for
  * them (Frank, 25 Nov 2026: "make it an option on the harness page"): their typed message, or their harness's on
  * their authority (`run-operator-text.ts`). Anyone else's turn is refused, and told to ask them.
- * Binding changes (`poolId`, `routingProfile`, `defaultMachineId`, `quotaHoldPercent`) always raise an operator
+ * Binding changes (`poolId`, `routingProfile`, `quotaHoldPercent`) always raise an operator
  * confirmation card.
  */
 async function set(ctx: HarnessPoolsToolContext, agentId: string, harness: string, params: Record<string, unknown>) {
+  if ("defaultMachineId" in params && params.defaultMachineId !== undefined) {
+    return err("invalid_params", HARNESS_DEFAULT_MACHINE_REMOVED_REASON);
+  }
   const hasBindingPatch =
-    params.poolId !== undefined ||
-    params.routingProfile !== undefined ||
-    params.defaultMachineId !== undefined ||
-    params.quotaHoldPercent !== undefined;
+    params.poolId !== undefined || params.routingProfile !== undefined || params.quotaHoldPercent !== undefined;
   if (hasBindingPatch) {
     return await requestBindingChange(ctx, agentId, harness, params);
   }
@@ -604,7 +589,7 @@ async function set(ctx: HarnessPoolsToolContext, agentId: string, harness: strin
   if (!setting || !value) {
     return err(
       "invalid_params",
-      "set needs setting (reporting or connectors) and value (on, off, or default, which is off), or a binding field (poolId, routingProfile, defaultMachineId, quotaHoldPercent).",
+      "set needs setting (reporting or connectors) and value (on, off, or default, which is off), or a binding field (poolId, routingProfile, quotaHoldPercent).",
     );
   }
   const name = harnessDisplayName(harness);
@@ -729,11 +714,6 @@ export function createHarnessPoolsTool(ctx: HarnessPoolsToolContext = {}) {
           type: ["string", "null"],
           description:
             "set: bind a harness's routing profile id (or null to clear); raises an operator confirmation card.",
-        },
-        defaultMachineId: {
-          type: ["string", "null"],
-          description:
-            "set: bind a Mode 2 harness's default Sidekick machine id (or null to clear); raises an operator confirmation card.",
         },
         quotaHoldPercent: {
           type: ["integer", "null"],

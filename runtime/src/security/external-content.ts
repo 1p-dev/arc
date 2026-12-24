@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 
 /**
  * Security utilities for handling untrusted external content.
@@ -67,6 +67,14 @@ function resolveExternalContentMarkerId(markerId?: string): string {
   return createExternalContentMarkerId();
 }
 
+/**
+ * A marker id that depends only on what it fences (and the caller's scope), for content a tool returns: two identical
+ * answers then stay identical, so a check that compares results (loop detection) still sees them as one.
+ */
+export function deriveExternalContentMarkerId(content: string, scope = ""): string {
+  return createHash("sha256").update(scope).update("\0").update(content).digest("hex").slice(0, 16);
+}
+
 function createExternalContentStartMarker(id: string): string {
   return `<<<${EXTERNAL_CONTENT_START_NAME} id="${id}">>>`;
 }
@@ -101,6 +109,8 @@ export type ExternalContentSource =
   | "web_fetch"
   | "public_visitor"
   | "chat"
+  | "connected_app"
+  | "mcp"
   | "unknown";
 
 // Hook-origin async runs need immutable ingress provenance because routed
@@ -117,6 +127,8 @@ const EXTERNAL_SOURCE_LABELS: Record<ExternalContentSource, string> = {
   web_fetch: "Web Fetch",
   public_visitor: "A public visitor, as a sandboxed agent recorded it",
   chat: "A chat: a visitor's or an external sender's words, or a public sandboxed agent's chat",
+  connected_app: "A connected app's API answer",
+  mcp: "An MCP server's tool result",
   unknown: "External",
 };
 
@@ -236,14 +248,15 @@ function replaceMarkers(content: string): string {
   const origins: number[] = [];
   foldMarkerText(content, origins);
   const replacements: Array<{ start: number; end: number; value: string }> = [];
-  // Match markers with or without id attribute (handles both legacy and spoofed markers)
+  // Match markers with or without id attribute (handles both legacy and spoofed markers), the id's quotes escaped or
+  // not: inside JSON text they read `id=\"...\"`.
   const patterns: Array<{ regex: RegExp; value: string }> = [
     {
-      regex: /<<<\s*EXTERNAL[\s_]+UNTRUSTED[\s_]+CONTENT(?:\s+id="[^"]{1,128}")?\s*>>>/gi,
+      regex: /<<<\s*EXTERNAL[\s_]+UNTRUSTED[\s_]+CONTENT(?:\s+id=\\*"[^"]{1,128}")?\s*>>>/gi,
       value: "[[MARKER_SANITIZED]]",
     },
     {
-      regex: /<<<\s*END[\s_]+EXTERNAL[\s_]+UNTRUSTED[\s_]+CONTENT(?:\s+id="[^"]{1,128}")?\s*>>>/gi,
+      regex: /<<<\s*END[\s_]+EXTERNAL[\s_]+UNTRUSTED[\s_]+CONTENT(?:\s+id=\\*"[^"]{1,128}")?\s*>>>/gi,
       value: "[[END_MARKER_SANITIZED]]",
     },
   ];

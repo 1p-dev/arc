@@ -154,7 +154,8 @@ const QuestionsInput = {
     },
     expiresInMinutes: {
       type: "number",
-      description: "How long the question stays open. Default 1440 (24 hours).",
+      description:
+        "For ask, replace and update: how long the question stays open, counted from now. Default 1440 (24 hours) for ask; without it, replace and update leave the expiry as it is.",
     },
     hold: {
       type: "boolean",
@@ -210,6 +211,10 @@ type Input = {
   reason?: unknown;
 };
 
+/** For `close`, where filing a new entry would be no help. */
+const NOTHING_LEFT_TO_CLOSE =
+  "The operator has already read that information entry, so there is nothing left to close.";
+
 /** What to do next, in plain words, for each way an action can fail. */
 const MESSAGES: Record<string, string> = {
   not_found: "This chat has no open entry with that requestId. Use list to see this chat's own questions.",
@@ -221,6 +226,7 @@ const MESSAGES: Record<string, string> = {
     "The operator has already read that information entry, so it can no longer change. Use inform for a new one.",
   info_takes_no_choices:
     "An information entry has nothing to answer, so it takes no options or recommendation. Use ask for a question.",
+  info_takes_no_expiry: "An information entry waits for no answer, so it does not expire. Leave expiresInMinutes out.",
   already_timed_out: "That question has expired.",
   already_sent_to_channels:
     "That question has already gone to the operator's channels, so its text cannot change. Use replace to ask a new one in its place.",
@@ -411,11 +417,13 @@ async function run(
         ...(typeof input.recommendation === "string" ? { recommendation: input.recommendation } : {}),
         ...entryInputFields(input),
         ...(input.optionEffects !== undefined ? { optionEffects: input.optionEffects as Record<string, string> } : {}),
+        ...optional("expiresInMs", minutes(input.expiresInMinutes)),
       });
       return result.ok
         ? ok({
             requestId,
             ...(result.revision !== undefined ? { revision: result.revision } : {}),
+            ...(result.expiresAt ? { expiresAt: result.expiresAt } : {}),
             ...(result.warnings?.length ? { warnings: result.warnings } : {}),
           })
         : failure(result);
@@ -448,6 +456,9 @@ async function run(
         sessionKey,
         outcome: text(input.outcome),
       });
+      if (!result.ok && result.error === "already_read") {
+        return failure({ ...result, message: NOTHING_LEFT_TO_CLOSE });
+      }
       return result.ok ? ok({ requestId, status: "closed", outcome: result.outcome }) : failure(result);
     }
     case "withdraw": {

@@ -190,6 +190,7 @@ describe("the yes, kept in the credential store", () => {
     const placed = await placeAccountForAllowedModel({
       provider: "openai",
       kind: "embedding",
+      rowPhrase: "pay_per_use",
       via: "model-allow",
       agentDir,
     });

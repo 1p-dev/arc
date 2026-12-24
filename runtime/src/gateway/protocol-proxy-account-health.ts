@@ -139,7 +139,11 @@ export async function reportTranslatedProxyFailure(params: {
           profileId,
           verdict.cooldownUntil && verdict.cooldownUntil > now ? { until: verdict.cooldownUntil } : undefined,
         );
-      } else if (verdict.shouldRotate) {
+      } else if (
+        verdict.shouldRotate &&
+        // Rested by its router after a provider overload: a harness set to wait stays on it, as at a limit.
+        !(verdict.routerPausedUntil !== undefined && params.servingPool?.limitMet(profileId, undefined))
+      ) {
         params.servingPool?.accountRefused(profileId);
       }
       return;

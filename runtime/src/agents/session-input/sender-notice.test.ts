@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { resolveSystemEntryToolDisable } from "../../engram/runtime-policy.js";
+import { readRunResult } from "../../run-notice/payload.js";
+import type { MessageOrigin } from "../../sessions/message-origin.js";
 import { INBOUND_SYSTEM_ENTRY_TYPE_VALUES } from "../../sessions/system-entry.js";
+import type { ScheduledJobMakers } from "../../sessions/turn-scheduled-jobs.js";
 import { SENDER_NOTICE_ENTRY_TYPE, runNoticeFailureLeadNotice, senderNoticeFor } from "./sender-notice.js";
 import type { QueuedSessionInput } from "./types.js";
 
@@ -91,7 +94,14 @@ describe("the word a teammate's sender gets when its message was dropped (T-1206
 
 describe("the word a session's lead gets when a run notice is dropped (T-1201)", () => {
   function droppedRunNotice(
-    overrides: { lastError?: string; data?: Record<string, unknown>; sessionKey?: string } = {},
+    overrides: {
+      lastError?: string;
+      data?: Record<string, unknown>;
+      sessionKey?: string;
+      origin?: MessageOrigin | null;
+      scheduledJobs?: string[];
+      scheduledJobMakers?: ScheduledJobMakers;
+    } = {},
   ): QueuedSessionInput {
     return {
       deliveryId: "d-run-1",
@@ -109,6 +119,9 @@ describe("the word a session's lead gets when a run notice is dropped (T-1201)",
         input: {
           kind: "system",
           type: "run-result",
+          ...(overrides.origin === null ? {} : { origin: overrides.origin ?? "operator" }),
+          ...(overrides.scheduledJobs ? { scheduledJobs: overrides.scheduledJobs } : {}),
+          ...(overrides.scheduledJobMakers ? { scheduledJobMakers: overrides.scheduledJobMakers } : {}),
           text: "A run you started on another machine has reported back: it passed.",
           data: overrides.data ?? {
             source: "run-notice",
@@ -158,6 +171,63 @@ describe("the word a session's lead gets when a run notice is dropped (T-1201)",
     // Neither a run-result nor a team-chat user message, so its own drop can never recurse.
     expect(notice?.input).toMatchObject({ kind: "system", type: SENDER_NOTICE_ENTRY_TYPE });
     expect(notice?.input).not.toHaveProperty("teamChat");
+  });
+
+  it("carries the origin the failed notice carried", () => {
+    const notice = runNoticeFailureLeadNotice({
+      item: droppedRunNotice({ origin: "hook" }),
+      attempts: 2,
+      leadSessionKey: LEAD,
+    });
+    expect(notice?.input).toMatchObject({ kind: "system", origin: "hook" });
+    expect(notice?.input.text).toContain("status pass, tsgo, on runner-a, at d170422dd8");
+  });
+
+  it("for a notice that carried no origin, leaves out the poster's label, runner and log, and still wakes the lead", () => {
+    const notice = runNoticeFailureLeadNotice({
+      item: droppedRunNotice({ origin: null }),
+      attempts: 2,
+      leadSessionKey: LEAD,
+    });
+    expect(notice).toMatchObject({ sessionKey: LEAD, steerMode: "interrupt" });
+    expect(notice?.input).not.toHaveProperty("origin");
+    const text = notice?.input.text ?? "";
+    expect(text).toContain("(status pass, at d170422dd8, exit code 0, notice whk_abc)");
+    for (const posterField of ["tsgo", "runner-a", "/logs/runner-a.log", "Run log:"]) {
+      expect(text).not.toContain(posterField);
+    }
+  });
+
+  it.each([
+    ["with an origin", "hook" as const],
+    ["with no origin", null],
+  ])("carries the failed notice's scheduled jobs and their makers, %s", (_case, origin) => {
+    const makers = { "job-1": { makerSessionKey: "agent:main:worker-1" } };
+    const notice = runNoticeFailureLeadNotice({
+      item: droppedRunNotice({ origin, scheduledJobs: ["job-1"], scheduledJobMakers: makers }),
+      attempts: 2,
+      leadSessionKey: LEAD,
+    });
+    expect(notice?.input).toMatchObject({ scheduledJobs: ["job-1"], scheduledJobMakers: makers });
+    if (origin) {
+      expect(notice?.input).toMatchObject({ origin });
+    } else {
+      expect(notice?.input).not.toHaveProperty("origin");
+    }
+  });
+
+  it("names a posted label with spaces hyphenated", () => {
+    const read = readRunResult({ status: "fail", check: "tsgo check", runner: "runner-a" });
+    if (!read.ok) {
+      throw new Error(read.error);
+    }
+    const notice = runNoticeFailureLeadNotice({
+      item: droppedRunNotice({ data: { source: "run-notice", endpointId: "whk_abc", ...read.result } }),
+      attempts: 2,
+      leadSessionKey: LEAD,
+    });
+    expect(notice?.input.text).toContain("status fail, tsgo-check, on runner-a");
+    expect(notice?.input.text).not.toContain("tsgo check");
   });
 
   it("returns null when there is no lead, when the lead is the session itself, or for non-run-result input", () => {

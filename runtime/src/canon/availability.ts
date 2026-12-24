@@ -28,7 +28,7 @@
  */
 
 import type { OAuthRefreshFailureState, ProfileUsageStats } from "../agents/auth-profiles/types.js";
-import { normalizeProviderId } from "../agents/model-selection.js";
+import { normalizeProviderId } from "../agents/provider-id.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 
 /**

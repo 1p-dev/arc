@@ -2,8 +2,10 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resolveAuthProfileOrderForUse } from "../../agents/auth-profiles/order.js";
 import { clearRuntimeAuthProfileStoreSnapshots } from "../../agents/auth-profiles/store.js";
 import { setProvidersDbPathForTests, upsertProvider } from "../../agents/providers/store.js";
+import { ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL } from "../../agents/routing/pool-fence-seen.js";
 import { writeAccountPool, writeAgentPool } from "../../agents/routing/pools-store.js";
 import { flushRouterCaches } from "../../agents/routing/router.js";
 import { closeRoutingStore, setRoutingDbPathForTests, writeRoutingTable } from "../../agents/routing/store.js";
@@ -37,7 +39,14 @@ vi.mock("../session-utils.lookup.js", async (importOriginal) => ({
 type PoolRef = { id: string; name: string; source: string };
 
 type PoolAnswer = {
-  route: { primary?: unknown; poolId?: string; poolSource?: string; poolExists?: boolean };
+  route: {
+    primary?: unknown;
+    poolId?: string;
+    poolSource?: string;
+    poolExists?: boolean;
+    poolRefused?: true;
+    poolStoreUnavailableFenced?: true;
+  };
   activePool: PoolRef & {
     exists: boolean;
     payerSummary: string;
@@ -237,6 +246,47 @@ describe("routing.test's pool report", () => {
     expect(answer.activePool).toMatchObject({ id: "ghost", source: "session_explicit", exists: false });
     expect(answer.route).toMatchObject({ poolSource: "session_explicit", poolExists: false });
     expect(answer.sessionPool).toMatchObject({ poolId: "ghost" });
+    expect(answer.activePool).not.toHaveProperty("storeUnavailableFenced");
+    expect(JSON.stringify(answer.route)).toContain("could not be found");
+  });
+
+  it("says a chat's named pool could not be read while the pool store is shut, and uses no account", async () => {
+    writeAccountPool({
+      id: "g1",
+      name: "G1",
+      isDefault: false,
+      accountOrder: ["anthropic:g1"],
+      strategy: { kind: "inherit" },
+    });
+    chat({ poolId: "g1", poolAssignedBy: "operator" });
+    // A folder where the database file should be: the store cannot be opened.
+    const shut = path.join(root, "shut-routing-db");
+    fs.mkdirSync(shut);
+    setRoutingDbPathForTests(shut);
+    flushRouterCaches();
+
+    const answer = await ask({ chatSessionKey: CHAT_KEY });
+
+    expect(answer.activePool).toMatchObject({
+      id: "g1",
+      source: "session_explicit",
+      exists: false,
+      storeUnavailableFenced: true,
+    });
+    expect(answer.route).toMatchObject({ poolExists: false, poolRefused: true, poolStoreUnavailableFenced: true });
+    expect(answer.route.primary).toBeUndefined();
+    expect(JSON.stringify(answer.route)).toContain(ROUTING_STORE_UNAVAILABLE_POOL_REFUSAL);
+    expect(JSON.stringify(answer.route)).not.toContain("could not be found");
+    const { order } = resolveAuthProfileOrderForUse({
+      store: {
+        version: 1,
+        profiles: { "anthropic:g1": { type: "api_key", provider: "anthropic", key: "test-g1" } },
+      },
+      provider: "anthropic",
+      poolId: answer.route.poolId,
+      routableFor: "chat",
+    });
+    expect(order).toEqual([]);
   });
 
   it("has no session pool and no fallback for a chat that follows its agent", async () => {

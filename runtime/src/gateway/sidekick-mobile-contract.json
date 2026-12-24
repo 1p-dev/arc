@@ -486,6 +486,10 @@
       "sends": [
         {
           "requestIds": ["op_a"]
+        },
+        {
+          "requestIds": ["op_1"],
+          "unread": true
         }
       ],
       "reads": []
@@ -496,6 +500,12 @@
         {
           "requestId": "op_a",
           "answer": "Yes",
+          "via": "in-app"
+        },
+        {
+          "requestId": "op_1",
+          "answer": "Ship it",
+          "revision": 3,
           "via": "in-app"
         }
       ],
@@ -645,9 +655,31 @@
           "kind": "fcm",
           "appId": "playerone.sidekick",
           "preview": true
+        },
+        {
+          "token": "t",
+          "kind": "apns-sandbox",
+          "appId": "playerone.sidekick",
+          "preview": false,
+          "liveActivity": { "chatId": "agent:main:aa:one", "accountId": "a1" }
+        },
+        {
+          "token": "t",
+          "kind": "apns",
+          "appId": "playerone.sidekick",
+          "preview": true,
+          "liveActivity": { "accountId": "a1" }
+        },
+        {
+          "token": "t",
+          "kind": "apns",
+          "appId": "playerone.sidekick",
+          "preview": false,
+          "voip": true,
+          "deviceName": "Ada's phone"
         }
       ],
-      "reads": ["registered?"]
+      "reads": ["registered?", "refKey?"]
     },
     {
       "method": "push.unregister",
@@ -657,6 +689,13 @@
           "token": "t"
         }
       ],
+      "reads": []
+    },
+    {
+      "method": "push.declineCall",
+      "schema": "PushDeclineCallParams",
+      "result_schema": "PushDeclineCallResult",
+      "sends": [{ "chatId": "agent:main:aa:one", "callId": "call-1", "missed": false }],
       "reads": []
     },
     {
@@ -850,6 +889,116 @@
         }
       ],
       "reads": ["entry?", "resolved?", "modelRefused?"]
+    },
+    {
+      "method": "operator.inboxListAll",
+      "sends": [
+        { "view": "waiting", "includeCounts": true, "limit": 24, "recipient": "mine" },
+        {
+          "view": "history",
+          "includeCounts": true,
+          "limit": 24,
+          "recipient": "mine",
+          "before": { "createdAt": "2026-12-19T10:00:00.000Z", "id": "op_1" }
+        }
+      ],
+      "reads": [
+        "requests[].id",
+        "requests[].question",
+        "requests[].tagline?",
+        "requests[].context?",
+        "requests[].source?",
+        "requests[].status?",
+        "requests[].cancelReason?",
+        "requests[].priority?",
+        "requests[].urgency?",
+        "requests[].deadline?",
+        "requests[].createdAt?",
+        "requests[].updatedAt?",
+        "requests[].revision?",
+        "requests[].revisions?",
+        "requests[].updated?",
+        "requests[].tags?",
+        "requests[].projectId?",
+        "requests[].projectName?",
+        "requests[].inboxKind?",
+        "requests[].expectReply?",
+        "requests[].unread?",
+        "requests[].options?",
+        "requests[].optionDetails?",
+        "requests[].recommendation?",
+        "requests[].explainable?",
+        "requests[].conversationState?",
+        "requests[].replyTurnAt?",
+        "requests[].replyTurnRunId?",
+        "requests[].agentRepliedAt?",
+        "requests[].answer?",
+        "requests[].answeredAt?",
+        "requests[].outcome?",
+        "requests[].closedAt?",
+        "requests[].dismissedAt?",
+        "requests[].cancelledAt?",
+        "hasMore?",
+        "nextCursor?"
+      ],
+      "live": { "view": "waiting", "includeCounts": true, "limit": 5, "recipient": "mine" }
+    },
+    {
+      "method": "operator.inboxThreadAll",
+      "sends": [{ "id": "op_1" }],
+      "reads": [
+        "revision?",
+        "unread?",
+        "body?",
+        "body.markdown?",
+        "body.uiIds?",
+        "messages[].id",
+        "messages[].role",
+        "messages[].at?",
+        "messages[].runId?",
+        "messages[].parts",
+        "conversationState?",
+        "replyTarget?",
+        "request",
+        "cardsById?"
+      ]
+    },
+    {
+      "method": "operator.replyToRequest",
+      "sends": [
+        { "requestId": "op_1", "idempotencyKey": "k1", "via": "in-app", "message": "Why now?" },
+        {
+          "requestId": "op_1",
+          "idempotencyKey": "k2",
+          "via": "in-app",
+          "attachments": [
+            {
+              "workspaceId": "w1",
+              "path": "a.m4a",
+              "fileName": "a.m4a",
+              "mimeType": "audio/mp4",
+              "size": 1,
+              "origin": "voice-recorder"
+            }
+          ]
+        }
+      ],
+      "reads": ["runId", "userMessageId"]
+    },
+    {
+      "method": "operator.explainRequest",
+      "sends": [{ "requestId": "op_1" }],
+      "reads": []
+    },
+    {
+      "method": "operator.dismissRequest",
+      "sends": [{ "requestId": "op_1" }],
+      "reads": []
+    },
+    {
+      "method": "operator.undoDismiss",
+      "sends": [{ "requestId": "op_1" }],
+      "reads": []
     }
   ],
   "events": [
@@ -902,6 +1051,10 @@
     {
       "event": "routing.event",
       "reads": ["type?"]
+    },
+    {
+      "event": "arc.changed",
+      "reads": ["reason?", "what?"]
     }
   ]
 }

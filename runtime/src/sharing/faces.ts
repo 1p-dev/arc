@@ -16,6 +16,7 @@ import { findA2aSharedAvatarPath } from "../a2a/profile/avatar-store.js";
 import { fetchA2aPicture } from "../a2a/profile/fetch.js";
 import {
   a2aPeerAuthorAvatarKey,
+  isA2aPeerAuthorAvatarKey,
   resolveA2aPeerAuthorAvatar,
   type A2aPeerPictureDeps,
 } from "../a2a/profile/peer-picture.js";
@@ -66,7 +67,12 @@ function facePictureDeps(): A2aPeerPictureDeps {
   return stubs ? { fetchPicture: (call) => fetchA2aPicture({ ...call, ...stubs }) } : {};
 }
 
-/** The local URL of a member's face, or null before one is kept. */
+/**
+ * The local URL of a member's face, or null before one is kept. A roster row
+ * may come from a backup, so only a peer's key is read: any other names a
+ * picture that is not this member's.
+ */
 export function shareMemberAvatarUrl(member: Pick<ShareRosterMember, "avatarKey">): string | null {
-  return member.avatarKey ? findA2aSharedAvatarPath(member.avatarKey) : null;
+  const key = member.avatarKey;
+  return key && isA2aPeerAuthorAvatarKey(key) ? findA2aSharedAvatarPath(key) : null;
 }

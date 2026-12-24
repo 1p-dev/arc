@@ -35,6 +35,7 @@ import {
   proveInheritedOperatorPool,
   type ChatDatingDeps,
   isChatMadeBeforeMark,
+  poolWithoutInherited,
   readRowStrict,
   reportUnprovenInheritedPool,
   type ReadRowStrictDeps,
@@ -149,6 +150,7 @@ const POOLS: Record<string, AccountPool> = {
 const POLICIES: Record<string, ProjectPoolPolicyReadResult> = {
   "proj-studio": { status: "present", defaultPoolId: "studio", allowedPools: ["studio"] },
   "proj-bare": { status: "absent" },
+  "proj-empty": { status: "present" },
 };
 
 const POOL_DEPS: ActivePoolResolutionDeps = {
@@ -175,7 +177,7 @@ function reportDeps(overrides: Partial<UnprovenPoolReportDeps> = {}): ReportDoub
     claim: (key) => {
       claimed.add(key);
     },
-    newPoolOf: () => "Studio",
+    newPoolOf: () => "studio",
     warn: vi.fn(),
     notifyChat: vi.fn(() => true),
     notify: vi.fn(async () => {}),
@@ -461,8 +463,19 @@ describe("a chat made before the mark existed (C)", () => {
 
     expect(report.notify).toHaveBeenCalledTimes(1);
     expect(noticeAt(report).message).toContain('"Quarterly numbers" keeps paying from pool Client B');
-    expect(noticeAt(report).message).toContain("Nothing changed");
+    expect(noticeAt(report).message).toContain(
+      "Nothing changed for this chat, but it doesn't pass Client B on to helpers it starts in project Studio Work from now on. " +
+        "To move it, open the chat's account pool and choose one the project allows. " +
+        "To keep it and pass it on to helpers in project Studio Work, choose Inherit there, then choose Client B and confirm.",
+    );
     expect(report.notifyChat).toHaveBeenCalledTimes(1);
+    expect(report.notifyChat.mock.calls[0]?.[0]).toMatchObject({
+      text: expect.stringContaining(
+        "It doesn't pass Client B on to helpers it starts in project Studio Work, " +
+          "unless the operator chooses Client B for it or the project allows Client B. " +
+          "The operator has been told and can change it.",
+      ),
+    });
   });
 
   it("keeps it for every paying path: web chat, a channel message, a follow-up and a scheduled run", async () => {
@@ -984,7 +997,11 @@ describe("telling the operator", () => {
     expect(notice).toMatchObject({ sessionKey: CHILD, dedupeKey: `pool-moved:${CHILD}:client-b:inbox` });
     expect(notice.message).toContain('"Quarterly numbers" moved from pool Client B to Studio');
     expect(notice.message).toContain("no longer exists");
-    expect(notice.message).toContain("set its pool to Client B");
+    expect(notice.message).toContain(
+      "It doesn't pass Client B on to helpers it starts in project Studio Work from now on either. " +
+        "To put it back, for the chat and the helpers it starts in project Studio Work after that, " +
+        "open the chat's account pool, choose Inherit, then choose Client B and confirm.",
+    );
     expect(report.warn).toHaveBeenCalledTimes(1);
     // The chat says so itself, once, before the inbox entry is raised.
     expect(report.notifyChat).toHaveBeenCalledTimes(1);
@@ -998,6 +1015,13 @@ describe("telling the operator", () => {
     expect(String((report.notifyChat.mock.calls[0] as [{ text: string }])[0].text)).toContain(
       "now pays from pool Studio, not Client B",
     );
+    expect(report.notifyChat.mock.calls[0]?.[0]).toMatchObject({
+      text: expect.stringContaining(
+        "It doesn't pass Client B on to helpers it starts in project Studio Work either, " +
+          "unless the operator chooses Client B for it or the project allows Client B. " +
+          "The operator has been told and can set it back.",
+      ),
+    });
     expect(report.notifyChat.mock.invocationCallOrder[0]).toBeLessThan(report.notify.mock.invocationCallOrder[0] ?? 0);
   });
 
@@ -1069,13 +1093,168 @@ describe("telling the operator", () => {
     expect(report.notify).not.toHaveBeenCalled();
   });
 
-  it("says nothing in a project with no pool settings, where the chat keeps its pool", async () => {
-    const report = reportDeps({ readSessionProjectId: () => "proj-bare" });
+  /** A chat filed in a project with no pool settings; its new pool comes from the shared rule. */
+  function bareReport(projectId = "proj-bare", agentPoolId?: string, overrides: Partial<UnprovenPoolReportDeps> = {}) {
+    return reportDeps({
+      readSessionProjectId: () => projectId,
+      newPoolOf: (sessionKey, id) =>
+        poolWithoutInherited(sessionKey, id, {
+          readProjectPoolPolicyStrict: (policyId) => POLICIES[policyId] ?? { status: "absent" },
+          readAgentPoolStrict: () => (agentPoolId ? { status: "present", poolId: agentPoolId } : { status: "absent" }),
+          isPoolFenceSeen: () => true,
+        }),
+      ...overrides,
+    });
+  }
+
+  it.each(["proj-bare", "proj-empty"])(
+    "tells the chat and the operator once each when the chat moves to Default Pool in a project with no pool settings (%s)",
+    async (projectId) => {
+      const report = bareReport(projectId);
+      register({}, report);
+      const child = subagentChild074(PARENT);
+
+      expect(resolveForRow(child, projectId, { sessionKey: CHILD }).poolId).toBe(DEFAULT_ACCOUNT_POOL_ID);
+      await settle();
+      expect(resolveForRow(child, projectId, { sessionKey: CHILD }).poolId).toBe(DEFAULT_ACCOUNT_POOL_ID);
+      await settle();
+
+      expect(report.notify).toHaveBeenCalledTimes(1);
+      expect(noticeAt(report).message).toContain("moved from pool Client B to Default Pool");
+      expect(noticeAt(report).message).toContain(`Client B isn't allowed in project ${projectId}`);
+      expect(report.notifyChat).toHaveBeenCalledTimes(1);
+      expect(report.notifyChat.mock.calls[0]?.[0]).toMatchObject({
+        event: "moved",
+        text: expect.stringContaining("now pays from pool Default Pool, not Client B"),
+      });
+    },
+  );
+
+  it("tells a chat that already paid from Default Pool without a notice, on its next paying turn", async () => {
+    const child = subagentChild074(PARENT);
+    setInheritedOperatorPoolProver(undefined);
+    expect(resolveForRow(child, "proj-bare", { sessionKey: CHILD }).poolId).toBe(DEFAULT_ACCOUNT_POOL_ID);
+
+    const report = bareReport();
+    register({}, report);
+    for (let turn = 0; turn < 2; turn += 1) {
+      expect(resolveForRow(child, "proj-bare", { sessionKey: CHILD }).poolId).toBe(DEFAULT_ACCOUNT_POOL_ID);
+      await settle();
+    }
+    expect(report.notify).toHaveBeenCalledTimes(1);
+    expect(report.notifyChat).toHaveBeenCalledTimes(1);
+  });
+
+  it("says an older chat keeps its pool in a project with no pool settings", async () => {
+    const report = bareReport();
+    register({}, report, undefined, undefined, dating({ [CHILD]: MADE_BEFORE }));
+    expect(resolveForRow(subagentChild074(PARENT), "proj-bare", { sessionKey: CHILD }).poolId).toBe("client-b");
+    await settle();
+    expect(report.notify).toHaveBeenCalledTimes(1);
+    expect(noticeAt(report).message).toContain("keeps paying from pool Client B");
+    expect(report.notifyChat.mock.calls[0]?.[0]).toMatchObject({ event: "kept" });
+  });
+
+  it("says nothing in a project with no pool settings when no payer changes or none can be named", async () => {
+    const policyUnread = bareReport("proj-bare", undefined, { readProjectPolicy: () => ({ status: "unavailable" }) });
+    const newPoolUnread = bareReport("proj-bare", undefined, { newPoolOf: () => undefined });
+    const child = subagentChild074(PARENT);
+    const cases: Array<[string, ReportDouble, SessionEntry, string]> = [
+      ["inherited Default Pool", bareReport(), subagentChild074(PARENT, DEFAULT_ACCOUNT_POOL_ID), CHILD],
+      ["the agent's own pool is the same", bareReport("proj-bare", "client-b"), child, CHILD],
+      ["policy unread", policyUnread, child, CHILD],
+      ["new pool unread", newPoolUnread, child, CHILD],
+      ["coding-harness chat", bareReport(), harnessChild074(PARENT), HARNESS_CHILD],
+    ];
+    for (const [name, report, row, sessionKey] of cases) {
+      register({}, report);
+      sessionRowPoolInput(row, { sessionKey });
+      await settle();
+      expect(report.notify, name).not.toHaveBeenCalled();
+      expect(report.notifyChat, name).not.toHaveBeenCalled();
+      expect(report.claimed.size, name).toBe(0);
+    }
+  });
+
+  it("tells a chat made today that it moved, on the first paying turn that can read its project", async () => {
+    let unread = true;
+    const report = bareReport("proj-bare", undefined, {
+      readProjectPolicy: () => ({ status: unread ? "unavailable" : "absent" }),
+    });
+    register({}, report);
+    const child = { ...subagentChild074(PARENT), poolInheritedAt: Date.parse(MADE_AFTER) } as SessionEntry;
+    sessionRowPoolInput(child, { sessionKey: CHILD });
+    await settle();
+    expect(report.notify).not.toHaveBeenCalled();
+
+    unread = false;
+    for (let turn = 0; turn < 2; turn += 1) {
+      sessionRowPoolInput(child, { sessionKey: CHILD });
+      await settle();
+    }
+    expect(report.notify).toHaveBeenCalledTimes(1);
+    expect(report.notifyChat).toHaveBeenCalledTimes(1);
+  });
+
+  it("names the agent's own pool when the chat moves to that one", async () => {
+    const report = bareReport("proj-bare", "studio");
     register({}, report);
     sessionRowPoolInput(subagentChild074(PARENT), { sessionKey: CHILD });
     await settle();
-    expect(report.notify).not.toHaveBeenCalled();
-    expect(report.notifyChat).not.toHaveBeenCalled();
+    expect(noticeAt(report).message).toContain("moved from pool Client B to Studio");
+  });
+
+  it.each([
+    ["an agent set", "agent" as const, "an agent set it"],
+    ["nobody is recorded as setting", undefined, "there is no record of who set it"],
+  ])("tells the chat and the operator once each when a pool %s is set aside", async (_name, poolAssignedBy, cause) => {
+    const report = bareReport();
+    const { readRow } = register({}, report);
+    const row = { sessionId: "s-own", updatedAt: 1, poolId: "client-b", poolAssignedBy } as SessionEntry;
+    for (let turn = 0; turn < 2; turn += 1) {
+      expect(resolveForRow(row, "proj-bare", { sessionKey: CHILD }).poolId).toBe(DEFAULT_ACCOUNT_POOL_ID);
+      await settle();
+    }
+    expect(report.notify).toHaveBeenCalledTimes(1);
+    expect(noticeAt(report).message).toContain("moved from pool Client B to Default Pool");
+    expect(noticeAt(report).message).toContain(cause);
+    expect(noticeAt(report).message).not.toContain("inherited");
+    expect(report.notifyChat).toHaveBeenCalledTimes(1);
+    expect(report.notifyChat.mock.calls[0]?.[0]).toMatchObject({
+      event: "moved",
+      text: expect.stringContaining(cause),
+    });
+    expect(readRow).not.toHaveBeenCalled();
+  });
+
+  it("says nothing about a pool set on the chat that stays, is only read, or belongs to a coding-harness chat", async () => {
+    const own = (poolId: string, poolAssignedBy?: "agent" | "operator") =>
+      ({ sessionId: "s-own", updatedAt: 1, poolId, poolAssignedBy }) as SessionEntry;
+    const cases: Array<[string, ReportDouble, SessionEntry, { sessionKey: string } | undefined]> = [
+      ["the operator's own pick", bareReport(), own("client-b", "operator"), { sessionKey: CHILD }],
+      ["Default Pool", bareReport(), own(DEFAULT_ACCOUNT_POOL_ID, "agent"), { sessionKey: CHILD }],
+      ["a pool the project allows", bareReport("proj-studio"), own("studio", "agent"), { sessionKey: CHILD }],
+      ["the agent's own pool is the same", bareReport("proj-bare", "client-b"), own("client-b"), { sessionKey: CHILD }],
+      ["only read", bareReport(), own("client-b", "agent"), undefined],
+      ["coding-harness chat", bareReport(), own("client-b", "agent"), { sessionKey: HARNESS_CHILD }],
+    ];
+    for (const [name, report, row, turn] of cases) {
+      register({}, report);
+      sessionRowPoolInput(row, turn);
+      await settle();
+      expect(report.notify, name).not.toHaveBeenCalled();
+      expect(report.notifyChat, name).not.toHaveBeenCalled();
+    }
+  });
+
+  it("names no new pool when the agent's binding can't be read", () => {
+    expect(
+      poolWithoutInherited(CHILD, "proj-bare", {
+        readProjectPoolPolicyStrict: () => ({ status: "absent" }),
+        readAgentPoolStrict: () => ({ status: "unavailable" }),
+        isPoolFenceSeen: () => true,
+      }),
+    ).toBeUndefined();
   });
 
   it("doesn't tell him again once a notice was raised, even from a new process", async () => {

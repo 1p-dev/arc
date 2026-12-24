@@ -145,7 +145,8 @@ function summarizeEffectivePool(
   poolNamesById: ReadonlyMap<string, string>,
   sourceProject?: { id: string; name: string },
 ): EffectivePoolSummary {
-  if (resolved.unreadable) {
+  // A named pool behind a shut store reads as unreadable here, never as deleted.
+  if (resolved.unreadable || (resolved.source !== "legacy" && resolved.storeUnavailable)) {
     return {
       poolId: resolved.poolId ?? null,
       poolName: null,
@@ -204,7 +205,8 @@ export function readEffectiveHarnessPoolForSession(
     { harness, scope, store, cfg: params.cfg },
     deps.effectivePoolDeps ?? {},
   );
-  if (resolved.unreadable) {
+  // A named pool behind a shut store reads as unreadable here, never as deleted.
+  if (resolved.unreadable || (resolved.source !== "legacy" && resolved.storeUnavailable)) {
     return {
       sessionKey,
       harness,

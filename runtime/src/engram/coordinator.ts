@@ -1,12 +1,17 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { registerMaintenanceJob, type MaintenanceRunContext } from "../gateway/maintenance-scheduler.js";
+import {
+  isMaintenanceJobPaused,
+  registerMaintenanceJob,
+  type MaintenanceRunContext,
+} from "../gateway/maintenance-scheduler.js";
 import type { GatewayBroadcastFn } from "../gateway/server-broadcast.js";
+import { type BackoffPolicy, computeBackoff } from "../infra/backoff.js";
 import { runPeriodicTask } from "../infra/periodic-tasks.js";
 import { invalidateProviderUsageSummaryCache } from "../infra/provider-usage.js";
 import { getResourceGovernorStatus, type GovernorStatus } from "../infra/resource-governor.js";
 import { getDiskSafeguardStatus } from "../infra/resource-monitor.js";
-import { withTimeout } from "../infra/timeout.js";
+import { TimeoutError, withTimeout } from "../infra/timeout.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import {
   MEMORY_SPACE_BASELINE_VERSION,
@@ -164,7 +169,25 @@ const PROVIDER_READINESS_CACHE_MS = 30_000;
 const STARTUP_GRACE_MS = 5 * 60_000;
 const HEALTH_CHECK_INJECTION_TIMEOUT_MS = 30_000;
 const INVENTORY_SCAN_TIMEOUT_MS = 30_000;
-const INVENTORY_SCAN_RETRY_MS = 60 * 60_000;
+/**
+ * The wait after a failed inventory scan: 1, 2, 4, 8, 16 and 32 minutes, then
+ * an hour. The first is the default scan interval, so retries never come more
+ * often than healthy scans do, and a machine that stays too busy is back to
+ * one scan an hour after the sixth retry. It was a flat hour, which kept sleep
+ * paused, and the dashboard saying so, long after a busy boot had passed.
+ */
+const INVENTORY_SCAN_RETRY_POLICY: BackoffPolicy = {
+  initialMs: 60_000,
+  maxMs: 60 * 60_000,
+  factor: 2,
+  jitter: 0,
+};
+/** How long checks may only be slow before the status calls them failing. */
+const INVENTORY_SCAN_SLOW_LIMIT_MS = 60 * 60_000;
+/** At most one failed-inventory notice in this long, however often scans fail and recover. */
+const INVENTORY_SCAN_NOTICE_INTERVAL_MS = 60 * 60_000;
+/** Logged when an inventory scan succeeds after one or more failed. */
+const INVENTORY_SCAN_RECOVERED_EVENT = "engram-inventory-scan-recovered";
 const BASELINE_MAINTENANCE_TIMEOUT_MS = 15_000;
 const BASELINE_PROVIDER_UPGRADE_RETRY_MS = 60_000;
 const MAX_BASELINE_MAINTENANCE_ATTEMPTS_PER_SCAN = 4;
@@ -358,6 +381,24 @@ export class EngramCoordinator {
   private failureEpisode: Promise<EngramFailureEpisodeResult> | null = null;
   private healthFailClosedReason: string | null = null;
   private inventoryScanFailureReason: string | null = null;
+  /** Failed inventory scans in a row, which set the wait before the next. */
+  private inventoryScanFailures = 0;
+  /** When the current run of failures began, and whether the last listing that ended it only ran out of time. */
+  private inventoryScanFailingSince: number | null = null;
+  private inventoryScanTimedOut = false;
+  /** The scheduled scan that makes the next try, and whether a try is under way: what the status shows. */
+  private inventoryNextTryAt: number | null = null;
+  private inventoryTryRunning = false;
+  /** When the scan job was registered or last ran, and its interval: the next scheduled scans are counted from it. */
+  private scanCadence: { from: number; intervalMs: number } | null = null;
+  /** Whether the operator has been told about the current run of failures, and when they last were about any. */
+  private inventoryScanFailureTold = false;
+  private inventoryScanToldAt: number | null = null;
+  /**
+   * True while a listing of the Memory Spaces runs, past the scan's deadline
+   * too: the deadline ends the wait, not the listing.
+   */
+  private inventoryListingRunning = false;
   private controlGeneration = 0;
   private controlCancellationReason: string | null = null;
   private readonly runWatchers = new Map<string, Promise<void>>();
@@ -567,6 +608,7 @@ export class EngramCoordinator {
     this.unregisterScanJob?.();
     this.unregisterScanJob = null;
     const intervalMs = getEngramCoordinatorSettings(this.db).scanIntervalSeconds * 1_000;
+    this.scanCadence = null;
     try {
       this.unregisterScanJob = registerMaintenanceJob({
         name: MEMORY_SPACE_SCAN_JOB,
@@ -578,6 +620,7 @@ export class EngramCoordinator {
         // The tick that ran the scan has logged its failure already.
         onError: () => {},
       });
+      this.scanCadence = { from: this.now(), intervalMs };
     } catch (error) {
       log.warn(`Memory Space scan not scheduled: ${asError(error)}`);
     }
@@ -605,14 +648,19 @@ export class EngramCoordinator {
     if (!this.started) {
       return;
     }
-    // A failed inventory scan holds the next one off for an hour (nextScanAt),
-    // unless the operator asks for it with Run now.
+    if (this.scanCadence) {
+      this.scanCadence.from = this.now();
+    }
+    // A failed inventory scan holds the next one off (nextScanAt), unless the
+    // operator asks for it with Run now.
     if (
       !context.requested &&
       this.inventoryScanFailureReason !== null &&
       this.nextScanAt !== null &&
       this.now() < this.nextScanAt
     ) {
+      // Counted again from this run: a pause of the job moves its later runs.
+      this.inventoryNextTryAt = this.scheduledScanAtOrAfter(this.nextScanAt, this.now());
       return;
     }
     const scanned = this.requestScan();
@@ -760,36 +808,44 @@ export class EngramCoordinator {
       return;
     }
 
-    let spaces: Awaited<ReturnType<EngramRuntimeAdapter["listMemorySpaces"]>>;
+    if (this.inventoryListingRunning) {
+      // The listing the last scan gave up on is still reading. Another beside
+      // it would only add to what is slowing it down.
+      const reason = this.inventoryScanFailureReason ?? "Engram Memory Space inventory scan is still running.";
+      // How that listing failed still stands: nothing new is known.
+      await this.holdAfterFailedInventoryScan(reason, "the listing from an earlier scan is still running");
+      return;
+    }
+    let spaces: EngramLegacyMemorySpace[];
+    this.inventoryTryRunning = true;
+    if (this.inventoryScanFailureReason !== null) {
+      // The status says a try is under way, rather than when it was due.
+      this.emitUpdate();
+    }
     try {
       // This bounds asynchronous adapter settlement. JavaScript cannot
       // pre-empt a synchronous filesystem call that blocks the event loop.
-      spaces = await withTimeout(() => Promise.resolve(adapter.listMemorySpaces()), {
+      spaces = await withTimeout(() => this.listInventory(adapter), {
         timeoutMs: INVENTORY_SCAN_TIMEOUT_MS,
         label: "Engram Memory Space inventory scan",
       });
-      this.inventoryScanFailureReason = null;
     } catch (error) {
       const reason = `Engram Memory Space inventory scan failed: ${asError(error)}`;
-      const retryAt = this.now() + INVENTORY_SCAN_RETRY_MS;
-      this.nextScanAt = Math.max(this.nextScanAt ?? retryAt, retryAt);
-      const shouldNotify = this.inventoryScanFailureReason !== reason;
-      this.inventoryScanFailureReason = reason;
-      this.lastPause = unavailablePause(reason);
-      log.warn(reason);
-      if (shouldNotify) {
-        try {
-          await withTimeout(
-            () => Promise.resolve(this.notifyOperator({ kind: "coordinator_fault", reason, retryAt })),
-            { timeoutMs: 10_000, label: "Engram coordinator fault notification" },
-          );
-        } catch (notifyError) {
-          log.warn(`Engram coordinator fault notification failed: ${asError(notifyError)}`);
-        }
-      }
-      this.emitUpdate();
+      this.inventoryScanTimedOut = TimeoutError.is(error);
+      this.inventoryTryRunning = false;
+      await this.holdAfterFailedInventoryScan(reason, reason);
       return;
+    } finally {
+      this.inventoryTryRunning = false;
     }
+    if (this.inventoryScanFailures > 0) {
+      log.info(`evt=${INVENTORY_SCAN_RECOVERED_EVENT} failedScans=${this.inventoryScanFailures}`);
+    }
+    this.inventoryScanFailureReason = null;
+    this.inventoryScanFailures = 0;
+    this.inventoryScanFailingSince = null;
+    this.inventoryNextTryAt = null;
+    this.inventoryScanFailureTold = false;
     importLegacyEngramSettings(spaces, this.db);
     syncEngramMemoryInventory(spaces, this.db);
     if (await this.failRemovedActiveMemorySpace(spaces)) {
@@ -896,6 +952,80 @@ export class EngramCoordinator {
         }
       }
     }
+  }
+
+  /** The adapter's listing, marked as running until it settles, whoever has stopped waiting for it. */
+  private async listInventory(adapter: EngramRuntimeAdapter): Promise<EngramLegacyMemorySpace[]> {
+    this.inventoryListingRunning = true;
+    try {
+      return await adapter.listMemorySpaces();
+    } finally {
+      this.inventoryListingRunning = false;
+    }
+  }
+
+  /**
+   * Pauses dispatch on a failed inventory scan and holds the next one off,
+   * longer after each failure in a row. The operator is told once per run of
+   * failures and at most once an hour, so a scan that fails and recovers in
+   * turn does not send a stream of notices.
+   */
+  private async holdAfterFailedInventoryScan(reason: string, logLine: string): Promise<void> {
+    const now = this.now();
+    this.inventoryScanFailures += 1;
+    const retryAt = now + computeBackoff(INVENTORY_SCAN_RETRY_POLICY, this.inventoryScanFailures);
+    this.nextScanAt = Math.max(this.nextScanAt ?? retryAt, retryAt);
+    this.inventoryScanFailureReason = reason;
+    this.inventoryScanFailingSince ??= now;
+    this.inventoryNextTryAt = this.scheduledScanAtOrAfter(this.nextScanAt, now);
+    this.lastPause = this.failedInventoryPause(reason);
+    log.warn(`${logLine}; failedScans=${this.inventoryScanFailures}`);
+    const noticeDue =
+      this.inventoryScanToldAt === null || now - this.inventoryScanToldAt >= INVENTORY_SCAN_NOTICE_INTERVAL_MS;
+    if (!this.inventoryScanFailureTold && noticeDue) {
+      this.inventoryScanFailureTold = true;
+      this.inventoryScanToldAt = now;
+      const notice: EngramOperatorFaultNotice = { kind: "coordinator_fault", reason, retryAt: this.nextScanAt };
+      try {
+        await withTimeout(() => Promise.resolve(this.notifyOperator(notice)), {
+          timeoutMs: 10_000,
+          label: "Engram coordinator fault notification",
+        });
+      } catch (notifyError) {
+        log.warn(`Engram coordinator fault notification failed: ${asError(notifyError)}`);
+      }
+    }
+    this.emitUpdate();
+  }
+
+  /**
+   * When the first scheduled scan at or after `holdUntil` runs, or null when no
+   * scan is scheduled. The scan job keeps its own cadence, so the retry waits
+   * for it, up to one interval past the hold. A run longer than the interval
+   * moves the next one to an interval after its end, as the scheduler does.
+   */
+  private scheduledScanAtOrAfter(holdUntil: number, now: number): number | null {
+    if (!this.scanCadence) {
+      return null;
+    }
+    const { from, intervalMs } = this.scanCadence;
+    const base = now - from > intervalMs ? now : from;
+    return base + Math.max(1, Math.ceil((holdUntil - base) / intervalMs)) * intervalMs;
+  }
+
+  /** The pause while the last Memory Space check failed, worked out when it is read, since the hour passes by itself. */
+  private failedInventoryPause(reason: string): EngramDispatchPause {
+    const failingFor = this.now() - (this.inventoryScanFailingSince ?? this.now());
+    const slow = this.inventoryScanTimedOut && failingFor < INVENTORY_SCAN_SLOW_LIMIT_MS;
+    return {
+      ...unavailablePause(reason),
+      check: {
+        state: slow ? "slow" : "failing",
+        // None while the operator has the scan paused on Background Tasks.
+        nextTryAt: isMaintenanceJobPaused(MEMORY_SPACE_SCAN_JOB) ? null : this.inventoryNextTryAt,
+        running: this.inventoryTryRunning,
+      },
+    };
   }
 
   private async disableMemoryAfterPreflightFailure(
@@ -1937,7 +2067,7 @@ export class EngramCoordinator {
     }
     if (this.inventoryScanFailureReason) {
       return {
-        pause: unavailablePause(this.inventoryScanFailureReason),
+        pause: this.failedInventoryPause(this.inventoryScanFailureReason),
         maxConcurrent: 1,
       };
     }
@@ -3868,6 +3998,8 @@ export class EngramCoordinator {
       this.lastScanAt,
       this.nextScanAt,
       this.inventoryScanFailureReason,
+      this.inventoryTryRunning,
+      this.inventoryScanFailureReason !== null && isMaintenanceJobPaused(MEMORY_SPACE_SCAN_JOB),
       this.healthFailClosedReason,
       this.failureEpisode !== null,
       this.hasAcceptedGlobalFaultIntent(),

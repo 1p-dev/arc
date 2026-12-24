@@ -103,22 +103,43 @@ describe("switching a held chat use on removes Player One AI", () => {
   });
 
   it("setAccountPlace for chat, and not for another kind or an account already routable for chat", async () => {
-    expect((await call("providers.setAccountPlace", { profileId: KEY, kind: "embedding", place: "routable" }))[0]).toBe(
-      true,
-    );
+    expect(
+      (
+        await call("providers.setAccountPlace", {
+          profileId: KEY,
+          kind: "embedding",
+          place: "routable",
+          shown: "pay_per_use",
+        })
+      )[0],
+    ).toBe(true);
     await settle();
     expect(state.remove).not.toHaveBeenCalled();
 
-    expect((await call("providers.setAccountPlace", { profileId: KEY, kind: "chat", place: "routable" }))[0]).toBe(
-      true,
-    );
+    expect(
+      (
+        await call("providers.setAccountPlace", {
+          profileId: KEY,
+          kind: "chat",
+          place: "routable",
+          shown: "pay_per_use",
+        })
+      )[0],
+    ).toBe(true);
     await settle();
     expect(state.remove).toHaveBeenCalledExactlyOnceWith(KEY);
 
     state.remove.mockClear();
-    expect((await call("providers.setAccountPlace", { profileId: KEY, kind: "chat", place: "routable" }))[0]).toBe(
-      true,
-    );
+    expect(
+      (
+        await call("providers.setAccountPlace", {
+          profileId: KEY,
+          kind: "chat",
+          place: "routable",
+          shown: "pay_per_use",
+        })
+      )[0],
+    ).toBe(true);
     await settle();
     expect(state.remove).not.toHaveBeenCalled();
   });

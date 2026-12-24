@@ -398,7 +398,10 @@ function buildNoHeartbeatDeliveryTarget(params: {
   };
 }
 
-function inferChatTypeFromTarget(params: { channel: DeliverableMessageChannel; to: string }): ChatType | undefined {
+export function inferChatTypeFromTarget(params: {
+  channel: DeliverableMessageChannel;
+  to: string;
+}): ChatType | undefined {
   const to = params.to.trim();
   if (!to) {
     return undefined;

@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { defaultAgentHarnessRow, setAgentHarness } from "../../agents/agent-harness/store.js";
 import type { HarnessChatModels } from "../../agents/harness-chat-model/chat-models.js";
 import { writeHarnessChatModel } from "../../agents/harness-chat-model/write.js";
 import { createWhoamiTool } from "../../agents/tools/whoami-tool.js";
@@ -10,6 +11,7 @@ import { clearSessionStoreCacheForTest, SessionStore } from "../../config/sessio
 import { closeSessionsDb, setSessionsDbPathForTests } from "../../config/sessions/sessions-db.js";
 import { resolveChatActivitySnapshot } from "../../gateway/server-methods/chat.js";
 import type { GatewayRequestContext } from "../../gateway/server-methods/types.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../player-one-db/database.js";
 import { resolveSessionStorePathForAcp } from "../runtime/session-meta.js";
 import type { AcpRuntime } from "../runtime/types.js";
 import { AcpSessionManager } from "./manager.js";
@@ -128,12 +130,19 @@ function readRow(sessionKey: string) {
   return SessionStore.get(storePath, sessionKey);
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   clearSessionStoreCacheForTest();
   closeSessionsDb();
+  closePlayerOneDb();
   tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "acp-start-model-pin-"));
   setSessionsDbPathForTests(path.join(tempDir, "sessions.sqlite"));
+  setPlayerOneDbPathForTests(path.join(tempDir, "1p.db"));
   setRuntimeConfigSnapshot(CFG);
+  await setAgentHarness({
+    ...defaultAgentHarnessRow("agy-pc", "antigravity"),
+    machine: "pc",
+    reach: "computer",
+  });
 });
 
 afterEach(() => {
@@ -141,6 +150,8 @@ afterEach(() => {
   clearSessionStoreCacheForTest();
   closeSessionsDb();
   setSessionsDbPathForTests(null);
+  closePlayerOneDb();
+  setPlayerOneDbPathForTests(null);
   fs.rmSync(tempDir, { recursive: true, force: true });
 });
 

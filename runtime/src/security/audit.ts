@@ -924,7 +924,7 @@ function collectExecRuntimeFindings(cfg: PlayerOneConfig): SecurityAuditFinding[
         "tools.exec.host is explicitly set to sandbox while agents.defaults.sandbox.mode=off. " +
         "In this mode, exec runs directly on the gateway host.",
       remediation:
-        'Enable sandbox mode (`agents.defaults.sandbox.mode="non-main"` or `"all"`) or set tools.exec.host to "gateway" with approvals.',
+        'Enable sandboxing per non-default agent (`agents.list[].sandbox.mode="all"`) or set tools.exec.host to "gateway" with approvals.',
     });
   }
 

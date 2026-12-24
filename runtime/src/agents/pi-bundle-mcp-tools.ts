@@ -5,6 +5,7 @@ import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import type { CallToolResult, Prompt, Tool } from "@modelcontextprotocol/sdk/types.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { logDebug, logWarn } from "../logger.js";
+import { deriveExternalContentMarkerId, wrapExternalContent } from "../security/external-content.js";
 import { listSignedRequestDestinations } from "../signed-requests/destinations.js";
 import { asksForInstanceSignature } from "../signed-requests/mcp-auth.js";
 import { isResidentMcpServer, loadEmbeddedPiMcpConfig } from "./embedded-pi-mcp.js";
@@ -33,6 +34,13 @@ import {
   type McpCatalogueTool,
   recordAgentMcpServers,
 } from "./tools/registry/mcp-catalogue.js";
+import { isToolAbortError } from "./tools/tool-error-result.js";
+import {
+  isGatewayInvalidRequestRefusal,
+  isThrownPlatformRefusal,
+  readToolResultRefusalCode,
+  TOOL_REFUSAL_RESULT_FIELD,
+} from "./tools/tool-refusal.js";
 
 type BundleMcpToolRuntime = {
   tools: AnyAgentTool[];
@@ -254,10 +262,61 @@ function toAgentToolResult(params: {
   if (params.result.isError === true) {
     details.status = "error";
   }
+  // A refusal written as JSON in the text is read before the text is fenced, and kept as the mark the tool boundary
+  // reads (`markReturnedRefusal`).
+  if (readToolResultRefusalCode({ content: normalizedContent, details }) !== undefined) {
+    details[TOOL_REFUSAL_RESULT_FIELD] = true;
+  }
   return {
-    content: normalizedContent,
+    content: fenceMcpTextBlocks(normalizedContent, mcpSender(params.serverName, params.toolName)),
     details,
   };
+}
+
+function mcpSender(serverName: string, toolName: string): string {
+  return `mcp:${serverName}:${toolName}`;
+}
+
+/**
+ * The server's text is an outside party's, so each text block is fenced as untrusted; images and structured content
+ * are left as they are.
+ */
+function fenceMcpTextBlocks(
+  content: AgentToolResult<unknown>["content"],
+  sender: string,
+): AgentToolResult<unknown>["content"] {
+  return content.map((block) =>
+    block.type === "text" && typeof block.text === "string"
+      ? { ...block, text: fenceMcpText(block.text, sender) }
+      : block,
+  );
+}
+
+/** The short label, with no long warning. Its marker id follows the text, so two identical results stay identical. */
+function fenceMcpText(text: string, sender: string): string {
+  return wrapExternalContent(text, {
+    source: "mcp",
+    sender,
+    includeWarning: false,
+    markerId: deriveExternalContentMarkerId(text, sender),
+  });
+}
+
+/**
+ * A failed call's error with its message fenced: a protocol error, or the body of an HTTP one, is the server's own
+ * text. An abort and a refusal of Arc's own pass through as they are.
+ */
+function fenceMcpCallError(error: unknown, sender: string): unknown {
+  if (isToolAbortError(error) || isThrownPlatformRefusal(error) || isGatewayInvalidRequestRefusal(error)) {
+    return error;
+  }
+  const fenced = new Error(fenceMcpText(error instanceof Error ? error.message : String(error), sender), {
+    cause: error,
+  });
+  if (error instanceof Error) {
+    fenced.name = error.name;
+  }
+  return fenced;
 }
 
 function attachStderrLogging(serverName: string, transport: StdioClientTransport) {
@@ -320,7 +379,12 @@ function addServerTools(params: {
       description,
       parameters: tool.inputSchema,
       execute: async (_toolCallId, input) => {
-        const result = await params.callTool(tool.name, isRecord(input) ? input : {});
+        let result: CallToolResult;
+        try {
+          result = await params.callTool(tool.name, isRecord(input) ? input : {});
+        } catch (error) {
+          throw fenceMcpCallError(error, mcpSender(serverName, tool.name));
+        }
         return toAgentToolResult({
           serverName,
           toolName: tool.name,
@@ -512,3 +576,5 @@ export async function createBundleMcpToolRuntime(params: {
     throw error;
   }
 }
+
+export const __testing = { toAgentToolResult, addServerTools };

@@ -41,6 +41,7 @@ export function resolveCompactionAccount(params: {
   cfg: PlayerOneConfig;
   entry: SessionEntry;
   provider: string | undefined;
+  modelId?: string;
   agentDir: string;
   /**
    * True only when a person asked directly in their own chat (or on an operator connection). Omitted or false enforces
@@ -56,6 +57,7 @@ export function resolveCompactionAccount(params: {
   turnContext?: AvailabilityContext;
 }): CompactionAccountDecision {
   const provider = params.provider?.trim() || undefined;
+  const modelId = params.modelId?.trim() || undefined;
   const personsOwnChat = params.personsOwnChat === true;
   const activePoolId = params.poolId?.trim() || undefined;
   // A fixture provider is passed over by the pool's fence (`fixture-pool-fence.ts`), as it is unfenced.
@@ -75,6 +77,7 @@ export function resolveCompactionAccount(params: {
         cfg: params.cfg,
         store,
         provider,
+        ...(modelId ? { modelId } : {}),
         ...(activePoolId ? { poolId: activePoolId } : {}),
         routableFor: "chat",
         ...(params.turnContext ? { turnContext: params.turnContext } : {}),
@@ -112,6 +115,7 @@ export function resolveCompactionAccount(params: {
         cfg: params.cfg,
         store,
         provider,
+        ...(modelId ? { modelId } : {}),
         ...(activePoolId ? { poolId: activePoolId } : {}),
         routableFor: "chat",
         ...(params.turnContext ? { turnContext: params.turnContext } : {}),
@@ -148,6 +152,7 @@ export function resolveCompactionAccount(params: {
       cfg: params.cfg,
       store,
       provider,
+      ...(modelId ? { modelId } : {}),
       ...(activePoolId ? { poolId: activePoolId } : {}),
       routableFor: "chat",
       ...(params.turnContext ? { turnContext: params.turnContext } : {}),

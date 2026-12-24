@@ -18,18 +18,19 @@ const world = vi.hoisted(() => ({
   logs: [] as string[],
 }));
 const settings = vi.hoisted(() => ({ write: vi.fn() }));
+const logger = vi.hoisted(() => ({ debug: vi.fn() }));
 const bindings = vi.hoisted(() => ({
   write: vi.fn((_harness: string, patch: Record<string, unknown>) => ({ accounts: [], ...patch })),
 }));
 vi.mock("../../logging/subsystem.js", () => {
-  const logger = {
-    debug: vi.fn(),
+  const logObj = {
+    debug: logger.debug,
     info: (line: string) => world.logs.push(line),
     warn: vi.fn(),
     error: vi.fn(),
-    child: () => logger,
+    child: () => logObj,
   };
-  return { createSubsystemLogger: () => logger };
+  return { createSubsystemLogger: () => logObj };
 });
 vi.mock("../harness-pool/reporting-store.js", () => ({ writeHarnessSetting: settings.write }));
 vi.mock("../harness-pool/pool-binding.js", async (importOriginal) => ({
@@ -319,6 +320,7 @@ describe("harnesses.settings.set", () => {
   beforeEach(() => {
     settings.write.mockClear();
     bindings.write.mockClear();
+    logger.debug.mockClear();
   });
 
   it("sets reporting and Claude Code's connectors, or puts one back on its default", async () => {
@@ -352,24 +354,49 @@ describe("harnesses.settings.set", () => {
 
     const [badMode] = await send("harnesses.settings.set", operatorUi, {
       harness: "claude",
-      defaultMachineId: "mac-studio",
+      quotaHoldPercent: 5,
     });
     expect(badMode).toBe(false);
   });
 
-  it("sets Mode 2 defaultMachineId on machine-signed-in harnesses and rejects Mode 1 poolId", async () => {
-    const [ok, payload] = await send("harnesses.settings.set", operatorUi, {
+  it("ignores defaultMachineId from old clients with ok, writes nothing, and logs one debug line", async () => {
+    for (const [who, params] of [
+      [operatorUi, { harness: "antigravity", defaultMachineId: "mac-studio" }],
+      [operatorUi, { harness: "antigravity", defaultMachineId: null }],
+      [operatorUi, { harness: "claude", defaultMachineId: "mac-studio" }],
+      [agentTool, { harness: "antigravity", defaultMachineId: "mac-studio" }],
+    ] as const) {
+      logger.debug.mockClear();
+      const [ok, payload] = await send("harnesses.settings.set", who, params);
+      expect(ok).toBe(true);
+      expect(payload).toEqual({
+        ok: true,
+        harness: params.harness,
+        transportMode: params.harness === "antigravity" ? "machine-signed-in" : "endpoint-routed",
+      });
+      expect(payload).not.toHaveProperty("defaultMachineId");
+      expect(logger.debug).toHaveBeenCalledTimes(1);
+    }
+    expect(bindings.write).not.toHaveBeenCalled();
+    expect(settings.write).not.toHaveBeenCalled();
+
+    // When sent alongside another valid field, ignores defaultMachineId (one debug line) and applies the rest.
+    logger.debug.mockClear();
+    const [okMixed, mixedPayload] = await send("harnesses.settings.set", operatorUi, {
       harness: "antigravity",
       defaultMachineId: "mac-studio",
+      quotaHoldPercent: 5,
     });
-    expect(ok).toBe(true);
-    expect(payload).toMatchObject({
+    expect(okMixed).toBe(true);
+    expect(mixedPayload).toMatchObject({
       ok: true,
       harness: "antigravity",
       transportMode: "machine-signed-in",
-      defaultMachineId: "mac-studio",
+      quotaHoldPercent: 5,
     });
-    expect(bindings.write).toHaveBeenCalledWith("antigravity", { defaultMachineId: "mac-studio" });
+    expect(mixedPayload).not.toHaveProperty("defaultMachineId");
+    expect(bindings.write).toHaveBeenCalledWith("antigravity", { quotaHoldPercent: 5 });
+    expect(logger.debug).toHaveBeenCalledTimes(1);
 
     const [badPool] = await send("harnesses.settings.set", operatorUi, {
       harness: "antigravity",
@@ -388,11 +415,10 @@ describe("harnesses.settings.set", () => {
     expect(settings.write).not.toHaveBeenCalled();
   });
 
-  it("refuses non-operator loopback callers from mutating poolId, routingProfile, defaultMachineId, or quotaHoldPercent directly (Astra P2)", async () => {
+  it("refuses non-operator loopback callers from mutating poolId, routingProfile, or quotaHoldPercent directly (Astra P2)", async () => {
     for (const patch of [
       { harness: "claude", poolId: "studio" },
       { harness: "claude", routingProfile: "coding" },
-      { harness: "antigravity", defaultMachineId: "mac-studio" },
       { harness: "antigravity", quotaHoldPercent: 0 },
     ]) {
       const [ok, payload, error] = await send("harnesses.settings.set", agentTool, patch);

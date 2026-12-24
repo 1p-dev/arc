@@ -176,21 +176,32 @@ describe("pool membership methods (D-1207)", () => {
     expect(order(DEFAULT_ACCOUNT_POOL_ID)).toEqual(["openai:b", "anthropic:via:cliproxy:a1"]);
   });
 
-  it("refuses deleting a pool whose accounts are in no other pool, unless they move to Default", async () => {
+  it("refuses deleting a pool whose accounts are in no other pool with pool_in_use and refuses legacy moveOrphansTo", async () => {
     const refused = await invoke("pools.delete", { id: "g1" });
-    expect(refused.error?.code).toBe("pool_remove_last_pool");
-    expect(refused.error?.details?.accounts).toEqual([{ id: "anthropic:g1" }]);
+    expect(refused.error?.code).toBe("pool_in_use");
+    expect(refused.payload).toMatchObject({
+      ok: false,
+      code: "pool_in_use",
+      poolId: "g1",
+      users: [{ kind: "account", id: "anthropic:g1" }],
+    });
     expect(readAccountPool("g1")).toBeDefined();
 
     const moved = await invoke("pools.delete", { id: "g1", moveOrphansTo: "default" });
-    expect(moved.ok).toBe(true);
+    expect(moved.ok).toBe(false);
+    expect(moved.error?.code).toBe("invalid_params");
+    expect(readAccountPool("g1")).toBeDefined();
+    expect(order(DEFAULT_ACCOUNT_POOL_ID)).toEqual(["anthropic:a", "openai:b", "anthropic:via:cliproxy:a1"]);
+
+    // Once the account is moved into Default Pool first, deleting g1 succeeds.
+    const added = await invoke("pools.update", {
+      id: DEFAULT_ACCOUNT_POOL_ID,
+      accountOrder: ["anthropic:a", "openai:b", "anthropic:via:cliproxy:a1", "anthropic:g1"],
+    });
+    expect(added.ok).toBe(true);
+    const deleted = await invoke("pools.delete", { id: "g1" });
+    expect(deleted.ok).toBe(true);
     expect(readAccountPool("g1")).toBeUndefined();
-    expect(order(DEFAULT_ACCOUNT_POOL_ID)).toEqual([
-      "anthropic:a",
-      "openai:b",
-      "anthropic:via:cliproxy:a1",
-      "anthropic:g1",
-    ]);
   });
 
   it("deletes a pool whose accounts all sit in another pool, and clears an add target naming it", async () => {

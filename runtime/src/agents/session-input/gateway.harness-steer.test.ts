@@ -181,6 +181,7 @@ describe("a queued message for a working harness", () => {
     expect(hoisted.liftSessionHalt).toHaveBeenCalledWith({
       sessionKey: HARNESS,
       from: { sessionKey: LEAD },
+      queuedAt: 0,
     });
   });
 

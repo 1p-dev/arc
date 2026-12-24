@@ -342,7 +342,7 @@ export function normalizeOutsideRelayTargetsList(raw: unknown): NormalizedOutsid
     if (!isCanonicalSubagentKey(entry)) {
       return {
         ok: false,
-        reason: `invalid outside relay target ${JSON.stringify(entry)}: only canonical agent:<id>:subagent:<id> session keys (no wildcards or operator chats) are allowed`,
+        reason: `invalid chat ${JSON.stringify(entry)} for the list of chats that outside messages can reach: only a helper chat's full key, agent:<id>:subagent:<id>, is allowed (no wildcards or operator chats)`,
       };
     }
     normalized.add(normalizeSessionKey(entry));

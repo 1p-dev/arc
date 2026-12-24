@@ -28,6 +28,7 @@ import {
   hasTrustedOwnerRunAuthority,
   hasTrustedOwnerTurnAuthorization,
   hasTrustedSteerProvenance,
+  isOperatorQueuedMessage,
   isOperatorCooldownBypassItem,
   isSessionInputOnceRetryKey,
   requestsSessionModelOverride,
@@ -205,6 +206,11 @@ export type SessionInputDeliveryDeps = {
    * Absent, such a row stays listed as delivering for its whole turn.
    */
   subscribeUserMessagePersisted?: (listener: (message: PersistedUserMessage) => void) => () => void;
+  /**
+   * What must happen once an item is given up on, before anyone is told of it (a lock's grant: the lock is passed on).
+   * Bounded by the same timeout as the notices; a failure is logged and the item is discarded either way.
+   */
+  onGivenUp?: (item: QueuedSessionInput) => Promise<void>;
   /** Best-effort visible warning before a terminal item is discarded. */
   appendFailureNotice: (item: QueuedSessionInput, attempts: number) => Promise<void>;
   /**
@@ -277,6 +283,18 @@ export class SessionInputPersistenceRepairError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "SessionInputPersistenceRepairError";
+  }
+}
+
+/**
+ * A halt newer than the row, or a stop at work on its session, was found just before the row's turn was dispatched. No
+ * turn ran. The row goes back with its attempts unspent, so its last attempt is not lost to a halt, and the next claim
+ * settles it as any row queued before a halt.
+ */
+export class SessionInputHeldByHaltError extends Error {
+  constructor() {
+    super("the session was halted before the turn was dispatched");
+    this.name = "SessionInputHeldByHaltError";
   }
 }
 
@@ -665,7 +683,9 @@ function validateStoredPayload(
     (payload.poolOverrideAuthorized === undefined ||
       (options.composerItem === true && hasTrustedPoolOverrideAuthorization(payload))) &&
     (payload.ownerTurnAuthorized === undefined || hasTrustedOwnerTurnAuthorization(payload)) &&
-    (payload.steerProvenance === undefined || (options.composerItem === true && hasTrustedSteerProvenance(payload)))
+    (payload.steerProvenance === undefined || (options.composerItem === true && hasTrustedSteerProvenance(payload))) &&
+    (payload.operatorConnection === undefined ||
+      isOperatorQueuedMessage({ composerItem: options.composerItem, payload }))
   );
 }
 
@@ -1053,6 +1073,16 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
   };
 
   const deadLetter = async (item: QueuedSessionInput, attempts: number): Promise<void> => {
+    try {
+      const onGivenUp = deps.onGivenUp;
+      if (onGivenUp) {
+        await withTimeout(() => onGivenUp(item), { timeoutMs: deadLetterTimeoutMs, label: "given-up item" });
+      }
+    } catch (error) {
+      deps.logger.warn(
+        `session input given-up step failed: deliveryId=${item.deliveryId} sessionKey=${item.sessionKey} ${errorText(error)}`,
+      );
+    }
     try {
       // Stop waiting only: the notice writer takes no signal, so it may still land late.
       await withTimeout(() => deps.appendFailureNotice(item, attempts), {
@@ -1842,6 +1872,14 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
             publishComposerSnapshot(item.sessionKey);
           }
         } catch (error) {
+          if (error instanceof SessionInputHeldByHaltError) {
+            liveComposerStates.delete(item.deliveryId);
+            deps.store.releaseClaim({ deliveryId: item.deliveryId, owner, now: now() });
+            if (item.composerItem) {
+              publishComposerSnapshot(item.sessionKey);
+            }
+            return;
+          }
           let confirmedUnpersisted = false;
           try {
             if (await deps.hasPersisted(item)) {
@@ -2930,6 +2968,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       poolOverrideAuthorized?: true;
       ownerTurnAuthorized?: true;
       steerProvenance?: InputProvenance;
+      operatorConnection?: true;
       composerAuthor?: ComposerRowAuthor;
     }): {
       status: "queued" | "duplicate" | "processed" | "dropped";
@@ -2955,6 +2994,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         ...(params.poolOverrideAuthorized ? { poolOverrideAuthorized: true } : {}),
         ...(params.ownerTurnAuthorized ? { ownerTurnAuthorized: true } : {}),
         ...(params.steerProvenance ? { steerProvenance: params.steerProvenance } : {}),
+        ...(params.operatorConnection ? { operatorConnection: true as const } : {}),
         ...(params.composerAuthor ? { composerAuthor: params.composerAuthor } : {}),
         now: now(),
       });
@@ -3032,6 +3072,8 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
       text: string;
       displayText?: string;
       steerProvenance?: InputProvenance;
+      /** The editor is the operator's own connection, so the new text is the operator's. */
+      operatorConnection?: true;
       /** The editor would mint the row's pool stamp itself (`pool-override-caller.ts`); only then does it stay. */
       keepsPoolStamp?: true;
       /** The editor would mint the row's model stamp itself (`canClientAuthorizeModelOverride`); only then does it stay. */
@@ -3076,6 +3118,7 @@ export function createSessionInputDeliveryService(deps: SessionInputDeliveryDeps
         text: params.text,
         displayText: params.displayText,
         ...(params.steerProvenance ? { steerProvenance: params.steerProvenance } : {}),
+        ...(params.operatorConnection ? { operatorConnection: true as const } : {}),
         ...(params.keepsPoolStamp ? { keepsPoolStamp: true as const } : {}),
         ...(params.keepsModelStamp ? { keepsModelStamp: true as const } : {}),
         editor: params.editor,

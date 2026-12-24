@@ -99,14 +99,14 @@ export async function searchFts5(
   // Build filters
   const filterParts: string[] = [];
   if (types.length > 0 && types.length < ALL_FTS5_TYPES.length) {
-    const typeClause = types.map((t) => `type = "${t}"`).join(" OR ");
+    const typeClause = types.map((t) => `type = ${JSON.stringify(t)}`).join(" OR ");
     filterParts.push(types.length > 1 ? `(${typeClause})` : typeClause);
   }
   if (after) {
-    filterParts.push(`updated_at >= "${after}"`);
+    filterParts.push(`updated_at >= ${JSON.stringify(after)}`);
   }
   if (before) {
-    filterParts.push(`updated_at <= "${before}"`);
+    filterParts.push(`updated_at <= ${JSON.stringify(before)}`);
   }
 
   const filter = filterParts.length > 0 ? filterParts.join(" AND ") : undefined;

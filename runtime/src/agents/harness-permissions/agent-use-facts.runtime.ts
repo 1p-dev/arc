@@ -16,7 +16,7 @@ import {
 import { readMachine } from "../../machines/store.js";
 import { readSessionTarget } from "../../sessions/session-target.js";
 import { getAgentHarness } from "../agent-harness/store.js";
-import { accountAgentUse, agentsMayUseAccount } from "../auth-profiles/agent-use.js";
+import { agentsMayUseAccount, machineSignInAllowedForAgent } from "../auth-profiles/agent-use.js";
 import { loadAuthProfileStore } from "../auth-profiles/store.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { harnessSignIn } from "../harnesses/sign-in.js";
@@ -84,10 +84,10 @@ export async function readHarnessAgentUseFacts(
       const machine = sessionMachineName ? readMachine(sessionMachineName) : undefined;
       const nodeId = sessionMachineNodeId ?? (machine?.kind === "sidekick" ? machine.nodeId : undefined);
       // Not found reads as off (`agent-use.ts` says why).
-      const state = nodeId
-        ? accountAgentUse(loadAuthProfileStore(), machineSignInProfileId(nodeId, signIn.provider, home))
-        : undefined;
-      return { ...fixed, computer: machine?.name ?? fixed.computer, allowed: state?.allowed ?? false };
+      const allowed = nodeId
+        ? machineSignInAllowedForAgent(loadAuthProfileStore(), machineSignInProfileId(nodeId, signIn.provider, home))
+        : false;
+      return { ...fixed, computer: machine?.name ?? fixed.computer, allowed };
     } catch {
       // Known to be a harness agent on one account, and that account unread: off, since no pool stands behind it.
       return { ...fixed, allowed: false };

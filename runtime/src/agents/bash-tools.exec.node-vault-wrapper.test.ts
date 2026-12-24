@@ -69,4 +69,11 @@ describe("a Vault shape for this machine, sent to a paired computer", () => {
     expect(message).toContain("write the reference straight into the command");
     expect(listNodes).not.toHaveBeenCalled();
   });
+
+  it("documents platform support for node Vault references in the exec tool description", () => {
+    const description = tool().description;
+    expect(description).toContain("macOS and Linux");
+    expect(description).toContain("not on Windows");
+    expect(description).toContain("player-one-vault");
+  });
 });

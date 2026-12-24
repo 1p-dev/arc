@@ -1,4 +1,9 @@
 import { makeAbortReason } from "../../agents/abort-reason.js";
+import { readHarnessAgentState } from "../../agents/agent-harness/execution-kind.js";
+import {
+  hasOrdinaryHarnessComputerConsent,
+  ordinaryHarnessNeedsComputerReach,
+} from "../../agents/agent-harness/ordinary-computer-consent.js";
 import { getAgentHarness } from "../../agents/agent-harness/store.js";
 import { resolveSessionAgentIds } from "../../agents/agent-scope.js";
 import { checkDiskSafeguardAdmission } from "../../agents/disk-safeguard.js";
@@ -307,6 +312,115 @@ export class AcpSessionManager {
     }
     if (ended > 0) {
       log.info(`evt=harness-agent-sessions-ended agent=${agentId} reason=${params.reason} sessions=${ended}`);
+    }
+    return ended;
+  }
+
+  private resolveOrdinarySidekickConsentTarget(params: {
+    sessionKey: string;
+    handle: AcpRuntimeHandle;
+    entry?: SessionEntry;
+    cfg?: PlayerOneConfig;
+  }): { agentId: string; harness: HarnessId; nodeId: string; computerName: string } | null {
+    const rawAgentId = parseAgentSessionKey(params.sessionKey)?.agentId;
+    if (!rawAgentId) {
+      return null;
+    }
+    const agentId = normalizeAgentId(rawAgentId);
+    if (readHarnessAgentState(agentId) !== "ordinary") {
+      return null;
+    }
+    const entry =
+      params.entry ??
+      (() => {
+        try {
+          return this.deps.readSessionEntry({ cfg: params.cfg ?? loadConfig(), sessionKey: params.sessionKey })?.entry;
+        } catch {
+          return undefined;
+        }
+      })();
+    const storedTarget = readSessionTarget({ sessionKey: params.sessionKey, entry });
+    if (storedTarget.status === "valid" && storedTarget.target.kind === "harness") {
+      if (storedTarget.target.place.kind !== "sidekick") {
+        return null;
+      }
+      if (!ordinaryHarnessNeedsComputerReach(storedTarget.target.harness)) {
+        return null;
+      }
+      return {
+        agentId,
+        harness: storedTarget.target.harness,
+        nodeId: storedTarget.target.place.nodeId,
+        computerName: storedTarget.target.place.name,
+      };
+    }
+    const decoded = decodeHarnessHandle(params.handle.runtimeSessionName);
+    if (decoded?.computer && isHarnessId(decoded.agent) && ordinaryHarnessNeedsComputerReach(decoded.agent)) {
+      return {
+        agentId,
+        harness: decoded.agent,
+        nodeId: decoded.computer.nodeId,
+        computerName: decoded.computer.name,
+      };
+    }
+    return null;
+  }
+
+  /**
+   * Ends live sessions of ordinary trusted agents running unsandboxed harnesses
+   * on a paired computer whose consent was revoked or whose computer was
+   * unpaired/removed. Aborts any active turn, revokes MCP credentials, and
+   * closes the runtime handle. Folder-sandboxed harnesses (such as Claude Code)
+   * are left untouched. Answers how many sessions were ended. Never throws.
+   */
+  async endOrdinaryHarnessSessionsOnComputer(params: {
+    agentId?: string;
+    nodeId?: string;
+    reason: string;
+  }): Promise<number> {
+    const filterAgentId = params.agentId?.trim() ? normalizeAgentId(params.agentId) : undefined;
+    const filterNodeId = params.nodeId?.trim() || undefined;
+    let ended = 0;
+    for (const { actorKey, state } of this.runtimeCache.snapshot()) {
+      const target = this.resolveOrdinarySidekickConsentTarget({
+        sessionKey: state.handle.sessionKey,
+        handle: state.handle,
+      });
+      if (!target) {
+        continue;
+      }
+      if (filterAgentId && target.agentId !== filterAgentId) {
+        continue;
+      }
+      if (filterNodeId && target.nodeId !== filterNodeId) {
+        continue;
+      }
+      this.activeTurnBySession
+        .get(actorKey)
+        ?.abortController.abort(makeAbortReason("manager_stop", "its paired computer approval was revoked"));
+      await this.actorQueue.run(actorKey, async () => {
+        const cached = this.runtimeCache.peek(actorKey);
+        if (!cached) {
+          return;
+        }
+        this.runtimeCache.clear(actorKey);
+        this.endHarnessSessionCredentials(cached.handle.sessionKey, params.reason);
+        try {
+          await cached.runtime.close({ handle: cached.handle, reason: params.reason });
+        } catch (error) {
+          logVerbose(
+            `acp-manager: close after computer consent revocation failed for ${cached.handle.sessionKey}: ${String(error)}`,
+          );
+        } finally {
+          this.endHarnessEndpointKey(cached.handle.sessionKey);
+        }
+        ended += 1;
+      });
+    }
+    if (ended > 0) {
+      log.info(
+        `evt=ordinary-harness-computer-sessions-ended${filterAgentId ? ` agent=${filterAgentId}` : ""}${filterNodeId ? ` node=${filterNodeId}` : ""} reason=${params.reason} sessions=${ended}`,
+      );
     }
     return ended;
   }
@@ -2922,6 +3036,33 @@ export class AcpSessionManager {
           handle: cached.handle,
         }))
       ) {
+        const consentTarget = this.resolveOrdinarySidekickConsentTarget({
+          sessionKey: params.sessionKey,
+          handle: cached.handle,
+          entry: params.entry,
+          cfg: params.cfg,
+        });
+        if (
+          consentTarget &&
+          !hasOrdinaryHarnessComputerConsent({
+            agentId: consentTarget.agentId,
+            nodeId: consentTarget.nodeId,
+          })
+        ) {
+          this.clearCachedRuntimeState(params.sessionKey);
+          this.endHarnessSessionCredentials(cached.handle.sessionKey, "ordinary-computer-consent-revoked");
+          await cached.runtime
+            .close({ handle: cached.handle, reason: "ordinary-computer-consent-revoked" })
+            .catch((error) => {
+              logVerbose(`acp-manager: close after consent revoke failed for ${params.sessionKey}: ${String(error)}`);
+            });
+          this.endHarnessEndpointKey(cached.handle.sessionKey);
+          const harnessName = harnessDefinitionOf(consentTarget.harness)?.displayName ?? consentTarget.harness;
+          throw new AcpRuntimeError(
+            "ACP_SESSION_INIT_FAILED",
+            `${harnessName} has no folder sandbox on ${consentTarget.computerName}, so ${consentTarget.agentId} runs there without a sandbox and can change anything on ${consentTarget.computerName}. Operator approval for ${consentTarget.agentId} on ${consentTarget.computerName} is missing or was revoked. Ask another agent in one of your chats to start ${consentTarget.agentId} on ${harnessName}, and approve the access card there once.`,
+          );
+        }
         return {
           runtime: cached.runtime,
           handle: cached.handle,

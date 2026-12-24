@@ -1,7 +1,9 @@
 import type { Agent, AgentMessage } from "@earendil-works/pi-agent-core";
 import { getAgentRunContext } from "../../../infra/agent-events.js";
+import type { AgentTurnContextPart } from "../../../sessions/system-entry.js";
 import { AUDIO_SAY_TOOL_NAME, isAudioSaySpokenResult } from "../../../voice/audio-say-tool.js";
 import { withoutSpeakBackStandingContext } from "../../../voice/conversation-modes.js";
+import { mayGoOutInSystemRole } from "../../system-message-context.js";
 import {
   buildAgentTurnContextEntry,
   newestAgentTurnContextBody,
@@ -24,6 +26,12 @@ type TrailingContextAgentRuntime = TrailingContextAgent & {
   followUpQueue?: PendingMessageQueueLike;
 };
 
+/** What a part's next copy says once nothing is left of it, so that the model does not go on by the older one. */
+const NOTHING_LEFT: Record<AgentTurnContextPart, string> = {
+  quoted: "[Nothing is open, shared or waiting for an answer in this chat now.]",
+  rules: "[None of the runtime's notes at the end of earlier turns applies now.]",
+};
+
 /**
  * Deliver the hook's trailing model context to the model calls of one attempt,
  * append-only (#888).
@@ -40,6 +48,13 @@ type TrailingContextAgentRuntime = TrailingContextAgent & {
  * the prompt cache reading through the previous run. The newest copy is
  * searched in the loop's own messages, so after a compaction, which leaves
  * copies out of the summary, the next call writes the context afresh.
+ *
+ * The context comes in two parts, each a copy of its own: what quotes somebody,
+ * and after it the runtime's rules (`trailing-model-context.ts`). A part whose
+ * text is gone gets one copy that says so. The quoted copy never comes right
+ * after an entry of the runtime's own (a teammate message's guidance, a stop):
+ * such an entry may go out in the system role only where another one, the
+ * assistant's reply or the end follows it, so the quoted copy goes in front.
  *
  * Speak back's "call audio_say first" block is true only until something
  * happens mid-run. Read again after the `audio_say` result it had just
@@ -59,19 +74,20 @@ type TrailingContextAgentRuntime = TrailingContextAgent & {
  */
 export function attachTrailingModelContext(
   agent: TrailingContextAgent,
-  params: { runId: string; trailingModelContext: string },
+  params: { runId: string; trailingModelContext: string; trailingQuotedContext?: string },
 ): () => void {
   const trailing = params.trailingModelContext.trim();
+  const quoted = params.trailingQuotedContext?.trim() ?? "";
   const afterSpeaking = withoutSpeakBackStandingContext(trailing).trim();
   const runtimeAgent = agent as TrailingContextAgentRuntime;
   const steeringQueue = runtimeAgent.steeringQueue;
   const followUpQueue = runtimeAgent.followUpQueue;
-  if (!trailing || typeof steeringQueue?.drain !== "function" || typeof followUpQueue?.drain !== "function") {
+  if (!trailing && !quoted && newestAgentTurnContextBody(agent.state.messages) === undefined) {
+    return () => {};
+  }
+  if (typeof steeringQueue?.drain !== "function" || typeof followUpQueue?.drain !== "function") {
     // Without the queue seam nothing could keep a copy in place, and a copy
     // that is not kept in place is the #888 defect. Fail loudly instead.
-    if (!trailing) {
-      return () => {};
-    }
     throw new Error("Pi agent steering queue seam is unavailable for the trailing model context");
   }
 
@@ -103,11 +119,19 @@ export function attachTrailingModelContext(
       return drained;
     }
     const spoke = spokeThisAttempt || getAgentRunContext(params.runId)?.speakBackSpoken === true;
-    const text = spoke ? afterSpeaking : trailing;
-    if (!text || newestAgentTurnContextBody([...agent.state.messages, ...drained]) === text) {
-      return drained;
-    }
-    return [...drained, buildAgentTurnContextEntry(text)];
+    const visible = [...agent.state.messages, ...drained];
+    const newCopy = (part: AgentTurnContextPart, text: string): AgentMessage[] => {
+      const newest = newestAgentTurnContextBody(visible, part);
+      const next = text || (newest === undefined ? "" : NOTHING_LEFT[part]);
+      return next && next !== newest ? [buildAgentTurnContextEntry(next, part)] : [];
+    };
+    const own = drained.findLastIndex((message) => !mayGoOutInSystemRole(message)) + 1;
+    return [
+      ...drained.slice(0, own),
+      ...newCopy("quoted", quoted),
+      ...drained.slice(own),
+      ...newCopy("rules", spoke ? afterSpeaking : trailing),
+    ];
   };
 
   const originalSteeringDrain = steeringQueue.drain;

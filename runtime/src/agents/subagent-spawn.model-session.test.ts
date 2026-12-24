@@ -218,4 +218,29 @@ describe("spawnSubagentDirect runtime model persistence", () => {
     expect(methods).toContain("sessions.delete");
     expect(methods).not.toContain("agent");
   });
+  it("labels an account its model names as the spawn's, so the child's row never reads it as a person's pick", async () => {
+    const modelPatches = async (model: string) => {
+      callGatewayMock.mockClear();
+      const result = await spawnSubagentDirect(
+        { task: "test", model },
+        { agentSessionKey: "agent:main:main", agentChannel: "discord" },
+      );
+      expect(result).toMatchObject({ status: "accepted" });
+      return callGatewayMock.mock.calls
+        .map(([opts]) => opts as { method?: string; params?: Record<string, unknown> })
+        .filter((opts) => opts.method === "sessions.patch" && typeof opts.params?.model === "string")
+        .map((opts) => opts.params ?? {});
+    };
+
+    const withAccount = await modelPatches("openai-codex/gpt-5.4@openai-codex:work");
+    expect(withAccount).toHaveLength(1);
+    expect(withAccount[0]).toMatchObject({
+      model: "openai-codex/gpt-5.4@openai-codex:work",
+      accountPinSource: "spawn",
+    });
+
+    const withoutAccount = await modelPatches("openai-codex/gpt-5.4");
+    expect(withoutAccount).toHaveLength(1);
+    expect(withoutAccount[0]).not.toHaveProperty("accountPinSource");
+  });
 });

@@ -63,6 +63,7 @@ export async function loadOptionalAddonPlugins<T extends { id: string }>(): Prom
  */
 export const ADDON_DEPENDENT_TESTS: Readonly<Record<string, readonly OptionalAddonId[]>> = {
   "extensions/cliproxy/integration.test.ts": ["player-one-provider"],
+  "src/agents/agent-harness/entry-account-start.test.ts": ["anthropic-subscription"],
   "src/agents/agent-harness/ordinary-agent-harness.test.ts": ["anthropic-subscription"],
   "src/agents/agent-harness/pool-sign-ins.test.ts": ["anthropic-subscription"],
   "src/agents/agent-harness/run-on-doors.test.ts": ["anthropic-subscription"],
@@ -105,6 +106,8 @@ export const ADDON_DEPENDENT_TESTS: Readonly<Record<string, readonly OptionalAdd
   "src/agents/routing/router.removed-account.test.ts": ["anthropic-subscription"],
   "src/agents/routing/router.stored-accounts.test.ts": ["anthropic-subscription"],
   "src/auto-reply/reply.block-streaming.test.ts": ["anthropic-subscription"],
+  "src/auto-reply/reply/refused-recommendation.turn.test.ts": ["anthropic-subscription"],
+  "src/commands/agent.pool-fence-fixture.test.ts": ["anthropic-subscription"],
   "src/commands/agent.pool-fence.test.ts": ["anthropic-subscription"],
   "src/gateway/harness-pool/pool-binding.test.ts": ["anthropic-subscription"],
   "src/gateway/harness-pool/pool.project-pool.test.ts": ["anthropic-subscription"],

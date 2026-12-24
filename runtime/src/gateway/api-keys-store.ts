@@ -694,6 +694,30 @@ export function countLiveApiKeysByPool(nowMs: number = Date.now()): Map<string, 
 }
 
 /**
+ * List live non-seat API keys bound to one account pool id, ordered
+ * deterministically by name then id. Matches `countLiveApiKeysByPool`.
+ */
+export function listLiveApiKeysByPool(poolId: string, nowMs: number = Date.now()): ApiKeyRecord[] {
+  const normalized = poolId.trim().toLowerCase();
+  if (!normalized) {
+    return [];
+  }
+  const rows = getPlayerOneDb()
+    .prepare(
+      `SELECT id, name, key_prefix, scopes_json, created_at, expires_at, revoked_at, last_used_at,
+              use_count, store_preview, contact_id, pool_id, allowed_models_json
+         FROM api_keys
+        WHERE lower(trim(pool_id)) = ?
+          AND revoked_at IS NULL
+          AND (expires_at IS NULL OR expires_at > ?)
+          AND id NOT IN (SELECT key_id FROM seat_keys)
+        ORDER BY name COLLATE NOCASE ASC, id ASC`,
+    )
+    .all(normalized, nowMs) as ApiKeyRow[];
+  return rows.map(toRecord);
+}
+
+/**
  * Best-effort usage metering for the proxy hot path. use_count increments on
  * every call; last_used_at is written at most once per 60s per key (stale
  * window inclusive) to avoid a row write per request. Callers should treat

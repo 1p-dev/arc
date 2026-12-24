@@ -1,5 +1,5 @@
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import * as acpSessionManager from "../acp/control-plane/manager.js";
 import * as acpRuntimeControls from "../acp/control-plane/manager.runtime-controls.js";
 import type { AcpInitializeSessionInput } from "../acp/control-plane/manager.types.js";
@@ -7,14 +7,17 @@ import { clearRuntimeConfigSnapshot, setRuntimeConfigSnapshot, type PlayerOneCon
 import * as sessionConfig from "../config/sessions.js";
 import * as sessionTranscript from "../config/sessions/transcript.js";
 import * as gatewayCall from "../gateway/call.js";
+import * as sessionUtils from "../gateway/session-utils.js";
 import { changeMachine } from "../machines/store.js";
 import { closePlayerOneDb, getPlayerOneDb } from "../player-one-db/database.js";
 import * as projectsStore from "../projects/store.js";
 import * as acpSpawnCwd from "./acp-spawn-cwd.js";
 import * as acpSpawnParentStream from "./acp-spawn-parent-stream.js";
+import * as sessionTargetDecision from "./agent-harness/session-target-decision.js";
 import { harnessAgentHome } from "./agent-harness/start-target.js";
 import { defaultAgentHarnessRow, setAgentHarness } from "./agent-harness/store.js";
-import { recordSessionInputReceiptIfAbsent } from "./session-input/store.js";
+import * as activePool from "./routing/active-pool.js";
+import * as sessionInputStore from "./session-input/store.js";
 
 function createDefaultSpawnConfig(): PlayerOneConfig {
   return {
@@ -323,13 +326,168 @@ describe("spawnAcpDirect", () => {
 
   // A-1125-54: a start that names a project (`teammate` start's `project`, checked by the starter's rules before the
   // spawn) files the harness chat there, not under the starter's.
-  it("files the child under the project the start names, and never the starter's", async () => {
-    const result = await spawnAcpDirect(createSpawnRequest({ projectId: "proj-testing" }), createRequesterContext());
+  it("files the child under the project the start names before sessions.patch, and never inherits starter pool across projects", async () => {
+    const getSessionProjectIdSpy = vi.spyOn(projectsStore, "getSessionProjectId").mockReturnValue("proj-starter");
+    const loadSessionEntrySpy = vi.spyOn(sessionUtils, "loadSessionEntry").mockReturnValue({
+      cfg: hoisted.state.cfg,
+      storePath: "/tmp/main-sessions.json",
+      store: {},
+      canonicalKey: STARTER,
+      legacyKey: undefined,
+      entry: {
+        sessionId: "sess-starter",
+        updatedAt: 1,
+        poolId: "pool-starter",
+        poolAssignedBy: "operator",
+        poolCoversChildren: true,
+      },
+    });
+    try {
+      const result = await spawnAcpDirect(createSpawnRequest({ projectId: "proj-testing" }), createRequesterContext());
 
-    expect(result).toMatchObject({ status: "accepted" });
-    expect(setSessionProjectIdSpy).toHaveBeenCalledTimes(1);
-    expect(setSessionProjectIdSpy).toHaveBeenCalledWith(result.childSessionKey, "proj-testing");
-    expect(inheritSessionProjectIdSpy).not.toHaveBeenCalled();
+      expect(result).toMatchObject({ status: "accepted" });
+      expect(setSessionProjectIdSpy).toHaveBeenCalledTimes(1);
+      expect(setSessionProjectIdSpy).toHaveBeenCalledWith(result.childSessionKey, "proj-testing");
+      expect(inheritSessionProjectIdSpy).not.toHaveBeenCalled();
+
+      // Project must be recorded BEFORE sessions.patch runs so the pool guard reads the child's project.
+      const setProjectOrder = setSessionProjectIdSpy.mock.invocationCallOrder[0];
+      const firstPatchCallIndex = hoisted.callGatewayMock.mock.calls.findIndex(
+        ([arg]) => (arg as { method?: string })?.method === "sessions.patch",
+      );
+      const firstPatchOrder = hoisted.callGatewayMock.mock.invocationCallOrder[firstPatchCallIndex];
+      expect(typeof setProjectOrder).toBe("number");
+      expect(typeof firstPatchOrder).toBe("number");
+      expect(setProjectOrder < firstPatchOrder).toBe(true);
+
+      // Cross-project child receives no inherited poolId or poolAssignedBy in sessions.patch.
+      const patchCalls = gatewayRequests().filter((request) => request.method === "sessions.patch");
+      expect(patchCalls[0]?.params?.poolId).toBeUndefined();
+      expect(patchCalls[0]?.params?.poolAssignedBy).toBeUndefined();
+    } finally {
+      loadSessionEntrySpy.mockRestore();
+      getSessionProjectIdSpy.mockRestore();
+    }
+  });
+
+  it("rolls back the child's recorded project when sessions.patch refuses the spawn", async () => {
+    const deleteSessionProjectIdsSpy = vi.spyOn(projectsStore, "deleteSessionProjectIds").mockReturnValue(1);
+    hoisted.callGatewayMock.mockImplementationOnce(async () => {
+      throw new Error("cross_payer_confirmation_required");
+    });
+    try {
+      const result = await spawnAcpDirect(createSpawnRequest({ projectId: "proj-testing" }), createRequesterContext());
+      expect(result).toMatchObject({
+        status: "error",
+        error: "cross_payer_confirmation_required",
+      });
+      expect(setSessionProjectIdSpy).toHaveBeenCalledTimes(1);
+      const recordedKey = setSessionProjectIdSpy.mock.calls[0]?.[0];
+      expect(deleteSessionProjectIdsSpy).toHaveBeenCalledTimes(1);
+      expect(deleteSessionProjectIdsSpy).toHaveBeenCalledWith([recordedKey]);
+    } finally {
+      deleteSessionProjectIdsSpy.mockRestore();
+    }
+  });
+
+  it("passes fenced poolScope to resolveSessionStartTarget and sessions.patch across cross-project, unreadable-starter, and same-project operator starts", async () => {
+    const startTargetSpy = vi.spyOn(sessionTargetDecision, "resolveSessionStartTarget");
+    const coverSpy = vi.spyOn(activePool, "isChildCoveredByParentOperatorPool");
+    const getSessionProjectIdSpy = vi.spyOn(projectsStore, "getSessionProjectId");
+    const loadSessionEntrySpy = vi.spyOn(sessionUtils, "loadSessionEntry").mockReturnValue({
+      cfg: hoisted.state.cfg,
+      storePath: "/tmp/main-sessions.json",
+      store: {},
+      canonicalKey: STARTER,
+      legacyKey: undefined,
+      entry: {
+        sessionId: "sess-starter",
+        updatedAt: 1,
+        poolId: "pool-starter",
+        poolAssignedBy: "operator",
+        poolCoversChildren: true,
+      },
+    });
+    try {
+      // (a) Child started into another project: no inherited pool, no operator cover; cover compares child project.
+      getSessionProjectIdSpy.mockReturnValue("proj-starter");
+      hoisted.callGatewayMock.mockClear();
+      startTargetSpy.mockClear();
+      coverSpy.mockClear();
+      const crossRes = await spawnAcpDirect(
+        createSpawnRequest({ projectId: "proj-testing" }),
+        createRequesterContext(),
+      );
+      expect(crossRes.status).toBe("accepted");
+      const crossScope = startTargetSpy.mock.calls[0]?.[0]?.poolScope;
+      expect(crossScope).toEqual({ agentId: "codex", projectId: "proj-testing" });
+      expect(crossScope?.sessionPoolId).toBeUndefined();
+      expect(crossScope?.sessionPoolInheritedFromOperator).toBeUndefined();
+      expect(coverSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          parentProjectId: "proj-starter",
+          childProjectId: "proj-testing",
+          parentProjectUnreadable: false,
+        }),
+      );
+      const crossPatch = gatewayRequests().find((request) => request.method === "sessions.patch");
+      expect(crossPatch?.params?.poolId).toBeUndefined();
+      expect(crossPatch?.params?.poolAssignedBy).toBeUndefined();
+
+      // (b) Unreadable starter project: fails closed with no inherited pool and no operator cover.
+      getSessionProjectIdSpy.mockImplementation(() => {
+        throw new Error("starter project store unreadable");
+      });
+      hoisted.callGatewayMock.mockClear();
+      startTargetSpy.mockClear();
+      coverSpy.mockClear();
+      const unreadRes = await spawnAcpDirect(createSpawnRequest(), createRequesterContext());
+      expect(unreadRes.status).toBe("accepted");
+      const unreadScope = startTargetSpy.mock.calls[0]?.[0]?.poolScope;
+      expect(unreadScope?.sessionPoolId).toBeUndefined();
+      expect(unreadScope?.sessionPoolAssignedBy).toBeUndefined();
+      expect(unreadScope?.sessionPoolInheritedFromOperator).toBeUndefined();
+      expect(coverSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          parentProjectUnreadable: true,
+        }),
+      );
+      const unreadPatch = gatewayRequests().find((request) => request.method === "sessions.patch");
+      expect(unreadPatch?.params?.poolId).toBeUndefined();
+      expect(unreadPatch?.params?.poolAssignedBy).toBeUndefined();
+
+      // (c) Same-project child of an operator-pooled starter: inherits pool and operator cover mark.
+      getSessionProjectIdSpy.mockReturnValue("proj-starter");
+      hoisted.callGatewayMock.mockClear();
+      startTargetSpy.mockClear();
+      coverSpy.mockClear();
+      const sameRes = await spawnAcpDirect(createSpawnRequest(), createRequesterContext());
+      expect(sameRes.status).toBe("accepted");
+      const sameScope = startTargetSpy.mock.calls[0]?.[0]?.poolScope;
+      expect(sameScope).toEqual({
+        agentId: "codex",
+        projectId: "proj-starter",
+        sessionPoolId: "pool-starter",
+        sessionPoolAssignedBy: "inherited",
+        sessionPoolInheritedFromOperator: true,
+      });
+      expect(coverSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          poolId: "pool-starter",
+          parentProjectId: "proj-starter",
+          childProjectId: "proj-starter",
+          parentProjectUnreadable: false,
+        }),
+      );
+      const samePatch = gatewayRequests().find((request) => request.method === "sessions.patch");
+      expect(samePatch?.params?.poolId).toBe("pool-starter");
+      expect(samePatch?.params?.poolAssignedBy).toBe("inherited");
+    } finally {
+      loadSessionEntrySpy.mockRestore();
+      startTargetSpy.mockRestore();
+      coverSpy.mockRestore();
+      getSessionProjectIdSpy.mockRestore();
+    }
   });
 
   it("still names the starter as the child's lead when it files the child elsewhere", async () => {
@@ -1275,12 +1433,19 @@ describe("spawnAcpDirect", () => {
         }
         return { ok: true };
       });
+      const deleteProjectRowsSpy = vi.spyOn(projectsStore, "deleteSessionProjectIds").mockReturnValue(1);
 
-      const result = await spawnAcpDirect(createSpawnRequest({ label: "agent-fail" }), createRequesterContext());
+      try {
+        const result = await spawnAcpDirect(createSpawnRequest({ label: "agent-fail" }), createRequesterContext());
 
-      expect(result).toMatchObject({ status: "error", error: "agent refused" });
-      expect(closeRuntime).toHaveBeenCalledTimes(1);
-      expect(gatewayRequests().some((request) => request.method === "sessions.delete")).toBe(true);
+        expect(result).toMatchObject({ status: "error", error: "agent refused" });
+        expect(closeRuntime).toHaveBeenCalledTimes(1);
+        expect(gatewayRequests().some((request) => request.method === "sessions.delete")).toBe(true);
+        expect(deleteProjectRowsSpy).toHaveBeenCalledTimes(1);
+        expect(deleteProjectRowsSpy).toHaveBeenCalledWith([result.childSessionKey]);
+      } finally {
+        deleteProjectRowsSpy.mockRestore();
+      }
     });
 
     describe("a first agent dispatch the gateway never answered", () => {
@@ -1291,6 +1456,16 @@ describe("spawnAcpDirect", () => {
         relay: ReturnType<typeof createRelayHandle>;
         created: { key: string; idem: string };
       };
+
+      // The child's project row goes only with a dispatch the gateway refused.
+      // Made per test: other tests restore the same function, which would detach a shared spy.
+      let deleteProjectRowsSpy: MockInstance<typeof projectsStore.deleteSessionProjectIds>;
+      beforeEach(() => {
+        deleteProjectRowsSpy = vi.spyOn(projectsStore, "deleteSessionProjectIds").mockReturnValue(1);
+      });
+      afterEach(() => {
+        deleteProjectRowsSpy.mockRestore();
+      });
 
       // A real store row for the new session, a runtime with a close to watch,
       // and a dispatch that times out on the client after `onAgent` ran.
@@ -1351,7 +1526,10 @@ describe("spawnAcpDirect", () => {
 
       const takeRun = (key: string, idem: string) => {
         // What `agent` writes before it answers "accepted".
-        recordSessionInputReceiptIfAbsent(getPlayerOneDb(), { sessionKey: key, idempotencyKey: idem });
+        sessionInputStore.recordSessionInputReceiptIfAbsent(getPlayerOneDb(), {
+          sessionKey: key,
+          idempotencyKey: idem,
+        });
       };
 
       it("keeps a session whose run the gateway took, and says it started", async () => {
@@ -1370,6 +1548,9 @@ describe("spawnAcpDirect", () => {
           expect(pendingLateOrphanRecheckTimersForTests()).toHaveLength(0);
           expect(realSessionStoreGet(start.storePath, start.created.key)?.sessionId).toBe("sess-dispatch");
           expect(gatewayRequests().some((request) => request.method === "sessions.delete")).toBe(false);
+          expect(deleteProjectRowsSpy).not.toHaveBeenCalled();
+          await runLateOrphanRechecksForTests();
+          expect(deleteProjectRowsSpy).not.toHaveBeenCalled();
         } finally {
           await removeTmp(start);
         }
@@ -1390,6 +1571,9 @@ describe("spawnAcpDirect", () => {
           expect(start.closeRuntime).not.toHaveBeenCalled();
           expect(pendingLateOrphanRecheckTimersForTests()).toHaveLength(0);
           expect(realSessionStoreGet(start.storePath, start.created.key)?.sessionId).toBe("sess-dispatch");
+          expect(deleteProjectRowsSpy).not.toHaveBeenCalled();
+          await runLateOrphanRechecksForTests();
+          expect(deleteProjectRowsSpy).not.toHaveBeenCalled();
         } finally {
           await removeTmp(start);
         }
@@ -1407,9 +1591,11 @@ describe("spawnAcpDirect", () => {
           const timers = pendingLateOrphanRecheckTimersForTests();
           expect(timers).toHaveLength(1);
           expect(timers.every((timer) => !timer.hasRef())).toBe(true);
+          expect(deleteProjectRowsSpy).not.toHaveBeenCalled();
 
           await runLateOrphanRechecksForTests();
 
+          expect(deleteProjectRowsSpy).not.toHaveBeenCalled();
           expect(realSessionStoreGet(start.storePath, start.created.key)).toBeUndefined();
           expect(start.closeRuntime).toHaveBeenCalledTimes(1);
           expect(hoisted.closeSessionMock).toHaveBeenCalledWith(
@@ -1466,14 +1652,39 @@ describe("spawnAcpDirect", () => {
           expect(result.status).toBe("error");
           expect(pendingLateOrphanRecheckTimersForTests()).toHaveLength(1);
 
+          expect(deleteProjectRowsSpy).not.toHaveBeenCalled();
+
           takeRun(start.created.key, start.created.idem);
           await runLateOrphanRechecksForTests();
 
+          expect(deleteProjectRowsSpy).not.toHaveBeenCalled();
           expect(realSessionStoreGet(start.storePath, start.created.key)?.sessionId).toBe("sess-dispatch");
           expect(start.closeRuntime).not.toHaveBeenCalled();
           expect(hoisted.closeSessionMock).not.toHaveBeenCalled();
           expect(pendingLateOrphanRecheckTimersForTests()).toHaveLength(0);
         } finally {
+          await removeTmp(start);
+        }
+      });
+
+      it("keeps the session and its project row when the receipt store can't be read", async () => {
+        const findOutcomeSpy = vi.spyOn(sessionInputStore, "findRecordedSessionInputOutcome").mockImplementation(() => {
+          throw new Error("receipt store locked");
+        });
+        const { result, start } = await startTimingOut(() => {});
+        try {
+          expect(result.status).toBe("error");
+          expect(result.error).toContain("could not check whether its run started");
+          expect(pendingLateOrphanRecheckTimersForTests()).toHaveLength(1);
+
+          await runLateOrphanRechecksForTests();
+
+          expect(findOutcomeSpy).toHaveBeenCalledTimes(2);
+          expect(realSessionStoreGet(start.storePath, start.created.key)?.sessionId).toBe("sess-dispatch");
+          expect(start.closeRuntime).not.toHaveBeenCalled();
+          expect(deleteProjectRowsSpy).not.toHaveBeenCalled();
+        } finally {
+          findOutcomeSpy.mockRestore();
           await removeTmp(start);
         }
       });

@@ -1016,13 +1016,13 @@ describe("loadGatewayPlugins", () => {
     expect(getLastDispatchedClientInternal()).not.toHaveProperty("allowPoolOverride");
   });
 
-  test("a nested run inside a stamped row's turn does not inherit its pool permission", async () => {
+  test("a nested run inside a stamped row's turn inherits neither its pool permission nor its operator's origin", async () => {
     const runtime = await createSubagentRuntime(serverPluginsModule);
     const scope = {
       context: createTestContext("ambient-pool-override"),
       client: {
         connect: { role: "operator", scopes: ["operator.write"] },
-        internal: { allowPoolOverride: true, allowInternalSystemEntry: true },
+        internal: { allowPoolOverride: true, operatorQueuedMessage: true, allowInternalSystemEntry: true },
       } as GatewayRequestOptions["client"],
       isWebchatConnect: () => false,
     } satisfies PluginRuntimeGatewayRequestScope;
@@ -1042,6 +1042,7 @@ describe("loadGatewayPlugins", () => {
     );
 
     expect(getLastDispatchedClientInternal()).not.toHaveProperty("allowPoolOverride");
+    expect(getLastDispatchedClientInternal()).not.toHaveProperty("operatorQueuedMessage");
   });
 
   test("a queued row's queuedAt reaches the agent request, so its harness turn cuts only an older turn", async () => {

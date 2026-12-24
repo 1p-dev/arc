@@ -28,7 +28,7 @@ export type RunResult = {
   log?: string;
   /** The task the run was for. */
   task?: string;
-  /** A short label of what ran (`tsgo`, `check-landing`). */
+  /** A short label of what ran (`tsgo`, `check-landing`); spaces arrive as hyphens. */
   check?: string;
 };
 
@@ -78,8 +78,9 @@ export function readRunResult(payload: Record<string, unknown>): RunResultRead {
     if (typeof value !== "string" || !shape.test(value)) {
       return { ok: false, error: `${field} has characters or a length it may not have` };
     }
-    // A label is shown in a sentence: no run of spaces, and none at its ends.
-    const shown = field === "check" ? value.trim().replace(/ +/g, " ") : value;
+    // A label is shown in a sentence, so it stays one token: spaces are still accepted, so existing reporters keep
+    // working, but each run of them becomes one hyphen, and none is kept at its ends.
+    const shown = field === "check" ? value.trim().replace(/ +/g, "-") : value;
     if (shown) {
       result[field] = shown;
     }

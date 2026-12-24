@@ -4,6 +4,7 @@ import type { InputProvenance } from "../../sessions/input-provenance.js";
 import type { MessageOrigin } from "../../sessions/message-origin.js";
 import type { QueuedRowTaken } from "../halted-inputs.js";
 import { queuedMessageSenderKey } from "./queued-message-lateness.js";
+import { RESUMED_INPUT_KEY_PREFIX } from "./resumed-inputs.js";
 import {
   composerRowEditableBy,
   composerRowTouchableBy,
@@ -133,6 +134,28 @@ function earlierOrderSql(earlier: string, current: string): string {
     OR (
       COALESCE(${earlier}.order_key, ${earlier}.rowid) = COALESCE(${current}.order_key, ${current}.rowid)
       AND ${earlier}.rowid < ${current}.rowid
+    )
+  )`;
+}
+
+/**
+ * Whether `current` waits for `earlier` at all. A row from outside the chat's own queue does not wait for the
+ * operator's queued ones, except a message held during a halt: it comes after the message that resumed the session,
+ * also while that one waits to be tried again. A paused queue holds nothing back, since it may stay paused.
+ */
+function waitsForEarlierSql(current: string, earlier: string): string {
+  return `(
+    ${current}.composer_item = 1
+    OR ${earlier}.composer_item = 0
+    OR (
+      substr(${current}.idempotency_key, 1, ${RESUMED_INPUT_KEY_PREFIX.length}) = '${RESUMED_INPUT_KEY_PREFIX}'
+      AND ${earlier}.item_kind = 'message'
+      AND NOT EXISTS (
+        SELECT 1
+          FROM session_composer_queue_state queue_state
+         WHERE queue_state.session_key = ${earlier}.session_key
+           AND queue_state.paused = 1
+      )
     )
   )`;
 }
@@ -1444,7 +1467,7 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
                     FROM session_input_queue earlier
                    WHERE earlier.session_key = current.session_key
                      AND ${earlierOrderSql("earlier", "current")}
-                     AND (current.composer_item = 1 OR earlier.composer_item = 0)
+                     AND ${waitsForEarlierSql("current", "earlier")}
                      AND NOT (
                        ${ownerBypassSql("current")}
                        AND NOT ${ownerBypassSql("earlier")}
@@ -1584,7 +1607,7 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
                   FROM session_input_queue earlier
                  WHERE earlier.session_key = current.session_key
                    AND ${earlierOrderSql("earlier", "current")}
-                   AND (current.composer_item = 1 OR earlier.composer_item = 0)
+                   AND ${waitsForEarlierSql("current", "earlier")}
                    AND NOT (
                      ${ownerBypassSql("current")}
                      AND NOT ${ownerBypassSql("earlier")}
@@ -1679,7 +1702,7 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
                   FROM session_input_queue earlier
                  WHERE earlier.session_key = current.session_key
                    AND ${earlierOrderSql("earlier", "current")}
-                   AND (current.composer_item = 1 OR earlier.composer_item = 0)
+                   AND ${waitsForEarlierSql("current", "earlier")}
                    AND NOT (
                      ${ownerBypassSql("current")}
                      AND NOT ${ownerBypassSql("earlier")}
@@ -2064,6 +2087,7 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
       poolOverrideAuthorized?: true;
       ownerTurnAuthorized?: true;
       steerProvenance?: InputProvenance;
+      operatorConnection?: true;
       composerAuthor?: ComposerRowAuthor;
       now?: number;
       deliveryId?: string;
@@ -2087,6 +2111,7 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
         ...(params.poolOverrideAuthorized ? { poolOverrideAuthorized: true } : {}),
         ...(params.ownerTurnAuthorized ? { ownerTurnAuthorized: true } : {}),
         ...(params.steerProvenance ? { steerProvenance: params.steerProvenance } : {}),
+        ...(params.operatorConnection ? { operatorConnection: true as const } : {}),
         ...(params.composerAuthor ? { composerAuthor: params.composerAuthor } : {}),
       };
       const payloadJson = JSON.stringify(payload);
@@ -2305,6 +2330,8 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
       displayText?: string;
       /** The editing connection's steer stamp (`steerProvenance`); absent removes the row's. */
       steerProvenance?: InputProvenance;
+      /** The editor is the operator's own connection (`operatorConnection`); without it any edit clears the row's. */
+      operatorConnection?: true;
       /** The editor would mint the row's pool stamp itself; without it any edit clears the stamp. */
       keepsPoolStamp?: true;
       /** The editor would mint the row's model stamp itself; without it any edit clears the stamp. */
@@ -2371,6 +2398,7 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
           steerProvenance: authorsStamp,
           poolOverrideAuthorized: poolStamp,
           modelOverrideAuthorized: modelStamp,
+          operatorConnection: _authorsConnection,
           ...unstamped
         } = payload;
         const keepsAnotherAuthorsAudio = (payload.input.attachments?.length ?? 0) > 0 && authorsStamp === undefined;
@@ -2389,6 +2417,7 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
           ...(params.steerProvenance && nextInputProvenance === undefined && !keepsAnotherAuthorsAudio
             ? {
                 steerProvenance: params.steerProvenance,
+                ...(params.operatorConnection ? { operatorConnection: true as const } : {}),
                 ...(poolStamp && params.keepsPoolStamp ? { poolOverrideAuthorized: poolStamp } : {}),
               }
             : {}),

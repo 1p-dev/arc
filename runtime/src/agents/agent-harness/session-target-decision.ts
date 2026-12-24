@@ -11,6 +11,7 @@ import path from "node:path";
 import {
   CHAIN_ENTRY_HARNESSES,
   type ChainEntryHarness,
+  formatChainEntry,
   isChainEntryHarness,
   splitTrailingThinkingLevel,
 } from "../../canon/chain-entry.js";
@@ -51,7 +52,7 @@ import { resolvePlayerOneCodingAgentDir } from "../agent-paths.js";
 import { resolveAgentWorkspaceDir } from "../agent-scope.js";
 import { ensureAuthProfileStore } from "../auth-profiles.js";
 import { accountUseRefusal } from "../auth-profiles/account-use-refusal.js";
-import { agentsMayUseAccount } from "../auth-profiles/agent-use.js";
+import { agentsMayUseAccount, machineSignInAllowedForAgent } from "../auth-profiles/agent-use.js";
 import type { AuthProfileStore } from "../auth-profiles/types.js";
 import { isAcpAgentAllowedByPolicy, isAcpEnabledByPolicy } from "../harness-permissions/index.js";
 import { harnessRoutingScope } from "../harness-scope.js";
@@ -154,6 +155,29 @@ export type SessionStartTargetDeps = {
 type ParsedEntryRef = { bare: string; provider: string; modelId: string; profileId?: string };
 type Refusal = { ok: false; code: string; error: string };
 const no = (code: string, error: string): Refusal => ({ ok: false, code, error });
+
+/**
+ * The refusal of a start whose chosen routing entry names an account and moves the agent to another harness: the
+ * harness's accounts come from its pool or its own sign-in, so the start could run on another account than the entry
+ * says. Undefined for any other target. The start ends here; a later entry is not tried in its place. The account is
+ * read from the entry as written, since one that names its model without a provider gives the target no account. The
+ * message names the entry without the account's id.
+ */
+function entryAccountRefusal(raw: string, target: ResolvedSessionStartTarget): Refusal | undefined {
+  const parsed = splitTrailingThinkingLevel(raw);
+  const { model, profile } = splitTrailingAuthProfile(parsed.ref);
+  if (!target.switched || !profile) {
+    return undefined;
+  }
+  const entry = formatChainEntry(model, parsed.thinking, parsed.harness);
+  const name = HARNESSES[target.harness].displayName;
+  const own = target.row?.harness;
+  const ownPlace = own ? ` or on ${HARNESSES[own].displayName} (harness=${own})` : "";
+  return no(
+    "entry_account_not_held",
+    `The routing entry ${entry} moves ${target.agentId} to ${name} and names an account, but a start on ${name} can't be held to one account. Take the account out of the entry, or keep ${target.agentId} on Arc (harness=arc)${ownPlace}. Nothing was started.`,
+  );
+}
 
 export type StartCandidateEntry = {
   raw: string;
@@ -376,25 +400,18 @@ function makeOrdinaryTargetEvaluator(ctx: {
     const home = resolveAgentWorkspaceDir(cfg, agentId);
     if (machineSignedIn) {
       const machines = (deps.listMachines ?? listMachines)();
+      const store = ctx.store ?? ensureAuthProfileStore(resolvePlayerOneCodingAgentDir());
       const resolvedSignIn = resolvePoolMachineSignInForPool({
         effectivePool,
         harness,
         machines,
+        store,
+        forAgent,
+        isAllowedForAgent: (profileId) => machineSignInAllowedForAgent(store, profileId),
+        ...(ctx.now !== undefined ? { now: ctx.now } : {}),
       });
       if (!resolvedSignIn.ok) {
         return resolvedSignIn;
-      }
-      if (forAgent) {
-        const store = ctx.store ?? ensureAuthProfileStore(resolvePlayerOneCodingAgentDir());
-        if (!agentsMayUseAccount(store, resolvedSignIn.profileId)) {
-          const where = resolvedSignIn.home
-            ? `${resolvedSignIn.machine.name} (~/${resolvedSignIn.home})`
-            : resolvedSignIn.machine.name;
-          return no(
-            "pool_sign_in_agent_use_off",
-            `${def.displayName}'s sign-in on ${where} does not allow agents to use it. Nothing was started.`,
-          );
-        }
       }
       return {
         ok: true,
@@ -502,6 +519,23 @@ type HarnessTargetEvalResult =
     }
   | Refusal;
 
+export function readOnlyOnArcRefusal(
+  agentId: string,
+  ownHarness?: HarnessId,
+  options?: { tail?: "Nothing was started." | "Open a new chat."; readOnlySupported?: (harness: HarnessId) => boolean },
+): string {
+  const supportsReadOnly = options?.readOnlySupported ?? harnessHasReadOnly;
+  const codingApp =
+    ownHarness && supportsReadOnly(ownHarness)
+      ? HARNESSES[ownHarness].displayName
+      : (Object.keys(HARNESSES) as HarnessId[])
+          .filter((id) => supportsReadOnly(id))
+          .map((id) => HARNESSES[id].displayName)
+          .join(", ") || HARNESSES.claude.displayName;
+  const tail = options?.tail ?? "Nothing was started.";
+  return `${agentId} is set to change nothing (read-only), so it cannot run on Arc. Choose ${codingApp} instead, or change "What it may change" on ${agentId}'s page to "Its folder". ${tail}`;
+}
+
 function makeTargetEvaluator(ctx: {
   baseTarget: HarnessAgentTarget;
   effectivePool: EffectiveHarnessPoolResult;
@@ -529,6 +563,12 @@ function makeTargetEvaluator(ctx: {
 
   return (harness: ChainEntryHarness, modelRef?: ParsedEntryRef, thinking?: EffortLevel): HarnessTargetEvalResult => {
     if (harness === "arc") {
+      if (row.readOnly) {
+        return no(
+          "harness_read_only_unsupported",
+          readOnlyOnArcRefusal(row.agentId, row.harness, { readOnlySupported }),
+        );
+      }
       const poolCheck = checkPoolAllowsHarness(effectivePool, "arc");
       if (!poolCheck.ok) {
         return poolCheck;
@@ -632,26 +672,19 @@ function makeTargetEvaluator(ctx: {
             `${def.displayName} runs only on a paired computer, and ${row.agentId} has no paired computer configured. Nothing was started.`,
           );
         }
+        const store = ctx.store ?? ensureAuthProfileStore(resolvePlayerOneCodingAgentDir());
         const resolvedSignIn = resolvePoolMachineSignInForComputer({
           effectivePool,
           harness,
           machine: baseTarget.machine,
           explicitHome: row.signInHome,
+          store,
+          forAgent,
+          isAllowedForAgent: (profileId) => machineSignInAllowedForAgent(store, profileId),
+          ...(ctx.now !== undefined ? { now: ctx.now } : {}),
         });
         if (!resolvedSignIn.ok) {
           return resolvedSignIn;
-        }
-        if (forAgent) {
-          const store = ctx.store ?? ensureAuthProfileStore(resolvePlayerOneCodingAgentDir());
-          if (!agentsMayUseAccount(store, resolvedSignIn.profileId)) {
-            const where = resolvedSignIn.home
-              ? `${baseTarget.machine.name} (~/${resolvedSignIn.home})`
-              : baseTarget.machine.name;
-            return no(
-              "pool_sign_in_agent_use_off",
-              `${def.displayName}'s sign-in on ${where} does not allow agents to use it. Nothing was started.`,
-            );
-          }
         }
         signInHome = resolvedSignIn.home;
       }
@@ -799,7 +832,13 @@ export async function resolveSessionStartTarget(
       const targetHarness: ChainEntryHarness = p.harness ?? "arc";
       const verdict = evaluateOrdinary(targetHarness, parseEntryModelRef(p.ref), p.thinking);
       if (verdict.ok) {
-        return verdict.kind === "native" ? { kind: "none" } : { kind: "target", target: verdict.target, diagnostics };
+        if (verdict.kind === "native") {
+          return { kind: "none" };
+        }
+        const held = entryAccountRefusal(raw, verdict.target);
+        return held
+          ? { kind: "refused", code: held.code, error: held.error, diagnostics }
+          : { kind: "target", target: verdict.target, diagnostics };
       }
       diagnostics.push({ entry: raw, harness: targetHarness, code: verdict.code, reason: verdict.error });
       lastRefusal = verdict;
@@ -893,8 +932,12 @@ export async function resolveSessionStartTarget(
     const targetHarness: ChainEntryHarness = p.harness ?? row.harness;
     const verdict = evaluate(targetHarness, parseEntryModelRef(p.ref), p.thinking);
     if (verdict.ok) {
-      return verdict.kind === "native"
-        ? { kind: "native", ...verdict.native, diagnostics }
+      if (verdict.kind === "native") {
+        return { kind: "native", ...verdict.native, diagnostics };
+      }
+      const held = entryAccountRefusal(raw, verdict.target);
+      return held
+        ? { kind: "refused", code: held.code, error: held.error, diagnostics }
         : { kind: "target", target: verdict.target, diagnostics };
     }
     diagnostics.push({ entry: raw, harness: targetHarness, code: verdict.code, reason: verdict.error });

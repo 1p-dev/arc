@@ -6,7 +6,7 @@ import { readPanels } from "./store.js";
  *
  * What the person has on screen beside the chat is state that changes between
  * turns, so it never enters the system prompt (the 2026-09-11 ruling): it rides
- * `appendTrailingModelContext`, whose copy is written into the transcript only
+ * `appendTrailingQuotedContext`, whose copy is written into the transcript only
  * when its text changed (#888). An unchanged block writes nothing, and the
  * first call after a compaction writes it afresh, so the agent knows what is
  * open even when the `panel-event` entries were summarised away.

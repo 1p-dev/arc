@@ -497,6 +497,7 @@ export function installCoreAgentTools(): void {
       accountId: ctx.agentAccountId,
       senderId: ctx.requesterSenderId,
       senderIsOwner: ctx.senderIsOwner,
+      runId: ctx.runId,
       groupId: ctx.groupId,
     }),
   );

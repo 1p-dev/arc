@@ -53,6 +53,8 @@ export type CronOwnerNotice = {
   reason?: FailoverReason;
   /** Safe channel id when delivery failed because that channel isn't set up on this Arc. */
   missingChannel?: string;
+  /** Runtime-recorded agent and coding app when a read-only harness agent cannot run on Arc. */
+  readOnlyAgent?: { agentId: string; codingApp: string };
 };
 
 /**
@@ -128,6 +130,8 @@ export type CronOwnerNoticeDecision = {
   deliveryOutcome?: CronRunDeliveryOutcome;
   /** Safe channel id when delivery failed because that channel isn't set up on this Arc. */
   missingDeliveryChannel?: string;
+  /** Runtime-recorded agent and coding app when a read-only harness agent cannot run on Arc. */
+  readOnlyAgent?: { agentId: string; codingApp: string };
   /** The ceiling that fired, in ms, when the timeout policy is what stopped the run. */
   timeoutMs?: number;
   runAtMs: number;
@@ -170,8 +174,9 @@ export function stepCronOwnerIncident(params: CronOwnerNoticeDecision): CronOwne
 
   // `failureAlert: false` is the owner saying this schedule does not report its
   // failures. It is the switch that already means that, so it stays the only
-  // one rather than growing a second.
-  if (params.job.failureAlert === false) {
+  // one rather than growing a second. A read-only-agent refusal still notifies
+  // the owner so a stopped schedule never fails silently.
+  if (params.job.failureAlert === false && params.errorKind !== "read-only-agent") {
     return { incident: CLEARED_INCIDENT, notice: null };
   }
 
@@ -224,6 +229,8 @@ export function stepCronOwnerIncident(params: CronOwnerNoticeDecision): CronOwne
 
   const missingChannel =
     outcome === "delivery-failed" ? sanitizeDeliveryChannelId(params.missingDeliveryChannel) : undefined;
+  const readOnlyAgent =
+    params.errorKind === "read-only-agent" && params.readOnlyAgent ? params.readOnlyAgent : undefined;
 
   return {
     incident: next,
@@ -236,6 +243,7 @@ export function stepCronOwnerIncident(params: CronOwnerNoticeDecision): CronOwne
         : {}),
       ...(params.reason ? { reason: params.reason } : {}),
       ...(missingChannel ? { missingChannel } : {}),
+      ...(readOnlyAgent ? { readOnlyAgent } : {}),
     },
   };
 }
@@ -251,7 +259,9 @@ function describeOutcome(notice: CronOwnerNotice): string {
         ? `produced its result, but delivery channel ${notice.missingChannel} isn't set up here`
         : "produced its result and could not deliver it";
     case "failed":
-      return "did not finish";
+      return notice.readOnlyAgent
+        ? `did not run because ${notice.readOnlyAgent.agentId} is set to change nothing (read-only) and cannot run on Arc`
+        : "did not finish";
     case "recovered":
       return "is working again";
   }
@@ -282,6 +292,11 @@ export function formatCronOwnerNoticeText(notice: CronOwnerNotice): string {
         ? `The attempt started ${new Date(notice.runAtMs).toISOString()}.`
         : `That is ${notice.failureCount} failures since it last worked. The latest attempt started ${new Date(notice.runAtMs).toISOString()}.`,
     );
+    if (notice.readOnlyAgent) {
+      lines.push(
+        `Choose ${notice.readOnlyAgent.codingApp} instead, change "What it may change" on ${notice.readOnlyAgent.agentId}'s page to "Its folder", or assign this task to another agent.`,
+      );
+    }
     if (notice.reason) {
       lines.push(`Classified reason: ${notice.reason}.`);
     }
@@ -292,7 +307,9 @@ export function formatCronOwnerNoticeText(notice: CronOwnerNotice): string {
   lines.push(
     notice.outcome === "recovered"
       ? "Tell the owner in one line, in this conversation's language, that the task is working again."
-      : "Tell the owner, in this conversation's language, which task this is, what happened, how many failures, and " +
+      : notice.readOnlyAgent
+        ? "Tell the owner, in this conversation's language, which task did not run, why (the agent is set to change nothing), and what setting, coding app, or agent to choose instead."
+        : "Tell the owner, in this conversation's language, which task this is, what happened, how many failures, and " +
           "where to look. Do not guess at a cause, and do not quote the task's output.",
   );
 

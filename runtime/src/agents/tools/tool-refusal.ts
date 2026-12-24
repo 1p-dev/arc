@@ -308,6 +308,10 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   // `oc_vault_manage`: the item is referenced, so it is not deletable. A
   // deliberate no with the reference list in the same result.
   "item_in_use",
+  // `pools.delete` and pool-delete tools: the account pool is still used by a
+  // project, agent, non-ended session, API key, or exclusive account; the
+  // refusal lists what still uses it and tells the caller to move them first.
+  "pool_in_use",
   // `models`: the tool reaches every active agent since 2026-09-09 so that any
   // of them can pick its own model, but three of its actions (ignore /
   // unignore / set_effort_default) change the whole instance and stay the main

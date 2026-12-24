@@ -103,6 +103,14 @@ export type InheritedOperatorPoolProof =
   | { kind: "unreadable" };
 
 /**
+ * Why a paying turn's pool is reported: an inherited pool nothing proves, or a
+ * pool set on the chat itself (`own_pool`) by an agent or with no record of who.
+ */
+export type ReportedPoolProof =
+  | Extract<InheritedOperatorPoolProof, { kind: "unproven" | "not_operator" }>
+  | { kind: "own_pool"; setBy: "agent" | "unrecorded" };
+
+/**
  * What the shared rule does with an older chat's unmarked inherited pool:
  * - proven: kept, and the mark written on a paying turn;
  * - not proven, chat made before the mark existed (`isOldChat`): kept, as it
@@ -131,7 +139,7 @@ export type InheritedOperatorPoolProver = {
   reportUnproven?: (params: {
     sessionKey: string;
     row: SessionRowPoolFields;
-    proof: Extract<InheritedOperatorPoolProof, { kind: "unproven" | "not_operator" }>;
+    proof: ReportedPoolProof;
     kept: boolean;
   }) => void;
 };
@@ -201,6 +209,15 @@ function rowPoolProvenance(row: SessionRowPoolFields, turn?: SessionRowPoolTurn)
   // known from its row (or from a key, for a row read without its meta).
   const harness = isHarnessRow(row) || (chatKey ? isAcpSessionKey(chatKey) : false);
   if (row.poolAssignedBy !== "inherited" || !row.poolId?.trim() || !prover || harness) {
+    const ownPool = row.poolAssignedBy === "agent" || row.poolAssignedBy === undefined;
+    if (turn?.sessionKey && ownPool && row.poolId?.trim() && !harness) {
+      const setBy = row.poolAssignedBy === "agent" ? "agent" : "unrecorded";
+      try {
+        prover?.reportUnproven?.({ sessionKey: turn.sessionKey, row, proof: { kind: "own_pool", setBy }, kept: false });
+      } catch {
+        // A notice that can't be written never changes the payer.
+      }
+    }
     return { forOwnRuns: false, operatorChoice: false, proofUnreadable: false, chainUnreadable: false };
   }
   let proof: InheritedOperatorPoolProof;

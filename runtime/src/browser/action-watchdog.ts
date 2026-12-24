@@ -1,4 +1,9 @@
 import { withTimeout } from "../infra/timeout.js";
+import {
+  createBrowserActionStepClock,
+  describeBrowserActionSteps,
+  runWithBrowserActionStepClock,
+} from "./action-steps.js";
 import { BrowserError } from "./errors.js";
 
 /**
@@ -42,7 +47,16 @@ export type BrowserWatchdogRecovery = "tab-closed" | "browser-restarted" | "none
 
 export type BrowserWatchdogRecoveryRequest = {
   reason: "timeout" | "memory";
+  /** The tab the abandoned call was using. Absent for the memory cap, and when the call never got as far as a tab. */
   targetId?: string;
+};
+
+/** Why a timeout stopped the whole browser rather than one tab; for the log. */
+export type BrowserWatchdogRestartReason = "tab-unknown" | "tab-close-failed" | "silent-after-tab-close";
+
+export type BrowserWatchdogRecoveryOutcome = {
+  recovery: BrowserWatchdogRecovery;
+  restartReason?: BrowserWatchdogRestartReason;
 };
 
 /** A page action the watchdog abandoned because it never answered. */
@@ -66,7 +80,7 @@ function mib(bytes: number): number {
 function describeRecovery(recovery: BrowserWatchdogRecovery): string {
   switch (recovery) {
     case "tab-closed":
-      return "the tab was closed, so the browser is usable again";
+      return "its tab was closed because the call hung; the browser and its other tabs are still open, so open the page again to go on";
     case "browser-restarted":
       return "the browser was stopped and relaunches on your next call";
     default:
@@ -118,7 +132,9 @@ export type BrowserWatchdogDeps = {
    * reading -- an unknown is never treated as over the cap.
    */
   readManagedBrowserPrivateBytes?: () => number | null | Promise<number | null>;
-  recover: (request: BrowserWatchdogRecoveryRequest) => Promise<BrowserWatchdogRecovery>;
+  recover: (
+    request: BrowserWatchdogRecoveryRequest,
+  ) => Promise<BrowserWatchdogRecovery | BrowserWatchdogRecoveryOutcome>;
   onEvent?: (line: string) => void;
   now?: () => number;
   /** Overridable only so tests need not spend the real recovery budget. */
@@ -155,17 +171,18 @@ export function resolveWatchdogBudgetMs(params: {
 async function runRecovery(
   deps: BrowserWatchdogDeps,
   request: BrowserWatchdogRecoveryRequest,
-): Promise<BrowserWatchdogRecovery> {
+): Promise<BrowserWatchdogRecoveryOutcome> {
   try {
     // Stop waiting only: a recovery past its budget runs on, and its result is not waited for.
-    return await withTimeout(() => deps.recover(request), {
+    const outcome = await withTimeout(() => deps.recover(request), {
       timeoutMs: deps.recoveryBudgetMs ?? BROWSER_WATCHDOG_RECOVERY_BUDGET_MS,
       label: "browser recovery",
     });
+    return typeof outcome === "string" ? { recovery: outcome } : outcome;
   } catch {
     // A failed or overdue repair is reported as "not recovered", never as a second
     // failure on top of the one the caller is already being told about.
-    return "none";
+    return { recovery: "none" };
   }
 }
 
@@ -180,6 +197,16 @@ async function readPrivateBytes(deps: BrowserWatchdogDeps): Promise<number | nul
   } catch {
     return null;
   }
+}
+
+/** The tab an abandoned call was using, by id only: the one the caller named, else the one it resolved to. */
+function describeAbandonedTab(named: string | undefined, resolved: string | undefined): string {
+  if (named) {
+    return `targetId=${named}`;
+  }
+  return resolved
+    ? `targetId=${resolved} (resolved; the caller named none)`
+    : "targetId=unknown (the caller named none)";
 }
 
 type Settled<T> = { ok: true; value: T } | { ok: false; error: unknown };
@@ -202,7 +229,7 @@ export async function runWatchedBrowserAction<T>(
   if (typeof cap === "number" && cap > 0) {
     const usedBytes = await readPrivateBytes(deps);
     if (typeof usedBytes === "number" && usedBytes > cap) {
-      const recovery = await runRecovery(deps, { reason: "memory" });
+      const { recovery } = await runRecovery(deps, { reason: "memory" });
       const message = describeBrowserMemoryCap({
         profile: action.profile,
         usedBytes,
@@ -221,7 +248,8 @@ export async function runWatchedBrowserAction<T>(
 
   // The action's own promise is settled into a value here, so abandoning it
   // later can never surface as an unhandled rejection.
-  const settled: Promise<Settled<T>> = run().then(
+  const steps = createBrowserActionStepClock(now);
+  const settled: Promise<Settled<T>> = runWithBrowserActionStepClock(steps, run).then(
     (value) => ({ ok: true as const, value }),
     (error: unknown) => ({ ok: false as const, error }),
   );
@@ -249,9 +277,15 @@ export async function runWatchedBrowserAction<T>(
   }
 
   const waitedMs = Math.max(0, now() - startedAtMs);
-  const recovery = await runRecovery(deps, { reason: "timeout", targetId: action.targetId });
+  // Read before the recovery runs, so its time is not counted against the step.
+  const stepsAtExpiry = describeBrowserActionSteps(steps);
+  // The tab recorded when the call started, never whichever tab is in front now:
+  // the profile's browser is shared, so that one could be another chat's.
+  const targetId = steps.resolvedTargetId ?? action.targetId;
+  const { recovery, restartReason } = await runRecovery(deps, { reason: "timeout", ...(targetId ? { targetId } : {}) });
+  const why = restartReason ? ` restartReason=${restartReason}` : "";
   deps.onEvent?.(
-    `browser watchdog: "${action.action}"${describeProfile(action.profile)} did not answer within ${budgetMs}ms and was abandoned; recovery=${recovery}${action.targetId ? ` targetId=${action.targetId}` : ""}`,
+    `browser watchdog: "${action.action}"${describeProfile(action.profile)} did not answer within ${budgetMs}ms and was abandoned; recovery=${recovery}${why} ${describeAbandonedTab(action.targetId, steps.resolvedTargetId)} steps: ${stepsAtExpiry}`,
   );
   throw new BrowserActionTimedOutError(
     describeWatchedActionTimeout({

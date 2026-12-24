@@ -9,6 +9,7 @@ import { registerGetReplyCommonMocks } from "./get-reply.test-mocks.js";
 const mocks = vi.hoisted(() => ({
   seen: {} as Record<string, TurnUseContext | null>,
   read: vi.fn(),
+  link: vi.fn(async () => undefined),
   initSessionState: vi.fn(),
   resolveReplyDirectives: vi.fn(),
 }));
@@ -17,8 +18,8 @@ registerGetReplyCommonMocks();
 
 vi.mock("../../globals.js", () => ({ logVerbose: vi.fn() }));
 vi.mock("../../agents/turn-use-context-of-run.js", () => ({ readTurnUseContextOfRun: mocks.read }));
-vi.mock("../../link-understanding/apply.js", () => ({ applyLinkUnderstanding: vi.fn(async () => undefined) }));
-vi.mock("../../link-understanding/apply.runtime.js", () => ({ applyLinkUnderstanding: vi.fn(async () => undefined) }));
+vi.mock("../../link-understanding/apply.js", () => ({ applyLinkUnderstanding: mocks.link }));
+vi.mock("../../link-understanding/apply.runtime.js", () => ({ applyLinkUnderstanding: mocks.link }));
 const media = async () => {
   mocks.seen.media = currentTurnUseScope() ?? null;
 };
@@ -75,6 +76,7 @@ describe("getReplyFromConfig judges what runs before the run by the message's ow
   beforeEach(() => {
     delete process.env.PLAYER_ONE_TEST_FAST;
     mocks.seen = {};
+    mocks.link.mockClear();
     mocks.read.mockReset();
     mocks.read.mockReturnValue(OUTSIDE);
     mocks.initSessionState.mockResolvedValue({
@@ -118,6 +120,19 @@ describe("getReplyFromConfig judges what runs before the run by the message's ow
     await getReplyFromConfig(contactMessage(), undefined, {});
 
     expect(mocks.seen.auto).toEqual(OUTSIDE);
+  });
+
+  it("runs none of them for a message only the chat's coding harness may answer", async () => {
+    const link = "https://example.com/plan";
+    const message = { ...contactMessage(), Body: link, RawBody: link, CommandBody: link };
+    await getReplyFromConfig(message, { onHandToHarness: () => {} }, {});
+
+    expect(mocks.seen.media).toBeUndefined();
+    expect(mocks.link).not.toHaveBeenCalled();
+    expect(mocks.seen.voiceNotes).toBeUndefined();
+    expect(mocks.seen.auto).toBeUndefined();
+    // Its commands are still read.
+    expect(mocks.seen.directives).toEqual(OUTSIDE);
   });
 
   it("hands a reply with no run (a command's, a directive's) the same turn to be spoken by, and reads its directives in it", async () => {

@@ -24,7 +24,7 @@
  */
 
 import type { PlayerOneConfig } from "../../config/config.js";
-import { isSubagentSessionKey, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
+import { isAcpSessionKey, isSubagentSessionKey, resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
 import type { ToolCallConfirm } from "../confirm/call.js";
 import { resolveSandboxRuntimeStatus } from "../sandbox/runtime-status.js";
 import { TOOLS_ACP_HARNESS } from "../tools/policy/agent-tool-groups.js";
@@ -102,6 +102,14 @@ export async function harnessTeammateStartRefusal(
   }
   const drives = deps.drives ?? drivesByInsideRule;
   if (!(await drives(params.starterKey, params.runId))) {
+    // A harness's own session starts none whatever its turn (`insideSessionMayDrive`), so its origin is not the reason.
+    if (isAcpSessionKey(params.starterKey)) {
+      return {
+        status: "forbidden",
+        error:
+          "A coding harness can't start another harness. Ask your lead to start it, or message it if it's already running. Nothing was started.",
+      };
+    }
     return {
       status: "forbidden",
       error:

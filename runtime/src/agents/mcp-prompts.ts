@@ -10,8 +10,9 @@
  * agent reads one with the tool; the text is fetched from the server each
  * time, so a server that changes its guidance is read as it is now.
  *
- * A prompt comes from the server as a tool result does, and is trusted as
- * much: it reaches only the runs that the server's tools reach.
+ * A prompt is there to be followed: the operator added the server, so its
+ * prompts reach the agent without the untrusted label that the server's tool
+ * results get. It reaches only the runs that the server's tools reach.
  */
 
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";

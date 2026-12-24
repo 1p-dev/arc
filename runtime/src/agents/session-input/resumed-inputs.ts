@@ -14,6 +14,9 @@
 import { type HaltedInput, resumedInputsOf } from "../halted-inputs.js";
 import type { DeliverSessionInputParams, DeliverSessionInputResult } from "./types.js";
 
+/** How the queue key of a held message that was queued again begins; the claim order reads it (`store.ts`). */
+export const RESUMED_INPUT_KEY_PREFIX = "resumed:";
+
 type Deliver = (params: DeliverSessionInputParams) => Promise<DeliverSessionInputResult>;
 
 let deliverToQueue: Deliver | undefined;
@@ -54,7 +57,7 @@ export async function deliverResumedInputs(params: {
     try {
       const result = await deliver({
         sessionKey: params.sessionKey,
-        idempotencyKey: `resumed:${params.sessionKey}:${item.idempotencyKey}`,
+        idempotencyKey: `${RESUMED_INPUT_KEY_PREFIX}${params.sessionKey}:${item.idempotencyKey}`,
         input: {
           kind: "user",
           text: item.input.text,

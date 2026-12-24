@@ -268,10 +268,18 @@ export type StoredSessionInputPayload = {
   /**
    * Gateway-stamped provenance a steer of this row carries into a running turn: the one `chat.send` gives the same
    * person's message steered live (`auto-reply/reply/steer-origin.ts`), stamped at `chat.queue.enqueue` from the
-   * connection's owner authority. Read by the steer only, and only for a person's message with no provenance of its
-   * own; the row's own turn runs on `input` exactly as before. Never caller supplied.
+   * connection's owner authority. Read by the steer and by the turn of a queued command
+   * (`gateway/server-methods/chat-queue-executors.ts`), only for a person's message with no provenance of its own; any
+   * other row's turn runs on `input`. Never caller supplied.
    */
   steerProvenance?: InputProvenance;
+  /**
+   * Gateway-stamped proof that the operator's own connection wrote this row's text (`isOwnerConnectionForPoolPick`,
+   * stricter than the steer stamp it stands beside: no runtime backend client). The turn the row starts then has the
+   * operator's origin (`isOperatorQueuedMessage`). No owner authority. Never caller supplied; every edit sets it anew
+   * from the editing connection.
+   */
+  operatorConnection?: true;
   /**
    * Gateway-recorded author of a session-settings row (`ComposerRowAuthor`), judged from the queuing connection at
    * `chat.queue.enqueue`: who may remove it, and whose settings rows a later patch may merge into. Never caller supplied.
@@ -297,6 +305,23 @@ export function hasTrustedSteerProvenance(payload: { input?: unknown; steerProve
     Boolean(stamp && typeof stamp === "object" && !Array.isArray(stamp)) &&
     stamp?.kind === "external_user" &&
     typeof stamp.origin === "string"
+  );
+}
+
+/**
+ * Whether the operator's own connection wrote this queued message: a composer row with that connection's stamp and a
+ * trusted steer stamp that names the operator. The turn the row starts is then the operator's by origin, as the same
+ * message sent to an idle chat is. It says nothing of owner authority, which the turn takes from its session as before.
+ */
+export function isOperatorQueuedMessage(item: {
+  composerItem?: boolean;
+  payload: { input?: unknown; steerProvenance?: { origin?: unknown }; operatorConnection?: unknown };
+}): boolean {
+  return (
+    item.composerItem === true &&
+    item.payload.operatorConnection === true &&
+    hasTrustedSteerProvenance(item.payload) &&
+    item.payload.steerProvenance?.origin === "operator"
   );
 }
 

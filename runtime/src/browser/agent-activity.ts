@@ -114,6 +114,11 @@ export function getActiveBrowserAgentProfile(cdpUrl: string): string | undefined
   return undefined;
 }
 
+/** The managed profile whose automation connection is attached to this browser, whoever's call is running now. */
+export function getAttachedBrowserAgentProfile(cdpUrl: string): string | undefined {
+  return profileByCdpUrl.get(normalizeCdpUrl(cdpUrl));
+}
+
 export async function withAgentBrowserExecution<T>(
   agentSessionKey: string | undefined,
   run: () => Promise<T>,

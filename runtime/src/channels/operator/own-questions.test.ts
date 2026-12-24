@@ -17,6 +17,7 @@ import {
 import { askOwnQuestion, informOwnEntry, replaceOwnQuestion } from "./ask-own-question.js";
 import {
   answerOwnQuestionHere,
+  closeOwnEntry,
   listOwnEntries,
   listOwnQuestions,
   MAX_OPEN_QUESTIONS_PER_CHAT,
@@ -325,6 +326,21 @@ describe("a chat lists and updates its own information entry while it is still u
     expect(getOperatorRequest(info)?.question).toBe("Build is green");
   });
 
+  it("once the chat closes it, list drops it and update says it was closed, not read", async () => {
+    const info = await inform();
+    expect(await closeOwnEntry({ requestId: info, sessionKey: CHAT, outcome: "Deployed" })).toEqual({
+      ok: true,
+      outcome: "Deployed",
+    });
+    expect(listOwnEntries(CHAT)).toEqual([]);
+    expect(updateOwnQuestion({ requestId: info, sessionKey: CHAT, question: "Changed" })).toEqual({
+      ok: false,
+      error: "already_closed",
+      outcome: "Deployed",
+    });
+    expect(getOperatorRequest(info)?.question).toBe("Build is green");
+  });
+
   it("once the operator dismisses it, even inside the undo window, list drops it and update refuses", async () => {
     const info = await inform();
     await dismissOperatorRequest({ requestId: info, via: "in-app" });
@@ -334,6 +350,30 @@ describe("a chat lists and updates its own information entry while it is still u
       error: "already_dismissed",
     });
     expect(getOperatorRequest(info)?.question).toBe("Build is green");
+  });
+
+  it("close says how the operator settled it, and leaves the entry as it was", async () => {
+    const read = await inform();
+    markOperatorNoticesRead([read]);
+    const dismissed = await inform();
+    await dismissOperatorRequest({ requestId: dismissed, via: "in-app" });
+
+    for (const [requestId, error] of [
+      [read, "already_read"],
+      [dismissed, "already_dismissed"],
+    ] as const) {
+      const before = getOperatorRequest(requestId);
+      expect(await closeOwnEntry({ requestId, sessionKey: CHAT, outcome: "Deployed" })).toEqual({ ok: false, error });
+      expect(getOperatorRequest(requestId)).toEqual(before);
+    }
+
+    // A question that was taken off answers as it always has.
+    const withdrawn = await askQuiet();
+    await withdrawOwnQuestion({ requestId: withdrawn, sessionKey: CHAT, reason: "out_of_date" });
+    expect(await closeOwnEntry({ requestId: withdrawn, sessionKey: CHAT, outcome: "Deployed" })).toEqual({
+      ok: false,
+      error: "already_cancelled",
+    });
   });
 
   it("another chat cannot list or update it, and is told not_found as for any unknown id", async () => {
@@ -652,6 +692,53 @@ describe("a chat changes a question before it reaches a channel", () => {
       expect(updated.revisions).toHaveLength(1);
       expect(updated.revisions?.[0]?.question).toBe("Ship it?");
     }
+  });
+});
+
+describe("a chat changes how long its question stays open", () => {
+  const MINUTE = 60_000;
+  const expiry = (requestId: string, expiresInMs: number) =>
+    updateOwnQuestion({ requestId, sessionKey: CHAT, expiresInMs });
+
+  it("counts the new time from now, longer or shorter, and the timer follows it", async () => {
+    startOperatorDeadlineTimer();
+    setMode("current-test");
+    const asked = await ask({ hold: true, expiresInMs: 5 * MINUTE });
+    const requestId = (asked as { requestId: string }).requestId;
+    vi.setSystemTime(START + MINUTE);
+
+    const longer = new Date(START + 1_441 * MINUTE).toISOString();
+    expect(expiry(requestId, 1_440 * MINUTE)).toEqual({ ok: true, revision: 2, expiresAt: longer });
+    expect(getOperatorRequest(requestId)?.deadline).toBe(longer);
+
+    const shorter = new Date(START + 2 * MINUTE).toISOString();
+    expect(expiry(requestId, MINUTE)).toEqual({ ok: true, revision: 3, expiresAt: shorter });
+    expect(getOperatorRequest(requestId)?.deadline).toBe(shorter);
+    expect(operatorDeadlineTimerFiresAtForTests()).toBe(START + 2 * MINUTE + 50);
+  });
+
+  it("brings a waiting reminder forward with a sooner expiry, and leaves one that is in time", async () => {
+    const requestId = await askQuiet();
+    expect(getOperatorRequest(requestId)?.remindAt).toBe(new Date(START + 10 * MINUTE).toISOString());
+    expiry(requestId, 60 * MINUTE);
+    expect(getOperatorRequest(requestId)?.remindAt).toBe(new Date(START + 10 * MINUTE).toISOString());
+    expiry(requestId, 8 * MINUTE);
+    expect(getOperatorRequest(requestId)?.remindAt).toBe(new Date(START + 4 * MINUTE).toISOString());
+  });
+
+  it("refuses a time that is no expiry, and one for an information entry, and changes nothing", async () => {
+    const requestId = await askQuiet();
+    const before = getOperatorRequest(requestId)?.deadline;
+    for (const bad of [0, -1, Number.NaN, 365 * 24 * 60 * MINUTE]) {
+      expect(expiry(requestId, bad)).toEqual({ ok: false, error: "bad_expiry" });
+    }
+    expect(getOperatorRequest(requestId)?.deadline).toBe(before);
+
+    const informed = await informOwnEntry({ agentId: "main", sessionKey: CHAT, question: "Shipped" });
+    expect(expiry((informed as { requestId: string }).requestId, MINUTE)).toEqual({
+      ok: false,
+      error: "info_takes_no_expiry",
+    });
   });
 });
 

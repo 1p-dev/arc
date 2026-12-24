@@ -1274,6 +1274,19 @@ describe("compaction-safeguard recent-turn preservation", () => {
     expect(buildRetainedTrailContinuityHint(result.source.retainedTrailMessages)).not.toContain("kept-copy-sentinel");
   });
 
+  it("names the sender of a message the retained trail holds", () => {
+    const fromPeer = {
+      role: "user" as const,
+      content: "the draft is ready",
+      timestamp: 1,
+      provenance: { kind: "remote_peer", remoteAuthor: { kind: "human", displayName: "Dana", peerId: "peer-1" } },
+    } as unknown as AgentMessage;
+    const fromOperator = { role: "user" as const, content: "good", timestamp: 2 } as AgentMessage;
+    const hint = buildRetainedTrailContinuityHint([fromPeer, fromOperator]);
+    expect(hint).toContain("the draft is ready");
+    expect(hint?.split("[remote person")).toHaveLength(2);
+  });
+
   // Arc: a pinned-files copy is the full text of a session's directive files.
   // The first call after the compaction reads them again and writes them after
   // the checkpoint, so the summariser must never read one: summarised, it

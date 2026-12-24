@@ -54,6 +54,7 @@ import { GATEWAY_UNFENCED_HARNESS_WARNING } from "./gateway-unfenced-warning.js"
 import { readHarnessInstructionFiles, readHarnessRole } from "./hand-over-files.js";
 import { buildHarnessSessionBrief, harnessSessionBrief } from "./hand-over-session.js";
 import { HARNESS_HOME_INSTRUCTIONS_FILE, HARNESS_HOME_ROLE_FILE } from "./home.js";
+import { resolveOrdinaryHarnessComputerReach } from "./ordinary-computer-consent.js";
 import { isOrdinaryAgentAuthorizedForHarnessTarget } from "./ordinary-eligibility.js";
 import { type HarnessAgentTarget, resolveHarnessAgentTarget } from "./start-target.js";
 import { defaultAgentHarnessRow } from "./store.js";
@@ -176,6 +177,13 @@ function buildOrdinaryHandOverTarget(params: {
   const raw = params.cwdSubfolder?.trim();
   const candidate = raw ? (path.isAbsolute(raw) ? path.resolve(raw) : path.resolve(home, raw)) : home;
   const cwd = relativeWithin(home, candidate, { realpath: false }) ? candidate : home;
+  const reach = params.machine
+    ? resolveOrdinaryHarnessComputerReach({
+        agentId: params.agentId,
+        nodeId: params.machine.nodeId,
+        harness: params.harness,
+      })
+    : "folder";
   return {
     agentId: params.agentId,
     harness: params.harness,
@@ -185,7 +193,7 @@ function buildOrdinaryHandOverTarget(params: {
     row: {
       ...defaultAgentHarnessRow(params.agentId, params.harness),
       machine: params.machine?.name ?? null,
-      reach: "folder",
+      reach,
     },
   };
 }
@@ -207,6 +215,7 @@ export async function buildHarnessHandOver(
         agentId: input.agentId,
         harness: effectiveHarness,
         placeKind,
+        ...(input.machine ? { nodeId: input.machine.nodeId } : {}),
         ...(input.cfg ? { cfg: input.cfg } : {}),
       })
     ) {

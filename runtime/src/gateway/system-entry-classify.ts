@@ -11,6 +11,7 @@ import {
   isTransientProviderLimitMessage,
 } from "../agents/pi-embedded-helpers/failover-matches.js";
 import type { FailoverReason } from "../agents/pi-embedded-helpers/types.js";
+import { isRouterUpstreamOverload } from "../agents/providers/router-upstream-overload.js";
 import type { SystemEntryType, SystemSeverity } from "../sessions/system-entry.js";
 import {
   extractLeadingHttpStatus,
@@ -94,6 +95,9 @@ export function classifyErrorToSystemEntry(
     type = "usage-limit";
   } else if (isAuthErrorMessage(raw)) {
     type = "auth";
+  } else if (isRouterUpstreamOverload(raw)) {
+    // Before transport: the quoted error may hold a 503 and "UNAVAILABLE" (Google's status word).
+    type = "overloaded";
   } else if (isCloudflareOrHtmlErrorPage(raw) || (/\bunavailable\b/i.test(raw) && /\b50[234]\b/.test(raw))) {
     // Cloudflare/HTML 5xx pages, and the formatted "service temporarily
     // unavailable (HTTP 50x)" message (the upstream formatter strips the raw

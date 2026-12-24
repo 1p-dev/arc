@@ -201,6 +201,11 @@ export async function handleInlineActions(params: {
         })
       : null;
   if (skillInvocation) {
+    if (opts?.onHandToHarness) {
+      typing.cleanup();
+      opts.onHandToHarness();
+      return { kind: "reply", reply: undefined };
+    }
     if (!command.isAuthorizedSender) {
       logVerbose(
         `Ignoring /${skillInvocation.command.name} from unauthorized sender: ${command.senderId || "<unknown>"}`,

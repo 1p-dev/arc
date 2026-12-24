@@ -1227,8 +1227,9 @@ export function writeAccountPool(
 }
 
 /**
- * Delete a user-created account pool and clear any `agent_pools` bindings pointing
- * to it. Refuses to delete the built-in Default Pool.
+ * Delete a user-created account pool without cascading `agent_pools` bindings.
+ * Callers must refuse while anything still uses the pool (`listAccountPoolUsers`).
+ * Refuses to delete the built-in Default Pool.
  */
 export function deleteAccountPool(id: string): boolean {
   const normalizedId = normalizeAccountPoolId(id);
@@ -1244,9 +1245,6 @@ export function deleteAccountPool(id: string): boolean {
   try {
     const res = handle.db.prepare(`DELETE FROM account_pools WHERE id = ?`).run(normalizedId);
     deleted = Number(res.changes ?? 0) > 0;
-    if (deleted) {
-      handle.db.prepare(`DELETE FROM agent_pools WHERE pool_id = ?`).run(normalizedId);
-    }
     handle.db.exec("COMMIT");
   } catch (err) {
     handle.db.exec("ROLLBACK");

@@ -10,13 +10,19 @@ import type { SessionEntry } from "../config/sessions.js";
 const projectWorld = vi.hoisted(() => ({
   projectBySession: new Map<string, string>(),
   projects: new Map<string, { id: string; name: string; allowedPools?: string[]; defaultPoolId?: string }>(),
+  throwForSession: new Set<string>(),
 }));
 
 vi.mock("../projects/store.js", async (importOriginal) => {
   const real = await importOriginal<typeof import("../projects/store.js")>();
   return {
     ...real,
-    getSessionProjectId: (sessionKey: string) => projectWorld.projectBySession.get(sessionKey) ?? null,
+    getSessionProjectId: (sessionKey: string) => {
+      if (projectWorld.throwForSession.has(sessionKey)) {
+        throw new Error(`unreadable project for ${sessionKey}`);
+      }
+      return projectWorld.projectBySession.get(sessionKey) ?? null;
+    },
     getProject: (id: string) => projectWorld.projects.get(id) ?? null,
   };
 });
@@ -49,6 +55,7 @@ describe("sessions-patch cross-payer pool guard (defense in depth)", () => {
     });
     projectWorld.projectBySession.clear();
     projectWorld.projects.clear();
+    projectWorld.throwForSession.clear();
     projectWorld.projects.set("proj-studio", {
       id: "proj-studio",
       name: "Studio Project",
@@ -138,6 +145,7 @@ describe("sessions-patch cross-payer pool guard (defense in depth)", () => {
     expect(store[SESSION]?.poolId).toBe("client-b");
     expect(store[SESSION]?.poolAssignedBy).toBe("operator");
 
+    projectWorld.projectBySession.set(CHILD, "proj-studio");
     const child = await applySessionsPatchToStore({
       cfg: EMPTY_CFG,
       store,
@@ -1045,5 +1053,186 @@ describe("sessions-patch cross-payer pool guard (defense in depth)", () => {
       expect(res.error.message).toMatch(/resolvedPool/);
     }
     expect((store[SESSION] as Record<string, unknown>)?.resolvedPool).toBeUndefined();
+  });
+
+  it("refuses cross-project inherited pool and never stamps poolInheritedFromOperator across projects", async () => {
+    const parentKey = "agent:main:aa:xp-parent";
+    const childOtherPooled = "agent:main:subagent:xp-child-other";
+    const childOtherAllowed = "agent:main:subagent:xp-child-allowed";
+    const childUnfiled = "agent:main:subagent:xp-child-default";
+
+    projectWorld.projects.set("proj-a", {
+      id: "proj-a",
+      name: "Project A",
+      defaultPoolId: "studio",
+      allowedPools: ["studio"],
+    });
+    projectWorld.projects.set("proj-b", {
+      id: "proj-b",
+      name: "Project B",
+      defaultPoolId: "client-b",
+      allowedPools: ["client-b"],
+    });
+    projectWorld.projectBySession.set(parentKey, "proj-b");
+    projectWorld.projectBySession.set(childOtherPooled, "proj-a");
+    projectWorld.projectBySession.set(childOtherAllowed, "proj-a");
+
+    const store: Record<string, SessionEntry> = {
+      [parentKey]: {
+        sessionId: "s-xp-parent",
+        updatedAt: 1,
+        poolId: "client-b",
+        poolAssignedBy: "operator",
+        poolCoversChildren: true,
+      } as SessionEntry,
+    };
+
+    // 1. Operator-covered parent pool in Project B cannot be inherited into Project A.
+    const crossRefused = await applySessionsPatchToStore({
+      cfg: EMPTY_CFG,
+      store,
+      storeKey: childOtherPooled,
+      patch: {
+        key: childOtherPooled,
+        failIfExists: true,
+        spawnedBy: parentKey,
+        poolId: "client-b",
+        poolAssignedBy: "inherited",
+        initiatedBy: "agent",
+      },
+    });
+    expect(crossRefused.ok).toBe(false);
+    if (!crossRefused.ok) {
+      expect(crossRefused.error.message).toContain("cross_payer_confirmation_required");
+    }
+    expect(store[childOtherPooled]).toBeUndefined();
+
+    // 2. Operator-covered parent pool in Project B cannot be inherited into an unfiled (Default Project) child.
+    const defaultRefused = await applySessionsPatchToStore({
+      cfg: EMPTY_CFG,
+      store,
+      storeKey: childUnfiled,
+      patch: {
+        key: childUnfiled,
+        failIfExists: true,
+        spawnedBy: parentKey,
+        poolId: "client-b",
+        poolAssignedBy: "inherited",
+        initiatedBy: "agent",
+      },
+    });
+    expect(defaultRefused.ok).toBe(false);
+    if (!defaultRefused.ok) {
+      expect(defaultRefused.error.message).toContain("cross_payer_confirmation_required");
+    }
+
+    // 3. Even when the parent's operator-covered pool happens to be allowed in Project A, cross-project
+    //    "inherited" downgrades to "agent" and never stamps poolInheritedFromOperator.
+    store[parentKey] = {
+      sessionId: "s-xp-parent",
+      updatedAt: 2,
+      poolId: "studio",
+      poolAssignedBy: "operator",
+      poolCoversChildren: true,
+    } as SessionEntry;
+    const crossAllowed = await applySessionsPatchToStore({
+      cfg: EMPTY_CFG,
+      store,
+      storeKey: childOtherAllowed,
+      patch: {
+        key: childOtherAllowed,
+        failIfExists: true,
+        spawnedBy: parentKey,
+        poolId: "studio",
+        poolAssignedBy: "inherited",
+        initiatedBy: "agent",
+      },
+    });
+    expect(crossAllowed.ok).toBe(true);
+    expect(store[childOtherAllowed]?.poolId).toBe("studio");
+    expect(store[childOtherAllowed]?.poolAssignedBy).toBe("agent");
+    expect(store[childOtherAllowed]?.poolInheritedFromOperator).toBeUndefined();
+  });
+
+  it("fails closed when either the parent or child project is unreadable during inherited or agent pool patch", async () => {
+    const parentKey = "agent:main:aa:unreadable-parent";
+    const childParentUnread = "agent:main:subagent:unreadable-parent-child";
+    const childSelfUnread = "agent:main:subagent:unreadable-self-child";
+    const childSelfUnreadDefault = "agent:main:subagent:unreadable-self-default";
+
+    projectWorld.projectBySession.set(parentKey, "proj-studio");
+    projectWorld.projectBySession.set(childParentUnread, "proj-studio");
+    projectWorld.projectBySession.set(childSelfUnread, "proj-studio");
+    projectWorld.projectBySession.set(childSelfUnreadDefault, "proj-studio");
+
+    const store: Record<string, SessionEntry> = {
+      [parentKey]: {
+        sessionId: "s-unread-parent",
+        updatedAt: 1,
+        poolId: "client-b",
+        poolAssignedBy: "operator",
+        poolCoversChildren: true,
+      } as SessionEntry,
+    };
+
+    // Unreadable parent project -> fails closed (no inherited verification, no operator cover).
+    projectWorld.throwForSession.add(parentKey);
+    const parentUnreadRes = await applySessionsPatchToStore({
+      cfg: EMPTY_CFG,
+      store,
+      storeKey: childParentUnread,
+      patch: {
+        key: childParentUnread,
+        failIfExists: true,
+        spawnedBy: parentKey,
+        poolId: "client-b",
+        poolAssignedBy: "inherited",
+        initiatedBy: "agent",
+      },
+    });
+    expect(parentUnreadRes.ok).toBe(false);
+    if (!parentUnreadRes.ok) {
+      expect(parentUnreadRes.error.message).toContain("cross_payer_confirmation_required");
+    }
+    projectWorld.throwForSession.delete(parentKey);
+
+    // Unreadable child project -> fails closed for both cross-payer pool and "default".
+    projectWorld.throwForSession.add(childSelfUnread);
+    const childUnreadRes = await applySessionsPatchToStore({
+      cfg: EMPTY_CFG,
+      store,
+      storeKey: childSelfUnread,
+      patch: {
+        key: childSelfUnread,
+        failIfExists: true,
+        spawnedBy: parentKey,
+        poolId: "client-b",
+        poolAssignedBy: "inherited",
+        initiatedBy: "agent",
+      },
+    });
+    expect(childUnreadRes.ok).toBe(false);
+    if (!childUnreadRes.ok) {
+      expect(childUnreadRes.error.message).toContain("cross_payer_confirmation_required");
+    }
+
+    projectWorld.throwForSession.add(childSelfUnreadDefault);
+    const childUnreadDefaultRes = await applySessionsPatchToStore({
+      cfg: EMPTY_CFG,
+      store,
+      storeKey: childSelfUnreadDefault,
+      patch: {
+        key: childSelfUnreadDefault,
+        failIfExists: true,
+        spawnedBy: parentKey,
+        poolId: "default",
+        poolAssignedBy: "agent",
+        initiatedBy: "agent",
+      },
+    });
+    expect(childUnreadDefaultRes.ok).toBe(false);
+    if (!childUnreadDefaultRes.ok) {
+      expect(childUnreadDefaultRes.error.message).toContain("cross_payer_confirmation_required");
+    }
   });
 });

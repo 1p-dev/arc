@@ -46,7 +46,7 @@ export async function buildBootstrapBlock(params: {
    * it works for.
    */
   operatorBlock?: string;
-  /** Omit `MEMORY.md` / `memory.md` (used for unconfirmed phone-PIN holding chats). */
+  /** Omit `MEMORY.md` / `memory.md` (`withholdsMemoryNotes`, `./operator-section.ts`). */
   omitMemoryFile?: boolean;
 }): Promise<string> {
   const { promptConfig, workspaceDir, rendersHierarchy, operatorBlock, omitMemoryFile } = params;
@@ -67,12 +67,13 @@ export async function buildBootstrapBlock(params: {
     }
   }
   for (const custom of getEnabledCustomFiles(promptConfig)) {
-    if (omitMemoryFile && isMemoryBootstrapFilename(nodePath.basename(custom))) {
+    const customBase = nodePath.basename(custom.replace(/\\/g, "/"));
+    if (omitMemoryFile && isMemoryBootstrapFilename(customBase)) {
       continue;
     }
     const content = await readFileCached(nodePath.join(workspaceDir, custom));
     const trimmed = content?.trim();
-    if (trimmed && hasMeaningfulContent(nodePath.basename(custom), trimmed)) {
+    if (trimmed && hasMeaningfulContent(customBase, trimmed)) {
       parts.push(renderPromptFileBlock(custom, trimmed));
     }
   }

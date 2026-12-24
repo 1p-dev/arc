@@ -10,7 +10,7 @@ import type { BrowserDispatchRequest, BrowserDispatchResponse } from "./routes/d
 
 const WATCHDOG_MESSAGE =
   'browser action timed out: "snapshot" gave no answer within 63s on profile "ghl" and was abandoned; ' +
-  "the tab was closed, so the browser is usable again. Retry once with less of the page at a time.";
+  "its tab was closed because the call hung; the browser and its other tabs are still open, so open the page again to go on. Retry once with less of the page at a time.";
 
 const mocks = vi.hoisted(() => ({
   loadConfig: vi.fn(() => ({ gateway: { auth: { token: "loopback-token" } } })),

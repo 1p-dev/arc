@@ -12,19 +12,21 @@ import {
   createProject,
   getSessionProjectId,
   hasSessionProjectAssignment,
+  linkEntity,
   reconcileRequiredAgentProjectLinks,
   setSessionProjectId,
   setSystemAgentIds,
 } from "../projects/store.js";
 import type { AuthProfileStore } from "./auth-profiles/types.js";
-import { writeAccountPool } from "./routing/pools-store.js";
-import { setInheritedOperatorPoolProver } from "./routing/session-pool-rule.js";
+import { writeAccountPool, writeAgentPool } from "./routing/pools-store.js";
+import { sessionRowPoolInput, setInheritedOperatorPoolProver } from "./routing/session-pool-rule.js";
 import { setRoutingDbPathForTests } from "./routing/store.js";
 import { resetSubagentRegistryForTests } from "./subagent-registry.js";
 import { spawnSubagentDirect } from "./subagent-spawn.js";
 import { holdRunTurnOrigin, resetRunTurnOriginsForTest } from "./turn-origin.js";
 
 const authStoreMock = vi.hoisted(() => ({ store: null as AuthProfileStore | null }));
+const agentListMock = vi.hoisted(() => ({ list: undefined as Array<Record<string, unknown>> | undefined }));
 vi.mock("./auth-profiles/store.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./auth-profiles/store.js")>();
   return {
@@ -58,7 +60,7 @@ vi.mock("../config/config.js", async (importOriginal) => {
     ...actual,
     loadConfig: () => ({
       session: { mainKey: "main", scope: "per-sender" },
-      agents: { defaults: { workspace: os.tmpdir() } },
+      agents: { defaults: { workspace: os.tmpdir() }, ...(agentListMock.list ? { list: agentListMock.list } : {}) },
     }),
   };
 });
@@ -183,6 +185,8 @@ describe("spawnSubagentDirect inherits parent pool and project in safe order", (
 
   afterEach(() => {
     authStoreMock.store = null;
+    agentListMock.list = undefined;
+    setInheritedOperatorPoolProver(undefined);
     setRoutingDbPathForTests(null);
     setSystemAgentIds([]);
     clearProjectEntityPresenceChecks();
@@ -321,6 +325,51 @@ describe("spawnSubagentDirect inherits parent pool and project in safe order", (
     expect(hasSessionProjectAssignment(refused.childSessionKey!)).toBe(false);
   });
 
+  describe("a child of another agent in a project with no pool settings", () => {
+    async function startResearcher() {
+      const bare = createProject({ name: "No Pool Settings" });
+      linkEntity("agent", "researcher", bare.id);
+      setSessionProjectId(REQUESTER, bare.id);
+      agentListMock.list = [{ id: "main", subagents: { allowAgents: ["researcher"] } }, { id: "researcher" }];
+      const reportUnproven = vi.fn();
+      setInheritedOperatorPoolProver({ prove: () => ({ kind: "unproven", cause: "no_parent" }), reportUnproven });
+      const result = await spawnSubagentDirect(
+        { task: "Look something up", agentId: "researcher" },
+        { agentSessionKey: REQUESTER },
+      );
+      expect(result.error).toBeUndefined();
+      expect(result.status).toBe("accepted");
+      const childKey = result.childSessionKey!;
+      return { child: store[childKey], childKey, reportUnproven };
+    }
+
+    it("stores no pool the child wouldn't pay from, so its first paying turn reports nothing", async () => {
+      writeAgentPool("main", "client-b");
+      store[REQUESTER] = { sessionId: "s-main", updatedAt: 1 } as SessionEntry;
+
+      const { child, childKey, reportUnproven } = await startResearcher();
+
+      expect(child?.spawnedBy).toBe(REQUESTER);
+      expect(child?.poolId).toBeUndefined();
+      expect(child?.poolAssignedBy).toBeUndefined();
+      expect(sessionRowPoolInput(child, { sessionKey: childKey })).toEqual({});
+      expect(reportUnproven).not.toHaveBeenCalled();
+    });
+
+    it("stores the pool the operator picked for the parent, with the mark", async () => {
+      store[REQUESTER] = {
+        sessionId: "s-main",
+        updatedAt: 1,
+        poolId: "client-b",
+        poolAssignedBy: "operator",
+      } as SessionEntry;
+
+      const { child } = await startResearcher();
+
+      expect(child).toMatchObject({ poolId: "client-b", poolAssignedBy: "inherited", poolInheritedFromOperator: true });
+    });
+  });
+
   describe("an older child chat starting a child of its own", () => {
     const GRANDPARENT = "agent:main:aa:grandparent";
     afterEach(() => {
@@ -375,6 +424,24 @@ describe("spawnSubagentDirect inherits parent pool and project in safe order", (
       const child = store[result.childSessionKey!];
       expect(child?.poolInheritedFromOperator).toBeUndefined();
       expect(child?.poolId).not.toBe("client-b");
+    });
+
+    it.each([
+      ["keeps", true],
+      ["moved off", false],
+    ])("passes on a pool it %s once the operator chooses Inherit and then that pool", async (_name, old) => {
+      await registerProver({ old });
+      oldChildOf({ poolAssignedBy: "agent" });
+      // The two writes the web app's pool chooser makes.
+      await callGatewayMock({ method: "sessions.patch", params: { key: REQUESTER, poolId: null } });
+      await callGatewayMock({ method: "sessions.patch", params: { key: REQUESTER, poolId: "client-b" } });
+      expect(store[REQUESTER]).toMatchObject({ poolId: "client-b", poolAssignedBy: "operator" });
+
+      const result = await spawnSubagentDirect({ task: "Helper after the pick" }, { agentSessionKey: REQUESTER });
+
+      expect(result.status).toBe("accepted");
+      const child = store[result.childSessionKey!];
+      expect(child).toMatchObject({ poolId: "client-b", poolAssignedBy: "inherited", poolInheritedFromOperator: true });
     });
 
     it("passes a proven operator pool on, with the mark", async () => {

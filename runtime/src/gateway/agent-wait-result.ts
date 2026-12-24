@@ -40,6 +40,9 @@ export function toSubagentWaitResult(payload: unknown): SubagentWaitResult {
     answer.cooldownResetAt > 0
       ? { cooldownResetAt: answer.cooldownResetAt }
       : {}),
+    ...(status === "error" && typeof answer.errorCode === "string" && answer.errorCode
+      ? { errorCode: answer.errorCode }
+      : {}),
     ...(queued ? { queued } : {}),
   };
 }

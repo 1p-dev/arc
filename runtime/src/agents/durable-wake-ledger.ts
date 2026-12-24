@@ -443,7 +443,7 @@ function clearRetryTimer(idempotencyKey: string): void {
   }
 }
 
-function isPermanentDeliveryError(err: unknown): boolean {
+export function isPermanentDeliveryError(err: unknown): boolean {
   // Matched by NAME as well as by instance: the plugin loader builds a second
   // module graph, so a class identity check alone can miss the same error.
   return err instanceof Error && err.name === "SessionInputTargetNotFoundError";

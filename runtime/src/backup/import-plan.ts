@@ -12,6 +12,7 @@ import { parseProjectSkillEntityId, projectSkillEntityId } from "../projects/ski
 import { DEFAULT_PROJECT_ID, getProject, getProjectLink, listProjects } from "../projects/store.js";
 import { isStandaloneProjectWorkspaceId } from "../projects/workspace-scope.js";
 import { normalizeAgentId } from "../routing/session-key.js";
+import { canonicalAgentTargets, isWritableAgentId } from "./agent-target-id.js";
 import { getApplier, hasApplier, rewriteSessionKeyAgent } from "./apply.js";
 import { bootDefaultKey } from "./census.js";
 import { INSTANCE_ENTITY_ID, INSTANCE_ENTITY_TYPE } from "./full-contracts.js";
@@ -274,6 +275,7 @@ export function buildPlanForApply(
       ? bootDefaultTargets[key] === targetId || preservedDefaultWorkspaceKeys.has(key)
       : bootDefaultKey(type, targetId) !== null;
   const requestedMap = {
+    ...canonicalAgentTargets(master.entities),
     // A boot default is the target's own unless the operator maps it elsewhere.
     ...bootDefaultTargets,
     ...resolution.entityIdMap,
@@ -346,6 +348,11 @@ export function buildPlanForApply(
             linkToProjects: false,
           },
         ];
+      }
+      // The agent applier refuses an id that is not canonical, which would fail
+      // the whole import: that agent alone is left out.
+      if (entity.type === "agent" && !isWritableAgentId(targetId)) {
+        return [key, { operation: "skip" as const }];
       }
       const previewAction = diff.find((item) => `${item.type}:${item.id}` === key)?.action;
       const missing = diff.find((item) => `${item.type}:${item.id}` === key)?.missing ?? [];

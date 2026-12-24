@@ -1,7 +1,9 @@
+import { wrapExternalContent } from "../../security/external-content.js";
 import { flowRunInputProvenance } from "../builds/maker-origin.js";
 import { type FlowBuild, getFlowBuild } from "../builds/registry.js";
 import type { FlowEvent, FlowRun } from "../lib/types.js";
 import { appendRuntimeEvent, getRun, listEvents, newId } from "../store/runs.js";
+import { fenceSourceFor, flowRunOutsideSources } from "./email-run.js";
 import {
   getFlowRuntimeHealingFallbackBackend,
   getFlowRuntimeHealingHost,
@@ -357,6 +359,53 @@ function buildHealingPrompt(params: {
   events: FlowEvent[];
 }): string {
   const compileReport = params.build?.compileReport ?? null;
+  const failureJson = JSON.stringify(
+    {
+      reason: params.reason,
+      error: params.error ?? null,
+      payload: params.payload ?? null,
+    },
+    null,
+    2,
+  );
+  const runJson = JSON.stringify(
+    {
+      id: params.run.id,
+      flowName: params.run.flowName,
+      flowPath: params.run.flowPath,
+      status: params.run.status,
+      terminalReason: params.run.terminalReason ?? null,
+      workspaceId: params.run.workspaceId,
+      agentId: params.run.agentId,
+      startedAt: params.run.startedAt,
+      completedAt: params.run.completedAt,
+      inputs: params.run.inputs,
+      output: params.run.output ?? null,
+    },
+    null,
+    2,
+  );
+  const eventsJson = JSON.stringify(
+    params.events.map((event) => ({
+      ts: event.ts,
+      kind: event.kind,
+      payload: event.payload,
+      triggeredBy: event.triggeredBy,
+    })),
+    null,
+    2,
+  );
+  // A run that carries an email's or a webhook's text: its failure, inputs, output and events can hold it, fenced as
+  // untrusted.
+  const sources = flowRunOutsideSources(params.run);
+  const carried = (json: string) =>
+    sources.length > 0
+      ? wrapExternalContent(json, {
+          source: fenceSourceFor(sources),
+          sender: `flow:${params.run.flowName}`,
+          includeWarning: false,
+        })
+      : json;
   return `Flowdown runtime healing analysis requested.
 
 You are analysing a failed compiled Flowdown run. Decide whether a code/build fix is needed, whether the source FLOW.md needs clarification, whether the operator must be notified, or whether no change is required.
@@ -371,34 +420,10 @@ Return a concise recommendation with:
 - operator message if the operator should be warned
 
 Failure:
-${JSON.stringify(
-  {
-    reason: params.reason,
-    error: params.error ?? null,
-    payload: params.payload ?? null,
-  },
-  null,
-  2,
-)}
+${carried(failureJson)}
 
 Run:
-${JSON.stringify(
-  {
-    id: params.run.id,
-    flowName: params.run.flowName,
-    flowPath: params.run.flowPath,
-    status: params.run.status,
-    terminalReason: params.run.terminalReason ?? null,
-    workspaceId: params.run.workspaceId,
-    agentId: params.run.agentId,
-    startedAt: params.run.startedAt,
-    completedAt: params.run.completedAt,
-    inputs: params.run.inputs,
-    output: params.run.output ?? null,
-  },
-  null,
-  2,
-)}
+${carried(runJson)}
 
 Build:
 ${JSON.stringify(
@@ -418,16 +443,7 @@ ${JSON.stringify(
 )}
 
 Recent events:
-${JSON.stringify(
-  params.events.map((event) => ({
-    ts: event.ts,
-    kind: event.kind,
-    payload: event.payload,
-    triggeredBy: event.triggeredBy,
-  })),
-  null,
-  2,
-)}`;
+${carried(eventsJson)}`;
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {

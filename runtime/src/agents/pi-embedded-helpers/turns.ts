@@ -1,7 +1,12 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { LEGACY_TRANSCRIPT_KEYS } from "../../canon/legacy-names.js";
 import { isScheduledTaskPostMessage } from "../../sessions/scheduled-task-post.js";
-import { isRedeliveredContextMessage, TEAM_CHAT_GUIDANCE_WIRE_STAMP } from "../system-message-context.js";
+import { awaitsSenderLabel } from "../sender-record.js";
+import {
+  isRedeliveredContextMessage,
+  SYSTEM_ENTRY_WIRE_STAMP,
+  TEAM_CHAT_GUIDANCE_WIRE_STAMP,
+} from "../system-message-context.js";
 
 type AnthropicContentBlock = {
   type: "text" | "toolUse" | "toolResult";
@@ -294,7 +299,12 @@ export function validateGeminiTurns(messages: AgentMessage[]): AgentMessage[] {
  * when both sides are typed system entries too: the survivor is described by
  * the entry that arrived last, and the merged content reads oldest first.
  *
- * The one boundary this would damage is excluded before the merge is reached:
+ * The one field it does not take over alone is the system-entry stamp, which
+ * a provider adapter reads as "all of this is the runtime's own" and may
+ * promote to a system role: the survivor has it only when both sides did, so
+ * somebody's words never go out in that role with the entry after them.
+ *
+ * One boundary a merge would damage is excluded before the merge is reached:
  * `validateAnthropicTurns` refuses to merge a team-chat-guidance entry at all,
  * because the provider adapter promotes exactly that entry to Anthropic's
  * mid-conversation system role.
@@ -304,12 +314,19 @@ export function mergeConsecutiveUserTurns(
   current: Extract<AgentMessage, { role: "user" }>,
 ): Extract<AgentMessage, { role: "user" }> {
   const mergedContent = [...contentBlocks(previous.content), ...contentBlocks(current.content)];
-
-  return {
+  const merged = {
     ...current,
     content: mergedContent,
     timestamp: current.timestamp ?? previous.timestamp,
   };
+  if (!isStampedSystemEntry(previous)) {
+    delete (merged as Record<string, unknown>)[SYSTEM_ENTRY_WIRE_STAMP];
+  }
+  return merged;
+}
+
+function isStampedSystemEntry(message: AgentMessage): boolean {
+  return (message as unknown as Record<string, unknown>)[SYSTEM_ENTRY_WIRE_STAMP] === true;
 }
 
 function isTeamChatGuidanceBoundary(message: AgentMessage): boolean {
@@ -338,7 +355,8 @@ export type UserTurnMergeOptions = {
 /**
  * Merges consecutive user messages into one, the user-turn half of
  * `validateAnthropicTurns`, except across a team-chat-guidance entry, a
- * trailing-context or pinned-files copy, a projected scheduled-task post, or a
+ * trailing-context or pinned-files copy, a projected scheduled-task post, a
+ * message whose sender's label is not written yet (`sender-record.ts`), or a
  * message `keepApart` names.
  * Returns the input itself when nothing merges.
  *
@@ -377,6 +395,11 @@ export function mergeConsecutiveUserMessages(
       !isRedeliveredContextMessage(current) &&
       !isScheduledTaskPostMessage(previous) &&
       !isScheduledTaskPostMessage(current) &&
+      // A merge keeps the later message's sender alone. The history is merged
+      // before a request labels its messages, and each request merges again
+      // after that, so a live message and its replay end in the same shape.
+      !awaitsSenderLabel(previous) &&
+      !awaitsSenderLabel(current) &&
       !keepApart?.(previous) &&
       !keepApart?.(current),
   });

@@ -267,11 +267,18 @@ describe("pools.* RPC handlers", () => {
     expect((await invoke("pools.update", { id: "g1", placement: "random" })).ok).toBe(false);
   });
 
-  it("refuses deleting Default Pool and cleans up agent + project references when deleting a named pool", async () => {
+  it("refuses deleting Default Pool and refuses deleting a named pool while a project or agent uses it", async () => {
     const refuseDefault = await invoke("pools.delete", { id: "default" });
     expect(refuseDefault.ok).toBe(false);
     expect(refuseDefault.error?.message).toMatch(/cannot be deleted/i);
 
+    writeAccountPool({
+      id: DEFAULT_ACCOUNT_POOL_ID,
+      name: "Default Pool",
+      isDefault: true,
+      accountOrder: ["anthropic:sub"],
+      strategy: { kind: "inherit" },
+    });
     writeAccountPool({
       id: "client-x",
       name: "Client X",
@@ -290,13 +297,24 @@ describe("pools.* RPC handlers", () => {
     expect(agentAssign.ok).toBe(true);
     expect(readAgentPool("coder")).toBe("client-x");
 
+    const refused = await invoke("pools.delete", { id: "client-x" });
+    expect(refused.ok).toBe(false);
+    expect(refused.error?.code).toBe("pool_in_use");
+    expect(listAccountPools().some((p) => p.id === "client-x")).toBe(true);
+    expect(readAgentPool("coder")).toBe("client-x");
+    const unchangedProject = getProject(project.id);
+    expect(unchangedProject?.defaultPoolId).toBe("client-x");
+    expect(unchangedProject?.allowedPools).toEqual(["default", "client-x"]);
+
+    // Once project and agent move off the pool, deleting succeeds cleanly.
+    expect(
+      (await invoke("pools.assignProject", { projectId: project.id, allowedPools: ["default"], defaultPoolId: null }))
+        .ok,
+    ).toBe(true);
+    expect((await invoke("pools.assignAgent", { agentId: "coder", poolId: null })).ok).toBe(true);
     const del = await invoke("pools.delete", { id: "client-x" });
     expect(del.ok).toBe(true);
     expect(listAccountPools().some((p) => p.id === "client-x")).toBe(false);
-    expect(readAgentPool("coder")).toBeUndefined();
-    const refreshedProject = getProject(project.id);
-    expect(refreshedProject?.defaultPoolId).toBeUndefined();
-    expect(refreshedProject?.allowedPools).toEqual(["default"]);
   });
 
   it("validates pools.assignProject and pools.assignAgent inputs and supports clearing", async () => {
@@ -421,10 +439,17 @@ describe("pools.* RPC handlers", () => {
   });
 
   describe("API key pool bindings in pools.list and pools.delete", () => {
-    it("reports live bound apiKeyCount per pool in pools.list and leaves api_keys.pool_id intact on pools.delete", async () => {
+    it("reports live bound apiKeyCount per pool in pools.list and refuses pools.delete while live keys remain bound", async () => {
+      writeAccountPool({
+        id: DEFAULT_ACCOUNT_POOL_ID,
+        name: "Default Pool",
+        isDefault: true,
+        accountOrder: ["anthropic:sub"],
+        strategy: { kind: "inherit" },
+      });
       seedClientX();
       const liveA = createApiKey({ name: "client-x key A", poolId: "client-x" });
-      createApiKey({ name: "client-x key B", poolId: "client-x" });
+      const liveB = createApiKey({ name: "client-x key B", poolId: "client-x" });
       const revoked = createApiKey({ name: "client-x revoked", poolId: "client-x" });
       revokeApiKey(revoked.record.id);
       createApiKey({ name: "default key", poolId: "default" });
@@ -436,10 +461,17 @@ describe("pools.* RPC handlers", () => {
       expect(pools.find((pool) => pool.id === "client-x")?.apiKeyCount).toBe(2);
       expect(pools.find((pool) => pool.id === "default")?.apiKeyCount).toBe(1);
 
-      // Deleting the pool must NOT clear `api_keys.pool_id` (keys stay bound so they fail closed).
-      const deleted = await invoke("pools.delete", { id: "client-x", moveOrphansTo: "default" });
-      expect(deleted.ok).toBe(true);
+      // Deleting the pool must refuse while live keys remain bound and leave `api_keys.pool_id` intact.
+      const refused = await invoke("pools.delete", { id: "client-x" });
+      expect(refused.ok).toBe(false);
+      expect(refused.error?.code).toBe("pool_in_use");
       expect(resolveLiveApiKeyById(liveA.record.id)?.poolId).toBe("client-x");
+
+      // Once live keys are revoked (leaving only revoked keys), deleting succeeds.
+      revokeApiKey(liveA.record.id);
+      revokeApiKey(liveB.record.id);
+      const deleted = await invoke("pools.delete", { id: "client-x" });
+      expect(deleted.ok).toBe(true);
     });
   });
 
@@ -529,7 +561,7 @@ describe("pools.* RPC handlers", () => {
       });
       expect(second.ok).toBe(true);
 
-      // Deleting another pool with moveOrphansTo: "default" keeps Default Pool's harnessSignInRefs and allowedHarnesses intact.
+      // Deleting another pool with legacy moveOrphansTo is refused and keeps Default Pool's harnessSignInRefs and allowedHarnesses intact.
       const defaultUpdated = await invoke("pools.update", {
         id: DEFAULT_ACCOUNT_POOL_ID,
         harnessSignInRefs: [refA],
@@ -541,11 +573,12 @@ describe("pools.* RPC handlers", () => {
         accountOrder: ["openai:api"],
       });
       expect(orphanPool.ok).toBe(true);
-      const deletedOrphanPool = await invoke("pools.delete", {
+      const refusedMoveOrphans = await invoke("pools.delete", {
         id: "orphan-source",
         moveOrphansTo: DEFAULT_ACCOUNT_POOL_ID,
       });
-      expect(deletedOrphanPool.ok).toBe(true);
+      expect(refusedMoveOrphans.ok).toBe(false);
+      expect(refusedMoveOrphans.error?.code).toBe("invalid_params");
       expect(listAccountPools().find((p) => p.id === DEFAULT_ACCOUNT_POOL_ID)).toMatchObject({
         harnessSignInRefs: [refA],
         allowedHarnesses: ["arc", "claude"],

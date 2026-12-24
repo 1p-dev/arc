@@ -251,4 +251,26 @@ describe("FTS5 workspace scoping when projectScope is undefined", () => {
     expect(hits.map((r) => r.path)).toContain("ws:ws-other-agent private/diary.md");
     expect(stubs.querySearchIndex.mock.calls[0]?.[0]).not.toHaveProperty("workspaceIds");
   });
+
+  it("JSON-quotes type and date bounds when constructing the search filter", async () => {
+    await searchFts5(
+      "note",
+      ["job"],
+      10,
+      '2026-04-01"extra',
+      "2026-04-30\\end",
+      undefined,
+      undefined,
+      undefined,
+      { agentId: "alpha" },
+      { requesterAgentId: "alpha", publicChats: false },
+    );
+
+    expect(stubs.querySearchIndex).toHaveBeenCalledWith(
+      expect.objectContaining({
+        filter: 'type = "job" AND updated_at >= "2026-04-01\\"extra" AND updated_at <= "2026-04-30\\\\end"',
+      }),
+      undefined,
+    );
+  });
 });

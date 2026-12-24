@@ -50,12 +50,14 @@ export async function recordInboundSession(params: {
   const { storePath, sessionKey, ctx, groupResolution, createIfMissing } = params;
   const canonicalSessionKey = normalizeSessionStoreKey(sessionKey);
   stampInboundSessionProject({ sessionKey: canonicalSessionKey, ctx, cfg: getRuntimeConfigSnapshot() });
+  // Only ever updates a row. A new chat's is made by its first message (`initSessionState`), which writes the same
+  // metadata: made here, beside it, it would carry another session id, and that message would be refused.
   void recordSessionMetaFromInbound({
     storePath,
     sessionKey: canonicalSessionKey,
     ctx,
     groupResolution,
-    createIfMissing,
+    createIfMissing: createIfMissing ?? false,
   }).catch(params.onRecordError);
 
   const update = params.updateLastRoute;

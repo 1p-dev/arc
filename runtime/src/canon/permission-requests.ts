@@ -1045,10 +1045,10 @@ export function describePermissionRequest(parties: PermissionRequestParties, cha
  * What the asking agent is told once the request is settled: one line, then
  * what to do next, in the quiet style of the approval follow-up.
  *
- * `outcomeData` is what an approved apply answered; only the share and
- * trash-purge kinds read it, by field (the id of a share it made, the agent a
- * joined chat is spoken to through, how many chats a purge deleted), never its
- * `copy`.
+ * `outcomeData` is what an approved apply answered; only the share,
+ * trash-purge, and harness-binding kinds read it, by field (the id of a share
+ * it made, the agent a joined chat is spoken to through, how many chats a purge
+ * deleted, or a legacy binding no-op reason), never its `copy`.
  */
 export function describePermissionRequestOutcome(
   parties: PermissionRequestParties,
@@ -1066,7 +1066,7 @@ export function describePermissionRequestOutcome(
     return describeHarnessPoolRequestOutcome(change, status);
   }
   if (change.kind === "harness-binding") {
-    return describeHarnessBindingRequestOutcome(change, status);
+    return describeHarnessBindingRequestOutcome(change, status, outcomeData);
   }
   if (change.kind === "trash-purge") {
     return describeTrashPurgeRequestOutcome(change, status, outcomeData);

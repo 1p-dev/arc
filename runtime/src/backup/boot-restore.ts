@@ -54,6 +54,7 @@ import {
   writeFileDurably,
   type RestoreRootDirs,
 } from "./restore-roots.js";
+import { admitRestoredContactChannelRow, admitRestoredContactRow } from "./restored-contact-rows.js";
 import { archiveVersionProblems } from "./version-gate.js";
 
 /** Where the boot step leaves its outcome for the after-boot reconcile, relative to the state root. */
@@ -471,7 +472,8 @@ export type RowAdmissionContext = { orchestration?: DatabaseSync | null };
  * restore writes them, each answering the row to write or null to leave it
  * out. The registry of memory spaces takes only connected rows that name none
  * of the instance's own spaces, never live and never with an index made here
- * (`memory-space-registry/restore.ts`).
+ * (`memory-space-registry/restore.ts`). Contacts and their channels are only
+ * those in no list (`restored-contact-rows.ts`).
  */
 const RESTORED_ROW_ADMISSION: Readonly<
   Record<
@@ -480,6 +482,8 @@ const RESTORED_ROW_ADMISSION: Readonly<
   >
 > = {
   [MEMORY_SPACES_TABLE]: (db, row, context) => admitRestoredMemorySpaceRow(db, row, context.orchestration),
+  contacts: admitRestoredContactRow,
+  contact_channels: admitRestoredContactChannelRow,
 };
 
 /**

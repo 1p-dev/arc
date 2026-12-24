@@ -18,6 +18,18 @@ export type LockEndReason = "released" | "expired" | "broken" | "left" | "wait-e
 /** A wake the store owes a session; the only things that ever fire. */
 export type LockNotice = "granted" | "expired" | "broken" | "wait-expired";
 
+/** Why a claim ended that its session was never told it had (`undelivered-grant.ts`), as its row's `endNote`. */
+export const GRANT_NOT_DELIVERED = "grant not delivered";
+/** The same, once the session has been told that the lock was passed on. */
+export const GRANT_NOT_DELIVERED_TOLD = "grant not delivered, session told since";
+
+/** Pure. Whether the claim ended because its session could not be told of the grant. */
+export function grantWasNotDelivered(row: Pick<LockRow, "endReason" | "endNote">): boolean {
+  return (
+    row.endReason === "released" && (row.endNote === GRANT_NOT_DELIVERED || row.endNote === GRANT_NOT_DELIVERED_TOLD)
+  );
+}
+
 export type LockHolder = {
   sessionKey: string;
   agentId: string;

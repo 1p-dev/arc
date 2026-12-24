@@ -64,7 +64,7 @@ import { resolveAgentProjectScope } from "../agent-project-scope.js";
 import type { HaltedInput } from "../halted-inputs.js";
 import { harnessDriverStamp, isAuthorizedAcpSession } from "../harness-permissions/index.js";
 import { type HelperStarterAuthority, stampHelperOwnerAuthority } from "../helper-owner-authority.js";
-import { childStartBlockedByUnconfirmedPool, resolveInheritedPoolIdForChild } from "../routing/active-pool.js";
+import { childStartBlockedByUnconfirmedPool, resolveInheritedPoolIdToStore } from "../routing/active-pool.js";
 import { rowPoolInheritedFromOperator } from "../routing/session-pool-rule.js";
 import type { ApplySessionHandOver, HandOverNotes } from "../session-hand-over-apply.js";
 import type { HaltedWake } from "../session-wakes.js";
@@ -925,24 +925,31 @@ async function createTeamChatSession(params: {
         return undefined;
       }
     })();
-    const parentProjectId =
-      params.projectId ??
-      (() => {
-        try {
-          return getSessionProjectId(parentKey)?.trim();
-        } catch {
-          return undefined;
-        }
-      })();
+    const readProjectOf = (sessionKey: string): { projectId?: string; unreadable: boolean } => {
+      try {
+        return { projectId: getSessionProjectId(sessionKey)?.trim() || undefined, unreadable: false };
+      } catch {
+        return { unreadable: true };
+      }
+    };
+    const parentProject = readProjectOf(parentKey);
+    // The new chat is filed in its starter's project below, which on a take-over needn't be its parent's.
+    const childProject = params.projectId
+      ? { projectId: params.projectId, unreadable: false }
+      : readProjectOf(params.oriented.senderSessionKey);
     const childPoolId =
       params.poolId ??
-      resolveInheritedPoolIdForChild({
+      resolveInheritedPoolIdToStore({
         parentSessionPoolId: parentEntry?.poolId,
         parentSessionPoolAssignedBy: parentEntry?.poolAssignedBy,
         parentSessionPoolInheritedFromOperator: rowPoolInheritedFromOperator(parentEntry) ? (true as const) : undefined,
         parentSessionPoolCoversChildren: parentEntry?.poolCoversChildren,
         parentAgentId: params.oriented.senderAgentId,
-        parentProjectId,
+        parentProjectId: parentProject.projectId,
+        childProjectId: childProject.projectId,
+        parentProjectUnreadable: parentProject.unreadable,
+        childProjectUnreadable: childProject.unreadable,
+        childAgentId: params.oriented.recipientAgentId,
       });
     const childPoolAssignedBy = params.poolId
       ? (params.poolAssignedBy ?? "agent")

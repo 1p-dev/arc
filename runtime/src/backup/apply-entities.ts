@@ -32,6 +32,7 @@ import {
 import { restoreRedacted } from "./redact.js";
 import { heldWorkspacePluginDir, holdWorkspacePlugins } from "./restore-hold.js";
 import { resolveRestoreRoots, resolveUnderRoot } from "./restore-roots.js";
+import { quotedRowColumns, tableColumnNames } from "./row-columns.js";
 
 // ---------------------------------------------------------------------------
 // Job applier
@@ -45,13 +46,14 @@ export interface JobBundle {
   messages: Record<string, unknown>[];
 }
 
+/** Writes an archived row by its fields, each of which must be a column of the table. */
 export function upsertRow(table: string, row: Record<string, unknown>, idColumn = "id"): void {
   const db = getDb();
   const keys = Object.keys(row);
   if (keys.length === 0) {
     return;
   }
-  const quoted = keys.map((k) => (k === "order" ? `"order"` : k));
+  const quoted = quotedRowColumns(table, row, tableColumnNames(db, table));
   const placeholders = keys.map(() => "?").join(", ");
   const values = keys.map((k) => row[k]);
   db.prepare(
@@ -203,6 +205,25 @@ export const jobApplier: EntityApplier = {
 // Workspace applier
 // ---------------------------------------------------------------------------
 
+/**
+ * A workspace's Fold project belongs to the instance that made it, so an
+ * import writes the binding this instance's row already has, or none: a new
+ * workspace is indexed here when it is attached here. A full restore keeps the
+ * archive's until its restart, where the reconcile reads which workspaces were
+ * indexed, forgets the ids and attaches each again (`restore-reconcile.ts`).
+ */
+function keepTargetFoldBinding(
+  ctx: ApplyContext,
+  row: Record<string, unknown>,
+  existing: Record<string, unknown> | undefined,
+): void {
+  if (ctx.hold) {
+    return;
+  }
+  row.foldProjectId = existing?.foldProjectId ?? null;
+  row.foldSubdir = existing?.foldSubdir ?? null;
+}
+
 export const workspaceApplier: EntityApplier = {
   type: "workspace",
   exists(id) {
@@ -239,6 +260,7 @@ export const workspaceApplier: EntityApplier = {
         ? existing.localPath
         : portableWorkspacePath(meta, targetId);
     meta.isDefault = existing?.isDefault ?? 0;
+    keepTargetFoldBinding(ctx, meta, existing);
     upsertRow("workspaces", meta);
 
     // Restore file tree if it was included in the export.
@@ -505,6 +527,7 @@ export const agentApplier: EntityApplier = {
       wsRow.agentId = mappedId(ctx, "agent", wsRow.agentId);
       wsRow.localPath = incoming.workspace;
       wsRow.isDefault = existingWs?.isDefault ?? 0;
+      keepTargetFoldBinding(ctx, wsRow, existingWs);
       upsertRow("workspaces", wsRow);
     }
 

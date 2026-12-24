@@ -105,6 +105,14 @@ export type GetReplyOptions = {
    * same turn rather than a second read.
    */
   onTurnUseContext?: (context: TurnUseContext) => void;
+  /**
+   * Set for a message only its chat's coding harness may answer (`dispatch-acp.ts`, `isHarnessOnlyTurn`). Commands that
+   * need no model answer as always; where Arc's own model would start, this is called instead, nothing is replied, and
+   * the dispatch gives the message to the harness.
+   */
+  onHandToHarness?: () => void;
+  /** Set when dispatching a queued composer command so a harness refusal names what to do instead. */
+  queuedComposerCommand?: boolean;
   /** Called when a tool phase starts/updates, before summary payloads are emitted. */
   onToolStart?: (payload: { name?: string; phase?: string }) => Promise<void> | void;
   /** Called when context auto-compaction starts (allows UX feedback during the pause). */

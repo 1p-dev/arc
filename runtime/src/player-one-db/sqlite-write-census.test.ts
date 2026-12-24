@@ -337,15 +337,6 @@ const SQLITE_CONNECTIONS: Record<string, ConnectionEntry[]> = {
       note: "`write-slot.ts` names 'an player-one-vault wrapper opening the same file' as a holder. It is not one: `services/vault/cmd/player-one-vault` is a Go binary that reaches the broker over a unix socket (SO_PEERCRED), and the whole Go tree imports no SQLite driver. So the gateway is the only process on this file. Three writes still fire per secret-using tool call (`getUseBinding` and `listUseBindings` write while settling expiry, `touchUseBinding`, `appendAudit`), two of them hidden inside methods that read -- 112 write sites and a synchronous `#audit` with about forty callers -- but on this evidence the pragma cannot fire, so converting them buys nothing measurable.",
     },
   ],
-  "conversions/easy-instance/steps.ts": [
-    {
-      file: "every state database (WAL checkpoint), orchestration.db (Fold path rewrite) and sessions.db (marker read)",
-      busyTimeoutMs: 5_000,
-      writable: true,
-      contention: "cross-process-by-design",
-      note: "The Easy-instance conversion's `withSqlite`: a non-gateway writer, but one that never overlaps the gateway, because the container pre-flight runs it once before the gateway starts. Read-only for checks and dry runs, writable for the checkpoints and the one-transaction Fold path rewrite. Removed with runtime/src/conversions/.",
-    },
-  ],
   "voice/telephony/line-store.ts": [
     {
       file: "phone-lines.db",
@@ -625,6 +616,11 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   "gateway/api-keys-store.ts": { store: "1p.db", route: "sync" },
   "gateway/chat-history-index.ts": { store: "1p.db", route: "sync" },
   "gateway/compaction-reports-store.ts": { store: "1p.db", route: "sync" },
+  "gateway/inherited-operator-pool-proof.ts": {
+    store: "1p.db",
+    route: "sync",
+    note: "per-chat, per-pool notification dedupe claims (`player_one_meta` keys `pool-kept:*` and `pool-moved:*`): one `INSERT OR IGNORE` written at most once per chat, pool, outcome, and surface after a chat or inbox notice is delivered on `1p.db` (gateway-only).",
+  },
   "gateway/usage-db/schema.ts": { store: "1p.db", route: "sync" },
   "media-understanding/audio-transcript-checkpoints.ts": { store: "1p.db", route: "sync" },
   "migrations/index.ts": { store: "1p.db", route: "sync" },
@@ -768,11 +764,6 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   "infra/resource-store.ts": { store: "history.db", route: "sync" },
 
   // ---- orchestration.db (53) ----
-  "conversions/easy-instance/steps.ts": {
-    store: "orchestration.db",
-    route: "sync",
-    note: "the Easy-instance conversion's one-transaction Fold path rewrite, plus WAL checkpoints of every state database, in the container pre-flight before the gateway exists, so there is no event loop to block and no other writer. Removed with runtime/src/conversions/.",
-  },
   "agents/agent-record/remove.ts": { store: "orchestration.db", route: "sync" },
   "agents/registry/create.ts": { store: "orchestration.db", route: "sync" },
   "agents/tags/store.ts": { store: "orchestration.db", route: "sync" },

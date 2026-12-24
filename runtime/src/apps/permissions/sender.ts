@@ -78,6 +78,18 @@ export function appProvenanceMayCommand(provenance: unknown): boolean {
   );
 }
 
+/**
+ * Whether a queued row's stated provenance is the one an app that acts as the owner stamps (`appInputProvenance`): the
+ * row's turn is then the operator's, as the app's message sent live is. The gateway writes it from the connection.
+ */
+export function isOwnerAppProvenance(provenance: InputProvenance | undefined): boolean {
+  return (
+    provenance?.kind === "external_user" &&
+    provenance.sourceChannel === ARC_APP_SOURCE_CHANNEL &&
+    provenance.origin === "operator"
+  );
+}
+
 /** Empty for anyone else's connection. */
 export function appSenderFields(client: AppMarkedClient): AppSenderFields {
   const app = appConnectionOf(client);

@@ -13,6 +13,7 @@ import { isCuratedChatUnsupported } from "../../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import type { SessionEntry } from "../../config/sessions.js";
 import { shortenHomePath } from "../../utils.js";
+import { accountNoteFor, type AccountChat } from "../account-visibility.js";
 import { resolveSelectedAndActiveModel } from "../model-runtime.js";
 import type { ReplyPayload } from "../types.js";
 import { resolveModelsCommandReply } from "./commands-models.js";
@@ -200,6 +201,8 @@ export async function maybeHandleModelDirectiveInfo(params: {
   resetModelOverride: boolean;
   surface?: string;
   sessionEntry?: Pick<SessionEntry, "modelProvider" | "model">;
+  /** The chat the reply goes to. Left out, `/model status` hides the accounts. */
+  accountChat?: AccountChat;
 }): Promise<ReplyPayload | undefined> {
   if (!params.directives.hasModelDirective) {
     return undefined;
@@ -281,13 +284,23 @@ export async function maybeHandleModelDirectiveInfo(params: {
     return { text: "No models available." };
   }
 
+  const accountNote = accountNoteFor(params.accountChat);
+  let accountsHidden = false;
   const authByProvider = new Map<string, string>();
   for (const entry of pickerCatalog) {
     const provider = normalizeProviderId(entry.provider);
     if (authByProvider.has(provider)) {
       continue;
     }
-    const auth = await resolveAuthLabel(provider, params.cfg, modelsPath, params.agentDir, authMode);
+    const auth = await resolveAuthLabel(
+      provider,
+      params.cfg,
+      modelsPath,
+      params.agentDir,
+      authMode,
+      accountNote !== undefined,
+    );
+    accountsHidden ||= accountNote !== undefined && auth.source.startsWith("auth-profiles.json");
     authByProvider.set(provider, formatAuthLabel(auth));
   }
 
@@ -305,6 +318,9 @@ export async function maybeHandleModelDirectiveInfo(params: {
     `Agent: ${params.activeAgentId}`,
     `Auth file: ${formatPath(resolveAuthStorePathForDisplay(params.agentDir))}`,
   ].filter((line): line is string => Boolean(line));
+  if (accountNote && accountsHidden) {
+    lines.push(accountNote);
+  }
   if (params.resetModelOverride) {
     lines.push(`(previous selection reset to default)`);
   }

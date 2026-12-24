@@ -2921,6 +2921,12 @@ export type PluginHookBeforePromptBuildResult = {
    */
   appendTrailingModelContext?: string;
   /**
+   * The same, for per-turn context that quotes somebody or something: tab titles, names from a share, a flow's or a
+   * chat's question, file names, a job's own files. It is a copy of its own in front of the other, and it always goes out
+   * in the user role, where `appendTrailingModelContext` may go out in a system role.
+   */
+  appendTrailingQuotedContext?: string;
+  /**
    * Typed system entries the runner writes into this chat's transcript before
    * the turn's own input, through the live session so the parent chain cannot
    * fork. For a durable fact the chat should read once, where it happened,
@@ -2967,6 +2973,7 @@ export const PLUGIN_PROMPT_MUTATION_RESULT_FIELDS = [
   "appendSystemContext",
   "appendFinalSystemContext",
   "appendTrailingModelContext",
+  "appendTrailingQuotedContext",
   "transcriptSystemEntries",
   "tools",
   "toolVisibilityInputs",

@@ -99,6 +99,7 @@ import {
   execSchema,
 } from "./bash-tools.exec-runtime.js";
 import type { ExecToolDefaults, ExecToolDetails } from "./bash-tools.exec-types.js";
+import { execWakeDelayMinutes } from "./bash-tools.exec-wake.js";
 import {
   buildSandboxEnv,
   clampWithDefault,
@@ -431,6 +432,18 @@ export function resolveExecStartingOrigin(defaults: ExecToolDefaults | undefined
   return originToRecord(startingTurn) ?? "api";
 }
 
+const EXEC_CALLBACK_CLOSING =
+  "The callback survives a gateway restart, up to three delivery attempts. Before you finish, tell the user in one short sentence that the command is still running and the chat will carry on by itself when it completes.";
+
+/** What a backgrounded command's result says about how its exit reaches the chat. */
+function describeExecCompletionWake(sessionKey: string | undefined): string {
+  const lateMinutes = sessionKey ? execWakeDelayMinutes(sessionKey) : undefined;
+  if (lateMinutes === undefined) {
+    return `Completion is registered and will arrive automatically in this chat. The chat is free for other work. Do not poll for completion. Use the process tool only to inspect logs, provide input or cancel the command. ${EXEC_CALLBACK_CLOSING}`;
+  }
+  return `Completion is registered, but this chat has used up its wakes from background commands for now, so the end may come in a summary up to ${lateMinutes} minutes late. The chat is free for other work. If you need the result sooner, keep the run active and use the process tool with a bounded poll. ${EXEC_CALLBACK_CLOSING}`;
+}
+
 export function createExecTool(
   defaults?: ExecToolDefaults,
   dependencies: ExecToolDependencies = {},
@@ -499,7 +512,7 @@ export function createExecTool(
     name: "exec",
     label: "exec",
     description:
-      "Execute shell commands. host=node runs on the user's own computer through Sidekick when one is attached; the shell persists across calls, so a cd or an exported variable is still there on the next call, and Vault references work inline. In an ordinary interactive chat, use the default yieldMs of 10000, or another short sensible window, so the chat is free while a one-shot in-memory completion callback waits in the same session; do not poll for it. Never use that callback inside an orchestrated background task or while acting as its worker, including scheduled tasks; keep that run active until its command finishes and report through its own lifecycle. The callback survives a gateway restart, up to three delivery attempts; after a restart the exit status itself is not available, so the wake says so. Use pty=true for TTY-required commands (terminal UIs, coding agents). A recursive forced delete (rm -rf in any spelling) does not run on the first call: exec answers confirm-required with what each target is and a one-time token; check the targets, then run the same command again with confirm and a reason. Nothing unlocks a delete of the filesystem root, a home folder, Arc's own folders or a protected path.",
+      "Execute shell commands. host=node runs on the user's own computer through Sidekick when one is attached; the shell persists across calls, so a cd or an exported variable is still there on the next call, and Vault references work inline on macOS and Linux (not on Windows; run commands that use Vault references on the gateway host with player-one-vault or on a macOS or Linux computer instead). In an ordinary interactive chat, use the default yieldMs of 10000, or another short sensible window, so the chat is free while a one-shot in-memory completion callback waits in the same session; do not poll for it. Never use that callback inside an orchestrated background task or while acting as its worker, including scheduled tasks; keep that run active until its command finishes and report through its own lifecycle. The callback survives a gateway restart, up to three delivery attempts; after a restart the exit status itself is not available, so the wake says so. Use pty=true for TTY-required commands (terminal UIs, coding agents). A recursive forced delete (rm -rf in any spelling) does not run on the first call: exec answers confirm-required with what each target is and a one-time token; check the targets, then run the same command again with confirm and a reason. Nothing unlocks a delete of the filesystem root, a home folder, Arc's own folders or a protected path.",
     parameters: execSchema,
     execute: async (_toolCallId, args, signal, onUpdate) => {
       const given = args as {
@@ -1488,7 +1501,7 @@ export function createExecTool(
                   run.session.pid ?? "n/a"
                 }). ${
                   callbackRegistered
-                    ? "Completion is registered and will arrive automatically in this chat. The chat is free for other work. Do not poll for completion. Use the process tool only to inspect logs, provide input or cancel the command. The callback survives a gateway restart, up to three delivery attempts. Before you finish, tell the user in one short sentence that the command is still running and the chat will carry on by itself when it completes."
+                    ? describeExecCompletionWake(notifySessionKey)
                     : orchestratedRun
                       ? "This is a scheduled or orchestrated run, and by design no completion callback is registered for it: this run owns its own wait. Keep the run active and use the process tool with a bounded poll to await completion, inspect logs, provide input or cancel the command, then report through your normal task or job lifecycle. If process is unavailable, load it once with tools_load; do not repeat a missing tool call."
                       : "No completion callback was registered for this run. Keep the run active and use the process tool with a bounded poll to await completion, inspect logs, provide input or cancel the command. If process is unavailable, load it once with tools_load; do not repeat a missing tool call."

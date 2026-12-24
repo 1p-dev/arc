@@ -6,14 +6,16 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import anthropicPlugin from "../../../extensions/anthropic/index.js";
 import { useBundledProviderPlugins } from "../../../test/helpers/bundled-provider-plugins.js";
 import { realCatalogue } from "../../../test/helpers/models.js";
 import { scaleTestTimeout } from "../../../test/helpers/timeout-scale.js";
 import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
+import type { MsgContext } from "../../auto-reply/templating.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { onAgentEvent } from "../../infra/agent-events.js";
+import { getActivePluginRegistry, getActivePluginRegistryKey, setActivePluginRegistry } from "../../plugins/runtime.js";
 
 vi.mock("../../plugins/providers.runtime.js", async (importOriginal) =>
   (await import("../../../test/helpers/bundled-provider-plugins.js")).providersRuntimeStandIn(
@@ -38,8 +40,9 @@ const THIRD = realCatalogue.where(
 
 type Wire = { model: string; messages: Array<{ role: string; content: unknown }> };
 const requests: Array<Wire & { credential: string }> = [];
-/** The models at their limit. */
+/** The models that fail: at their limit, or not known to the provider when `refused`. */
 let limited: Set<string> = new Set();
+let refused = false;
 /**
  * What the first model answers, request by request: its limit, or a tool call before it. A fresh install offers this
  * run no tool, so the call is answered with an error: what is counted is how often it is made and handed on.
@@ -95,11 +98,23 @@ async function providerFetch(input: RequestInfo | URL, init?: RequestInit): Prom
       "tool_use",
     );
   }
+  if (refused) {
+    return Response.json(
+      { type: "error", error: { type: "not_found_error", message: `model: ${wire.model}` } },
+      { status: 404 },
+    );
+  }
   return Response.json(
     { type: "error", error: { type: "rate_limit_error", message: "This request would exceed your rate limit." } },
     { status: 429 },
   );
 }
+
+const CHAT_PATHS: Record<string, "command" | "heartbeat" | "timer"> = {
+  "a heartbeat": "heartbeat",
+  "a message by the agent command": "command",
+  "a timer's callback": "timer",
+};
 
 const HOOK_STAMP = {
   kind: "internal_system",
@@ -112,10 +127,15 @@ describe("an unattended run whose first model fails", () => {
   let cfg: PlayerOneConfig;
   let modules: Awaited<ReturnType<typeof load>>;
   let runs = 0;
+  /** The plugins the last case ended on: the global setup puts a stub in their place after every case. */
+  let plugins: { registry: NonNullable<ReturnType<typeof getActivePluginRegistry>>; key: string } | undefined;
 
   async function load() {
     return {
       cron: await import("../isolated-agent.js"),
+      reply: await import("../../auto-reply/reply/get-reply.js"),
+      command: await import("../../commands/agent.js"),
+      usage: await import("../../agents/auth-profiles/usage.js"),
       config: await import("../../config/config.js"),
       authStore: await import("../../agents/auth-profiles/store.js"),
       sessionsDb: await import("../../config/sessions/sessions-db.js"),
@@ -128,7 +148,7 @@ describe("an unattended run whose first model fails", () => {
   }
 
   /** One run on the saved list, from the scheduler or a webhook; the tools it ran, and how it ended. */
-  async function run(from: "scheduler" | "webhook", fallbacks?: string[]) {
+  async function run(from: "scheduler" | "webhook", fallbacks?: string[], model?: string) {
     runs += 1;
     const now = Date.now();
     const send = vi.fn();
@@ -162,6 +182,7 @@ describe("an unattended run whose first model fails", () => {
           message: "Send the daily report.",
           origin: "operator",
           ...(fallbacks ? { fallbacks } : {}),
+          ...(model ? { model } : {}),
         },
         delivery: { mode: "none" },
         state: {},
@@ -175,6 +196,64 @@ describe("an unattended run whose first model fails", () => {
     });
     stop();
     return { status: result.status, error: result.error, tools };
+  }
+
+  /** The same words in a chat of their own; what the person reads when no model answers. */
+  async function chat(path: "channel" | "command" | "heartbeat" | "timer"): Promise<string | undefined> {
+    runs += 1;
+    const sessionKey = `agent:main:webchat:chat-${runs}`;
+    const text = "Send the daily report.";
+    if (path === "command" || path === "timer") {
+      const quiet = () => {};
+      await modules.command.agentCommand(
+        {
+          message: text,
+          sessionKey,
+          printReply: false,
+          ...(path === "timer"
+            ? { inputSystemEntry: { type: "timer-callback" as const, text, idempotencyKey: `timer:${runs}` } }
+            : {}),
+        },
+        { log: quiet, error: quiet, exit: quiet },
+      );
+      return undefined;
+    }
+    const reply = await modules.reply.getReplyFromConfig(
+      {
+        Body: text,
+        RawBody: text,
+        CommandBody: text,
+        BodyForAgent: text,
+        SessionKey: sessionKey,
+        Provider: path === "heartbeat" ? "heartbeat" : "webchat",
+        Surface: "webchat",
+        ChatType: "direct",
+        CommandAuthorized: true,
+        ...(path === "heartbeat"
+          ? {
+              InputProvenance: { kind: "internal_system", sourceChannel: "heartbeat", sourceTool: "sentry.heartbeat" },
+            }
+          : {}),
+      } as MsgContext,
+      path === "heartbeat" ? { isSentry: true } : {},
+      cfg,
+    );
+    const answer = [reply]
+      .flat()
+      .map((payload) => payload?.text ?? "")
+      .join("\n");
+    return answer === `done by ${THIRD.id}` ? undefined : answer;
+  }
+
+  /** How often the prompt is stored as input in the transcript written last. */
+  function storedPrompts(): number {
+    const files = fs
+      .readdirSync(home, { recursive: true, encoding: "utf8" })
+      .filter((file) => file.endsWith(".jsonl") && file.includes("sessions"))
+      .map((file) => path.join(home, file))
+      .toSorted((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs);
+    const rows = fs.readFileSync(files[0] ?? "", "utf8").split("\n");
+    return rows.filter((row) => row.includes('"role":"user"') && row.includes("Send the daily report.")).length;
   }
 
   beforeAll(async () => {
@@ -195,10 +274,25 @@ describe("an unattended run whose first model fails", () => {
     cfg = modules.config.loadConfig();
   }, RUN_BUDGET_MS);
 
+  afterEach(() => {
+    const registry = getActivePluginRegistry();
+    const key = getActivePluginRegistryKey();
+    if (registry && key) {
+      plugins = { registry, key };
+    }
+  });
+
   beforeEach(async () => {
+    if (plugins && getActivePluginRegistryKey() !== plugins.key) {
+      setActivePluginRegistry(plugins.registry, plugins.key);
+    }
+    // The test config undoes every stub before each case, so a stub made once would leave the cases on the shared home.
+    vi.stubEnv("HOME", home);
+    vi.stubEnv("PLAYER_ONE_STATE_DIR", path.join(home, ".1p"));
     vi.stubGlobal("fetch", providerFetch);
     requests.length = 0;
     firstModel = [];
+    refused = false;
     limited = new Set([FIRST.id]);
     const dir = fs.mkdtempSync(path.join(home, "install-"));
     modules.routing.setRoutingDbPathForTests(path.join(dir, "routing.db"));
@@ -258,6 +352,17 @@ describe("an unattended run whose first model fails", () => {
     RUN_BUDGET_MS,
   );
 
+  it.each(["limit", "refusal"] as const)(
+    "tries the fallbacks saved on a job when nothing else is connected or saved: %s",
+    async (failure) => {
+      modules.routing.writeRoutingTable({});
+      refused = failure === "refusal";
+      expect(await run("scheduler", [THIRD.ref], FIRST.ref)).toMatchObject({ status: "ok" });
+      expect([...new Set(requests.map((request) => request.model))]).toEqual([FIRST.id, THIRD.id]);
+    },
+    RUN_BUDGET_MS,
+  );
+
   it(
     "doesn't make a tool call again that the first model had made",
     async () => {
@@ -272,4 +377,42 @@ describe("an unattended run whose first model fails", () => {
     },
     RUN_BUDGET_MS,
   );
+
+  describe("when the first model is resting, so the second gets the prompt", () => {
+    beforeEach(async () => {
+      limited = new Set([FIRST.id, SECOND.id]);
+      modules.routing.writeRoutingTable({ default: { models: [FIRST.ref, SECOND.ref, THIRD.ref] } });
+      const store = modules.authStore.ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
+      await modules.usage.recordProfileModelCooldown({
+        store,
+        profileId: Object.keys(store.profiles).find((id) => id.includes("in-pool")) ?? "",
+        modelId: FIRST.id,
+        until: Date.now() + 3_600_000,
+        reason: "rate_limit",
+      });
+    });
+
+    it.each([
+      "a scheduled job",
+      "a channel's message",
+      "a heartbeat",
+      "a message by the agent command",
+      "a timer's callback",
+    ])(
+      "goes on to the third when the second fails: %s",
+      async (what) => {
+        const error =
+          what === "a scheduled job" ? (await run("scheduler")).error : await chat(CHAT_PATHS[what] ?? "channel");
+        expect({ asked: [...new Set(requests.map((request) => request.model))], error }).toEqual({
+          asked: [SECOND.id, THIRD.id],
+          error: undefined,
+        });
+        // Once in the request, and once in the chat's own record.
+        expect(JSON.stringify(requests.at(-1)?.messages).split("Send the daily report.")).toHaveLength(2);
+        expect(storedPrompts()).toBe(1);
+        expect(new Set(requests.map((request) => request.credential))).toEqual(new Set(["sk-ant-api03-in-pool"]));
+      },
+      RUN_BUDGET_MS,
+    );
+  });
 });

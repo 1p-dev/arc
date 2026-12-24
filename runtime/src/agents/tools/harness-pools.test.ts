@@ -714,7 +714,7 @@ describe("the harness_pools tool's settings", () => {
     expect(removedFallback.list[0]).not.toHaveProperty("served");
   });
 
-  it("raises a harness-binding operator confirmation card for Mode 1 and Mode 2 binding changes without calling harnesses.settings.set directly", async () => {
+  it("raises a harness-binding operator confirmation card for Mode 1 binding changes without calling harnesses.settings.set directly", async () => {
     mocks.request.mockImplementation(async (method: string) =>
       method === "pools.list" ? { pools: [{ id: "studio", name: "Studio Pool" }] } : { ok: true },
     );
@@ -748,33 +748,31 @@ describe("the harness_pools tool's settings", () => {
     );
     expect(mocks.request).not.toHaveBeenCalledWith("harnesses.settings.set", expect.anything());
 
-    const mode2 = (await run({
-      action: "set",
-      harness: "antigravity",
-      defaultMachineId: "mac-studio",
-    })) as Record<string, unknown>;
-    expect(mode2).toMatchObject({ status: "ok", asked: true, pending: true, defaultMachineId: "mac-studio" });
-    expect(mocks.askForAccess).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        change: {
-          kind: "harness-binding",
-          harness: "antigravity",
-          harnessLabel: "Antigravity CLI",
-          defaultMachineId: "mac-studio",
-        },
-      }),
-    );
-    expect(mocks.request).not.toHaveBeenCalledWith("harnesses.settings.set", expect.anything());
-
-    // Mode mismatch and nonexistent pool are rejected before raising a card.
-    expect(await run({ action: "set", harness: "claude", defaultMachineId: "mac-studio" })).toMatchObject({
-      status: "error",
-      error: "invalid_params",
-    });
+    // Nonexistent pool is rejected before raising a card.
     expect(await run({ action: "set", harness: "claude", poolId: "missing-pool" })).toMatchObject({
       status: "error",
       error: "not_found",
     });
+  });
+
+  it("refuses defaultMachineId with a plain reason and omits it from the tool schema", async () => {
+    const tool = createHarnessPoolsTool({ agentId: "main", sessionKey: "agent:main:main" });
+    const properties = (tool.parameters as { properties?: Record<string, unknown> }).properties ?? {};
+    expect(properties).not.toHaveProperty("defaultMachineId");
+
+    for (const params of [
+      { action: "set", harness: "antigravity", defaultMachineId: "mac-studio" },
+      { action: "set", harness: "antigravity", defaultMachineId: null },
+      { action: "set", harness: "antigravity", defaultMachineId: "mac-studio", quotaHoldPercent: 5 },
+      { action: "set", harness: "claude", defaultMachineId: "mac-studio" },
+    ]) {
+      const answer = (await run(params)) as Record<string, unknown>;
+      expect(answer).toMatchObject({ status: "error", error: "invalid_params" });
+      expect(String(answer.message)).toMatch(/no default computer/i);
+      expect(String(answer.message)).toMatch(/on the agent/i);
+    }
+    expect(mocks.askForAccess).not.toHaveBeenCalled();
+    expect(mocks.request).not.toHaveBeenCalled();
   });
 
   it("asks on a harness-binding card to change a machine harness's quota hold, and writes nothing itself", async () => {

@@ -27,7 +27,9 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { recordInboundSession } from "../../channels/session.js";
 import type { PlayerOneConfig } from "../../config/config.js";
+import type { MsgContext } from "../templating.js";
 import { initSessionState } from "./session.js";
 
 // Perf: session-store locks are exercised elsewhere; these cases race the
@@ -159,5 +161,44 @@ describe("three sends into a brand-new chat in the same tick", () => {
     expect(a.isNewSession).toBe(true);
     expect(b.isNewSession).toBe(true);
     expect(a.sessionId).not.toBe(b.sessionId);
+  });
+});
+
+describe("the first message of a new group", () => {
+  it("opens the chat while its channel is still recording it, as a new chat, and the next message joins it", async () => {
+    // How the two writes interleave is the scheduler's, so each group is one more chance for them to meet.
+    for (let group = 1; group <= 20; group += 1) {
+      const storePath = await makeStorePath();
+      const cfg = { session: { store: storePath } } as PlayerOneConfig;
+      const sessionKey = `agent:main:telegram:group:-100${group}`;
+      const recordErrors: unknown[] = [];
+      const receive = async (Body: string, ticks: number) => {
+        const ctx: MsgContext = {
+          Body,
+          SessionKey: sessionKey,
+          ChatType: "group",
+          Provider: "telegram",
+          Surface: "telegram",
+          From: `telegram:group:-100${group}`,
+          To: `telegram:-100${group}`,
+          GroupSubject: "Garden club",
+        };
+        // As a channel does it for a group: its metadata first, with no last route, then the turn.
+        await recordInboundSession({ storePath, sessionKey, ctx, onRecordError: (error) => recordErrors.push(error) });
+        for (let tick = 0; tick < ticks; tick += 1) {
+          await Promise.resolve();
+        }
+        return await initSessionState({ ctx, cfg, commandAuthorized: true });
+      };
+
+      const first = await receive("hello", group - 1);
+      const second = await receive("and again", 0);
+
+      expect(first.isNewSession).toBe(true);
+      expect(first.sessionEntry).toMatchObject({ chatType: "group", channel: "telegram", subject: "Garden club" });
+      expect(second.isNewSession).toBe(false);
+      expect(second.sessionId).toBe(first.sessionId);
+      expect(recordErrors).toEqual([]);
+    }
   });
 });

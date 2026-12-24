@@ -9,7 +9,9 @@ import {
   makeCronSessionEntry,
   mockRunCronFallbackPassthrough,
   pickLastNonEmptyTextFromPayloadsMock,
+  resolveCronDeliveryPlanMock,
   resolveCronSessionMock,
+  resolveDeliveryTargetMock,
   runEmbeddedPiAgentMock,
   runWithModelFallbackMock,
 } from "./run.test-harness.js";
@@ -71,6 +73,33 @@ describe("runCronIsolatedAgentTurn — interim ack retry", () => {
     expect(runWithModelFallbackMock.mock.calls[1]?.[0]?.sessionInputTokens).toBe(
       2_030 + estimateModelFallbackPendingInputTokens(continuationPrompt),
     );
+  });
+
+  it("tells both prompts of a job where its answer is delivered", async () => {
+    usePayloadTextExtraction();
+    resolveCronDeliveryPlanMock.mockReturnValue({
+      requested: true,
+      mode: "announce",
+      channel: "telegram",
+      to: "-1001",
+    });
+    resolveDeliveryTargetMock.mockResolvedValue({ ok: true, channel: "telegram", to: "-1001", mode: "explicit" });
+    runEmbeddedPiAgentMock
+      .mockResolvedValueOnce({
+        payloads: [{ text: "On it, I will return the final result shortly." }],
+        meta: { agentMeta: { usage: { input: 10, output: 20 } } },
+      })
+      .mockResolvedValueOnce({
+        payloads: [{ text: "The scheduled task is complete." }],
+        meta: { agentMeta: { usage: { input: 10, output: 20 } } },
+      });
+
+    mockRunCronFallbackPassthrough();
+    await runCronIsolatedAgentTurn(makeIsolatedAgentTurnParams());
+    expect(runEmbeddedPiAgentMock.mock.calls.map((call) => call[0]?.answerTarget)).toEqual([
+      { channel: "telegram", to: "-1001", accountId: undefined },
+      { channel: "telegram", to: "-1001", accountId: undefined },
+    ]);
   });
 
   it("does not retry when the first turn is already a concrete result", async () => {

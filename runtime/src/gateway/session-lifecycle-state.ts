@@ -251,6 +251,8 @@ export function derivePersistedSessionLifecyclePatch(params: {
   turnFrom?: string;
   /** That session is itself halted: its message lifts nothing. */
   senderHalted?: boolean;
+  /** When that message was queued, for a turn the input queue started: a halt newer than it stands. */
+  queuedAt?: number;
   /** The session's canonical key: whether it may wait for a cooldown reset is read from it and its row. */
   sessionKey?: string;
 }): Partial<PersistedLifecycleSessionShape> {
@@ -280,6 +282,7 @@ export function derivePersistedSessionLifecyclePatch(params: {
         }
       : { waiting: undefined }),
     ...(phase === "start" &&
+    !haltIsNewer(params.entry, params.queuedAt) &&
     liftsHalt({
       entry: params.entry,
       ...(params.turnFrom ? { from: { sessionKey: params.turnFrom } } : {}),
@@ -378,6 +381,15 @@ export function liftsHalt(params: {
 }
 
 /**
+ * Did the halt on the row land after the message was queued? Such a halt was given knowing nothing of the message, so
+ * the message does not lift it, whoever sent it. Asked where the row is written, since a halt can land at any moment
+ * before that. A message whose time is not known is judged by its sender alone (`liftsHalt`).
+ */
+function haltIsNewer(entry: Pick<SessionEntry, "haltedAt"> | null | undefined, queuedAt: number | undefined): boolean {
+  return queuedAt !== undefined && typeof entry?.haltedAt === "number" && queuedAt < entry.haltedAt;
+}
+
+/**
  * The session whose message an input is, from what the input carries: a
  * teammate message's record, else an input provenance that names another
  * local session (a manager's `oc_subagents` steer or send, `agent_step`, a
@@ -449,15 +461,18 @@ export function readSessionHalt(sessionKey: string): { haltedAt: number; started
 }
 
 /**
- * Lift a session's halt for an input that reaches it without starting its
- * turn here: the operator's own message, taken at `chat.send`'s door, and a
- * manager's message steered into a turn already running. A turn an input
- * starts is lifted by its lifecycle start instead (`turnFrom` above). A job
+ * Lift a session's halt for an input before, or without, the start of its
+ * turn: the operator's own message, taken at `chat.send`'s door, a queued
+ * message just before its turn is dispatched (`session-input/gateway.ts`), and
+ * a manager's message steered into a turn already running. A turn started any
+ * other way is lifted by its lifecycle start instead (`turnFrom` above). A job
  * resume comes here too, for each worker it revives.
  */
 export async function liftSessionHalt(params: {
   sessionKey: string;
   from: HaltLiftSender;
+  /** When the message was queued, if it was: a halt newer than it stands. */
+  queuedAt?: number;
   /**
    * Queue what others wrote while it was halted only once this settles: the operator's message is dispatched at
    * `chat.send`'s door, outside the queue, and the held messages must come after it (A-1125-49).
@@ -480,7 +495,7 @@ export async function liftSessionHalt(params: {
       storePath: loaded.storePath,
       sessionKey: loaded.canonicalKey,
       update: async (entry) => {
-        lifted = liftsHalt({ entry, from: params.from, senderHalted });
+        lifted = !haltIsNewer(entry, params.queuedAt) && liftsHalt({ entry, from: params.from, senderHalted });
         return lifted
           ? {
               haltedAt: undefined,
@@ -510,6 +525,8 @@ export async function persistGatewaySessionLifecycleEvent(params: {
   sessionKey: string;
   event: LifecycleEventLike;
   turnFrom?: string;
+  /** When the message that started the run was queued, if the input queue started it. */
+  queuedAt?: number;
   /** Who started the run that ended (`resolveRunStarter`), read at its end. */
   startedBy?: RunStarter;
 }): Promise<void> {
@@ -538,6 +555,7 @@ export async function persistGatewaySessionLifecycleEvent(params: {
         sessionKey: sessionEntry.canonicalKey,
         event: params.event,
         ...(params.turnFrom ? { turnFrom: params.turnFrom } : {}),
+        ...(params.queuedAt !== undefined ? { queuedAt: params.queuedAt } : {}),
         senderHalted,
       });
       return persistedPatch;

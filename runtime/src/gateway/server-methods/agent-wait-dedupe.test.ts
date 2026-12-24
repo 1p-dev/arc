@@ -380,4 +380,12 @@ describe("agent wait dedupe helper", () => {
     const plain: DedupeEntry = { ts: 50, ok: false, payload: { runId: "r", status: "error", summary: "boom" } };
     expect(readTerminalSnapshotFromDedupeEntry(plain)).not.toHaveProperty("failoverReason");
   });
+
+  it("keeps the code of the error that ended a failed run", () => {
+    const payload = { runId: "r", status: "error", summary: "full", errorCode: "SIDEKICK_STREAM_LIMIT" };
+    expect(readTerminalSnapshotFromDedupeEntry({ ts: 50, ok: false, payload })).toMatchObject({
+      status: "error",
+      errorCode: "SIDEKICK_STREAM_LIMIT",
+    });
+  });
 });

@@ -14,6 +14,8 @@ export async function applyBootstrapHookOverrides(params: {
   sessionKey?: string;
   sessionId?: string;
   agentId?: string;
+  telephonyTurn?: boolean;
+  senderIsOwner?: boolean;
 }): Promise<WorkspaceBootstrapFile[]> {
   const sessionKey = params.sessionKey ?? params.sessionId ?? "unknown";
   const agentId = params.agentId ?? (params.sessionKey ? resolveAgentIdFromSessionKey(params.sessionKey) : undefined);
@@ -24,6 +26,8 @@ export async function applyBootstrapHookOverrides(params: {
     sessionKey: params.sessionKey,
     sessionId: params.sessionId,
     agentId,
+    ...(params.telephonyTurn === true ? { telephonyTurn: true } : {}),
+    ...(typeof params.senderIsOwner === "boolean" ? { senderIsOwner: params.senderIsOwner } : {}),
   };
   const event = createInternalHookEvent("agent", "bootstrap", sessionKey, context);
   await triggerInternalHook(event);

@@ -28,21 +28,30 @@ import {
   type RoutableKind,
 } from "../../canon/account-routability.js";
 import { isOperatorDisableActive } from "../../canon/availability.js";
+import { type BillingPhrase, phraseCanBill } from "../../canon/billing-phrase.js";
 import { isFixtureProvider } from "../../canon/fixture-providers.js";
+import { providerConsumerLabel } from "../../canon/provider-account-subject.js";
 import { accountUseOf } from "../../canon/routing-kinds.js";
+import { billingPhraseOfCredentialForProvider } from "../model-billing.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { resetKeptOutProviderCache } from "../routing/kept-out-providers.js";
 import { clearAllowedModelsOfProvider } from "../routing/store.js";
+import { accountUsableInArc } from "./account-use-refusal.js";
 import { dropYesInStore, writeYesInStore, yesRecord, type YesSource } from "./account-yes.js";
+import { accountOwnerBillingSetting } from "./owner-billing-read.js";
 import {
   billingPhraseOfStoredProfile,
+  isKeylessStoredProfile,
   profileIdsOfProvider,
   readAccountPlace,
+  readAccountYes,
   servedKindsOfStoredProfile,
   storedAccountPlace,
+  storedProfileCanBill,
 } from "./routability.js";
 import { updateAuthProfileStoreWithLock } from "./store.js";
 import type { AuthProfileStore } from "./types.js";
+import { virtualAccountServesModel } from "./virtual-account-fields.js";
 
 /** What a place write did: whether the account exists, and the models the cascade switched off. */
 export type PlaceWriteResult = { found: boolean; clearedAllowed: string[] };
@@ -61,6 +70,7 @@ export function writePlaceInStore(
   kind: RoutableKind,
   place: AccountPlace | undefined,
   yes?: YesSource,
+  yesPhrase?: BillingPhrase,
 ): void {
   // A call's lists are written under the account's Live calls use (canon `accountUseOf`): nothing is kept under them.
   const use = accountUseOf(kind);
@@ -68,7 +78,7 @@ export function writePlaceInStore(
   if (place !== "routable") {
     dropYesInStore(store, profileId, use);
   } else if (yes) {
-    writeYesInStore(store, profileId, use, yesRecord(yes, billingPhraseOfStoredProfile(store, profileId)));
+    writeYesInStore(store, profileId, use, yesRecord(yes, yesPhrase ?? billingPhraseOfStoredProfile(store, profileId)));
   }
 }
 
@@ -129,6 +139,8 @@ export async function placeAccountForKind(params: {
   place: AccountPlace | undefined;
   /** The operator's yes, when this write is theirs: recorded with a use switched on. */
   yes?: YesSource;
+  /** Optional check evaluated atomically inside the locked store update before writing. */
+  beforeWrite?: (store: AuthProfileStore) => boolean;
   agentDir?: string;
   now?: number;
 }): Promise<PlaceWriteResult> {
@@ -140,6 +152,9 @@ export async function placeAccountForKind(params: {
     agentDir: params.agentDir,
     updater: (store) => {
       if (!Object.hasOwn(store.profiles, params.profileId)) {
+        return false;
+      }
+      if (params.beforeWrite && !params.beforeWrite(store)) {
         return false;
       }
       found = true;
@@ -158,36 +173,55 @@ export async function placeAccountForKind(params: {
   return { found, clearedAllowed };
 }
 
+/** Thrown when allowing a model finds active accounts for the provider, none already on, and none matching the row's billing. */
+export class NoMatchingAccountForModelError extends Error {
+  readonly code = "no_matching_account" as const;
+  constructor(provider: string) {
+    super(
+      `No ${providerConsumerLabel(provider)} account bills the way this model is shown, so nothing was switched on. To use one anyway, switch it on in Accounts & Pools, where you can see how each account bills.`,
+    );
+    this.name = "NoMatchingAccountForModelError";
+  }
+}
+
 /**
  * When the operator allows a model for a kind (its "always" switch), the account it bills is placed for the kind too,
  * so a kind's page and the account's Used for panel can never disagree (Frank, 2026-11-16: Jev listed as used
  * automatically for Decisions while TypeSafe's account was not placed for Decisions). The operator answered the
  * page's billing question before the allow is written. When an account of the provider is already on for the kind,
- * nothing is written; otherwise the provider's first account, in the account order, is placed. A provider with no
- * account, and a fixture provider (never used by itself), are left. Returns the account placed, if any.
+ * nothing is written; otherwise the provider's first matching account, in the account order, is placed. A provider
+ * with no active account, and a fixture provider (never used by itself), are left. Returns the account placed, if any.
  */
 export async function placeAccountForAllowedModel(params: {
   provider: string;
   kind: RoutableKind;
+  modelId?: string;
+  rowPhrase: BillingPhrase;
   /** Where the operator allowed the model: the model-allow card, or the kind page's switch. */
   via: Extract<AccountYesVia, "model-allow" | "page">;
+  /** Runs after placement; if it throws, the placed account's prior place and yes are restored. */
+  commit?: () => void;
   agentDir?: string;
   now?: number;
 }): Promise<string | undefined> {
   const provider = normalizeProviderIdForAuth(params.provider);
   if (!provider || isFixtureProvider(provider)) {
+    params.commit?.();
     return undefined;
   }
   let placed: string | undefined;
+  let noMatch = false;
+  let undo: ((store: AuthProfileStore) => void) | undefined;
   await updateAuthProfileStoreWithLock({
     agentDir: params.agentDir,
     updater: (store) => {
       const now = params.now ?? Date.now();
-      // Only the accounts that serve the kind count, and only one the operator has not switched off is placed.
       const ids = profileIdsOfProvider(store, provider).filter(
         (id) =>
+          accountUsableInArc(store, id) &&
           !isOperatorDisableActive(store.operatorDisabled?.[id], now) &&
-          servedKindsOfStoredProfile(store, id).includes(params.kind),
+          servedKindsOfStoredProfile(store, id).includes(params.kind) &&
+          (!params.modelId || virtualAccountServesModel(store.profiles[id], params.modelId)),
       );
       const on = ids.some(
         (id) =>
@@ -197,15 +231,63 @@ export async function placeAccountForAllowedModel(params: {
         return false;
       }
       const order = store.order?.[provider] ?? [];
-      placed = [...order.filter((id) => ids.includes(id)), ...ids.filter((id) => !order.includes(id))][0];
+      const ordered = [...order.filter((id) => ids.includes(id)), ...ids.filter((id) => !order.includes(id))];
+      const phraseOf = (id: string) =>
+        billingPhraseOfCredentialForProvider({
+          provider: params.provider,
+          credential: store.profiles[id],
+          ownerBilling: accountOwnerBillingSetting(store, id),
+          modelId: params.modelId,
+          keyless: isKeylessStoredProfile(store, id),
+        });
+      placed =
+        ordered.find((id) => !phraseCanBill(phraseOf(id))) ?? ordered.find((id) => phraseOf(id) === params.rowPhrase);
       if (!placed) {
+        noMatch = true;
         return false;
       }
-      writePlaceInStore(store, placed, params.kind, "routable", { via: params.via, now });
+      const target = placed;
+      const use = accountUseOf(params.kind);
+      const prevPlace = storedAccountPlace(store, target, params.kind);
+      const prevYes = readAccountYes(store, target, params.kind);
+      const hadKindEntry = Boolean(store.accountKindPlaces?.[target]);
+      undo = (s) => {
+        writePlaceOnly(s, target, use, prevPlace);
+        const entry = use !== "chat" && !hadKindEntry ? s.accountKindPlaces?.[target] : undefined;
+        if (
+          entry &&
+          Object.keys(entry.places ?? {}).length === 0 &&
+          Object.keys(entry).every((k) => k === "places" || entry[k as keyof typeof entry] === undefined)
+        ) {
+          delete s.accountKindPlaces?.[target];
+        }
+        if (prevYes) {
+          writeYesInStore(s, target, use, prevYes);
+        } else {
+          dropYesInStore(s, target, use);
+        }
+      };
+      const yesPhrase =
+        params.modelId && !storedProfileCanBill(store, placed, params.modelId)
+          ? billingPhraseOfStoredProfile(store, placed, params.modelId)
+          : undefined;
+      writePlaceInStore(store, placed, params.kind, "routable", { via: params.via, now }, yesPhrase);
       return true;
     },
   });
+  if (noMatch) {
+    throw new NoMatchingAccountForModelError(params.provider);
+  }
   resetKeptOutProviderCache();
+  try {
+    params.commit?.();
+  } catch (err) {
+    if (undo) {
+      await updateAuthProfileStoreWithLock({ agentDir: params.agentDir, updater: (s) => (undo!(s), true) });
+      resetKeptOutProviderCache();
+    }
+    throw err;
+  }
   return placed;
 }
 
@@ -224,6 +306,8 @@ export async function setAccountPlace(params: {
 export async function clearAccountPlace(params: {
   profileId: string;
   kind?: RoutableKind;
+  /** Optional check evaluated atomically inside the locked store update before clearing. */
+  beforeWrite?: (store: AuthProfileStore) => boolean;
   agentDir?: string;
 }): Promise<boolean> {
   const kind = params.kind ?? "chat";
@@ -231,6 +315,9 @@ export async function clearAccountPlace(params: {
   await updateAuthProfileStoreWithLock({
     agentDir: params.agentDir,
     updater: (store) => {
+      if (params.beforeWrite && !params.beforeWrite(store)) {
+        return false;
+      }
       // What is written, not the rule's answer: a missing entry of a key with stored places reads as held.
       if (storedAccountPlace(store, params.profileId, kind) === undefined) {
         return false;

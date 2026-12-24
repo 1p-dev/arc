@@ -4,7 +4,10 @@
  * pool/resume enforcement without circular imports.
  */
 
+import { isMachineSignInCredential } from "../../agents/auth-profiles/machine-sign-in-credential.js";
+import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
 import { resolvePoolAllowedHarnessesPolicy } from "../../agents/routing/pools-store.js";
+import { isOperatorDisableActive } from "../../canon/availability.js";
 import type { ChainEntryHarness } from "../../canon/chain-entry.js";
 import {
   harnessDefinition,
@@ -33,7 +36,10 @@ type PoolSignInDenyCode =
   | "pool_sign_in_refs_unreadable"
   | "pool_sign_in_not_listed"
   | "pool_sign_in_computer_missing"
-  | "pool_sign_in_ambiguous"
+  | "pool_sign_in_not_signed_in"
+  | "pool_sign_in_parked"
+  | "pool_sign_in_agent_use_off"
+  | "pool_sign_in_none_usable"
   | "pool_sign_in_revoked";
 export type PoolMachineSignInResolution =
   | { ok: true; profileId: string; home?: string }
@@ -41,6 +47,169 @@ export type PoolMachineSignInResolution =
 export type PoolAnyMachineSignInResolution =
   | { ok: true; profileId: string; machine: { name: string; nodeId: string }; home?: string }
   | { ok: false; code: PoolSignInDenyCode; error: string };
+
+type SignInSkipReason = "computer_missing" | "signed_out" | "parked" | "agent_use_off";
+
+type SkippedCandidate = {
+  label: string;
+  reason: SignInSkipReason;
+};
+
+function signInDisplayLabel(machineName: string | undefined, home: string | undefined): string {
+  const host = machineName ?? "an unknown computer";
+  return home ? `${host} (~/${home})` : `${host} (default home)`;
+}
+
+function signInSkipWords(reason: SignInSkipReason): string {
+  switch (reason) {
+    case "computer_missing":
+      return "computer is no longer paired";
+    case "signed_out":
+      return "not signed in";
+    case "parked":
+      return "turned off on Accounts";
+    case "agent_use_off":
+      return "agents not allowed";
+  }
+}
+
+/**
+ * Evaluate whether a sign-in profile is usable by the non-quota rules:
+ * not parked by the operator, not expired (`needs-verifying` stays usable, and
+ * for a person's own chat a not-yet-recorded sign-in stays usable, matching
+ * `own-sign-in-account.ts`), and for agent starts allowed by the sanctioned
+ * `isAllowedForAgent` check (`machineSignInAllowedForAgent`, which fails
+ * closed on unrecorded sign-ins so pool selection and `readHarnessAgentUseFacts`
+ * never disagree). Intentionally ignores quota holds and usage cooldowns so a
+ * pool never switches Google accounts automatically when one hits its limit.
+ */
+function checkStoreSignInUsable(params: {
+  profileId: string;
+  store?: AuthProfileStore;
+  forAgent?: boolean;
+  isAllowedForAgent?: (profileId: string) => boolean;
+  now?: number;
+}): SignInSkipReason | null {
+  const { profileId, store, forAgent, isAllowedForAgent } = params;
+  if (!store) {
+    return null;
+  }
+  const now = params.now ?? Date.now();
+  if (isOperatorDisableActive(store.operatorDisabled?.[profileId], now)) {
+    return "parked";
+  }
+  const cred = store.profiles[profileId];
+  if (cred !== undefined && (!isMachineSignInCredential(cred) || cred.status === "expired")) {
+    return "signed_out";
+  }
+  if (forAgent && !isAllowedForAgent?.(profileId)) {
+    return "agent_use_off";
+  }
+  return null;
+}
+
+function buildNoUsableSignInRefusal(params: {
+  poolId: string;
+  poolName: string;
+  harness: HarnessId;
+  harnessLabel: string;
+  skipped: readonly SkippedCandidate[];
+  forAgent?: boolean;
+}): { ok: false; code: PoolSignInDenyCode; error: string } {
+  const { poolId, poolName, harness, harnessLabel, skipped, forAgent } = params;
+  const reasons = new Set(skipped.map((entry) => entry.reason));
+  if (reasons.size === 1) {
+    const [onlyReason] = reasons;
+    if (onlyReason === "computer_missing") {
+      log.warn(`evt=pool-sign-in-computer-missing pool=${poolId} harness=${harness} count=${skipped.length}`);
+      return {
+        ok: false,
+        code: "pool_sign_in_computer_missing",
+        error: forAgent
+          ? `Account pool "${poolName}" has no paired computer available for ${harnessLabel}. Ask the operator to update the pool's sign-ins on Accounts. Nothing was started.`
+          : `Account pool "${poolName}" lists ${skipped.length === 1 ? `a ${harnessLabel} sign-in whose paired computer is` : `${harnessLabel} sign-ins whose paired computers are`} no longer available. Update the pool's sign-ins first. Nothing was started.`,
+      };
+    }
+    if (onlyReason === "parked") {
+      log.info(`evt=pool-sign-in-parked pool=${poolId} harness=${harness} count=${skipped.length}`);
+      if (forAgent) {
+        return {
+          ok: false,
+          code: "pool_sign_in_parked",
+          error: `No ${harnessLabel} sign-in in account pool "${poolName}" is turned on for use right now. Ask the operator to turn one on in Accounts. Nothing was started.`,
+        };
+      }
+      if (skipped.length === 1) {
+        return {
+          ok: false,
+          code: "pool_sign_in_parked",
+          error: `${harnessLabel}'s sign-in on ${skipped[0].label} in account pool "${poolName}" is turned off on Accounts. Turn it back on there to use it. Nothing was started.`,
+        };
+      }
+      return {
+        ok: false,
+        code: "pool_sign_in_parked",
+        error: `All ${harnessLabel} sign-ins in account pool "${poolName}" (${skipped.map((s) => s.label).join(", ")}) are turned off on Accounts. Nothing was started.`,
+      };
+    }
+    if (onlyReason === "agent_use_off") {
+      log.info(`evt=pool-sign-in-agent-use-off pool=${poolId} harness=${harness} count=${skipped.length}`);
+      if (forAgent) {
+        return {
+          ok: false,
+          code: "pool_sign_in_agent_use_off",
+          error: `No ${harnessLabel} sign-in in account pool "${poolName}" allows agents to use it. Ask the operator to allow agents on a sign-in in Accounts. Nothing was started.`,
+        };
+      }
+      if (skipped.length === 1) {
+        return {
+          ok: false,
+          code: "pool_sign_in_agent_use_off",
+          error: `${harnessLabel}'s sign-in on ${skipped[0].label} does not allow agents to use it. Nothing was started.`,
+        };
+      }
+      return {
+        ok: false,
+        code: "pool_sign_in_agent_use_off",
+        error: `None of ${harnessLabel}'s sign-ins in account pool "${poolName}" (${skipped.map((s) => s.label).join(", ")}) allows agents to use it. Nothing was started.`,
+      };
+    }
+    log.info(`evt=pool-sign-in-not-signed-in pool=${poolId} harness=${harness} count=${skipped.length}`);
+    if (forAgent) {
+      return {
+        ok: false,
+        code: "pool_sign_in_not_signed_in",
+        error: `No ${harnessLabel} sign-in in account pool "${poolName}" is signed in. Ask the operator to sign one in on Accounts. Nothing was started.`,
+      };
+    }
+    if (skipped.length === 1) {
+      return {
+        ok: false,
+        code: "pool_sign_in_not_signed_in",
+        error: `${harnessLabel}'s sign-in on ${skipped[0].label} in account pool "${poolName}" is not signed in. Nothing was started.`,
+      };
+    }
+    return {
+      ok: false,
+      code: "pool_sign_in_not_signed_in",
+      error: `None of ${harnessLabel}'s sign-ins in account pool "${poolName}" (${skipped.map((s) => s.label).join(", ")}) is signed in. Nothing was started.`,
+    };
+  }
+  log.info(`evt=pool-sign-in-none-usable pool=${poolId} harness=${harness} count=${skipped.length}`);
+  if (forAgent) {
+    return {
+      ok: false,
+      code: "pool_sign_in_none_usable",
+      error: `No usable ${harnessLabel} sign-in is available for agents in account pool "${poolName}". Ask the operator to check the pool's sign-ins and agent-use settings on Accounts. Nothing was started.`,
+    };
+  }
+  const detail = skipped.map((entry) => `${entry.label}: ${signInSkipWords(entry.reason)}`).join("; ");
+  return {
+    ok: false,
+    code: "pool_sign_in_none_usable",
+    error: `No usable ${harnessLabel} sign-in in account pool "${poolName}" (${detail}). Nothing was started.`,
+  };
+}
 
 export function checkPoolAllowsHarness(
   effectivePool: EffectiveHarnessPoolResult,
@@ -76,15 +245,26 @@ export function checkPoolAllowsHarness(
   return { ok: true };
 }
 
-/** Resolve or verify a machine sign-in in `pool.harnessSignInRefs` (never leaks raw node/profile ids). */
+/**
+ * Resolve or verify a machine sign-in in `pool.harnessSignInRefs` on `machine`
+ * (never leaks raw node/profile ids). When nothing names a sign-in, takes the
+ * first usable entry in the pool's own list order; an agent's `explicitHome`
+ * or an existing session's `boundProfileId` always stays pinned to that exact
+ * sign-in inside the settled pool.
+ */
 export function resolvePoolMachineSignInForComputer(params: {
   effectivePool: EffectiveHarnessPoolResult;
   harness: HarnessId;
   machine: { name: string; nodeId: string };
   explicitHome?: string | null;
   boundProfileId?: string;
+  store?: AuthProfileStore;
+  forAgent?: boolean;
+  isAllowedForAgent?: (profileId: string) => boolean;
+  now?: number;
 }): PoolMachineSignInResolution {
-  const { effectivePool, harness, machine, explicitHome, boundProfileId } = params;
+  const { effectivePool, harness, machine, explicitHome, boundProfileId, store, forAgent, isAllowedForAgent, now } =
+    params;
   const label = harnessDefinition(harness).displayName;
   const provider = ownSignInProviderOf(harness);
   const deny = (code: PoolSignInDenyCode, error: string): PoolMachineSignInResolution => ({ ok: false, code, error });
@@ -114,64 +294,97 @@ export function resolvePoolMachineSignInForComputer(params: {
     );
   }
   const refs = pool.harnessSignInRefs ?? [];
-  const check = (wanted: string, home: string | undefined, revoked: boolean): PoolMachineSignInResolution => {
-    if (refs.includes(wanted)) {
-      return { ok: true, profileId: wanted, ...(home ? { home } : {}) };
+  const checkPinned = (wanted: string, home: string | undefined, revoked: boolean): PoolMachineSignInResolution => {
+    if (!refs.includes(wanted)) {
+      log.info(
+        `evt=pool-sign-in-${revoked ? "revoked" : "not-listed"} pool=${pool.id} node=${machine.nodeId} profile=${wanted}`,
+      );
+      return revoked
+        ? deny(
+            "pool_sign_in_revoked",
+            `Account pool "${pool.name}" no longer holds this chat's ${label} sign-in on ${machine.name}. Start a new chat.`,
+          )
+        : deny(
+            "pool_sign_in_not_listed",
+            `Account pool "${pool.name}" does not include ${label}'s sign-in on ${machine.name}${home ? ` (~/${home})` : ""}. Add it to the pool first. Nothing was started.`,
+          );
     }
-    log.info(
-      `evt=pool-sign-in-${revoked ? "revoked" : "not-listed"} pool=${pool.id} node=${machine.nodeId} profile=${wanted}`,
-    );
-    return revoked
-      ? deny(
-          "pool_sign_in_revoked",
-          `Account pool "${pool.name}" no longer holds this chat's ${label} sign-in on ${machine.name}. Start a new chat.`,
-        )
-      : deny(
-          "pool_sign_in_not_listed",
-          `Account pool "${pool.name}" does not include ${label}'s sign-in on ${machine.name}${home ? ` (~/${home})` : ""}. Add it to the pool first. Nothing was started.`,
-        );
+    if (!revoked) {
+      const skip = checkStoreSignInUsable({ profileId: wanted, store, forAgent, isAllowedForAgent, now });
+      if (skip) {
+        return buildNoUsableSignInRefusal({
+          poolId: pool.id,
+          poolName: pool.name,
+          harness,
+          harnessLabel: label,
+          skipped: [{ label: signInDisplayLabel(machine.name, home), reason: skip }],
+          forAgent,
+        });
+      }
+      log.info(
+        `evt=pool-sign-in-selected pool=${pool.id} harness=${harness} machine=${machine.name} node=${machine.nodeId} home=${home ?? "default"} profile=${wanted} explicit=true`,
+      );
+    }
+    return { ok: true, profileId: wanted, ...(home ? { home } : {}) };
   };
   if (boundProfileId) {
-    return check(boundProfileId, machineSignInTargetOfProfile(boundProfileId, provider)?.home, true);
+    return checkPinned(boundProfileId, machineSignInTargetOfProfile(boundProfileId, provider)?.home, true);
   }
   const trimmedHome = explicitHome?.trim() || undefined;
   if (trimmedHome) {
-    return check(machineSignInProfileId(machine.nodeId, provider, trimmedHome), trimmedHome, false);
+    return checkPinned(machineSignInProfileId(machine.nodeId, provider, trimmedHome), trimmedHome, false);
   }
   const matches = [...new Set(refs)].flatMap((ref) => {
     const parsed = machineSignInTargetOfProfile(ref, provider);
     return parsed?.nodeId === machine.nodeId ? [{ profileId: ref, ...(parsed.home ? { home: parsed.home } : {}) }] : [];
   });
-  if (matches.length === 1) {
-    return { ok: true, ...matches[0] };
-  }
-  log.info(
-    `evt=pool-sign-in-${matches.length === 0 ? "not-listed" : "ambiguous"} pool=${pool.id} node=${machine.nodeId} count=${matches.length}`,
-  );
   if (matches.length === 0) {
+    log.info(`evt=pool-sign-in-not-listed pool=${pool.id} node=${machine.nodeId} count=0`);
     return deny(
       "pool_sign_in_not_listed",
       `Account pool "${pool.name}" does not include a ${label} sign-in on ${machine.name}. Add one to the pool first. Nothing was started.`,
     );
   }
-  const labels = matches.map((m) => (m.home ? `${machine.name} (~/${m.home})` : `${machine.name} (default home)`));
-  return deny(
-    "pool_sign_in_ambiguous",
-    `Account pool "${pool.name}" lists multiple ${label} sign-ins on ${machine.name}: ${labels.join(", ")}. Leave only one on ${machine.name} in the pool, or set a sign-in home on the agent. Nothing was started.`,
-  );
+  const skipped: SkippedCandidate[] = [];
+  for (const candidate of matches) {
+    const skip = checkStoreSignInUsable({ profileId: candidate.profileId, store, forAgent, isAllowedForAgent, now });
+    if (skip) {
+      skipped.push({ label: signInDisplayLabel(machine.name, candidate.home), reason: skip });
+      continue;
+    }
+    log.info(
+      `evt=pool-sign-in-selected pool=${pool.id} harness=${harness} machine=${machine.name} node=${machine.nodeId} home=${candidate.home ?? "default"} profile=${candidate.profileId}`,
+    );
+    return { ok: true, ...candidate };
+  }
+  return buildNoUsableSignInRefusal({
+    poolId: pool.id,
+    poolName: pool.name,
+    harness,
+    harnessLabel: label,
+    skipped,
+    forAgent,
+  });
 }
 
 /**
- * Resolve a single machine sign-in from `pool.harnessSignInRefs` across paired
- * computers (used when an ordinary agent has no configured computer of its own).
- * Never leaks raw node or profile ids into user-facing refusal strings.
+ * Resolve the first usable machine sign-in from `pool.harnessSignInRefs` in
+ * pool list order across paired computers (used when an ordinary agent has no
+ * configured computer of its own). Usable means the computer is still paired,
+ * the sign-in is signed in, and (for agent starts) agents may use it. Never
+ * chooses by quota or skips a sign-in at its quota limit, and never leaks raw
+ * node or profile ids into user-facing refusal strings.
  */
 export function resolvePoolMachineSignInForPool(params: {
   effectivePool: EffectiveHarnessPoolResult;
   harness: HarnessId;
   machines: readonly MachineRecord[];
+  store?: AuthProfileStore;
+  forAgent?: boolean;
+  isAllowedForAgent?: (profileId: string) => boolean;
+  now?: number;
 }): PoolAnyMachineSignInResolution {
-  const { effectivePool, harness, machines } = params;
+  const { effectivePool, harness, machines, store, forAgent, isAllowedForAgent, now } = params;
   const label = harnessDefinition(harness).displayName;
   const provider = ownSignInProviderOf(harness);
   const deny = (code: PoolSignInDenyCode, error: string): PoolAnyMachineSignInResolution => ({
@@ -216,32 +429,36 @@ export function resolvePoolMachineSignInForPool(params: {
       `Account pool "${pool.name}" does not include a ${label} sign-in. Add one to the pool first. Nothing was started.`,
     );
   }
-  if (matches.length === 1) {
-    const only = matches[0];
-    const machine = byNodeId.get(only.nodeId);
+  const skipped: SkippedCandidate[] = [];
+  for (const candidate of matches) {
+    const machine = byNodeId.get(candidate.nodeId);
     if (!machine) {
-      log.warn(`evt=pool-sign-in-computer-missing pool=${pool.id} node=${only.nodeId} profile=${only.profileId}`);
-      return deny(
-        "pool_sign_in_computer_missing",
-        `Account pool "${pool.name}" lists a ${label} sign-in whose paired computer is no longer available. Update the pool's sign-ins first. Nothing was started.`,
-      );
+      skipped.push({ label: signInDisplayLabel(undefined, candidate.home), reason: "computer_missing" });
+      continue;
     }
+    const skip = checkStoreSignInUsable({ profileId: candidate.profileId, store, forAgent, isAllowedForAgent, now });
+    if (skip) {
+      skipped.push({ label: signInDisplayLabel(machine.name, candidate.home), reason: skip });
+      continue;
+    }
+    log.info(
+      `evt=pool-sign-in-selected pool=${pool.id} harness=${harness} machine=${machine.name} node=${machine.nodeId} home=${candidate.home ?? "default"} profile=${candidate.profileId}`,
+    );
     return {
       ok: true,
-      profileId: only.profileId,
+      profileId: candidate.profileId,
       machine,
-      ...(only.home ? { home: only.home } : {}),
+      ...(candidate.home ? { home: candidate.home } : {}),
     };
   }
-  log.info(`evt=pool-sign-in-ambiguous pool=${pool.id} harness=${harness} count=${matches.length}`);
-  const labels = matches.map((m) => {
-    const machineName = byNodeId.get(m.nodeId)?.name ?? "an unknown computer";
-    return m.home ? `${machineName} (~/${m.home})` : `${machineName} (default home)`;
+  return buildNoUsableSignInRefusal({
+    poolId: pool.id,
+    poolName: pool.name,
+    harness,
+    harnessLabel: label,
+    skipped,
+    forAgent,
   });
-  return deny(
-    "pool_sign_in_ambiguous",
-    `Account pool "${pool.name}" lists multiple ${label} sign-ins: ${labels.join(", ")}. Leave only one in the pool to choose automatically. Nothing was started.`,
-  );
 }
 
 /** Resume check for a bound harness session: enforces `allowedHarnesses` and switched/ordinary machine sign-in membership. */

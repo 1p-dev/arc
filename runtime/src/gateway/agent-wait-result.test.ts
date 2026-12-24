@@ -30,6 +30,16 @@ describe("an agent.wait answer for the plugin runtime", () => {
     expect(toSubagentWaitResult({ status: "ok", failoverReason: "rate_limit" })).toEqual({ status: "ok" });
   });
 
+  it("keeps the code of the error that ended the run, on an error only", () => {
+    const errorCode = "SIDEKICK_STREAM_LIMIT";
+    expect(toSubagentWaitResult({ status: "error", error: "full", errorCode })).toEqual({
+      status: "error",
+      error: "full",
+      errorCode,
+    });
+    expect(toSubagentWaitResult({ status: "ok", errorCode })).toEqual({ status: "ok" });
+  });
+
   it("drops a queued value that is not the runtime's shape", () => {
     expect(toSubagentWaitResult({ status: "timeout", queued: { lane: "main" } })).toEqual({ status: "timeout" });
   });

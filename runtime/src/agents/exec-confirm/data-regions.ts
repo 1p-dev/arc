@@ -749,6 +749,22 @@ function blankExpandableRange(text: string, units: string[], start: number, end:
         i = close + 1;
         continue;
       }
+      // Such a default still sets its name. `NAME:=` or `NAME[` is kept without the `${`: a second mention, so the
+      // line does not pin that name, and no `$` that would read as a built program and unpin every other name too.
+      // The subscript is read on as text, so a `$(…)` in it stays code. `${!NAME:=…}` can set any name: it becomes
+      // `${!}`, which pins nothing on the line and, being closed, hides no line after it in a here-document.
+      const header = /^\$\{(!?)[A-Za-z_]\w*(?:\[(?=[^\]]*\]:?=)|:?=)/u.exec(text.slice(i, end));
+      if (header) {
+        const next = i + header[0].length;
+        if (header[1]) {
+          units[i + 3] = "}";
+          blankLiteralRange(units, i + 4, next);
+        } else {
+          blankLiteralRange(units, i, i + 2);
+        }
+        i = next;
+        continue;
+      }
     }
     blankChar(units, i);
     i += 1;

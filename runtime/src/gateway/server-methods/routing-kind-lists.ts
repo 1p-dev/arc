@@ -1,4 +1,8 @@
-import { placeAccountForAllowedModel } from "../../agents/auth-profiles/account-place.js";
+import {
+  NoMatchingAccountForModelError,
+  placeAccountForAllowedModel,
+} from "../../agents/auth-profiles/account-place.js";
+import { billingPhraseServingKind } from "../../agents/model-billing.js";
 import { canonicalModelKey } from "../../agents/model-key.js";
 import { emitCatalogChanged } from "../../agents/providers/events.js";
 import { emitRouteEvent } from "../../agents/routing/events.js";
@@ -162,12 +166,34 @@ export const routingKindListsHandlers: GatewayRequestHandlers = {
         );
         return;
       }
-      const changed = setModelSwitch(kind, key, modelSwitch);
-      // Allowed, its account is placed for the kind as well, so the kind's page and Accounts never disagree.
-      const placedAccount =
-        modelSwitch === "always"
-          ? await placeAccountForAllowedModel({ provider: key.split("/")[0] ?? key, kind, via: "page" })
-          : undefined;
+      // Place the matching account before writing the allow switch so a refusal leaves both unchanged.
+      let placedAccount: string | undefined;
+      let changed = false;
+      if (modelSwitch === "always") {
+        const slash = key.indexOf("/");
+        const rowProvider = slash >= 0 ? key.slice(0, slash) : key;
+        const rowModelId = slash >= 0 ? key.slice(slash + 1) : undefined;
+        try {
+          placedAccount = await placeAccountForAllowedModel({
+            provider: rowProvider,
+            kind,
+            ...(rowModelId ? { modelId: rowModelId } : {}),
+            rowPhrase: billingPhraseServingKind(rowProvider, kind, rowModelId),
+            via: "page",
+            commit: () => {
+              changed = setModelSwitch(kind, key, modelSwitch);
+            },
+          });
+        } catch (err) {
+          if (err instanceof NoMatchingAccountForModelError) {
+            respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, err.message));
+            return;
+          }
+          throw err;
+        }
+      } else {
+        changed = setModelSwitch(kind, key, modelSwitch);
+      }
       if (placedAccount) {
         forgetProviderOrders();
         emitCatalogChanged("routing.model.setSwitch");

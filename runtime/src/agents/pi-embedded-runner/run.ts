@@ -10,6 +10,11 @@ import { PLAYER_ONE_PLAN_REST_REASON } from "../../canon/player-one-plans.js";
 import { assessProviderResult, verdictFromAssessment } from "../../canon/provider-result.js";
 import { isModelRefusalReason, rotatesWithoutBenching } from "../../canon/reason-policy.js";
 import { clampEffortLevel } from "../../catalog/curated-models.js";
+import {
+  blockOperatorAnswerForRun,
+  clearOperatorAnswerRunGate,
+  recordOperatorAnswerRunStart,
+} from "../../channels/operator/operator-answer-run-gate.js";
 import { assertEngramExecutionAdmission } from "../../engram/admission.js";
 import { ensureRuntimePluginsLoadedForAgent, resolveGenericPluginHookRunner } from "../../engram/runtime-policy.js";
 import { restAccountAtLimit } from "../../gateway/harness-pool/resting.js";
@@ -100,7 +105,7 @@ import {
   evaluateContextWindowGuard,
   resolveContextWindowInfo,
 } from "../context-window-guard.js";
-import { createProviderAccountFailureReporter } from "../cooldown/provider-account-failure.js";
+import { createProviderAccountFailureReporter, isBusyAccountRefusal } from "../cooldown/provider-account-failure.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../defaults.js";
 import { buildDiskSafeguardBlockedRunResult, checkDiskSafeguardAdmission } from "../disk-safeguard.js";
 import {
@@ -113,6 +118,7 @@ import {
 import { shouldAllowCooldownProbeForReason } from "../failover-policy.js";
 import { fallbackDropsToolSupport, fallbackToolSupportErrorMessage } from "../fallback-tool-support.js";
 import { fixtureProviderPassesPoolFence } from "../fixture-pool-fence.js";
+import { assertAgentMayRunOnArc } from "../harness-permissions/index.js";
 import { detectMalformedToolCall } from "../malformed-tool-call.js";
 import {
   applyLocalNoAuthHeaderOverride,
@@ -192,6 +198,7 @@ import { storeCompactOnlyCheckpoint } from "./run/compact-only-store.js";
 import { decideCompactOnlyRoute, type CompactOnlyOutcome } from "./run/compact-only.js";
 import { closeCompactionCallSignalIfOpen, readCompactionCallSignalEpisodeId } from "./run/compaction-call-signal.js";
 import { isEndOfTurnTrigger } from "./run/compaction-trigger.js";
+import { isTurnContinuationError } from "./run/continued-turn-error.js";
 import { createFailoverDecisionLogger } from "./run/failover-observation.js";
 import { ModelSwitchRequest } from "./run/model-switch-seam.js";
 import type { RunEmbeddedPiAgentParams } from "./run/params.js";
@@ -497,6 +504,13 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
     agentId: input.agentId ?? (input.sessionKey ? resolveAgentIdFromSessionKey(input.sessionKey) : undefined),
     sessionKey: input.sessionKey,
   });
+  if (input.promptDryRun !== true) {
+    await assertAgentMayRunOnArc({
+      agentId: input.agentId,
+      sessionKey: input.sessionKey,
+      config: input.config,
+    });
+  }
   // Where this turn came from, read once and held for the run
   // (agents/turn-origin.ts). The message that starts it carries its own
   // origin from here on, persisted with it, unless it already had one. A turn
@@ -601,6 +615,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
     releaseTurnOrigin = holdRunTurnOrigin(params.runId, turnOrigin, params.sessionKey, turnContext, {
       senderIsOwner: params.senderIsOwner === true,
     });
+    recordOperatorAnswerRunStart(params.runId, params);
   };
   const enqueueSessionWithTurnOrigin: typeof enqueueSession = (task, opts) =>
     enqueueSession(async () => {
@@ -773,6 +788,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
             // successful probe by a direct caller.
             const fallbackConfigured =
               params.authProfileProbe === true ||
+              params.callerHasFallbacks === true ||
               hasConfiguredModelFallbacks({
                 cfg: params.config,
                 agentId: params.agentId,
@@ -1059,10 +1075,16 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
             // Accounts this run saw a genuine limit on: the move off one is kept even before its usage cooldown is
             // written (T-b9d12684d84c).
             const limitedProfiles = new Set<string>();
+            // The account whose last refusal was too many requests open (`isBusyAccountRefusal`). Nothing rests it, so a
+            // user's pin on it hands over this turn alone: a pin picks the model, through the accounts that serve it.
+            let busyProfileId: string | undefined;
             // Accounts removed during this run (T-1211): only permanent absence (`virtual_account_missing`, or an id
             // still missing after store refresh) re-places via `placeMovingSession` and moves the auto session row for
             // good. Transient holds (`connection_unhealthy`) and model/wire mismatches rotate for this turn only.
             const unavailableProfiles = new Set<string>();
+            // Accounts their router is resting after a provider overload. No cooldown is written, since the account is
+            // at no limit, so this is what lets the turn leave one it is pinned to.
+            const routerPausedProfiles = new Set<string>();
             const isRemovedAccountTransportError = (error: OutboundTransportError | undefined): boolean =>
               error?.reason === "virtual_account_missing";
             const movesAtLimit = (profileId: string): boolean =>
@@ -1070,7 +1092,10 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               isProfileInUsageCooldown(authStore, profileId) ||
               isProfileModelInCooldown(authStore, profileId, modelId);
             const movesForPlacement = (profileId: string): boolean =>
-              movesAtLimit(profileId) || unavailableProfiles.has(profileId) || !authStore.profiles?.[profileId];
+              movesAtLimit(profileId) ||
+              unavailableProfiles.has(profileId) ||
+              routerPausedProfiles.has(profileId) ||
+              !authStore.profiles?.[profileId];
             // The placed account the session's row names, as this run has written it. A move off it at a limit is
             // written on the row the moment the run leaves it (A-1125-18), not only when the turn ends well: a turn
             // that then fails, a restart mid-turn, the chat's title and a side question all follow the new account.
@@ -1574,12 +1599,16 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
             const notifyPinYield = (
               pinnedProfileId: string,
               servedProfileId: string | undefined,
-              opts?: { unavailable?: boolean },
+              opts?: { unavailable?: boolean; busy?: boolean },
             ) => {
               log.warn(
-                `auth profile "${pinnedProfileId}" is rate-limited or temporarily unavailable for ${provider}/${modelId}; using "${
-                  servedProfileId ?? "fallback"
-                }" until it recovers`,
+                opts?.busy
+                  ? `auth profile "${pinnedProfileId}" is busy with other requests for ${provider}/${modelId}; using "${
+                      servedProfileId ?? "fallback"
+                    }" for this turn`
+                  : `auth profile "${pinnedProfileId}" is rate-limited or temporarily unavailable for ${provider}/${modelId}; using "${
+                      servedProfileId ?? "fallback"
+                    }" until it recovers`,
               );
               if (!servedProfileId || servedProfileId === pinnedProfileId) {
                 return;
@@ -1590,6 +1619,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               }
               announcedPinYields.add(dedupeKey);
               const notice = formatPinYieldNotice({
+                ...(opts?.busy ? { busy: true } : {}),
                 store: authStore,
                 pinnedProfileId,
                 servedProfileId,
@@ -1824,13 +1854,16 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               // cooldown -- a genuine rate-limit or a transient failover backoff have
               // already marked it by the time we get here), removed/unavailable
               // (T-1211), or rotates without benching (#732: plan does not carry this
-              // model). For other non-benching failures (notably a timeout, which is
-              // model/network-specific and deliberately not cooled), keep the pre-seam
-              // behaviour: don't burn a sibling, fall through to model fallback.
+              // model), or is being rested by its router after an overload. For other
+              // non-benching failures (notably a timeout, which is model/network-specific
+              // and deliberately not cooled), keep the pre-seam behaviour: don't burn a
+              // sibling, fall through to model fallback.
               if (
                 rotatingOffPin &&
                 !rotatesWithoutBenching(reason) &&
+                busyProfileId !== leaving &&
                 !pinnedGoneOrUnavailable &&
+                !(typeof leaving === "string" && routerPausedProfiles.has(leaving)) &&
                 !isProfileUnavailableForModel(authStore, preferredProfileId, modelId)
               ) {
                 return false;
@@ -1872,7 +1905,10 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
               thinkLevel = thinkingSpentContinueAt ?? initialThinkLevel;
               attemptedThinking.clear();
               if (rotatingOffPin && preferredProfileId) {
-                notifyPinYield(preferredProfileId, sel.profileId, { unavailable: pinnedGoneOrUnavailable });
+                notifyPinYield(preferredProfileId, sel.profileId, {
+                  unavailable: pinnedGoneOrUnavailable,
+                  busy: busyProfileId === preferredProfileId,
+                });
               } else if (sel.yieldedFromPin) {
                 notifyPinYield(sel.yieldedFromPin, sel.profileId);
               }
@@ -2238,8 +2274,14 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                     injected: Boolean(assessment.injected),
                     ...(failureTrace ? { failureTrace } : {}),
                   });
+                  busyProfileId = isBusyAccountRefusal(reported.failoverReason, reported.message)
+                    ? attemptProfileId
+                    : undefined;
                   if (reported.genuineRateLimit && attemptProfileId && !assessment.injected) {
                     limitedProfiles.add(attemptProfileId);
+                  }
+                  if (reported.routerPausedUntil !== undefined && attemptProfileId) {
+                    routerPausedProfiles.add(attemptProfileId);
                   }
                   if (reported.connectionUnreachable) {
                     excludeSiblingAccountsOnConnection(reported.connectionUnreachable.connectionProfileId);
@@ -2294,6 +2336,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                           turnContext,
                           { senderIsOwner: params.senderIsOwner === true },
                         );
+                        blockOperatorAnswerForRun(checkRunId);
                         const parentRunContext = params.runId ? getAgentRunContext(params.runId) : undefined;
                         registerAgentRunContext(checkRunId, {
                           ...parentRunContext,
@@ -2312,6 +2355,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                             messageProvider: params.messageProvider,
                             agentAccountId: params.agentAccountId,
                             messageTo: params.messageTo,
+                            answerTarget: params.answerTarget,
                             messageThreadId: params.messageThreadId,
                             groupId: params.groupId,
                             groupChannel: params.groupChannel,
@@ -2399,6 +2443,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                           };
                         } finally {
                           releaseCheckTurnOrigin();
+                          clearOperatorAnswerRunGate(checkRunId);
                           clearAgentRunContext(checkRunId);
                         }
                       },
@@ -2430,6 +2475,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                   messageProvider: params.messageProvider,
                   agentAccountId: params.agentAccountId,
                   messageTo: params.messageTo,
+                  answerTarget: params.answerTarget,
                   messageThreadId: params.messageThreadId,
                   groupId: params.groupId,
                   groupChannel: params.groupChannel,
@@ -3265,6 +3311,10 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                 };
 
                 if (promptError && !aborted) {
+                  // No account was asked, so none is rested and no other one is tried.
+                  if (isTurnContinuationError(promptError)) {
+                    throw promptError;
+                  }
                   // Normalize wrapped errors (e.g. abort-wrapped RESOURCE_EXHAUSTED) into
                   // FailoverError so rate-limit classification works even for nested shapes.
                   const normalizedPromptFailover = coerceToFailoverError(promptError, {
@@ -4240,6 +4290,8 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
       signal: params.withdrawSignal,
       source: laneSource,
       operator,
+      // Between two attempts of this turn (a model switch, a fallback) no waiting message runs.
+      claimsLane: true,
     },
   ).finally(() => {
     clearRunQueued(params.runId);

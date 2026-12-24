@@ -173,6 +173,68 @@ describe("a tracked live browser and one short probe miss (#625)", () => {
   });
 });
 
+describe("a tracked live browser and one missed websocket check", () => {
+  function wsProbeHttpTimeouts(): number[] {
+    return vi.mocked(chromeModule.isChromeCdpReady).mock.calls.map((call) => Number(call[1]));
+  }
+
+  async function httpAnswersHarness() {
+    const harness = await launchedHarness(123);
+    vi.mocked(chromeModule.isChromeReachable).mockResolvedValue(true);
+    vi.mocked(chromeModule.isChromeCdpReady).mockReset();
+    return harness;
+  }
+
+  it("keeps a live browser whose websocket answers on the second look", async () => {
+    const { profile, runtime, launches } = await httpAnswersHarness();
+    vi.mocked(chromeModule.isChromeCdpReady).mockResolvedValueOnce(false).mockResolvedValue(true);
+
+    await profile.ensureBrowserAvailable();
+
+    expect(chromeModule.stopPlayerOneChrome).not.toHaveBeenCalled();
+    expect(launches()).toBe(1);
+    expect(runtime()?.running?.pid).toBe(123);
+    expect(runtime()?.lastReplacedRunning ?? null).toBeNull();
+    expect(wsProbeHttpTimeouts()).toEqual([
+      PROFILE_HTTP_REACHABILITY_TIMEOUT_MS,
+      PROFILE_TRACKED_HTTP_RECHECK_TIMEOUT_MS,
+    ]);
+  });
+
+  it("replaces a browser whose process has exited at once, without the second look", async () => {
+    const { profile, running, runtime, launches } = await httpAnswersHarness();
+    running.proc.exitCode = 0;
+    vi.mocked(chromeModule.isChromeCdpReady).mockResolvedValueOnce(false).mockResolvedValue(true);
+
+    await profile.ensureBrowserAvailable();
+
+    expect(launches()).toBe(2);
+    expect(runtime()?.running?.pid).toBe(124);
+    expect(runtime()?.lastReplacedRunning?.reason).toBe("cdp-ws-unreachable");
+    expect(wsProbeHttpTimeouts()[0]).toBe(PROFILE_HTTP_REACHABILITY_TIMEOUT_MS);
+    expect(wsProbeHttpTimeouts()).not.toContain(PROFILE_TRACKED_HTTP_RECHECK_TIMEOUT_MS);
+  });
+
+  it("still replaces a live browser that stays silent through the second look", async () => {
+    const { profile, running, runtime, launches } = await httpAnswersHarness();
+    vi.mocked(chromeModule.isChromeCdpReady)
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(false)
+      .mockResolvedValue(true);
+
+    await profile.ensureBrowserAvailable();
+
+    expect(chromeModule.stopPlayerOneChrome).toHaveBeenCalledWith(running);
+    expect(launches()).toBe(2);
+    expect(runtime()?.running?.pid).toBe(124);
+    expect(runtime()?.lastReplacedRunning?.reason).toBe("cdp-ws-unreachable");
+    expect(wsProbeHttpTimeouts().slice(0, 2)).toEqual([
+      PROFILE_HTTP_REACHABILITY_TIMEOUT_MS,
+      PROFILE_TRACKED_HTTP_RECHECK_TIMEOUT_MS,
+    ]);
+  });
+});
+
 describe("what a vanished targetId is told (#625)", () => {
   const newTab = {
     id: "NEW1",

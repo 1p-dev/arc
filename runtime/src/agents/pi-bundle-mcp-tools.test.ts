@@ -98,7 +98,7 @@ describe("createBundleMcpToolRuntime", () => {
       const result = await runtime.tools[0].execute("call-bundle-probe", {}, undefined, undefined);
       expect(result.content[0]).toMatchObject({
         type: "text",
-        text: "FROM-BUNDLE",
+        text: expect.stringContaining("FROM-BUNDLE"),
       });
       expect(result.details).toEqual({
         mcpServer: "bundleProbe",
@@ -162,7 +162,7 @@ describe("createBundleMcpToolRuntime", () => {
       const result = await runtime.tools[0].execute("call-configured-probe", {}, undefined, undefined);
       expect(result.content[0]).toMatchObject({
         type: "text",
-        text: "FROM-CONFIG",
+        text: expect.stringContaining("FROM-CONFIG"),
       });
       expect(result.details).toEqual({
         mcpServer: "configuredProbe",

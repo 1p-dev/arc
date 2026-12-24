@@ -84,7 +84,7 @@ export type AgentChatToolContext = {
 };
 
 export const OUTSIDE_TEAM_CHAT_TARGET_REFUSAL =
-  "Outside turns may only message their own session tree or a configured outside relay target. Use operator_notify or operator_ask to reach the operator.";
+  "Outside turns may only message their own session tree or a chat on this agent's list of chats that outside messages can reach. Use operator_notify or operator_ask to reach the operator.";
 
 function resolveConfiguredOutsideRelayTargets(cfg: PlayerOneConfig, requesterAgentId: string): Set<string> {
   const rawTargets =

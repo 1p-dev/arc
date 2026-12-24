@@ -14,6 +14,7 @@ import { isSubagentSessionKey } from "../routing/session-key.js";
 import type { TeamChatCausalChain, TeamChatRunContext } from "../sessions/team-chat.js";
 import { resolveGatewayMessageChannel } from "../utils/message-channel.js";
 import { resolveAgentConfig } from "./agent-scope.js";
+import type { RunAnswerFacts } from "./answer-target-of-run.js";
 import { createApplyPatchTool } from "./apply-patch.js";
 import { createExecTool, createProcessTool, type ExecToolDefaults, type ProcessToolDefaults } from "./bash-tools.js";
 import { listChannelAgentTools } from "./channel-tools.js";
@@ -47,6 +48,7 @@ import { sandboxSearchAllowsRegex } from "./pi-tools.search-regex-gate.js";
 import { createSandboxedSearchTool } from "./pi-tools.search.js";
 import type { AnyAgentTool } from "./pi-tools.types.js";
 import { wrapToolsForRun } from "./pi-tools.wrap.js";
+import type { SoundReach } from "./played-sound.js";
 import { createPlayerOneTools } from "./player-one-tools.js";
 import { isAgentJailed } from "./policy/local-resource-principal.js";
 import { requiredRuntimeToolNames } from "./required-runtime-tools.js";
@@ -227,6 +229,8 @@ export function createPlayerOneCodingTools(options?: {
   messageProvider?: string;
   agentAccountId?: string;
   messageTo?: string;
+  /** What the run says of where its answer goes (`answer-target-of-run.ts`). */
+  runAnswer?: RunAnswerFacts;
   messageThreadId?: string | number;
   sandbox?: SandboxContext | null;
   sessionKey?: string;
@@ -299,6 +303,8 @@ export function createPlayerOneCodingTools(options?: {
   allowGatewaySubagentBinding?: boolean;
   /** If true, the model has native vision capability */
   modelHasVision?: boolean;
+  /** Whether an audio file the read tool opens reaches a model that hears it (`played-sound.ts`) */
+  soundReach?: SoundReach;
   /** Require explicit message targets (no implicit last-route sends). */
   requireExplicitMessageTarget?: boolean;
   /** If true, omit the message tool from the tool list. */
@@ -459,12 +465,14 @@ export function createPlayerOneCodingTools(options?: {
         protectedPathPolicy,
         modelContextWindowTokens: options?.modelContextWindowTokens, // secret-scan-ok: token-count limit
         imageSanitization,
+        soundReach: options?.soundReach,
       })
     : createHostWorkspaceReadTool(workspaceRoot, {
         workspaceOnly,
         protectedPathPolicy,
         modelContextWindowTokens /* secret-scan-ok: token-count limit */: options?.modelContextWindowTokens,
         imageSanitization,
+        soundReach: options?.soundReach,
       });
   const guardedRead = sandboxRoot
     ? workspaceOnly
@@ -635,6 +643,7 @@ export function createPlayerOneCodingTools(options?: {
       agentChannel: resolveGatewayMessageChannel(options?.messageProvider),
       agentAccountId: options?.agentAccountId,
       agentTo: options?.messageTo,
+      runAnswer: options?.runAnswer,
       agentThreadId: options?.messageThreadId,
       agentGroupId: options?.groupId ?? null,
       agentGroupChannel: options?.groupChannel ?? null,

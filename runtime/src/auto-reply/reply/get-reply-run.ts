@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { ensureAuthProfileStore } from "../../agents/auth-profiles.js";
 import { resolvePinnedTurnAllowedProfiles } from "../../agents/auth-profiles/payer-affinity.js";
 import { resolveSessionAuthProfileOverride } from "../../agents/auth-profiles/session-override.js";
+import { noteTurnMessage } from "../../agents/bash-tools.exec-wake-other-input.js";
 import type { ExecToolDefaults } from "../../agents/bash-tools.js";
 import { buildAgentRequestTimeContext } from "../../agents/current-time.js";
 import { resolveOwnerExecElevation } from "../../agents/exec-elevation-owner.js";
@@ -694,6 +695,10 @@ export async function runPreparedReply(
     (ctx.PrimaryOperatorTurn === true || isVerifiedInboundChannelOwnerTurn);
   if (primaryOperatorTurn) {
     followupRun.run.primaryOperatorTurn = true;
+  }
+
+  if (!opts?.isSentry) {
+    noteTurnMessage(sessionKey);
   }
 
   const { runReplyAgent } = await loadAgentRunnerRuntime();

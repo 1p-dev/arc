@@ -22,6 +22,8 @@ export function applyModelOverrideToSessionEntry(params: {
   selection: ModelOverrideSelection;
   profileOverride?: string;
   profileOverrideSource?: "auto" | "user";
+  /** The account was inherited by a spawned helper (a label beside source `user`); any other pick clears it. */
+  profileOverrideSpawned?: boolean;
   /**
    * Who chose this model, when it was not the operator. Every operator surface
    * omits it, and omitting it CLEARS any actor the previous selection carried
@@ -127,6 +129,14 @@ export function applyModelOverrideToSessionEntry(params: {
       delete entry.authProfileOverrideCompactionCount;
       updated = true;
     }
+    const spawned = params.profileOverrideSpawned === true && profileOverrideSource === "user";
+    if (spawned && entry.authProfileOverrideSpawned !== true) {
+      entry.authProfileOverrideSpawned = true;
+      updated = true;
+    } else if (!spawned && entry.authProfileOverrideSpawned !== undefined) {
+      delete entry.authProfileOverrideSpawned;
+      updated = true;
+    }
   } else {
     if (entry.authProfileOverride) {
       delete entry.authProfileOverride;
@@ -134,6 +144,10 @@ export function applyModelOverrideToSessionEntry(params: {
     }
     if (entry.authProfileOverrideSource) {
       delete entry.authProfileOverrideSource;
+      updated = true;
+    }
+    if (entry.authProfileOverrideSpawned !== undefined) {
+      delete entry.authProfileOverrideSpawned;
       updated = true;
     }
     if (entry.authProfileOverrideCompactionCount !== undefined) {

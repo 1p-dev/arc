@@ -15,6 +15,7 @@ import { memorySpaceIndexMadeHere, recordMemorySpaceIndexMade } from "../memory-
 import { getOrchestrationDb as getDb } from "../player-one-db/orchestration-store.js";
 import { isWorkspaceIgnoredCaptureRelativePath, isWorkspaceIgnoredDirName } from "../workspaces/watch-ignore.js";
 import {
+  FoldApiError,
   getFoldBaseUrl,
   getFoldClient,
   isFoldConfigured,
@@ -1096,6 +1097,73 @@ export type FoldWorkspaceDetach = {
   reason?: string;
 };
 
+/** A workspace's Fold project, and the folder that project indexes when it is the workspace's own. */
+export type WorkspaceFoldBinding = {
+  workspaceId: string;
+  foldProjectId: string;
+  localPath: string;
+  foldSubdir: string | null;
+};
+
+/** What became of the Fold project a workspace was bound to. */
+export type WorkspaceFoldProjectRemoval =
+  | { outcome: "deleted" }
+  /** Fold no longer had it. */
+  | { outcome: "gone"; reason: string }
+  /** Something else here holds it, so it stays. */
+  | { outcome: "shared"; reason: string }
+  /** It indexes a folder other than the workspace's, so it stays. */
+  | { outcome: "otherFolder"; reason: string }
+  /** Fold could not be asked, or did not delete it. */
+  | { outcome: "failed"; reason: string };
+
+/**
+ * Delete the Fold project a workspace was bound to, when that project indexes
+ * the workspace's own folder and nothing else here holds it. Never throws. It
+ * takes the binding rather than reading the workspace's row, so a caller that
+ * deletes the row can do that first.
+ */
+export async function deleteWorkspaceFoldProject(params: WorkspaceFoldBinding): Promise<WorkspaceFoldProjectRemoval> {
+  try {
+    const client = await getFoldClient();
+    if (!client) {
+      return { outcome: "failed", reason: "fold_not_configured" };
+    }
+    // A project something else here holds (a Space that adopted it, a Fold
+    // source somebody added or a project searches, a connected memory) is
+    // never deleted with the workspace: only the binding goes.
+    const claim = foldProjectClaim(
+      { id: params.foldProjectId, slug: params.foldProjectId },
+      { workspaceId: params.workspaceId },
+    );
+    if (claim) {
+      return { outcome: "shared", reason: `kept: shared with ${claim}` };
+    }
+    // The binding is only an id. The project's root says whose index it is: the
+    // one `foldAttach` made for this workspace has this workspace's folder.
+    const project = await client.getProject(params.foldProjectId);
+    // A Memory Space with only its slug recorded (`fold_project`, no `fold_project_id`),
+    // or a claim stored under Fold's canonical id, is matched once Fold answers both.
+    const resolvedId = project.id || params.foldProjectId;
+    const resolvedSlug = project.slug || null;
+    const resolvedClaim = foldProjectClaim({ id: resolvedId, slug: resolvedSlug }, { workspaceId: params.workspaceId });
+    if (resolvedClaim) {
+      return { outcome: "shared", reason: `kept: shared with ${resolvedClaim}` };
+    }
+    const indexedRoot = params.foldSubdir ? path.join(params.localPath, params.foldSubdir) : params.localPath;
+    if (!params.localPath || !foldPathEquals(toFoldPath(indexedRoot), project.root_path)) {
+      return { outcome: "otherFolder", reason: "it indexes a folder other than this workspace's" };
+    }
+    // The same path the Memory Space delete takes, so the catalogue row that
+    // pointed at this project goes with it.
+    await deleteFoldProjectAndSourceRow(client, { fold_project: resolvedSlug, fold_project_id: resolvedId });
+    return { outcome: "deleted" };
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : String(err);
+    return { outcome: err instanceof FoldApiError && err.status === 404 ? "gone" : "failed", reason };
+  }
+}
+
 export async function foldDetach(workspaceId: string): Promise<FoldWorkspaceDetach> {
   const client = await getFoldClient();
   if (!client) {
@@ -1103,8 +1171,8 @@ export async function foldDetach(workspaceId: string): Promise<FoldWorkspaceDeta
   }
 
   const db = getDb();
-  const row = db.prepare("SELECT foldProjectId FROM workspaces WHERE id = ?").get(workspaceId) as
-    | { foldProjectId?: string }
+  const row = db.prepare("SELECT foldProjectId, foldSubdir, localPath FROM workspaces WHERE id = ?").get(workspaceId) as
+    | { foldProjectId?: string; foldSubdir: string | null; localPath: string }
     | undefined;
   if (!row) {
     throw new Error("workspace_not_found");
@@ -1113,28 +1181,13 @@ export async function foldDetach(workspaceId: string): Promise<FoldWorkspaceDeta
     throw new Error("fold_not_attached");
   }
 
-  let projectDeleted = false;
-  let reason: string | undefined;
-  // A project something else here holds (a Space that adopted it, a Fold
-  // source somebody added or a project searches, a connected memory) is
-  // never deleted with the workspace: only the binding goes.
-  const claim = foldProjectClaim({ id: row.foldProjectId, slug: null }, { workspaceId });
-  if (claim) {
-    reason = `kept: shared with ${claim}`;
-  } else {
-    try {
-      // The same path the Memory Space delete takes, so the catalogue row that
-      // pointed at this project goes with it. A workspace corpus project is
-      // slugged by the workspace/agent id, so the row it leaves behind is
-      // `fold:<agentId>` -- the one an agent teardown was still leaving on mai
-      // after F11 fixed the Space half.
-      await deleteFoldProjectAndSourceRow(client, { fold_project: null, fold_project_id: row.foldProjectId });
-      projectDeleted = true;
-    } catch (err) {
-      // If the project was already deleted on Fold, just clear locally
-      reason = err instanceof Error ? err.message : String(err);
-    }
-  }
+  // Whatever became of the project, the binding is cleared here.
+  const removal = await deleteWorkspaceFoldProject({
+    workspaceId,
+    foldProjectId: row.foldProjectId,
+    localPath: row.localPath,
+    foldSubdir: row.foldSubdir,
+  });
 
   const now = new Date().toISOString();
   db.prepare("UPDATE workspaces SET foldProjectId = NULL, foldSubdir = NULL, updatedAt = ? WHERE id = ?").run(
@@ -1143,7 +1196,9 @@ export async function foldDetach(workspaceId: string): Promise<FoldWorkspaceDeta
   );
   emitWorkspaceUpdated(workspaceId, { action: FOLD_BINDING_ACTION });
 
-  return reason === undefined ? { detached: true, projectDeleted } : { detached: true, projectDeleted, reason };
+  return removal.outcome === "deleted"
+    ? { detached: true, projectDeleted: true }
+    : { detached: true, projectDeleted: false, reason: removal.reason };
 }
 
 // ---------------------------------------------------------------------------

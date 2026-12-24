@@ -108,7 +108,7 @@ In the tools:
   - the same project is also in `projectIdMap`.
 
   The refusal says which. Choose another name and plan again.
-- **What to do with items already here, by kind:** `collisions` (`skip` keeps ours, `overwrite` replaces it) is the rule for everything. `collisionsByType` gives a kind its own rule, for example `{ "memorySystem": "overwrite", "agent": "skip" }`.
+- **What to do with items already here, by kind:** `collisions` (`skip` keeps ours, `overwrite` replaces it) is the rule for everything. In this version `skip` can still replace a contact list or a flow provider of the same name, the files of a flow that was never built, the workspace of an agent that is on both installations, and an existing project's default workspace and account pools. `collisionsByType` gives a kind its own rule, for example `{ "memorySystem": "overwrite", "agent": "skip" }`.
   - A chat here is always kept, and asking to replace chats is refused.
   - The instance's own settings take no rule.
   - A kind the backup doesn't hold is refused.

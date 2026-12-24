@@ -121,7 +121,12 @@ export type AgentCommandOpts = {
   runContext?: AgentRunContext;
   /** Whether this caller is authorized for owner-only tools (defaults true for local CLI calls). */
   senderIsOwner?: boolean;
-  /** Which arm of the owner-authority resolver made this an owner turn. */
+  /**
+   * Which arm of the owner-authority resolver made this an owner turn. Omit it
+   * only when `senderIsOwner` is the caller's own verdict on its connection: the
+   * finished run then marks the session as the owner's, as `connection` does
+   * (`updateSessionStoreAfterAgentRun`).
+   */
   ownerAuthoritySource?: SessionOwnerAuthoritySource;
   /** True strictly when this exact turn was started by the primary operator's own user message. */
   primaryOperatorTurn?: boolean;

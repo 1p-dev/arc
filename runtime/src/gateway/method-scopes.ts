@@ -1203,6 +1203,9 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // arc/ha-int, H1).
     "agent.createFromTemplate",
     "agent.harness.set",
+    // Per-agent paired-computer unsandboxed consent for ordinary agents: operator-only read/revoke.
+    "agent.harnessComputerConsent.list",
+    "agent.harnessComputerConsent.revoke",
     // Per-agent outsideRelayTargets (agents/outside-relay-targets.ts): operator-only
     // security boundary on the Agents page; neither software callers nor agents reach it.
     "agent.outsideRelayTargets.get",

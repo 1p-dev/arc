@@ -11212,7 +11212,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "update.auto.enabled": {
       label: "Auto Update Enabled",
-      help: "Enable background auto-update for package installs (default: false).",
+      help: "Has no effect: Arc updates by image tag (default: false).",
       tags: ["advanced"],
     },
     "update.auto.stableDelayHours": {

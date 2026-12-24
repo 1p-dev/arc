@@ -1002,12 +1002,12 @@ export type RankedSearchLog = {
 };
 
 /**
- * One structured line per ranked search: which ranker and model, the step
+ * One structured record per ranked search: which ranker and model, the step
  * that chose it (with the rule's id when a rule did), the chain entries that
  * failed before it and why, how long, how many tokens, and for every
  * candidate its kind, identifier, source, probability and whether it was
- * shown. No candidate text. This is how the
- * thresholds are set and how a lost result is found.
+ * shown. No candidate text. It stays in memory: an identifier can be a path
+ * or a title, so the log gets counts of it (`searchLogLine`).
  */
 export function buildRankedSearchLog(params: {
   outcome: RankedSearchLog["outcome"];

@@ -23,6 +23,7 @@ import {
   type ResolvedPoolRef,
 } from "../../agents/routing/active-pool.js";
 import { readTurnUseContextOfRun } from "../../agents/turn-use-context-of-run.js";
+import { clearOperatorAnswerRunGate } from "../../channels/operator/operator-answer-run-gate.js";
 import { SessionStore, type SessionEntry } from "../../config/sessions.js";
 import type { TypingMode } from "../../config/types.js";
 import { logVerbose } from "../../globals.js";
@@ -681,6 +682,7 @@ export function createFollowupRunner(params: {
       }
     } finally {
       terminalError.cancel();
+      clearOperatorAnswerRunGate(runId);
       clearAgentRunContext(runId);
       // Both signals are required for the typing controller to clean up.
       // The main inbound dispatch path calls markDispatchIdle() from the

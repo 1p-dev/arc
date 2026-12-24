@@ -391,6 +391,10 @@ export function buildHttpApiModelMarker(app?: HttpApiApp): string {
     : HTTP_API_MODEL_MARKER;
 }
 
+/** The mid-turn header for an app's message; its label follows it. */
+export const MID_TURN_HTTP_API_HEADER =
+  "[Mid-turn message via the API: it arrived while you were working and was injected into your current run, not a new turn. Address it as you continue.]";
+
 /**
  * A SECOND LOCAL SOURCE, A FLOW (#770): a message a flow put into a chat,
  * through `flow.runtime.injectIntoSession` or an `ask_human` step delivered

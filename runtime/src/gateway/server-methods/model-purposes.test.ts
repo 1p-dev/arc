@@ -14,23 +14,34 @@ import {
   realCatalogue,
 } from "../../../test/helpers/models.js";
 import { accountKindForCredential } from "../../agents/account-plan-predicate.js";
+import { clearRuntimeAuthProfileStoreSnapshots, saveAuthProfileStore } from "../../agents/auth-profiles/store.js";
+import type { AuthProfileStore } from "../../agents/auth-profiles/types.js";
+import { closeProvidersStore, setProvidersDbPathForTests } from "../../agents/providers/store.js";
 import { type KindFacts, type ListedKind, resolveKindOrder } from "../../agents/routing/kind-resolver.js";
+import { closeRoutingStore, setRoutingDbPathForTests, writeKindOrder } from "../../agents/routing/store.js";
 import {
   speaksOnLiveCalls,
   VOICE_CALL_PROVIDERS,
   VOICE_TUNNEL_CAPABILITY_TEXT_TO_DIALOGUE,
 } from "../../canon/voice-speech-models.js";
 import { curatedJudgementOptInRefs, curatedRowsForProvider } from "../../catalog/curated-models.js";
-import type { PlayerOneConfig } from "../../config/config.js";
+import {
+  clearConfigCache,
+  clearRuntimeConfigSnapshot,
+  type PlayerOneConfig,
+  setRuntimeConfigSnapshot,
+} from "../../config/config.js";
 import { BUNDLED_MEDIA_UNDERSTANDING_PROVIDERS } from "../../media-understanding/bundled-providers.js";
 import type { MediaUnderstandingProvider } from "../../media-understanding/types.js";
 import type { PluginWebSearchProviderEntry } from "../../plugins/types.js";
+import { withStateDirEnv } from "../../test-helpers/state-dir-env.js";
 import { voiceTunnelSlot } from "../../voice/tunnel-slot.js";
 import { kindPicksFromConfig } from "../kind-lists-seed.js";
 import { READ_SCOPE, resolveRequiredOperatorScopeForMethod } from "../method-scopes.js";
 import { listGatewayMethods } from "../server-methods-list.js";
 import { coreGatewayHandlers } from "../server-methods.js";
 import {
+  clearModelPurposesCacheForTests,
   MODEL_PURPOSES,
   type ModelPurposesDeps,
   type ModelPurposesPayload,
@@ -1086,5 +1097,228 @@ describe("models.purposes: judgement choices on the real catalogue", () => {
     const entry = provider(payload, "judgement", providerId ?? "");
     expect(entry.rows.map((row) => row.id)).toContain(id);
     expect(entry.default).toBe(id);
+  });
+});
+
+describe("models.purposes: per-model row billing on a real store", () => {
+  const claudePdfIds = () =>
+    curatedRowsForProvider("anthropic")
+      .filter((row) => Boolean(row.api) && (row.input.includes("document") || row.input.includes("image")))
+      .map((row) => row.id);
+
+  async function runWithPdfStore(
+    copyPlace: "not_routable" | "routable",
+    options?: { paidExtra?: "on" | "off"; freeServedModel?: boolean },
+  ) {
+    const ids = claudePdfIds();
+    expect(ids.length).toBeGreaterThanOrEqual(2);
+    const [servedModel, otherModel] = ids as [string, string];
+
+    return await withStateDirEnv("model-purposes-row-billing-", async ({ tempRoot }) => {
+      const prevConfig = process.env.PLAYER_ONE_CONFIG_PATH;
+      process.env.PLAYER_ONE_CONFIG_PATH = `${tempRoot}/1p.json`;
+      clearConfigCache();
+      setRoutingDbPathForTests(`${tempRoot}/routing.db`);
+      setProvidersDbPathForTests(`${tempRoot}/providers.db`);
+      setRuntimeConfigSnapshot({ plugins: { enabled: false } } as PlayerOneConfig);
+      clearRuntimeAuthProfileStoreSnapshots();
+      clearModelPurposesCacheForTests();
+      try {
+        const store: AuthProfileStore = {
+          version: 1,
+          profiles: {
+            "cliproxy:default": { type: "api_key", provider: "cliproxy", key: "sk-router-fixture" }, // secret-scan-ok
+            "anthropic:key": { type: "api_key", provider: "anthropic", key: "sk-ant-fixture" }, // secret-scan-ok
+            "anthropic:via:cliproxy:plan": {
+              type: "api_key",
+              provider: "anthropic",
+              key: "sk-router-fixture", // secret-scan-ok
+              accountKind: "subscription",
+              servedKinds: ["chat", "image-description", "pdf-reading"],
+              servedModels: [servedModel],
+              ...(options?.paidExtra ? { metadata: { paidExtra: options.paidExtra } } : {}),
+              via: {
+                adapter: "cliproxy",
+                connectionProfileId: "cliproxy:default",
+                prefix: "plan",
+                ref: "plan.json",
+                label: "CLIProxyAPI",
+              },
+            },
+          },
+          ...(options?.freeServedModel
+            ? {
+                ownerBilling: {
+                  "anthropic:via:cliproxy:plan": {
+                    models: {
+                      [servedModel]: { mode: "free", by: "operator", at: "2026-12-01T00:00:00.000Z" },
+                    },
+                  },
+                },
+              }
+            : {}),
+          accountPlace: {
+            "anthropic:key": "not_routable",
+            "anthropic:via:cliproxy:plan": copyPlace,
+          },
+          accountKindPlaces: {
+            "anthropic:key": { places: { "pdf-reading": "not_routable" } },
+            "anthropic:via:cliproxy:plan": { places: { "pdf-reading": copyPlace } },
+          },
+        };
+        saveAuthProfileStore(store);
+        clearRuntimeAuthProfileStoreSnapshots();
+        clearModelPurposesCacheForTests();
+
+        const payload = modelPurposesPayload();
+        const lists = payload.pdfReading?.lists;
+        const allRows = [...(lists?.routable ?? []), ...(lists?.notRoutable ?? [])];
+        return {
+          servedRow: allRows.find((row) => row.key === `anthropic/${servedModel}`),
+          otherRow: allRows.find((row) => row.key === `anthropic/${otherModel}`),
+        };
+      } finally {
+        clearRuntimeConfigSnapshot();
+        clearRuntimeAuthProfileStoreSnapshots();
+        clearModelPurposesCacheForTests();
+        closeRoutingStore();
+        setRoutingDbPathForTests(null);
+        closeProvidersStore();
+        setProvidersDbPathForTests(null);
+        clearConfigCache();
+        if (prevConfig === undefined) {
+          delete process.env.PLAYER_ONE_CONFIG_PATH;
+        } else {
+          process.env.PLAYER_ONE_CONFIG_PATH = prevConfig;
+        }
+      }
+    });
+  }
+
+  async function runWithEmbeddingStore(
+    profiles: AuthProfileStore["profiles"],
+    rowKey: string,
+    ownerBilling?: AuthProfileStore["ownerBilling"],
+  ) {
+    return await withStateDirEnv("model-purposes-embed-billing-", async ({ tempRoot }) => {
+      const prevConfig = process.env.PLAYER_ONE_CONFIG_PATH;
+      process.env.PLAYER_ONE_CONFIG_PATH = `${tempRoot}/1p.json`;
+      clearConfigCache();
+      setRoutingDbPathForTests(`${tempRoot}/routing.db`);
+      setProvidersDbPathForTests(`${tempRoot}/providers.db`);
+      setRuntimeConfigSnapshot({ plugins: { enabled: false } } as PlayerOneConfig);
+      clearRuntimeAuthProfileStoreSnapshots();
+      clearModelPurposesCacheForTests();
+      try {
+        saveAuthProfileStore({ version: 1, profiles, ...(ownerBilling ? { ownerBilling } : {}) });
+        await writeKindOrder("embedding", [rowKey]);
+        clearRuntimeAuthProfileStoreSnapshots();
+        clearModelPurposesCacheForTests();
+
+        const payload = modelPurposesPayload();
+        const lists = payload.purposes.embedding.lists;
+        const allRows = [...(lists?.routable ?? []), ...(lists?.notRoutable ?? [])];
+        return allRows.find((row) => row.key === rowKey);
+      } finally {
+        clearRuntimeConfigSnapshot();
+        clearRuntimeAuthProfileStoreSnapshots();
+        clearModelPurposesCacheForTests();
+        closeRoutingStore();
+        setRoutingDbPathForTests(null);
+        closeProvidersStore();
+        setProvidersDbPathForTests(null);
+        clearConfigCache();
+        if (prevConfig === undefined) {
+          delete process.env.PLAYER_ONE_CONFIG_PATH;
+        } else {
+          process.env.PLAYER_ONE_CONFIG_PATH = prevConfig;
+        }
+      }
+    });
+  }
+
+  it("rates PDF rows by the accounts that serve each model when a key and a plan copy are both off", async () => {
+    const { servedRow, otherRow } = await runWithPdfStore("not_routable");
+    expect(servedRow).toMatchObject({ accountKind: "subscription", billing: "in_your_plan" });
+    expect(otherRow).toMatchObject({ accountKind: "api", billing: "pay_per_use" });
+  });
+
+  it("rates PDF rows by the accounts that serve each model when the plan copy is already on for PDFs", async () => {
+    const { servedRow, otherRow } = await runWithPdfStore("routable");
+    expect(servedRow).toMatchObject({ accountKind: "subscription", billing: "in_your_plan" });
+    expect(otherRow).toMatchObject({ accountKind: "api", billing: "pay_per_use" });
+  });
+
+  it("rates a PDF row as billable when a router copy draws paid extra usage and marks the model free", async () => {
+    const { servedRow } = await runWithPdfStore("not_routable", { paidExtra: "on", freeServedModel: true });
+    expect(servedRow?.billing).not.toBe("free");
+    expect(servedRow?.billing).toBe("pay_per_use");
+  });
+
+  it("rates a local embedding provider whose active accounts hold local stand-in keys as free", async () => {
+    const row = await runWithEmbeddingStore(
+      { "ollama:default": { type: "api_key", provider: "ollama", key: "ollama-local" } },
+      "ollama/nomic-embed-text",
+    );
+    expect(row).toMatchObject({ key: "ollama/nomic-embed-text", billing: "free" });
+    expect(row?.accountKind).toBeUndefined();
+  });
+
+  it("rates a custom embedding provider with a real API key as pay per use", async () => {
+    const row = await runWithEmbeddingStore(
+      { "custom-embed:default": { type: "api_key", provider: "custom-embed", key: "sk-custom-fixture" } }, // secret-scan-ok
+      "custom-embed/my-embed",
+    );
+    expect(row).toMatchObject({ key: "custom-embed/my-embed", accountKind: "api", billing: "pay_per_use" });
+  });
+
+  it("rates a custom embedding provider with a secret-reference marker key as pay per use", async () => {
+    const row = await runWithEmbeddingStore(
+      { "custom-embed:default": { type: "api_key", provider: "custom-embed", key: "secretref-managed" } }, // secret-scan-ok
+      "custom-embed/my-embed",
+    );
+    expect(row).toMatchObject({ key: "custom-embed/my-embed", accountKind: "api", billing: "pay_per_use" });
+  });
+
+  it("rates a local embedding provider as pay per use when owner billing sets pay per use on the connection", async () => {
+    const row = await runWithEmbeddingStore(
+      { "ollama:default": { type: "api_key", provider: "ollama", key: "ollama-local" } },
+      "ollama/nomic-embed-text",
+      {
+        "ollama:default": {
+          default: { mode: "pay_per_use", by: "operator", at: "2026-12-01T00:00:00.000Z" },
+        },
+      },
+    );
+    expect(row).toMatchObject({ key: "ollama/nomic-embed-text", accountKind: "api", billing: "pay_per_use" });
+  });
+
+  it("rates a local embedding model as pay per use when owner billing sets pay per use on that model", async () => {
+    const row = await runWithEmbeddingStore(
+      { "ollama:default": { type: "api_key", provider: "ollama", key: "ollama-local" } },
+      "ollama/nomic-embed-text",
+      {
+        "ollama:default": {
+          models: {
+            "nomic-embed-text": { mode: "pay_per_use", by: "operator", at: "2026-12-01T00:00:00.000Z" },
+          },
+        },
+      },
+    );
+    expect(row).toMatchObject({ key: "ollama/nomic-embed-text", accountKind: "api", billing: "pay_per_use" });
+  });
+
+  it("rates a Vault-backed Ollama embedding connection as pay per use", async () => {
+    const row = await runWithEmbeddingStore(
+      {
+        "ollama:default": {
+          type: "api_key",
+          provider: "ollama",
+          keyRef: { source: "vault", provider: "player-one", id: "vault-item-fixture" },
+        },
+      },
+      "ollama/nomic-embed-text",
+    );
+    expect(row).toMatchObject({ key: "ollama/nomic-embed-text", accountKind: "api", billing: "pay_per_use" });
   });
 });

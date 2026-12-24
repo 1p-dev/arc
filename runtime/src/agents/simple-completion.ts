@@ -22,6 +22,7 @@ import type { TextContent, ThinkingLevel as SimpleThinkingLevel } from "@earendi
 import type { RankedModelNeed } from "../catalog/curated-models.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { logVerbose } from "../globals.js";
+import { sleepWithAbort } from "../infra/backoff.js";
 import {
   createDirectProviderAccountFailureReporter,
   isAbortLikeError,
@@ -37,6 +38,7 @@ import {
   type ThinkLevel,
 } from "./model-selection.js";
 import { completeSimple } from "./pi-api-registry.js";
+import { isConcurrencyLimitMessage } from "./pi-embedded-helpers/failover-matches.js";
 import { resolveModelAsync } from "./pi-embedded-runner/model.js";
 import { mapThinkingLevel } from "./pi-embedded-runner/utils.js";
 import { withStreamAuthProfileId } from "./providers/served-model-capture.js";
@@ -104,6 +106,42 @@ function simpleReasoning(level: ThinkLevel | undefined): SimpleThinkingLevel | u
 
 function isTextContentBlock(block: { type: string }): block is TextContent {
   return block.type === "text";
+}
+
+/** How often a completion refused for too many requests at once is sent again, and the wait before each time. */
+const BUSY_KEY_RETRIES = 2;
+const BUSY_KEY_RETRY_DELAY_MS = 1_000;
+
+type Completion = Awaited<ReturnType<typeof completeSimple>>;
+
+/**
+ * Send a completion, and send it again after a short wait while its key has as many requests open as it may: jobs
+ * beside a turn share the turn's key, and the refusal clears once another request ends. Any other failure, the last
+ * refusal, and a refusal with no time left before `deadlineAt` reach the caller as they came.
+ */
+async function sendWhenKeyIsFree(
+  send: () => Promise<Completion>,
+  signal: AbortSignal,
+  deadlineAt: number,
+): Promise<Completion> {
+  for (let retry = 0; ; retry += 1) {
+    const mayRetry = (refusal: string | undefined) =>
+      retry < BUSY_KEY_RETRIES &&
+      !signal.aborted &&
+      Date.now() + BUSY_KEY_RETRY_DELAY_MS < deadlineAt &&
+      isConcurrencyLimitMessage(refusal ?? "");
+    try {
+      const result = await send();
+      if (result.stopReason !== "error" || !mayRetry(result.errorMessage)) {
+        return result;
+      }
+    } catch (err) {
+      if (!mayRetry(err instanceof Error ? err.message : String(err))) {
+        throw err;
+      }
+    }
+    await sleepWithAbort(BUSY_KEY_RETRY_DELAY_MS, signal);
+  }
 }
 
 /**
@@ -193,10 +231,10 @@ export async function completeSimpleText(params: SimpleCompletionParams): Promis
   });
 
   const controller = new AbortController();
+  const deadlineAt = Date.now() + timeoutMs;
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
-  let result: Awaited<ReturnType<typeof completeSimple>>;
-  try {
-    result = await completeSimple(
+  const send = () =>
+    completeSimple(
       completionModel,
       {
         messages: [
@@ -218,6 +256,9 @@ export async function completeSimpleText(params: SimpleCompletionParams): Promis
         resolvedAuth.profileId,
       ),
     );
+  let result: Completion;
+  try {
+    result = await sendWhenKeyIsFree(send, controller.signal, deadlineAt);
   } catch (err) {
     if (!controller.signal.aborted && !isAbortLikeError(err)) {
       await accountFailureReporter?.report(err);
