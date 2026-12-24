@@ -77,7 +77,7 @@ describe("a row that never passed the boundary is a damaged record, with no addr
     ["a port of zero", { port: 0 }],
     ["a port past the range", { port: 70_000 }],
     ["a port with a fraction", { port: 22.5 }],
-    ["a name in capitals", { name: "Build-Box" }],
+    ["a name in capitals", { name: "Runner-Host" }],
     ["a name with a space and a quote", { name: "a b'" }],
     ["an ssh row with no host", { host: null }],
     ["an ssh row named local", { name: "local" }],

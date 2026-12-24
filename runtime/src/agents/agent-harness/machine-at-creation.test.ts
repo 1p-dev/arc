@@ -234,7 +234,7 @@ describe("refusal sentence across paired-computer counts", () => {
     expect(two).toEqual({
       error: "harness_machine_required",
       message:
-        "Antigravity CLI runs only on a paired computer where its own sign-in was made, so choose the computer for this agent: runner-host or lab-mac. Nothing was created.",
+        "Antigravity CLI runs only on a paired computer where its own sign-in was made, so choose the computer for this agent: lab-mac or runner-host. Nothing was created.",
     });
 
     await addSidekickMachine("studio");
@@ -249,7 +249,7 @@ describe("refusal sentence across paired-computer counts", () => {
     expect(three).toEqual({
       error: "harness_machine_required",
       message:
-        "Antigravity CLI runs only on a paired computer where its own sign-in was made, so choose the computer for this agent: runner-host, lab-mac or studio. Nothing was created.",
+        "Antigravity CLI runs only on a paired computer where its own sign-in was made, so choose the computer for this agent: lab-mac, runner-host or studio. Nothing was created.",
     });
 
     for (const extra of ["box-a", "box-b", "box-c", "box-d"]) {
@@ -266,7 +266,7 @@ describe("refusal sentence across paired-computer counts", () => {
     expect(seven).toEqual({
       error: "harness_machine_required",
       message:
-        "Antigravity CLI runs only on a paired computer where its own sign-in was made, so choose the computer for this agent: box-a, box-b, box-c, box-d, runner-host and 2 more. Nothing was created.",
+        "Antigravity CLI runs only on a paired computer where its own sign-in was made, so choose the computer for this agent: box-a, box-b, box-c, box-d, lab-mac and 2 more. Nothing was created.",
     });
   });
 
@@ -301,7 +301,7 @@ describe("refusal sentence across paired-computer counts", () => {
 
 describe("all four creation doors refuse before writing anything", () => {
   const expectedMessage =
-    "Antigravity CLI runs only on a paired computer where its own sign-in was made, so choose the computer for this agent: runner-host or lab-mac. Nothing was created.";
+    "Antigravity CLI runs only on a paired computer where its own sign-in was made, so choose the computer for this agent: lab-mac or runner-host. Nothing was created.";
 
   beforeEach(async () => {
     await addSidekickMachine("runner-host");
@@ -410,7 +410,7 @@ describe("all four creation doors refuse before writing anything", () => {
 
 describe("update doors: clearing computer refused, unplaced updates allowed, harness switch refused", () => {
   const expectedUpdateMessage =
-    "Antigravity CLI runs only on a paired computer where its own sign-in was made, so choose the computer for this agent: runner-host or lab-mac. Nothing was changed.";
+    "Antigravity CLI runs only on a paired computer where its own sign-in was made, so choose the computer for this agent: lab-mac or runner-host. Nothing was changed.";
 
   beforeEach(async () => {
     await addSidekickMachine("runner-host");

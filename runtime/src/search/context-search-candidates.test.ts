@@ -1535,13 +1535,13 @@ describe("name matches go first in their own source", () => {
     ]);
   });
 
-  it("Generation One: a row whose title carries every search word goes first", () => {
+  it("a row whose title carries every search word goes first", () => {
     const rows = [
       fold("fold:mai", "infra/servers.md", "Server inventory"),
       fold("fold:mai", "infra/github.md", "Expo GitHub App — Acme-Org org"),
-      fold("fold:mai", "notes/one-generation.md", "One more generation of notes"),
+      fold("fold:mai", "notes/one-generation.md", "Notes on the Acme org"),
     ];
-    expect(prioritiseNameMatches(rows, "Generation One").map((c) => c.id)).toEqual([
+    expect(prioritiseNameMatches(rows, "Acme Org").map((c) => c.id)).toEqual([
       "/data/infra/github.md",
       "/data/notes/one-generation.md",
       "/data/infra/servers.md",

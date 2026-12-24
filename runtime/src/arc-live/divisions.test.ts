@@ -32,7 +32,9 @@ describe("humaniseDivisionId", () => {
     const stored = new Map([["example-division-0a1b2c3d4e5f", "Platform"]]);
     expect(divisionDisplayName("example-division-0a1b2c3d4e5f", stored)).toBe("Platform");
     expect(divisionDisplayName("arc-ui-abcdef012345", stored)).toBe("Arc UI");
-    expect(divisionDisplayName("example-division-0a1b2c3d4e5f", new Map([["example-division-0a1b2c3d4e5f", "   "]]))).toBe("G1 Local");
+    expect(
+      divisionDisplayName("example-division-0a1b2c3d4e5f", new Map([["example-division-0a1b2c3d4e5f", "   "]])),
+    ).toBe("Example Division");
   });
 });
 

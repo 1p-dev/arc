@@ -154,7 +154,7 @@ describe("division_rename tool", () => {
         status: "cleared",
         divisionId: DIVISION,
         displayName: null,
-        effectiveName: "G1 Local",
+        effectiveName: "Example Division",
         previousDisplayName: "Local Platform",
       });
       expect(readArcDivisionName(ROOT, DIVISION)).toBeNull();

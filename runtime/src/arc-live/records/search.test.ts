@@ -20,8 +20,8 @@ describe("recordHolds with stored division display names", () => {
     const stored = new Map([["example-division-0a1b2c3d4e5f", "Platform"]]);
     expect(recordHolds(record, "platform", stored)).toBe(true);
     expect(recordHolds(record, "example-division-0a1b2c3d4e5f", stored)).toBe(true);
-    // Without a stored name, only the id-derived prefix ("G1 local") matches.
-    expect(recordHolds(record, "g1 local")).toBe(true);
+    // Without a stored name, only the id-derived prefix ("example division") matches.
+    expect(recordHolds(record, "example division")).toBe(true);
     expect(recordHolds(record, "platform")).toBe(false);
   });
 });

@@ -389,7 +389,7 @@ describe("the actions", () => {
 
   it("get gives one machine with the key reference, the seat resource, and the exact command for a server", async () => {
     await call({ action: "add", ...SERVER, port: 2222 });
-    const got = await call({ action: "get", name: "Build-Box" });
+    const got = await call({ action: "get", name: "Runner-Host" });
     expect(got).toMatchObject({
       status: "ok",
       machine: { name: "runner-host", host: "build.example.com", port: 2222, keyRef: "vault:key-1" },
@@ -491,7 +491,10 @@ describe("the actions", () => {
       setup: [{ name: "codex", signedIn: true }],
       room: { diskFreeMb: 90_000 },
     });
-    expect(await call({ action: "remove", name: "runner-host" })).toMatchObject({ status: "ok", removed: "runner-host" });
+    expect(await call({ action: "remove", name: "runner-host" })).toMatchObject({
+      status: "ok",
+      removed: "runner-host",
+    });
     expect((await call({ action: "get", name: "runner-host" })).error).toBe("not_found");
   });
 

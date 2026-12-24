@@ -315,8 +315,8 @@ describe("a key reference", () => {
 
 describe("a name", () => {
   it("is a slug, and one that differs only by case is the same machine", () => {
-    expect(readMachineName("Build-Box")).toBe("runner-host");
-    expect(readMachineName("BUILD-BOX")).toBe(readMachineName("runner-host"));
+    expect(readMachineName("Runner-Host")).toBe("runner-host");
+    expect(readMachineName("RUNNER-HOST")).toBe(readMachineName("runner-host"));
     expect(readMachineName("  nas  ")).toBe("nas");
     expect(readMachineName("a")).toBe("a");
     expect(readMachineName("m5")).toBe("m5");
