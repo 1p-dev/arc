@@ -17,6 +17,16 @@ export type OperatorActionLease = {
   releaseAction: (requestId: string, claimToken: string) => Promise<void>;
 };
 
+function hasVaultRequest(req: Pick<OperatorRequest, "vaultRequest"> | null | undefined): boolean {
+  const vr = req?.vaultRequest;
+  return Boolean(
+    vr &&
+      (vr.kind === "access" || vr.kind === "capability") &&
+      typeof vr.id === "string" &&
+      /^[A-Za-z0-9._:-]+$/.test(vr.id.trim()),
+  );
+}
+
 /** What an action prompt does, if this request carries one the app can run. */
 export function runnableAction(req: Pick<OperatorRequest, "action"> | null | undefined): OperatorRequestAction | null {
   const action = req?.action;
@@ -69,6 +79,18 @@ export function useOperatorActionRunner({ onOpened, lease }: { onOpened?: () => 
           else toast.error(result.message);
         } catch (error) {
           toast.error(error instanceof Error ? error.message : "Could not restore your settings.");
+        } finally {
+          busy.current = false;
+          setOpeningRequestId(null);
+        }
+        return;
+      }
+      if (action.kind === "open_path" && hasVaultRequest(req)) {
+        try {
+          // A Vault request stays pending in the Inbox until decided in the Vault or expired: open the page without
+          // claiming or finalising the entry, and still close the Inbox.
+          opened();
+          navigate(safeAppPath(action.path) as string);
         } finally {
           busy.current = false;
           setOpeningRequestId(null);

@@ -4,7 +4,6 @@ import { AlertTriangle, ChevronDown, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import {
   AlertDialog,
-  AlertDialogAction,
   AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
@@ -32,9 +31,15 @@ import type {
 } from "@/gateway/accountPools";
 import type { RoutingProfile } from "@/gateway/routingProfiles";
 import { summarizePoolPlacement, summarizePoolStrategy } from "@/lib/accountPoolDisplay";
+import {
+  isPoolDeleteRefusal,
+  poolDeleteRefusalHeadline,
+  type PoolDeleteRefusal,
+} from "@/lib/pool-delete-refusal";
 import { ROUTING_KINDS, ROUTING_KIND_LABELS, type RoutingKind } from "@/lib/provider-kinds";
 import { cn } from "@/lib/utils";
 import type { ApiKeyRecord } from "@/pages/api-keys/key-format";
+import { PoolDeleteRefusalList } from "./PoolDeleteRefusalContent";
 
 export type PoolAdvancedPatch = {
   name?: string;
@@ -64,9 +69,12 @@ export function PoolAdvancedSection({
   boundKeys,
   boundKeyCount,
   busy = false,
+  defaultOpen = false,
   onSavePatch,
   onPrepareDeletePool,
   onDeletePool,
+  onSelectProject,
+  onOpenAccount,
 }: {
   pool: AccountPool;
   multiPool: boolean;
@@ -74,14 +82,19 @@ export function PoolAdvancedSection({
   boundKeys: readonly ApiKeyRecord[];
   boundKeyCount?: number;
   busy?: boolean;
+  defaultOpen?: boolean;
   onSavePatch: (patch: PoolAdvancedPatch) => Promise<void> | void;
   onPrepareDeletePool?: (poolId: string) => Promise<boolean> | boolean;
-  onDeletePool?: (poolId: string) => Promise<void> | void;
+  onDeletePool?: (poolId: string) => Promise<PoolDeleteRefusal | void> | PoolDeleteRefusal | void;
+  onSelectProject?: (projectId: string) => void;
+  onOpenAccount?: (accountId: string) => void;
 }) {
   const inRouter = useInRouterContext();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [preparingDelete, setPreparingDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteRefusal, setDeleteRefusal] = useState<PoolDeleteRefusal | null>(null);
   const [nameDraft, setNameDraft] = useState(pool.name);
   const [seededPoolId, setSeededPoolId] = useState(pool.id);
   const [seededPoolKey, setSeededPoolKey] = useState(`${pool.id}:${pool.name}`);
@@ -93,6 +106,8 @@ export function PoolAdvancedSection({
     setSeededPoolId(pool.id);
     setConfirmDelete(false);
     setPreparingDelete(false);
+    setDeleting(false);
+    setDeleteRefusal(null);
   }
   if (seededPoolKey !== `${pool.id}:${pool.name}`) {
     setSeededPoolKey(`${pool.id}:${pool.name}`);
@@ -100,6 +115,8 @@ export function PoolAdvancedSection({
   }
 
   const disabledKinds = pool.disabledKinds ?? {};
+  const effectiveDisabledKindsRef = useRef<Partial<Record<RoutingKind, true>>>(disabledKinds);
+  effectiveDisabledKindsRef.current = disabledKinds;
   const disabledCount = (Object.keys(disabledKinds) as RoutingKind[]).filter(
     (k) => disabledKinds[k],
   ).length;
@@ -135,6 +152,7 @@ export function PoolAdvancedSection({
 
   const openDeleteConfirm = () => {
     if (busy || preparingDelete) return;
+    setDeleteRefusal(null);
     if (!onPrepareDeletePool) {
       setConfirmDelete(true);
       return;
@@ -152,6 +170,22 @@ export function PoolAdvancedSection({
         if (prepareGenRef.current !== gen || poolIdRef.current !== targetPoolId) return;
         setPreparingDelete(false);
       });
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!onDeletePool || deleting) return;
+    setDeleting(true);
+    try {
+      const result = await onDeletePool(pool.id);
+      if (isPoolDeleteRefusal(result)) {
+        setDeleteRefusal(result);
+        return;
+      }
+      setConfirmDelete(false);
+      setDeleteRefusal(null);
+    } finally {
+      setDeleting(false);
+    }
   };
 
   const commitName = () => {
@@ -181,9 +215,10 @@ export function PoolAdvancedSection({
 
   const toggleKind = (kind: RoutingKind, enabled: boolean) => {
     if (busy) return;
-    const next: Partial<Record<RoutingKind, true>> = { ...disabledKinds };
+    const next: Partial<Record<RoutingKind, true>> = { ...effectiveDisabledKindsRef.current };
     if (enabled) delete next[kind];
     else next[kind] = true;
+    effectiveDisabledKindsRef.current = next;
     void onSavePatch({ disabledKinds: next });
   };
 
@@ -422,12 +457,14 @@ export function PoolAdvancedSection({
 
               {/* Delete pool (non-default only) */}
               {!pool.isDefault && onDeletePool ? (
-                <div className="flex flex-wrap items-center justify-between gap-3 py-4">
+                <div
+                  className="flex flex-wrap items-center justify-between gap-3 py-4"
+                  data-pool-delete-row
+                >
                   <div className="min-w-0">
                     <p className="text-sm font-medium text-foreground">Delete {pool.name}</p>
-                    <p className="text-xs text-muted-foreground">
-                      Anything using this pool falls back to Default Pool. Accounts stay connected
-                      unless you choose to disconnect them.
+                    <p className="text-xs text-muted-foreground" data-pool-delete-row-description>
+                      Arc refuses while anything still uses it.
                     </p>
                   </div>
                   <Button
@@ -450,57 +487,110 @@ export function PoolAdvancedSection({
       </section>
 
       {!pool.isDefault && onDeletePool ? (
-        <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
-          <AlertDialogContent className="w-[calc(100vw-2rem)] rounded-2xl" data-pool-delete-confirm>
-            <AlertDialogHeader className="text-left">
-              <AlertDialogTitle>Delete {pool.name}?</AlertDialogTitle>
-              <AlertDialogDescription asChild>
-                <div className="space-y-3 text-sm text-muted-foreground">
-                  <p data-pool-delete-account-count>
-                    {currentAccountCount === 0
-                      ? `${pool.name} currently has no accounts.`
-                      : `${pool.name} currently has ${currentAccountCount} ${currentAccountCount === 1 ? "account" : "accounts"}.`}
-                  </p>
-                  <p>
-                    {effectiveBoundKeyCount > 0
-                      ? `Chats, agents and projects using ${pool.name} will fall back to Default Pool. Accounts that are in other pools stay there; if any account is only in ${pool.name}, you'll be asked whether to disconnect it or move it to Default Pool.`
-                      : `Anything using ${pool.name} will fall back to Default Pool. Accounts that are in other pools stay there; if any account is only in ${pool.name}, you'll be asked whether to disconnect it or move it to Default Pool.`}
-                  </p>
-                  {effectiveBoundKeyCount > 0 ? (
-                    <Notice tone="danger" accent role="alert" data-pool-delete-keys-warning>
-                      <AlertTriangle aria-hidden="true" />
-                      <NoticeTitle>
-                        {effectiveBoundKeyCount} API{" "}
-                        {effectiveBoundKeyCount === 1 ? "key is" : "keys are"} bound to {pool.name}
-                      </NoticeTitle>
-                      <NoticeText>
-                        {boundKeyNames.length > 0 && boundKeyNames.length <= 3
-                          ? `Deleting ${pool.name} leaves ${formatNameList(boundKeyNames)} blocked until you move ${effectiveBoundKeyCount === 1 ? "it" : "them"} to another pool or revoke ${effectiveBoundKeyCount === 1 ? "it" : "them"} in API keys.`
-                          : `Deleting ${pool.name} leaves ${effectiveBoundKeyCount === 1 ? "this key" : "these keys"} blocked until you move ${effectiveBoundKeyCount === 1 ? "it" : "them"} to another pool or revoke ${effectiveBoundKeyCount === 1 ? "it" : "them"} in API keys.`}
-                      </NoticeText>
-                    </Notice>
-                  ) : null}
-                </div>
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel className="[@media(pointer:coarse)]:min-h-11">
-                Cancel
-              </AlertDialogCancel>
-              <AlertDialogAction
-                className={cn(
-                  "[@media(pointer:coarse)]:min-h-11",
-                  effectiveBoundKeyCount > 0 &&
-                    "bg-destructive text-destructive-foreground hover:bg-destructive/90",
-                )}
-                onClick={() => {
-                  setConfirmDelete(false);
-                  void onDeletePool(pool.id);
-                }}
-              >
-                Delete pool
-              </AlertDialogAction>
-            </AlertDialogFooter>
+        <AlertDialog
+          open={confirmDelete}
+          onOpenChange={(nextOpen) => {
+            if (deleting) return;
+            setConfirmDelete(nextOpen);
+            if (!nextOpen) setDeleteRefusal(null);
+          }}
+        >
+          <AlertDialogContent
+            className={cn(
+              "w-[calc(100vw-2rem)] rounded-2xl",
+              deleteRefusal && "flex max-h-[min(85dvh,640px)] flex-col overflow-hidden",
+            )}
+            data-pool-delete-confirm
+            data-pool-delete-refused={deleteRefusal ? "true" : undefined}
+          >
+            {deleteRefusal ? (
+              <>
+                <AlertDialogHeader className="shrink-0 text-left">
+                  <AlertDialogTitle>Can&apos;t delete {deleteRefusal.poolName}</AlertDialogTitle>
+                  <AlertDialogDescription
+                    className="text-sm text-muted-foreground"
+                    data-pool-delete-refusal-message
+                  >
+                    {poolDeleteRefusalHeadline(deleteRefusal)}
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                {deleteRefusal.users.length > 0 ? (
+                  <div
+                    className="-mx-2 min-h-0 flex-1 overflow-y-auto border-y border-border/60 py-2"
+                    data-pool-delete-refusal-scroll
+                  >
+                    <PoolDeleteRefusalList
+                      refusal={deleteRefusal}
+                      onSelectProject={onSelectProject}
+                      onOpenAccount={onOpenAccount}
+                      onNavigate={() => {
+                        setConfirmDelete(false);
+                        setDeleteRefusal(null);
+                      }}
+                    />
+                  </div>
+                ) : null}
+                <AlertDialogFooter className="shrink-0">
+                  <AlertDialogCancel className="[@media(pointer:coarse)]:min-h-11">
+                    Cancel
+                  </AlertDialogCancel>
+                </AlertDialogFooter>
+              </>
+            ) : (
+              <>
+                <AlertDialogHeader className="text-left">
+                  <AlertDialogTitle>Delete {pool.name}?</AlertDialogTitle>
+                  <AlertDialogDescription asChild>
+                    <div className="space-y-3 text-sm text-muted-foreground">
+                      <p data-pool-delete-account-count>
+                        {currentAccountCount === 0
+                          ? `${pool.name} currently has no accounts.`
+                          : `${pool.name} currently has ${currentAccountCount} ${currentAccountCount === 1 ? "account" : "accounts"}.`}
+                      </p>
+                      <p>
+                        Arc refuses if any project, agent, harness, session or API key still uses{" "}
+                        {pool.name}, or if an account is only in this pool.
+                      </p>
+                      {effectiveBoundKeyCount > 0 ? (
+                        <Notice tone="danger" accent role="alert" data-pool-delete-keys-warning>
+                          <AlertTriangle aria-hidden="true" />
+                          <NoticeTitle>
+                            {effectiveBoundKeyCount} API{" "}
+                            {effectiveBoundKeyCount === 1 ? "key is" : "keys are"} bound to{" "}
+                            {pool.name}
+                          </NoticeTitle>
+                          <NoticeText>
+                            {boundKeyNames.length > 0 && boundKeyNames.length <= 3
+                              ? `Arc refuses to delete ${pool.name} while ${formatNameList(boundKeyNames)} ${effectiveBoundKeyCount === 1 ? "is" : "are"} bound to it. Move ${effectiveBoundKeyCount === 1 ? "it" : "them"} to another pool or revoke ${effectiveBoundKeyCount === 1 ? "it" : "them"} in API keys first.`
+                              : `Arc refuses to delete ${pool.name} while ${effectiveBoundKeyCount === 1 ? "this key is" : "these keys are"} bound to it. Move ${effectiveBoundKeyCount === 1 ? "it" : "them"} to another pool or revoke ${effectiveBoundKeyCount === 1 ? "it" : "them"} in API keys first.`}
+                          </NoticeText>
+                        </Notice>
+                      ) : null}
+                    </div>
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel
+                    disabled={deleting}
+                    className="[@media(pointer:coarse)]:min-h-11"
+                  >
+                    Cancel
+                  </AlertDialogCancel>
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    disabled={deleting}
+                    data-pool-delete-confirm-action
+                    className="[@media(pointer:coarse)]:min-h-11"
+                    onClick={() => {
+                      void handleConfirmDelete();
+                    }}
+                  >
+                    {deleting ? "Deleting…" : "Delete pool"}
+                  </Button>
+                </AlertDialogFooter>
+              </>
+            )}
           </AlertDialogContent>
         </AlertDialog>
       ) : null}

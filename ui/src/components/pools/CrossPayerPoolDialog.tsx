@@ -13,7 +13,7 @@ import { CHIP_WARN } from "@/components/chat/model-picker/pickerStyles";
 import { cn } from "@/lib/utils";
 import { PoolPayerFacts } from "./PoolPayerFacts";
 
-/** What the operator is asked to confirm: a pool outside the project's allowed pools, for this chat. */
+/** What the operator is asked to confirm: a pool outside the project's allowed pools, for this chat or agent. */
 export type CrossPayerRequest = {
   poolName: string;
   payerSummary: string | null;
@@ -24,6 +24,10 @@ export type CrossPayerRequest = {
   /** For a pick outside several projects: what each allows. */
   projectAllowsBy?: ReadonlyArray<{ project: string; allows: readonly string[] }>;
   appliesTo: string;
+  /** Optional title overriding the default chat cross-payer question (used when picking an agent's pool). */
+  title?: string;
+  /** Optional description overriding the default chat cross-payer line (used when picking an agent's pool). */
+  description?: string;
 };
 
 function joinNames(names: readonly string[]): string {
@@ -72,10 +76,11 @@ export function CrossPayerPoolDialog({
                 </span>
                 <div className="min-w-0 space-y-1">
                   <AlertDialogTitle className="text-base leading-6">
-                    Use {request.poolName} outside {allowedPoolsOf(request.projectNames)}?
+                    {request.title ?? `Use ${request.poolName} outside ${allowedPoolsOf(request.projectNames)}?`}
                   </AlertDialogTitle>
                   <AlertDialogDescription>
-                    Switching pools changes whose accounts run and pay for turns in this scope.
+                    {request.description ??
+                      "Switching pools changes whose accounts run and pay for turns in this scope."}
                   </AlertDialogDescription>
                 </div>
               </div>

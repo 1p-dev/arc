@@ -3,11 +3,12 @@ import { AccountPoolChooser } from "@/components/pools/AccountPoolChooser";
 import { usePoolPick } from "@/components/pools/usePoolPick";
 import { useSessionPools } from "@/components/pools/useSessionPools";
 import { useAccountPools } from "@/gateway/accountPools";
-import type { PoolFallback } from "@/gateway/poolContext";
+import { isActivePoolUnreadable, type PoolFallback } from "@/gateway/poolContext";
 import type { ChatSettingsPageProps } from "../contract";
 
 /** The ladder the runtime follows, first to last, so the page says why a pool is in force. */
-const PRECEDENCE = "This chat → Inherited parent → Agent default → Project default → Default Pool.";
+const PRECEDENCE =
+  "Your pick, for this chat or passed down from the chat that started it → Inherited pool, if this project allows it → Agent's pool, if this project allows it → Project's pool → Default Pool.";
 
 /**
  * This chat › Account pool: which pool's accounts run this chat (Frank, 8 Dec 2026). The same chooser as the composer's
@@ -28,7 +29,9 @@ export default function ThisChatAccountPoolPage({ sessionKey, readOnly }: ChatSe
     apply: (poolId) => apply(poolId),
   });
 
-  if (!supported && !poolsLoading) {
+  const unreadable = isActivePoolUnreadable(context.activePool);
+
+  if (!unreadable && !supported && !poolsLoading && !loading) {
     return (
       <p data-this-chat-account-pool className="px-1 text-sm text-muted-foreground">
         This runtime does not have account pools, so every chat runs on the one list of accounts.

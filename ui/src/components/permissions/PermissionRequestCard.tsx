@@ -473,14 +473,16 @@ function ChangeDetail({ change }: { change: Change }) {
   }
   if (change.kind === "outside-relay-targets") {
     const shownTargets = change.targets ?? change.inheritedDefaults ?? [];
+    const starters =
+      "a webhook, an email, a contact, another person's phone call, another Arc instance, or a scheduled job that one of them set or whose maker isn't recorded";
     const note =
       change.targets === null
         ? change.inheritedDefaults && change.inheritedDefaults.length > 0
-          ? "Clears this agent's own list; outside turns (webhooks, cron jobs, email, and contacts) will fall back to the site default targets above. Nothing is written if the list changes before you answer."
-          : "Clears this agent's outside relay targets; outside turns (webhooks, cron jobs, email, and contacts) will no longer reach any configured relay target. Nothing is written if the list changes before you answer."
+          ? `Clears this agent's own list. It will use the site default chats above when it is started by ${starters}. Nothing is written if the list changes before you answer.`
+          : `Clears this agent's list of chats that outside messages can reach. It will no longer be able to message extra chats when it is started by ${starters}. Nothing is written if the list changes before you answer.`
         : change.targets.length === 0
-          ? "Outside turns (webhooks, cron jobs, email, and contacts) on this agent will be blocked from messaging any configured relay target (overriding any site default). Nothing is written if the list changes before you answer."
-          : "Outside turns (webhooks, cron jobs, email, and contacts) on this agent will be able to message these sessions. Nothing is written if the list changes before you answer.";
+          ? `This agent will not be able to message any chat on its list or on the site default list when it is started by ${starters}. Nothing is written if the list changes before you answer.`
+          : `This agent will be able to message these chats when it is started by ${starters}. Nothing is written if the list changes before you answer.`;
     return (
       <>
         {shownTargets.length > 0 ? (

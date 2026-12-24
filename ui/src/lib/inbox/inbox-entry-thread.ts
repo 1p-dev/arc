@@ -7,6 +7,7 @@ import type { OperatorInboxThreadResult } from "@/gateway/inbox-conversation-wir
 import type { ChatContentBlock, RawChatMessage } from "@/lib/message-converter";
 import { questionPlain } from "@/lib/question-text";
 import { historyRowOf, isForOthers, isInfoEntry, waitingRowOf, type HistoryRow, type InboxRequest, type WaitingRow } from "./inbox-model";
+import { vaultRequestIdOf, vaultRowTitle } from "./vault-request";
 
 /**
  * The entry's conversation as chat rows: only what the operator and the agent said about it. The entry itself (its
@@ -126,10 +127,12 @@ export function descriptionLinks(description: string, bodyMarkdown: string): str
  */
 export function entryCardOf(thread: OperatorInboxThreadResult | null, request: InboxRequest | null): EntryCard {
   const req = (request ?? {}) as InboxRequest;
-  const question = questionPlain(text(req.question)) || text(req.question);
+  const rawQuestion = questionPlain(text(req.question)) || text(req.question);
+  const vault = vaultRequestIdOf(req) !== null;
+  const question = vault ? vaultRowTitle(rawQuestion) : rawQuestion;
   const tagline = text(req.tagline);
   const oneLiner = tagline && !sameWords(tagline, question) ? tagline : "";
-  const context = text(req.context);
+  const context = vault ? "" : text(req.context);
   const reqRevision = typeof req.revision === "number" && Number.isFinite(req.revision) ? req.revision : null;
   const threadRevision = typeof thread?.revision === "number" && Number.isFinite(thread.revision) ? thread.revision : null;
   const reqNewerThanThread = reqRevision !== null && threadRevision !== null && reqRevision > threadRevision;

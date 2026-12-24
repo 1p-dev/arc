@@ -60,6 +60,7 @@ export default function CronJobRow({
   const next = nextRunView(job, now);
   const timer = isTimerJob(job);
   const running = view.health === "running";
+  const busy = view.live?.bar.shape === "sweep";
   const tz = scheduleTimezone(job.schedule);
   const schedule = `${describeSchedule(job.schedule)}${tz && tz !== browserTimezone() ? ` (${tz})` : ""}`;
   const agentName = agentDisplayName(agent, job.agentId);
@@ -120,13 +121,13 @@ export default function CronJobRow({
         </div>
 
         <div className="col-span-4 row-start-2 min-w-0 md:col-span-1 md:col-start-3 md:row-start-1">
-          <div className="mb-1.5 flex items-baseline justify-between gap-3 text-xs">
+          <div className={cn(!busy && "mb-1.5", "flex items-baseline justify-between gap-3 text-xs")}>
             <span className="min-w-0 truncate text-muted-foreground" title={view.detail}>
               {view.detail ?? ""}
             </span>
-            <StatusWord tone={view.tone}>{view.status}</StatusWord>
+            <StatusWord tone={view.tone} busy={busy}>{view.status}</StatusWord>
           </div>
-          {view.live ? (
+          {busy ? null : view.live ? (
             <RunBar bar={view.live.bar} label={job.name} valueText={view.live.status} />
           ) : (
             <RunStrip outcomes={stripOutcomes(job, outcomes)} label={`Recent runs of ${job.name}`} />

@@ -1,4 +1,4 @@
-import { forwardRef, useId, useMemo, useState, type ReactNode } from "react";
+import { forwardRef, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useInRouterContext } from "react-router-dom";
 import { ChevronRight, GripVertical } from "lucide-react";
 import { AccountKindLabel } from "@/components/AccountKindLabel";
@@ -14,6 +14,8 @@ import { useSwitchAsking } from "@/components/settings/useSwitchAsking";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { CHIP_BASE, CHIP_NEUTRAL, CHIP_WARN } from "@/components/chat/model-picker/pickerStyles";
 import { Switch } from "@/components/ui/switch";
+import { BILLING_ASKING_AGAIN_LEAD, type UsedForShownBilling } from "@/gateway/accountUsedFor";
+import type { BillingPhrase } from "@/lib/billingPhrase";
 import {
   chatModelBilling,
   chatModelGroups,
@@ -30,6 +32,25 @@ import { accountKindFor } from "@/lib/providerAccountKind";
 import { cn } from "@/lib/utils";
 import type { ProviderMeta } from "@/monitors/hooks";
 
+export interface AccountChatRefusal {
+  profileId: string;
+  phrase: BillingPhrase;
+}
+
+export interface SetAccountChatOptions {
+  /** Terms shown in the confirmation question, or `"not_asked"` when switching on without one. */
+  shown?: UsedForShownBilling;
+  /** Specific accounts to write when retrying accounts refused for changed billing terms. */
+  profileIds?: readonly string[];
+}
+
+export type SetAccountChatResult =
+  | boolean
+  | {
+      ok: boolean;
+      refused?: AccountChatRefusal[];
+    };
+
 export interface AlsoUsedAutomaticallyProps {
   /** Every connected chat model (`models.list`). */
   models: readonly ChatModelRow[];
@@ -42,8 +63,12 @@ export interface AlsoUsedAutomaticallyProps {
   ignored?: ReadonlySet<string>;
   /** Write one model's switch; resolves true when written. */
   onSetSwitch: (modelKey: string, value: ChatModelSwitch) => Promise<boolean>;
-  /** Write a provider's accounts' place for chat: used automatically, or only when picked. Resolves true when written. */
-  onSetAccountChat?: (provider: string, on: boolean) => Promise<boolean>;
+  /** Write a provider's accounts' place for chat: used automatically, or only when picked. */
+  onSetAccountChat?: (
+    provider: string,
+    on: boolean,
+    options?: SetAccountChatOptions,
+  ) => Promise<SetAccountChatResult>;
   /** Given, each model has a grip: dragged, it goes into the default order; tapped, its menu adds it at the end. */
   drag?: DragIntoOrder;
   onAddToOrder?: (model: ChatModelRow) => void;
@@ -105,7 +130,18 @@ export const AlsoUsedAutomatically = forwardRef<HTMLElement, AlsoUsedAutomatical
   // A group the operator opened or closed; the first one is open until they choose.
   const [toggled, setToggled] = useState<ReadonlyMap<string, boolean>>(new Map());
   const [writing, setWriting] = useState<string | null>(null);
-  const [askingAccount, setAskingAccount] = useState<ChatModelGroup | null>(null);
+  const confirmingAccountAskIdRef = useRef<number | null>(null);
+  const nextAskIdRef = useRef(1);
+  const [askQueue, setAskQueue] = useState<
+    Array<{
+      id: number;
+      group: ChatModelGroup;
+      phrase: Extract<BillingPhrase, "pay_per_use" | "plan_can_cost_extra">;
+      profileIds?: string[];
+      askingAgain: boolean;
+      autoOpened: boolean;
+    }>
+  >([]);
   const asking = useSwitchAsking(async (key, value) => {
     setWriting(key);
     try {
@@ -119,7 +155,7 @@ export const AlsoUsedAutomatically = forwardRef<HTMLElement, AlsoUsedAutomatical
   const on = shown.filter((entry) => entry.on).length;
 
   const flip = (entry: ChatModelEntry, group: ChatModelGroup, next: boolean) => {
-    const value = switchWrite(entry.level, next, group.keptOut);
+    const value = switchWrite(entry.level, next, group.keptOut, chatModelBilling(entry.model));
     if (value !== undefined) asking.run(entry.model, value, undefined, next);
   };
 
@@ -127,11 +163,32 @@ export const AlsoUsedAutomatically = forwardRef<HTMLElement, AlsoUsedAutomatical
   // account's yes for chat too and places the account (4.0.34), so the model is used automatically as allowed.
   const allowHeld = (entry: ChatModelEntry) => asking.run(entry.model, "always", undefined, true);
 
-  const writeAccount = async (group: ChatModelGroup, next: boolean) => {
+  const writeAccount = async (group: ChatModelGroup, next: boolean, options?: SetAccountChatOptions) => {
     if (!onSetAccountChat) return;
     setWriting(group.provider);
     try {
-      await onSetAccountChat(group.provider, next);
+      const result = await onSetAccountChat(group.provider, next, options);
+      const refused = typeof result === "boolean" ? [] : (result.refused ?? []);
+      if (next && refused.length > 0) {
+        const byPhrase = new Map<Extract<BillingPhrase, "pay_per_use" | "plan_can_cost_extra">, string[]>();
+        for (const item of refused) {
+          const dialogPhrase: Extract<BillingPhrase, "pay_per_use" | "plan_can_cost_extra"> =
+            item.phrase === "plan_can_cost_extra" ? "plan_can_cost_extra" : "pay_per_use";
+          const bucket = byPhrase.get(dialogPhrase);
+          if (bucket) bucket.push(item.profileId);
+          else byPhrase.set(dialogPhrase, [item.profileId]);
+        }
+        const hadEarlierQuestion = options?.shown !== undefined && options.shown !== "not_asked";
+        const followUps = Array.from(byPhrase.entries()).map(([phrase, ids]) => ({
+          id: nextAskIdRef.current++,
+          group,
+          phrase,
+          profileIds: ids,
+          askingAgain: hadEarlierQuestion,
+          autoOpened: true,
+        }));
+        setAskQueue((prev) => [...prev, ...followUps]);
+      }
     } finally {
       setWriting(null);
     }
@@ -139,9 +196,19 @@ export const AlsoUsedAutomatically = forwardRef<HTMLElement, AlsoUsedAutomatical
 
   // Using an account for chat by itself asks first when any model in it can bill; keeping it for when it is picked writes at once.
   const flipAccount = (group: ChatModelGroup, next: boolean) => {
-    if (next && group.canBill) setAskingAccount(group);
-    else void writeAccount(group, next);
+    if (next && group.canBill) {
+      const phrase: Extract<BillingPhrase, "pay_per_use" | "plan_can_cost_extra"> =
+        group.billing === "plan_can_cost_extra" ? "plan_can_cost_extra" : "pay_per_use";
+      setAskQueue((prev) => [
+        ...prev,
+        { id: nextAskIdRef.current++, group, phrase, askingAgain: false, autoOpened: false },
+      ]);
+    } else {
+      void writeAccount(group, next, next ? { shown: "not_asked" } : undefined);
+    }
   };
+
+  const activeAccountAsk = askQueue[0] ?? null;
 
   return (
     <section
@@ -195,18 +262,34 @@ export const AlsoUsedAutomatically = forwardRef<HTMLElement, AlsoUsedAutomatical
       )}
       {asking.dialog}
       <BillingConfirmDialog
-        open={askingAccount !== null}
+        key={activeAccountAsk?.id ?? "closed"}
+        open={activeAccountAsk !== null}
         onOpenChange={(open) => {
-          if (!open) setAskingAccount(null);
+          if (!open) {
+            const closingId = activeAccountAsk?.id ?? null;
+            if (closingId !== null && confirmingAccountAskIdRef.current === closingId) {
+              confirmingAccountAskIdRef.current = null;
+              return;
+            }
+            setAskQueue((prev) => prev.slice(1));
+          }
         }}
-        biller={askingAccount ? resolveProviderFamily(askingAccount.provider).label : ""}
-        phrase={askingAccount?.billing === "plan_can_cost_extra" ? "plan_can_cost_extra" : "pay_per_use"}
-        uses={[{ label: "models for chat, by themselves and as fallbacks", count: askingAccount?.entries.length ?? 0 }]}
+        biller={activeAccountAsk ? resolveProviderFamily(activeAccountAsk.group.provider).label : ""}
+        phrase={activeAccountAsk?.phrase ?? "pay_per_use"}
+        uses={[{ label: "models for chat, by themselves and as fallbacks", count: activeAccountAsk?.group.entries.length ?? 0 }]}
         confirmLabel="Allow for chat"
+        copy={activeAccountAsk?.askingAgain ? { lead: BILLING_ASKING_AGAIN_LEAD } : undefined}
+        autoOpened={activeAccountAsk?.autoOpened}
         onConfirm={() => {
-          const group = askingAccount;
-          setAskingAccount(null);
-          if (group) void writeAccount(group, true);
+          const current = activeAccountAsk;
+          confirmingAccountAskIdRef.current = current?.id ?? null;
+          setAskQueue((prev) => prev.slice(1));
+          if (current) {
+            void writeAccount(current.group, true, {
+              shown: current.phrase,
+              ...(current.profileIds ? { profileIds: current.profileIds } : {}),
+            });
+          }
         }}
       />
     </section>
@@ -246,14 +329,16 @@ function GroupView({
   // An account used only when picked lists nothing unless a model was allowed from it; off in Arc lists nothing.
   const expandable = !group.notUsedInArc && entries.length > 0;
   const expanded = open && expandable;
-  const allowed = entries.filter((entry) => !entry.needsOk).map((entry) => displayModelName(entry.model));
+  const onEntries = entries.filter((entry) => !entry.needsOk);
+  const allowed = onEntries.map((entry) => displayModelName(entry.model));
+  const hasDefaultOn = onEntries.some((entry) => entry.level === "nothing");
   const held = entries.filter((entry) => entry.needsOk).map((entry) => displayModelName(entry.model));
   const heldLine = held.length > 0 ? ` Needs your OK: ${namesLine(held)}.` : "";
   const summary = group.notUsedInArc
     ? "Not used in Arc"
     : group.keptOut
       ? allowed.length > 0
-        ? `Only when picked, but allowed by you: ${namesLine(allowed)}.${heldLine}`
+        ? `Only when picked, ${hasDefaultOn ? "except" : "but allowed by you"}: ${namesLine(allowed)}.${heldLine}`
         : held.length > 0
           ? `Only when picked.${heldLine}`
           : "Only when picked"

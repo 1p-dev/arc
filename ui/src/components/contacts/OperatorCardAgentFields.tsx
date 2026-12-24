@@ -142,7 +142,7 @@ export function OperatorCardAgentFields({
           rows={10}
           spellCheck
           className="min-h-[12rem] text-sm"
-          placeholder={"# About me\n- Call me Ada; she/her\n- I work 9 to 5, Monday to Friday"}
+          placeholder={"# About me\n- Call me Alex; they/them\n- I work 9 to 5, Monday to Friday"}
           value={agentNotes}
           aria-describedby={notesDescribedBy}
           aria-invalid={overLimit || notesRefusal !== null || undefined}

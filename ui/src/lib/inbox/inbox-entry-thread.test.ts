@@ -1,6 +1,13 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { OperatorInboxThreadResult } from "@/gateway/inbox-conversation-wire";
+import { historyRowOf, waitingRowOf, type InboxRequest } from "./inbox-model";
 import { descriptionLinks, entryCardOf, entryOfferOf, entryOptions, entryRowOf, entryThreadRows, entryTimeLabel, isEntrySettled } from "./inbox-entry-thread";
+
+const VAULT_FIXTURES = JSON.parse(
+  readFileSync(path.resolve(__dirname, "../../../../runtime/test/fixtures/operator-inbox-vault-requests.json"), "utf8"),
+) as Record<"accessPending" | "capabilityPending" | "accessApprovedHistory" | "capabilityDeniedHistory", InboxRequest>;
 
 const thread = (over: Partial<OperatorInboxThreadResult> = {}): OperatorInboxThreadResult => ({
   id: "req-1",
@@ -171,6 +178,41 @@ describe("entryCardOf", () => {
     const now = new Date(2026, 11, 17, 12, 0).getTime();
     expect(entryTimeLabel(new Date(2026, 11, 17, 10, 46).getTime(), now)).toBe("10:46");
     expect(entryTimeLabel(new Date(2026, 11, 16, 22, 46).getTime(), now)).toBe("22:46 (16 Dec)");
+  });
+
+  it("uses the clean row title and omits stored JSON context for opened Vault entries of both kinds, leaving ordinary entries unchanged", () => {
+    const expectedAccessTitle = "worker-a is asking to let worker-a in “Billing” use “Stripe key” for call the billing API.";
+    const expectedCapabilityTitle = "worker-a is asking for Process inspection in “Billing” (Reads another process's /proc entry).";
+
+    for (const req of [VAULT_FIXTURES.accessPending, VAULT_FIXTURES.accessApprovedHistory]) {
+      const card = entryCardOf(thread({ id: String(req.id ?? "req-1"), request: req }), req);
+      expect(card.question).toBe(expectedAccessTitle);
+      expect(card.question).not.toContain("https://");
+      expect(card.question).not.toContain("Please approve or deny this request in Arc:");
+      expect(card.description).toBe("");
+    }
+
+    for (const req of [VAULT_FIXTURES.capabilityPending, VAULT_FIXTURES.capabilityDeniedHistory]) {
+      const card = entryCardOf(thread({ id: String(req.id ?? "req-1"), request: req }), req);
+      expect(card.question).toBe(expectedCapabilityTitle);
+      expect(card.question).not.toContain("https://");
+      expect(card.question).not.toContain("Please approve or deny this request in Arc:");
+      expect(card.description).toBe("");
+    }
+
+    // Ordinary entry without vaultRequest keeps its full question (including any web address) and context description.
+    const ordinary: InboxRequest = {
+      ...pending,
+      question: "Review the release notes at https://example.com/release?",
+      context: '{"notes":"ready"}',
+    };
+    const ordinaryCard = entryCardOf(thread({ request: ordinary }), ordinary);
+    expect(ordinaryCard.question).toBe("Review the release notes at https://example.com/release?");
+    expect(ordinaryCard.description).toBe('{"notes":"ready"}');
+
+    // Sanity check that fixture rows still produce valid waiting/history rows.
+    expect(waitingRowOf(VAULT_FIXTURES.accessPending).id).toBe("op-vault-access-1");
+    expect(historyRowOf(VAULT_FIXTURES.capabilityDeniedHistory).outcomeKind).toBe("denied");
   });
 });
 

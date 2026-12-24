@@ -13,32 +13,42 @@ import { useGateway } from "@/gateway/hooks";
 import type { PoolFallback } from "@/gateway/poolContext";
 import { AccountPoolChooser } from "./AccountPoolChooser";
 import { CrossPayerPoolDialog, type CrossPayerRequest } from "./CrossPayerPoolDialog";
-import { projectsOutsidePool } from "./agent-pool-projects";
-import { AGENT_APPLIES_TO } from "./pool-chooser-model";
+import {
+  buildAgentCrossPayerRequest,
+  ProjectPoolPolicyUnreadableError,
+  projectsOutsidePool,
+} from "./agent-pool-projects";
+import { projectEffectivePoolId } from "./pool-chooser-model";
 
 /**
  * Agent > Settings > Models: the agent's own default account pool, in the same chooser the chat and the project use.
- * It holds for every chat of the agent that has no pool of its own; empty, a chat follows its project's default pool
- * and then the Default Pool. Written at once through `pools.assignAgent` (the one agent-pool store), so a pick is
- * live for the agent's next turn. An agent's pool outranks its project's, so a pick outside the allowed pools of a
- * project the agent works in changes who pays in that project: it asks first, in the same dialog an operator's pick for
- * a chat raises, naming those projects (`projectsOutsidePool`). A coding harness's agent has no such setting: it runs on
- * its harness's own pool, which its Settings > Model page names with a link (`HarnessAgentPoolRow`).
+ * It holds for chats of the agent with no pool of their own in projects that allow this pool or have no pool settings;
+ * in a project with pool settings that leave it out, chats use that project's pool (its default pool, else the first
+ * pool on its saved allowed-pools list). Empty, a chat follows its project's pool and then the Default Pool. Written
+ * at once through `pools.assignAgent` (the one agent-pool store), so a pick is live for the agent's next turn. A pick
+ * outside the allowed pools of any project the agent works in asks first through `CrossPayerPoolDialog`, explaining
+ * what happens in projects with settings and projects without (`projectsOutsidePool`). Endpoint-routed harness agents
+ * use `HarnessAgentPoolRow`, which follows the same rule with the harness's bound pool as the final fallback.
  */
 export function AgentAccountPoolRow({ agentId }: { agentId: string }) {
   const gw = useGateway();
   const { pools, agentPools, supported, loading, reload } = useAccountPools();
-  const project = useProjectOptional()?.selectedProject ?? null;
+  const projectCtx = useProjectOptional();
+  const project = projectCtx?.selectedProject ?? null;
   const [saving, setSaving] = useState(false);
   const [pending, setPending] = useState<{ poolId: string; request: CrossPayerRequest } | null>(null);
   if (!supported && !loading) return null;
 
   const own = agentPools[agentId] ?? null;
-  // What clearing the agent's pool lands on in the project the page is scoped to: that project's default pool, else the Default Pool.
-  const projectDefaultId = project?.defaultPoolId?.trim() || null;
-  const projectDefault = projectDefaultId ? pools.find((pool) => pool.id === projectDefaultId) : undefined;
-  const inheritTarget: PoolFallback = projectDefault
-    ? { id: projectDefault.id, name: projectDefault.name, source: "project" }
+  // What clearing the agent's pool lands on in the project the page is scoped to: that project's pool
+  // (default, else first saved allowed pool), else the Default Pool.
+  const projectPoolId = projectEffectivePoolId(project);
+  const inheritTarget: PoolFallback = projectPoolId
+    ? {
+        id: projectPoolId,
+        name: pools.find((pool) => pool.id === projectPoolId)?.name ?? projectPoolId,
+        source: "project",
+      }
     : { id: DEFAULT_POOL_ID, name: DEFAULT_POOL_NAME, source: "default" };
 
   const save = async (poolId: string | null): Promise<void> => {
@@ -46,7 +56,7 @@ export function AgentAccountPoolRow({ agentId }: { agentId: string }) {
     try {
       await assignAgentAccountPool(gw, { agentId, poolId });
       await reload();
-      toast.success(poolId === null ? "This agent's chats follow the project's pool again." : "Agent account pool updated.");
+      toast.success(poolId === null ? "This agent no longer has a pool of its own." : "Agent account pool updated.");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not update the agent's account pool.");
     } finally {
@@ -64,13 +74,20 @@ export function AgentAccountPoolRow({ agentId }: { agentId: string }) {
       return;
     }
     setSaving(true);
+    const projectNames = new Map<string, string>();
+    for (const p of projectCtx?.projects ?? []) {
+      if (p.id && p.name?.trim()) projectNames.set(p.id, p.name.trim());
+    }
+    if (project?.id && project.name?.trim()) projectNames.set(project.id, project.name.trim());
     let outside: Awaited<ReturnType<typeof projectsOutsidePool>>;
     try {
-      outside = await projectsOutsidePool(gw, { agentId, poolId });
+      outside = await projectsOutsidePool(gw, { agentId, poolId, projectNames });
     } catch (error) {
       setSaving(false);
       toast.error(
-        `Could not check which projects this agent works in, so its pool was not changed: ${error instanceof Error ? error.message : String(error)}`,
+        error instanceof ProjectPoolPolicyUnreadableError
+          ? error.message
+          : `Could not check which projects this agent works in, so its pool was not changed: ${error instanceof Error ? error.message : String(error)}`,
       );
       return;
     }
@@ -79,21 +96,9 @@ export function AgentAccountPoolRow({ agentId }: { agentId: string }) {
       await save(poolId);
       return;
     }
-    const pool = pools.find((entry) => entry.id === poolId);
-    const nameOf = (id: string) => pools.find((entry) => entry.id === id)?.name ?? id;
     setPending({
       poolId,
-      request: {
-        poolName: pool?.name ?? poolId,
-        payerSummary: pool?.payerSummary ?? null,
-        projectNames: outside.map((entry) => entry.projectName),
-        projectAllows: outside[0].effectiveAllowedPools.map(nameOf),
-        projectAllowsBy: outside.map((entry) => ({
-          project: entry.projectName,
-          allows: entry.effectiveAllowedPools.map(nameOf),
-        })),
-        appliesTo: AGENT_APPLIES_TO,
-      },
+      request: buildAgentCrossPayerRequest({ poolId, pools, outside }),
     });
   };
 
@@ -101,7 +106,7 @@ export function AgentAccountPoolRow({ agentId }: { agentId: string }) {
     <div className={SECTION_LIST_CLASS} data-agent-account-pool>
       <AdminSettingRow
         title="Default account pool"
-        help="Used when a chat has no pool of its own. Which pool's accounts run this agent's chats and who pays for them."
+        help="Used when a chat has no pool of its own, in projects that allow this pool or have no pool settings. Which pool's accounts run this agent's chats and who pays for them."
         control={(titleId) => (
           <AccountPoolChooser
             variant="dropdown"

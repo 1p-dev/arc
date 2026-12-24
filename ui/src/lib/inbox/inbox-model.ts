@@ -9,6 +9,7 @@
  * (`inbox-model.test.ts`) holds it to the script's results.
  */
 import { questionPlain } from "@/lib/question-text";
+import { vaultRequestIdOf } from "./vault-request";
 
 /** Where an entry came from, as the server sends it. */
 export type InboxRequestSource = {
@@ -63,7 +64,9 @@ export type InboxRequest = {
   answeredVia?: string | null;
   answeredFrom?: { displayName?: string | null; [key: string]: unknown } | null;
   cancelReason?: string | null;
-  /** A closed entry's line from the agent that closed it (the `questions` tool's close action), and when. */
+  /** Vault request identity sent by the server (`vault-access:` / `vault-capability:`), never the stored dedupeKey. */
+  vaultRequest?: { kind: "access" | "capability"; id: string } | null;
+  /** Outcome sentence written when an agent closes an entry or when an answered entry records what happened, and when. */
   outcome?: string | null;
   closedAt?: string | number | null;
   [key: string]: unknown;
@@ -75,6 +78,8 @@ export type ConversationState = "" | "replied" | "no_reply" | "answering";
 export type WaitingState = "info" | "updated" | "replied" | "answering" | "no_reply" | "waiting";
 export type HistoryOutcomeKind =
   | "answered"
+  | "approved"
+  | "denied"
   | "settled_in_conversation"
   | "dismissed"
   | "expired"
@@ -798,11 +803,18 @@ function isReasonCode(reason: string): boolean {
 
 function historyOutcomeKindOf(req: Req): HistoryOutcomeKind {
   const status = req && typeof req.status === "string" ? req.status.trim().toLowerCase() : "";
-  if (status === "answered") return "answered";
+  if (status === "answered") {
+    const outcomeText = req && typeof req.outcome === "string" ? plainLine(req.outcome) : "";
+    return outcomeText ? "settled_in_conversation" : "answered";
+  }
   if (status === "closed") return "settled_in_conversation";
   if (status === "dismissed") return "dismissed";
   if (status === "timed_out") return "expired";
   const reason = req && typeof req.cancelReason === "string" ? req.cancelReason.trim().toLowerCase() : "";
+  if (vaultRequestIdOf(req)) {
+    if (reason === "access_request_approve" || reason === "capability_request_approve") return "approved";
+    if (reason === "access_request_deny" || reason === "capability_request_deny") return "denied";
+  }
   if (reason === "action_opened") return "opened";
   if (reason === "test_send" || reason === "runtime_tool_probe") return "test";
   if (reason === "info_only" || reason === "notify_only" || isInfoEntry(req)) return "info";
@@ -811,6 +823,8 @@ function historyOutcomeKindOf(req: Req): HistoryOutcomeKind {
 
 export const HISTORY_OUTCOME_LABELS: Readonly<Record<HistoryOutcomeKind, string>> = Object.freeze({
   answered: "Answered",
+  approved: "Approved",
+  denied: "Denied",
   settled_in_conversation: "Settled",
   dismissed: "Dismissed",
   withdrawn: "Withdrawn",
@@ -835,6 +849,7 @@ function historyOutcomeSummary(req: Req, kind: HistoryOutcomeKind, agentName: st
   if (kind === "info") return "Nothing to answer";
   if (kind === "test") return "A test entry · nothing to answer";
   if (kind === "opened") return atClock ? "Opened by you at " + atClock : "Opened by you";
+  if (kind === "approved" || kind === "denied") return atClock ? "you, " + atClock : "you";
 
   if (kind === "answered") {
     const via = viaLabel(req && req.answeredVia, req && req.answeredFrom);
@@ -842,7 +857,8 @@ function historyOutcomeSummary(req: Req, kind: HistoryOutcomeKind, agentName: st
     return (answerText || "Answered") + " · " + by;
   }
   if (kind === "settled_in_conversation") {
-    // Only the agent closes an entry (the `questions` tool's close action), so the line names it, never "you".
+    // Used when an agent closes an entry (`questions` close) or when an answered entry records an outcome sentence
+    // (such as a system action), so the line names the sender rather than "you".
     const outcomeText = req && typeof req.outcome === "string" ? plainLine(req.outcome) : "";
     const lead = outcomeText || answerText || "Settled in conversation";
     return lead + " · " + agentName + (atClock ? ", " + atClock : "");

@@ -73,11 +73,17 @@ function arraysEqual(a: readonly string[] | null | undefined, b: readonly string
 
 function CreateKeyForm({
   pools,
+  poolsLoading = false,
+  poolsError = null,
+  poolsSupported = true,
   models,
   onCancel,
   onCreate,
 }: {
   pools: readonly AccountPool[];
+  poolsLoading?: boolean;
+  poolsError?: string | null;
+  poolsSupported?: boolean;
   models: readonly ModelChoice[];
   onCancel: () => void;
   onCreate: (input: CreateApiKeyInput) => Promise<void>;
@@ -153,8 +159,16 @@ function CreateKeyForm({
           </label>
         )}
 
-        {pools.length > 1 || poolId !== null ? (
-          <ApiKeyPoolField pools={pools} value={poolId} onChange={setPoolId} disabled={creating} />
+        {pools.length > 1 || poolId !== null || poolsLoading || (Boolean(poolsError) && !poolsSupported) ? (
+          <ApiKeyPoolField
+            pools={pools}
+            poolsLoading={poolsLoading}
+            poolsError={poolsError}
+            poolsSupported={poolsSupported}
+            value={poolId}
+            onChange={setPoolId}
+            disabled={creating}
+          />
         ) : null}
 
         <AllowedModelsField models={models} value={allowedModels} onChange={setAllowedModels} disabled={creating} />
@@ -206,12 +220,18 @@ function CreateKeyForm({
 export function CreateKeyDialog({
   open,
   pools,
+  poolsLoading = false,
+  poolsError = null,
+  poolsSupported = true,
   models,
   onOpenChange,
   onCreate,
 }: {
   open: boolean;
   pools: readonly AccountPool[];
+  poolsLoading?: boolean;
+  poolsError?: string | null;
+  poolsSupported?: boolean;
   models: readonly ModelChoice[];
   onOpenChange: (open: boolean) => void;
   /** Makes the key; the page closes this dialog and shows the key once it has one. */
@@ -227,7 +247,15 @@ export function CreateKeyDialog({
           <DialogTitle>New API key</DialogTitle>
           <DialogDescription>A key an app or script uses to call your models through the LLM endpoints.</DialogDescription>
         </DialogHeader>
-        <CreateKeyForm pools={pools} models={models} onCancel={() => onOpenChange(false)} onCreate={onCreate} />
+        <CreateKeyForm
+          pools={pools}
+          poolsLoading={poolsLoading}
+          poolsError={poolsError}
+          poolsSupported={poolsSupported}
+          models={models}
+          onCancel={() => onOpenChange(false)}
+          onCreate={onCreate}
+        />
       </DialogContent>
     </Dialog>
   );
@@ -281,6 +309,9 @@ export function CreatedKeyDialog({ createdKey, onClose }: { createdKey: { name: 
 function KeySettingsForm({
   target,
   pools,
+  poolsLoading = false,
+  poolsError = null,
+  poolsSupported = true,
   models,
   saving,
   saveError,
@@ -289,6 +320,9 @@ function KeySettingsForm({
 }: {
   target: ApiKeyRecord;
   pools: readonly AccountPool[];
+  poolsLoading?: boolean;
+  poolsError?: string | null;
+  poolsSupported?: boolean;
   models: readonly ModelChoice[];
   saving: boolean;
   saveError: string | null;
@@ -312,8 +346,16 @@ function KeySettingsForm({
   return (
     <>
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-4">
-        {pools.length > 1 || poolId !== null ? (
-          <ApiKeyPoolField pools={pools} value={poolId} onChange={setPoolId} disabled={saving} />
+        {pools.length > 1 || poolId !== null || poolsLoading || (Boolean(poolsError) && !poolsSupported) ? (
+          <ApiKeyPoolField
+            pools={pools}
+            poolsLoading={poolsLoading}
+            poolsError={poolsError}
+            poolsSupported={poolsSupported}
+            value={poolId}
+            onChange={setPoolId}
+            disabled={saving}
+          />
         ) : null}
 
         <AllowedModelsField models={models} value={allowedModels} onChange={setAllowedModels} disabled={saving} />
@@ -370,6 +412,9 @@ function KeySettingsForm({
 export function KeySettingsDialog({
   target,
   pools,
+  poolsLoading = false,
+  poolsError = null,
+  poolsSupported = true,
   models,
   saving,
   saveError,
@@ -378,6 +423,9 @@ export function KeySettingsDialog({
 }: {
   target: ApiKeyRecord | null;
   pools: readonly AccountPool[];
+  poolsLoading?: boolean;
+  poolsError?: string | null;
+  poolsSupported?: boolean;
   models: readonly ModelChoice[];
   saving: boolean;
   saveError: string | null;
@@ -406,6 +454,9 @@ export function KeySettingsDialog({
             key={target.id}
             target={target}
             pools={pools}
+            poolsLoading={poolsLoading}
+            poolsError={poolsError}
+            poolsSupported={poolsSupported}
             models={models}
             saving={saving}
             saveError={saveError}

@@ -6729,7 +6729,8 @@ describe("useChatSync", () => {
     gateway.request.mockImplementation((method, params) => {
       if (method === "chat.activity") {
         return new Promise((resolve) => {
-          resolveStaleActivity = resolve;
+          // The first read is the stale one; the read made after the patch stays unanswered.
+          resolveStaleActivity ??= resolve;
         });
       }
       return originalRequest(method, params);
@@ -6767,6 +6768,58 @@ describe("useChatSync", () => {
 
     expect(result.current.modelOverride).toBe("anthropic/claude-opus-5-5");
     expect(result.current.sessionThinkingLevel).toBe("high");
+  });
+
+  it("ends on the applied model's route and chooser when a sessions.changed read overlaps the patch", async () => {
+    const gateway = new MockGatewayClient();
+    const sessionKey = "agent:test:aa:direct-patch-overlaps-route-read";
+    const ruleRoute = { source: "rule", label: "Agent model rule" };
+    const pickedRoute = { source: "session_pin", label: "Picked for this chat" };
+    const before = { status: "idle", routeDecision: ruleRoute, modelChosenBy: { by: "agent-models" } };
+    const after = {
+      status: "idle",
+      providerOverride: "sample-provider",
+      modelOverride: "sample-large",
+      routeDecision: pickedRoute,
+      modelChosenBy: { by: "you" },
+    };
+    let stored: Record<string, unknown> = before;
+    let hold = false;
+    let releaseHeld: (() => void) | undefined;
+    const originalRequest = gateway.request.getMockImplementation()!;
+    gateway.request.mockImplementation((method, params) => {
+      if (method !== "chat.activity") return originalRequest(method, params);
+      const answer = { ok: true, payload: stored };
+      if (!hold) return Promise.resolve(answer);
+      hold = false;
+      return new Promise((resolve) => {
+        releaseHeld = () => resolve(answer);
+      });
+    });
+    const { result } = renderHook(
+      () => useChatSync(sessionKey, { agentId: "test" }),
+      { wrapper: createWrapper(gateway) },
+    );
+    await waitFor(() => expect(result.current.sessionRouteDecision).toMatchObject(ruleRoute));
+
+    // The broadcast's read is on its way when the patch's own answer applies.
+    hold = true;
+    act(() => {
+      gateway.emit("sessions.changed", { sessionKey, reason: "patch" });
+    });
+    await waitFor(() => expect(releaseHeld).toBeTypeOf("function"));
+    stored = after;
+    act(() => {
+      result.current.notifyDirectSessionSettingsApplied({ modelOverride: "sample-provider/sample-large" });
+    });
+    await act(async () => {
+      releaseHeld!();
+      await Promise.resolve();
+    });
+
+    await waitFor(() => expect(result.current.sessionRouteDecision).toMatchObject(pickedRoute));
+    expect(result.current.modelChosenBy).toEqual({ by: "you" });
+    expect(result.current.modelOverride).toBe("sample-provider/sample-large");
   });
 
   it("fires onToolComplete for a tool whose result arrives without a start event", async () => {

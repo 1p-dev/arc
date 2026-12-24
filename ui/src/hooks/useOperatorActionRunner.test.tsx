@@ -1,9 +1,15 @@
 /**
  * @vitest-environment jsdom
  */
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { OperatorRequest } from "@/gateway/jobsApi";
+
+const VAULT_FIXTURES = JSON.parse(
+  readFileSync(path.resolve(__dirname, "../../../runtime/test/fixtures/operator-inbox-vault-requests.json"), "utf8"),
+) as Record<"accessPending" | "capabilityPending", OperatorRequest>;
 
 const calls: string[] = [];
 const mocks = vi.hoisted(() => ({
@@ -206,5 +212,22 @@ describe("useOperatorActionRunner", () => {
     expect(runnableAction(request(OPEN_CHAT))).not.toBeNull();
     expect(runnableAction(request(undefined))).toBeNull();
     expect(runnableAction(request({ kind: "something_new" } as unknown as OperatorRequest["action"]))).toBeNull();
+  });
+
+  it("opens Vault access and capability requests at their safe path and closes the Inbox without claiming or finalising", async () => {
+    for (const fixture of [VAULT_FIXTURES.accessPending, VAULT_FIXTURES.capabilityPending]) {
+      vi.clearAllMocks();
+      calls.length = 0;
+      const onOpened = vi.fn(() => calls.push("opened"));
+      const { result } = renderHook(() => useOperatorActionRunner({ onOpened }));
+      await act(async () => {
+        await result.current.runAction(fixture);
+      });
+      expect(mocks.api.claimOperatorRequestAction).not.toHaveBeenCalled();
+      expect(mocks.api.finaliseOperatorRequestAction).not.toHaveBeenCalled();
+      expect(onOpened).toHaveBeenCalledTimes(1);
+      expect(mocks.navigate).toHaveBeenCalledWith((fixture.action as { path: string }).path);
+      expect(result.current.openingRequestId).toBeNull();
+    }
   });
 });

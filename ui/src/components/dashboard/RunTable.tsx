@@ -77,6 +77,20 @@ const SEGMENT_TONE: Record<RunOutcome, string> = {
   skipped: "bg-muted-foreground/30",
 };
 
+/** A small pulsing blue dot beside the status word for busy work with no known total. */
+export function RunBusyDot({ className }: { className?: string }) {
+  return (
+    <span
+      aria-hidden="true"
+      data-busy-dot=""
+      className={cn(
+        "h-1.5 w-1.5 shrink-0 self-center animate-pulse rounded-full [corner-shape:round] bg-[hsl(var(--status-running))] motion-reduce:animate-none",
+        className,
+      )}
+    />
+  );
+}
+
 export function RunBar({ bar, label, valueText }: { bar: RunBarShape; label: string; valueText: string }) {
   switch (bar.shape) {
     case "fill":
@@ -89,14 +103,7 @@ export function RunBar({ bar, label, valueText }: { bar: RunBarShape; label: str
         />
       );
     case "sweep":
-      return (
-        <div
-          role="progressbar"
-          aria-label={label}
-          aria-valuetext={valueText}
-          className="indeterminate-bar h-1.5 rounded-full bg-muted [--indeterminate-tone:var(--run-bar-tone)]"
-        />
-      );
+      return null;
     case "segments":
       return (
         <div role="img" aria-label={`${label}: ${valueText}`} className="flex h-1.5 gap-0.5">
@@ -163,6 +170,7 @@ export interface RunRowProps {
 export function RunRow({ kind, title, href, agentId, agent, view, time, when, whenTitle, onStop, stopping }: RunRowProps) {
   const name = agentDisplayName(agent, agentId);
   const StatusIcon = STATUS_ICON[view.tone];
+  const busy = view.bar.shape === "sweep";
   return (
     <li
       className={cn(
@@ -202,16 +210,22 @@ export function RunRow({ kind, title, href, agentId, agent, view, time, when, wh
         </div>
       </div>
       <div className="col-span-4 row-start-2 min-w-0 [@container_run-table_(min-width:44rem)]:col-span-1 [@container_run-table_(min-width:44rem)]:col-start-3 [@container_run-table_(min-width:44rem)]:row-start-1">
-        <div className="mb-1.5 flex items-baseline justify-between gap-3 text-xs">
+        <div className={cn(!busy && "mb-1.5", "flex items-baseline justify-between gap-3 text-xs")}>
           <span className="min-w-0 truncate text-muted-foreground" title={view.detail}>
             {view.detail ?? ""}
           </span>
-          <span className={cn("inline-flex shrink-0 items-center gap-1 font-semibold tabular-nums", STATUS_TEXT[view.tone])}>
-            {StatusIcon ? <StatusIcon aria-hidden className="h-3 w-3" /> : null}
+          <span
+            className={cn(
+              "inline-flex shrink-0 items-center whitespace-nowrap font-semibold tabular-nums",
+              busy ? "gap-1.5" : "gap-1",
+              STATUS_TEXT[view.tone],
+            )}
+          >
+            {busy ? <RunBusyDot /> : StatusIcon ? <StatusIcon aria-hidden className="h-3 w-3" /> : null}
             {view.status}
           </span>
         </div>
-        <RunBar bar={view.bar} label={title} valueText={view.status} />
+        {busy ? null : <RunBar bar={view.bar} label={title} valueText={view.status} />}
       </div>
       <div className="col-start-3 row-start-1 whitespace-nowrap text-right text-sm tabular-nums text-foreground [@container_run-table_(min-width:44rem)]:col-start-4">
         {time}

@@ -87,7 +87,7 @@ export function FlowStatusGlyph({ health, className }: { health: FlowHealth; cla
   );
 }
 
-/** The last runs as one segment each, oldest first, or the running sweep. */
+/** The last runs as one segment each, oldest first (nothing drawn while running). */
 export function RecentRunsBar({
   outcomes,
   running,
@@ -98,11 +98,7 @@ export function RecentRunsBar({
   label: string;
 }) {
   if (running) {
-    return (
-      <div className="[--run-bar-tone:var(--status-running)]">
-        <RunBar bar={{ shape: "sweep" }} label={label} valueText="Running" />
-      </div>
-    );
+    return null;
   }
   if (outcomes.length === 0) {
     return <div role="img" aria-label={`${label}: no runs yet`} className="h-1.5 rounded-full bg-muted" />;

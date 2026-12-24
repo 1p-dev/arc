@@ -1,10 +1,15 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
+  isBillingChangedFailure,
   parseUsedFor,
   parseUsedForRows,
   placesFromSwitches,
   placesPickedOnly,
+  readUsedFor,
+  setUsedForPlace,
   stepSwitchStartsOn,
+  UsedForBillingChangedError,
+  usedForReadOrder,
   usesThatBill,
   type UsedForRow,
 } from "@/gateway/accountUsedFor";
@@ -81,6 +86,30 @@ describe("reading the Used for answer", () => {
     expect(parseUsedFor({ rows: [] })).toBeUndefined();
     expect(parseUsedFor({ profileId: "a:b" })).toBeUndefined();
   });
+
+  it("records request-start order on readUsedFor answers even when an earlier request resolves later", async () => {
+    let resolveFirst!: (value: { ok: boolean; payload: unknown }) => void;
+    let resolveSecond!: (value: { ok: boolean; payload: unknown }) => void;
+    const request = vi
+      .fn()
+      .mockImplementationOnce(() => new Promise((resolve) => (resolveFirst = resolve)))
+      .mockImplementationOnce(() => new Promise((resolve) => (resolveSecond = resolve)));
+
+    const firstPromise = readUsedFor({ request }, "anthropic:max");
+    const secondPromise = readUsedFor({ request }, "anthropic:max");
+
+    resolveSecond({ ok: true, payload: { profileId: "anthropic:max", stepOpen: false, rows: [] } });
+    const second = await secondPromise;
+    resolveFirst({ ok: true, payload: { profileId: "anthropic:max", stepOpen: false, rows: [] } });
+    const first = await firstPromise;
+
+    const firstOrder = usedForReadOrder(first);
+    const secondOrder = usedForReadOrder(second);
+    expect(firstOrder).toBeTypeOf("number");
+    expect(secondOrder).toBeTypeOf("number");
+    expect(secondOrder!).toBeGreaterThan(firstOrder!);
+    expect(usedForReadOrder({ profileId: "anthropic:max", stepOpen: false, rows: [] })).toBeUndefined();
+  });
 });
 
 describe("what the switches write", () => {
@@ -112,5 +141,61 @@ describe("what the switches write", () => {
 
   it("counts as billing only a use that is on and can bill", () => {
     expect(usesThatBill([...rows, { ...rows[0], routable: true, place: "routable" }]).map((row) => row.kind)).toEqual(["chat"]);
+  });
+
+  it("sends shown on setUsedForPlace and throws a typed UsedForBillingChangedError on billing_changed refusal", async () => {
+    const request = vi.fn(async () => ({
+      ok: false,
+      error: {
+        message: "This use bills differently now, so it wasn't switched on. Reload the page and try again.",
+        details: { reason: "billing_changed", kind: "chat", phrase: "plan_can_cost_extra" },
+      },
+    }));
+    await expect(
+      setUsedForPlace({ request }, { profileId: "anthropic:max", kind: "chat", place: "routable", shown: "not_asked" }),
+    ).rejects.toMatchObject({
+      name: "UsedForBillingChangedError",
+      code: "billing_changed",
+      kind: "chat",
+      phrase: "plan_can_cost_extra",
+    });
+    expect(request).toHaveBeenCalledWith("providers.setAccountPlace", {
+      profileId: "anthropic:max",
+      kind: "chat",
+      place: "routable",
+      shown: "not_asked",
+    });
+    try {
+      await setUsedForPlace({ request }, { profileId: "anthropic:max", kind: "chat", place: "routable", shown: "pay_per_use" });
+    } catch (err) {
+      expect(err).toBeInstanceOf(UsedForBillingChangedError);
+      expect(isBillingChangedFailure(err)).toBe(true);
+      expect((err as UsedForBillingChangedError).phrase).toBe("plan_can_cost_extra");
+    }
+    expect(new UsedForBillingChangedError({ kind: "chat", phrase: "pay_per_use" }).message).toBe(
+      "This use bills differently now, so it wasn't switched on. Reload the page and try again.",
+    );
+  });
+
+  it("marks a billing_changed refusal with an unknown wire phrase as a billing-changed plain Error", async () => {
+    const request = vi.fn(async () => ({
+      ok: false,
+      error: {
+        message: "This use bills differently now, so it wasn't switched on. Reload the page and try again.",
+        details: { reason: "billing_changed", kind: "chat", phrase: "future_phrase" },
+      },
+    }));
+    let caught: unknown;
+    try {
+      await setUsedForPlace({ request }, { profileId: "anthropic:max", kind: "chat", place: "routable", shown: "pay_per_use" });
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toBeInstanceOf(Error);
+    expect(caught).not.toBeInstanceOf(UsedForBillingChangedError);
+    expect(isBillingChangedFailure(caught)).toBe(true);
+    expect((caught as Error).message).toBe(
+      "This use bills differently now, so it wasn't switched on. Reload the page and try again.",
+    );
   });
 });

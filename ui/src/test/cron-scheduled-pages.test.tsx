@@ -253,6 +253,25 @@ describe("the Scheduled list", () => {
       `/cron/sweep/${NOW - 90 * MIN}`,
     ]);
   });
+
+  it("shows a pulsing dot with no moving bar on a scheduled job's first run, and keeps the estimated bar with a previous run", () => {
+    state.jobs = [
+      job("first-run", "Check supplier prices", {}, { runningAtMs: NOW - 30_000 }),
+      job("timed-run", "Morning order summary", {}, { runningAtMs: NOW - 60_000, lastDurationMs: 300_000 }),
+    ];
+    renderAt("/cron");
+
+    const table = screen.getByRole("list", { name: "Scheduled jobs" });
+    const first = table.querySelector('[data-job-id="first-run"]') as HTMLElement;
+    expect(within(first).getByText("Working")).toBeInTheDocument();
+    expect(first.querySelector("[data-busy-dot]")).not.toBeNull();
+    expect(first.querySelector(".indeterminate-bar")).toBeNull();
+    expect(within(first).queryByRole("progressbar")).not.toBeInTheDocument();
+
+    const timed = table.querySelector('[data-job-id="timed-run"]') as HTMLElement;
+    expect(timed.querySelector("[data-busy-dot]")).toBeNull();
+    expect(within(timed).getByRole("progressbar", { name: "Morning order summary" })).toBeInTheDocument();
+  });
 });
 
 describe("a scheduled job's page", () => {
@@ -319,5 +338,26 @@ describe("a scheduled job's page", () => {
 
     expect(screen.getByText(/This scheduled job is not in Client Launch, or it has been deleted\./)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Run now" })).not.toBeInTheDocument();
+  });
+
+  it("shows a pulsing dot with no moving bar on a job's own page during its first run, and keeps the estimated bar with an earlier run", () => {
+    state.jobs = [
+      job("first-run", "Check supplier prices", {}, { runningAtMs: NOW - 30_000 }),
+      job("timed-run", "Morning order summary", {}, { runningAtMs: NOW - 60_000, lastDurationMs: 300_000 }),
+    ];
+
+    const firstRender = renderAt("/cron/first-run");
+    const firstFacts = screen.getByRole("region", { name: "At a glance" });
+    expect(within(firstFacts).getByText("Running now")).toBeInTheDocument();
+    expect(within(firstFacts).getByText("Working")).toBeInTheDocument();
+    expect(firstFacts.querySelector("[data-busy-dot]")).not.toBeNull();
+    expect(firstFacts.querySelector(".indeterminate-bar")).toBeNull();
+    expect(within(firstFacts).queryByRole("progressbar")).not.toBeInTheDocument();
+    firstRender.unmount();
+
+    renderAt("/cron/timed-run");
+    const timedFacts = screen.getByRole("region", { name: "At a glance" });
+    expect(timedFacts.querySelector("[data-busy-dot]")).toBeNull();
+    expect(within(timedFacts).getByRole("progressbar", { name: "Morning order summary" })).toBeInTheDocument();
   });
 });

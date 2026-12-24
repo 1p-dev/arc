@@ -139,6 +139,73 @@ describe("Antigravity computers on the harness page", () => {
     expect(document.querySelector(`[data-harness-machine="${MAC}"]`)).toBeNull();
     expect(screen.getByRole("button", { name: /1 offline computer/ })).toBeInTheDocument();
   });
+
+  it("counts sessions running in a computer's sign-in homes on the computer's own line", () => {
+    const view: HarnessPoolView = {
+      ...AGY_VIEW,
+      machines: [
+        machine({ nodeId: WSL, name: "studio-wsl", activeSessions: 0, staleSessions: 1 }),
+        machine({ nodeId: WSL, name: "studio-wsl", home: "agy-d2", activeSessions: 2 }),
+        machine({ nodeId: WSL, name: "studio-wsl", home: "local-d2", activeSessions: 4 }),
+      ],
+    };
+    const { container } = render(
+      <MemoryRouter>
+        <GatewayContext.Provider value={gateway(() => ({})) as never}>
+          <HarnessMachinesSection view={view} reload={async () => true} />
+        </GatewayContext.Provider>
+      </MemoryRouter>,
+    );
+    const wslRow = container.querySelector(`li[data-harness-machine="${WSL}"]`) as HTMLElement;
+    const computerLine = wslRow.querySelector("p") as HTMLElement;
+    expect(computerLine.textContent).toContain("6 running");
+    expect(computerLine.textContent).toContain("1 stale session");
+    expect(computerLine.textContent).not.toContain("Nothing running");
+    expect(wslRow.querySelector('[data-harness-machine-home="agy-d2"]')?.textContent).toContain("2 running");
+    expect(wslRow.querySelector('[data-harness-machine-home="local-d2"]')?.textContent).toContain("4 running");
+    expect(within(container).getByTestId("harness-machines-header").textContent).toContain("1 online, 6 running");
+  });
+
+  it("says Nothing running only when nothing runs on the computer or in any of its homes", () => {
+    const view: HarnessPoolView = {
+      ...AGY_VIEW,
+      machines: [
+        machine({ nodeId: WSL, name: "studio-wsl", activeSessions: 0 }),
+        machine({ nodeId: WSL, name: "studio-wsl", home: "agy-d2", activeSessions: 0 }),
+      ],
+    };
+    const { container } = render(
+      <MemoryRouter>
+        <GatewayContext.Provider value={gateway(() => ({})) as never}>
+          <HarnessMachinesSection view={view} reload={async () => true} />
+        </GatewayContext.Provider>
+      </MemoryRouter>,
+    );
+    const wslRow = container.querySelector(`li[data-harness-machine="${WSL}"]`) as HTMLElement;
+    expect(wslRow.querySelector("p")?.textContent).toContain("Nothing running");
+    expect(wslRow.querySelector('[data-harness-machine-home="agy-d2"]')?.textContent).toContain("Nothing running");
+  });
+
+  it("adds the computer's own sessions and its home's sessions while keeping each home's own count", () => {
+    const view: HarnessPoolView = {
+      ...AGY_VIEW,
+      machines: [
+        machine({ nodeId: WSL, name: "studio-wsl", activeSessions: 1 }),
+        machine({ nodeId: WSL, name: "studio-wsl", home: "agy-d2", activeSessions: 2 }),
+      ],
+    };
+    const { container } = render(
+      <MemoryRouter>
+        <GatewayContext.Provider value={gateway(() => ({})) as never}>
+          <HarnessMachinesSection view={view} reload={async () => true} />
+        </GatewayContext.Provider>
+      </MemoryRouter>,
+    );
+    const wslRow = container.querySelector(`li[data-harness-machine="${WSL}"]`) as HTMLElement;
+    const computerLine = wslRow.querySelector("p") as HTMLElement;
+    expect(computerLine.textContent).toContain("3 running");
+    expect(wslRow.querySelector('[data-harness-machine-home="agy-d2"]')?.textContent).toContain("2 running");
+  });
 });
 
 function session(key: string, over: Partial<HarnessPoolSession> = {}): HarnessPoolSession {

@@ -341,11 +341,13 @@ test.describe("unified account pool chooser (T-1208)", () => {
       await expect(select).toContainText("Inherit");
       await select.click();
       await page.getByRole("option", { name: /^G1/ }).click();
-      // The agent works in no project of its own, so in the Default Project, which allows only the Default Pool: an
-      // agent's pool outranks the project's, so the pick asks first, as a chat's pick does. Cancel changes nothing.
+      // The agent works in no project of its own, so in the Default Project, which has no pool settings: picking a pool
+      // outside the project's effective allowed pools asks first. Cancel changes nothing.
       const dialog = page.getByRole("alertdialog");
-      await expect(dialog).toContainText("Use G1 outside");
-      await expect(dialog.locator('[data-pool-fact="applies-to"]')).toContainText("Every chat of this agent");
+      await expect(dialog).toContainText("Use G1 for this agent?");
+      await expect(dialog.locator('[data-pool-fact="applies-to"]')).toContainText(
+        "This agent's chats without a pool of their own, in projects that allow this pool or have no pool settings. Helpers they start can use it too.",
+      );
       await capture(page, "agent-models-cross-payer");
       await dialog.getByRole("button", { name: "Cancel" }).click();
       await expect(dialog).toBeHidden();

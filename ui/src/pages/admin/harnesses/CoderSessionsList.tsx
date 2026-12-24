@@ -24,7 +24,6 @@ import type {
 } from "@/gateway/harnessManager";
 import type { ProviderAccountsMap } from "@/gateway/providerAccounts";
 import { LOADER_DELAY_MS, useDelayedTrue } from "@/hooks/useDelayedTrue";
-import { acpHarnessSessionTag } from "@/lib/acp-harness";
 import { chatPathForSessionKey } from "@/lib/chat-routes";
 import { formatExactInstant, formatRelativeInstant } from "@/lib/duration";
 import { availabilityToneClasses } from "@/lib/modelAvailability";
@@ -38,6 +37,7 @@ import {
   formatProviderAccountSource,
   formatStorePlace,
   formatWhyRouteLine,
+  resolveCoderSessionTitle,
   resolveSessionPayerSummary,
   resolveSessionTargetDisplay,
   resolveWhyActivePool,
@@ -89,11 +89,11 @@ function SessionRowWithWhy({
   const sessionProjectName = meta?.projectName ?? sessionProject?.name ?? null;
   const effectiveProjectId = sessionProjectId ?? sessionProject?.id;
 
-  const title =
-    session.label?.trim() ||
-    meta?.label ||
-    meta?.displayName ||
-    `Session ${acpHarnessSessionTag(session.sessionKey)}`;
+  const title = resolveCoderSessionTitle({
+    sessionKey: session.sessionKey,
+    overviewLabel: session.label,
+    meta,
+  });
 
   const machineLabel = formatMachineLabel(coder.machine);
   const targetDisplay = resolveSessionTargetDisplay({
@@ -140,7 +140,10 @@ function SessionRowWithWhy({
     pools,
     poolsSupported,
   });
-  const whyRouteLine = formatWhyRouteLine(why.data, meta);
+  const whyRouteLine = formatWhyRouteLine({
+    transportMode: coder.transportMode,
+    meta,
+  });
 
   const isMachine = coder.transportMode === "machine-signed-in";
   const poolLinkId = isMachine
@@ -191,14 +194,23 @@ function SessionRowWithWhy({
       <div className="border-t border-border/50">
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-4 py-2 [@container_coders-table_(min-width:50rem)]:pl-14">
           {/* Left: state pill, chat link (sibling of disclosure button, never nested), project */}
-          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-            <span
-              title={stateBadge.title}
-              data-coder-session-state={session.sessionKey}
-              className={cn(HARNESS_PILL_BASE, stateBadge.toneClass)}
-            >
-              {stateBadge.label}
-            </span>
+          <div className="flex min-w-0 max-w-full flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+            <div className="flex min-w-0 max-w-full items-center gap-x-2">
+              <span
+                title={stateBadge.title}
+                data-coder-session-state={session.sessionKey}
+                className={cn(HARNESS_PILL_BASE, stateBadge.toneClass)}
+              >
+                {stateBadge.label}
+              </span>
+              <Link
+                to={chatPathForSessionKey(session.sessionKey)}
+                title={title}
+                className="inline-flex min-w-0 max-w-full items-center text-xs font-medium text-foreground underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm [@media(pointer:coarse)]:min-h-11"
+              >
+                <span className="block truncate">{title}</span>
+              </Link>
+            </div>
             {targetDisplay.warningBadge ? (
               <span
                 title={targetDisplay.warningMessage ?? undefined}
@@ -209,14 +221,8 @@ function SessionRowWithWhy({
                 {targetDisplay.warningBadge}
               </span>
             ) : null}
-            <Link
-              to={chatPathForSessionKey(session.sessionKey)}
-              className="inline-flex min-w-0 max-w-full items-center truncate text-xs font-medium text-foreground underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm [@media(pointer:coarse)]:min-h-11"
-            >
-              <span className="truncate">{title}</span>
-            </Link>
             {sessionProjectName ? (
-              <span className="truncate text-xs text-muted-foreground">· {sessionProjectName}</span>
+              <span className="max-w-full truncate text-xs text-muted-foreground">· {sessionProjectName}</span>
             ) : null}
           </div>
 
@@ -556,7 +562,10 @@ function SessionRowWithWhy({
               </div>
 
               {/* Fact 3: Model & routing rules */}
-              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 py-2 last:pb-1">
+              <div
+                className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 py-2 last:pb-1"
+                data-why-model={session.sessionKey}
+              >
                 <div className="min-w-0">
                   <span className="text-muted-foreground">Model &amp; rules: </span>
                   <span className="font-medium text-foreground">{whyRouteLine}</span>

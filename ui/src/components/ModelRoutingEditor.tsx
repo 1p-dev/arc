@@ -35,6 +35,7 @@ import {
   chatModelLevel,
   chatModelNeedsOk,
   providerKeptOut,
+  providerLocallyKeptOut,
   usedAutomatically,
   type ChatModelRow,
   type ChatModelSwitch,
@@ -191,7 +192,11 @@ export function ModelRoutingEditor({
   );
   const levelOf = useCallback(
     (model: ChatModelRow) =>
-      chatModelLevel(model, { keptOut: providerKeptOut(model.provider, models, connectedProviders), switches: current }),
+      chatModelLevel(model, {
+        keptOut: providerKeptOut(model.provider, models, connectedProviders),
+        locallyKeptOut: providerLocallyKeptOut(model.provider, connectedProviders),
+        switches: current,
+      }),
     [models, connectedProviders, current],
   );
   // The blocked models a fallback may not be: the runtime's routing.set refuses the same.
@@ -206,9 +211,9 @@ export function ModelRoutingEditor({
       if (!model) return undefined;
       const level = levelOf(model);
       if (level === "off" || usedAutomatically(level)) return undefined;
-      return level === "account" ? "always" : null;
+      return providerKeptOut(model.provider, models, connectedProviders) ? "always" : null;
     },
-    [levelOf],
+    [levelOf, models, connectedProviders],
   );
 
   const writeSwitch = async (key: string, value: ChatModelSwitch): Promise<boolean> => {

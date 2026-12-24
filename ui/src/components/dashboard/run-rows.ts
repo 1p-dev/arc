@@ -16,6 +16,7 @@ import type { AutomationCard, AutomationKind, AutomationProgress } from "@/lib/a
 import { formatRuntime, looksLikeRawUuid } from "@/lib/automations";
 import { chatPathForSessionKey } from "@/lib/chat-routes";
 import { chatPreviewText } from "@/lib/chat-preview-text";
+import { lastPlainLine } from "@/lib/plain-line";
 import { isInternalPassthroughSession } from "@/lib/sidebarSessions";
 import type { AgentEntry } from "@/monitors/agents";
 
@@ -38,6 +39,8 @@ export interface LiveRun {
   progress?: AutomationProgress;
   /** Place in the turn queue, 1-based. */
   queuePosition?: number;
+  /** For an agent run: true once its first message read has answered. */
+  messageLoaded?: boolean;
   /** How to stop it from the row; absent when the row only opens. */
   stop?: { kind: "agent"; sessionKey: string } | { kind: "job"; jobId: string };
 }
@@ -145,9 +148,11 @@ export function liveRunFromConversation(conversation: ActiveAgentConversation, a
     || (agentName && !looksLikeRawUuid(agentName) ? agentName : undefined)
     || "Agent run";
   // The streaming reply is raw model output: thinking blocks, expression tags
-  // and NO_REPLY are stripped the way every chat preview strips them. The
-  // durable latest line already arrives clean.
-  const current = lastLine(chatPreviewText(conversation.liveText)) ?? lastLine(conversation.latestLine?.text);
+  // and NO_REPLY are stripped the way every chat preview strips them, then both
+  // sources are cleaned to plain words.
+  const current =
+    lastPlainLine(chatPreviewText(conversation.liveText)) ??
+    lastPlainLine(conversation.latestLine?.text);
   return {
     id: `agent:${conversation.sessionKey}`,
     kind: "agent",
@@ -157,6 +162,7 @@ export function liveRunFromConversation(conversation: ActiveAgentConversation, a
     phase: "running",
     startedAtMs: conversation.startedAt,
     progress: current ? { current } : undefined,
+    messageLoaded: conversation.previewLoaded === true,
     stop: { kind: "agent", sessionKey: conversation.sessionKey },
   };
 }
@@ -247,24 +253,24 @@ export function viewLiveRun(run: LiveRun, nowMs: number): RunView {
   const typicalMs = progress?.typicalMs;
   if (typicalMs && typicalMs > 0 && run.startedAtMs != null) {
     const elapsed = Math.max(0, nowMs - run.startedAtMs);
-    const usually = `Usually ${formatRuntime(typicalMs)}`;
+    const lastTime = `Last time ${formatRuntime(typicalMs)}`;
     if (elapsed < typicalMs) {
       const left = Math.max(1000, typicalMs - elapsed);
       return {
         tone: "running",
         bar: { shape: "fill", fraction: elapsed / typicalMs },
-        detail: detail ?? usually,
+        detail: detail ?? lastTime,
         status: `About ${formatRuntime(left)} left`,
       };
     }
-    return { tone: "running", bar: { shape: "overrun" }, detail: detail ?? usually, status: "Longer than usual" };
+    return { tone: "running", bar: { shape: "overrun" }, detail: detail ?? lastTime, status: "Longer than last time" };
   }
 
   const done = progress?.done;
   return {
     tone: "running",
     bar: { shape: "sweep" },
-    detail,
+    detail: detail ?? (run.kind === "agent" && run.messageLoaded ? "No message to show" : undefined),
     status: done && progress?.unit ? `${done} ${progress.unit} done` : "Working",
   };
 }

@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef } from "react";
 import { sourceRange } from "@/lib/reading-anchor/dom";
 import { lineRanges } from "@/lib/reading-anchor/source-text";
+import { cn } from "@/lib/utils";
+import { FILE_PAGE_MARGIN } from "./file-page-margin";
 
 /**
  * A text file with a range of lines highlighted and scrolled to: a search hit,
@@ -31,7 +33,7 @@ export default function LineHighlightView({
   }, [first, last, content]);
 
   return (
-    <div className="max-w-5xl mx-auto w-full px-6 py-8">
+    <div className={cn("w-full py-8", FILE_PAGE_MARGIN)}>
       <div className="bg-card border border-border rounded-xl shadow-sm overflow-hidden">
         <div className="flex items-center gap-2 px-4 py-2 border-b border-border text-xs text-muted-foreground">
           <span>

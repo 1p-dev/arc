@@ -201,8 +201,8 @@ describe("P4-2 Account Detail modal convergence, paidExtra Allow (D-1204), and r
 
     fireEvent.click(within(confirmDialog).getByRole("button", { name: /^Allow$/i }));
     await waitFor(() => {
-      expect(onSwitch).toHaveBeenCalledWith("chat", "routable");
-      expect(onSwitch).toHaveBeenCalledWith("image-description", "routable");
+      expect(onSwitch).toHaveBeenCalledWith("chat", "routable", "plan_can_cost_extra");
+      expect(onSwitch).toHaveBeenCalledWith("image-description", "routable", "plan_can_cost_extra");
     });
   });
 

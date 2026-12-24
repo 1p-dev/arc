@@ -350,7 +350,7 @@ describe("Accounts & Pools unplaced router accounts (T-1215)", () => {
       id: "g1",
       accountOrder: [G1_CLAUDE.id, UNPLACED_ROUTER_1.id],
     });
-    expect(state.toast.success).toHaveBeenCalledWith("Added alex@g1.example.com to G1");
+    expect(state.toast.success).toHaveBeenCalledWith("Added alex@g1.example.com to G1.");
     await screen.findByText("1 new router account is not in a pool yet, so no chat uses it.");
     expect(document.querySelector(`[data-unpooled-row="${UNPLACED_ROUTER_2.id}"]`)).not.toBeNull();
   });
@@ -370,7 +370,7 @@ describe("Accounts & Pools unplaced router accounts (T-1215)", () => {
     expect(document.querySelector(`[data-unpooled-row="${HELD_OUT_DIRECT.id}"]`)).not.toBeNull();
   });
 
-  it("shows busy saving state while pools.update is in flight and inline error on failure without losing the row", async () => {
+  it("hides the row while pools.update is in flight and restores it with an error notice if the save is refused", async () => {
     let resolveUpdate!: (value: { ok: boolean; error?: { message: string } }) => void;
     const pendingUpdate = new Promise<{ ok: boolean; error?: { message: string } }>((resolve) => {
       resolveUpdate = resolve;
@@ -394,18 +394,36 @@ describe("Accounts & Pools unplaced router accounts (T-1215)", () => {
     const addBtn = document.querySelector(`[data-unpooled-add="${UNPLACED_ROUTER_1.id}"]`) as HTMLButtonElement;
     fireEvent.click(addBtn);
 
+    // While saving: the row is gone optimistically and no error is shown.
     await waitFor(() => {
-      expect(addBtn.textContent).toBe("Adding…");
-      expect(addBtn.disabled).toBe(true);
+      expect(document.querySelector(`[data-unpooled-row="${UNPLACED_ROUTER_1.id}"]`)).toBeNull();
     });
+    expect(state.toast.error).not.toHaveBeenCalled();
 
+    // After the refused save: error names pool, account, and reason; row returns with Add disabled until a pool is picked again.
     resolveUpdate({ ok: false, error: { message: "Pool write refused by gateway." } });
 
-    const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain("Pool write refused by gateway.");
-    expect(document.querySelector(`[data-unpooled-row="${UNPLACED_ROUTER_1.id}"]`)).not.toBeNull();
-    expect(addBtn.textContent).toBe("Add");
-    expect(addBtn.disabled).toBe(false);
+    await waitFor(() => {
+      expect(state.toast.error).toHaveBeenCalledWith(
+        "Couldn't save G1 (Add alex@g1.example.com to G1): Pool write refused by gateway.",
+      );
+    });
+    const restoredRow = await waitFor(() => {
+      const row = document.querySelector(`[data-unpooled-row="${UNPLACED_ROUTER_1.id}"]`) as HTMLElement | null;
+      expect(row).not.toBeNull();
+      return row!;
+    });
+    const restoredAddBtn = restoredRow.querySelector(
+      `[data-unpooled-add="${UNPLACED_ROUTER_1.id}"]`,
+    ) as HTMLButtonElement;
+    expect(restoredAddBtn).not.toBeNull();
+    expect(restoredAddBtn.disabled).toBe(true);
+    expect(state.toast.success).not.toHaveBeenCalled();
+
+    // Choosing a pool again re-enables Add.
+    fireEvent.click(restoredRow.querySelector(`[data-unpooled-pool-picker="${UNPLACED_ROUTER_1.id}"]`) as HTMLButtonElement);
+    fireEvent.click(await screen.findByRole("option", { name: /G1/ }));
+    expect(restoredAddBtn.disabled).toBe(false);
   });
 
   it('marks unplaced accounts as "Not in any pool" in the pool Add account popover', async () => {

@@ -253,6 +253,7 @@ describe("useActiveAgentConversations", () => {
     // sessions.active has answered so conversations should already be populated.
     await waitFor(() => expect(result.current.conversations).toHaveLength(1));
     expect(result.current.loading).toBe(false);
+    expect(result.current.conversations[0]?.previewLoaded).toBe(false);
 
     // Rapid sessions.changed churn and another sessions.active refresh during
     // slow enrichment must neither starve nor drop the in-flight titles/previews.
@@ -268,7 +269,68 @@ describe("useActiveAgentConversations", () => {
     });
     await waitFor(() => expect(result.current.conversations[0]?.session?.title).toBe("Ops check desk"));
     expect(result.current.conversations[0]?.latestLine?.text).toBe("Running checks");
+    expect(result.current.conversations[0]?.previewLoaded).toBe(true);
     unmount();
+  });
+
+  it("keeps previewLoaded false when sessions.preview fails or returns a per-session error", async () => {
+    const failedRpc = new MockGatewayClient();
+    failedRpc.request.mockImplementation(async (method: string) => {
+      if (method === "sessions.active") {
+        return {
+          ok: true,
+          payload: {
+            runs: [{
+              sessionKey: "agent:writer:aa:launch",
+              sessionId: "s-1",
+              runId: "r-1",
+              agentId: "writer",
+              projectId: "project-one",
+              startedAt: 100,
+              origin: "chat",
+            }],
+          },
+        };
+      }
+      if (method === "session_index.list") return { ok: true, payload: { sessions: [] } };
+      if (method === "sessions.preview") return { ok: false, error: { message: "Preview failed" } };
+      return { ok: true, payload: {} };
+    });
+    const first = renderHook(() => useActiveAgentConversations(), { wrapper: wrapperFor(failedRpc) });
+    await waitFor(() => expect(first.result.current.conversations).toHaveLength(1));
+    await waitFor(() => expect(failedRpc.request).toHaveBeenCalledWith("sessions.preview", expect.anything()));
+    expect(first.result.current.conversations[0]?.previewLoaded).toBe(false);
+    first.unmount();
+
+    const perSessionError = new MockGatewayClient();
+    perSessionError.request.mockImplementation(async (method: string) => {
+      if (method === "sessions.active") {
+        return {
+          ok: true,
+          payload: {
+            runs: [{
+              sessionKey: "agent:writer:aa:launch",
+              sessionId: "s-1",
+              runId: "r-1",
+              agentId: "writer",
+              projectId: "project-one",
+              startedAt: 100,
+              origin: "chat",
+            }],
+          },
+        };
+      }
+      if (method === "session_index.list") return { ok: true, payload: { sessions: [] } };
+      if (method === "sessions.preview") {
+        return { ok: true, payload: { previews: [{ key: "agent:writer:aa:launch", status: "error", items: [] }] } };
+      }
+      return { ok: true, payload: {} };
+    });
+    const second = renderHook(() => useActiveAgentConversations(), { wrapper: wrapperFor(perSessionError) });
+    await waitFor(() => expect(second.result.current.conversations).toHaveLength(1));
+    await waitFor(() => expect(perSessionError.request).toHaveBeenCalledWith("sessions.preview", expect.anything()));
+    expect(second.result.current.conversations[0]?.previewLoaded).toBe(false);
+    second.unmount();
   });
 
   it("keeps loading true while connecting and preserves the last good list on a refresh error", async () => {

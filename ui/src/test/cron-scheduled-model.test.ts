@@ -149,10 +149,12 @@ describe("one state per job", () => {
   it("times a running job against its last run, as the Dashboard does", () => {
     const early = jobView(job("a", {}, { runningAtMs: NOW - 10_000, lastDurationMs: 40_000 }), NOW);
     expect(early.live?.bar).toEqual({ shape: "fill", fraction: 0.25 });
+    expect(early.detail).toBe("Last time 40s");
     expect(early.status).toBe("About 30s left");
     const late = jobView(job("a", {}, { runningAtMs: NOW - 60_000, lastDurationMs: 40_000 }), NOW);
     expect(late.live?.bar).toEqual({ shape: "overrun" });
-    expect(late.status).toBe("Longer than usual");
+    expect(late.detail).toBe("Last time 40s");
+    expect(late.status).toBe("Longer than last time");
     const first = jobView(job("a", {}, { runningAtMs: NOW - 5_000 }), NOW);
     expect(first.live?.bar).toEqual({ shape: "sweep" });
   });

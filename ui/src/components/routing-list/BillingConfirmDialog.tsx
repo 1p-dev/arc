@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -10,6 +11,8 @@ import {
 } from "@/components/ui/alert-dialog";
 import { BillingChip } from "./BillingChip";
 import type { BillingConfirmDialogProps } from "./types";
+
+const AUTO_OPEN_CONFIRM_DELAY_MS = 500;
 
 function usesLine(uses: BillingConfirmDialogProps["uses"]): string {
   return uses.map((use) => (use.count === undefined ? use.label : `${use.count} ${use.label}`)).join(", ");
@@ -29,15 +32,42 @@ export function BillingConfirmDialog({
   uses,
   confirmLabel = "Use it automatically",
   copy,
+  autoOpened = false,
   onConfirm,
 }: BillingConfirmDialogProps) {
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const [confirmBlocked, setConfirmBlocked] = useState(Boolean(open && autoOpened));
+
+  useEffect(() => {
+    if (!open || !autoOpened) {
+      setConfirmBlocked(false);
+      return;
+    }
+    setConfirmBlocked(true);
+    cancelRef.current?.focus();
+    const timer = window.setTimeout(() => setConfirmBlocked(false), AUTO_OPEN_CONFIRM_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [open, autoOpened]);
+
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent>
+      <AlertDialogContent
+        onOpenAutoFocus={(event) => {
+          if (autoOpened && cancelRef.current) {
+            event.preventDefault();
+            cancelRef.current.focus();
+          }
+        }}
+      >
         <AlertDialogHeader>
           <AlertDialogTitle>{copy?.title ?? "Let Player One use this by itself?"}</AlertDialogTitle>
           <AlertDialogDescription asChild>
             <div className="space-y-3 text-left">
+              {copy?.lead ? (
+                <p className="font-medium text-foreground" data-billing-lead>
+                  {copy.lead}
+                </p>
+              ) : null}
               <p>
                 {copy?.intro ??
                   (phrase === "plan_can_cost_extra"
@@ -53,8 +83,19 @@ export function BillingConfirmDialog({
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel>{copy?.cancelLabel ?? "Keep it for when I pick it"}</AlertDialogCancel>
-          <AlertDialogAction onClick={onConfirm}>{confirmLabel}</AlertDialogAction>
+          <AlertDialogCancel ref={cancelRef}>{copy?.cancelLabel ?? "Keep it for when I pick it"}</AlertDialogCancel>
+          <AlertDialogAction
+            disabled={confirmBlocked}
+            onClick={(event) => {
+              if (confirmBlocked) {
+                event.preventDefault();
+                return;
+              }
+              onConfirm();
+            }}
+          >
+            {confirmLabel}
+          </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

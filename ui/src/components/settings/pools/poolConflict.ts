@@ -3,10 +3,17 @@ import {
   type AccountPool,
   type AccountPoolPlacement,
   type AccountPoolStrategy,
+  type PoolAllowedHarnessesPolicy,
+  type PoolHarnessSignInRefView,
   type UpdateAccountPoolInput,
 } from "@/gateway/accountPools";
 import type { RoutingProfile } from "@/gateway/routingProfiles";
-import { poolHarnessLabel, summarizePoolPlacement, summarizePoolStrategy } from "@/lib/accountPoolDisplay";
+import {
+  poolHarnessLabel,
+  spliceReorderedAccountIds,
+  summarizePoolPlacement,
+  summarizePoolStrategy,
+} from "@/lib/accountPoolDisplay";
 import { ROUTING_KINDS, ROUTING_KIND_LABELS, type RoutingKind } from "@/lib/provider-kinds";
 import type { PoolAdvancedPatch } from "./PoolAdvancedSection";
 
@@ -29,6 +36,8 @@ export type PoolAttemptedEdit =
       targetId: string;
       fromIndex: number;
       toIndex: number;
+      /** Hidden IDs (such as routers or unknown IDs) that stay anchored at their original indices. */
+      hiddenIds?: readonly string[];
     }
   | {
       kind: "add-sign-in";
@@ -57,9 +66,24 @@ export type PoolConflictState = {
   poolId: string;
   beforePool: AccountPool;
   freshPool: AccountPool;
+  /** The change that was in flight when the server refused the save. */
   attempt: PoolAttemptedEdit;
+  /** All unsaved changes in order (the refused change(s) plus any queued changes waiting behind it). */
+  attempts?: PoolAttemptedEdit[];
   serverMessage: string;
 };
+
+export function conflictAttempts(conflict: Pick<PoolConflictState, "attempt" | "attempts">): PoolAttemptedEdit[] {
+  return conflict.attempts && conflict.attempts.length > 0 ? [...conflict.attempts] : [conflict.attempt];
+}
+
+export function isAllowedHarnessesAttempt(attempt: PoolAttemptedEdit): boolean {
+  return (
+    attempt.kind === "allowed-harnesses-toggle" ||
+    attempt.kind === "allowed-harnesses-reset" ||
+    attempt.kind === "allowed-harnesses-set"
+  );
+}
 
 export type PoolConflictFormatContext = {
   profiles: readonly Pick<RoutingProfile, "id" | "label">[];
@@ -78,6 +102,8 @@ export type PoolRedoPlan =
   | {
       canRedo: false;
       reason: string;
+      /** True when the pool is already in the requested state, so a queue can skip it quietly. */
+      alreadySatisfied?: boolean;
     };
 
 function formatNameList(items: readonly string[]): string {
@@ -319,6 +345,201 @@ export function buildAllowedHarnessesAttempt(pool: AccountPool, next: string[] |
   return { kind: "allowed-harnesses-set", harnesses: [...next] };
 }
 
+/** Plain-English summary of one or more unsaved changes (for error and post-unmount notices). */
+export function describeUnsavedAttempts(
+  attempts: readonly PoolAttemptedEdit[],
+  poolName: string,
+  ctx: Pick<PoolConflictFormatContext, "profiles">,
+): string {
+  const parts = attempts
+    .map((attempt) => describeAttemptedEdit(attempt, poolName, ctx).replace(/\.$/, ""))
+    .filter((text) => text.length > 0);
+  return formatNameList(parts);
+}
+
+function sameDisabledKinds(
+  a: Partial<Record<RoutingKind, true>> | undefined,
+  b: Partial<Record<RoutingKind, true>> | undefined,
+): boolean {
+  const recA = a ?? {};
+  const recB = b ?? {};
+  return ROUTING_KINDS.every((kind) => (recA[kind] === true) === (recB[kind] === true));
+}
+
+function computeReorderedAccountOrder(
+  freshOrder: readonly string[],
+  attempt: Extract<PoolAttemptedEdit, { kind: "reorder" }>,
+): string[] | null {
+  if (!freshOrder.includes(attempt.movedId)) return null;
+  const hiddenSet = new Set(attempt.hiddenIds ?? []);
+  const movable = hiddenSet.size > 0 ? freshOrder.filter((id) => !hiddenSet.has(id)) : [...freshOrder];
+  if (!movable.includes(attempt.movedId)) return null;
+  const withoutMoved = movable.filter((id) => id !== attempt.movedId);
+  const targetIndex = withoutMoved.indexOf(attempt.targetId);
+  let insertAt: number;
+  if (targetIndex !== -1) {
+    // Dragging earlier places before the target; dragging later places after the target.
+    insertAt = attempt.fromIndex > attempt.toIndex ? targetIndex : targetIndex + 1;
+  } else {
+    insertAt = Math.max(0, Math.min(attempt.toIndex, withoutMoved.length));
+  }
+  const reorderedMovable = [...withoutMoved.slice(0, insertAt), attempt.movedId, ...withoutMoved.slice(insertAt)];
+  return hiddenSet.size > 0 ? spliceReorderedAccountIds(freshOrder, reorderedMovable) : reorderedMovable;
+}
+
+/**
+ * Apply a single attempted edit to a pool snapshot for immediate optimistic UI
+ * display and multi-change Redo simulation.
+ */
+export function applyAttemptToPool(
+  pool: AccountPool,
+  attempt: PoolAttemptedEdit,
+  lookup?: { signInFor?: (profileId: string) => PoolHarnessSignInRefView | undefined },
+): AccountPool {
+  switch (attempt.kind) {
+    case "advanced": {
+      if (attempt.toggledKind) {
+        const nextDisabled: Partial<Record<RoutingKind, true>> = { ...pool.disabledKinds };
+        if (attempt.toggledKind.enabled) delete nextDisabled[attempt.toggledKind.kind];
+        else nextDisabled[attempt.toggledKind.kind] = true;
+        return {
+          ...pool,
+          disabledKinds: Object.keys(nextDisabled).length > 0 ? nextDisabled : undefined,
+        };
+      }
+      const next: AccountPool = { ...pool };
+      if (attempt.patch.name !== undefined) next.name = attempt.patch.name;
+      if (attempt.patch.strategy !== undefined) next.strategy = attempt.patch.strategy;
+      if (attempt.patch.placement !== undefined) next.placement = attempt.patch.placement ?? undefined;
+      if (attempt.patch.disabledKinds !== undefined) {
+        const cleaned: Partial<Record<RoutingKind, true>> = {};
+        for (const kind of ROUTING_KINDS) {
+          if (attempt.patch.disabledKinds[kind] === true) cleaned[kind] = true;
+        }
+        next.disabledKinds = Object.keys(cleaned).length > 0 ? cleaned : undefined;
+      }
+      return next;
+    }
+
+    case "add-account": {
+      if (pool.accountOrder.includes(attempt.accountId)) return pool;
+      return {
+        ...pool,
+        accountOrder: [...pool.accountOrder, attempt.accountId],
+        accountCount: pool.accountCount + 1,
+      };
+    }
+
+    case "reorder": {
+      const nextOrder = computeReorderedAccountOrder(pool.accountOrder, attempt);
+      if (!nextOrder) return pool;
+      return { ...pool, accountOrder: nextOrder };
+    }
+
+    case "add-sign-in": {
+      const current = pool.harnessSignIns ?? [];
+      if (current.some((entry) => entry.profileId === attempt.profileId)) return pool;
+      const entry: PoolHarnessSignInRefView = lookup?.signInFor?.(attempt.profileId) ?? {
+        profileId: attempt.profileId,
+        provider: "",
+        nodeId: "",
+        status: "signed-in",
+        available: true,
+      };
+      return { ...pool, harnessSignIns: [...current, entry] };
+    }
+
+    case "remove-sign-in": {
+      const current = pool.harnessSignIns ?? [];
+      if (!current.some((entry) => entry.profileId === attempt.profileId)) return pool;
+      return {
+        ...pool,
+        harnessSignIns: current.filter((entry) => entry.profileId !== attempt.profileId),
+      };
+    }
+
+    case "allowed-harnesses-reset":
+      return { ...pool, allowedHarnessesPolicy: { mode: "all-compatible" } };
+
+    case "allowed-harnesses-toggle": {
+      if (pool.allowedHarnessesPolicy?.mode === "invalid") return pool;
+      const allIds = allowedHarnessesIdsFor(pool);
+      if (!allIds.includes(attempt.harnessId)) allIds.push(attempt.harnessId);
+      const currentSet = allowedHarnessesSetFor(pool) ?? new Set(allIds);
+      const nextSet = new Set(currentSet);
+      if (attempt.enabled) nextSet.add(attempt.harnessId);
+      else nextSet.delete(attempt.harnessId);
+      if (nextSet.size === 0) return pool;
+      const allEnabled = allIds.every((id) => nextSet.has(id));
+      return {
+        ...pool,
+        allowedHarnessesPolicy: allEnabled
+          ? { mode: "all-compatible" }
+          : { mode: "restricted", harnesses: allIds.filter((id) => nextSet.has(id)) },
+      };
+    }
+
+    case "allowed-harnesses-set": {
+      if (attempt.harnesses.length === 0) return pool;
+      const allIds = allowedHarnessesIdsFor(pool);
+      for (const id of attempt.harnesses) {
+        if (!allIds.includes(id)) allIds.push(id);
+      }
+      const nextSet = new Set(attempt.harnesses);
+      const allEnabled = allIds.every((id) => nextSet.has(id));
+      return {
+        ...pool,
+        allowedHarnessesPolicy: allEnabled
+          ? { mode: "all-compatible" }
+          : { mode: "restricted", harnesses: [...attempt.harnesses] },
+      };
+    }
+  }
+}
+
+export type ConflictRedoEvaluation = {
+  applicableCount: number;
+  blockedReasons: string[];
+  alreadyDoneReasons: string[];
+};
+
+/**
+ * Simulate applying every unsaved change in order onto `freshPool` so the
+ * conflict banner can tell whether Redo has anything to save and name any
+ * change that can no longer be applied.
+ */
+export function evaluateConflictRedo(
+  freshPool: AccountPool,
+  attempts: readonly PoolAttemptedEdit[],
+): ConflictRedoEvaluation {
+  let simPool = freshPool;
+  let applicableCount = 0;
+  const blockedReasons: string[] = [];
+  const alreadyDoneReasons: string[] = [];
+  const seenBlocked = new Set<string>();
+  const seenAlready = new Set<string>();
+
+  for (const attempt of attempts) {
+    const plan = planRedoOnFreshPool(simPool, attempt);
+    if (plan.canRedo) {
+      applicableCount += 1;
+      simPool = applyAttemptToPool(simPool, attempt);
+    } else if (plan.canRedo === false) {
+      if (plan.alreadySatisfied) {
+        if (!seenAlready.has(plan.reason)) {
+          seenAlready.add(plan.reason);
+          alreadyDoneReasons.push(plan.reason);
+        }
+      } else if (!seenBlocked.has(plan.reason)) {
+        seenBlocked.add(plan.reason);
+        blockedReasons.push(plan.reason);
+      }
+    }
+  }
+
+  return { applicableCount, blockedReasons, alreadyDoneReasons };
+}
+
 /**
  * Build the one-click Redo `pools.update` payload on top of `freshPool`,
  * carrying `freshPool.revision` as `expectedRevision` and preserving any
@@ -340,6 +561,16 @@ export function planRedoOnFreshPool(freshPool: AccountPool, attempt: PoolAttempt
   switch (attempt.kind) {
     case "advanced": {
       if (attempt.toggledKind) {
+        const currentlyOff = freshPool.disabledKinds?.[attempt.toggledKind.kind] === true;
+        const wantOff = !attempt.toggledKind.enabled;
+        if (currentlyOff === wantOff) {
+          const label = ROUTING_KIND_LABELS[attempt.toggledKind.kind];
+          return {
+            canRedo: false,
+            alreadySatisfied: true,
+            reason: `${label} is already ${attempt.toggledKind.enabled ? "on" : "off"} in ${freshPool.name}.`,
+          };
+        }
         const nextDisabled: Partial<Record<RoutingKind, true>> = {
           ...freshPool.disabledKinds,
         };
@@ -351,10 +582,30 @@ export function planRedoOnFreshPool(freshPool: AccountPool, attempt: PoolAttempt
           successMessage: `Saved ${freshPool.name}.`,
         };
       }
+      const patch = attempt.patch;
+      const nameMatches = patch.name === undefined || freshPool.name === patch.name;
+      const strategyMatches = patch.strategy === undefined || sameStrategy(freshPool.strategy, patch.strategy);
+      const placementMatches =
+        patch.placement === undefined || (freshPool.placement ?? null) === (patch.placement ?? null);
+      const disabledMatches =
+        patch.disabledKinds === undefined || sameDisabledKinds(freshPool.disabledKinds, patch.disabledKinds);
+      if (nameMatches && strategyMatches && placementMatches && disabledMatches) {
+        const reason =
+          patch.name !== undefined
+            ? `Pool is already named "${freshPool.name}".`
+            : patch.placement !== undefined
+              ? `Account placement is already ${placementLabel(patch.placement)} on ${freshPool.name}.`
+              : `${freshPool.name} already has that setting.`;
+        return {
+          canRedo: false,
+          alreadySatisfied: true,
+          reason,
+        };
+      }
       return {
         canRedo: true,
-        input: { ...base, ...attempt.patch },
-        successMessage: `Saved ${attempt.patch.name ?? freshPool.name}.`,
+        input: { ...base, ...patch },
+        successMessage: `Saved ${patch.name ?? freshPool.name}.`,
       };
     }
 
@@ -362,6 +613,7 @@ export function planRedoOnFreshPool(freshPool: AccountPool, attempt: PoolAttempt
       if (freshPool.accountOrder.includes(attempt.accountId)) {
         return {
           canRedo: false,
+          alreadySatisfied: true,
           reason: `${attempt.accountLabel} is already in ${freshPool.name}.`,
         };
       }
@@ -378,25 +630,17 @@ export function planRedoOnFreshPool(freshPool: AccountPool, attempt: PoolAttempt
 
     case "reorder": {
       const freshOrder = freshPool.accountOrder;
-      if (!freshOrder.includes(attempt.movedId)) {
+      const nextOrder = computeReorderedAccountOrder(freshOrder, attempt);
+      if (!nextOrder) {
         return {
           canRedo: false,
           reason: `${attempt.movedLabel} is no longer in ${freshPool.name}, so that move can't be redone.`,
         };
       }
-      const withoutMoved = freshOrder.filter((id) => id !== attempt.movedId);
-      const targetIndex = withoutMoved.indexOf(attempt.targetId);
-      let insertAt: number;
-      if (targetIndex !== -1) {
-        // Dragging earlier places before the target; dragging later places after the target.
-        insertAt = attempt.fromIndex > attempt.toIndex ? targetIndex : targetIndex + 1;
-      } else {
-        insertAt = Math.max(0, Math.min(attempt.toIndex, withoutMoved.length));
-      }
-      const nextOrder = [...withoutMoved.slice(0, insertAt), attempt.movedId, ...withoutMoved.slice(insertAt)];
       if (sameStringArray(nextOrder, freshOrder)) {
         return {
           canRedo: false,
+          alreadySatisfied: true,
           reason: `${attempt.movedLabel} is already in that position in ${freshPool.name}.`,
         };
       }
@@ -415,6 +659,7 @@ export function planRedoOnFreshPool(freshPool: AccountPool, attempt: PoolAttempt
       if (currentRefs.includes(attempt.profileId)) {
         return {
           canRedo: false,
+          alreadySatisfied: true,
           reason: `${attempt.label} is already in ${freshPool.name}.`,
         };
       }
@@ -451,6 +696,7 @@ export function planRedoOnFreshPool(freshPool: AccountPool, attempt: PoolAttempt
       if (freshPool.allowedHarnessesPolicy?.mode === "all-compatible") {
         return {
           canRedo: false,
+          alreadySatisfied: true,
           reason: `${freshPool.name} already allows all compatible harnesses.`,
         };
       }
@@ -485,6 +731,7 @@ export function planRedoOnFreshPool(freshPool: AccountPool, attempt: PoolAttempt
       if (nextSet.size === currentSet.size && [...nextSet].every((id) => currentSet.has(id))) {
         return {
           canRedo: false,
+          alreadySatisfied: true,
           reason: `${harnessLabel} is already ${attempt.enabled ? "allowed" : "blocked"} in ${freshPool.name}.`,
         };
       }
@@ -501,12 +748,34 @@ export function planRedoOnFreshPool(freshPool: AccountPool, attempt: PoolAttempt
       };
     }
 
-    case "allowed-harnesses-set":
+    case "allowed-harnesses-set": {
+      if (attempt.harnesses.length === 0) {
+        return {
+          canRedo: false,
+          reason: `At least one harness must stay allowed in ${freshPool.name}.`,
+        };
+      }
+      const allIds = allowedHarnessesIdsFor(freshPool);
+      const nextSet = new Set(attempt.harnesses);
+      const allEnabled = allIds.every((id) => nextSet.has(id));
+      const targetPolicy: PoolAllowedHarnessesPolicy = allEnabled
+        ? { mode: "all-compatible" }
+        : { mode: "restricted", harnesses: [...attempt.harnesses] };
+      if (sameAllowedPolicy(freshPool, { ...freshPool, allowedHarnessesPolicy: targetPolicy })) {
+        return {
+          canRedo: false,
+          alreadySatisfied: true,
+          reason: `Allowed harnesses for ${freshPool.name} already match that choice.`,
+        };
+      }
       return {
         canRedo: true,
-        input: { ...base, allowedHarnesses: [...attempt.harnesses] },
-        successMessage: `Updated allowed harnesses for ${freshPool.name}.`,
+        input: { ...base, allowedHarnesses: allEnabled ? null : [...attempt.harnesses] },
+        successMessage: allEnabled
+          ? `Allowed all compatible harnesses in ${freshPool.name}.`
+          : `Updated allowed harnesses for ${freshPool.name}.`,
       };
+    }
   }
 }
 

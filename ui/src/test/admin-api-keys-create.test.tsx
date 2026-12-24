@@ -41,6 +41,8 @@ const TOKEN = "ek_live_abc123def456ghi789";
 const state = vi.hoisted(() => ({
   keys: [] as Array<Record<string, unknown>>,
   pools: [] as Array<Record<string, unknown>>,
+  poolsListHandler: null as null | (() => Promise<{ ok: boolean; payload?: unknown; error?: { message: string } }>),
+  listeners: new Map<string, Set<() => void>>(),
   models: [] as Array<{ id: string; provider: string; name: string }>,
   createResponse: null as { ok: boolean; payload?: unknown; error?: { message: string } } | null,
   createParams: null as Record<string, unknown> | null,
@@ -68,6 +70,9 @@ vi.mock("@/gateway/hooks", () => {
     request: vi.fn(async (method: string, params: Record<string, unknown>) => {
       if (method === "apikeys.list") return { ok: true, payload: { keys: state.keys } };
       if (method === "pools.list") {
+        if (state.poolsListHandler) {
+          return state.poolsListHandler();
+        }
         return {
           ok: true,
           payload: {
@@ -115,7 +120,14 @@ vi.mock("@/gateway/hooks", () => {
       }
       return { ok: true, payload: {} };
     }),
-    on: () => () => undefined,
+    on: (event: string, cb: () => void) => {
+      const set = state.listeners.get(event) ?? new Set();
+      set.add(cb);
+      state.listeners.set(event, set);
+      return () => {
+        set.delete(cb);
+      };
+    },
   };
   return {
     useGateway: () => client,
@@ -175,6 +187,8 @@ async function createKey(name = "Partner app") {
 beforeEach(() => {
   state.keys = [];
   state.pools = [];
+  state.poolsListHandler = null;
+  state.listeners.clear();
   state.models = [];
   state.createParams = null;
   state.updateCalls = [];
@@ -441,5 +455,175 @@ describe("Admin > API keys: pool binding and allowed models", () => {
     fireEvent.click(within(deletedRow).getByRole("button", { name: "Settings for Client demo runner" }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText(/the pool this key was bound to was deleted/i)).toBeTruthy();
+  });
+
+  it("shows no deleted warning while pools are loading, and disables the pool field in Settings and Create", async () => {
+    let resolvePools: ((value: { ok: boolean; payload?: unknown }) => void) | null = null;
+    state.poolsListHandler = () =>
+      new Promise((resolve) => {
+        resolvePools = resolve;
+      });
+    state.models = MODELS;
+    state.keys = [
+      record({
+        id: "ak_1p",
+        name: "1p-only backend",
+        poolId: "pool-1p",
+        allowedModels: ["anthropic/claude-sonnet-4-5"],
+      }),
+    ];
+
+    render(
+      <MemoryRouter>
+        <ApiKeys />
+      </MemoryRouter>,
+    );
+
+    const row = (await screen.findByText("1p-only backend")).closest("article") as HTMLElement;
+    expect(within(row).queryByText("Blocked: pool deleted")).toBeNull();
+    expect(within(row).queryByText("Pool not loaded")).toBeNull();
+    expect(row.querySelector("[data-key-pool-deleted]")).toBeNull();
+    expect(row.querySelector("[data-key-pool-unavailable]")).toBeNull();
+    expect(within(row).getByText("anthropic/claude-sonnet-4-5")).toBeTruthy();
+    expect(row.textContent).not.toContain("pool-1p");
+
+    // Settings dialog: pool field disabled, shows "Loading account pools…", no notice, no raw id.
+    fireEvent.click(within(row).getByRole("button", { name: "Settings for 1p-only backend" }));
+    const settingsDialog = await screen.findByRole("dialog");
+    const settingsField = within(settingsDialog).getByRole("button", {
+      name: /account pool for this key: loading account pools/i,
+    }) as HTMLButtonElement;
+    expect(settingsField.disabled).toBe(true);
+    expect(settingsField.textContent).toContain("Loading account pools…");
+    expect(settingsDialog.textContent).not.toContain("pool-1p");
+    expect(settingsDialog.querySelector("[data-api-key-pool-deleted-notice]")).toBeNull();
+    expect(settingsDialog.querySelector("[data-api-key-pool-unavailable-notice]")).toBeNull();
+    fireEvent.click(within(settingsDialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    // Create dialog: pool field disabled, shows "Loading account pools…", no notice.
+    fireEvent.click(screen.getByRole("button", { name: /new api key/i }));
+    const createDialog = await screen.findByRole("dialog");
+    const createField = within(createDialog).getByRole("button", {
+      name: /account pool for this key: loading account pools/i,
+    }) as HTMLButtonElement;
+    expect(createField.disabled).toBe(true);
+    expect(createField.textContent).toContain("Loading account pools…");
+    expect(createDialog.querySelector("[data-api-key-pool-unavailable-notice]")).toBeNull();
+
+    // Resolve the pending pools request to clean up cleanly.
+    resolvePools?.({ ok: true, payload: { pools: MULTI_POOLS, defaultPoolId: "default", agentPools: {} } });
+  });
+
+  it("shows Pool not loaded when the pools list fails, keeps expired/unbound rows intact, disables pool fields, and saves model changes without poolId", async () => {
+    const FAILED_SENTENCE =
+      "The account pools couldn't be loaded, so this key's pool can't be shown. Reload the page to try again.";
+    state.poolsListHandler = async () => ({ ok: false, error: { message: "pool store unavailable" } });
+    state.models = MODELS;
+    state.keys = [
+      record({
+        id: "ak_1p",
+        name: "1p-only backend",
+        poolId: "pool-1p",
+        allowedModels: ["anthropic/claude-sonnet-4-5"],
+      }),
+      record({
+        id: "ak_expired",
+        name: "Expired bound key",
+        poolId: "pool-1p",
+        expiresAt: Date.now() - 60_000,
+      }),
+      record({
+        id: "ak_unbound",
+        name: "Unbound helper",
+        poolId: null,
+        allowedModels: null,
+      }),
+    ];
+
+    render(
+      <MemoryRouter>
+        <ApiKeys />
+      </MemoryRouter>,
+    );
+
+    const row = (await screen.findByText("1p-only backend")).closest("article") as HTMLElement;
+    await waitFor(() => expect(within(row).getByText("Pool not loaded")).toBeTruthy());
+    expect(within(row).getByText(FAILED_SENTENCE)).toBeTruthy();
+    expect(within(row).queryByText("Blocked: pool deleted")).toBeNull();
+    expect(within(row).getByText("anthropic/claude-sonnet-4-5")).toBeTruthy();
+
+    // Expired key keeps its own tag; unbound key shows none of the pool failure copy.
+    const expiredRow = screen.getByText("Expired bound key").closest("article") as HTMLElement;
+    expect(within(expiredRow).getByText("Expired")).toBeTruthy();
+    expect(within(expiredRow).queryByText("Pool not loaded")).toBeNull();
+    const unboundRow = screen.getByText("Unbound helper").closest("article") as HTMLElement;
+    expect(within(unboundRow).queryByText("Pool not loaded")).toBeNull();
+    expect(unboundRow.textContent).not.toContain(FAILED_SENTENCE);
+
+    // Create dialog disables the pool field and shows "Pool not loaded".
+    fireEvent.click(screen.getByRole("button", { name: /new api key/i }));
+    const createDialog = await screen.findByRole("dialog");
+    const createField = within(createDialog).getByRole("button", {
+      name: /account pool for this key: pool not loaded/i,
+    }) as HTMLButtonElement;
+    expect(createField.disabled).toBe(true);
+    expect(within(createDialog).getByText(FAILED_SENTENCE)).toBeTruthy();
+    fireEvent.click(within(createDialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    // Settings dialog disables the pool field, shows the cleared notice, and saving allowed models omits poolId.
+    fireEvent.click(within(row).getByRole("button", { name: "Settings for 1p-only backend" }));
+    const settingsDialog = await screen.findByRole("dialog");
+    const settingsField = within(settingsDialog).getByRole("button", {
+      name: /account pool for this key: pool not loaded/i,
+    }) as HTMLButtonElement;
+    expect(settingsField.disabled).toBe(true);
+    expect(settingsDialog.textContent).not.toContain("pool-1p");
+    expect(within(settingsDialog).getByText(FAILED_SENTENCE)).toBeTruthy();
+    expect(settingsDialog.querySelector("[data-api-key-pool-deleted-notice]")).toBeNull();
+
+    fireEvent.click(within(settingsDialog).getByRole("button", { name: /allowed models/i }));
+    fireEvent.click(await screen.findByRole("option", { name: /gpt-5 mini/i }));
+    fireEvent.click(within(settingsDialog).getByRole("button", { name: /^save changes$/i }));
+
+    await waitFor(() => expect(state.updateCalls).toHaveLength(1));
+    expect(state.updateCalls[0]).toEqual({
+      id: "ak_1p",
+      allowedModels: ["anthropic/claude-sonnet-4-5", "openai/gpt-5-mini"],
+    });
+    expect("poolId" in state.updateCalls[0]).toBe(false);
+  });
+
+  it("keeps showing the pool name after a failed refresh following a good load", async () => {
+    let failRefresh = false;
+    state.poolsListHandler = async () =>
+      failRefresh
+        ? { ok: false, error: { message: "transient refresh failure" } }
+        : { ok: true, payload: { pools: MULTI_POOLS, defaultPoolId: "default", agentPools: {} } };
+    state.keys = [
+      record({
+        id: "ak_1p",
+        name: "1p-only backend",
+        poolId: "pool-1p",
+        allowedModels: null,
+      }),
+    ];
+
+    render(
+      <MemoryRouter>
+        <ApiKeys />
+      </MemoryRouter>,
+    );
+
+    const row = (await screen.findByText("1p-only backend")).closest("article") as HTMLElement;
+    await waitFor(() => expect(within(row).getByText("1p")).toBeTruthy());
+
+    // Trigger a refresh that fails: earlier pool list stays in hand, so "1p" stays shown.
+    failRefresh = true;
+    for (const cb of state.listeners.get("config.changed") ?? []) cb();
+    await waitFor(() => expect(within(row).getByText("1p")).toBeTruthy());
+    expect(within(row).queryByText("Pool not loaded")).toBeNull();
+    expect(within(row).queryByText("Blocked: pool deleted")).toBeNull();
   });
 });

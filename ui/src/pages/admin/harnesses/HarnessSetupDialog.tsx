@@ -309,7 +309,7 @@ export function HarnessSetupDialog({
                       value={homeName}
                       disabled={submitting}
                       onChange={(e) => setHomeName(e.target.value.toLowerCase())}
-                      placeholder="e.g. agy-d3"
+                      placeholder="e.g. work-account"
                       aria-invalid={!homeNameValid}
                       className="h-9 text-sm [@media(pointer:coarse)]:min-h-11"
                       data-setup-home-input

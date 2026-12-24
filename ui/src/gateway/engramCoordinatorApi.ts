@@ -65,6 +65,14 @@ export type EngramMemorySpaceSnapshot = {
   queueStatus: "queued" | "launching" | "running" | null;
 };
 
+/** A Memory Space check that last failed (`EngramInventoryCheck`, runtime/src/engram/types.ts). */
+export type EngramInventoryCheck = {
+  /** `slow`: it only took too long, for less than an hour so far. `failing`: any other failure, or an hour of them. */
+  state: "slow" | "failing";
+  nextTryAt: number | null;
+  running: boolean;
+};
+
 export type EngramDispatchPause = {
   paused: boolean;
   code:
@@ -79,6 +87,8 @@ export type EngramDispatchPause = {
     | "runtime_unavailable"
     | null;
   reason: string | null;
+  /** Set only while a failed Memory Space check is what pauses sleep, not the runtime itself. */
+  check?: EngramInventoryCheck;
 };
 
 export type EngramPage<T> = {

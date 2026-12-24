@@ -1,8 +1,8 @@
 /** @vitest-environment jsdom */
 
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { EngramCoordinatorSnapshot } from "@/gateway/engramCoordinatorApi";
 
@@ -71,6 +71,10 @@ describe("EngramCoordinatorAlert", () => {
     state.error = null;
   });
 
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("stays hidden while the coordinator is healthy", () => {
     const { container } = render(<MemoryRouter><EngramCoordinatorAlert /></MemoryRouter>);
     expect(container).toBeEmptyDOMElement();
@@ -115,13 +119,110 @@ describe("EngramCoordinatorAlert", () => {
       .toHaveTextContent("Engram is in safety cooldown");
   });
 
-  it("surfaces a runtime-unavailable pause and its inventory failure reason", () => {
+  const REASON = "Engram Memory Space inventory scan failed: provider registry unavailable.";
+  // 02:54 in the reader's own zone and clock, whatever they are.
+  const NOW = Date.parse("2026-12-22T01:52:00.000Z");
+  const NEXT = NOW + 2 * 60_000;
+  const clock = (at: number) => new Intl.DateTimeFormat(undefined, { timeStyle: "short" }).format(at);
+
+  function failedCheck(check: Partial<NonNullable<EngramCoordinatorSnapshot["pause"]["check"]>>) {
+    vi.useFakeTimers({ now: NOW });
     state.data = {
       ...snapshot(),
       pause: {
         paused: true,
         code: "runtime_unavailable",
-        reason: "Engram Memory Space inventory scan failed: provider registry unavailable.",
+        reason: REASON,
+        check: { state: "slow", nextTryAt: NEXT, running: false, ...check },
+      },
+    };
+    return render(<MemoryRouter><EngramCoordinatorAlert /></MemoryRouter>);
+  }
+
+  it.each([
+    [
+      "a slow check",
+      {},
+      "Arc's memory check is running late",
+      `Checking your Memory Spaces took too long. Arc will try again at ${clock(NEXT)}. New memory sleep runs wait until the check succeeds. Memory search doesn't use this check.`,
+      false,
+    ],
+    [
+      "another failure, or an hour of them",
+      { state: "failing" as const },
+      "Arc can't check your Memory Spaces",
+      `New memory sleep runs are paused, and Arc keeps trying. Next try at ${clock(NEXT)}. Memory search doesn't use this check.`,
+      true,
+    ],
+    [
+      "no next try set",
+      { nextTryAt: null },
+      "Arc's memory check is running late",
+      "Checking your Memory Spaces took too long. New memory sleep runs wait until the check succeeds. Memory search doesn't use this check.",
+      false,
+    ],
+    [
+      "another failure with no next try set",
+      { state: "failing" as const, nextTryAt: null },
+      "Arc can't check your Memory Spaces",
+      "New memory sleep runs are paused. Memory search doesn't use this check.",
+      true,
+    ],
+    [
+      "another failure with no next try set and a try under way",
+      { state: "failing" as const, nextTryAt: null, running: true },
+      "Arc can't check your Memory Spaces",
+      "New memory sleep runs are paused, and Arc keeps trying. Arc is checking again now. Memory search doesn't use this check.",
+      true,
+    ],
+    [
+      "a next try whose time has passed",
+      { state: "failing" as const, nextTryAt: NOW - 1 },
+      "Arc can't check your Memory Spaces",
+      "New memory sleep runs are paused, and Arc keeps trying. Memory search doesn't use this check.",
+      true,
+    ],
+    [
+      "a try under way",
+      { running: true },
+      "Arc's memory check is running late",
+      "Checking your Memory Spaces took too long. Arc is checking again now. New memory sleep runs wait until the check succeeds. Memory search doesn't use this check.",
+      false,
+    ],
+  ])("says what is true of %s", (_case, check, title, text, showsError) => {
+    failedCheck(check);
+
+    const card = screen.getByRole("alert", { name: "Engram coordinator status" });
+    expect(card).toHaveTextContent(title);
+    expect(card).not.toHaveTextContent("Engram runtime is unavailable");
+    expect(screen.getByText(text)).toBeInTheDocument();
+    expect(screen.queryAllByText(REASON)).toHaveLength(showsError ? 1 : 0);
+  });
+
+  it("drops the time when it passes with nothing new from the runtime", () => {
+    failedCheck({});
+    expect(screen.getByText(/Arc will try again at/)).toBeInTheDocument();
+    act(() => {
+      vi.advanceTimersByTime(3 * 60_000);
+    });
+    expect(screen.queryByText(/Arc will try again at/)).toBeNull();
+    expect(screen.getByText(/New memory sleep runs wait/)).toBeInTheDocument();
+  });
+
+  it("clears after a check succeeds", () => {
+    const { rerender, container } = failedCheck({});
+    state.data = snapshot();
+    rerender(<MemoryRouter><EngramCoordinatorAlert /></MemoryRouter>);
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it("says the runtime is unavailable when Engram itself cannot run, with its reason", () => {
+    state.data = {
+      ...snapshot(),
+      pause: {
+        paused: true,
+        code: "runtime_unavailable",
+        reason: "Engram runtime is unavailable: no adapter is registered.",
       },
     };
     render(<MemoryRouter><EngramCoordinatorAlert /></MemoryRouter>);
@@ -131,7 +232,7 @@ describe("EngramCoordinatorAlert", () => {
     );
     expect(
       screen.getByText(
-        "Engram Memory Space inventory scan failed: provider registry unavailable.",
+        "Engram runtime is unavailable: no adapter is registered.",
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole("link")).toHaveAttribute("href", "/admin/engram");

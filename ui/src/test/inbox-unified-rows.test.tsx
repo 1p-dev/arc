@@ -45,7 +45,16 @@ vi.mock("@/gateway/execApprovals", async (importOriginal) => ({
 
 vi.mock("@/monitors/hooks", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/monitors/hooks")>()),
-  useAgentsMonitor: () => ({ data: { agents: [{ id: "ready", name: "Ready" }] }, loading: false, error: null }),
+  useAgentsMonitor: () => ({
+    data: {
+      agents: [
+        { id: "ready", name: "Ready" },
+        { id: "planner", name: "Lumi", identity: { avatarUrl: "https://example.test/lumi.png" } },
+      ],
+    },
+    loading: false,
+    error: null,
+  }),
 }));
 
 vi.mock("@/gateway/jobsApi", async (importOriginal) => ({
@@ -433,6 +442,42 @@ describe("A row reads on its own", () => {
     openPanel();
     expect(within(row("entry:working") as HTMLElement).getByText("You replied · working").getAttribute("data-inbox-state")).toBe("working");
     expect(within(row("entry:answered-back") as HTMLElement).getByText("New reply").getAttribute("data-inbox-state")).toBe("new");
+  });
+
+  it("draws the sender mark consistently in the list: letter for Arc and flows, picture for a roster agent", () => {
+    setInboxEntries([
+      entry("arc-system", { question: "Switch your default model?", source: { kind: "agent", agentId: "system" } }),
+      entry("flow-plain", {
+        question: "Approve invoice?",
+        source: { kind: "flow", runId: "r-1", dispatchId: "d-1", stepName: "approve", flowName: "Invoice approval" },
+      }),
+      entry("flow-owned", {
+        question: "Approve deploy?",
+        source: { kind: "flow", runId: "r-2", dispatchId: "d-2", stepName: "approve", flowName: "Deploy gate", ownerAgentId: "planner" },
+      }),
+      entry("roster-agent", { question: "Merge the fix?", source: { kind: "agent", agentId: "planner" } }),
+    ]);
+    renderInboxApp();
+    openPanel();
+
+    const arcRow = row("entry:arc-system") as HTMLElement;
+    expect(within(arcRow).getByText("Arc")).toBeInTheDocument();
+    expect(arcRow.querySelector("img")).toBeNull();
+    expect(arcRow.querySelector("button")?.children[1]?.textContent).toBe("A");
+
+    const flowPlainRow = row("entry:flow-plain") as HTMLElement;
+    expect(within(flowPlainRow).getByText("Invoice approval")).toBeInTheDocument();
+    expect(flowPlainRow.querySelector("img")).toBeNull();
+    expect(flowPlainRow.querySelector("button")?.children[1]?.textContent).toBe("I");
+
+    const flowOwnedRow = row("entry:flow-owned") as HTMLElement;
+    expect(within(flowOwnedRow).getByText("Deploy gate")).toBeInTheDocument();
+    expect(flowOwnedRow.querySelector("img")).toBeNull();
+    expect(flowOwnedRow.querySelector("button")?.children[1]?.textContent).toBe("D");
+
+    const agentRow = row("entry:roster-agent") as HTMLElement;
+    expect(within(agentRow).getByText("Lumi")).toBeInTheDocument();
+    expect(agentRow.querySelector("img")?.getAttribute("src")).toBe("https://example.test/lumi.png");
   });
 });
 

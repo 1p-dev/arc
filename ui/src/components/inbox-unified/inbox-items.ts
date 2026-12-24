@@ -2,13 +2,20 @@ import { approvalProgramsOf, type ExecApprovalRequest, type PendingExecApproval 
 import type { MailboxAlert, OperatorRequest, OperatorRequestAction } from "@/gateway/jobsApi";
 import { runnableAction } from "@/hooks/useOperatorActionRunner";
 import type { ShareRequestView } from "@/components/sharing/share-types";
+import { plainLine } from "@/lib/plain-line";
 import { chatTitleOrDefault, NEW_CHAT_TITLE } from "@/components/session-helpers";
 import { chatPreviewText } from "@/lib/chat-preview-text";
 import { describeExecApprovalQuestion } from "@/lib/execApprovalQuestion";
 import { isNegativeMailboxAlert } from "@/lib/operator-alert-tone";
 import { formatInboxHeldPreview } from "@/lib/queue-delivery-issue";
 import type { HistoryRow, WaitingRow } from "@/lib/inbox/inbox-model";
+import { vaultRequestIdOf, vaultRowTitle, type VaultRequestKind, type VaultRequestRef } from "@/lib/inbox/vault-request";
 import type { InboxAvatar, InboxItem, InboxStateMark } from "./InboxParts";
+
+/** Live Vault status for a Vault access or capability request entry, read once per unseen id from the Vault. */
+export type VaultEntryState = "pending" | "expired" | "settled";
+
+export { vaultRequestIdOf, vaultRowTitle, type VaultRequestKind, type VaultRequestRef };
 
 /**
  * Everything the Inbox lists, as one row shape (`InboxItem`), so every kind is the same flat row, mixed by time (the
@@ -17,7 +24,7 @@ import type { InboxAvatar, InboxItem, InboxStateMark } from "./InboxParts";
  * bell's own handlers. `source` says which, so a click finds its handler.
  */
 export type InboxItemSource =
-  | { type: "entry"; row: WaitingRow }
+  | { type: "entry"; row: WaitingRow; vaultState?: VaultEntryState }
   | { type: "history"; row: HistoryRow }
   | { type: "approval"; approval: PendingExecApproval; expired: boolean }
   | { type: "share"; request: ShareRequestView }
@@ -57,16 +64,6 @@ export type ReplyAlert = {
 /** The longest reply line a row shows; the row's own truncation clips it further to its width. */
 export const REPLY_PREVIEW_MAX_CHARS = 120;
 
-/** Markdown marks read as plain words: a link keeps its text; bold, italic, code and strike marks and a line's lead mark go (underscores stay, as in `snake_case`). */
-function plainLine(line: string): string {
-  return line
-    .replace(/!?\[([^\]\n]*)\]\([^)\n]*\)/g, "$1")
-    .replace(/\*+|`+|~~/g, "")
-    .replace(/^\s*(?:#{1,6}\s+|>\s*|[-+]\s+|\d+[.)]\s+)/, "")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
 /**
  * The chat's name and the reply's first line for a reply alert's row, from the chat's catalogue row: its name as the
  * sidebar shows it (none when it has no readable one), and the first line of its last text, cleaned to plain words and
@@ -96,18 +93,17 @@ function minutesAgo(atMs: number | null | undefined, now: number): number {
   return Math.max(0, Math.floor((now - atMs) / MINUTE));
 }
 
-/** The Vault access request an entry stands for, from its dedupe key only, never from its text. */
-export function vaultRequestIdOf(raw: unknown): string | null {
-  const key = raw && typeof raw === "object" ? (raw as { dedupeKey?: unknown }).dedupeKey : undefined;
-  if (typeof key !== "string" || !key.startsWith("vault-access:")) return null;
-  const id = key.slice("vault-access:".length).trim();
-  return id && /^[A-Za-z0-9._:-]+$/.test(id) ? id : null;
-}
-
-/** A waiting entry that still asks something of the operator (a question, a Vault request, an action prompt). */
-export function entryNeedsYou(row: WaitingRow): boolean {
+/**
+ * A waiting entry that still asks something of the operator (a question, a Vault request, an action prompt).
+ * Vault access and capability requests are stored with `expectReply: false`, so they are matched by their server
+ * `vaultRequest` field and stay under Needs you unless the Vault reports them expired or already settled (fail-open
+ * when the Vault cannot be read).
+ */
+export function entryNeedsYou(row: WaitingRow, vaultState?: VaultEntryState): boolean {
   const status = row.raw && typeof row.raw.status === "string" ? row.raw.status : "pending";
-  return status === "pending" && !row.isInfo && !row.forOthers;
+  if (status !== "pending" || row.forOthers) return false;
+  if (vaultRequestIdOf(row.raw) !== null) return vaultState !== "expired" && vaultState !== "settled";
+  return !row.isInfo;
 }
 
 /** Who an inbox entry is from, as the app draws them: an agent by its id (its own picture or generated face). */
@@ -177,12 +173,17 @@ function askStateOf(row: WaitingRow, now: number): { word: string; mark?: InboxS
   return state;
 }
 
-export function itemFromEntry(row: WaitingRow, now: number, avatarOf?: AvatarOf): InboxListItem {
+export function itemFromEntry(row: WaitingRow, now: number, avatarOf?: AvatarOf, vaultState?: VaultEntryState): InboxListItem {
   const vault = vaultRequestIdOf(row.raw) !== null;
   // How long ago it was asked or last updated: never its deadline, which is in the future while the entry waits.
   const atMs = row.updatedMs ?? row.createdMs ?? now;
   // An ask says where it stands; an update (a notice, information, an entry settled but unread) says what happened.
-  const state = entryNeedsYou(row) ? askStateOf(row, now) : { word: updateWord(row.raw) };
+  const needs = entryNeedsYou(row, vaultState);
+  const state = needs
+    ? askStateOf(row, now)
+    : vault && vaultState === "expired"
+      ? { word: "Expired" }
+      : { word: updateWord(row.raw) };
   const avatar = avatarOf?.(row.agent.agentId);
   return {
     id: `entry:${row.id}`,
@@ -194,27 +195,34 @@ export function itemFromEntry(row: WaitingRow, now: number, avatarOf?: AvatarOf)
     project: row.project,
     ...(row.tag ? { tag: row.tag } : {}),
     ...(row.deadlineMs !== null ? { due: `Due ${whenLabel(row.deadlineMs, now)}` } : {}),
-    title: row.subject,
-    preview: row.tagline,
+    title: vault ? vaultRowTitle(row.subject) : row.subject,
+    preview: vault
+      ? needs
+        ? "Approve or deny it in the Vault."
+        : vaultState === "expired"
+          ? "It expired before anyone decided it."
+          : ""
+      : row.tagline,
     ago: minutesAgo(atMs, now),
     unread: row.unread,
-    source: { type: "entry", row },
+    source: { type: "entry", row, ...(vaultState ? { vaultState } : {}) },
     atMs,
   };
 }
 
 export function itemFromHistory(row: HistoryRow, now: number, avatarOf?: AvatarOf): InboxListItem {
+  const vault = vaultRequestIdOf(row.raw) !== null;
   const atMs = row.settledMs ?? now;
   const avatar = avatarOf?.(row.agent.agentId);
   return {
     ...(avatar ? { avatar } : {}),
     id: `entry:${row.id}`,
-    kind: "question",
+    kind: vault ? "vault" : "question",
     kindWord: row.outcomeLabel,
     from: avatar?.name || row.agent.name || "Agent",
     project: row.project,
     ...(row.tag ? { tag: row.tag } : {}),
-    title: row.subject,
+    title: vault ? vaultRowTitle(row.subject) : row.subject,
     preview: row.outcomeSummary,
     ago: minutesAgo(atMs, now),
     source: { type: "history", row },
@@ -353,7 +361,7 @@ export function itemFromHeldQueue(
 export function itemNeedsYou(item: InboxListItem): boolean {
   switch (item.source.type) {
     case "entry":
-      return entryNeedsYou(item.source.row);
+      return entryNeedsYou(item.source.row, item.source.vaultState);
     case "approval":
       return !item.source.expired;
     case "share":

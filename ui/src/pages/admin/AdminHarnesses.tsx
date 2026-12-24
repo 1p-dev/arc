@@ -9,6 +9,7 @@ import { ADMIN_ACTION_BUTTON_CLASS } from "@/components/settings/AdminSettingRow
 import { Button } from "@/components/ui/button";
 import { Notice, NoticeEnd, NoticeText } from "@/components/ui/notice";
 import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
+import { useProjectOptional } from "@/contexts/ProjectContext";
 import { useCodersOverview, useHarnessesSummary, useMachinesOverview } from "@/gateway/harnessManager";
 import {
   harnessesInTable,
@@ -26,7 +27,7 @@ import Endpoints from "@/pages/Endpoints";
 import { AssistExplainButton } from "@/site-assist/AssistPrompt";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
-import { CodersTab, countCoderWarnings } from "./harnesses/CodersTab";
+import { CodersTab, countCoderWarnings, enrichCodersDataWithProjects } from "./harnesses/CodersTab";
 import { HarnessLimitSection } from "./harnesses/HarnessLimitSection";
 import { HarnessMachinesSection } from "./harnesses/HarnessMachinesSection";
 import { HarnessModelSection } from "./harnesses/HarnessModelSection";
@@ -285,7 +286,12 @@ export default function AdminHarnesses() {
 }
 
 function CodersRouteView() {
-  const { data, loading, error, reload } = useCodersOverview();
+  const { data: rawData, loading, error, reload } = useCodersOverview();
+  const projectCtx = useProjectOptional();
+  const data = useMemo(
+    () => (rawData ? enrichCodersDataWithProjects(rawData, projectCtx?.projects) : null),
+    [rawData, projectCtx?.projects],
+  );
   const coderWarnings = countCoderWarnings(data);
 
   return (

@@ -1,6 +1,7 @@
-import { useState, type ReactNode } from "react";
+import { useState, type MouseEvent, type ReactNode } from "react";
 import { Link, useInRouterContext } from "react-router-dom";
 import { ArrowRight, FolderKanban, KeyRound, Terminal } from "lucide-react";
+import { projectEffectivePoolId, projectHasPoolSettings } from "@/components/pools/pool-chooser-model";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { AccountPool } from "@/gateway/accountPools";
 import { LOADER_DELAY_MS, useDelayedTrue } from "@/hooks/useDelayedTrue";
@@ -31,14 +32,14 @@ function formatNameList(names: readonly string[]): string {
   return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
 
-function RowLink({
+export function RowLink({
   to,
   onClick,
   dataAttr,
   children,
 }: {
   to: string;
-  onClick?: () => void;
+  onClick?: (event: MouseEvent<HTMLAnchorElement>) => void;
   dataAttr: Record<string, string>;
   children: ReactNode;
 }) {
@@ -94,9 +95,10 @@ export function PoolUsedBySection({
   const showHarnessesLoader = useDelayedTrue(harnessesLoading, LOADER_DELAY_MS);
 
   const poolProjects = projects.filter((project) => {
-    if (project.defaultPoolId === pool.id) return true;
-    if (!project.defaultPoolId && pool.isDefault) return true;
-    if (Array.isArray(project.allowedPools) && project.allowedPools.includes(pool.id)) return true;
+    const projectPoolId = projectEffectivePoolId(project);
+    if (projectPoolId === pool.id) return true;
+    if (!projectHasPoolSettings(project) && pool.isDefault) return true;
+    if (Array.isArray(project.allowedPools) && project.allowedPools.some((id) => id.trim() === pool.id)) return true;
     return false;
   });
 
@@ -185,10 +187,11 @@ export function PoolUsedBySection({
         <>
           <div className="divide-y divide-border/60">
             {visibleProjects.map((project) => {
+              const projectPoolId = projectEffectivePoolId(project);
               const roleLabel =
-                project.defaultPoolId === pool.id
+                projectPoolId === pool.id
                   ? "Project pool"
-                  : !project.defaultPoolId && pool.isDefault
+                  : !projectHasPoolSettings(project) && pool.isDefault
                     ? "Project (follows Default Pool)"
                     : "Allowed pool";
               return (

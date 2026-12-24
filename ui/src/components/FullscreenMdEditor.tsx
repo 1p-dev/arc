@@ -6,6 +6,8 @@ import {
   EditorToolbar,
 } from "@/components/MarkdownEditor";
 import { ActionButtons, AutoGrowTextarea, ModeToggle } from "@/components/md-editor-controls";
+import { FILE_PAGE_MARGIN } from "@/components/workspace/file-page-margin";
+import { cn } from "@/lib/utils";
 import "@/components/markdown/file-editor.css";
 
 // ---------------------------------------------------------------------------
@@ -75,7 +77,7 @@ export function FullscreenMdEditor({
 
           {/* Editor area */}
           <div className="flex-1 overflow-y-auto">
-            <div className="max-w-5xl mx-auto px-6 py-8">
+            <div className={cn("py-8", FILE_PAGE_MARGIN)}>
               <div className="bg-card border border-border rounded-xl shadow-sm">
                 <div className="p-8">
                   <MarkdownEditorContent
@@ -104,7 +106,7 @@ export function FullscreenMdEditor({
 
           {/* Raw textarea */}
           <div className="flex-1 overflow-y-auto">
-            <div className="max-w-5xl mx-auto px-6 py-8">
+            <div className={cn("py-8", FILE_PAGE_MARGIN)}>
               <div className="bg-card border border-border rounded-xl shadow-sm">
                 <div className="p-8">
                   <AutoGrowTextarea

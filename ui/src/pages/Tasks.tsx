@@ -25,12 +25,12 @@ const initialColumns: Column[] = [
     color: "bg-foreground",
     bgClass: "bg-muted/50",
     tasks: [
-      { id: "1", name: "Weekly rollup", agent: "Gumbo", date: "Fri 2/13 4pm" },
-      { id: "2", name: "Budget check", agent: "Claw", date: "Fri 2/13 12pm" },
-      { id: "3", name: "Open threads review", agent: "Gumbo", date: "Mon 2/16 1:30pm" },
-      { id: "4", name: "Monthly rollup", agent: "Gumbo", date: "Sun 3/1 10am" },
-      { id: "5", name: "Daily synthesis", agent: "Gumbo", date: "Fri 2/13 7pm" },
-      { id: "6", name: "Intake processing", agent: "Gumbo", date: "Fri 2/13 9am" },
+      { id: "1", name: "Weekly rollup", agent: "Research", date: "Fri 2/13 4pm" },
+      { id: "2", name: "Budget check", agent: "Support", date: "Fri 2/13 12pm" },
+      { id: "3", name: "Open threads review", agent: "Research", date: "Mon 2/16 1:30pm" },
+      { id: "4", name: "Monthly rollup", agent: "Research", date: "Sun 3/1 10am" },
+      { id: "5", name: "Daily synthesis", agent: "Research", date: "Fri 2/13 7pm" },
+      { id: "6", name: "Intake processing", agent: "Research", date: "Fri 2/13 9am" },
     ],
   },
   { id: "queue", title: "Queue", color: "bg-info", bgClass: "bg-muted/50", tasks: [] },
@@ -41,10 +41,10 @@ const initialColumns: Column[] = [
     color: "bg-success",
     bgClass: "bg-success/5",
     tasks: [
-      { id: "7", name: "Intake processing", agent: "Gumbo", date: "Thu 2/12 9am" },
-      { id: "8", name: "Daily synthesis", agent: "Gumbo", date: "Thu 2/12 7pm" },
-      { id: "9", name: "Intake processing", agent: "Gumbo", date: "Thu 2/12 2pm" },
-      { id: "10", name: "Intake processing", agent: "Gumbo", date: "Thu 2/12 7pm" },
+      { id: "7", name: "Intake processing", agent: "Research", date: "Thu 2/12 9am" },
+      { id: "8", name: "Daily synthesis", agent: "Research", date: "Thu 2/12 7pm" },
+      { id: "9", name: "Intake processing", agent: "Research", date: "Thu 2/12 2pm" },
+      { id: "10", name: "Intake processing", agent: "Research", date: "Thu 2/12 7pm" },
     ],
   },
 ];
@@ -120,10 +120,10 @@ export default function Tasks() {
         </div>
         <select className="bg-card border border-border rounded-lg px-3 py-2 text-sm text-foreground outline-none focus:ring-2 focus:ring-ring">
           <option>All agents</option>
-          <option>Claw</option>
-          <option>Gumbo</option>
-          <option>Vale</option>
-          <option>Bernard</option>
+          <option>Support</option>
+          <option>Research</option>
+          <option>Operations</option>
+          <option>Writing</option>
         </select>
       </div>
 

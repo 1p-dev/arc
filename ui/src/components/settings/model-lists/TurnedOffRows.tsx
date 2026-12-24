@@ -14,8 +14,8 @@ import { listRowProviderTitle } from "./purposes";
  * crowd "Only when you pick it". Collapsed until opened, and drawn only when
  * there is one. **Turn back on** returns a model to where it was before it
  * was turned off: the switch it had then (the row's `offFrom`), or none, so it
- * follows its account again. It asks nothing: it returns to a place the
- * operator had already chosen.
+ * follows its account again. When that restores an allow on a model that can
+ * add to a bill, the page asks once first.
  */
 export function TurnedOffRows({
   rows,

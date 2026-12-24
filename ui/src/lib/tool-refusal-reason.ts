@@ -2,8 +2,10 @@
  * Plain-language refusal / confirmation-required classifier for failed tool
  * results shown in the chat progress log.
  *
- * Only called for tool results that already ended as errors (`isError` or a
- * `tools_load` error envelope), never for normal successful tool output.
+ * `extractToolRefusal` is only called for tool results that already ended as
+ * errors (`isError` or a `tools_load` error envelope), never for normal
+ * successful tool output. `extractStoppedCommand` reads the one result that is
+ * not an error and still did not run: a command held for confirmation.
  */
 
 export type ToolRefusalKind = "confirm_required" | "refused";
@@ -77,6 +79,50 @@ function cleanReasonText(raw: string): string {
   text = text.replace(CONFIRM_RETRY_TAIL_RE, "").trim();
   text = text.replace(CONFIRM_TOKEN_RE, "").replace(/\s+/g, " ").trim();
   return text;
+}
+
+/** The text of a result: as history holds it, or inside the raw result object while a turn is live. */
+function resultText(result: unknown): string {
+  let value = result;
+  if (typeof value === "string") {
+    if (!value.startsWith('{"content":')) return value;
+    try {
+      value = JSON.parse(value);
+    } catch {
+      return "";
+    }
+  }
+  if (!isPlainObject(value) || !Array.isArray(value.content)) return "";
+  return value.content
+    .map((block) => (isPlainObject(block) && typeof block.text === "string" ? block.text : ""))
+    .join("\n");
+}
+
+/**
+ * The reason a command was held for confirmation instead of running, or null
+ * for any other result. The runtime answers with one lead line and then its
+ * facts as JSON, to the end (`runtime/src/agents/exec-confirm/result.ts`), and
+ * the facts name the command they are about. All of it has to match the call,
+ * so a command that prints such an answer, from a log or a file, is still an
+ * ordinary command that ran.
+ */
+export function extractStoppedCommand(result: unknown, command: unknown): ToolRefusalInfo | null {
+  if (typeof command !== "string" || !command) return null;
+  // Read on every frame of a running reply, so a long output is not parsed to be told it is not one of these.
+  if (typeof result === "string" && !result.includes("confirm-required")) return null;
+  const text = resultText(result);
+  const leadEnd = text.indexOf("\n");
+  if (leadEnd < 0 || !text.startsWith("This is a ")) return null;
+  let facts: unknown;
+  try {
+    facts = JSON.parse(text.slice(leadEnd + 1));
+  } catch {
+    return null;
+  }
+  if (!isPlainObject(facts) || facts.status !== "confirm-required" || facts.command !== command) return null;
+  if (!isPlainObject(facts.confirm) || typeof facts.confirm.token !== "string") return null;
+  const reason = `This is a ${String(facts.classLabel)}, so it did not run and nobody was asked.`;
+  return text.startsWith(reason) ? { kind: "confirm_required", reason } : null;
 }
 
 export function extractToolRefusal(result: unknown): ToolRefusalInfo | null {

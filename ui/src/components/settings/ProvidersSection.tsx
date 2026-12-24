@@ -5,6 +5,7 @@ import { Plus, TriangleAlert, Zap } from "lucide-react";
 import { Notice, NoticeText } from "@/components/ui/notice";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { useRoutingApi } from "@/gateway/routing";
+import type { PoolHarnessSignInRefView } from "@/gateway/accountPools";
 import {
   createAccountPool,
   DEFAULT_POOL_ID,
@@ -19,8 +20,9 @@ import {
   useAccountPools,
   type AccountPool,
   type AccountPoolRef,
-  type PoolOrphan,
+  type PoolDeleteRefusal,
 } from "@/gateway/accountPools";
+import { isPoolDeleteRefusal } from "@/lib/pool-delete-refusal";
 import { disconnectStopNote, disconnectThenApply } from "@/lib/poolMembershipDisconnect";
 import { storedProviderOfChoice } from "@/components/add-account/catalogue";
 import {
@@ -77,7 +79,15 @@ import { RoutingList } from "@/components/routing-list/RoutingList";
 import type { RoutingMove, RoutingRow } from "@/components/routing-list/types";
 import { ProvidersBillLine } from "@/components/settings/used-for/ProvidersBillLine";
 import { kindsWithNothingAutomatic } from "@/components/settings/used-for/quietKinds";
-import { type AccountPlace, readUsedFor, setUsedForPlace, type UsedForAnswer } from "@/gateway/accountUsedFor";
+import {
+  type AccountPlace,
+  readUsedFor,
+  setUsedForPlace,
+  type UsedForAnswer,
+  UsedForBillingChangedError,
+  usedForBillingRefusedMessage,
+  type UsedForShownBilling,
+} from "@/gateway/accountUsedFor";
 import { pauseAccountInRouter, setAccountUse } from "@/gateway/accountUseApi";
 import { useModelPurposes } from "@/gateway/modelPurposesApi";
 import {
@@ -96,17 +106,17 @@ import {
   orderAccountsForPool,
   parseVirtualVia,
   reorderFlatIds,
-  spliceReorderedAccountIds,
   type VirtualAccountVia,
 } from "@/lib/accountPoolDisplay";
 import { PoolHeaderStrip } from "@/components/settings/pools/PoolHeaderStrip";
 import { CreatePoolDialog } from "@/components/settings/pools/CreatePoolDialog";
 import { PoolEditor } from "@/components/settings/pools/PoolEditor";
+import { usePoolSaveQueue } from "@/components/settings/pools/usePoolSaveQueue";
 import {
-  buildAllowedHarnessesAttempt,
+  conflictAttempts,
+  describeUnsavedAttempts,
   detectSingleKindToggle,
   planNullRevisionRepair,
-  planRedoOnFreshPool,
   type PoolAttemptedEdit,
   type PoolConflictFormatContext,
   type PoolConflictState,
@@ -684,6 +694,8 @@ export function ProvidersSection({
       return "default";
     }
   });
+  const activePoolIdRef = useRef(activePoolId);
+  activePoolIdRef.current = activePoolId;
   const [accountFilter, setAccountFilter] = useState<string>("all");
   const [createPoolOpen, setCreatePoolOpen] = useState(false);
   const [savingPool, setSavingPool] = useState(false);
@@ -697,47 +709,6 @@ export function ProvidersSection({
   const projectCtx = useProjectOptional();
 
   const inRouter = useInRouterContext();
-  const machineSignInIds = useMemo(
-    () => new Set(providers.filter((row) => isMachineSignIn(row)).map((row) => row.id)),
-    [providers],
-  );
-  const retiredAccountIds = useMemo(
-    () => new Set(providers.filter((row) => row.extensionRetired === true).map((row) => row.id)),
-    [providers],
-  );
-  // Computers' own sign-ins (`type: "machine"`) are managed in Admin > Harnesses > Machines, never in pools;
-  // retired accounts stay visible so the operator can remove them, but never count toward a pool's active count.
-  const displayPools = useMemo(() => {
-    if (machineSignInIds.size === 0 && retiredAccountIds.size === 0) return pools;
-    return pools.map((pool) => {
-      const filteredOrder =
-        machineSignInIds.size === 0
-          ? pool.accountOrder
-          : pool.accountOrder.filter((id) => !machineSignInIds.has(id));
-      const removedMachines = pool.accountOrder.length - filteredOrder.length;
-      const retiredInPool =
-        retiredAccountIds.size === 0
-          ? 0
-          : filteredOrder.filter((id) => retiredAccountIds.has(id)).length;
-      if (removedMachines === 0 && retiredInPool === 0) return pool;
-      return {
-        ...pool,
-        accountOrder: filteredOrder,
-        accountCount: Math.max(0, pool.accountCount - removedMachines - retiredInPool),
-      };
-    });
-  }, [pools, machineSignInIds, retiredAccountIds]);
-
-  // Active pool falls back to defaultPoolId if a deleted or unknown id was selected.
-  const activePool = useMemo(
-    () =>
-      displayPools.find((pool) => pool.id === activePoolId) ??
-      displayPools.find((pool) => pool.id === defaultPoolId) ??
-      displayPools[0],
-    [displayPools, activePoolId, defaultPoolId],
-  );
-  const activeConflict = activePool ? (conflictsByPool[activePool.id] ?? null) : null;
-  const activeRepairError = activePool ? (repairErrorsByPool[activePool.id] ?? null) : null;
 
   const adoptPoolRow = useCallback(
     (row: AccountPool) => {
@@ -759,34 +730,199 @@ export function ProvidersSection({
     });
   }, []);
 
-  const handlePoolConflictError = useCallback(
-    (err: PoolConflictError, beforePool: AccountPool, attempt: PoolAttemptedEdit) => {
-      if (err.pool && err.pool.id === beforePool.id) {
-        adoptPoolRow(err.pool);
-        setConflictsByPool((prev) => ({
+  const updatePoolConflictAfterPartialRedo = useCallback(
+    (currentPool: AccountPool, remainingAttempts: PoolAttemptedEdit[]) => {
+      setConflictsByPool((prev) => {
+        const existing = prev[currentPool.id];
+        if (!existing) return prev;
+        if (remainingAttempts.length === 0) {
+          const next = { ...prev };
+          delete next[currentPool.id];
+          return next;
+        }
+        return {
           ...prev,
-          [err.pool!.id]: {
-            poolId: err.pool!.id,
-            beforePool,
-            freshPool: err.pool!,
-            attempt,
-            serverMessage: err.message,
+          [currentPool.id]: {
+            ...existing,
+            freshPool: currentPool,
+            attempt: remainingAttempts[0],
+            attempts: remainingAttempts,
           },
-        }));
+        };
+      });
+    },
+    [],
+  );
+
+  const handlePoolConflictError = useCallback(
+    (
+      err: PoolConflictError,
+      beforePool: AccountPool,
+      attempts: PoolAttemptedEdit[],
+      opts?: { replaceExisting?: boolean },
+    ) => {
+      const normalizedAttempts = attempts.length > 0 ? attempts : [];
+      if (err.pool && err.pool.id === beforePool.id && normalizedAttempts.length > 0) {
+        const freshPool = err.pool;
+        adoptPoolRow(freshPool);
+        setConflictsByPool((prev) => {
+          const existing = !opts?.replaceExisting ? prev[freshPool.id] : undefined;
+          const mergedAttempts = existing
+            ? [...conflictAttempts(existing), ...normalizedAttempts]
+            : normalizedAttempts;
+          return {
+            ...prev,
+            [freshPool.id]: {
+              poolId: freshPool.id,
+              beforePool: existing ? existing.beforePool : beforePool,
+              freshPool,
+              attempt: mergedAttempts[0],
+              attempts: mergedAttempts,
+              serverMessage: err.message,
+            },
+          };
+        });
+        const switchedToPool =
+          normalizedAttempts.some((a) => a.kind === "add-account" && a.fromUnpooled) &&
+          freshPool.id !== activePoolIdRef.current;
+        if (switchedToPool) {
+          setActivePoolId(freshPool.id);
+          setAccountFilter("all");
+        } else if (freshPool.id !== activePoolIdRef.current) {
+          const summary = describeUnsavedAttempts(normalizedAttempts, freshPool.name, {
+            profiles: routingProfiles ?? [],
+          });
+          toast.error(
+            summary
+              ? `Someone else changed ${freshPool.name} before your changes saved (${summary}). Open ${freshPool.name} to review.`
+              : `Someone else changed ${freshPool.name} before your changes saved. Open ${freshPool.name} to review.`,
+          );
+        }
       } else {
         // Restore the pre-optimistic pool row so an optimistic reorder never sticks if reload fails.
         adoptPoolRow(beforePool);
-        toast.error(err.message);
+        if (normalizedAttempts.length > 0) {
+          const summary = describeUnsavedAttempts(normalizedAttempts, beforePool.name, {
+            profiles: routingProfiles ?? [],
+          });
+          toast.error(`${err.message} (${summary})`);
+        } else {
+          toast.error(err.message);
+        }
         void reloadPools();
       }
     },
-    [adoptPoolRow, reloadPools],
+    [adoptPoolRow, reloadPools, routingProfiles],
   );
 
-  const expectedRevisionFor = (pool: AccountPool | undefined): string | undefined =>
-    typeof pool?.revision === "string" && pool.revision.trim().length > 0
-      ? pool.revision.trim()
-      : undefined;
+  const signInForQueue = useCallback(
+    (profileId: string): PoolHarnessSignInRefView | undefined => {
+      const record = harnessSignIns.find((entry) => entry.profileId === profileId);
+      if (!record) return undefined;
+      const provider = record.harness === "antigravity" ? "google-antigravity" : record.harness;
+      return {
+        profileId,
+        provider,
+        nodeId: record.nodeId ?? "",
+        ...(record.home ? { home: record.home } : {}),
+        status: record.signedIn ? "signed-in" : "expired",
+        available: record.signedIn,
+      };
+    },
+    [harnessSignIns],
+  );
+
+  const queueFormatContext = useMemo(
+    () => ({ profiles: routingProfiles ?? [] }),
+    [routingProfiles],
+  );
+
+  const handleQueueAccountAdded = useCallback(
+    (accountId: string) => {
+      setUnpooledProfileIds((prev) => prev.filter((id) => id !== accountId));
+    },
+    [setUnpooledProfileIds],
+  );
+
+  const {
+    pendingPoolsById,
+    pendingAddedAccountIds,
+    busyByPool,
+    redoingByPool,
+    getEffectivePool,
+    enqueueEdit,
+    enqueueAllowedHarnesses,
+    redoConflict,
+    waitForPoolQueue,
+  } = usePoolSaveQueue({
+    gw,
+    formatContext: queueFormatContext,
+    signInFor: signInForQueue,
+    adoptPoolRow,
+    onAccountAdded: handleQueueAccountAdded,
+    clearPoolConflict,
+    updatePoolConflictAfterPartialRedo,
+    handlePoolConflictError,
+    onSuccess: (message) => toast.success(message),
+    onInfo: (message) => toast.info(message),
+    onError: (message) => toast.error(message),
+  });
+
+  const effectivePools = useMemo(
+    () =>
+      Object.keys(pendingPoolsById).length === 0
+        ? pools
+        : pools.map((pool) => pendingPoolsById[pool.id] ?? pool),
+    [pools, pendingPoolsById],
+  );
+
+  const machineSignInIds = useMemo(
+    () => new Set(providers.filter((row) => isMachineSignIn(row)).map((row) => row.id)),
+    [providers],
+  );
+  const retiredAccountIds = useMemo(
+    () => new Set(providers.filter((row) => row.extensionRetired === true).map((row) => row.id)),
+    [providers],
+  );
+  // Computers' own sign-ins (`type: "machine"`) are managed in Admin > Harnesses > Machines, never in pools;
+  // retired accounts stay visible so the operator can remove them, but never count toward a pool's active count.
+  const displayPools = useMemo(() => {
+    if (machineSignInIds.size === 0 && retiredAccountIds.size === 0) return effectivePools;
+    return effectivePools.map((pool) => {
+      const filteredOrder =
+        machineSignInIds.size === 0
+          ? pool.accountOrder
+          : pool.accountOrder.filter((id) => !machineSignInIds.has(id));
+      const removedMachines = pool.accountOrder.length - filteredOrder.length;
+      const retiredInPool =
+        retiredAccountIds.size === 0
+          ? 0
+          : filteredOrder.filter((id) => retiredAccountIds.has(id)).length;
+      if (removedMachines === 0 && retiredInPool === 0) return pool;
+      return {
+        ...pool,
+        accountOrder: filteredOrder,
+        accountCount: Math.max(0, pool.accountCount - removedMachines - retiredInPool),
+      };
+    });
+  }, [effectivePools, machineSignInIds, retiredAccountIds]);
+
+  // Active pool falls back to defaultPoolId if a deleted or unknown id was selected.
+  const activePool = useMemo(
+    () =>
+      displayPools.find((pool) => pool.id === activePoolId) ??
+      displayPools.find((pool) => pool.id === defaultPoolId) ??
+      displayPools[0],
+    [displayPools, activePoolId, defaultPoolId],
+  );
+  const activeSavedPool = useMemo(
+    () => (activePool ? pools.find((pool) => pool.id === activePool.id) ?? activePool : undefined),
+    [pools, activePool],
+  );
+  const activeConflict = activePool ? (conflictsByPool[activePool.id] ?? null) : null;
+  const activeRepairError = activePool ? (repairErrorsByPool[activePool.id] ?? null) : null;
+  const activePoolBusy = Boolean(activePool && busyByPool[activePool.id]);
+  const activePoolRedoing = Boolean(activePool && redoingByPool[activePool.id]);
 
   // Live plain model API keys bound to pools, so the open pool shows its bound keys
   // and the Delete pool confirmation names which keys will become blocked.
@@ -1236,24 +1372,6 @@ export function ProvidersSection({
     [gw, setPools, poolsSupported, pools, membershipAccount, disconnectTargetProfileIds],
   );
 
-  const askAboutOrphans = useCallback(
-    (
-      kind: "edit" | "delete",
-      pool: { id: string; name: string },
-      orphans: readonly PoolOrphan[],
-      poolsByAccount?: Readonly<Record<string, AccountPoolRef[]>>,
-    ) => {
-      setMembershipNote(null);
-      setMembershipAsk({
-        kind,
-        pool,
-        accounts: orphans.map((o) => membershipAccount(o.id, o.routerCopy)),
-        ...(poolsByAccount ? { poolsByAccount } : {}),
-      });
-    },
-    [membershipAccount],
-  );
-
   // Uniform billing phrase for every account row, derived strictly from the runtime's
   // Used for answer (or onboard.status paidExtra / billingPhrase fallback before usedFor loads).
   const billingPhraseForAccount = useCallback((row: ProviderInfo): BillingPhrase | undefined => {
@@ -1334,14 +1452,14 @@ export function ProvidersSection({
     };
   });
 
-  // Flat drag-and-drop move: saves directly to the active pool (`pools.update`),
-  // with graceful fallback to legacy providerOrder + accountOrder when `pools.*`
-  // is not present on the connected runtime.
+  // Flat drag-and-drop move: saves directly to the active pool via the shared
+  // per-pool save queue (`pools.update`), with graceful fallback to legacy
+  // providerOrder + accountOrder when `pools.*` is not present on the runtime.
   const [movingAccount, setMovingAccount] = useState(false);
   const handleListMove = useCallback(
     async (move: RoutingMove) => {
-      if (poolsSupported && activePool?.revision === null) {
-        toast.error(`${activePool.name} needs repair before saving.`);
+      if (poolsSupported && activeSavedPool?.revision === null) {
+        toast.error(`${activeSavedPool.name} needs repair before saving.`);
         return;
       }
       const visibleIds = visibleProviders.map((row) => row.id);
@@ -1358,77 +1476,65 @@ export function ProvidersSection({
           : reorderFlatIds(fullIds, fullFrom, fullTo);
       if (!nextIds) return;
 
-      const targetPoolId = activePool?.id ?? defaultPoolId;
-      const beforePool = activePool;
-      const expectedRevision = expectedRevisionFor(beforePool);
-      const nextPoolOrder =
-        poolsSupported && beforePool
-          ? spliceReorderedAccountIds(beforePool.accountOrder, nextIds)
-          : nextIds;
-      const attempt: PoolAttemptedEdit = {
-        kind: "reorder",
-        movedId: fromRow.id,
-        movedLabel: disambiguatedAccountNames[fromRow.id] ?? accountName(fromRow),
-        targetId: toRow.id,
-        fromIndex: fullFrom >= 0 ? fullFrom : move.from.index,
-        toIndex: fullTo >= 0 ? fullTo : move.to.index,
-      };
+      if (poolsSupported) {
+        if (!activeSavedPool) return;
+        const effectivePool = getEffectivePool(activeSavedPool.id) ?? activeSavedPool;
+        const fullIdSet = new Set(fullIds);
+        const hiddenIds = effectivePool.accountOrder.filter((id) => !fullIdSet.has(id));
+        const attempt: PoolAttemptedEdit = {
+          kind: "reorder",
+          movedId: fromRow.id,
+          movedLabel: disambiguatedAccountNames[fromRow.id] ?? accountName(fromRow),
+          targetId: toRow.id,
+          fromIndex: fullFrom >= 0 ? fullFrom : move.from.index,
+          toIndex: fullTo >= 0 ? fullTo : move.to.index,
+          ...(hiddenIds.length > 0 ? { hiddenIds } : {}),
+        };
+        enqueueEdit(activeSavedPool, attempt);
+        return;
+      }
 
+      const targetPoolId = activePool?.id ?? defaultPoolId;
       setPools((prev) =>
         prev.map((pool) =>
           pool.id === targetPoolId
-            ? { ...pool, accountOrder: nextPoolOrder, accountCount: nextPoolOrder.length }
+            ? { ...pool, accountOrder: nextIds, accountCount: nextIds.length }
             : pool,
         ),
       );
 
       setMovingAccount(true);
       try {
-        if (poolsSupported) {
-          const updated = await updateAccountPool(gw, {
-            id: targetPoolId,
-            accountOrder: nextPoolOrder,
-            ...(expectedRevision !== undefined ? { expectedRevision } : {}),
-          });
-          adoptPoolRow(updated);
-          clearPoolConflict(updated.id);
-          toast.success(updated.isDefault ? "Account order saved." : `${updated.name} order saved.`);
-        } else {
-          const prevDerived = deriveLegacyOrderFromFlat(orderedProviders);
-          const nextRows = nextIds
-            .map((id) => providerById.get(id))
-            .filter((row): row is ProviderInfo => Boolean(row));
-          const derived = deriveLegacyOrderFromFlat(nextRows);
-          setProviderOrder(derived.providerOrder);
-          setAccountOrder(derived.accountOrder);
+        const prevDerived = deriveLegacyOrderFromFlat(orderedProviders);
+        const nextRows = nextIds
+          .map((id) => providerById.get(id))
+          .filter((row): row is ProviderInfo => Boolean(row));
+        const derived = deriveLegacyOrderFromFlat(nextRows);
+        setProviderOrder(derived.providerOrder);
+        setAccountOrder(derived.accountOrder);
 
-          const providerOrderChanged =
-            prevDerived.providerOrder.length !== derived.providerOrder.length ||
-            prevDerived.providerOrder.some((provider, idx) => provider !== derived.providerOrder[idx]);
-          if (providerOrderChanged) {
-            const table = await routingApi.getTable();
-            await routingApi.setTable({ ...table, providerOrder: derived.providerOrder });
-          }
-
-          const changedAccountOrders = Object.entries(derived.accountOrder).filter(([provider, order]) => {
-            if (order.length <= 1) return false;
-            const prevOrder = prevDerived.accountOrder[provider] ?? [];
-            return prevOrder.length !== order.length || prevOrder.some((id, idx) => id !== order[idx]);
-          });
-          if (changedAccountOrders.length > 0) {
-            await Promise.all(
-              changedAccountOrders.map(([provider, order]) =>
-                gw.request("providers.setAccountOrder", { provider, order }),
-              ),
-            );
-          }
-          toast.success("Account order saved.");
+        const providerOrderChanged =
+          prevDerived.providerOrder.length !== derived.providerOrder.length ||
+          prevDerived.providerOrder.some((provider, idx) => provider !== derived.providerOrder[idx]);
+        if (providerOrderChanged) {
+          const table = await routingApi.getTable();
+          await routingApi.setTable({ ...table, providerOrder: derived.providerOrder });
         }
+
+        const changedAccountOrders = Object.entries(derived.accountOrder).filter(([provider, order]) => {
+          if (order.length <= 1) return false;
+          const prevOrder = prevDerived.accountOrder[provider] ?? [];
+          return prevOrder.length !== order.length || prevOrder.some((id, idx) => id !== order[idx]);
+        });
+        if (changedAccountOrders.length > 0) {
+          await Promise.all(
+            changedAccountOrders.map(([provider, order]) =>
+              gw.request("providers.setAccountOrder", { provider, order }),
+            ),
+          );
+        }
+        toast.success("Account order saved.");
       } catch (err) {
-        if (err instanceof PoolConflictError && beforePool) {
-          handlePoolConflictError(err, beforePool, attempt);
-          return;
-        }
         toast.error(`Couldn't save that move: ${err instanceof Error ? err.message : String(err)}`);
         void reloadPools();
         void loadProviders();
@@ -1440,14 +1546,14 @@ export function ProvidersSection({
       visibleProviders,
       orderedProviders,
       activePool,
+      activeSavedPool,
       defaultPoolId,
       poolsSupported,
       disambiguatedAccountNames,
+      getEffectivePool,
+      enqueueEdit,
       setPools,
       gw,
-      adoptPoolRow,
-      clearPoolConflict,
-      handlePoolConflictError,
       providerById,
       routingApi,
       reloadPools,
@@ -1568,192 +1674,63 @@ export function ProvidersSection({
   );
 
   const handleSaveAdvancedPatch = useCallback(
-    async (patch: PoolAdvancedPatch) => {
-      if (!activePool) return;
-      if (activePool.revision === null) {
-        toast.error(`${activePool.name} needs repair before saving.`);
-        return;
-      }
-      const beforePool = activePool;
-      const expectedRevision = expectedRevisionFor(beforePool);
+    (patch: PoolAdvancedPatch) => {
+      if (!activeSavedPool) return;
+      const effectivePool = getEffectivePool(activeSavedPool.id) ?? activeSavedPool;
       const toggledKind = patch.disabledKinds
-        ? detectSingleKindToggle(beforePool.disabledKinds, patch.disabledKinds)
+        ? detectSingleKindToggle(effectivePool.disabledKinds, patch.disabledKinds)
         : undefined;
       const attempt: PoolAttemptedEdit = {
         kind: "advanced",
         patch,
         ...(toggledKind ? { toggledKind } : {}),
       };
-      setSavingPool(true);
-      try {
-        const updated = await updateAccountPool(gw, {
-          id: beforePool.id,
-          ...patch,
-          ...(expectedRevision !== undefined ? { expectedRevision } : {}),
-        });
-        adoptPoolRow(updated);
-        clearPoolConflict(updated.id);
-        toast.success(`Saved ${updated.name}.`);
-      } catch (err) {
-        if (err instanceof PoolConflictError) {
-          handlePoolConflictError(err, beforePool, attempt);
-          return;
-        }
-        toast.error(err instanceof Error ? err.message : "Could not save pool.");
-      } finally {
-        setSavingPool(false);
-      }
+      enqueueEdit(activeSavedPool, attempt);
     },
-    [activePool, gw, adoptPoolRow, clearPoolConflict, handlePoolConflictError],
+    [activeSavedPool, getEffectivePool, enqueueEdit],
   );
 
   const handleAddSignInToPool = useCallback(
-    async (profileId: string) => {
-      if (!activePool) return;
-      if (activePool.revision === null) {
-        toast.error(`${activePool.name} needs repair before saving.`);
-        return;
-      }
-      const existing = (activePool.harnessSignIns ?? []).map((entry) => entry.profileId);
+    (profileId: string) => {
+      if (!activeSavedPool) return;
+      const effectivePool = getEffectivePool(activeSavedPool.id) ?? activeSavedPool;
+      const existing = (effectivePool.harnessSignIns ?? []).map((entry) => entry.profileId);
       if (existing.includes(profileId)) return;
-      const beforePool = activePool;
-      const expectedRevision = expectedRevisionFor(beforePool);
       const attempt: PoolAttemptedEdit = {
         kind: "add-sign-in",
         profileId,
         label: nameOfSignIn(profileId) ?? profileId,
       };
-      setSavingPool(true);
-      try {
-        const updated = await updateAccountPool(gw, {
-          id: beforePool.id,
-          harnessSignInRefs: [...existing, profileId],
-          ...(expectedRevision !== undefined ? { expectedRevision } : {}),
-        });
-        adoptPoolRow(updated);
-        clearPoolConflict(updated.id);
-        toast.success(`Added sign-in to ${updated.name}.`);
-      } catch (err) {
-        if (err instanceof PoolConflictError) {
-          handlePoolConflictError(err, beforePool, attempt);
-          return;
-        }
-        toast.error(err instanceof Error ? err.message : "Could not add sign-in to pool.");
-      } finally {
-        setSavingPool(false);
-      }
+      enqueueEdit(activeSavedPool, attempt);
     },
-    [activePool, gw, nameOfSignIn, adoptPoolRow, clearPoolConflict, handlePoolConflictError],
+    [activeSavedPool, getEffectivePool, nameOfSignIn, enqueueEdit],
   );
 
   const handleRemoveSignInFromPool = useCallback(
-    async (profileId: string) => {
-      if (!activePool) return;
-      if (activePool.revision === null) {
-        toast.error(`${activePool.name} needs repair before saving.`);
-        return;
-      }
-      const remaining = (activePool.harnessSignIns ?? [])
-        .map((entry) => entry.profileId)
-        .filter((id) => id !== profileId);
-      const beforePool = activePool;
-      const expectedRevision = expectedRevisionFor(beforePool);
+    (profileId: string) => {
+      if (!activeSavedPool) return;
       const attempt: PoolAttemptedEdit = {
         kind: "remove-sign-in",
         profileId,
         label: nameOfSignIn(profileId) ?? profileId,
       };
-      setSavingPool(true);
-      try {
-        const updated = await updateAccountPool(gw, {
-          id: beforePool.id,
-          harnessSignInRefs: remaining.length > 0 ? remaining : null,
-          ...(expectedRevision !== undefined ? { expectedRevision } : {}),
-        });
-        adoptPoolRow(updated);
-        clearPoolConflict(updated.id);
-        toast.success(`Removed sign-in from ${updated.name}. The computer stays signed in.`);
-      } catch (err) {
-        if (err instanceof PoolConflictError) {
-          handlePoolConflictError(err, beforePool, attempt);
-          return;
-        }
-        toast.error(err instanceof Error ? err.message : "Could not remove sign-in from pool.");
-      } finally {
-        setSavingPool(false);
-      }
+      enqueueEdit(activeSavedPool, attempt);
     },
-    [activePool, gw, nameOfSignIn, adoptPoolRow, clearPoolConflict, handlePoolConflictError],
+    [activeSavedPool, nameOfSignIn, enqueueEdit],
   );
 
   const handleChangeAllowedHarnesses = useCallback(
-    async (next: string[] | null) => {
-      if (!activePool) return;
-      if (activePool.revision === null) {
-        toast.error(`${activePool.name} needs repair before saving.`);
-        return;
-      }
-      const beforePool = activePool;
-      const expectedRevision = expectedRevisionFor(beforePool);
-      const attempt = buildAllowedHarnessesAttempt(beforePool, next);
-      setSavingPool(true);
-      try {
-        const updated = await updateAccountPool(gw, {
-          id: beforePool.id,
-          allowedHarnesses: next,
-          ...(expectedRevision !== undefined ? { expectedRevision } : {}),
-        });
-        adoptPoolRow(updated);
-        clearPoolConflict(updated.id);
-        toast.success(
-          next === null
-            ? `Allowed all compatible harnesses in ${updated.name}.`
-            : `Updated allowed harnesses for ${updated.name}.`,
-        );
-      } catch (err) {
-        if (err instanceof PoolConflictError) {
-          handlePoolConflictError(err, beforePool, attempt);
-          return;
-        }
-        toast.error(err instanceof Error ? err.message : "Could not update allowed harnesses.");
-      } finally {
-        setSavingPool(false);
-      }
+    (next: string[] | null) => {
+      if (!activeSavedPool) return;
+      enqueueAllowedHarnesses(activeSavedPool, next);
     },
-    [activePool, gw, adoptPoolRow, clearPoolConflict, handlePoolConflictError],
+    [activeSavedPool, enqueueAllowedHarnesses],
   );
 
-  const handleRedoConflict = useCallback(async () => {
+  const handleRedoConflict = useCallback(() => {
     if (!activeConflict) return;
-    const plan = planRedoOnFreshPool(activeConflict.freshPool, activeConflict.attempt);
-    if (!plan.canRedo) return;
-    setSavingPool(true);
-    try {
-      const updated = await updateAccountPool(gw, plan.input);
-      adoptPoolRow(updated);
-      if (plan.addedAccountId) {
-        setUnpooledProfileIds((prev) => prev.filter((id) => id !== plan.addedAccountId));
-      }
-      clearPoolConflict(updated.id);
-      toast.success(plan.successMessage);
-    } catch (err) {
-      if (err instanceof PoolConflictError) {
-        // Another concurrent change landed: show the banner again with the newer row, never auto-retry.
-        handlePoolConflictError(err, activeConflict.freshPool, activeConflict.attempt);
-        return;
-      }
-      toast.error(err instanceof Error ? err.message : "Could not save pool.");
-    } finally {
-      setSavingPool(false);
-    }
-  }, [
-    activeConflict,
-    gw,
-    adoptPoolRow,
-    setUnpooledProfileIds,
-    clearPoolConflict,
-    handlePoolConflictError,
-  ]);
+    redoConflict(activeConflict, activeSavedPool ?? activeConflict.freshPool);
+  }, [activeConflict, activeSavedPool, redoConflict]);
 
   const clearPoolRepairError = useCallback((poolId: string) => {
     setRepairErrorsByPool((prev) => {
@@ -1766,16 +1743,18 @@ export function ProvidersSection({
 
   const handleReloadPool = useCallback(async () => {
     if (activePool) {
+      await waitForPoolQueue(activePool.id);
       clearPoolConflict(activePool.id);
       clearPoolRepairError(activePool.id);
     }
     await reloadPools();
-  }, [activePool, clearPoolConflict, clearPoolRepairError, reloadPools]);
+  }, [activePool, waitForPoolQueue, clearPoolConflict, clearPoolRepairError, reloadPools]);
 
   const handleRepairPool = useCallback(async () => {
-    if (!activePool || activePool.revision !== null) return;
-    const plan = planNullRevisionRepair(activePool, conflictFormatContext);
-    clearPoolRepairError(activePool.id);
+    if (!activeSavedPool || activeSavedPool.revision !== null) return;
+    await waitForPoolQueue(activeSavedPool.id);
+    const plan = planNullRevisionRepair(activeSavedPool, conflictFormatContext);
+    clearPoolRepairError(activeSavedPool.id);
     setSavingPool(true);
     try {
       // Repair writes omit `expectedRevision` and never combine with other edits.
@@ -1790,12 +1769,20 @@ export function ProvidersSection({
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : "Could not repair pool.";
-      setRepairErrorsByPool((prev) => ({ ...prev, [activePool.id]: message }));
+      setRepairErrorsByPool((prev) => ({ ...prev, [activeSavedPool.id]: message }));
       toast.error(message);
     } finally {
       setSavingPool(false);
     }
-  }, [activePool, conflictFormatContext, gw, adoptPoolRow, clearPoolConflict, clearPoolRepairError]);
+  }, [
+    activeSavedPool,
+    waitForPoolQueue,
+    conflictFormatContext,
+    gw,
+    adoptPoolRow,
+    clearPoolConflict,
+    clearPoolRepairError,
+  ]);
 
   const handleReauthSignIn = useCallback(
     async (signIn: MachineSignInRecord) => {
@@ -1886,6 +1873,8 @@ export function ProvidersSection({
 
   const handlePrepareDeletePool = useCallback(
     async (poolId: string): Promise<boolean> => {
+      const settled = await waitForPoolQueue(poolId);
+      if (!settled.ok) return false;
       const [listed] = await Promise.all([reloadPools(), loadBoundKeys()]);
       if (!listed || !listed.supported) {
         toast.error("Could not refresh this pool before deleting. Try again.");
@@ -1897,15 +1886,18 @@ export function ProvidersSection({
       }
       return true;
     },
-    [reloadPools, loadBoundKeys],
+    [waitForPoolQueue, reloadPools, loadBoundKeys],
   );
 
   const handleDeletePool = useCallback(
-    async (poolId: string) => {
+    async (poolId: string): Promise<PoolDeleteRefusal | void> => {
       const target = pools.find((p) => p.id === poolId);
       setSavingPool(true);
       try {
-        await deleteAccountPool(gw, poolId);
+        const refusal = await deleteAccountPool(gw, poolId, target?.name);
+        if (isPoolDeleteRefusal(refusal)) {
+          return refusal;
+        }
         clearPoolConflict(poolId);
         setPools((prev) => prev.filter((p) => p.id !== poolId));
         if (activePoolId === poolId) {
@@ -1916,25 +1908,42 @@ export function ProvidersSection({
         // `pools.delete` is not covered by `expectedRevision`; reload pools before clearing busy so the next edit sees fresh revisions.
         await reloadPools();
       } catch (err) {
-        if (err instanceof PoolOrphansError && target) {
-          askAboutOrphans("delete", { id: target.id, name: target.name }, err.accounts, err.poolsByAccount);
-          return;
-        }
         toast.error(err instanceof Error ? err.message : "Could not delete pool.");
       } finally {
         setSavingPool(false);
       }
     },
-    [pools, gw, clearPoolConflict, setPools, activePoolId, defaultPoolId, reloadPools, askAboutOrphans],
+    [pools, gw, clearPoolConflict, setPools, activePoolId, defaultPoolId, reloadPools],
+  );
+
+  const handleDeletePoolAfterQueue = useCallback(
+    async (poolId: string) => {
+      const settled = await waitForPoolQueue(poolId);
+      if (!settled.ok) return;
+      return handleDeletePool(poolId);
+    },
+    [waitForPoolQueue, handleDeletePool],
   );
 
   // One switch of an account's Used for panel. The panel shows the switch where
   // it was moved while this writes; the runtime's answer, read back after the
   // write whether it took or not, is what the page draws next.
   const switchUse = useCallback(
-    async (p: ProviderInfo, kind: RoutingKind, place: AccountPlace): Promise<void> => {
+    async (
+      p: ProviderInfo,
+      kind: RoutingKind,
+      place: AccountPlace,
+      shown?: UsedForShownBilling,
+      accountLabel?: string,
+    ): Promise<void> => {
+      let billingRefusal: UsedForBillingChangedError | null = null;
       try {
-        const { clearedAllowed } = await setUsedForPlace(gw, { profileId: p.id, kind, place });
+        const { clearedAllowed } = await setUsedForPlace(gw, {
+          profileId: p.id,
+          kind,
+          place,
+          ...(shown ? { shown } : {}),
+        });
         if (clearedAllowed.length > 0) {
           const count = clearedAllowed.length === 1 ? "1 model" : `${clearedAllowed.length} models`;
           toast.success(
@@ -1942,7 +1951,11 @@ export function ProvidersSection({
           );
         }
       } catch (err) {
-        toast.error(`Couldn't save that: ${err instanceof Error ? err.message : String(err)}`);
+        if (err instanceof UsedForBillingChangedError) {
+          billingRefusal = err;
+        } else {
+          toast.error(`Couldn't save that: ${err instanceof Error ? err.message : String(err)}`);
+        }
       }
       const fresh = await readUsedFor(gw, p.id).catch(() => undefined);
       setUsedFor((prev) => {
@@ -1951,6 +1964,11 @@ export function ProvidersSection({
         const { [p.id]: _gone, ...rest } = prev;
         return rest;
       });
+      if (billingRefusal) {
+        toast.error(
+          usedForBillingRefusedMessage(ROUTING_KIND_LABELS[kind], accountLabel ?? accountName(p), shown),
+        );
+      }
     },
     [gw],
   );
@@ -2336,24 +2354,18 @@ export function ProvidersSection({
     setMembershipNote(null);
   }, []);
 
-  const afterPoolDeleted = useCallback(
-    (poolId: string, name: string) => {
-      clearPoolConflict(poolId);
-      setPools((prev) => prev.filter((p) => p.id !== poolId));
-      if (activePoolId === poolId) {
-        setActivePoolId(defaultPoolId);
-        setAccountFilter("all");
-      }
-      toast.success(`Deleted ${name}.`);
-    },
-    [clearPoolConflict, setPools, activePoolId, defaultPoolId],
-  );
-
   const handleMembershipRemove = useCallback(
     async (alsoFromPoolIds: string[]) => {
       if (membershipAsk?.kind !== "remove") return;
       const ask = membershipAsk;
       setMembershipBusy(true);
+      const affectedPoolIds = [...new Set([ask.pool.id, ...alsoFromPoolIds])];
+      const settled = await Promise.all(affectedPoolIds.map((id) => waitForPoolQueue(id)));
+      if (settled.some((result) => !result.ok)) {
+        setMembershipBusy(false);
+        closeMembership();
+        return;
+      }
       try {
         await removeAccountFromPool(gw, { profileId: ask.account.id, poolId: ask.pool.id, alsoFromPoolIds });
         closeMembership();
@@ -2366,12 +2378,35 @@ export function ProvidersSection({
         setMembershipBusy(false);
       }
     },
-    [membershipAsk, gw, closeMembership, reloadPools],
+    [membershipAsk, waitForPoolQueue, gw, closeMembership, reloadPools],
   );
 
   const handleMembershipDisconnect = useCallback(async (alsoFromPoolIds: string[] = []) => {
     const ask = membershipAsk;
     if (!ask) return;
+    const affectedPoolIds = new Set<string>(alsoFromPoolIds);
+    if (ask.kind !== "disconnect" && ask.kind !== "edit") {
+      affectedPoolIds.add(ask.pool.id);
+    }
+    const affectedAccountIds =
+      ask.kind === "remove" || ask.kind === "disconnect" ? [ask.account.id] : ask.accounts.map((a) => a.id);
+    for (const pool of effectivePools) {
+      if (affectedAccountIds.some((id) => pool.accountOrder.includes(id))) {
+        affectedPoolIds.add(pool.id);
+      }
+    }
+    if (affectedPoolIds.size > 0) {
+      setMembershipBusy(true);
+      const settled = await Promise.all([...affectedPoolIds].map((id) => waitForPoolQueue(id)));
+      if (settled.some((result) => !result.ok)) {
+        setMembershipBusy(false);
+        closeMembership();
+        return;
+      }
+      if (ask.kind === "disconnect") {
+        setMembershipBusy(false);
+      }
+    }
     if (ask.kind === "disconnect") {
       // Explicit full disconnect from the details window: one confirm naming the live pools, then removeAccount
       // sends `confirmPoolIds` and handles any follow-up asks (references, plan, router copies, or stale pools).
@@ -2412,18 +2447,9 @@ export function ProvidersSection({
       if (ask.kind === "remove") return [ask.pool.id, ...alsoFromPoolIds];
       return [ask.pool.id];
     };
-    // The change that waits on the disconnects; it may refuse again if more accounts became pool-less meanwhile.
-    let refusedAgain: PoolOrphansError | undefined;
+    // The change that waits on the disconnects.
     const apply = async () => {
-      if (ask.kind === "delete") {
-        try {
-          await deleteAccountPool(gw, ask.pool.id);
-          afterPoolDeleted(ask.pool.id, ask.pool.name);
-        } catch (err) {
-          if (err instanceof PoolOrphansError) refusedAgain = err;
-          else throw err;
-        }
-      } else if (ask.kind === "remove") {
+      if (ask.kind === "remove") {
         setDetailProviderId((current) => (current === ask.account.id ? null : current));
         toast.success(`Disconnected ${ask.account.name}.`);
       }
@@ -2466,10 +2492,6 @@ export function ProvidersSection({
         }
         return;
       }
-      if (refusedAgain && ask.kind !== "remove") {
-        askAboutOrphans(ask.kind, ask.pool, refusedAgain.accounts, refusedAgain.poolsByAccount);
-        return;
-      }
       closeMembership();
     } catch (err) {
       setMembershipNote(err instanceof Error ? err.message : "Could not finish that.");
@@ -2480,31 +2502,15 @@ export function ProvidersSection({
     }
   }, [
     membershipAsk,
+    effectivePools,
+    waitForPoolQueue,
     gw,
-    afterPoolDeleted,
     membershipAccount,
     removeAccount,
     reloadPools,
     closeMembership,
-    askAboutOrphans,
     loadProviders,
   ]);
-
-  const handleMembershipMoveToDefault = useCallback(async () => {
-    if (membershipAsk?.kind !== "delete") return;
-    const ask = membershipAsk;
-    setMembershipBusy(true);
-    try {
-      await deleteAccountPool(gw, ask.pool.id, { moveOrphansToDefault: true });
-      closeMembership();
-      afterPoolDeleted(ask.pool.id, ask.pool.name);
-    } catch (err) {
-      setMembershipNote(err instanceof Error ? err.message : "Could not delete pool.");
-    } finally {
-      await reloadPools();
-      setMembershipBusy(false);
-    }
-  }, [membershipAsk, gw, closeMembership, afterPoolDeleted, reloadPools]);
 
   const handleClearCooldown = useCallback(async (p: ProviderInfo, confirm = false) => {
     setClearingCooldown(p.id);
@@ -3377,6 +3383,7 @@ export function ProvidersSection({
     const accountById = new Map(accountEntries.map((row) => [row.id, row]));
     const items: UnpooledAccountItem[] = [];
     for (const id of unpooledProfileIds) {
+      if (pendingAddedAccountIds.has(id)) continue;
       const row = accountById.get(id);
       if (!row) continue;
       const usageObs = usagePlanObservationForRow(row, providerUsage?.providers);
@@ -3393,7 +3400,16 @@ export function ProvidersSection({
       });
     }
     return items;
-  }, [poolsSupported, pools.length, unpooledProfileIds, accountEntries, providerUsage?.providers, disambiguatedAccountNames, routerNameFor]);
+  }, [
+    poolsSupported,
+    pools.length,
+    unpooledProfileIds,
+    pendingAddedAccountIds,
+    accountEntries,
+    providerUsage?.providers,
+    disambiguatedAccountNames,
+    routerNameFor,
+  ]);
 
   const handleAddUnpooledAccount = useCallback(
     async (accountId: string, poolId: string) => {
@@ -3404,62 +3420,22 @@ export function ProvidersSection({
       if (targetPool.revision === null) {
         throw new Error(`${targetPool.name} needs repair before saving.`);
       }
-      const nextOrder = targetPool.accountOrder.includes(accountId)
-        ? targetPool.accountOrder
-        : [...targetPool.accountOrder, accountId];
       const row = providerById.get(accountId);
       const label = row ? (disambiguatedAccountNames[row.id] ?? accountName(row)) : accountId;
-      const expectedRevision = expectedRevisionFor(targetPool);
       const attempt: PoolAttemptedEdit = {
         kind: "add-account",
         accountId,
         accountLabel: label,
         fromUnpooled: true,
       };
-      try {
-        const updated = await updateAccountPool(gw, {
-          id: targetPool.id,
-          accountOrder: nextOrder,
-          ...(expectedRevision !== undefined ? { expectedRevision } : {}),
-        });
-        adoptPoolRow(updated);
-        setUnpooledProfileIds((prev) => prev.filter((id) => id !== accountId));
-        clearPoolConflict(updated.id);
-        toast.success(`Added ${label} to ${updated.name}`);
-      } catch (err) {
-        if (err instanceof PoolConflictError) {
-          handlePoolConflictError(err, targetPool, attempt);
-          if (err.pool && err.pool.id !== activePool?.id) {
-            setActivePoolId(err.pool.id);
-            setAccountFilter("all");
-          }
-          return;
-        }
-        throw err;
-      }
+      enqueueEdit(targetPool, attempt);
     },
-    [
-      pools,
-      gw,
-      providerById,
-      disambiguatedAccountNames,
-      adoptPoolRow,
-      setUnpooledProfileIds,
-      clearPoolConflict,
-      handlePoolConflictError,
-      activePool?.id,
-    ],
+    [pools, providerById, disambiguatedAccountNames, enqueueEdit],
   );
 
   const handleAddExistingToPool = useCallback(
-    async (accountId: string) => {
-      if (!activePool) return;
-      if (activePool.revision === null) {
-        toast.error(`${activePool.name} needs repair before saving.`);
-        return;
-      }
-      const beforePool = activePool;
-      const expectedRevision = expectedRevisionFor(beforePool);
+    (accountId: string) => {
+      if (!activeSavedPool) return;
       const row = providerById.get(accountId);
       const label = row ? (disambiguatedAccountNames[row.id] ?? accountName(row)) : accountId;
       const attempt: PoolAttemptedEdit = {
@@ -3467,40 +3443,9 @@ export function ProvidersSection({
         accountId,
         accountLabel: label,
       };
-      setSavingPool(true);
-      try {
-        const nextOrder = beforePool.accountOrder.includes(accountId)
-          ? beforePool.accountOrder
-          : [...beforePool.accountOrder, accountId];
-        const updated = await updateAccountPool(gw, {
-          id: beforePool.id,
-          accountOrder: nextOrder,
-          ...(expectedRevision !== undefined ? { expectedRevision } : {}),
-        });
-        adoptPoolRow(updated);
-        setUnpooledProfileIds((prev) => prev.filter((id) => id !== accountId));
-        clearPoolConflict(updated.id);
-        toast.success(`Added ${label} to ${updated.name}.`);
-      } catch (err) {
-        if (err instanceof PoolConflictError) {
-          handlePoolConflictError(err, beforePool, attempt);
-          return;
-        }
-        toast.error(err instanceof Error ? err.message : "Could not add account to pool.");
-      } finally {
-        setSavingPool(false);
-      }
+      enqueueEdit(activeSavedPool, attempt);
     },
-    [
-      activePool,
-      gw,
-      providerById,
-      disambiguatedAccountNames,
-      adoptPoolRow,
-      setUnpooledProfileIds,
-      clearPoolConflict,
-      handlePoolConflictError,
-    ],
+    [activeSavedPool, providerById, disambiguatedAccountNames, enqueueEdit],
   );
 
   // Connected accounts not yet in the active pool (regular accounts AND router connections, per #1271).
@@ -3845,7 +3790,11 @@ export function ProvidersSection({
             accountName: name,
             biller: providerName,
             nameOf: nameOfAccount,
-            onSwitch: answer && answer.rows.length > 0 ? (kind: RoutingKind, place: AccountPlace) => switchUse(p, kind, place) : undefined,
+            onSwitch:
+              answer && answer.rows.length > 0
+                ? (kind: RoutingKind, place: AccountPlace, shown?: UsedForShownBilling) =>
+                    switchUse(p, kind, place, shown, name)
+                : undefined,
             machineContent,
           }
         : undefined;
@@ -4116,9 +4065,12 @@ export function ProvidersSection({
           profiles={routingProfiles ?? []}
           onSaveAdvancedPatch={handleSaveAdvancedPatch}
           onPrepareDeletePool={handlePrepareDeletePool}
-          onDeletePool={handleDeletePool}
+          onDeletePool={handleDeletePoolAfterQueue}
           conflict={activeConflict}
+          conflictCurrentPool={activeSavedPool}
           conflictFormatContext={conflictFormatContext}
+          conflictBusy={savingPool || activePoolRedoing}
+          conflictRedoDisabled={savingPool || activePoolBusy}
           onRedoConflict={handleRedoConflict}
           onDismissConflict={() => {
             if (activePool) clearPoolConflict(activePool.id);
@@ -4439,7 +4391,6 @@ export function ProvidersSection({
         }}
         onRemove={(alsoFrom) => void handleMembershipRemove(alsoFrom)}
         onDisconnect={(alsoFrom) => void handleMembershipDisconnect(alsoFrom)}
-        onMoveToDefault={() => void handleMembershipMoveToDefault()}
       />
     </div>
   );

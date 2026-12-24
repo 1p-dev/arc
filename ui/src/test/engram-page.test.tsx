@@ -129,6 +129,52 @@ describe("the Engram page", () => {
     await act(async () => {});
   });
 
+  it("says in the card's words that a check failed, with the raw error under them and one next check on the page", async () => {
+    const nextTryAt = Date.now() + 10 * 60_000;
+    const reason = "Engram Memory Space inventory scan failed: Engram Memory Space inventory scan timed out after 30000ms";
+    state.coordinator = {
+      ...state.coordinator,
+      data: {
+        ...snapshot(),
+        nextScanAt: nextTryAt - 5 * 60_000,
+        pause: { paused: true, code: "runtime_unavailable", reason, check: { state: "slow", nextTryAt, running: false } },
+      },
+    };
+    renderAt("/admin/engram");
+
+    expect(screen.getByText("Arc's memory check is running late")).toBeInTheDocument();
+    expect(screen.getByText(/^Checking your Memory Spaces took too long\. Arc will try again at .+ Memory search doesn't use this check\.$/)).toBeInTheDocument();
+    expect(screen.getByText(reason)).toBeInTheDocument();
+    expect(screen.queryByText("New runs are paused")).toBeNull();
+    expect(within(screen.getByRole("region", { name: "Status" })).getByText("in 10 minutes")).toBeInTheDocument();
+    await act(async () => {});
+  });
+
+  it.each([
+    ["none is planned", { nextTryAt: null, running: false }, "Not planned", "No check is scheduled"],
+    ["one runs with no next time", { nextTryAt: null, running: true }, "Now", "Checking again"],
+    ["one runs at its time", { nextTryAt: Date.now() - 1_000, running: true }, "Now", "Checking again"],
+  ])("says so under Next check, after a failed check, when %s", async (_case, check, value, detail) => {
+    state.coordinator = {
+      ...state.coordinator,
+      data: {
+        ...snapshot(),
+        nextScanAt: Date.now() + 5 * 60_000,
+        pause: {
+          paused: true,
+          code: "runtime_unavailable",
+          reason: "Engram Memory Space inventory scan failed: provider registry unavailable.",
+          check: { state: "failing", ...check },
+        },
+      },
+    };
+    renderAt("/admin/engram");
+
+    const nextCheck = within(screen.getByRole("region", { name: "Status" })).getByText("Next check").parentElement;
+    expect(nextCheck).toHaveTextContent(new RegExp(`^Next check${value}${detail}$`));
+    await act(async () => {});
+  });
+
   it("shows nothing at once on a first load, then a skeleton after 300 ms", () => {
     vi.useFakeTimers();
     state.coordinator = { ...state.coordinator, data: null, loading: true };

@@ -1,10 +1,11 @@
 import { DEFAULT_POOL_ID, DEFAULT_POOL_NAME, type AccountPool } from "@/gateway/accountPools";
-import type {
-  ActivePoolInfo,
-  ActivePoolSource,
-  PoolContext,
-  PoolFallback,
-  ProjectPoolPolicy,
+import {
+  isActivePoolUnreadable,
+  type ActivePoolInfo,
+  type ActivePoolSource,
+  type PoolContext,
+  type PoolFallback,
+  type ProjectPoolPolicy,
 } from "@/gateway/poolContext";
 
 /**
@@ -51,6 +52,7 @@ export function chipSourceTag(source: ActivePoolSource): string | null {
 /** The chip's words and its tone: quiet while nothing chose a pool but the Default tier, full strength otherwise. */
 export function chipPresentation(active: ActivePoolInfo | null): { name: string; tag: string | null; quiet: boolean } {
   if (!active) return { name: "Default", tag: null, quiet: true };
+  if (isActivePoolUnreadable(active)) return { name: "Account pools", tag: "Unavailable", quiet: false };
   if (!active.exists) return { name: active.name, tag: "Deleted", quiet: false };
   if (active.source === "default") return { name: "Default", tag: null, quiet: true };
   return { name: active.name, tag: chipSourceTag(active.source), quiet: false };
@@ -58,6 +60,11 @@ export function chipPresentation(active: ActivePoolInfo | null): { name: string;
 
 /** Why a pool is in force, in a sentence for the chip's tooltip. */
 export function inForceSentence(active: ActivePoolInfo): string {
+  if (isActivePoolUnreadable(active)) {
+    return active.exists
+      ? "The account pool settings couldn't be read, so this chat can't use your connected accounts until that's fixed. Accounts that need no sign-in still work."
+      : "The account pool settings couldn't be read, so this chat is paused until that's fixed.";
+  }
   if (!active.exists) return `The account pool set here (${active.id}) was deleted, so nothing runs on it.`;
   switch (active.source) {
     case "session_explicit":
@@ -67,7 +74,7 @@ export function inForceSentence(active: ActivePoolInfo): string {
     case "agent":
       return `${active.name} is in force: this agent's own pool.`;
     case "project":
-      return `${active.name} is in force: this project's default pool.`;
+      return `${active.name} is in force: this project's pool.`;
     case "default":
       return `${active.name} is in force: no chat, agent or project pool is set.`;
   }
@@ -203,8 +210,45 @@ export function inheritTargetName(fallback: PoolFallback | null | undefined): st
   return fallback?.name ?? DEFAULT_POOL_NAME;
 }
 
+/** Minimal project pool fields shared by project cards, agent rows, pool usage, and the Coders tab. */
+export type ProjectPoolSettings = {
+  defaultPoolId?: string | null;
+  allowedPools?: readonly string[] | null;
+};
+
+/**
+ * Whether a project has pool settings of its own: a default pool or a non-empty allowed-pools list
+ * (even if that list contains only the Default Pool).
+ */
+export function projectHasPoolSettings(project: ProjectPoolSettings | null | undefined): boolean {
+  if (!project) return false;
+  if (typeof project.defaultPoolId === "string" && project.defaultPoolId.trim().length > 0) return true;
+  return (
+    Array.isArray(project.allowedPools) &&
+    project.allowedPools.some((id) => typeof id === "string" && id.trim().length > 0)
+  );
+}
+
+/**
+ * A project's own pool: its default pool, else the first pool on its saved allowed-pools list, else null.
+ * Always keeps the project's saved order; never takes the order from `pools.list`.
+ */
+export function projectEffectivePoolId(project: ProjectPoolSettings | null | undefined): string | null {
+  if (!project) return null;
+  const defaultId = typeof project.defaultPoolId === "string" ? project.defaultPoolId.trim() : "";
+  if (defaultId) return defaultId;
+  if (Array.isArray(project.allowedPools)) {
+    for (const id of project.allowedPools) {
+      const trimmed = typeof id === "string" ? id.trim() : "";
+      if (trimmed) return trimmed;
+    }
+  }
+  return null;
+}
+
 /** What an agent's pool covers, for the confirmation dialog's "Applies to" row. */
-export const AGENT_APPLIES_TO = "Every chat of this agent that has no pool of its own";
+export const AGENT_APPLIES_TO =
+  "This agent's chats without a pool of their own, in projects that allow this pool or have no pool settings. Helpers they start can use it too.";
 
 /** One line of what the pick changes, for the confirmation dialog's "Applies to" row. */
 export function appliesToWords(coversChildren: boolean): string {

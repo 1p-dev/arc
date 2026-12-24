@@ -3,12 +3,14 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AccountPool } from "@/gateway/accountPools";
 import {
   HarnessManagerSourceProvider,
   type HarnessManagerDataSource,
   type HarnessesOverviewResponse,
 } from "@/gateway/harnessManager";
 import { forgetHarnessPools } from "@/gateway/harnessPool";
+import type { ResponseFrame } from "@/gateway/types";
 
 const state = vi.hoisted(() => ({
   gateway: {
@@ -54,6 +56,7 @@ import {
   formatWhyPayerNote,
   parseSessionTarget,
   resolveSessionTargetDisplay,
+  resolveWhyActivePool,
 } from "@/pages/admin/harnesses/coder-session-why";
 
 const NOW = Date.UTC(2026, 11, 19, 21, 0, 0);
@@ -333,6 +336,8 @@ describe("Admin > Harnesses > Coders: sessions under each agent, why disclosure,
               {
                 key: "agent:claude-coder:acp:run-1",
                 status: "running",
+                model: "claude-opus-5-5",
+                modelProvider: "anthropic",
                 poolId: "team-b",
                 poolAssignedBy: "operator",
                 poolCoversChildren: false,
@@ -784,7 +789,7 @@ describe("Admin > Harnesses > Coders: sessions under each agent, why disclosure,
     );
     const why1 = container.querySelector('[data-coder-session-why="agent:claude-coder:acp:run-1"]') as HTMLElement;
     await waitFor(() =>
-      expect(why1.textContent).toContain("Team B Pool is in force: Project Beta's default pool."),
+      expect(why1.textContent).toContain("Team B Pool is in force: Project Beta's pool."),
     );
     expect(why1.textContent).toContain("Team B billing");
     expect(why1.textContent).not.toContain("Agent Pool");
@@ -2054,5 +2059,409 @@ describe("Admin > Harnesses > Coders: recorded sessionTarget display and mismatc
       (el.getAttribute("class") ?? "").split(/\s+/),
     );
     expect(tableClasses.filter((cls) => /^(sm|md|lg|xl):/.test(cls))).toEqual([]);
+  });
+
+  it("formats harness project-pool reasons without calling the project pool default", () => {
+    const coder = {
+      agentId: "claude-coder",
+      name: "Claude Coder",
+      harnessId: "claude",
+      harnessName: "Claude Code",
+      transportMode: "endpoint-routed" as const,
+      machine: null,
+      machineKind: "local" as const,
+      machineOnline: true,
+      mayChange: "folder" as const,
+      projects: [],
+      agentPoolId: null,
+      runningCount: 0,
+      runningSessions: [],
+    };
+    const why = {
+      harnessEffective: {
+        sessionKey: "agent:claude-coder:acp:1",
+        harness: "claude",
+        projectId: "proj-b",
+        source: "project" as const,
+        poolId: "team-b",
+        poolName: "Team B Pool",
+        unreadable: false,
+      },
+      poolContext: { activePool: null, sessionPool: null, projectPoolPolicy: null },
+      route: null,
+      routingSupported: true,
+    };
+    const unnamed = resolveWhyActivePool({
+      why,
+      coder,
+      pools: [],
+      poolsSupported: true,
+    });
+    expect(unnamed.reasonLine).toBe("Team B Pool is in force: this project's pool.");
+
+    const named = resolveWhyActivePool({
+      why,
+      coder,
+      sessionProject: { id: "proj-b", name: "Project Beta", defaultPoolId: null },
+      pools: [],
+      poolsSupported: true,
+    });
+    expect(named.reasonLine).toBe("Team B Pool is in force: Project Beta's pool.");
+  });
+});
+
+describe("Admin > Harnesses > Coders: Why panel recorded model and session title precedence", () => {
+  function okFrame(payload: unknown): ResponseFrame {
+    return { type: "res", id: "req-ok", ok: true, payload };
+  }
+
+  function errFrame(message: string): ResponseFrame {
+    return { type: "res", id: "req-err", ok: false, error: { code: "UNAVAILABLE", message } };
+  }
+
+  const typedPools: AccountPool[] = [
+    {
+      id: "default",
+      name: "Default Pool",
+      isDefault: true,
+      accountOrder: ["anthropic:main"],
+      strategy: { kind: "inherit" },
+      accountCount: 1,
+    },
+    {
+      id: "team-b",
+      name: "Team B Pool",
+      isDefault: false,
+      accountOrder: ["anthropic:work"],
+      strategy: { kind: "inherit" },
+      accountCount: 1,
+    },
+  ];
+
+  const longSessionTitle =
+    "Investigate intermittent webhook retry failures across regional workers in the staging environment";
+
+  const modelAndTitleOverview: HarnessesOverviewResponse = {
+    now: NOW,
+    projects: [
+      { id: "proj-alpha", name: "Project Alpha", defaultPoolId: null, defaultPoolName: null },
+      { id: "proj-beta", name: "Project Beta", defaultPoolId: "team-b", defaultPoolName: "Team B Pool" },
+    ],
+    availableMachines: [
+      { name: "workstation-linux", kind: "sidekick", online: true, nodeId: "node-linux" },
+    ],
+    coders: [
+      {
+        agentId: "claude-coder",
+        name: "Wren",
+        harnessId: "claude",
+        harnessName: "Claude Code",
+        transportMode: "endpoint-routed",
+        machine: "workstation-linux",
+        machineKind: "sidekick",
+        machineOnline: true,
+        mayChange: "anything",
+        projects: [{ id: "proj-beta", name: "Project Beta", defaultPoolId: "team-b", defaultPoolName: "Team B Pool" }],
+        agentPoolId: null,
+        effectivePool: {
+          poolId: "team-b",
+          poolName: "Team B Pool",
+          source: "project",
+          unreadable: false,
+          sourceProjectId: "proj-beta",
+          sourceProjectName: "Project Beta",
+        },
+        seat: { running: 4, limit: 8 },
+        runningCount: 3,
+        runningSessions: [
+          {
+            sessionKey: "agent:claude-coder:acp:ep-recorded",
+            label: "Fallback overview label",
+            projectId: "proj-beta",
+            lastActivityAt: NOW - 60_000,
+          },
+          {
+            sessionKey: "agent:claude-coder:acp:ep-no-model",
+            label: "Label only session",
+            projectId: "proj-beta",
+            lastActivityAt: NOW - 90_000,
+          },
+          {
+            sessionKey: "agent:claude-coder:acp:key99z",
+            projectId: "proj-beta",
+            lastActivityAt: NOW - 120_000,
+          },
+        ],
+      },
+      {
+        agentId: "agy-coder",
+        name: "Antigravity Worker",
+        harnessId: "antigravity",
+        harnessName: "Antigravity CLI",
+        transportMode: "machine-signed-in",
+        machine: "workstation-linux",
+        machineKind: "sidekick",
+        machineOnline: true,
+        mayChange: "folder",
+        projects: [{ id: "proj-alpha", name: "Project Alpha", defaultPoolId: null, defaultPoolName: null }],
+        agentPoolId: null,
+        machineSignIn: { storeId: "home:agy-worker", email: "worker@example.com", isolated: true },
+        seat: { running: 4, limit: 8 },
+        runningCount: 2,
+        runningSessions: [
+          {
+            sessionKey: "agent:agy-coder:acp:agy-recorded",
+            projectId: "proj-alpha",
+            lastActivityAt: NOW - 30_000,
+          },
+          {
+            sessionKey: "agent:agy-coder:acp:agy-no-model",
+            projectId: "proj-alpha",
+            lastActivityAt: NOW - 45_000,
+          },
+        ],
+      },
+    ],
+  };
+
+  it("orders session row names as title, then label, then key ending, with full title on hover", async () => {
+    state.gateway.request.mockImplementation(async (method: string): Promise<ResponseFrame> => {
+      if (method === "pools.list") {
+        return okFrame({ defaultPoolId: "default", pools: typedPools, agentPools: {} });
+      }
+      if (method === "sessions.list") {
+        return okFrame({
+          sessions: [
+            {
+              key: "agent:claude-coder:acp:ep-recorded",
+              title: longSessionTitle,
+              label: "Stored label overridden by title",
+              status: "running",
+            },
+            {
+              key: "agent:claude-coder:acp:ep-no-model",
+              label: "Label only session",
+              status: "running",
+            },
+            {
+              key: "agent:claude-coder:acp:key99z",
+              status: "running",
+            },
+            {
+              key: "agent:agy-coder:acp:agy-recorded",
+              title: "Check fleet layout",
+              status: "running",
+            },
+            {
+              key: "agent:agy-coder:acp:agy-no-model",
+              status: "running",
+            },
+          ],
+        });
+      }
+      return errFrame(`unknown method: ${method}`);
+    });
+
+    const { container } = render(
+      <MemoryRouter initialEntries={["/admin/harnesses"]}>
+        <HarnessManagerSourceProvider
+          value={makeSource({
+            getOverview: async () => ({ supported: true, data: modelAndTitleOverview }),
+          })}
+        >
+          <AdminHarnesses />
+        </HarnessManagerSourceProvider>
+      </MemoryRouter>,
+    );
+
+    // Title and label both set -> shows title (wins over both overview label and stored label), with hover title.
+    await screen.findByText(longSessionTitle);
+    const epRecordedRow = container.querySelector('[data-coder-session-row="agent:claude-coder:acp:ep-recorded"]') as HTMLElement;
+    const epRecordedLink = within(epRecordedRow).getByRole("link", { name: longSessionTitle });
+    expect(epRecordedLink).toHaveAttribute("title", longSessionTitle);
+    expect(epRecordedRow.textContent).not.toContain("Fallback overview label");
+    expect(epRecordedRow.textContent).not.toContain("Stored label overridden by title");
+
+    // Label only -> shows label, with hover title.
+    const epNoModelRow = container.querySelector('[data-coder-session-row="agent:claude-coder:acp:ep-no-model"]') as HTMLElement;
+    const epNoModelLink = within(epNoModelRow).getByRole("link", { name: "Label only session" });
+    expect(epNoModelLink).toHaveAttribute("title", "Label only session");
+
+    // Neither title nor label -> shows key ending, with hover title.
+    const keyOnlyRow = container.querySelector('[data-coder-session-row="agent:claude-coder:acp:key99z"]') as HTMLElement;
+    const keyOnlyLink = within(keyOnlyRow).getByRole("link", { name: "Session 99z" });
+    expect(keyOnlyLink).toHaveAttribute("title", "Session 99z");
+  });
+
+  it("shows recorded session model without leaking today's routing answer across machine-signed-in, endpoint-routed, no-model, and divergent-routing sessions", async () => {
+    const getEffectivePool = vi.fn(async ({ sessionKey }: { sessionKey: string }) => ({
+      supported: true as const,
+      data: {
+        sessionKey,
+        harness: "claude",
+        projectId: "proj-beta",
+        source: "project" as const,
+        poolId: "team-b",
+        poolName: "Team B Pool",
+        unreadable: false,
+      },
+    }));
+
+    state.gateway.request.mockImplementation(async (method: string, params?: Record<string, unknown>): Promise<ResponseFrame> => {
+      if (method === "pools.list") {
+        return okFrame({ defaultPoolId: "default", pools: typedPools, agentPools: {} });
+      }
+      if (method === "sessions.list") {
+        return okFrame({
+          sessions: [
+            {
+              key: "agent:claude-coder:acp:ep-recorded",
+              title: longSessionTitle,
+              label: "Stored label overridden by title",
+              status: "running",
+              model: "claude-opus-5-5",
+              modelProvider: "anthropic",
+            },
+            {
+              key: "agent:claude-coder:acp:ep-no-model",
+              label: "Label only session",
+              status: "running",
+            },
+            {
+              key: "agent:claude-coder:acp:key99z",
+              status: "running",
+              model: "claude-opus-5-5",
+              modelProvider: "anthropic",
+            },
+            {
+              key: "agent:agy-coder:acp:agy-recorded",
+              title: "Check fleet layout",
+              status: "running",
+              model: "gemini-4-neon",
+              modelProvider: "google-antigravity",
+            },
+            {
+              key: "agent:agy-coder:acp:agy-no-model",
+              status: "running",
+            },
+          ],
+        });
+      }
+      if (method === "routing.test") {
+        const ctx = (params?.context as { chatSessionKey?: string } | undefined) ?? {};
+        if (ctx.chatSessionKey === "agent:claude-coder:acp:ep-recorded") {
+          // Routing today answers a DIFFERENT model and a rule.
+          return okFrame({
+            route: {
+              primary: { provider: "anthropic", model: "claude-opus-5-6" },
+              source: "rule",
+              matchedRuleId: "rule-beta",
+              chosenBy: { by: "rule", ruleId: "rule-beta", when: [{ provider: "project", value: "proj-beta" }] },
+            },
+            activePool: {
+              id: "team-b",
+              name: "Team B Pool",
+              source: "project",
+              exists: true,
+              payerSummary: "Team B",
+            },
+          });
+        }
+        if (ctx.chatSessionKey === "agent:claude-coder:acp:key99z") {
+          // Routing today answers the SAME model with Default order: still must not claim Default order picked this running session.
+          return okFrame({
+            route: {
+              primary: { provider: "anthropic", model: "claude-opus-5-5" },
+              source: "default",
+              chosenBy: { by: "default-order" },
+            },
+          });
+        }
+        // All other sessions (machine-signed-in and no-model): routing today answers Default order + claude-opus-5-6.
+        return okFrame({
+          route: {
+            primary: { provider: "anthropic", model: "claude-opus-5-6" },
+            source: "default",
+            chosenBy: { by: "default-order" },
+          },
+        });
+      }
+      return errFrame(`unknown method: ${method}`);
+    });
+
+    const { container } = render(
+      <MemoryRouter initialEntries={["/admin/harnesses"]}>
+        <HarnessManagerSourceProvider
+          value={makeSource({
+            getOverview: async () => ({ supported: true, data: modelAndTitleOverview }),
+            getEffectivePool,
+          })}
+        >
+          <AdminHarnesses />
+        </HarnessManagerSourceProvider>
+      </MemoryRouter>,
+    );
+
+    await screen.findByText("Label only session");
+    await waitFor(() =>
+      expect(state.gateway.request.mock.calls.filter(([m]) => m === "sessions.list")).toHaveLength(1),
+    );
+
+    // 1. Endpoint-routed session where routing.test answers a DIFFERENT model and a rule.
+    fireEvent.click(container.querySelector('[data-coder-session-toggle="agent:claude-coder:acp:ep-recorded"]') as HTMLElement);
+    await waitFor(() =>
+      expect(state.gateway.request.mock.calls.filter(([m]) => m === "routing.test")).toHaveLength(1),
+    );
+    const epWhy = container.querySelector('[data-coder-session-why="agent:claude-coder:acp:ep-recorded"]') as HTMLElement;
+    expect(epWhy.textContent).toContain("Model & rules: anthropic/claude-opus-5-5 · Project: Project Beta");
+    expect(epWhy.textContent).not.toContain("claude-opus-5-6");
+    expect(epWhy.textContent).not.toContain("Rule:");
+    expect(epWhy.textContent).not.toContain("Default order");
+    expect(epWhy.querySelector('[data-why-link="routing"]')).toHaveAttribute("href", "/admin/routing");
+
+    // 2. Endpoint-routed session where routing.test answers the SAME model with Default order: still no Default order claim.
+    fireEvent.click(container.querySelector('[data-coder-session-toggle="agent:claude-coder:acp:key99z"]') as HTMLElement);
+    await waitFor(() =>
+      expect(state.gateway.request.mock.calls.filter(([m]) => m === "routing.test")).toHaveLength(2),
+    );
+    const keyOnlyWhy = container.querySelector('[data-coder-session-why="agent:claude-coder:acp:key99z"]') as HTMLElement;
+    expect(keyOnlyWhy.textContent).toContain("Model & rules: anthropic/claude-opus-5-5 · Project: Project Beta");
+    expect(keyOnlyWhy.textContent).not.toContain("Default order");
+    expect(keyOnlyWhy.querySelector('[data-why-link="routing"]')).toHaveAttribute("href", "/admin/routing");
+
+    // 3. Endpoint-routed session with NO recorded model: names no model even though routing.test answers claude-opus-5-6.
+    fireEvent.click(container.querySelector('[data-coder-session-toggle="agent:claude-coder:acp:ep-no-model"]') as HTMLElement);
+    await waitFor(() =>
+      expect(state.gateway.request.mock.calls.filter(([m]) => m === "routing.test")).toHaveLength(3),
+    );
+    const epNoModelWhy = container.querySelector('[data-coder-session-why="agent:claude-coder:acp:ep-no-model"]') as HTMLElement;
+    expect(epNoModelWhy.textContent).toContain("Model & rules: No model recorded · Follows Routing & Models · Project: Project Beta");
+    expect(epNoModelWhy.textContent).not.toContain("claude-opus-5-6");
+    expect(epNoModelWhy.textContent).not.toContain("Default order");
+    expect(epNoModelWhy.querySelector('[data-why-link="routing"]')).toHaveAttribute("href", "/admin/routing");
+
+    // 4. Machine-signed-in session with recorded model: shows recorded model + Computer sign-in, never routing.test's model or Default order.
+    fireEvent.click(container.querySelector('[data-coder-session-toggle="agent:agy-coder:acp:agy-recorded"]') as HTMLElement);
+    await waitFor(() =>
+      expect(state.gateway.request.mock.calls.filter(([m]) => m === "routing.test")).toHaveLength(4),
+    );
+    const agyWhy = container.querySelector('[data-coder-session-why="agent:agy-coder:acp:agy-recorded"]') as HTMLElement;
+    expect(agyWhy.textContent).toContain("Model & rules: google-antigravity/gemini-4-neon · Computer sign-in · Project: Project Alpha");
+    expect(agyWhy.textContent).not.toContain("claude-opus-5-6");
+    expect(agyWhy.textContent).not.toContain("Default order");
+    expect(agyWhy.textContent).not.toContain("Follows Routing & Models");
+    expect(agyWhy.querySelector('[data-why-link="routing"]')).toHaveAttribute("href", "/admin/routing");
+
+    // 5. Machine-signed-in session with NO recorded model: names no model, never Default order or Follows Routing & Models.
+    fireEvent.click(container.querySelector('[data-coder-session-toggle="agent:agy-coder:acp:agy-no-model"]') as HTMLElement);
+    await waitFor(() =>
+      expect(state.gateway.request.mock.calls.filter(([m]) => m === "routing.test")).toHaveLength(5),
+    );
+    const agyNoModelWhy = container.querySelector('[data-coder-session-why="agent:agy-coder:acp:agy-no-model"]') as HTMLElement;
+    expect(agyNoModelWhy.textContent).toContain("Model & rules: No model recorded · Computer sign-in · Project: Project Alpha");
+    expect(agyNoModelWhy.textContent).not.toContain("claude-opus-5-6");
+    expect(agyNoModelWhy.textContent).not.toContain("Default order");
+    expect(agyNoModelWhy.textContent).not.toContain("Follows Routing & Models");
+    expect(agyNoModelWhy.querySelector('[data-why-link="routing"]')).toHaveAttribute("href", "/admin/routing");
   });
 });

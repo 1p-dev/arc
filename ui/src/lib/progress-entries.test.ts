@@ -759,4 +759,61 @@ describe("tool refusal and confirm-required reasons", () => {
     expect(entries[1].status).toBe("done");
     expect(entries[1].refusal).toBeUndefined();
   });
+
+  describe("a command held for confirmation", () => {
+    const command = "rm -rf build";
+    const reason = "This is a recursive forced delete, so it did not run and nobody was asked.";
+    const held = [
+      `${reason} Check the facts below, then confirm it yourself or change the command.`,
+      JSON.stringify(
+        {
+          status: "confirm-required",
+          class: "recursive-force-delete",
+          classLabel: "recursive forced delete",
+          command,
+          cwd: "/srv/sample",
+          targets: [],
+          confirm: { token: "confirm-sample", expiresInSeconds: 120 },
+        },
+        null,
+        2,
+      ),
+    ].join("\n");
+    const row = (args: Record<string, unknown>, result: unknown) =>
+      buildProgressEntries(
+        [{ type: "tool-call", toolCallId: "held", toolName: "exec", args, result, isError: false }],
+        { isRunning: false },
+      )[0];
+
+    it.each([
+      ["from history", held],
+      ["while the reply runs", JSON.stringify({ content: [{ type: "text", text: held }], details: {} })],
+    ])("needs confirmation, with the reason and without the token or the facts, %s", (_when, result) => {
+      const entry = row({ command, confirm: "confirm-earlier" }, result);
+      expect(entry.status).toBe("failed");
+      expect(entry.refusal).toEqual({ kind: "confirm_required", reason });
+      expect(JSON.stringify(entry)).not.toContain("confirm-sample");
+      expect(JSON.stringify(entry)).not.toContain("confirm-earlier");
+      expect(entry.tool?.args).toMatchObject({ command });
+      expect(entry.tool?.result).toBeUndefined();
+    });
+
+    it("is done once it is confirmed and has run", () => {
+      const entry = row({ command, confirm: "confirm-sample", reason: "old build" }, "(no output)");
+      expect(entry.status).toBe("done");
+      expect(entry.refusal).toBeUndefined();
+    });
+
+    it.each([
+      ["prints such an answer about another command", "cat agent.log", held],
+      ["prints it among other lines", command, `first line\n${held}`],
+      ["prints more after it", command, `${held}\nlast line`],
+      ["prints only the facts", command, held.slice(held.indexOf("\n") + 1)],
+    ])("is done when an ordinary command %s", (_what, ran, output) => {
+      const entry = row({ command: ran }, output);
+      expect(entry.status).toBe("done");
+      expect(entry.refusal).toBeUndefined();
+      expect(entry.tool?.result).toBe(output);
+    });
+  });
 });

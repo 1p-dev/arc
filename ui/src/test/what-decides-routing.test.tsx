@@ -1776,4 +1776,246 @@ describe("SimulateBox live pool resolution, agent names, stale cue, and error re
       "Your pick",
     );
   });
+
+  it("shows the cleared harness summary and omits rule model, pool, steps, and result card for agents on a harness", async () => {
+    const request = vi.fn().mockResolvedValue({
+      ok: true,
+      payload: {
+        route: {
+          primary: { provider: "openai", model: "gpt-5.3" },
+          fallbacks: ["anthropic/claude-opus-5-5"],
+          source: "rule",
+          matchedRuleId: "rule-antigravity",
+          poolId: "550e8400-e29b-41d4-a716-446655440000",
+          poolName: "Studio Pool",
+          poolSource: "project",
+          poolExists: true,
+          routeDecision: {
+            source: "rule",
+            label: "Rule: Agent is Agy Coder",
+            effectiveModel: {
+              provider: "openai",
+              model: "gpt-5.3",
+              label: "GPT 5.3",
+              effort: "high",
+            },
+          },
+        },
+        activePool: {
+          id: "550e8400-e29b-41d4-a716-446655440000",
+          name: "Studio Pool",
+          source: "project",
+          exists: true,
+        },
+      },
+    });
+
+    const agents = [
+      { id: "main", name: "Main Agent" },
+      {
+        id: "agy-coder",
+        name: "Agy Coder",
+        harness: {
+          displayName: "Antigravity CLI",
+          model: "anthropic/claude-opus-5-5",
+          routingProfile: null,
+        },
+      },
+      {
+        id: "claude-default",
+        name: "Wren",
+        harness: {
+          displayName: "Claude Code",
+          model: null,
+          routingProfile: null,
+        },
+      },
+      {
+        id: "claude-profile",
+        name: "Robin",
+        harness: {
+          displayName: "Claude Code",
+          model: null,
+          routingProfile: "team-coding",
+        },
+      },
+      {
+        id: "claude-both",
+        name: "Kestrel",
+        harness: {
+          displayName: "Claude Code",
+          model: "anthropic/claude-opus-5-5",
+          routingProfile: "team-coding",
+        },
+      },
+    ];
+
+    const { container } = render(
+      <GatewayContext.Provider value={{ status: "connected", request, on: () => () => {} } as never}>
+        <MemoryRouter>
+          <SimulateBox
+            agents={agents}
+            pools={POOLS}
+            table={{
+              rules: [
+                {
+                  id: "rule-antigravity",
+                  when: [{ provider: "agent", value: "agy-coder" }],
+                  use: { models: ["openai/gpt-5.3"] },
+                },
+              ],
+            }}
+            connectedModels={MODELS}
+            accountKindOf={() => undefined}
+          />
+        </MemoryRouter>
+      </GatewayContext.Provider>,
+    );
+
+    const agentSelect = container.querySelector("[data-simulate-agent-select]") as HTMLSelectElement;
+    const runBtn = screen.getByRole("button", { name: /run simulation/i });
+
+    // 1. Antigravity agent with its own model (catalogue name, not raw id) and a rule naming another model.
+    fireEvent.change(agentSelect, { target: { value: "agy-coder" } });
+    fireEvent.click(runBtn);
+
+    await waitFor(() =>
+      expect(container.querySelector("[data-what-decides-summary]")?.textContent).toBe(
+        "Agy Coder runs on Antigravity CLI and is set to use Claude Opus 5.5, unless a rule's Run on moves it to another harness.",
+      ),
+    );
+    const traceSection = container.querySelector("[data-what-decides-trace]") as HTMLElement;
+    expect(traceSection.textContent).not.toContain("GPT 5.3");
+    expect(traceSection.textContent).not.toContain("gpt-5.3");
+    expect(traceSection.textContent).not.toContain("claude-opus-5-5");
+    expect(traceSection.textContent).not.toContain("Studio Pool");
+    expect(traceSection.textContent).not.toContain("Runs:");
+    expect(container.querySelector("[data-what-decides-pool]")).toBeNull();
+    expect(container.querySelector("[data-what-decides-pool-why]")).toBeNull();
+    expect(container.querySelector("[data-what-decides-winner]")).toBeNull();
+    expect(container.querySelector("[data-what-decides-steps]")).toBeNull();
+    expect(container.querySelector("[data-simulate-result]")).toBeNull();
+
+    // 2. Claude Code agent with no model and no routing profile.
+    fireEvent.change(agentSelect, { target: { value: "claude-default" } });
+    fireEvent.click(runBtn);
+    await waitFor(() =>
+      expect(container.querySelector("[data-what-decides-summary]")?.textContent).toBe(
+        "Wren runs on Claude Code and uses the model that harness is set to, unless a rule's Run on moves it to another harness.",
+      ),
+    );
+    expect(container.querySelector("[data-what-decides-steps]")).toBeNull();
+    expect(container.querySelector("[data-simulate-result]")).toBeNull();
+
+    // 3. Claude Code agent with its own routing profile and no model.
+    fireEvent.change(agentSelect, { target: { value: "claude-profile" } });
+    fireEvent.click(runBtn);
+    await waitFor(() =>
+      expect(container.querySelector("[data-what-decides-summary]")?.textContent).toBe(
+        "Robin runs on Claude Code and takes its model from its routing profile, unless that profile's Run on moves it to another harness.",
+      ),
+    );
+
+    // 4. Claude Code agent with both a routing profile and its own model.
+    fireEvent.change(agentSelect, { target: { value: "claude-both" } });
+    fireEvent.click(runBtn);
+    await waitFor(() =>
+      expect(container.querySelector("[data-what-decides-summary]")?.textContent).toBe(
+        "Kestrel runs on Claude Code and is set to use Claude Opus 5.5, unless its routing profile's Run on moves it to another harness.",
+      ),
+    );
+  });
+
+  it("disables Session pin with its note for a harness agent, restores a chosen pin for an ordinary agent, and keeps the last answer stale when switching agents", async () => {
+    const request = vi.fn().mockResolvedValue({
+      ok: true,
+      payload: {
+        route: {
+          primary: { provider: "openai", model: "gpt-5.3" },
+          fallbacks: [],
+          source: "default",
+          poolId: "default",
+          poolName: "Default Pool",
+          poolSource: "default",
+          poolExists: true,
+        },
+        activePool: {
+          id: "default",
+          name: "Default Pool",
+          source: "default",
+          exists: true,
+        },
+      },
+    });
+
+    const agents = [
+      { id: "main", name: "Main Agent" },
+      {
+        id: "claude-default",
+        name: "Wren",
+        harness: {
+          displayName: "Claude Code",
+          model: null,
+          routingProfile: null,
+        },
+      },
+    ];
+
+    const { container } = render(
+      <GatewayContext.Provider value={{ status: "connected", request, on: () => () => {} } as never}>
+        <MemoryRouter>
+          <SimulateBox
+            agents={agents}
+            pools={POOLS}
+            connectedModels={MODELS}
+            accountKindOf={() => undefined}
+          />
+        </MemoryRouter>
+      </GatewayContext.Provider>,
+    );
+
+    const agentSelect = container.querySelector("[data-simulate-agent-select]") as HTMLSelectElement;
+    const pinSelect = container.querySelector("[data-simulate-pin-select]") as HTMLSelectElement;
+    const runBtn = screen.getByRole("button", { name: /run simulation/i });
+
+    // Ordinary agent: choose a Session pin and run -> pin wins and normal trace renders.
+    fireEvent.change(agentSelect, { target: { value: "main" } });
+    fireEvent.change(pinSelect, { target: { value: "anthropic/claude-opus-5-5" } });
+    expect(pinSelect.disabled).toBe(false);
+    expect(container.textContent).not.toContain("Not simulated for an agent on a harness.");
+
+    fireEvent.click(runBtn);
+    await waitFor(() =>
+      expect(container.querySelector('[data-trace-step="session_pin"]')?.getAttribute("data-trace-state")).toBe("won"),
+    );
+    expect(container.querySelector("[data-simulate-result]")).not.toBeNull();
+
+    // Pick harness agent without running: Session pin disables with note, last ordinary answer stays and shows Inputs changed.
+    fireEvent.change(agentSelect, { target: { value: "claude-default" } });
+    expect(pinSelect.disabled).toBe(true);
+    expect(pinSelect.value).toBe("");
+    expect(container.textContent).toContain("Not simulated for an agent on a harness.");
+    expect(container.querySelector("[data-what-decides-stale]")?.textContent).toContain("Inputs changed");
+    expect(container.querySelector("[data-what-decides-steps]")).not.toBeNull();
+
+    // Run for harness agent -> harness summary takes over, no result card, no steps, no pin winner.
+    fireEvent.click(runBtn);
+    await waitFor(() =>
+      expect(container.querySelector("[data-what-decides-summary]")?.textContent).toBe(
+        "Wren runs on Claude Code and uses the model that harness is set to, unless a rule's Run on moves it to another harness.",
+      ),
+    );
+    expect(container.querySelector("[data-what-decides-stale]")).toBeNull();
+    expect(container.querySelector("[data-simulate-result]")).toBeNull();
+
+    // Switch back to ordinary agent without running: chosen pin comes back, note disappears, last harness answer stays with Inputs changed.
+    fireEvent.change(agentSelect, { target: { value: "main" } });
+    expect(pinSelect.disabled).toBe(false);
+    expect(pinSelect.value).toBe("anthropic/claude-opus-5-5");
+    expect(container.textContent).not.toContain("Not simulated for an agent on a harness.");
+    expect(container.querySelector("[data-what-decides-stale]")?.textContent).toContain("Inputs changed");
+    expect(container.querySelector("[data-what-decides-summary]")?.textContent).toBe(
+      "Wren runs on Claude Code and uses the model that harness is set to, unless a rule's Run on moves it to another harness.",
+    );
+  });
 });

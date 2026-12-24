@@ -71,6 +71,7 @@ vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { error: vi.fn(), succe
 
 import { toast } from "sonner";
 import { InboxEntryView } from "@/components/inbox-unified/InboxEntryView";
+import { getAgentAvatarFallback } from "@/lib/agentAvatar";
 
 const REPLY_TARGET = { agentId: "planner", agentName: "Lumi", live: true };
 
@@ -656,5 +657,315 @@ describe("settling an entry while it is open moves the Inbox on (Frank, 17 Dec 2
     const props = mountSettling("history");
     await waitFor(() => expect(screen.getByTestId("inbox-entry-outcome")).toBeTruthy());
     expect(props.onSettled).not.toHaveBeenCalled();
+  });
+});
+
+describe("sender mark, flow conversation label and settled level on the card", () => {
+  const REPLIES = [
+    { id: "m1", role: "operator", at: "2026-12-16T12:05:00.000Z", parts: [{ type: "text", text: "Can this wait?" }] },
+    { id: "m2", role: "agent", at: "2026-12-16T12:06:00.000Z", parts: [{ type: "text", text: "Yes, until tomorrow." }] },
+  ];
+
+  it("draws Arc with its letter A and no img", async () => {
+    state.thread = threadOf(
+      { ...OPEN, source: { kind: "agent", agentId: "system" } },
+      { replyTarget: undefined },
+    );
+    mount();
+    await waitFor(() => expect(screen.getByTestId("inbox-entry-card")).toBeTruthy());
+    const header = card().querySelector("header") as HTMLElement;
+    expect(screen.getByTestId("inbox-entry-who").textContent).toContain("Arc");
+    expect(header.querySelector("img")).toBeNull();
+    expect(header.firstElementChild?.textContent).toBe("A");
+  });
+
+  it("draws a flow without an owner agent with its own name and letter and no img", async () => {
+    state.thread = threadOf(
+      { ...OPEN, source: { kind: "flow", runId: "r-1", dispatchId: "d-1", stepName: "approve", flowName: "Invoice approval" } },
+      { replyTarget: undefined },
+    );
+    mount();
+    await waitFor(() => expect(screen.getByTestId("inbox-entry-card")).toBeTruthy());
+    const header = card().querySelector("header") as HTMLElement;
+    expect(screen.getByTestId("inbox-entry-who").textContent).toContain("Invoice approval");
+    expect(header.querySelector("img")).toBeNull();
+    expect(header.firstElementChild?.textContent).toBe("I");
+  });
+
+  it("draws a flow with an owner agent with the flow's name and letter, while keeping the owner as the reply target", async () => {
+    state.thread = threadOf(
+      {
+        ...OPEN,
+        source: { kind: "flow", runId: "r-2", dispatchId: "d-2", stepName: "approve", flowName: "Deploy gate", ownerAgentId: "planner" },
+      },
+      { replyTarget: REPLY_TARGET },
+    );
+    mount();
+    await waitFor(() => expect(screen.getByTestId("inbox-entry-card")).toBeTruthy());
+    const header = card().querySelector("header") as HTMLElement;
+    expect(screen.getByTestId("inbox-entry-who").textContent).toContain("Deploy gate");
+    expect(screen.getByTestId("inbox-entry-who").textContent).not.toContain("Lumi");
+    expect(header.querySelector("img")).toBeNull();
+    expect(header.firstElementChild?.textContent).toBe("D");
+    expect(state.threadProps?.placeholder).toBe("Ask Lumi about this...");
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    });
+    await waitFor(() => expect(vi.mocked(toast)).toHaveBeenCalledWith("Dismissed · Lumi will be told in 10s", expect.any(Object)));
+  });
+
+  it("labels the conversation line with the owner agent on a flow that has one, open and folded, and plain Conversation otherwise", async () => {
+    const ownedFlow = {
+      ...OPEN,
+      source: { kind: "flow", runId: "r-2", dispatchId: "d-2", stepName: "approve", flowName: "Deploy gate", ownerAgentId: "planner" },
+    };
+    state.thread = threadOf(ownedFlow, { replyTarget: REPLY_TARGET, messages: REPLIES });
+    mount();
+    await waitFor(() => expect(screen.getByTestId("inbox-entry-conversation").textContent).toBe("Conversation with Lumi"));
+
+    cleanup();
+    state.thread = threadOf(
+      { ...ownedFlow, status: "answered", answer: "Merge", answeredAt: "2026-12-16T12:20:00.000Z" },
+      { replyTarget: REPLY_TARGET, messages: REPLIES },
+    );
+    mount("history");
+    await waitFor(() => expect(screen.getByTestId("inbox-entry-conversation-folded").textContent).toContain("Conversation with Lumi · 2 messages"));
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("inbox-entry-conversation-folded"));
+    });
+    await waitFor(() => expect(screen.getByTestId("inbox-entry-conversation").textContent).toBe("Conversation with Lumi"));
+
+    cleanup();
+    const unownedFlow = {
+      ...OPEN,
+      source: { kind: "flow", runId: "r-1", dispatchId: "d-1", stepName: "approve", flowName: "Invoice approval" },
+    };
+    state.thread = threadOf(unownedFlow, { replyTarget: undefined, messages: REPLIES });
+    mount();
+    await waitFor(() => expect(screen.getByTestId("inbox-entry-conversation").textContent).toBe("Conversation"));
+
+    cleanup();
+    state.thread = threadOf(
+      { ...unownedFlow, status: "answered", answer: "Merge", answeredAt: "2026-12-16T12:20:00.000Z" },
+      { replyTarget: undefined, messages: REPLIES },
+    );
+    mount("history");
+    await waitFor(() => expect(screen.getByTestId("inbox-entry-conversation-folded").textContent).toContain("Conversation · 2 messages"));
+    expect(screen.getByTestId("inbox-entry-conversation-folded").textContent).not.toContain("with");
+
+    cleanup();
+    state.thread = threadOf(OPEN, { replyTarget: REPLY_TARGET, messages: REPLIES });
+    mount();
+    await waitFor(() => expect(screen.getByTestId("inbox-entry-conversation").textContent).toBe("Conversation"));
+
+    cleanup();
+    state.thread = threadOf(
+      { ...OPEN, status: "answered", answer: "Merge", answeredAt: "2026-12-16T12:20:00.000Z" },
+      { replyTarget: REPLY_TARGET, messages: REPLIES },
+    );
+    mount("history");
+    await waitFor(() => expect(screen.getByTestId("inbox-entry-conversation-folded").textContent).toContain("Conversation · 2 messages"));
+    expect(screen.getByTestId("inbox-entry-conversation-folded").textContent).not.toContain("with");
+  });
+
+  it("keeps the roster agent's picture on the card and swaps to its fallback when it fails to load", async () => {
+    state.thread = threadOf({ ...OPEN, source: { kind: "agent", agentId: "planner" } });
+    mount();
+    await waitFor(() => expect(screen.getByTestId("inbox-entry-card")).toBeTruthy());
+    expect(screen.getByTestId("inbox-entry-who").textContent).toContain("Lumi");
+    const img = card().querySelector("header img") as HTMLImageElement;
+    expect(img).not.toBeNull();
+    expect(img.getAttribute("src")).toBe("https://example.test/lumi.png");
+
+    fireEvent.error(img);
+    expect(img.getAttribute("src")).toBe(
+      getAgentAvatarFallback({ id: "planner", name: "Lumi", identity: { avatarUrl: "https://example.test/lumi.png" } }),
+    );
+  });
+
+  it("keeps Low, Urgent, Info and Normal levels on settled entries, with no due time or urgent reason", async () => {
+    const futureDeadline = new Date(Date.now() + 2 * 3_600_000).toISOString();
+    const settledBase = { ...OPEN, status: "answered", answer: "Merge", answeredAt: "2026-12-16T12:20:00.000Z", deadline: futureDeadline };
+
+    state.thread = threadOf({ ...settledBase, urgency: "low" });
+    mount("history");
+    await waitFor(() => expect(screen.getByTestId("inbox-entry-outcome")).toBeTruthy());
+    expect(card().querySelector("[data-inbox-priority]")?.getAttribute("data-inbox-priority")).toBe("low");
+    expect(screen.getByTestId("inbox-entry-who").textContent).not.toContain("Due");
+
+    cleanup();
+    state.thread = threadOf({ ...settledBase, urgency: "urgent", reason: "Blocks tonight's deploy" });
+    mount("history");
+    await waitFor(() => expect(screen.getByTestId("inbox-entry-outcome")).toBeTruthy());
+    expect(card().querySelector("[data-inbox-priority]")?.getAttribute("data-inbox-priority")).toBe("urgent");
+    expect(screen.getByTestId("inbox-entry-who").textContent).not.toContain("Due");
+    expect(card().textContent).not.toContain("Blocks tonight's deploy");
+
+    cleanup();
+    state.thread = threadOf(
+      {
+        ...OPEN,
+        status: "cancelled",
+        cancelReason: "info_only",
+        cancelledAt: "2026-12-16T12:20:00.000Z",
+        expectReply: false,
+        inboxKind: undefined,
+        tags: ["source:agent", "kind:notice", "recipient:operator"],
+      },
+      { replyTarget: undefined },
+    );
+    mount("history");
+    await waitFor(() => expect(screen.getByTestId("inbox-entry-outcome")).toBeTruthy());
+    expect(card().querySelector("[data-inbox-priority]")?.getAttribute("data-inbox-priority")).toBe("info");
+
+    cleanup();
+    state.thread = threadOf({ ...settledBase, urgency: "normal" });
+    mount("history");
+    await waitFor(() => expect(screen.getByTestId("inbox-entry-outcome")).toBeTruthy());
+    expect(card().querySelector("[data-inbox-priority]")?.getAttribute("data-inbox-priority")).toBe("normal");
+    expect(screen.getByTestId("inbox-entry-who").textContent).not.toContain("Due");
+  });
+});
+
+describe("answered entries with an outcome sentence and answer refusals", () => {
+  const OFFER_OUTCOME = "Your default is now Opus 5.6. Change it back in Admin, Routing & Models.";
+  const ANSWERED_AT = new Date(2026, 11, 22, 9, 42, 0, 0).toISOString();
+  const OFFER_WAITING = {
+    status: "pending",
+    source: { kind: "system", id: "default-model-move", label: "Arc", projectId: "default" },
+    projectId: "default",
+    projectName: "Default Project",
+    urgency: "low",
+    question: "Switch your default model to Opus 5.6?",
+    tagline: "It's available on your connection. Nothing changes unless you switch.",
+    body: { markdown: "Until you switch, new chats here start on Opus 5.5." },
+    options: ["Switch to Opus 5.6", "Keep Opus 5.5"],
+    optionDetails: [
+      { label: "Switch to Opus 5.6", effect: "Opus 5.6 takes Opus 5.5's place in your default order." },
+      { label: "Keep Opus 5.5", effect: "Nothing changes. You can switch later in Admin, Routing & Models." },
+    ],
+    createdAt: new Date(2026, 11, 22, 9, 38, 0, 0).toISOString(),
+  };
+  const OFFER_ANSWERED = {
+    ...OFFER_WAITING,
+    status: "answered",
+    answer: "Switch to Opus 5.6",
+    answeredAt: ANSWERED_AT,
+    outcome: OFFER_OUTCOME,
+  };
+
+  function mountOffer(from: "waiting" | "history" = "waiting") {
+    const props = {
+      entryId: "req-1",
+      allProjects: false,
+      from,
+      row: null,
+      form: "page" as const,
+      onBack: vi.fn(),
+      onChanged: vi.fn(),
+      onTitle: vi.fn(),
+      onSettled: vi.fn(),
+    };
+    render(<InboxEntryView {...props} />);
+    return props;
+  }
+
+  it("renders the waiting system offer with Arc's letter, Low level, two unrecommended choices and no reply box", async () => {
+    state.thread = threadOf(OFFER_WAITING, { body: OFFER_WAITING.body, replyTarget: undefined });
+    mountOffer();
+    await waitFor(() => expect(screen.getByTestId("inbox-entry-choices")).toBeTruthy());
+
+    const header = card().querySelector("header") as HTMLElement;
+    expect(screen.getByTestId("inbox-entry-who").textContent).toContain("Arc");
+    expect(header.querySelector("img")).toBeNull();
+    expect(header.firstElementChild?.textContent).toBe("A");
+    expect(card().querySelector("[data-inbox-priority]")?.getAttribute("data-inbox-priority")).toBe("low");
+
+    const rows = [...screen.getByTestId("inbox-entry-choices").querySelectorAll("li")].map((li) => li.textContent);
+    expect(rows).toEqual([
+      "Switch to Opus 5.6Opus 5.6 takes Opus 5.5's place in your default order.",
+      "Keep Opus 5.5Nothing changes. You can switch later in Admin, Routing & Models.",
+    ]);
+    expect(screen.getByTestId("inbox-entry-choices").querySelector("[data-recommended='true']")).toBeNull();
+    expect(screen.queryByTestId("composer")).toBeNull();
+    expect(state.threadProps?.readOnly).toBe(true);
+  });
+
+  it("reads an answered entry with an outcome as Settled with the sentence, Arc and the time, keeping Low", async () => {
+    state.thread = threadOf(OFFER_ANSWERED, { body: OFFER_WAITING.body, replyTarget: undefined });
+    mountOffer("history");
+    const outcome = await screen.findByTestId("inbox-entry-outcome");
+    expect(outcome.textContent).toContain("Settled");
+    expect(outcome.textContent).toContain(`${OFFER_OUTCOME} · Arc, 09:42`);
+    expect(outcome.textContent).not.toMatch(/\byou\b/i);
+    expect(outcome.textContent).not.toContain("Switch to Opus 5.6");
+    expect(card().querySelector("[data-inbox-priority]")?.getAttribute("data-inbox-priority")).toBe("low");
+  });
+
+  it("keeps answered entries without an outcome or with an empty outcome unchanged", async () => {
+    for (const emptyOutcome of [undefined, ""]) {
+      state.thread = threadOf(
+        { ...OFFER_ANSWERED, outcome: emptyOutcome, answeredVia: "telegram" },
+        { body: OFFER_WAITING.body, replyTarget: undefined },
+      );
+      mountOffer("history");
+      const outcome = await screen.findByTestId("inbox-entry-outcome");
+      expect(outcome.textContent).toContain("Answered");
+      expect(outcome.textContent).toContain("Switch to Opus 5.6 · you, 09:42, from Telegram");
+      cleanup();
+    }
+  });
+
+  it("shows the outcome sentence in a 12-second toast once when answering returns one, and still moves on", async () => {
+    state.thread = threadOf(OFFER_WAITING, { body: OFFER_WAITING.body, replyTarget: undefined });
+    state.respond = { ok: true, payload: { ok: true, request: { id: "req-1", ...OFFER_ANSWERED } } };
+    const props = mountOffer();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Switch to Opus 5.6" })).toBeTruthy());
+
+    state.thread = threadOf(OFFER_ANSWERED, { body: OFFER_WAITING.body, replyTarget: undefined });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Switch to Opus 5.6" }));
+    });
+    await waitFor(() => expect(props.onSettled).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(toast)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(toast)).toHaveBeenCalledWith(OFFER_OUTCOME, { duration: 12_000 });
+    expect((vi.mocked(toast).mock.calls[0]?.[1] as { action?: unknown } | undefined)?.action).toBeUndefined();
+  });
+
+  it("shows no toast when answering returns no outcome or an empty outcome, and still moves on", async () => {
+    state.thread = threadOf(OFFER_WAITING, { body: OFFER_WAITING.body, replyTarget: undefined });
+    state.respond = { ok: true, payload: { ok: true, request: { id: "req-1", ...OFFER_ANSWERED, outcome: "" } } };
+    const props = mountOffer();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Keep Opus 5.5" })).toBeTruthy());
+
+    state.thread = threadOf({ ...OFFER_ANSWERED, outcome: "" }, { body: OFFER_WAITING.body, replyTarget: undefined });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Keep Opus 5.5" }));
+    });
+    await waitFor(() => expect(props.onSettled).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(toast)).not.toHaveBeenCalled();
+  });
+
+  it("shows a not_saved refusal message on the entry, shows no toast, stays open, and lets a second press send again", async () => {
+    const refusalMessage = "Could not save your default model. Try again.";
+    state.thread = threadOf(OFFER_WAITING, { body: OFFER_WAITING.body, replyTarget: undefined });
+    state.respond = { ok: false, payload: { ok: false, error: "not_saved", message: refusalMessage } };
+    const props = mountOffer();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Switch to Opus 5.6" })).toBeTruthy());
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Switch to Opus 5.6" }));
+    });
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toBe(refusalMessage));
+    expect(props.onSettled).not.toHaveBeenCalled();
+    expect(vi.mocked(toast)).not.toHaveBeenCalled();
+    expect(sent("operator.respondToRequest")).toHaveLength(1);
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Keep Opus 5.5" }));
+    });
+    await waitFor(() => expect(sent("operator.respondToRequest")).toHaveLength(2));
+    expect(sent("operator.respondToRequest")[1].params).toEqual({ requestId: "req-1", answer: "Keep Opus 5.5", revision: 3 });
   });
 });

@@ -1,7 +1,13 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { pinTimeZone } from "@/components/apps/arc-live.test-helpers";
 import * as model from "./inbox-model";
 import type { InboxRequest } from "./inbox-model";
+
+const VAULT_FIXTURES = JSON.parse(
+  readFileSync(path.resolve(__dirname, "../../../../runtime/test/fixtures/operator-inbox-vault-requests.json"), "utf8"),
+) as Record<"accessPending" | "capabilityPending" | "accessApprovedHistory" | "capabilityDeniedHistory", InboxRequest>;
 
 /**
  * The Inbox page's model (`inbox-model.ts`), ported from Live arc's `inbox-model.js`. That script went with Live arc's
@@ -196,6 +202,45 @@ describe("inbox model", () => {
     expect(noLine.outcomeSummary).toMatch(/^Settled in conversation · Ada, \d{1,2}:\d{2}$/);
   });
 
+  it("shows an answered entry with an outcome sentence as Settled by its sender, while leaving plain answers unchanged", () => {
+    const answeredAt = "2026-12-22T08:42:00.000Z"; // 09:42 Malta (UTC+1)
+    const outcome = "Your default is now Opus 5.6. Change it back in Admin, Routing & Models.";
+    const offerBase: InboxRequest = {
+      id: "offer-1",
+      question: "Switch your default model to Opus 5.6?",
+      tagline: "It's available on your connection. Nothing changes unless you switch.",
+      body: { markdown: "Until you switch, new chats here start on Opus 5.5." },
+      options: ["Switch to Opus 5.6", "Keep Opus 5.5"],
+      optionDetails: [
+        { label: "Switch to Opus 5.6", effect: "Opus 5.6 takes Opus 5.5's place in your default order." },
+        { label: "Keep Opus 5.5", effect: "Nothing changes. You can switch later in Admin, Routing & Models." },
+      ],
+      source: { kind: "system", id: "default-model-move", label: "Arc", projectId: PROJECT_ID },
+      projectId: PROJECT_ID,
+      projectName: "Default Project",
+      urgency: "low",
+      status: "answered",
+      answer: "Switch to Opus 5.6",
+      answeredAt,
+      createdAt: "2026-12-22T08:38:00.000Z",
+    };
+
+    const withOutcome = model.historyRowOf({ ...offerBase, outcome }, NOW);
+    expect([withOutcome.outcomeKind, withOutcome.outcomeLabel]).toEqual(["settled_in_conversation", "Settled"]);
+    expect(withOutcome.outcomeSummary).toBe(`${outcome} · Arc, 09:42`);
+    expect(withOutcome.outcomeSummary).not.toMatch(/\byou\b/i);
+    expect(withOutcome.outcomeSummary).not.toContain("Switch to Opus 5.6");
+
+    for (const emptyOutcome of [undefined, null, "", "   "]) {
+      const plain = model.historyRowOf(
+        { ...offerBase, outcome: emptyOutcome, answeredVia: "telegram" },
+        NOW,
+      );
+      expect([plain.outcomeKind, plain.outcomeLabel]).toEqual(["answered", "Answered"]);
+      expect(plain.outcomeSummary).toBe("Switch to Opus 5.6 · you, 09:42, from Telegram");
+    }
+  });
+
   it("follows server row.unread strictly when present and falls back to state only when absent", () => {
     const readQuestion = model.waitingRowOf(makeRequest("r-read", { unread: false }), NOW);
     expect(readQuestion.state).toBe("waiting");
@@ -292,5 +337,77 @@ describe("History outcomes for entries the runtime stores cancelled", () => {
       NOW,
     );
     expect(barePrefix.outcomeSummary).toBe("Withdrawn by Ada");
+  });
+
+  it("formats decided Vault access and capability requests as Approved or Denied with you and clock time", () => {
+    const approvedAccess = model.historyRowOf(VAULT_FIXTURES.accessApprovedHistory, NOW);
+    expect([approvedAccess.outcomeKind, approvedAccess.outcomeLabel, approvedAccess.outcomeSummary]).toEqual([
+      "approved",
+      "Approved",
+      "you, 09:42",
+    ]);
+
+    const deniedAccess = model.historyRowOf(
+      { ...VAULT_FIXTURES.accessApprovedHistory, cancelReason: "access_request_deny" },
+      NOW,
+    );
+    expect([deniedAccess.outcomeKind, deniedAccess.outcomeLabel, deniedAccess.outcomeSummary]).toEqual([
+      "denied",
+      "Denied",
+      "you, 09:42",
+    ]);
+
+    const approvedCap = model.historyRowOf(
+      { ...VAULT_FIXTURES.capabilityDeniedHistory, cancelReason: "capability_request_approve" },
+      NOW,
+    );
+    expect([approvedCap.outcomeKind, approvedCap.outcomeLabel, approvedCap.outcomeSummary]).toEqual([
+      "approved",
+      "Approved",
+      "you, 09:42",
+    ]);
+
+    const deniedCap = model.historyRowOf(VAULT_FIXTURES.capabilityDeniedHistory, NOW);
+    expect([deniedCap.outcomeKind, deniedCap.outcomeLabel, deniedCap.outcomeSummary]).toEqual([
+      "denied",
+      "Denied",
+      "you, 09:42",
+    ]);
+  });
+
+  it("gives Approved and Denied only to entries with a Vault request, and lets other entries fall through", () => {
+    for (const reason of [
+      "access_request_approve",
+      "access_request_deny",
+      "capability_request_approve",
+      "capability_request_deny",
+    ]) {
+      const row = model.historyRowOf(
+        makeRequest(`plain-${reason}`, { status: "cancelled", cancelReason: reason }),
+        NOW,
+      );
+      expect([row.outcomeKind, row.outcomeLabel]).toEqual(["withdrawn", "Withdrawn"]);
+    }
+
+    const invalidRef = model.historyRowOf(
+      makeRequest("bad-ref", {
+        status: "cancelled",
+        cancelReason: "access_request_approve",
+        vaultRequest: { kind: "other", id: "vreq-1" },
+      }),
+      NOW,
+    );
+    expect([invalidRef.outcomeKind, invalidRef.outcomeLabel]).toEqual(["withdrawn", "Withdrawn"]);
+
+    const infoRow = model.historyRowOf(
+      makeRequest("info-cancel", {
+        status: "cancelled",
+        expectReply: false,
+        inboxKind: "info",
+        cancelReason: "access_request_approve",
+      }),
+      NOW,
+    );
+    expect([infoRow.outcomeKind, infoRow.outcomeLabel]).toEqual(["info", "Information"]);
   });
 });

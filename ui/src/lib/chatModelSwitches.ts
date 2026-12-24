@@ -30,7 +30,7 @@ export type ChatModelSwitch = "always" | "never" | null;
 export type ChatModelRow = ModelChoice & { billing?: unknown; decidedBy?: DecidingLevel; chatCapable?: boolean };
 
 /** An `onboard.status` row with the account's verdict for chat. */
-type AccountRow = ProviderMeta & { routable?: boolean };
+type AccountRow = ProviderMeta & { routable?: boolean; localPlace?: true };
 
 /** How a chat model bills: the runtime's phrase off its `models.list` row, or none when it sent one this build does not know. */
 export function chatModelBilling(model: { billing?: unknown } | undefined): BillingPhrase | undefined {
@@ -66,13 +66,19 @@ export function providerProfileIds(provider: string, accounts: readonly Provider
   return (accounts ?? []).filter((row) => row.provider === provider && row.source === "profile" && row.id).map((row) => row.id as string);
 }
 
+/** True when the provider's kept-out verdict came from a local switch click not yet reflected in `models.list`. */
+export function providerLocallyKeptOut(provider: string, accounts: readonly ProviderMeta[] | undefined): boolean {
+  const rows = (accounts ?? []).filter((row) => row.provider === provider) as AccountRow[];
+  return rows.length > 0 && rows.every((row) => row.routable === false && row.localPlace === true);
+}
+
 /** The accounts as they stand once one provider's place for chat is written: each of its rows used automatically, or not. */
 export function withProviderChat(
   accounts: readonly ProviderMeta[] | undefined,
   provider: string,
   on: boolean,
 ): ProviderMeta[] {
-  return (accounts ?? []).map((row) => (row.provider === provider ? ({ ...row, routable: on } as AccountRow) : row));
+  return (accounts ?? []).map((row) => (row.provider === provider ? ({ ...row, routable: on, localPlace: true } as AccountRow) : row));
 }
 
 /** Switched off, not used in Arc, or ignored: it serves nothing, picked or not, so its switch cannot change it. */
@@ -104,15 +110,22 @@ export function chatModelNeedsOk(
 /** The rule, in its order, on what the page knows now. */
 export function chatModelLevel(
   model: ChatModelRow,
-  context: { keptOut: boolean; switches: ChatSwitches; ignored?: ReadonlySet<string> },
+  context: { keptOut: boolean; locallyKeptOut?: boolean; switches: ChatSwitches; ignored?: ReadonlySet<string> },
 ): DecidingLevel {
   const key = chatModelKey(model);
   if (chatModelOff(model, context.ignored)) return "off";
   // An allow lifts a kept-out account only when that account cannot bill: one that can waits for the operator's OK.
   if (chatModelNeedsOk(model, context)) return "account";
   if (context.switches.allowed.has(key)) return "allowed";
-  if (context.keptOut) return "account";
   if (context.switches.blocked.has(key)) return "blocked";
+  if (context.keptOut) {
+    const billing = chatModelBilling(model);
+    // A kept-out account can still let non-billable models through (`models.list` reports `decidedBy: "nothing"`).
+    if (!context.locallyKeptOut && model.decidedBy === "nothing" && billing !== undefined && !billingCanCost(billing)) {
+      return "nothing";
+    }
+    return "account";
+  }
   return "nothing";
 }
 
@@ -123,13 +136,14 @@ export function usedAutomatically(level: DecidingLevel): boolean {
 /**
  * What turning a model on or off writes: the one switch. On an account used
  * automatically, off blocks it and on takes the block away; on a kept-out
- * account, on allows it and off takes the allow away. Undefined when the model
- * already is where it is asked to be.
+ * account, on allows it and off blocks a non-billable or account-served model
+ * (writing "never") or takes the allow away on a billable one. Undefined when
+ * the model already is where it is asked to be.
  */
-export function switchWrite(level: DecidingLevel, on: boolean, keptOut: boolean): ChatModelSwitch | undefined {
+export function switchWrite(level: DecidingLevel, on: boolean, keptOut: boolean, billing?: BillingPhrase): ChatModelSwitch | undefined {
   if (level === "off" || usedAutomatically(level) === on) return undefined;
   if (on) return keptOut ? "always" : null;
-  return keptOut ? null : "never";
+  return !keptOut || level === "nothing" || (billing !== undefined && !billingCanCost(billing)) ? "never" : null;
 }
 
 /**
@@ -211,10 +225,11 @@ export function chatModelGroups(
       (list.length > 0 && list.every((m) => isModelNotUsedInArc(m))) ||
       (providerAccounts.length > 0 && providerAccounts.every((row) => row.uses?.arc?.allowed === false));
     const keptOut = notUsedInArc || providerKeptOut(provider, models, context.accounts);
+    const locallyKeptOut = !notUsedInArc && providerLocallyKeptOut(provider, context.accounts);
     const entries = list.map((model) => {
       const level = notUsedInArc
         ? "off"
-        : chatModelLevel(model, { keptOut, switches: context.switches, ignored: context.ignored });
+        : chatModelLevel(model, { keptOut, locallyKeptOut, switches: context.switches, ignored: context.ignored });
       const needsOk = notUsedInArc ? false : chatModelNeedsOk(model, { switches: context.switches, ignored: context.ignored });
       return { model, key: chatModelKey(model), level, on: usedAutomatically(level), needsOk };
     });

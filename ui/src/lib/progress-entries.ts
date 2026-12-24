@@ -13,7 +13,7 @@ import {
   toolProgressLabel,
 } from "./tool-names";
 import { isToolsLoadErrorResult } from "./tools-loaded";
-import { extractToolRefusal, type ToolRefusalInfo } from "./tool-refusal-reason";
+import { extractStoppedCommand, extractToolRefusal, type ToolRefusalInfo } from "./tool-refusal-reason";
 
 function loadedToolLabel(name: string): string {
   return TOOL_LIST_EXPANSIONS.tools_load.item(name);
@@ -394,8 +394,12 @@ export function buildProgressEntries(
       }
       const args = argsRecord(part.args);
       const done = part.result !== undefined || Boolean(part.isError);
-      const failed = Boolean(part.isError) || (toolName === "tools_load" && isToolsLoadErrorResult(part.result));
-      const refusal = failed ? extractToolRefusal(part.result) ?? undefined : undefined;
+      const stopped = part.isError ? null : extractStoppedCommand(part.result, args?.command);
+      const failed =
+        Boolean(part.isError) ||
+        stopped !== null ||
+        (toolName === "tools_load" && isToolsLoadErrorResult(part.result));
+      const refusal = stopped ?? (failed ? extractToolRefusal(part.result) ?? undefined : undefined);
       const status: ProgressEntryStatus = failed
         ? "failed"
         : done || !isRunning
@@ -405,8 +409,10 @@ export function buildProgressEntries(
       const tool: ProgressToolRef = {
         toolName,
         toolCallId: part.toolCallId,
-        args,
-        result: part.result,
+        // A stopped command's result is the agent's own checklist and one-time
+        // token: the row says why it stopped, and its detail carries neither.
+        args: stopped ? { ...args, confirm: undefined } : args,
+        result: stopped ? undefined : part.result,
         isError: part.isError,
         inlineDetail: isConsoleTool(toolName),
       };

@@ -56,6 +56,8 @@ vi.mock("@/lib/agentAvatar", () => ({
 
 import { RunList } from "@/components/dashboard/RunList";
 import { RunTable } from "@/components/dashboard/RunTable";
+import { FlowRunRows } from "@/pages/flows/FlowRunRows";
+import type { FlowRun } from "@flowdown/types.js";
 
 const NOW = Date.now();
 
@@ -160,7 +162,14 @@ describe("Running and recent", () => {
     expect(rowNames()).toEqual(["November calendar", "Weekly meal plan", "Lisbon trip", "Waiting to start"]);
     expect(screen.getByText("3 running · 1 queued")).toBeInTheDocument();
     expect(screen.getByRole("progressbar", { name: "Lisbon trip" })).toHaveAttribute("aria-valuetext", "4 / 9 tasks");
-    expect(screen.getByRole("progressbar", { name: "Weekly meal plan" })).toHaveAttribute("aria-valuetext", "Working");
+    expect(screen.queryByRole("progressbar", { name: "Weekly meal plan" })).not.toBeInTheDocument();
+    const agentRow = screen.getByRole("link", { name: "Weekly meal plan" }).closest("li") as HTMLElement;
+    expect(within(agentRow).getByText("Working")).toBeInTheDocument();
+    const dot = agentRow.querySelector("[data-busy-dot]") as HTMLElement | null;
+    expect(dot).not.toBeNull();
+    expect(dot).toHaveAttribute("aria-hidden", "true");
+    expect(dot).toHaveClass("rounded-full", "[corner-shape:round]", "animate-pulse", "motion-reduce:animate-none");
+    expect(screen.getByRole("progressbar", { name: "Waiting to start" })).toHaveAttribute("aria-valuetext", "Queued");
     expect(screen.getByText("Searching the web")).toBeInTheDocument();
     expect(screen.queryByText("Worker turn")).not.toBeInTheDocument();
   });
@@ -201,7 +210,54 @@ describe("Running and recent", () => {
   it("offers no stop on rows it cannot stop from here", () => {
     renderRunning([card({ id: "flow:r1", kind: "flow", title: "Invoice intake", sourceId: "invoice", progress: { done: 2, unit: "steps" } })]);
     expect(screen.queryByRole("button", { name: /^Stop/ })).not.toBeInTheDocument();
-    expect(screen.getByRole("progressbar", { name: "Invoice intake" })).toHaveAttribute("aria-valuetext", "2 steps done");
+    expect(screen.queryByRole("progressbar", { name: "Invoice intake" })).not.toBeInTheDocument();
+    const flowRow = screen.getByRole("link", { name: "Invoice intake" }).closest("li") as HTMLElement;
+    expect(within(flowRow).getByText("2 steps done")).toBeInTheDocument();
+    expect(flowRow.querySelector("[data-busy-dot]")).not.toBeNull();
+  });
+
+  it("draws a dot with no bar for jobs without a total, and keeps bars for counted, timed, overrun and queued rows", () => {
+    state.queue = {
+      budget: 2, reservedInteractive: 0, executing: { total: 1, interactive: 1, background: 0 }, backgroundHeld: false, holds: [],
+      waiting: [{ class: "interactive", sessionKey: "agent:mai:queued", enqueuedAtMs: NOW, position: 1 }],
+    };
+    renderRunning([
+      card({ id: "job:no-total", title: "Unplanned job", progress: undefined }),
+      card({ id: "job:zero-total", title: "Zero-task job", progress: { done: 0, total: 0, unit: "tasks" } }),
+      card({ id: "job:counted", title: "Counted job", progress: { done: 3, total: 10, unit: "tasks" } }),
+      card({ id: "cron:timed", kind: "cron", title: "Timed schedule", startedAtMs: NOW - 30_000, progress: { typicalMs: 120_000 } }),
+      card({ id: "cron:overrun", kind: "cron", title: "Late schedule", startedAtMs: NOW - 180_000, progress: { typicalMs: 120_000 } }),
+    ]);
+
+    for (const name of ["Unplanned job", "Zero-task job"]) {
+      expect(screen.queryByRole("progressbar", { name })).not.toBeInTheDocument();
+      const row = screen.getByRole("link", { name }).closest("li") as HTMLElement;
+      expect(within(row).getByText("Working")).toBeInTheDocument();
+      expect(row.querySelector("[data-busy-dot]")).not.toBeNull();
+      expect(within(row).queryByText("No message to show")).not.toBeInTheDocument();
+    }
+
+    expect(screen.getByRole("progressbar", { name: "Counted job" })).toBeInTheDocument();
+    expect(screen.getByRole("progressbar", { name: "Timed schedule" })).toBeInTheDocument();
+    expect(screen.getByRole("progressbar", { name: "Late schedule" })).toBeInTheDocument();
+    expect(screen.getByRole("progressbar", { name: "Waiting to start" })).toBeInTheDocument();
+  });
+
+  it("shows No message to show for an agent only once its preview has answered", () => {
+    state.conversations = [
+      { ...conversation("agent:mai:loading", "Still loading"), liveText: null, latestLine: null, previewLoaded: false },
+      { ...conversation("agent:mai:empty", "Empty chat"), liveText: null, latestLine: null, previewLoaded: true },
+    ];
+    renderRunning([card({ id: "job:empty", title: "Quiet job", progress: undefined })]);
+
+    const loadingRow = screen.getByRole("link", { name: "Still loading" }).closest("li") as HTMLElement;
+    expect(within(loadingRow).queryByText("No message to show")).not.toBeInTheDocument();
+
+    const emptyRow = screen.getByRole("link", { name: "Empty chat" }).closest("li") as HTMLElement;
+    expect(within(emptyRow).getByText("No message to show")).toBeInTheDocument();
+
+    const jobRow = screen.getByRole("link", { name: "Quiet job" }).closest("li") as HTMLElement;
+    expect(within(jobRow).queryByText("No message to show")).not.toBeInTheDocument();
   });
 
   it("marks an agent that runs elsewhere", () => {
@@ -331,5 +387,35 @@ describe("Running and recent", () => {
     state.recentTotalAvailable = null;
     renderRunning([]);
     expect(screen.getByText(/200\+ runs/)).toBeInTheDocument();
+  });
+
+  it("draws a pulsing dot with no moving bar in FlowRunRows for a running flow", () => {
+    const runningFlow = {
+      id: "run-live",
+      flowName: "Order follow-up",
+      flowPath: "/flows/order-follow-up/FLOW.md",
+      status: "running",
+      currentStep: "Write the thank-you note",
+      waitState: null,
+      agentId: "mai",
+      startedAt: new Date(NOW - 45_000).toISOString(),
+      completedAt: null,
+      steps: {
+        a: { name: "a", status: "completed", attempts: 1 },
+        b: { name: "b", status: "running", attempts: 1 },
+      },
+    } as unknown as FlowRun;
+    render(
+      <MemoryRouter>
+        <RunTable label="Flow runs">
+          <FlowRunRows runs={[runningFlow]} asks={new Map()} titleOf={(run) => run.flowName} />
+        </RunTable>
+      </MemoryRouter>,
+    );
+    const row = screen.getByRole("link", { name: "Order follow-up" }).closest("li") as HTMLElement;
+    expect(within(row).getByText("1 steps done")).toBeInTheDocument();
+    expect(row.querySelector("[data-busy-dot]")).not.toBeNull();
+    expect(row.querySelector(".indeterminate-bar")).toBeNull();
+    expect(within(row).queryByRole("progressbar")).not.toBeInTheDocument();
   });
 });

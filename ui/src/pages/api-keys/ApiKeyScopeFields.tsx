@@ -1,5 +1,5 @@
 import { useId, useMemo, useState } from "react";
-import { Check, ChevronDown, Search, SlidersHorizontal, TriangleAlert, X } from "lucide-react";
+import { Check, ChevronDown, Layers, Search, SlidersHorizontal, TriangleAlert, X } from "lucide-react";
 import { ProviderLogo } from "@/components/ProviderLogo";
 import { AccountPoolChooser } from "@/components/pools/AccountPoolChooser";
 import {
@@ -14,7 +14,7 @@ import { Notice, NoticeText } from "@/components/ui/notice";
 import { ResponsivePopover } from "@/components/ui/responsive-popover";
 import type { AccountPool } from "@/gateway/accountPools";
 import { cn } from "@/lib/utils";
-import { resolveKeyPool } from "./key-format";
+import { POOLS_LOAD_FAILED_MESSAGE, resolveKeyPool } from "./key-format";
 
 export type ModelChoice = {
   /** Canonical `provider/model` identifier sent to `apikeys.create` / `apikeys.update`. */
@@ -29,43 +29,75 @@ export type ModelChoice = {
  */
 export function ApiKeyPoolField({
   pools,
+  poolsLoading = false,
+  poolsError = null,
+  poolsSupported = true,
   value,
   onChange,
   disabled = false,
 }: {
   pools: readonly AccountPool[];
+  poolsLoading?: boolean;
+  poolsError?: string | null;
+  poolsSupported?: boolean;
   value: string | null;
   onChange: (poolId: string | null) => void;
   disabled?: boolean;
 }) {
   const fieldId = useId();
-  const resolved = resolveKeyPool({ poolId: value }, pools);
+  const resolved = resolveKeyPool({ poolId: value }, pools, { loading: poolsLoading, error: poolsError });
+  const fieldLoading = Boolean(poolsLoading);
+  const fieldUnavailable =
+    !fieldLoading && (resolved.kind === "unavailable" || (Boolean(poolsError) && !poolsSupported));
   const danglingPoolId = resolved.kind === "deleted" ? resolved.poolId : null;
+  const placeholderLabel = fieldLoading ? "Loading account pools…" : "Pool not loaded";
 
   return (
     <div className="space-y-1.5 text-sm">
       <label htmlFor={fieldId} className="block font-medium">
         Account pool
       </label>
-      <AccountPoolChooser
-        id={fieldId}
-        variant="dropdown"
-        pools={pools}
-        value={value}
-        onChange={onChange}
-        allowInherit
-        unsetOption={{
-          label: "Default behaviour",
-          detail: "Use your installation's default pool and routing",
-        }}
-        danglingPoolId={danglingPoolId}
-        danglingLabel="Pool deleted"
-        disabled={disabled}
-        label="Account pool for this key"
-        triggerData={{ "data-api-key-pool-field": true }}
-        className="max-w-none"
-      />
-      {resolved.kind === "deleted" ? (
+      {fieldLoading || fieldUnavailable ? (
+        <button
+          id={fieldId}
+          type="button"
+          disabled
+          aria-label={`Account pool for this key: ${placeholderLabel}`}
+          aria-haspopup="listbox"
+          data-pool-dropdown
+          data-api-key-pool-field
+          className="group flex h-9 w-full min-w-0 items-center gap-2 rounded-[10px] bg-card px-3 text-left text-sm text-muted-foreground shadow-[inset_0_0_0_1px_hsl(var(--input))] disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:h-11"
+        >
+          <Layers className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <span className="min-w-0 flex-1 truncate">{placeholderLabel}</span>
+          <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        </button>
+      ) : (
+        <AccountPoolChooser
+          id={fieldId}
+          variant="dropdown"
+          pools={pools}
+          value={value}
+          onChange={onChange}
+          allowInherit
+          unsetOption={{
+            label: "Default behaviour",
+            detail: "Use your installation's default pool and routing",
+          }}
+          danglingPoolId={danglingPoolId}
+          danglingLabel="Pool deleted"
+          disabled={disabled}
+          label="Account pool for this key"
+          triggerData={{ "data-api-key-pool-field": true }}
+          className="max-w-none"
+        />
+      )}
+      {fieldLoading ? null : fieldUnavailable ? (
+        <Notice tone="warning" accent compact role="alert" data-api-key-pool-unavailable-notice>
+          <TriangleAlert aria-hidden="true" />
+          <NoticeText>{POOLS_LOAD_FAILED_MESSAGE}</NoticeText>
+        </Notice>
+      ) : resolved.kind === "deleted" ? (
         <Notice tone="danger" accent compact role="alert" data-api-key-pool-deleted-notice>
           <TriangleAlert aria-hidden="true" />
           <NoticeText>

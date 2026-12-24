@@ -10,6 +10,7 @@
 import type { ReactNode } from "react";
 import { CalendarClock, ChevronDown, Loader2, Timer } from "lucide-react";
 
+import { RunBusyDot } from "@/components/dashboard/RunTable";
 import type { RunOutcome, RunTone } from "@/components/dashboard/run-rows";
 import { cn } from "@/lib/utils";
 import { describeOutcomes } from "./scheduled-model";
@@ -58,12 +59,29 @@ export function RunStrip({
   );
 }
 
-/** The state word with its icon, in the state's colour. */
-export function StatusWord({ tone, children, className }: { tone: RunTone; children: ReactNode; className?: string }) {
+/** The state word with its icon (or pulsing dot while busy with no total), in the state's colour. */
+export function StatusWord({
+  tone,
+  busy = false,
+  children,
+  className,
+}: {
+  tone: RunTone;
+  busy?: boolean;
+  children: ReactNode;
+  className?: string;
+}) {
   const Icon = STATUS_ICON[tone];
   return (
-    <span className={cn("inline-flex shrink-0 items-center gap-1 font-semibold tabular-nums", STATUS_TEXT[tone], className)}>
-      {Icon ? <Icon aria-hidden className="h-3 w-3" /> : null}
+    <span
+      className={cn(
+        "inline-flex shrink-0 items-center whitespace-nowrap font-semibold tabular-nums",
+        busy ? "gap-1.5" : "gap-1",
+        STATUS_TEXT[tone],
+        className,
+      )}
+    >
+      {busy ? <RunBusyDot /> : Icon ? <Icon aria-hidden className="h-3 w-3" /> : null}
       {children}
     </span>
   );

@@ -190,7 +190,9 @@ export interface BillingConfirmDialogProps {
    * The words of a use that is not "switch it on": an account put in a harness's list says what it does in its own
    * title, first and last paragraph and No button. Each left out keeps the default above.
    */
-  copy?: { title?: string; intro?: string; outro?: string; cancelLabel?: string };
+  copy?: { title?: string; lead?: string; intro?: string; outro?: string; cancelLabel?: string };
+  /** True when the dialog opened automatically (next queued question or reopened after refusal): focuses Cancel and guards Allow for 500ms. */
+  autoOpened?: boolean;
   onConfirm: () => void;
 }
 

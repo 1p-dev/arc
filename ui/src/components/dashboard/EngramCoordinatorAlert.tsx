@@ -1,11 +1,14 @@
 import { AlertTriangle, CirclePause, ShieldAlert } from "lucide-react";
 
 import { useEngramCoordinator } from "@/hooks/useEngramCoordinator";
+import { useRerenderAt } from "@/hooks/useRerenderAt";
+import { engramCheckWords } from "@/lib/engram-check-words";
 import { formatEngramTime } from "@/lib/engram-format";
 import { DashboardAlertCard } from "./DashboardAlertCard";
 
 export function EngramCoordinatorAlert() {
   const { data, error, capable } = useEngramCoordinator(1);
+  useRerenderAt(data?.pause.check?.nextTryAt ?? null);
   if (capable === false) return null;
   if (error) {
     return (
@@ -26,6 +29,8 @@ export function EngramCoordinatorAlert() {
   const { settings, pause } = data;
   const circuitDisabled = settings.circuitDisabledAt !== null;
   const runtimeUnavailable = pause.code === "runtime_unavailable";
+  // The same pause, but only the check of the Memory Spaces failed: Engram itself runs.
+  const check = runtimeUnavailable && pause.check ? engramCheckWords(pause.check) : null;
   const cooldown = pause.code === "cooldown" ||
     (settings.cooldownUntil !== null && settings.cooldownUntil > Date.now());
   // A non-zero failure streak is NOT on its own a dashboard alert. Every
@@ -45,19 +50,25 @@ export function EngramCoordinatorAlert() {
     : !settings.enabled
       ? "Engram is switched off"
       : runtimeUnavailable
-        ? "Engram runtime is unavailable"
+        ? (check?.title ?? "Engram runtime is unavailable")
         : "Engram is in safety cooldown";
   const description = circuitDisabled
     ? "Seven consecutive Engram runs failed. Review the history, then explicitly re-enable Engram."
     : !settings.enabled
       ? "No new Memory Space sleep runs will start until an operator switches Engram on."
       : runtimeUnavailable
-        ? "The coordinator cannot verify or start sleep runs. Review Engram before relying on scheduled memory processing."
+        ? (check?.text ??
+          "The coordinator cannot verify or start sleep runs. Review Engram before relying on scheduled memory processing.")
         : `New sleep runs are paused until ${formatEngramTime(settings.cooldownUntil)}. The next run will start alone as a probation check.`;
   const destructive = circuitDisabled;
   const muted = !settings.enabled && !circuitDisabled;
   const Icon = circuitDisabled ? ShieldAlert : muted ? CirclePause : AlertTriangle;
-  const detail = runtimeUnavailable ? pause.reason : settings.lastFailureReason;
+  // A slow check has no error worth reading here; the Engram page keeps it.
+  const detail = !runtimeUnavailable
+    ? settings.lastFailureReason
+    : pause.check?.state === "slow"
+      ? null
+      : pause.reason;
 
   return (
     <DashboardAlertCard

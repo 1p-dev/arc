@@ -5,6 +5,8 @@ import { EditorToolbar, MarkdownEditorContent, MarkdownEditorRoot } from "@/comp
 import "@/components/markdown/file-editor.css";
 import { MarkdownAssetsContext, type MarkdownAssets } from "@/components/markdown/plugins";
 import { QuietScroller } from "@/components/QuietScroller";
+import { FILE_PAGE_MARGIN } from "@/components/workspace/file-page-margin";
+import { cn } from "@/lib/utils";
 import { anchorScroller } from "@/lib/reading-anchor/dom";
 import { anchorAtTop, offsetAtY, scrollTopFor } from "@/lib/reading-anchor/geometry";
 import { lfText } from "@/lib/reading-anchor/source-text";
@@ -41,7 +43,7 @@ export function FileTabRichEditor({
           {toolbarEnd}
         </div>
         <QuietScroller ref={scrollerRef} frameClassName="flex-1" className="overflow-y-auto" {...anchorScroller}>
-          <div className="mx-auto max-w-3xl px-6 py-6">
+          <div className={cn("py-6", FILE_PAGE_MARGIN)}>
             <MarkdownEditorContent
               className="prose prose-base dark:prose-invert md-file-editor min-h-[50vh] max-w-none focus:outline-none"
               placeholder="Start writing..."

@@ -29,13 +29,20 @@ import { AgentModelsDefault } from "@/components/settings/AgentModelsDefault";
 import { WhatDecidesTrace } from "@/components/settings/WhatDecidesTrace";
 import {
   buildWhatDecidesTrace,
+  formatModelLabel,
   resolveWhatDecidesPoolHref,
   sanitizeTraceText,
 } from "@/components/settings/what-decides-trace";
+import type { AgentHarness } from "@/lib/harness-agents";
 import { useProjectOptional } from "@/contexts/ProjectContext";
 import { useAccountPools, type AccountPool } from "@/gateway/accountPools";
 import { providerProfileIds, withSwitch, type ChatModelSwitch, type ChatSwitches } from "@/lib/chatModelSwitches";
-import { setUsedForPlace } from "@/gateway/accountUsedFor";
+import {
+  isBillingChangedFailure,
+  setUsedForPlace,
+  UsedForBillingChangedError,
+} from "@/gateway/accountUsedFor";
+import type { AccountChatRefusal, SetAccountChatOptions } from "@/components/settings/AlsoUsedAutomatically";
 import {
   MODEL_LIST_CONTAINER,
   MODEL_ROW_DIVIDER,
@@ -720,8 +727,29 @@ const SIMULATE_SELECT_CLASS =
 const COARSE_TOUCH_REACH_H8 =
   "relative [@media(pointer:coarse)]:before:absolute [@media(pointer:coarse)]:before:left-1/2 [@media(pointer:coarse)]:before:top-1/2 [@media(pointer:coarse)]:before:h-11 [@media(pointer:coarse)]:before:w-[max(100%,44px)] [@media(pointer:coarse)]:before:-translate-x-1/2 [@media(pointer:coarse)]:before:-translate-y-1/2";
 
+type SimulateAgentHarness = Pick<AgentHarness, "displayName" | "model" | "routingProfile">;
+
+function formatHarnessWhatDecidesSummary(
+  agentLabel: string,
+  harness: SimulateAgentHarness,
+  connectedModels: readonly ModelChoice[],
+): string {
+  const ownModel = harness.model?.trim() || "";
+  const hasRoutingProfile = Boolean(harness.routingProfile?.trim());
+  if (ownModel) {
+    const modelLabel = formatModelLabel(ownModel, connectedModels);
+    return hasRoutingProfile
+      ? `${agentLabel} runs on ${harness.displayName} and is set to use ${modelLabel}, unless its routing profile's Run on moves it to another harness.`
+      : `${agentLabel} runs on ${harness.displayName} and is set to use ${modelLabel}, unless a rule's Run on moves it to another harness.`;
+  }
+  return hasRoutingProfile
+    ? `${agentLabel} runs on ${harness.displayName} and takes its model from its routing profile, unless that profile's Run on moves it to another harness.`
+    : `${agentLabel} runs on ${harness.displayName} and uses the model that harness is set to, unless a rule's Run on moves it to another harness.`;
+}
+
 type CompletedSimulation = {
   key: string;
+  agentId: string;
   poolId: string;
   route: ResolvedRoute;
 };
@@ -747,7 +775,7 @@ const DEFAULT_SIMULATE_KEY = simulateContextKey({
 });
 
 export function SimulateBox(props: {
-  agents: { id: string; name?: string }[];
+  agents: { id: string; name?: string; harness?: SimulateAgentHarness }[];
   /** The kind of account behind a chain entry's provider, for the label beside it. */
   accountKindOf: (raw: string) => AccountKind | undefined;
   pools?: readonly AccountPool[];
@@ -821,7 +849,12 @@ export function SimulateBox(props: {
       try {
         const nextRoute = await routing.test(testContext);
         if (requestSeqRef.current !== seq) return;
-        setLastRun({ key: runKey, poolId: context.poolId ?? "", route: nextRoute });
+        setLastRun({
+          key: runKey,
+          agentId: context.agentId ?? "",
+          poolId: context.poolId ?? "",
+          route: nextRoute,
+        });
       } catch (err) {
         if (requestSeqRef.current !== seq) return;
         setError(err instanceof Error ? err.message : String(err));
@@ -866,6 +899,20 @@ export function SimulateBox(props: {
   const currentContextKey = simulateContextKey({ agentId, surface, taskKind, scope, poolId, projectId });
   const effectiveRunKey = lastRun ? lastRun.key : DEFAULT_SIMULATE_KEY;
   const inputsStale = !error && currentContextKey !== effectiveRunKey;
+  const pickedAgent = agentId ? props.agents.find((a) => a.id === agentId) : undefined;
+  const pickedAgentHasHarness = Boolean(pickedAgent?.harness);
+  const runAgent = !error && lastRun?.agentId ? props.agents.find((a) => a.id === lastRun.agentId) : undefined;
+  const harnessSummary = useMemo(
+    () =>
+      runAgent?.harness
+        ? formatHarnessWhatDecidesSummary(
+            formatAgentOption(runAgent),
+            runAgent.harness,
+            props.connectedModels ?? [],
+          )
+        : null,
+    [runAgent, formatAgentOption, props.connectedModels],
+  );
   const result = lastRun?.route ?? null;
   const activeRoute = error ? null : (result ?? props.initialRoute ?? null);
   const trace = useMemo(
@@ -878,7 +925,7 @@ export function SimulateBox(props: {
         connectedModels: props.connectedModels ?? [],
         connectedProviders: props.connectedProviders ?? [],
         unavailable: props.unavailable ?? [],
-        sessionPinModel: sessionPin || undefined,
+        sessionPinModel: runAgent?.harness ? undefined : sessionPin || undefined,
       }),
     [
       activeRoute,
@@ -888,6 +935,7 @@ export function SimulateBox(props: {
       props.connectedModels,
       props.connectedProviders,
       props.unavailable,
+      runAgent?.harness,
       sessionPin,
     ],
   );
@@ -923,6 +971,7 @@ export function SimulateBox(props: {
       <WhatDecidesTrace
         trace={trace}
         poolHref={poolHref}
+        harnessSummary={harnessSummary}
         loading={running}
         stale={inputsStale}
         failed={Boolean(error)}
@@ -1070,10 +1119,11 @@ export function SimulateBox(props: {
           <label className="block">
             <span className="block text-xs font-medium text-muted-foreground mb-1.5">Session pin (optional)</span>
             <select
-              value={sessionPin}
+              value={pickedAgentHasHarness ? "" : sessionPin}
               onChange={(e) => setSessionPin(e.target.value)}
+              disabled={pickedAgentHasHarness}
               data-simulate-pin-select
-              className={SIMULATE_SELECT_CLASS}
+              className={cn(SIMULATE_SELECT_CLASS, "disabled:cursor-not-allowed disabled:opacity-60")}
             >
               <option value="">No pin</option>
               {(props.connectedModels ?? []).map((model) => {
@@ -1085,6 +1135,14 @@ export function SimulateBox(props: {
                 );
               })}
             </select>
+            {pickedAgentHasHarness ? (
+              <span
+                data-simulate-pin-disabled-note
+                className="mt-1 block text-xs text-muted-foreground"
+              >
+                Not simulated for an agent on a harness.
+              </span>
+            ) : null}
           </label>
         )}
       </div>
@@ -1136,7 +1194,7 @@ export function SimulateBox(props: {
           </NoticeEnd>
         </Notice>
       )}
-      {result && (
+      {result && !harnessSummary && (
         <div
           data-simulate-result
           className="space-y-2 rounded-2xl bg-[color-mix(in_srgb,hsl(var(--brand-icon))_6%,hsl(var(--card)))] px-4 py-3.5 shadow-surface"
@@ -1725,20 +1783,50 @@ export function RoutingSection({
 
   // Write a provider's accounts' place for chat: each stored account used automatically, or only when picked.
   // Switching the last one off also takes away the models allowed from it, which the answer names.
+  // A billing refusal continues across remaining accounts so the caller can re-ask only for refused ones.
   const setAccountChat = useCallback(
-    async (provider: string, on: boolean): Promise<boolean> => {
+    async (
+      provider: string,
+      on: boolean,
+      options?: SetAccountChatOptions,
+    ): Promise<{ ok: boolean; refused: AccountChatRefusal[] }> => {
+      const targetIds = options?.profileIds
+        ? [...options.profileIds]
+        : providerProfileIds(provider, connectedProviders);
+      const cleared: string[] = [];
+      const refused: AccountChatRefusal[] = [];
+      let succeededAny = false;
       try {
-        const cleared: string[] = [];
-        for (const profileId of providerProfileIds(provider, connectedProviders)) {
-          const answer = await setUsedForPlace(gw, { profileId, kind: "chat", place: on ? "routable" : "not_routable" });
-          cleared.push(...answer.clearedAllowed);
+        for (const profileId of targetIds) {
+          try {
+            const answer = await setUsedForPlace(gw, {
+              profileId,
+              kind: "chat",
+              place: on ? "routable" : "not_routable",
+              ...(on && options?.shown ? { shown: options.shown } : {}),
+            });
+            cleared.push(...answer.clearedAllowed);
+            succeededAny = true;
+          } catch (err) {
+            if (err instanceof UsedForBillingChangedError) {
+              refused.push({ profileId, phrase: err.phrase });
+              continue;
+            }
+            throw err;
+          }
         }
         if (cleared.length > 0) setSwitches((prev) => cleared.reduce((next, key) => withSwitch(next, key, null), prev));
-        refreshConnectedModels(gw);
-        return true;
+        if (succeededAny || refused.length > 0) {
+          refreshConnectedModels(gw);
+        }
+        return { ok: refused.length === 0, refused };
       } catch (err) {
+        if (cleared.length > 0) setSwitches((prev) => cleared.reduce((next, key) => withSwitch(next, key, null), prev));
+        if (succeededAny || refused.length > 0 || isBillingChangedFailure(err)) {
+          refreshConnectedModels(gw);
+        }
         toast.error(`Couldn't change the account's place for chat: ${err instanceof Error ? err.message : String(err)}`);
-        return false;
+        return { ok: false, refused };
       }
     },
     [gw, connectedProviders],

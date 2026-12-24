@@ -77,13 +77,34 @@ describe("AccountPoolChooser, inline", () => {
   });
 
   it("offers Inherit, always naming where it lands", () => {
-    const { container } = renderChooser({ value: null, active: { ...G1_IN_FORCE, id: "default", name: "Default Pool", source: "default" } });
+    const { container, rerender } = renderChooser({ value: null, active: { ...G1_IN_FORCE, id: "default", name: "Default Pool", source: "default" } });
     const inherit = container.querySelector('[data-pool-option="inherit"]')!;
     expect(inherit.getAttribute("aria-selected")).toBe("true");
     expect(inherit.textContent).toContain("Inherit");
     expect(inherit.textContent).toContain("Default Pool");
+    expect(inherit.textContent).toContain("Set no pool here · Default Pool");
     // Inheriting Default Pool: the Default Pool row carries the In force mark, without a check of its own.
     expect(within(container.querySelector('[data-pool-option="default"]') as HTMLElement).getByText("In force")).toBeTruthy();
+
+    // When a pool is set, Inherit stays in the list with the same "Set no pool here · <pool>" line.
+    rerender(
+      <MemoryRouter>
+        <AccountPoolChooser
+          variant="inline"
+          label="Account pool for this chat"
+          pools={POOLS}
+          value="g1"
+          onChange={vi.fn()}
+          allowInherit
+          inheritTarget={{ id: "default", name: "Default Pool", source: "default" }}
+          active={G1_IN_FORCE}
+          policy={ONLY_DEFAULT}
+        />
+      </MemoryRouter>,
+    );
+    const inheritWhenSet = container.querySelector('[data-pool-option="inherit"]')!;
+    expect(inheritWhenSet.getAttribute("aria-selected")).toBe("false");
+    expect(inheritWhenSet.textContent).toContain("Set no pool here · Default Pool");
   });
 
   it("hands the pick to the caller and writes nothing itself", () => {
@@ -173,6 +194,90 @@ describe("AccountPoolChooser, inline", () => {
     });
     expect(container.querySelector("[data-pool-dangling]")?.textContent).toContain("gone");
     expect(container.querySelector('[data-pool-option="default"]')?.getAttribute("aria-selected")).toBe("false");
+  });
+
+  it("shows the unreadable notice and Unavailable summary in cases A, B and C, omitting the Default-only line", () => {
+    const sentenceA =
+      "The account pool settings couldn't be read, so this chat can't use your connected accounts until that's fixed. Accounts that need no sign-in still work.";
+    const sentenceBC =
+      "The account pool settings couldn't be read, so this chat is paused until that's fixed.";
+
+    // Case A with only Default Pool in list
+    const viewA = renderChooser({
+      pools: [POOLS[0]],
+      value: null,
+      active: {
+        id: "default",
+        name: "Default Pool",
+        source: "default",
+        exists: true,
+        storeUnavailableFenced: true,
+        payerSummary: null,
+        inheritedFallback: null,
+      },
+    });
+    expect(viewA.container.querySelector("[data-pool-summary-name]")?.textContent).toBe("Account pools");
+    expect(viewA.container.querySelector('[data-pool-chip="source"]')?.textContent).toBe("Unavailable");
+    expect(viewA.container.querySelector("[data-pool-unreadable]")?.textContent).toContain(
+      `${sentenceA} You can't change the pool until then.`,
+    );
+    expect(viewA.container.querySelector("[data-pool-dangling]")).toBeNull();
+    expect(viewA.container.querySelector("[data-pool-only-default]")).toBeNull();
+    for (const optionId of ["inherit", "default"]) {
+      const row = viewA.container.querySelector<HTMLButtonElement>(`[data-pool-option="${optionId}"]`)!;
+      expect(row.getAttribute("aria-disabled")).toBe("true");
+      expect(row.className).toContain("cursor-not-allowed");
+      expect(row.className).not.toContain("hover:bg-accent");
+      fireEvent.click(row);
+    }
+    expect(viewA.onChange).not.toHaveBeenCalled();
+    cleanup();
+
+    // Case B: __unreadable__ sentinel without flag
+    const viewB = renderChooser({
+      pools: [POOLS[0]],
+      value: null,
+      active: {
+        id: "__unreadable__",
+        name: "__unreadable__",
+        source: "default",
+        exists: false,
+        payerSummary: null,
+        inheritedFallback: null,
+      },
+    });
+    expect(viewB.container.querySelector("[data-pool-summary-name]")?.textContent).toBe("Account pools");
+    expect(viewB.container.querySelector('[data-pool-chip="source"]')?.textContent).toBe("Unavailable");
+    expect(viewB.container.querySelector("[data-pool-unreadable]")?.textContent).toContain(
+      `${sentenceBC} You can't change the pool until then.`,
+    );
+    expect(viewB.container.querySelector("[data-pool-dangling]")).toBeNull();
+    expect(viewB.container.textContent).not.toContain("was deleted");
+    fireEvent.click(viewB.container.querySelector('[data-pool-option="default"]')!);
+    expect(viewB.onChange).not.toHaveBeenCalled();
+    cleanup();
+
+    // Case C: chat's own pool id with exists: false and storeUnavailableFenced: true
+    const viewC = renderChooser({
+      pools: [POOLS[0]],
+      value: "g1",
+      active: {
+        id: "g1",
+        name: "g1",
+        source: "session_explicit",
+        exists: false,
+        storeUnavailableFenced: true,
+        payerSummary: null,
+        inheritedFallback: null,
+      },
+    });
+    expect(viewC.container.querySelector("[data-pool-unreadable]")?.textContent).toContain(
+      `${sentenceBC} You can't change the pool until then.`,
+    );
+    expect(viewC.container.querySelector("[data-pool-dangling]")).toBeNull();
+    expect(viewC.container.textContent).not.toContain("was deleted");
+    fireEvent.click(viewC.container.querySelector('[data-pool-option="inherit"]')!);
+    expect(viewC.onChange).not.toHaveBeenCalled();
   });
 
   it("shows the helpers switch, and cannot turn it on with no pool of its own", () => {

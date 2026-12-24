@@ -21,8 +21,9 @@ import { CHOICE_LABEL_CHARS } from "@/lib/question-choices";
 import type { EntryCard } from "@/lib/inbox/inbox-entry-thread";
 import { cn } from "@/lib/utils";
 import { ENTRY_BODY_PICTURES } from "./inbox-pictures";
+import { InboxSenderMark, type InboxAvatar } from "./InboxParts";
 
-export type InboxEntryCardWho = { name: string; avatarUrl: string; project: string };
+export type InboxEntryCardWho = { name: string; avatar?: InboxAvatar; project: string };
 
 export type InboxEntryCardMarks = {
   /** "Due 22:46", or nothing. */
@@ -225,7 +226,7 @@ export function InboxEntryCard({
     >
       {/* Wraps rather than cuts: on a phone the project and the due date go to a second line, never to "…". */}
       <header className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-        <img src={who.avatarUrl} alt="" className="h-6 w-6 shrink-0 rounded-full object-cover [corner-shape:round]" />
+        <InboxSenderMark from={who.name} avatar={who.avatar} size="sm" />
         <span data-testid="inbox-entry-who" className="min-w-0 break-words">
           <span className="font-medium text-foreground">{who.name}</span>
           {who.project ? <span> · {who.project}</span> : null}
@@ -340,6 +341,7 @@ export function InboxEntryCard({
 export function InboxEntryLeading({
   children,
   conversation,
+  conversationLabel = "Conversation",
   messages,
   onToggle,
   compact = false,
@@ -348,6 +350,8 @@ export function InboxEntryLeading({
   children: ReactNode;
   /** "none" before any reply (no line at all), "open" with replies, "folded" once settled. */
   conversation: "none" | "open" | "folded";
+  /** Heading on the divider above the replies ("Conversation", or "Conversation with <agent>" on an owned flow). */
+  conversationLabel?: string;
   messages: number;
   onToggle?: () => void;
   compact?: boolean;
@@ -372,13 +376,13 @@ export function InboxEntryLeading({
             >
               <span className="h-px flex-1 bg-[hsl(var(--divider))]" />
               <span className="flex items-center gap-1">
-                Conversation · {messages} {messages === 1 ? "message" : "messages"}
+                {conversationLabel} · {messages} {messages === 1 ? "message" : "messages"}
                 <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
               </span>
               <span className="h-px flex-1 bg-[hsl(var(--divider))]" />
             </button>
           ) : (
-            <LabelledDivider label="Conversation" data-testid="inbox-entry-conversation" />
+            <LabelledDivider label={conversationLabel} data-testid="inbox-entry-conversation" />
           )}
         </div>
       )}

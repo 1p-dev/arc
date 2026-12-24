@@ -165,7 +165,7 @@ describe("Agent Models' Default tab", () => {
     const dialog = await screen.findByRole("alertdialog");
     expect(dialog).toHaveTextContent("3 models for chat");
     fireEvent.click(within(dialog).getByRole("button", { name: "Allow for chat" }));
-    await waitFor(() => expect(onSetAccountChat).toHaveBeenCalledWith(FLAGSHIP.provider, true));
+    await waitFor(() => expect(onSetAccountChat).toHaveBeenCalledWith(FLAGSHIP.provider, true, { shown: "pay_per_use" }));
     expect(onSetSwitch).not.toHaveBeenCalled();
     // Written, the account's group shows at once as used automatically, with its count.
     await waitFor(() => expect(group(FLAGSHIP.provider).querySelector("[data-group-count]")).toHaveTextContent("3 of 3 models"));
@@ -174,7 +174,7 @@ describe("Agent Models' Default tab", () => {
   it("switching an account off writes its place at once, without asking", async () => {
     const { onSetAccountChat } = renderDefault();
     fireEvent.click(accountSwitch(PLAN.provider));
-    await waitFor(() => expect(onSetAccountChat).toHaveBeenCalledWith(PLAN.provider, false));
+    await waitFor(() => expect(onSetAccountChat).toHaveBeenCalledWith(PLAN.provider, false, undefined));
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 

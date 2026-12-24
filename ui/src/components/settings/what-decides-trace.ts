@@ -1,6 +1,6 @@
 import type { AccountPool } from "@/gateway/accountPools";
 import { DEFAULT_POOL_ID, DEFAULT_POOL_NAME } from "@/gateway/accountPools";
-import type { ActivePoolSource } from "@/gateway/poolContext";
+import { UNREADABLE_ACTIVE_POOL_ID, type ActivePoolSource } from "@/gateway/poolContext";
 import type {
   ResolvedRoute,
   RouteDroppedModel,
@@ -96,7 +96,6 @@ const DROPPED_REASONS: Record<RouteDroppedModel["reason"], { text: string; tone:
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 const INLINE_UUID_PATTERN = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/giu;
 const VIA_ID_PATTERN = /via:[^\s),]+/giu;
-const UNREADABLE_ACTIVE_POOL_ID = "__unreadable__";
 
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
@@ -365,7 +364,7 @@ function buildActivePoolReason(params: {
   });
 }
 
-function formatModelLabel(ref: string, models: readonly ModelChoice[]): string {
+export function formatModelLabel(ref: string, models: readonly ModelChoice[]): string {
   const found = resolveChainEntryModel(ref, models);
   if (found) return displayModelName({ id: found.id, name: found.name, provider: found.provider });
   const { modelRef } = parseChainEntryRef(ref);

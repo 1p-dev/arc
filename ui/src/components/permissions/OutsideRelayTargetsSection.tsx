@@ -38,9 +38,9 @@ type Props = {
 };
 
 /**
- * Operator-only editor for one agent's `outsideRelayTargets` (T-1210):
+ * Operator-only editor for one agent's `outsideRelayTargets`:
  * canonical `agent:<id>:subagent:<id>` session keys that outside turns
- * (webhooks, cron jobs, email, and contacts) on this agent may message across
+ * (webhooks, email, and contacts) on this agent may message across
  * the outside team-chat fence. Backed by ADMIN-scoped
  * `agent.outsideRelayTargets.{get,set}`.
  */
@@ -73,7 +73,7 @@ export function OutsideRelayTargetsSection({ agentId, agentName }: Props) {
         const message =
           (res.payload as { message?: string } | undefined)?.message ??
           res.error?.message ??
-          "Could not load outside relay targets.";
+          "Could not load chats that outside messages can reach.";
         setError(message);
         return;
       }
@@ -108,7 +108,7 @@ export function OutsideRelayTargetsSection({ agentId, agentName }: Props) {
         const message =
           (res.payload as { message?: string } | undefined)?.message ??
           res.error?.message ??
-          "Could not save outside relay targets.";
+          "Could not save changes.";
         toast.error(message);
         return false;
       }
@@ -138,7 +138,7 @@ export function OutsideRelayTargetsSection({ agentId, agentName }: Props) {
     if (!candidate) return;
     if (!isCanonicalSubagentSessionKey(candidate)) {
       setValidationError(
-        "Use a canonical agent:<id>:subagent:<id> session key (no wildcards, spaces, or operator chats).",
+        "Paste a helper chat's full key, like agent:research:subagent:1a2b3c. Your own chats can't be added.",
       );
       return;
     }
@@ -149,7 +149,7 @@ export function OutsideRelayTargetsSection({ agentId, agentName }: Props) {
       return;
     }
     const next = [...base, candidate].sort();
-    const ok = await persist(next, "Outside relay targets saved");
+    const ok = await persist(next, "Chat added");
     if (ok) {
       setDraft("");
     }
@@ -160,15 +160,15 @@ export function OutsideRelayTargetsSection({ agentId, agentName }: Props) {
     const next = state.targets.filter((item) => item !== target);
     // When no site defaults are set, removing the last entry clears the override cleanly.
     const nextValue = next.length === 0 && state.defaults.length === 0 ? null : next;
-    void persist(nextValue, "Outside relay target removed");
+    void persist(nextValue, "Chat removed");
   };
 
   const handleClearOverride = () => {
-    void persist(null, "Cleared per-agent outside relay override");
+    void persist(null, "Cleared per-agent list");
   };
 
   const handleBlockDefaults = () => {
-    void persist([], "Blocked site default outside relay targets for this agent");
+    void persist([], "Blocked site default chats for this agent");
   };
 
   const ownTargets = state?.targets ?? null;
@@ -181,10 +181,10 @@ export function OutsideRelayTargetsSection({ agentId, agentName }: Props) {
           Uses site default ({defaults.length})
         </span>
       ) : (
-        <SectionCount value={0} label="targets" />
+        <SectionCount value={0} label="chats" />
       )
     ) : (
-      <SectionCount value={count} label={count === 1 ? "target" : "targets"} />
+      <SectionCount value={count} label={count === 1 ? "chat" : "chats"} />
     );
 
   return (
@@ -195,9 +195,9 @@ export function OutsideRelayTargetsSection({ agentId, agentName }: Props) {
     >
       <SubsectionHeader
         headingId="permissions-outside-relay-heading"
-        title="Outside relay targets"
+        title="Chats that outside messages can reach"
         note={note}
-        description={`Sessions that outside turns (webhooks, cron jobs, email, and contacts) on ${agentName} may message across the outside fence. Only canonical agent:<id>:subagent:<id> keys are accepted.`}
+        description={`When ${agentName} is started by a webhook, an email, a contact, another person's phone call, another Arc instance, or a scheduled job that one of them set or whose maker isn't recorded, it can message its own helpers, the chat that manages it, and chats that wrote to it first. A contact's direct message can also reach a coding chat, with your approval if it can change things. To let it message another chat, add that chat here. Ask your agent for the chat's key.`}
         action={
           ownTargets !== null ? (
             <Button
@@ -239,7 +239,7 @@ export function OutsideRelayTargetsSection({ agentId, agentName }: Props) {
       ) : loading && !state ? (
         <div className="flex items-center gap-2 text-xs text-muted-foreground" role="status">
           <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
-          Loading outside relay targets...
+          Loading allowed chats...
         </div>
       ) : (
         <>
@@ -247,9 +247,9 @@ export function OutsideRelayTargetsSection({ agentId, agentName }: Props) {
             defaults.length > 0 ? (
               <div className="space-y-1.5">
                 <p className="text-xs text-muted-foreground">
-                  Inheriting site defaults (adding a target below sets {agentName}&apos;s own list instead):
+                  Using the site default list (adding a chat below sets {agentName}&apos;s own list instead):
                 </p>
-                <ul aria-label="Inherited site default outside relay targets" className={SECTION_LIST_CLASS}>
+                <ul aria-label="Site default chats that outside messages can reach" className={SECTION_LIST_CLASS}>
                   {defaults.map((target) => (
                     <li key={target} className="flex min-h-9 items-center gap-2 px-4 py-1.5">
                       <Shield aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
@@ -259,18 +259,15 @@ export function OutsideRelayTargetsSection({ agentId, agentName }: Props) {
                 </ul>
               </div>
             ) : (
-              <p className="text-sm text-muted-foreground">
-                None set. Outside turns on {agentName} can only message their own session tree or reply to an inside
-                session that opened the thread.
-              </p>
+              <p className="text-sm text-muted-foreground">None added.</p>
             )
           ) : ownTargets.length === 0 ? (
             <p className="text-sm text-muted-foreground">
-              Empty list for {agentName}
-              {defaults.length > 0 ? " (overrides and blocks the site default targets)" : ""}.
+              None allowed for {agentName}
+              {defaults.length > 0 ? " (ignores the site default list)" : ""}.
             </p>
           ) : (
-            <ul aria-label="Outside relay targets" className={SECTION_LIST_CLASS}>
+            <ul aria-label="Chats that outside messages can reach" className={SECTION_LIST_CLASS}>
               {ownTargets.map((target) => (
                 <li key={target} className="flex min-h-10 items-center gap-2 px-4 py-1.5">
                   <Shield aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
@@ -299,8 +296,8 @@ export function OutsideRelayTargetsSection({ agentId, agentName }: Props) {
                   setDraft(event.target.value);
                   if (validationError) setValidationError(null);
                 }}
-                placeholder="agent:local-lead:subagent:a2a-..."
-                aria-label="Outside relay target session key"
+                placeholder="agent:research:subagent:1a2b3c"
+                aria-label="Helper chat key"
                 disabled={saving}
                 className="h-8 font-mono text-xs"
               />
@@ -312,7 +309,7 @@ export function OutsideRelayTargetsSection({ agentId, agentName }: Props) {
             </div>
             <Button type="submit" variant="outline" size="sm" disabled={saving || !draft.trim()} className="h-8 gap-1 text-xs">
               {saving ? <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" /> : <Plus aria-hidden="true" className="h-3.5 w-3.5" />}
-              Add target
+              Add chat
             </Button>
           </form>
         </>

@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Layers } from "lucide-react";
 import { RoutingList } from "@/components/routing-list/RoutingList";
 import type { RoutingMove, RoutingRow } from "@/components/routing-list/types";
-import type { AccountPool } from "@/gateway/accountPools";
+import type { AccountPool, PoolDeleteRefusal } from "@/gateway/accountPools";
 import type { MachineQuotaSnapshot, MachineSignInRecord } from "@/gateway/harnessManager";
 import type { ProviderUsageSnapshot } from "@/gateway/providerUsage";
 import type { RoutingProfile } from "@/gateway/routingProfiles";
@@ -81,9 +81,12 @@ export interface PoolEditorProps {
   profiles: readonly Pick<RoutingProfile, "id" | "label">[];
   onSaveAdvancedPatch: (patch: PoolAdvancedPatch) => Promise<void> | void;
   onPrepareDeletePool?: (poolId: string) => Promise<boolean> | boolean;
-  onDeletePool: (poolId: string) => Promise<void> | void;
+  onDeletePool: (poolId: string) => Promise<PoolDeleteRefusal | void> | PoolDeleteRefusal | void;
   conflict?: PoolConflictState | null;
+  conflictCurrentPool?: AccountPool;
   conflictFormatContext?: PoolConflictFormatContext;
+  conflictBusy?: boolean;
+  conflictRedoDisabled?: boolean;
   onRedoConflict?: () => Promise<void> | void;
   onDismissConflict?: () => void;
   onRepairPool?: () => Promise<void> | void;
@@ -146,7 +149,10 @@ export function PoolEditor({
   onPrepareDeletePool,
   onDeletePool,
   conflict = null,
+  conflictCurrentPool,
   conflictFormatContext,
+  conflictBusy,
+  conflictRedoDisabled = false,
   onRedoConflict,
   onDismissConflict,
   onRepairPool,
@@ -179,8 +185,10 @@ export function PoolEditor({
       {conflict && conflictFormatContext && onRedoConflict && onDismissConflict ? (
         <PoolConflictBanner
           conflict={conflict}
+          currentPool={conflictCurrentPool}
           formatContext={conflictFormatContext}
-          busy={savingPool}
+          busy={conflictBusy ?? savingPool}
+          redoDisabled={conflictRedoDisabled}
           onRedo={onRedoConflict}
           onDismiss={onDismissConflict}
         />
@@ -362,6 +370,8 @@ export function PoolEditor({
           onSavePatch={onSaveAdvancedPatch}
           onPrepareDeletePool={onPrepareDeletePool}
           onDeletePool={onDeletePool}
+          onSelectProject={onSelectProject}
+          onOpenAccount={onOpenAccount}
         />
       ) : null}
     </div>

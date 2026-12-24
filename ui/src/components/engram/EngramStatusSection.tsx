@@ -26,6 +26,15 @@ function Stat({ label, value, detail, attention }: { label: string; value: strin
   );
 }
 
+/** After a failed check, the try the banner names, not the earliest time one may start. */
+function nextCheck({ pause: { check }, nextScanAt }: EngramCoordinatorSnapshot): { value: string; detail: string } {
+  const at = check ? check.nextTryAt : nextScanAt;
+  // A try that runs has reached its time, if it had one.
+  if (check?.running && (at === null || at <= Date.now())) return { value: "Now", detail: "Checking again" };
+  if (check && at === null) return { value: "Not planned", detail: "No check is scheduled" };
+  return { value: formatEngramRelative(at), detail: at === null ? "Waiting for Engram" : formatEngramTime(at) };
+}
+
 /**
  * Overview's status: whether Engram is running, what is sleeping and waiting,
  * the failures in a row against the seven that lock it, and its next check;
@@ -71,11 +80,7 @@ export function EngramStatusSection({ snapshot }: { snapshot: EngramCoordinatorS
             }
             attention={failures > 0}
           />
-          <Stat
-            label="Next check"
-            value={formatEngramRelative(snapshot.nextScanAt)}
-            detail={snapshot.nextScanAt === null ? "Waiting for Engram" : formatEngramTime(snapshot.nextScanAt)}
-          />
+          <Stat label="Next check" {...nextCheck(snapshot)} />
         </dl>
         <div className="flex flex-col gap-3 border-t border-border px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
           <p className="text-xs text-muted-foreground">

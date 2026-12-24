@@ -322,7 +322,7 @@ describe("AlsoUsedAutomatically and chatModelGroups per-model billing", () => {
     fireEvent.click(accountSwitch);
 
     await waitFor(() => {
-      expect(onSetAccountChat).toHaveBeenCalledWith("cliproxy", true);
+      expect(onSetAccountChat).toHaveBeenCalledWith("cliproxy", true, { shown: "not_asked" });
     });
   });
 });

@@ -94,6 +94,9 @@ describe("A flow run's page", () => {
     const summary = await screen.findByRole("region", { name: "Run summary" });
     expect(within(summary).getByText("Started by hand")).toBeInTheDocument();
     expect(within(summary).getAllByText("Ask for approval").length).toBeGreaterThan(0);
+    expect(summary.querySelector("[data-busy-dot]")).not.toBeNull();
+    expect(summary.querySelector(".indeterminate-bar")).toBeNull();
+    expect(within(summary).queryByRole("progressbar")).not.toBeInTheDocument();
     expect(screen.getByText("FL2483")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Refund check" })).toHaveAttribute("href", "/manage/flows/flow/ws-a/Refund%20check");
     fireEvent.click(screen.getByRole("button", { name: "Back to Refund check" }));
@@ -105,6 +108,9 @@ describe("A flow run's page", () => {
     renderPage();
     expect(await screen.findByText(/Approve a refund of £40\?/, { selector: "div" })).toBeInTheDocument();
     expect(screen.getAllByText("Waiting for a reply").length).toBeGreaterThan(0);
+    const summary = screen.getByRole("region", { name: "Run summary" });
+    expect(summary.querySelector("[data-busy-dot]")).toBeNull();
+    expect(within(summary).getByRole("progressbar", { name: "Refund check progress" })).toBeInTheDocument();
     expect(state.request).toHaveBeenCalledWith("flow.runtime.asks.list", { ownerRunId: "run-1", limit: 20 });
   });
 

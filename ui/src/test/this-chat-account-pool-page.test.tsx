@@ -87,7 +87,9 @@ describe("Chat settings > Account pool", () => {
     });
     expect(container.querySelector('[data-pool-chip="source"]')?.textContent).toBe("This chat");
     expect(within(container.querySelector("[data-pool-covers-children]") as HTMLElement).getByRole("switch").getAttribute("aria-checked")).toBe("true");
-    expect(container.textContent).toContain("Precedence: This chat → Inherited parent → Agent default → Project default → Default Pool.");
+    expect(container.textContent).toContain(
+      "Precedence: Your pick, for this chat or passed down from the chat that started it → Inherited pool, if this project allows it → Agent's pool, if this project allows it → Project's pool → Default Pool.",
+    );
   });
 
   it("writes a pick inside the project at once with sessions.patch, and reads the route again", async () => {
@@ -155,5 +157,192 @@ describe("Chat settings > Account pool", () => {
     await waitFor(() => expect(container.querySelector('[data-pool-option="default"]')).toBeTruthy());
     fireEvent.click(container.querySelector('[data-pool-option="default"]')!);
     expect(patchCalls()).toEqual([]);
+  });
+
+  it.each(["inherited", "agent", null] as const)(
+    "saves a click on the shown allowed pool when assignedBy is %s",
+    async (assignedBy) => {
+      route = {
+        activePool: {
+          id: "default",
+          name: "Default Pool",
+          source: assignedBy === "inherited" ? "session_inherited" : "session_explicit",
+          exists: true,
+          payerSummary: "Default Pool (instance default accounts)",
+          inheritedFallback: { id: "default", name: "Default Pool", source: "default" },
+        },
+        sessionPool: { poolId: "default", assignedBy, coversChildren: true },
+        projectPoolPolicy: POLICY,
+      };
+      const { container } = renderPage();
+      await waitFor(() => expect(container.querySelector('[data-pool-option="default"]')).toBeTruthy());
+      fireEvent.click(container.querySelector('[data-pool-option="default"]')!);
+      await waitFor(() => expect(patchCalls()).toEqual([["sessions.patch", { key: KEY, poolId: "default" }]]));
+      expect(document.querySelector("[data-cross-payer-dialog]")).toBeNull();
+    },
+  );
+
+  it.each(["inherited", "agent", null] as const)(
+    "confirms before saving a click on the shown pool outside the project when assignedBy is %s",
+    async (assignedBy) => {
+      route = {
+        ...onG1,
+        activePool: {
+          ...onG1.activePool,
+          source: assignedBy === "inherited" ? "session_inherited" : "session_explicit",
+        },
+        sessionPool: { poolId: "g1", assignedBy, coversChildren: true },
+      };
+      const { container } = renderPage();
+      await waitFor(() => expect(container.querySelector('[data-pool-option="g1"]')).toBeTruthy());
+      fireEvent.click(container.querySelector('[data-pool-option="g1"]')!);
+
+      const dialog = await screen.findByRole("alertdialog");
+      expect(dialog.textContent).toContain("Use G1 outside Example Org's allowed pools?");
+      expect(patchCalls()).toEqual([]);
+
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+      expect(patchCalls()).toEqual([]);
+
+      fireEvent.click(container.querySelector('[data-pool-option="g1"]')!);
+      fireEvent.click(await screen.findByRole("button", { name: "Use G1" }));
+      await waitFor(() => expect(patchCalls()).toEqual([["sessions.patch", { key: KEY, poolId: "g1" }]]));
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    },
+  );
+
+  it("ignores a click on the shown pool when set by the operator, and ignores Inherit while on Inherit", async () => {
+    route = onG1;
+    const { container } = renderPage();
+    await waitFor(() => expect(container.querySelector('[data-pool-option="g1"]')).toBeTruthy());
+    fireEvent.click(container.querySelector('[data-pool-option="g1"]')!);
+    expect(patchCalls()).toEqual([]);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    cleanup();
+
+    route = onDefault;
+    const inheritView = renderPage();
+    await waitFor(() => expect(inheritView.container.querySelector('[data-pool-option="inherit"]')).toBeTruthy());
+    fireEvent.click(inheritView.container.querySelector('[data-pool-option="inherit"]')!);
+    expect(patchCalls()).toEqual([]);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("shows the chooser with its unreadable notice instead of saying the runtime has no pools when the pool list fails and activePool is unreadable", async () => {
+    state.request.mockImplementation(async (method: string) => {
+      if (method === "pools.list") return { ok: false, error: { message: "pool store unavailable" } };
+      if (method === "routing.test") {
+        return {
+          ok: true,
+          payload: {
+            route: {},
+            activePool: {
+              id: "__unreadable__",
+              name: "__unreadable__",
+              source: "default",
+              exists: false,
+              payerSummary: null,
+              inheritedFallback: null,
+            },
+            sessionPool: null,
+            projectPoolPolicy: null,
+          },
+        };
+      }
+      return { ok: false, error: { message: `unknown method: ${method}` } };
+    });
+    const { container } = renderPage();
+    await waitFor(() => expect(container.querySelector("[data-pool-unreadable]")).toBeTruthy());
+    expect(container.querySelector("[data-pool-unreadable]")?.textContent).toContain(
+      "The account pool settings couldn't be read, so this chat is paused until that's fixed. You can't change the pool until then.",
+    );
+    expect(container.querySelector('[data-pool-option="inherit"]')?.getAttribute("aria-disabled")).toBe("true");
+    expect(container.textContent).not.toContain("This runtime does not have account pools");
+    expect(container.querySelector("[data-pool-only-default]")).toBeNull();
+  });
+
+  it.each([
+    ["with project policy", POLICY],
+    ["with null project policy", null],
+  ] as const)(
+    "disables pool rows and sends no sessions.patch when activePool is unreadable (%s)",
+    async (_label, projectPoolPolicy) => {
+      route = {
+        activePool: {
+          id: "g1",
+          name: "g1",
+          source: "session_explicit",
+          exists: false,
+          storeUnavailableFenced: true,
+          payerSummary: null,
+          inheritedFallback: null,
+        },
+        sessionPool: { poolId: "g1", assignedBy: "operator", coversChildren: true },
+        projectPoolPolicy,
+      };
+      const { container } = renderPage();
+      await waitFor(() => expect(container.querySelector("[data-pool-unreadable]")).toBeTruthy());
+      expect(container.querySelector("[data-pool-unreadable]")?.textContent).toContain(
+        "You can't change the pool until then.",
+      );
+      for (const optionId of ["inherit", "default", "g1", "claude-code"]) {
+        const row = container.querySelector<HTMLButtonElement>(`[data-pool-option="${optionId}"]`)!;
+        expect(row.getAttribute("aria-disabled")).toBe("true");
+        expect(row.className).toContain("cursor-not-allowed");
+        expect(row.className).not.toContain("hover:bg-accent");
+      }
+      fireEvent.click(container.querySelector('[data-pool-option="inherit"]')!);
+      fireEvent.click(container.querySelector('[data-pool-option="default"]')!);
+      fireEvent.click(container.querySelector('[data-pool-option="claude-code"]')!);
+      const toggle = within(container.querySelector("[data-pool-covers-children]") as HTMLElement).getByRole("switch");
+      expect(toggle).toHaveProperty("disabled", true);
+      fireEvent.click(toggle);
+      expect(patchCalls()).toEqual([]);
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    },
+  );
+
+  it.each([
+    ["inherited", POLICY],
+    ["inherited", null],
+    ["agent", POLICY],
+    ["agent", null],
+    [null, POLICY],
+    [null, null],
+  ] as const)(
+    "sends no sessions.patch on a click of the shown pool when activePool is unreadable (assignedBy=%s)",
+    async (assignedBy, projectPoolPolicy) => {
+      route = {
+        activePool: {
+          id: "g1",
+          name: "g1",
+          source: assignedBy === "inherited" ? "session_inherited" : "session_explicit",
+          exists: false,
+          storeUnavailableFenced: true,
+          payerSummary: null,
+          inheritedFallback: null,
+        },
+        sessionPool: { poolId: "g1", assignedBy, coversChildren: true },
+        projectPoolPolicy,
+      };
+      const { container } = renderPage();
+      await waitFor(() => expect(container.querySelector('[data-pool-option="g1"]')).toBeTruthy());
+      fireEvent.click(container.querySelector('[data-pool-option="g1"]')!);
+      expect(patchCalls()).toEqual([]);
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    },
+  );
+
+  it("still says the runtime has no account pools on an older runtime with no activePool", async () => {
+    state.request.mockImplementation(async (method: string) => {
+      if (method === "pools.list") return { ok: false, error: { message: "unknown method: pools.list" } };
+      if (method === "routing.test") return { ok: true, payload: { route: {} } };
+      return { ok: false, error: { message: `unknown method: ${method}` } };
+    });
+    const { container } = renderPage();
+    await waitFor(() =>
+      expect(container.textContent).toContain("This runtime does not have account pools"),
+    );
   });
 });

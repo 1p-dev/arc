@@ -5579,9 +5579,14 @@ export function useChatSync(
       // Newest-applied-wins: advance the settings generation so any in-flight
       // chat.activity or history poll started before this sessions.patch cannot
       // overwrite the applied pick when it lands out of order.
+      const readInFlight = sessionSettingsReadSeqRef.current > lastAppliedSettingsGenRef.current;
       const seq = ++sessionSettingsReadSeqRef.current;
       lastAppliedSettingsGenRef.current = seq;
       if (key) settingsKeyRef.current = key;
+      // The patch's answer names the pin, not what chose it or the route
+      // behind it. A read this drops was bringing those, so read them again,
+      // now that the server holds the applied pick.
+      if (key && readInFlight) void refreshSessionSettings(key);
       if (applied.cooldownWaitCleared) {
         setCooldownWait(null);
       }
@@ -5598,7 +5603,7 @@ export function useChatSync(
       }
       if ("fastMode" in applied) setSessionFastMode(applied.fastMode ?? null);
     },
-    [],
+    [refreshSessionSettings],
   );
 
   // Re-read on every model-choice revision (gateway/modelCatalogRevision.ts:

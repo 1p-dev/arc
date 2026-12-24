@@ -37,12 +37,14 @@ const DASHBOARD_ASSIST_DEF = defineAssist({
   },
   summary:
     "The Dashboard is the operator's overview: live status cards, health warnings such as Memory sleep, " +
-    "and one list of work with a progress bar on each row: what is running now at the top (agents at work, " +
-    "jobs, flows and scheduled tasks), then the jobs, flows and scheduled tasks that finished in the last 24 hours.",
+    "and one list of work: what is running now at the top (agents at work, jobs, flows and scheduled tasks), " +
+    "then the jobs, flows and scheduled tasks that finished in the last 24 hours.",
   context:
-    "Each row's bar says how far along the work is from what its source reports: a job's tasks done over tasks " +
-    "planned, a scheduled task's elapsed time against its previous run (striped when it runs longer than usual), " +
-    "or a moving bar when there is no total, as for an agent at work or a flow's branching path. Amber means " +
+    "A row's bar says how far along the work is, from what its source reports: a job's tasks done over tasks " +
+    "planned, or a scheduled task's elapsed time against its previous run (striped when it runs longer than that). " +
+    "Running work with nothing to measure against, such as an agent at work or a flow, whose path can branch, " +
+    "has no bar: a pulsing blue dot beside its status says it is busy, and a flow also says how many steps are " +
+    "done. \"No message to show\" means Arc has no readable message from that chat to quote. Amber means " +
     "it is waiting on the operator; a hatched grey bar is queued for a free slot. In the history a failed or " +
     "stopped bar ends where the work stopped, and a schedule that ran several times is one row with a segment " +
     "per run. A row's stop button stops an agent's run or asks a job to stop (resumable); flows and scheduled " +

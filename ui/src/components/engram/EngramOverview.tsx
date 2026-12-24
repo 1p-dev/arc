@@ -119,6 +119,7 @@ export function EngramOverview({
   const circuitDisabled = snapshot.settings.circuitDisabledAt !== null;
   const canQueue = snapshot.settings.enabled && !circuitDisabled;
   useRerenderAt(nextEngramPauseDeadline(snapshot.memorySpaces.items));
+  useRerenderAt(snapshot.pause.check?.nextTryAt ?? null);
   const canOverrideLowCapacity =
     snapshot.pause.code === "low_capacity" && snapshot.settings.pauseOnLowCapacity;
 

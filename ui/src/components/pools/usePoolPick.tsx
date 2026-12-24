@@ -1,6 +1,6 @@
 import { useCallback, useState, type ReactNode } from "react";
 import type { AccountPool } from "@/gateway/accountPools";
-import type { PoolContext } from "@/gateway/poolContext";
+import { isActivePoolUnreadable, type PoolContext } from "@/gateway/poolContext";
 import { CrossPayerPoolDialog, type CrossPayerRequest } from "./CrossPayerPoolDialog";
 import { appliesToWords, isOutsideProject, pickTarget } from "./pool-chooser-model";
 
@@ -8,7 +8,9 @@ import { appliesToWords, isOutsideProject, pickTarget } from "./pool-chooser-mod
  * One chat pick of a pool, the same everywhere a chat's pool is chosen (the composer chip, Chat settings): a pick that
  * would run the chat on a pool outside its project's allowed pools raises the cross-payer dialog first and writes
  * only on its Use; any other pick writes at once. Clearing the chat's own pool counts too when what it falls back to
- * is outside the project, since that changes who pays as well.
+ * is outside the project, since that changes who pays as well. Clicking the pool already shown writes it as the
+ * operator's choice unless the operator already set it, with the same cross-payer confirmation when outside the
+ * project. When the active pool settings are unreadable, a pick writes nothing.
  *
  * The rule (which pools a project allows without asking) is the runtime's, read from `routing.test`'s
  * `projectPoolPolicy`; nothing here recomputes it.
@@ -29,7 +31,12 @@ export function usePoolPick(params: {
 
   const pick = useCallback(
     (poolId: string | null) => {
-      if (poolId === value) return;
+      if (isActivePoolUnreadable(context.activePool)) return;
+      const sameOperatorPick =
+        poolId === value &&
+        (poolId === null ||
+          (context.sessionPool?.poolId === poolId && context.sessionPool?.assignedBy === "operator"));
+      if (sameOperatorPick) return;
       const policy = context.projectPoolPolicy;
       const target = pickTarget(poolId, context.activePool?.inheritedFallback);
       if (target && isOutsideProject(policy, target.id)) {
@@ -51,7 +58,16 @@ export function usePoolPick(params: {
       }
       void apply(poolId);
     },
-    [apply, context.activePool?.inheritedFallback, context.projectPoolPolicy, coversChildren, pools, value],
+    [
+      apply,
+      context.activePool,
+      context.projectPoolPolicy,
+      context.sessionPool?.assignedBy,
+      context.sessionPool?.poolId,
+      coversChildren,
+      pools,
+      value,
+    ],
   );
 
   const dialog = (
@@ -60,7 +76,10 @@ export function usePoolPick(params: {
       busy={busy}
       onCancel={() => setPending(null)}
       onConfirm={() => {
-        if (!pending) return;
+        if (!pending || isActivePoolUnreadable(context.activePool)) {
+          setPending(null);
+          return;
+        }
         setBusy(true);
         void apply(pending.poolId).finally(() => {
           setBusy(false);

@@ -39,9 +39,9 @@ export interface Project {
   defaultWorkspaceId: string | null;
   /** The project's parent, or null at the top level. Read through `lib/project-tree.ts`. */
   parentId: string | null;
-  /** Optional account pool IDs this project's agents may use freely; absent inherits Default Pool. */
+  /** Optional account pool IDs this project allows (saved order preserved); when set without `defaultPoolId`, the first entry is the project's pool. */
   allowedPools?: string[];
-  /** Optional default account pool ID for this project; absent inherits Default Pool. */
+  /** Optional default account pool ID for this project; absent uses the first entry of `allowedPools`, or falls back to the agent/Default/harness pool when neither is set. */
   defaultPoolId?: string;
   createdAt: string;
   updatedAt: string;

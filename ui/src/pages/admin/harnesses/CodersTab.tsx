@@ -14,8 +14,12 @@ import { toast } from "sonner";
 import EmptyState from "@/components/EmptyState";
 import { AccountPoolChooser } from "@/components/pools/AccountPoolChooser";
 import { CrossPayerPoolDialog, type CrossPayerRequest } from "@/components/pools/CrossPayerPoolDialog";
-import { projectsOutsidePool } from "@/components/pools/agent-pool-projects";
-import { AGENT_APPLIES_TO } from "@/components/pools/pool-chooser-model";
+import {
+  buildAgentCrossPayerRequest,
+  ProjectPoolPolicyUnreadableError,
+  projectsOutsidePool,
+} from "@/components/pools/agent-pool-projects";
+import { projectEffectivePoolId } from "@/components/pools/pool-chooser-model";
 import { SECTION_LIST_CLASS } from "@/components/SectionHeader";
 import { ADMIN_ACTION_BUTTON_CLASS } from "@/components/settings/AdminSettingRow";
 import {
@@ -32,9 +36,10 @@ import { Button } from "@/components/ui/button";
 import { Notice, NoticeEnd, NoticeText } from "@/components/ui/notice";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useProjectOptional } from "@/contexts/ProjectContext";
-import { assignAgentAccountPool } from "@/gateway/accountPools";
+import { assignAgentAccountPool, type AccountPool } from "@/gateway/accountPools";
 import type {
   AvailableMachineOption,
+  CoderEffectivePool,
   CoderProjectRef,
   CodersViewData,
   EffectivePoolSource,
@@ -52,6 +57,7 @@ import { availabilityToneClasses } from "@/lib/modelAvailability";
 import { PROJECT_ADVANCED_ROUTE } from "@/lib/project-routes";
 import { cn } from "@/lib/utils";
 import { agentsMonitor } from "@/monitors/instances";
+import { DEFAULT_PROJECT_ID } from "@/monitors/projects";
 import { CoderSessionsList } from "./CoderSessionsList";
 import { useCoderSessionsMeta } from "./coder-session-why";
 import { HarnessesSkeleton } from "./HarnessesSkeleton";
@@ -87,13 +93,151 @@ export type CoderProjectGroupView = {
 
 export type CoderPayWarning = { id: "shared-sign-in" | "mixed-pools"; name: string; line: string };
 
-const SHARED_ENDPOINT_NOTE = "Each project's chats use that project's pool.";
+const SHARED_ENDPOINT_NOTE = "Each project's chats follow the pool order above.";
+
+/**
+ * Attach `allowedPools` from already-loaded projects onto overview project refs without a new read.
+ * Keeps any `allowedPools` already present on a ref and returns `data` untouched when nothing changes.
+ */
+export function enrichCodersDataWithProjects(
+  data: CodersViewData,
+  contextProjects: readonly { id: string; allowedPools?: string[] }[] | undefined,
+): CodersViewData {
+  if (!contextProjects || contextProjects.length === 0) return data;
+  const allowedById = new Map<string, string[]>();
+  for (const project of contextProjects) {
+    if (Array.isArray(project.allowedPools)) {
+      allowedById.set(project.id, project.allowedPools);
+    }
+  }
+  if (allowedById.size === 0) return data;
+
+  const enrichRef = (ref: CoderProjectRef): CoderProjectRef => {
+    if (ref.allowedPools !== undefined) return ref;
+    const allowed = allowedById.get(ref.id);
+    return allowed !== undefined ? { ...ref, allowedPools: allowed } : ref;
+  };
+
+  let changed = false;
+  const projects = data.projects.map((ref) => {
+    const next = enrichRef(ref);
+    if (next !== ref) changed = true;
+    return next;
+  });
+  const coders = data.coders.map((coder) => {
+    let coderChanged = false;
+    const nextProjects = coder.projects.map((ref) => {
+      const next = enrichRef(ref);
+      if (next !== ref) coderChanged = true;
+      return next;
+    });
+    if (!coderChanged) return coder;
+    changed = true;
+    return { ...coder, projects: nextProjects };
+  });
+  return changed ? { ...data, projects, coders } : data;
+}
+
+/**
+ * What clearing a coder's own pool lands on:
+ * - A project is chosen in the filter, or the coder has just one: that project's pool; else
+ *   `effectivePoolByProject[<project>]` unless its source is `"agent"`; else `<harness>'s pool`.
+ * - No project: the same steps for the Default Project.
+ * - Several projects, none chosen: the shared pool if all have the same one, `"each project's pool"`
+ *   if all have a pool (not all the same), `"each project's pool, or <Harness>'s pool"` if some have
+ *   a pool and some have none, and `"<Harness>'s pool"` if none has any.
+ */
+export function coderInheritTarget(params: {
+  coder: HarnessCoderOverviewRow;
+  selectedProject: CoderProjectRef | null;
+  projectById: ReadonlyMap<string, CoderProjectRef>;
+  pools: readonly AccountPool[];
+}): PoolFallback {
+  const { coder, selectedProject, projectById, pools } = params;
+  const resolveProject = (ref: CoderProjectRef): CoderProjectRef => projectById.get(ref.id) ?? ref;
+  const poolNameForProject = (proj: CoderProjectRef, poolId: string): string =>
+    (poolId === proj.defaultPoolId ? proj.defaultPoolName : null) ??
+    pools.find((p) => p.id === poolId)?.name ??
+    poolId;
+
+  const fallbackFromEffective = (eff: CoderEffectivePool | undefined): PoolFallback | null => {
+    if (!eff || eff.source === "agent") return null;
+    if (eff.unreadable) return { id: "", name: "Pool unavailable", source: "default" };
+    if (eff.source === "legacy") return { id: "", name: "Legacy account list", source: "default" };
+    const name =
+      eff.poolName ?? (eff.poolId ? (pools.find((p) => p.id === eff.poolId)?.name ?? eff.poolId) : null);
+    if (!name) return null;
+    return {
+      id: eff.poolId ?? "",
+      name,
+      source: eff.source === "project" ? "project" : "default",
+    };
+  };
+
+  const harnessFallback: PoolFallback = {
+    id: "",
+    name: `${coder.harnessName}'s pool`,
+    source: "default",
+  };
+
+  // 1. A project is chosen in the filter, or the coder has just one.
+  if (selectedProject || coder.projects.length === 1) {
+    const singleProject = selectedProject ? resolveProject(selectedProject) : resolveProject(coder.projects[0]);
+    const projPoolId = projectEffectivePoolId(singleProject);
+    if (projPoolId) {
+      return { id: projPoolId, name: poolNameForProject(singleProject, projPoolId), source: "project" };
+    }
+    const scopedEff =
+      coder.effectivePoolByProject?.[singleProject.id] ??
+      (!selectedProject && coder.projects.length === 1 ? coder.effectivePool : undefined);
+    return fallbackFromEffective(scopedEff) ?? harnessFallback;
+  }
+
+  // 2. No project: same steps for the Default Project.
+  if (coder.projects.length === 0) {
+    const defaultProject = projectById.get(DEFAULT_PROJECT_ID);
+    if (defaultProject) {
+      const projPoolId = projectEffectivePoolId(defaultProject);
+      if (projPoolId) {
+        return { id: projPoolId, name: poolNameForProject(defaultProject, projPoolId), source: "project" };
+      }
+    }
+    const defaultEff = coder.effectivePoolByProject?.[DEFAULT_PROJECT_ID] ?? coder.effectivePool;
+    return fallbackFromEffective(defaultEff) ?? harnessFallback;
+  }
+
+  // 3. Several projects, none chosen: never read coder.effectivePool (which is for the Default Project).
+  const resolvedProjects = coder.projects.map(resolveProject);
+  const poolIds = resolvedProjects.map((p) => projectEffectivePoolId(p));
+  if (poolIds[0] && poolIds.every((id) => id === poolIds[0])) {
+    return {
+      id: poolIds[0],
+      name: poolNameForProject(resolvedProjects[0], poolIds[0]),
+      source: "project",
+    };
+  }
+  if (poolIds.every((id) => id === null)) {
+    return harnessFallback;
+  }
+  if (poolIds.every((id) => id !== null)) {
+    return {
+      id: "",
+      name: "each project's pool",
+      source: "default",
+    };
+  }
+  return {
+    id: "",
+    name: `each project's pool, or ${coder.harnessName}'s pool`,
+    source: "default",
+  };
+}
 
 /**
  * Why a coder can bill an account outside the chat's project. A machine-signed-in coder pays from its computer's
  * account whatever the project, so being in more than one project mixes who pays. Any coder linked to projects with
  * different project pools mixes them too (no pool counts as one value). An endpoint coder in several projects that
- * share one pool, or have none, takes each chat's project pool and is fine.
+ * share one pool, or have none, doesn't mix who pays, so it gets no warning.
  */
 function coderPayWarnings(coder: HarnessCoderOverviewRow): CoderPayWarning[] {
   const out: CoderPayWarning[] = [];
@@ -104,7 +248,7 @@ function coderPayWarnings(coder: HarnessCoderOverviewRow): CoderPayWarning[] {
       line: "This coder uses its computer's sign-in, so every project it's in pays from that account.",
     });
   }
-  if (new Set(coder.projects.map((p) => p.defaultPoolId ?? null)).size > 1) {
+  if (new Set(coder.projects.map((p) => projectEffectivePoolId(p))).size > 1) {
     out.push({
       id: "mixed-pools",
       name: "Projects with different pools",
@@ -188,7 +332,12 @@ export function buildCoderGroups(data: CodersViewData): CoderProjectGroupView[] 
 
   for (const pid of projectIds) {
     const proj = projectById.get(pid);
-    const poolLabel = proj?.defaultPoolName ?? proj?.defaultPoolId ?? null;
+    const projPoolId = projectEffectivePoolId(proj);
+    const poolLabel = projPoolId
+      ? ((projPoolId === proj?.defaultPoolId ? proj?.defaultPoolName : null) ??
+        data.pools?.find((p) => p.id === projPoolId)?.name ??
+        projPoolId)
+      : null;
     groups.push({
       id: pid,
       name: proj?.name ?? pid,
@@ -226,7 +375,7 @@ export function buildCoderGroups(data: CodersViewData): CoderProjectGroupView[] 
     groups.push({
       id: "unassigned",
       name: "Unassigned",
-      poolNote: "No project assigned. Uses the coder or harness default",
+      poolNote: "No project assigned. Works in the Default Project unless a chat is in another project.",
       coders: unassigned,
     });
   }
@@ -290,7 +439,7 @@ function machineOptionsForCoder(
  * machine sign-in), optional seat readout, and live running chats link.
  */
 export function CodersTab({
-  data,
+  data: rawData,
   loading,
   error,
   reload,
@@ -302,6 +451,10 @@ export function CodersTab({
 }) {
   const gw = useGateway();
   const projectCtx = useProjectOptional();
+  const data = useMemo(
+    () => (rawData ? enrichCodersDataWithProjects(rawData, projectCtx?.projects) : null),
+    [rawData, projectCtx?.projects],
+  );
   const [projectFilter, setProjectFilter] = useState<string>(ALL_PROJECTS);
   const [busyMachineAgent, setBusyMachineAgent] = useState<string | null>(null);
   const [pendingMove, setPendingMove] = useState<{
@@ -457,13 +610,25 @@ export function CodersTab({
       return;
     }
     setBusyPoolAgent(coder.agentId);
+    const projectNames = new Map<string, string>();
+    for (const p of data.projects) {
+      if (p.id && p.name?.trim()) projectNames.set(p.id, p.name.trim());
+    }
+    for (const p of coder.projects) {
+      if (p.id && p.name?.trim()) projectNames.set(p.id, p.name.trim());
+    }
+    for (const p of projectCtx?.projects ?? []) {
+      if (p.id && p.name?.trim()) projectNames.set(p.id, p.name.trim());
+    }
     let outside: Awaited<ReturnType<typeof projectsOutsidePool>>;
     try {
-      outside = await projectsOutsidePool(gw, { agentId: coder.agentId, poolId });
+      outside = await projectsOutsidePool(gw, { agentId: coder.agentId, poolId, projectNames });
     } catch (err) {
       setBusyPoolAgent(null);
       toast.error(
-        `Could not check which projects ${coder.name} works in, so its pool was not changed: ${err instanceof Error ? err.message : String(err)}`,
+        err instanceof ProjectPoolPolicyUnreadableError
+          ? err.message
+          : `Could not check which projects ${coder.name} works in, so its pool was not changed: ${err instanceof Error ? err.message : String(err)}`,
       );
       return;
     }
@@ -472,22 +637,10 @@ export function CodersTab({
       await commitPool(coder.agentId, coder.name, coder.harnessName, poolId);
       return;
     }
-    const pool = data.pools.find((p) => p.id === poolId);
-    const nameOf = (id: string) => data.pools.find((p) => p.id === id)?.name ?? id;
     setPendingPool({
       agentId: coder.agentId,
       poolId,
-      request: {
-        poolName: pool?.name ?? poolId,
-        payerSummary: pool?.payerSummary ?? null,
-        projectNames: outside.map((e) => e.projectName),
-        projectAllows: outside[0].effectiveAllowedPools.map(nameOf),
-        projectAllowsBy: outside.map((e) => ({
-          project: e.projectName,
-          allows: e.effectiveAllowedPools.map(nameOf),
-        })),
-        appliesTo: AGENT_APPLIES_TO,
-      },
+      request: buildAgentCrossPayerRequest({ poolId, pools: data.pools, outside }),
     });
   };
 
@@ -574,7 +727,7 @@ export function CodersTab({
           <span className="hidden sm:inline" aria-hidden="true">
             ·
           </span>
-          <span>Pool order: session → project → coder → harness</span>
+          <span>Pool order: session → coder, if the project allows it → project → harness</span>
           {seats.length > 0 ? (
             <>
               <span className="hidden sm:inline" aria-hidden="true">
@@ -624,7 +777,7 @@ export function CodersTab({
       </div>
 
       {selectedProject ? (() => {
-        const projectPoolId = selectedProject.defaultPoolId;
+        const projectPoolId = projectEffectivePoolId(selectedProject);
         const matchedProjectPool = projectPoolId
           ? data.pools.find((p) => p.id === projectPoolId)
           : undefined;
@@ -632,7 +785,9 @@ export function CodersTab({
           projectPoolId && data.poolsSupported && data.pools.length > 0 && !matchedProjectPool,
         );
         const projectPoolName = projectPoolId
-          ? (selectedProject.defaultPoolName ?? matchedProjectPool?.name ?? projectPoolId)
+          ? ((projectPoolId === selectedProject.defaultPoolId ? selectedProject.defaultPoolName : null) ??
+            matchedProjectPool?.name ??
+            projectPoolId)
           : null;
         return (
           <div
@@ -788,14 +943,12 @@ export function CodersTab({
                       ? "Legacy account list"
                       : (coder.effectivePool?.poolName ?? "Pool unavailable");
 
-                  const inheritTarget: PoolFallback = {
-                    id:
-                      coder.effectivePool?.unreadable || coder.effectivePool?.source === "legacy"
-                        ? ""
-                        : (coder.effectivePool?.poolId ?? ""),
-                    name: endpointPoolDisplay,
-                    source: coder.effectivePool?.source === "project" ? "project" : "default",
-                  };
+                  const inheritTarget = coderInheritTarget({
+                    coder,
+                    selectedProject,
+                    projectById,
+                    pools: data.pools,
+                  });
 
                   const endpointProvenance = coder.effectivePool?.unreadable
                     ? "Pool unavailable"

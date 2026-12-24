@@ -1,8 +1,13 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { useGateway } from "@/gateway/hooks";
-import { setUsedForPlace } from "@/gateway/accountUsedFor";
+import {
+  BILLING_ASKING_AGAIN_LEAD,
+  isBillingChangedFailure,
+  setUsedForPlace,
+  UsedForBillingChangedError,
+} from "@/gateway/accountUsedFor";
 import type { BillingPhrase } from "@/lib/billingPhrase";
 import { availabilityToneClasses } from "@/lib/modelAvailability";
 import { ROUTING_KIND_LABELS, type RoutingKind } from "@/lib/provider-kinds";
@@ -42,9 +47,13 @@ type Props = {
   onAllowed: () => Promise<void> | void;
 };
 
+type BillablePhrase = Extract<BillingPhrase, "pay_per_use" | "plan_can_cost_extra">;
+type AskingState = { id: number; phrase: BillablePhrase; askingAgain: boolean; autoOpened: boolean };
+
 export function NeedsOkAllow({ kind, profileId, biller, name, phrase, disabled, onAllowed }: Props) {
   const gateway = useGateway();
-  const [asking, setAsking] = useState(false);
+  const nextAskIdRef = useRef(1);
+  const [asking, setAsking] = useState<AskingState | null>(null);
   const [writing, setWriting] = useState(false);
   const className = "text-xs font-medium text-foreground underline underline-offset-2 hover:no-underline";
   if (!profileId) {
@@ -55,18 +64,34 @@ export function NeedsOkAllow({ kind, profileId, biller, name, phrase, disabled, 
     );
   }
   const use = ROUTING_KIND_LABELS[kind];
-  const allow = async () => {
-    setAsking(false);
+  const allow = async (shownPhrase: BillablePhrase) => {
+    setAsking(null);
     setWriting(true);
     try {
-      await setUsedForPlace(gateway, { profileId, kind, place: "routable" });
+      await setUsedForPlace(gateway, { profileId, kind, place: "routable", shown: shownPhrase });
       await onAllowed();
     } catch (err) {
+      if (err instanceof UsedForBillingChangedError) {
+        // Reopen at once with the runtime's current phrase so the next confirmation sends what it shows.
+        setAsking({
+          id: nextAskIdRef.current++,
+          phrase: err.phrase === "plan_can_cost_extra" ? "plan_can_cost_extra" : "pay_per_use",
+          askingAgain: true,
+          autoOpened: true,
+        });
+        void onAllowed();
+        return;
+      }
       toast.error(err instanceof Error ? err.message : "The change was not saved.");
+      if (isBillingChangedFailure(err)) {
+        void onAllowed();
+      }
     } finally {
       setWriting(false);
     }
   };
+  const openDialogPhrase: BillablePhrase =
+    asking?.phrase === "plan_can_cost_extra" ? "plan_can_cost_extra" : "pay_per_use";
   return (
     <>
       <button
@@ -74,20 +99,30 @@ export function NeedsOkAllow({ kind, profileId, biller, name, phrase, disabled, 
         data-needs-ok-allow
         className={className}
         disabled={disabled || writing}
-        onClick={() => setAsking(true)}
+        onClick={() =>
+          setAsking({
+            id: nextAskIdRef.current++,
+            // The runtime held it because it can bill; a phrase that disagrees still asks as pay per use.
+            phrase: phrase === "plan_can_cost_extra" ? "plan_can_cost_extra" : "pay_per_use",
+            askingAgain: false,
+            autoOpened: false,
+          })
+        }
       >
         Allow
       </button>
       {asking ? (
         <BillingConfirmDialog
+          key={asking.id}
           open
-          onOpenChange={(open) => (open ? undefined : setAsking(false))}
+          onOpenChange={(open) => (open ? undefined : setAsking(null))}
           biller={biller}
-          // The runtime held it because it can bill; a phrase that disagrees still asks, as the one that bills per use.
-          phrase={phrase === "plan_can_cost_extra" ? "plan_can_cost_extra" : "pay_per_use"}
+          phrase={openDialogPhrase}
           uses={[{ label: `${use}, on ${biller}, for ${name}` }]}
           confirmLabel={`Use for ${use.toLowerCase()}`}
-          onConfirm={() => void allow()}
+          copy={asking.askingAgain ? { lead: BILLING_ASKING_AGAIN_LEAD } : undefined}
+          autoOpened={asking.autoOpened}
+          onConfirm={() => void allow(openDialogPhrase)}
         />
       ) : null}
     </>

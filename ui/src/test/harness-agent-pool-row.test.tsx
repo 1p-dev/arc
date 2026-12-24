@@ -22,6 +22,8 @@ const state = vi.hoisted(() => {
         },
       },
     },
+    selectedProject: null as { id: string; name: string; defaultPoolId?: string; allowedPools?: string[] } | null,
+    projects: [] as Array<{ id: string; name: string }>,
   };
 });
 
@@ -34,7 +36,12 @@ vi.mock("@/gateway/jobsApi", () => ({
   useProviderAccounts: () => ({ data: state.providerAccounts, loading: false, refetch: vi.fn() }),
 }));
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
-vi.mock("@/contexts/ProjectContext", () => ({ useProjectOptional: () => null }));
+vi.mock("@/contexts/ProjectContext", () => ({
+  useProjectOptional: () =>
+    state.selectedProject || state.projects.length > 0
+      ? { selectedProject: state.selectedProject, projects: state.projects }
+      : null,
+}));
 
 import type { AgentHarness } from "@/lib/harness-agents";
 import { HarnessAgentPoolRow } from "@/pages/agents/harness/HarnessAgentPoolRow";
@@ -75,12 +82,29 @@ const POOLS = [
     readyCount: 2,
     payerSummary: "G1 (g1)",
   },
+  {
+    id: "claude-code",
+    name: "Claude Code",
+    isDefault: false,
+    accountOrder: ["anthropic:cc"],
+    strategy: { kind: "inherit" },
+    accountCount: 1,
+    readyCount: 1,
+    payerSummary: "Claude Code (claude-code)",
+  },
 ];
+
+type ProjectPolicyMock = {
+  projectName: string;
+  defaultPoolId?: string | null;
+  allowedPools: string[];
+  effectiveAllowedPools: string[];
+};
 
 let world: {
   agentPools: Record<string, string>;
   projectIds: string[];
-  allowedPools: string[];
+  policies: Record<string, ProjectPolicyMock>;
   lastTurnProfileId: string | null;
 };
 
@@ -90,10 +114,14 @@ function calls(method: string) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  state.selectedProject = null;
+  state.projects = [];
   world = {
     agentPools: {},
     projectIds: ["local-one"],
-    allowedPools: ["g1"],
+    policies: {
+      "local-one": { projectName: "Example Org", allowedPools: ["g1"], effectiveAllowedPools: ["g1"] },
+    },
     lastTurnProfileId: "anthropic:via:cliproxy:a2",
   };
   state.request.mockImplementation(async (method: string, params?: Record<string, unknown>) => {
@@ -118,16 +146,20 @@ beforeEach(() => {
     }
     if (method === "routing.test") {
       const projectId = (params?.context as { projectId?: string } | undefined)?.projectId ?? "local-one";
+      const policy = world.policies[projectId];
       return {
         ok: true,
         payload: {
           route: {},
-          projectPoolPolicy: {
-            projectId,
-            projectName: "Example Org",
-            allowedPools: world.allowedPools,
-            effectiveAllowedPools: world.allowedPools,
-          },
+          projectPoolPolicy: policy
+            ? {
+                projectId,
+                projectName: policy.projectName,
+                defaultPoolId: policy.defaultPoolId ?? null,
+                allowedPools: policy.allowedPools,
+                effectiveAllowedPools: policy.effectiveAllowedPools,
+              }
+            : null,
         },
       };
     }
@@ -205,12 +237,136 @@ describe("HarnessAgentPoolRow (editable per-agent pool + last-turn account)", ()
 
     await pickPool(container, "default");
     const dialog = await screen.findByRole("alertdialog");
-    expect(dialog.textContent).toContain("Use Default Pool outside Example Org's allowed pools?");
+    expect(dialog.textContent).toContain("Use Default Pool for this agent?");
+    expect(dialog.textContent).toContain(
+      "Example Org doesn't allow this pool, so this agent's chats there use the project's pool.",
+    );
+    expect(dialog.querySelector('[data-pool-fact="allows"]')?.textContent).toBe("G1");
+    expect(dialog.querySelector('[data-pool-fact="applies-to"]')?.textContent).toBe(
+      "This agent's chats without a pool of their own, in projects that allow this pool or have no pool settings. Helpers they start can use it too.",
+    );
     expect(calls("pools.assignAgent")).toEqual([]);
 
     fireEvent.click(screen.getByRole("button", { name: "Use Default Pool" }));
     await waitFor(() =>
       expect(calls("pools.assignAgent")).toEqual([["pools.assignAgent", { agentId: "claude-g1", poolId: "default" }]]),
+    );
+  });
+
+  it("explains projects with settings and projects without settings together in the harness dialog", async () => {
+    world.projectIds = ["p1", "p2"];
+    world.policies = {
+      p1: { projectName: "Example Org", allowedPools: ["default"], effectiveAllowedPools: ["default"] },
+      p2: { projectName: "Studio", allowedPools: [], effectiveAllowedPools: ["default"] },
+    };
+    const { container } = render(
+      <MemoryRouter>
+        <HarnessAgentPoolRow agentId="claude-g1" harness={CLAUDE_HARNESS} />
+      </MemoryRouter>,
+    );
+
+    await pickPool(container, "g1");
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toContain(
+      "Example Org doesn't allow this pool, so this agent's chats there use the project's pool.",
+    );
+    expect(dialog.textContent).toContain(
+      "In Studio, which has no pool settings, this pool's accounts run and pay for this agent's chats.",
+    );
+    expect(dialog.querySelector('[data-pool-fact="allows"]')?.textContent).toBe("Default Pool");
+  });
+
+  it("refuses without saving or opening a dialog when a project's pool settings cannot be read, using stand-alone words", async () => {
+    state.projects = [
+      { id: "p1", name: "Example Org" },
+      { id: "p2", name: "Studio" },
+    ];
+    world.projectIds = ["p1", "p2"];
+    world.policies = {
+      p1: { projectName: "Example Org", allowedPools: ["g1"], effectiveAllowedPools: ["g1"] },
+    };
+    const r1 = render(
+      <MemoryRouter>
+        <HarnessAgentPoolRow agentId="claude-g1" harness={CLAUDE_HARNESS} />
+      </MemoryRouter>,
+    );
+    await pickPool(r1.container, "g1");
+    await waitFor(() => expect(state.toast.error).toHaveBeenCalledTimes(1));
+    expect(state.toast.error).toHaveBeenCalledWith(
+      "Couldn't read Studio's pool settings, so nothing was saved. Try again.",
+    );
+    expect(calls("pools.assignAgent")).toEqual([]);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    cleanup();
+
+    state.toast.error.mockClear();
+    state.projects = [{ id: "p1", name: "Example Org" }];
+    world.projectIds = ["p1", "proj-unknown-99"];
+    world.policies = {
+      p1: { projectName: "Example Org", allowedPools: ["g1"], effectiveAllowedPools: ["g1"] },
+    };
+    const r2 = render(
+      <MemoryRouter>
+        <HarnessAgentPoolRow agentId="claude-g1" harness={CLAUDE_HARNESS} />
+      </MemoryRouter>,
+    );
+    await pickPool(r2.container, "g1");
+    await waitFor(() => expect(state.toast.error).toHaveBeenCalledTimes(1));
+    expect(state.toast.error).toHaveBeenCalledWith(
+      "Couldn't read a project's pool settings, so nothing was saved. Try again.",
+    );
+    expect(String(state.toast.error.mock.calls[0][0])).not.toContain("proj-unknown-99");
+    expect(calls("pools.assignAgent")).toEqual([]);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("names the project's default pool, else first saved allowed pool, else harness pool on Inherit, and shows the updated help line with link", async () => {
+    state.selectedProject = { id: "p1", name: "Example Org", defaultPoolId: "g1", allowedPools: ["claude-code", "g1"] };
+    const { container, rerender } = render(
+      <MemoryRouter>
+        <HarnessAgentPoolRow agentId="claude-g1" harness={CLAUDE_HARNESS} />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(container.querySelector("[data-harness-agent-pool-select]")?.textContent).toContain("G1"));
+    expect(container.textContent).toContain(
+      "Used when a chat has no pool of its own, in projects that allow this pool or have no pool settings. Otherwise chats follow the project's pool, or Claude Code's pool (Default Pool) if the project has none.",
+    );
+    expect(screen.getByRole("link", { name: "Claude Code's pool (Default Pool)" }).getAttribute("href")).toBe(
+      "/admin/harnesses/claude",
+    );
+
+    // Allowed pools list without default: saved order (claude-code before g1) wins over POOLS order.
+    state.selectedProject = { id: "p1", name: "Example Org", allowedPools: ["claude-code", "g1"] };
+    rerender(
+      <MemoryRouter>
+        <HarnessAgentPoolRow agentId="claude-g1" harness={CLAUDE_HARNESS} />
+      </MemoryRouter>,
+    );
+    await waitFor(() =>
+      expect(container.querySelector("[data-harness-agent-pool-select]")?.textContent).toContain("Claude Code"),
+    );
+
+    // Deleted pool stays shown as its id.
+    state.selectedProject = { id: "p1", name: "Example Org", allowedPools: ["gone-pool"] };
+    rerender(
+      <MemoryRouter>
+        <HarnessAgentPoolRow agentId="claude-g1" harness={CLAUDE_HARNESS} />
+      </MemoryRouter>,
+    );
+    await waitFor(() =>
+      expect(container.querySelector("[data-harness-agent-pool-select]")?.textContent).toContain("gone-pool"),
+    );
+
+    // No project pool settings falls back to the harness pool.
+    state.selectedProject = { id: "p1", name: "Example Org" };
+    rerender(
+      <MemoryRouter>
+        <HarnessAgentPoolRow agentId="claude-g1" harness={CLAUDE_HARNESS} />
+      </MemoryRouter>,
+    );
+    await waitFor(() =>
+      expect(container.querySelector("[data-harness-agent-pool-select]")?.textContent).toContain("Default Pool"),
     );
   });
 

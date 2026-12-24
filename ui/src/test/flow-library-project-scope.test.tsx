@@ -372,4 +372,33 @@ describe("Flow list", () => {
     await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("/manage/flows/run-new"));
     gateway.status = "disconnected";
   });
+
+  it("shows a pulsing dot with no moving bar in the flow library when a flow is running", () => {
+    state.flows = [flowFixture("Alpha flow", "workspace-a")];
+    state.activity = {
+      builds: [build("Alpha flow", "workspace-a")],
+      runs: [
+        {
+          id: "run-live",
+          flowName: "Alpha flow",
+          flowPath: "/home/u/workspaces/workspace-a/flows/alpha-flow/FLOW.md",
+          workspaceId: "workspace-a",
+          status: "running",
+          currentStep: "Write the thank-you note",
+          startedAt: new Date(Date.now() - 30_000).toISOString(),
+          completedAt: null,
+        },
+      ],
+      asks: [],
+      buildsLoaded: true,
+      buildsComplete: true,
+    };
+    renderList();
+    const row = screen.getByRole("link", { name: "Alpha flow" }).closest("li") as HTMLElement;
+    expect(within(row).getByText("Running")).toBeInTheDocument();
+    expect(within(row).getByText("Write the thank-you note")).toBeInTheDocument();
+    expect(row.querySelector("[data-busy-dot]")).not.toBeNull();
+    expect(row.querySelector(".indeterminate-bar")).toBeNull();
+    expect(within(row).queryByRole("progressbar")).not.toBeInTheDocument();
+  });
 });

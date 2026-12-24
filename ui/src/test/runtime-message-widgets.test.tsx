@@ -402,6 +402,42 @@ describe("internal runtime message widgets", () => {
     expect(screen.queryByText("Command exited with code 1")).not.toBeInTheDocument();
   });
 
+  it("shows a command held for confirmation as needing it, and opens to the command alone", () => {
+    const command = "rm -rf build";
+    const reason = "This is a recursive forced delete, so it did not run and nobody was asked.";
+    const facts = {
+      status: "confirm-required",
+      classLabel: "recursive forced delete",
+      command,
+      confirm: { token: "confirm-sample" },
+    };
+    const entries = buildProgressEntries(
+      [
+        {
+          type: "tool-call",
+          toolCallId: "row-held",
+          toolName: "exec",
+          args: { command },
+          result: `${reason} Check the facts below, then confirm it yourself or change the command.\n${JSON.stringify(facts, null, 2)}`,
+          isError: false,
+        },
+      ],
+      { isRunning: false },
+    );
+    const { container } = render(<ProgressLog entries={entries} open id="log-held" />);
+
+    const row = screen.getByRole("button", { name: /Running command · rm -rf build/ });
+    expect(row).toHaveTextContent("needs confirmation");
+    expect(row.querySelector('[data-tool-status="confirm_required"]')).toHaveClass("text-amber-700");
+    expect(screen.queryByLabelText("done")).not.toBeInTheDocument();
+    expect(screen.getByText(reason)).toBeInTheDocument();
+
+    fireEvent.click(row);
+    expect(screen.getByText("Args")).toBeInTheDocument();
+    expect(container).not.toHaveTextContent("confirm-sample");
+    expect(container).not.toHaveTextContent("confirm-required");
+  });
+
   it("shows a thought as the thinking itself, quoted, in italics, with its markdown", () => {
     const entries = buildProgressEntries(
       [{ type: "reasoning", text: "**Planning** the boundary searches first." }],

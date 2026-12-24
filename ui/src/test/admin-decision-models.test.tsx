@@ -50,10 +50,17 @@ vi.mock("@/gateway/store", async () => {
 });
 vi.mock("@/site-assist/SiteAssistContext", () => ({ useAssistDefinition: vi.fn() }));
 // A toast is a function with its kinds on it: a plain one says a row was turned off, with Undo.
-const toast = vi.hoisted(() => Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }));
+const toast = vi.hoisted(() => {
+  let nextId = 1;
+  return Object.assign(
+    vi.fn((..._args: unknown[]) => `toast-${nextId++}`),
+    { success: vi.fn(), error: vi.fn(), dismiss: vi.fn() },
+  );
+});
 vi.mock("sonner", () => ({ toast }));
 
 import { DecisionModelsSection } from "@/components/settings/DecisionModelsSection";
+import { KindLists } from "@/components/settings/model-lists/KindLists";
 import { expectOpensOnGroup } from "@/test/helpers/add-account";
 
 const LEAD = listRow({ key: "fixture-media/judge-a", provider: "fixture-media", id: "judge-a", name: "Judge A", accountKind: "api", billing: "pay_per_use", decidedBy: "nothing" });
@@ -136,9 +143,122 @@ describe("Admin > Decision Models", () => {
     expect(calls("providers.setAccountPlace")).toEqual([]);
     fireEvent.click(within(dialog).getByRole("button", { name: "Use for decisions" }));
     await waitFor(() =>
-      expect(calls("providers.setAccountPlace")).toEqual([{ profileId: "fixture-media:key", kind: "judgement", place: "routable" }]),
+      expect(calls("providers.setAccountPlace")).toEqual([
+        { profileId: "fixture-media:key", kind: "judgement", place: "routable", shown: "pay_per_use" },
+      ]),
     );
     expect(calls("routing.model.setSwitch")).toEqual([]);
+  });
+
+  it("reopens the Allow question with the current phrase and asking-again line when the runtime refuses for billing_changed", async () => {
+    const HELD = listRow({
+      ...SECOND,
+      key: "fixture-media/judge-h",
+      id: "judge-h",
+      name: "Judge H",
+      decidedBy: "account",
+      switch: "always",
+      needsOk: true,
+      needsOkAccount: "fixture-media:key",
+    });
+    setLists(kindLists([LEAD], [HELD, LIMITED]));
+    let attempt = 0;
+    const baseImpl = state.gateway.request.getMockImplementation();
+    state.gateway.request.mockImplementation(async (method: string, params: Record<string, unknown>) => {
+      if (method === "providers.setAccountPlace") {
+        attempt += 1;
+        if (attempt === 1) {
+          return {
+            ok: false,
+            error: {
+              message: "This use bills differently now, so it wasn't switched on. Reload the page and try again.",
+              details: { reason: "billing_changed", kind: "judgement", phrase: "plan_can_cost_extra" },
+            },
+          };
+        }
+        return { ok: true, payload: { ok: true } };
+      }
+      return baseImpl ? baseImpl(method, params) : { ok: false };
+    });
+
+    renderPage();
+    await waitFor(() => routable());
+    fireEvent.click(within(rowOf(HELD.key)).getByRole("button", { name: "Allow" }));
+    const dialog1 = await screen.findByRole("alertdialog");
+    expect(dialog1.textContent).not.toContain("This bills differently from what the last question said, so Arc is asking again.");
+    fireEvent.click(within(dialog1).getByRole("button", { name: "Use for decisions" }));
+
+    // Refused -> dialog reopens at once with asking-again lead, Plan, can cost extra, focus on No, and 500ms Allow pause.
+    const dialog2 = await waitFor(() => {
+      const found = screen.getByRole("alertdialog");
+      expect(found.textContent).toContain(
+        "This bills differently from what the last question said, so Arc is asking again.",
+      );
+      return found;
+    });
+    expect(within(dialog2).getByText("Plan, can cost extra")).toBeTruthy();
+    const cancel2 = within(dialog2).getByRole("button", { name: "Keep it for when I pick it" });
+    const allow2 = within(dialog2).getByRole("button", { name: "Use for decisions" });
+    expect(document.activeElement).toBe(cancel2);
+
+    // An immediate click within 500ms does nothing and keeps the reopened dialog open.
+    fireEvent.click(allow2);
+    expect(screen.getByRole("alertdialog")).toBe(dialog2);
+    expect(calls("providers.setAccountPlace")).toHaveLength(1);
+
+    // After 500ms, Allow works and writes with the current phrase.
+    await waitFor(() => expect(allow2).not.toBeDisabled(), { timeout: 1500 });
+    fireEvent.click(allow2);
+    await waitFor(() =>
+      expect(calls("providers.setAccountPlace")).toEqual([
+        { profileId: "fixture-media:key", kind: "judgement", place: "routable", shown: "pay_per_use" },
+        { profileId: "fixture-media:key", kind: "judgement", place: "routable", shown: "plan_can_cost_extra" },
+      ]),
+    );
+  });
+
+  it("shows the refusal sentence and reloads lists when billing_changed carries an unknown phrase", async () => {
+    const HELD = listRow({
+      ...SECOND,
+      key: "fixture-media/judge-h",
+      id: "judge-h",
+      name: "Judge H",
+      decidedBy: "account",
+      switch: "always",
+      needsOk: true,
+      needsOkAccount: "fixture-media:key",
+    });
+    setLists(kindLists([LEAD], [HELD, LIMITED]));
+    const baseImpl = state.gateway.request.getMockImplementation();
+    state.gateway.request.mockImplementation(async (method: string, params: Record<string, unknown>) => {
+      if (method === "providers.setAccountPlace") {
+        return {
+          ok: false,
+          error: {
+            message: "This use bills differently now, so it wasn't switched on. Reload the page and try again.",
+            details: { reason: "billing_changed", kind: "judgement", phrase: "future_phrase" },
+          },
+        };
+      }
+      return baseImpl ? baseImpl(method, params) : { ok: false };
+    });
+
+    renderPage();
+    await waitFor(() => routable());
+    const readsBefore = calls("models.purposes").length;
+
+    fireEvent.click(within(rowOf(HELD.key)).getByRole("button", { name: "Allow" }));
+    const dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Use for decisions" }));
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "This use bills differently now, so it wasn't switched on. Reload the page and try again.",
+      ),
+    );
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    await waitFor(() => expect(calls("models.purposes").length).toBeGreaterThan(readsBefore));
+    expect(within(rowOf(HELD.key)).getByRole("button", { name: "Allow" })).toBeTruthy();
   });
 
   it("writes nothing when the operator keeps a held row for when they pick it", async () => {
@@ -339,6 +459,7 @@ describe("Admin > Decision Models", () => {
 
     beforeEach(() => {
       toast.mockClear();
+      toast.dismiss.mockClear();
     });
 
     it("writes the one off switch for the kind, no order, and asks nothing, even for a row that bills", async () => {
@@ -392,7 +513,7 @@ describe("Admin > Decision Models", () => {
     });
 
     it("Undo allows again an allowed row whose provider cannot serve, which reads as off", async () => {
-      const allowed = listRow({ ...SECOND, decidedBy: "off", usable: false, reason: "unavailable", switch: "always", placed: true });
+      const allowed = listRow({ ...SECOND, billing: "free", decidedBy: "off", usable: false, reason: "unavailable", switch: "always", placed: true });
       expect(await undoTurnOff(allowed, [LEAD, allowed], [LIMITED])).toEqual({ kind: "judgement", modelKey: allowed.key, switch: "always" });
     });
 
@@ -421,13 +542,11 @@ describe("Admin > Decision Models", () => {
       expect(within(list).getByText("Judge D")).toBeTruthy();
     });
 
-    // Roll 60 on mai, 2026-11-15: Turn back on wrote "never" over a row that had no switch, so it came back blocked,
-    // ninth to third below the line, and no longer followed its account. It puts back the switch the row had.
+    // Roll 60 on mai, 2026-11-15: Turn back on puts back the switch the row had before.
     it.each([
       ["no switch, so it follows its account again", undefined, null],
-      ["an allow", "always", "always"],
       ["a block", "never", "never"],
-    ] as const)("Turn back on puts back the switch the row had before: %s", async (_what, offFrom, written) => {
+    ] as const)("Turn back on puts back the switch the row had before without asking: %s", async (_what, offFrom, written) => {
       setLists(kindLists([LEAD, SECOND], [LIMITED], true, [listRow({ ...OFF, ...(offFrom ? { offFrom } : {}) })]));
       renderPage();
       await waitFor(() => routable());
@@ -438,6 +557,270 @@ describe("Admin > Decision Models", () => {
       );
       expect(calls("routing.kind.order.set")).toEqual([]);
       expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
+
+    it("Turn back on writes always at once when the row cannot add to a bill", async () => {
+      const freeOff = listRow({ ...OFF, billing: "free", offFrom: "always" });
+      setLists(kindLists([LEAD, SECOND], [LIMITED], true, [freeOff]));
+      renderPage();
+      await waitFor(() => routable());
+      const list = openTurnedOff("decisions");
+      fireEvent.click(within(list).getByRole("button", { name: "Turn back on: Judge D" }));
+      await waitFor(() =>
+        expect(calls("routing.model.setSwitch")).toEqual([{ kind: "judgement", modelKey: freeOff.key, switch: "always" }]),
+      );
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
+
+    it("Turn back on asks before restoring always on a row that can bill, with Leave it turned off as No, and writes always on Yes", async () => {
+      const billableOff = listRow({ ...OFF, billing: "pay_per_use", offFrom: "always" });
+      setLists(kindLists([LEAD, SECOND], [LIMITED], true, [billableOff]));
+      renderPage();
+      await waitFor(() => routable());
+      const list = openTurnedOff("decisions");
+      fireEvent.click(within(list).getByRole("button", { name: "Turn back on: Judge D" }));
+      const dialog = await screen.findByRole("alertdialog");
+      expect(calls("routing.model.setSwitch")).toEqual([]);
+      expect(within(dialog).getByRole("button", { name: "Leave it turned off" })).toBeTruthy();
+      expect(within(dialog).queryByRole("button", { name: "Keep it for when I pick it" })).toBeNull();
+      fireEvent.click(within(dialog).getByRole("button", { name: "Use it automatically" }));
+      await waitFor(() =>
+        expect(calls("routing.model.setSwitch")).toEqual([{ kind: "judgement", modelKey: billableOff.key, switch: "always" }]),
+      );
+    });
+
+    it("Turn back on writes nothing and keeps the row under Turned off when answered No or closed", async () => {
+      const billableOff = listRow({ ...OFF, billing: "plan_can_cost_extra", offFrom: "always" });
+      setLists(kindLists([LEAD, SECOND], [LIMITED], true, [billableOff]));
+      renderPage();
+      await waitFor(() => routable());
+      const list = openTurnedOff("decisions");
+
+      // Answer No ("Leave it turned off").
+      fireEvent.click(within(list).getByRole("button", { name: "Turn back on: Judge D" }));
+      const dialog1 = await screen.findByRole("alertdialog");
+      fireEvent.click(within(dialog1).getByRole("button", { name: "Leave it turned off" }));
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+      expect(calls("routing.model.setSwitch")).toEqual([]);
+      expect(within(list).getByText("Judge D")).toBeTruthy();
+
+      // Close via Escape.
+      fireEvent.click(within(list).getByRole("button", { name: "Turn back on: Judge D" }));
+      const dialog2 = await screen.findByRole("alertdialog");
+      fireEvent.keyDown(dialog2, { key: "Escape" });
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+      expect(calls("routing.model.setSwitch")).toEqual([]);
+      expect(within(list).getByText("Judge D")).toBeTruthy();
+    });
+
+    it("Undo asks before restoring always on a row that can bill, with Leave it turned off, writing on Yes and nothing on No", async () => {
+      const allowedBillable = listRow({ ...SECOND, billing: "pay_per_use", switch: "always" });
+      setLists(kindLists([LEAD, allowedBillable], [LIMITED]));
+      renderPage();
+      await waitFor(() => routable());
+
+      turnOff(allowedBillable.key, allowedBillable.name, "decisions");
+      await waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
+      const [, options] = toast.mock.calls[0] as [string, { action: { onClick: () => void } }];
+
+      // Answer No -> nothing written beyond the initial off.
+      options.action.onClick();
+      const dialogNo = await screen.findByRole("alertdialog");
+      expect(calls("routing.model.setSwitch")).toHaveLength(1);
+      expect(within(dialogNo).getByRole("button", { name: "Leave it turned off" })).toBeTruthy();
+      fireEvent.click(within(dialogNo).getByRole("button", { name: "Leave it turned off" }));
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+      expect(calls("routing.model.setSwitch")).toHaveLength(1);
+
+      // Answer Yes -> restores always.
+      options.action.onClick();
+      const dialogYes = await screen.findByRole("alertdialog");
+      fireEvent.click(within(dialogYes).getByRole("button", { name: "Use it automatically" }));
+      await waitFor(() =>
+        expect(calls("routing.model.setSwitch")).toEqual([
+          { kind: "judgement", modelKey: allowedBillable.key, switch: "off" },
+          { kind: "judgement", modelKey: allowedBillable.key, switch: "always" },
+        ]),
+      );
+    });
+
+    it("Undo writes always in one click when the row cannot bill", async () => {
+      const allowedFree = listRow({ ...SECOND, billing: "in_your_plan", switch: "always" });
+      setLists(kindLists([LEAD, allowedFree], [LIMITED]));
+      renderPage();
+      await waitFor(() => routable());
+      turnOff(allowedFree.key, allowedFree.name, "decisions");
+      await waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
+      const [, options] = toast.mock.calls[0] as [string, { action: { onClick: () => void } }];
+      options.action.onClick();
+      await waitFor(() =>
+        expect(calls("routing.model.setSwitch")).toEqual([
+          { kind: "judgement", modelKey: allowedFree.key, switch: "off" },
+          { kind: "judgement", modelKey: allowedFree.key, switch: "always" },
+        ]),
+      );
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
+
+    it("Undo judges by the row's current billing after a turn-off rather than the billing captured at turn-off", async () => {
+      const row = listRow({ ...SECOND, billing: "in_your_plan", switch: "always" });
+      setLists(kindLists([LEAD, row], [LIMITED]));
+      renderPage();
+      await waitFor(() => routable());
+
+      // Update the server answer so after the turn-off refresh the row now bills per use under Turned off.
+      const billedNow = listRow({ ...row, billing: "pay_per_use", decidedBy: "off", offFrom: "always", switch: "off" });
+      setLists(kindLists([LEAD], [LIMITED], true, [billedNow]));
+      turnOff(row.key, row.name, "decisions");
+      await waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(turnedOffTrigger()?.textContent).toBe("Turned off (1)"));
+
+      const [, options] = toast.mock.calls[0] as [string, { action: { onClick: () => void } }];
+      options.action.onClick();
+      const dialog = await screen.findByRole("alertdialog");
+      expect(within(dialog).getByText("Pay per use")).toBeTruthy();
+      expect(within(dialog).getByRole("button", { name: "Leave it turned off" })).toBeTruthy();
+      expect(calls("routing.model.setSwitch")).toHaveLength(1);
+    });
+
+    it("closes an Undo message on unmount or kind change when Undo would ask, and keeps one that would not", async () => {
+      // 1. Billable allowed row -> Undo would ask -> message dismissed when page unmounts.
+      const billable = listRow({ ...SECOND, billing: "pay_per_use", switch: "always" });
+      setLists(kindLists([LEAD, billable], [LIMITED]));
+      const first = renderPage();
+      await waitFor(() => routable());
+      turnOff(billable.key, billable.name, "decisions");
+      await waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
+      const billableToastId = toast.mock.results[0].value;
+      first.unmount();
+      expect(toast.dismiss).toHaveBeenCalledWith(billableToastId);
+
+      // 2. Non-billable allowed row -> Undo would not ask -> message stays on unmount.
+      toast.mockClear();
+      toast.dismiss.mockClear();
+      const nonBillable = listRow({ ...SECOND, billing: "in_your_plan", switch: "always" });
+      setLists(kindLists([LEAD, nonBillable], [LIMITED]));
+      const second = renderPage();
+      await waitFor(() => routable());
+      turnOff(nonBillable.key, nonBillable.name, "decisions");
+      await waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
+      second.unmount();
+      expect(toast.dismiss).not.toHaveBeenCalled();
+
+      // 3. Kind prop changes without unmounting -> dismisses billable Undo toast using the old kind's rows even if the new kind has a non-billable row with the same key.
+      toast.mockClear();
+      toast.dismiss.mockClear();
+      const listsWithBillable = kindLists([LEAD, billable], [LIMITED]);
+      const sameKeyNonBillable = listRow({ ...billable, billing: "in_your_plan" });
+      const third = render(
+        <MemoryRouter>
+          <KindLists
+            kind="live-voice"
+            lists={listsWithBillable}
+            refresh={async () => undefined}
+            what="the live call providers"
+            use="Live calls"
+            label="Live call providers"
+          />
+        </MemoryRouter>,
+      );
+      await waitFor(() => routable());
+      turnOff(billable.key, billable.name, "live calls");
+      await waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
+      const tabToastId = toast.mock.results[0].value;
+      third.rerender(
+        <MemoryRouter>
+          <KindLists
+            kind="spoken-replies"
+            lists={kindLists([LEAD, sameKeyNonBillable], [LIMITED])}
+            refresh={async () => undefined}
+            what="the speech providers"
+            use="Spoken replies"
+            label="Speech providers"
+          />
+        </MemoryRouter>,
+      );
+      expect(toast.dismiss).toHaveBeenCalledWith(tabToastId);
+      third.unmount();
+    });
+
+    it("shows the turn-off message without Undo when leaving the page while the turn-off save is still in flight", async () => {
+      const billable = listRow({ ...SECOND, billing: "pay_per_use", switch: "always" });
+      setLists(kindLists([LEAD, billable], [LIMITED]));
+
+      let resolveSwitch!: (value: { ok: boolean; payload: Record<string, unknown> }) => void;
+      const baseImpl = state.gateway.request.getMockImplementation();
+      state.gateway.request.mockImplementation(async (method: string, params?: Record<string, unknown>) => {
+        if (method === "routing.model.setSwitch") {
+          return await new Promise((resolve) => {
+            resolveSwitch = resolve;
+          });
+        }
+        return baseImpl ? baseImpl(method, params) : { ok: true, payload: {} };
+      });
+
+      const view = renderPage();
+      await waitFor(() => routable());
+
+      turnOff(billable.key, billable.name, "decisions");
+      await waitFor(() => expect(calls("routing.model.setSwitch")).toHaveLength(1));
+
+      // Leave the page while the turn-off write is still in flight.
+      view.unmount();
+      resolveSwitch({ ok: true, payload: { ok: true, kind: "judgement", changed: true } });
+
+      await waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
+      const [message, options] = toast.mock.calls[0] as [string, { action?: unknown } | undefined];
+      expect(message).toBe("Judge B is turned off for decisions");
+      expect(options?.action).toBeUndefined();
+    });
+
+    it("guards off-page Undo against billable writes and refreshes lists after a non-billable off-page Undo", async () => {
+      // 1. Billable row whose Undo callback fires after unmount writes nothing.
+      const billable = listRow({ ...SECOND, billing: "pay_per_use", switch: "always" });
+      setLists(kindLists([LEAD, billable], [LIMITED]));
+      const first = renderPage();
+      await waitFor(() => routable());
+      turnOff(billable.key, billable.name, "decisions");
+      await waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
+      const [, billableOptions] = toast.mock.calls[0] as [string, { action: { onClick: () => void } }];
+      first.unmount();
+      billableOptions.action.onClick();
+      await new Promise((r) => setTimeout(r, 20));
+      expect(calls("routing.model.setSwitch")).toHaveLength(1);
+
+      // 2. Non-billable row whose Undo fires after unmount still writes always and refreshes lists.
+      toast.mockClear();
+      state.gateway.request.mockClear();
+      const nonBillable = listRow({ ...SECOND, billing: "in_your_plan", switch: "always" });
+      const refresh = vi.fn(async () => undefined);
+      const second = render(
+        <MemoryRouter>
+          <KindLists
+            kind="judgement"
+            lists={kindLists([LEAD, nonBillable], [LIMITED])}
+            refresh={refresh}
+            what="the decision models"
+            use="Decisions"
+            label="Decision models"
+          />
+        </MemoryRouter>,
+      );
+      await waitFor(() => routable());
+      turnOff(nonBillable.key, nonBillable.name, "decisions");
+      await waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
+      const [, freeOptions] = toast.mock.calls[0] as [string, { action: { onClick: () => void } }];
+      second.unmount();
+      refresh.mockClear();
+
+      freeOptions.action.onClick();
+      await waitFor(() =>
+        expect(calls("routing.model.setSwitch")).toEqual([
+          { kind: "judgement", modelKey: nonBillable.key, switch: "off" },
+          { kind: "judgement", modelKey: nonBillable.key, switch: "always" },
+        ]),
+      );
+      await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
     });
   });
 

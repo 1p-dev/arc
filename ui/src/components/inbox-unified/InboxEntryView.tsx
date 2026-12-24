@@ -18,14 +18,14 @@ import { Button } from "@/components/ui/button";
 import { useGateway } from "@/gateway/hooks";
 import { useInboxApi } from "@/gateway/inboxApi";
 import { explainRequest } from "@/lib/operator-explain";
-import { senderOf, type InboxRequest } from "@/lib/inbox/inbox-model";
+import { isInfoEntry, normalizePriority, normalizeUrgency, senderOf, type InboxRequest } from "@/lib/inbox/inbox-model";
 import { entryCardOf, entryOfferOf, entryRowOf, entryThreadRows, entryTimeLabel, isEntrySettled } from "@/lib/inbox/inbox-entry-thread";
-import { getAgentAvatarUrl } from "@/lib/agentAvatar";
 import { useAgentList } from "@/monitors/hooks";
 import { useInboxEntry } from "@/lib/inbox/useInboxEntry";
 import { runnableAction, useOperatorActionRunner } from "@/hooks/useOperatorActionRunner";
 import type { OperatorRequest, OperatorRequestAction } from "@/gateway/jobsApi";
 import { InboxEntryCard, InboxEntryLeading } from "./InboxEntryCard";
+import type { InboxAvatar } from "./InboxParts";
 import { HiddenCardActionsContext, collectHiddenCardActions } from "@/components/ui-cards/chat/lifted-actions";
 import { PictureFrameContext } from "@/components/assistant-ui/thread/contexts";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -142,10 +142,25 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
   }, [onTitle]);
 
   const sender = request ? senderOf(request) : null;
-  const agentId = thread?.replyTarget?.agentId || sender?.agentId || "";
-  const agentName = thread?.replyTarget?.agentName || sender?.name || "Agent";
   const roster = useAgentList();
-  const agent = roster.find((candidate) => candidate.id === agentId);
+  const senderAgentId = sender?.agentId || "";
+  const senderAgent = senderAgentId ? roster.find((candidate) => candidate.id === senderAgentId) : undefined;
+  const senderRosterName = senderAgent?.name?.trim();
+  const senderName =
+    (senderRosterName && senderRosterName !== senderAgentId ? senderRosterName : undefined) ??
+    sender?.name ??
+    senderRosterName ??
+    "Agent";
+  const senderAvatar: InboxAvatar | undefined = senderAgentId
+    ? { id: senderAgentId, name: senderName, identity: senderAgent?.identity ?? null }
+    : undefined;
+  // Who gets replies and dismissal notices: the entry's reply target (e.g. a flow's owner agent), else the sender.
+  const replyAgentId = thread?.replyTarget?.agentId || senderAgentId;
+  const replyAgentName = thread?.replyTarget?.agentName?.trim() || senderName;
+  const conversationLabel =
+    request?.source?.kind === "flow" && thread?.replyTarget?.agentName?.trim()
+      ? `Conversation with ${thread.replyTarget.agentName.trim()}`
+      : "Conversation";
   // Waiting on others is read-only, and so is an entry with no one to reply to: neither has a sender.
   const readOnly = from === "others" || !offer.canReply;
   const [conversationOpen, setConversationOpen] = useState(false);
@@ -221,6 +236,8 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
         void refresh();
         return;
       }
+      const outcome = typeof res.payload?.request?.outcome === "string" ? res.payload.request.outcome.trim() : "";
+      if (outcome) toast(outcome, { duration: 12_000 });
       onChanged();
       void refresh();
     },
@@ -241,7 +258,7 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
     settledFired.current = true;
     if (onSettled) onSettled();
     else onBack();
-    toast(`Dismissed · ${agentName} will be told in 10s`, {
+    toast(`Dismissed · ${replyAgentName} will be told in 10s`, {
       action: {
         label: "Undo",
         onClick: () => {
@@ -252,7 +269,7 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
         },
       },
     });
-  }, [agentName, api, busy, entryId, onBack, onChanged, onSettled]);
+  }, [api, busy, entryId, onBack, onChanged, onSettled, replyAgentName]);
 
   const markUnread = useCallback(async () => {
     const res = await api.markUnread(entryId);
@@ -292,15 +309,18 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
   // On the desktop page the entry sits left-aligned beside the list; in the modal (and on a phone) it centres.
   const entryAlign: "left" | "center" = form === "page" && !phone ? "left" : "center";
   const now = Date.now();
+  const urgency = request ? normalizeUrgency(request.urgency) : waiting?.urgency;
+  const isInfo = request ? isInfoEntry(request) : waiting?.isInfo;
+  const priority = request ? normalizePriority(request, urgency ?? "normal", Boolean(isInfo)) : waiting?.priority;
   const cardNode = (
     <InboxEntryCard
       card={card}
-      who={{ name: agentName, avatarUrl: getAgentAvatarUrl(agent ?? { id: agentId, name: agentName }), project: (waiting ?? history)?.project ?? "" }}
+      who={{ name: senderName, avatar: senderAvatar, project: (waiting ?? history)?.project ?? "" }}
       marks={{
         due: waiting?.deadlineMs ? `Due ${entryTimeLabel(waiting.deadlineMs, now)}` : undefined,
-        urgency: waiting?.urgency,
-        priority: waiting?.priority,
-        isInfo: waiting?.isInfo,
+        urgency,
+        priority,
+        isInfo,
         tags: (waiting ?? history)?.freeTags ?? [],
         urgentReason: waiting?.urgentReason,
       }}
@@ -334,6 +354,7 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
   const beforeReply = (
     <InboxEntryLeading
       conversation={folded ? "folded" : "none"}
+      conversationLabel={conversationLabel}
       messages={allMessages.length}
       onToggle={() => setConversationOpen(true)}
       compact={compact}
@@ -343,7 +364,13 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
     </InboxEntryLeading>
   );
   const withReplies = (
-    <InboxEntryLeading conversation="open" messages={allMessages.length} compact={compact} align={entryAlign}>
+    <InboxEntryLeading
+      conversation="open"
+      conversationLabel={conversationLabel}
+      messages={allMessages.length}
+      compact={compact}
+      align={entryAlign}
+    >
       {cardNode}
     </InboxEntryLeading>
   );
@@ -361,15 +388,15 @@ export function InboxEntryView({ entryId, allProjects, from, row, form, onBack, 
 
   return (
     <div data-testid="inbox-entry-view" className="flex min-h-0 flex-1 flex-col">
-      <ChatModelProvider agentId={agentId || undefined}>
-        <AgentRuntimeProvider agentName={agentId} inboxEntry={inboxEntry} presenceSurface={null}>
+      <ChatModelProvider agentId={replyAgentId || undefined}>
+        <AgentRuntimeProvider agentName={replyAgentId} inboxEntry={inboxEntry} presenceSurface={null}>
           <HiddenCardActionsContext.Provider value={hiddenCardActions}>
             {/* Pictures in the conversation are thumbnails; the card's own are capped by the card (Inbox only). */}
             <PictureFrameContext.Provider value={ENTRY_REPLY_PICTURES}>
             <Thread
               compact={compact}
-              agentName={agentId}
-              placeholder={`Ask ${agentName} about this...`}
+              agentName={replyAgentId}
+              placeholder={`Ask ${replyAgentName} about this...`}
               // An entry is not a chat session: none of the chat's empty texts ever shows in it, and it always starts
               // at the top rather than floating vertically centred.
               emptyNotice={beforeReply}

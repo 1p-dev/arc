@@ -22,7 +22,7 @@ import { getOrchestrationEventStream } from "@/gateway/orchestrationEvents";
 import { useFlowdownFile } from "@/components/flowdown/useFlowdownFile";
 import { FlowCanvas, type FlowCanvasHandle } from "@/components/flowdown/FlowCanvas";
 import { MissingFileOr } from "@/components/MissingFileNotice";
-import { RunBar } from "@/components/dashboard/RunTable";
+import { RunBar, RunBusyDot } from "@/components/dashboard/RunTable";
 import { cancelFlowRun, type FlowRun } from "@/hooks/useFlowRuns";
 import { formatRuntime } from "@/lib/automations";
 import { cn } from "@/lib/utils";
@@ -233,6 +233,7 @@ export default function FlowRunDetail() {
 
   const flowRef = run ? { workspaceId: run.workspaceId, name: run.flowName } : null;
   const state = run ? runState(run, waiting) : null;
+  const busyRun = view?.bar.shape === "sweep";
   const startedMs = run ? Date.parse(run.startedAt) : 0;
   const endedMs = run?.completedAt ? Date.parse(run.completedAt) : null;
 
@@ -322,12 +323,15 @@ export default function FlowRunDetail() {
               <Fact label={live ? "Step" : "Last step"}>{run.currentStep ?? "–"}</Fact>
             </dl>
             <div className={cn("mt-4", toneVar(view.tone))}>
-              <div className="mb-1.5 flex items-baseline justify-between gap-3 text-xs">
+              <div className={cn(!busyRun && "mb-1.5", "flex items-baseline justify-between gap-3 text-xs")}>
                 {/* A failure's reason has its own notice below; said once. */}
                 <span className="min-w-0 truncate text-muted-foreground">{run.status === "failed" && run.terminalReason ? "" : view.detail ?? ""}</span>
-                <span className={cn("shrink-0 font-semibold tabular-nums", STATUS_TEXT[state.tone])}>{view.status}</span>
+                <span className={cn(busyRun && "inline-flex items-center gap-1.5", "shrink-0 whitespace-nowrap font-semibold tabular-nums", STATUS_TEXT[state.tone])}>
+                  {busyRun ? <RunBusyDot /> : null}
+                  {view.status}
+                </span>
               </div>
-              <RunBar bar={view.bar} label={`${run.flowName} progress`} valueText={view.status} />
+              {busyRun ? null : <RunBar bar={view.bar} label={`${run.flowName} progress`} valueText={view.status} />}
             </div>
           </section>
 

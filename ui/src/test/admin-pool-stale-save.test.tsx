@@ -1174,7 +1174,9 @@ describe("ProvidersSection stale-save conflict handling and response adoption", 
 
     await waitFor(() => expect(getPoolsListCalls()).toBeGreaterThan(listsBefore));
     expect(updateCalls).toHaveLength(1);
-    expect(state.toast.error).toHaveBeenCalledWith("This pool changed since it was loaded.");
+    expect(state.toast.error).toHaveBeenCalledWith(
+      "This pool changed since it was loaded. (Move OpenAI Main to position 1)",
+    );
     // Never opens a Redo banner on malformed conflict payload.
     expect(container.querySelector('[data-pool-conflict-banner="g1"]')).toBeNull();
     // Even though reload failed, the optimistic reorder is reverted and both accounts remain intact in original order.

@@ -1,11 +1,15 @@
 import { AlertTriangle, ChevronDown } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Notice, NoticeText, NoticeTitle } from "@/components/ui/notice";
 import { Switch } from "@/components/ui/switch";
-import { POOL_HARNESS_IDS, POOL_NATIVE_HARNESS_ID, type AccountPool } from "@/gateway/accountPools";
+import {
+  POOL_HARNESS_IDS,
+  POOL_NATIVE_HARNESS_ID,
+  type AccountPool,
+} from "@/gateway/accountPools";
 import { poolHarnessLabel } from "@/lib/accountPoolDisplay";
 import { availabilityToneClasses } from "@/lib/modelAvailability";
 import { cn } from "@/lib/utils";
@@ -42,6 +46,7 @@ export function PoolAllowedHarnessesRow({
 }) {
   const [open, setOpen] = useState(false);
   const [seededPoolId, setSeededPoolId] = useState(pool.id);
+  const effectiveSetRef = useRef<Set<string>>(new Set());
   if (seededPoolId !== pool.id) {
     setSeededPoolId(pool.id);
     setOpen(false);
@@ -65,6 +70,7 @@ export function PoolAllowedHarnessesRow({
   const allowedSet = new Set<string>(
     policy.mode === "all-compatible" ? harnessIds : policy.mode === "restricted" ? policy.harnesses : [],
   );
+  effectiveSetRef.current = allowedSet;
 
   const summary = isInvalid
     ? "Needs repair"
@@ -73,7 +79,8 @@ export function PoolAllowedHarnessesRow({
       : "All compatible";
 
   const toggleHarness = (harnessId: string, enabled: boolean) => {
-    const nextSet = new Set(allowedSet);
+    if (busy) return;
+    const nextSet = new Set(effectiveSetRef.current);
     if (enabled) {
       nextSet.add(harnessId);
     } else {
@@ -81,8 +88,15 @@ export function PoolAllowedHarnessesRow({
     }
     // Runtime refuses an empty allowedHarnesses array (pass null for all compatible).
     if (nextSet.size === 0) return;
+    effectiveSetRef.current = nextSet;
     const allEnabled = harnessIds.every((id) => nextSet.has(id));
     void onChangeAllowed(allEnabled ? null : harnessIds.filter((id) => nextSet.has(id)));
+  };
+
+  const resetToAll = () => {
+    if (busy) return;
+    effectiveSetRef.current = new Set(harnessIds);
+    void onChangeAllowed(null);
   };
 
   const singleRemaining = isRestricted && allowedSet.size <= 1;
@@ -106,7 +120,7 @@ export function PoolAllowedHarnessesRow({
                 variant="outline"
                 size="sm"
                 disabled={busy}
-                onClick={() => void onChangeAllowed(null)}
+                onClick={resetToAll}
                 data-allowed-harnesses-repair-reset
                 className="h-8 rounded-full px-3 text-xs [corner-shape:round] [@media(pointer:coarse)]:min-h-11"
               >
@@ -169,7 +183,7 @@ export function PoolAllowedHarnessesRow({
                   variant="ghost"
                   size="sm"
                   disabled={busy}
-                  onClick={() => void onChangeAllowed(null)}
+                  onClick={resetToAll}
                   data-allowed-harnesses-reset
                   className="h-8 rounded-full px-2.5 text-xs text-muted-foreground [corner-shape:round] hover:text-foreground [@media(pointer:coarse)]:min-h-11"
                 >

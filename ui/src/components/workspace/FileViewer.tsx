@@ -16,6 +16,7 @@ import { anchorScroller, sourceRange } from "@/lib/reading-anchor/dom";
 import { rehypeSourceRanges } from "@/lib/reading-anchor/rehype-source-ranges";
 import { lfOffsets } from "@/lib/reading-anchor/source-text";
 import CodeViewer from "@/components/workspace/CodeViewer";
+import { FILE_PAGE_MARGIN } from "./file-page-margin";
 import { rewriteHtmlAssets } from "./html-asset-urls";
 import { pointInPageLinksAtFrame } from "./html-preview-anchors";
 import { splitFrontmatter } from "@/lib/markdown-frontmatter";
@@ -57,7 +58,7 @@ interface FileViewerProps {
   directUrlToken?: string;
   /** Whether to show the background VU visualiser for audio files. */
   visualiserEnabled?: boolean;
-  /** When true, text-based content gets readable width constraints (max-width 60%, centred). */
+  /** The file has a tab or the whole window to itself: Markdown takes its width, less the page margin. */
   wideMode?: boolean;
   /**
    * Enables relative-link resolution when rendering a markdown file that lives
@@ -759,8 +760,8 @@ export default function FileViewer({
     // for an editor and back (components/right-panel/reading-place.ts).
     const bodyStart = content.length - body.length;
     return (
-      <QuietScroller axis="both" frameClassName={cn("h-full", className)} className="overflow-auto p-4" {...anchorScroller}>
-        <div className={cn("prose prose-base dark:prose-invert", wideMode ? "max-w-[720px] mx-auto" : "max-w-none")}>
+      <QuietScroller axis="both" frameClassName={cn("h-full", className)} className={cn("overflow-auto p-4", wideMode && FILE_PAGE_MARGIN)} {...anchorScroller}>
+        <div className="prose prose-base dark:prose-invert max-w-none">
           {frontmatter != null && <FrontmatterBlock raw={frontmatter} range={{ start: 0, end: lfOffsets(content)(bodyStart) }} />}
           <ReactMarkdown
             remarkPlugins={[remarkGfm]}
@@ -944,8 +945,8 @@ export default function FileViewer({
     }
 
     return (
-      <QuietScroller frameClassName="h-full" className={cn("overflow-auto", wideMode && "flex justify-center")} {...anchorScroller}>
-        <pre data-source-text="" className={cn("whitespace-pre-wrap p-3 font-mono text-xs", className, wideMode && "max-w-[720px] w-full")}>
+      <QuietScroller frameClassName="h-full" className="overflow-auto" {...anchorScroller}>
+        <pre data-source-text="" className={cn("whitespace-pre-wrap p-3 font-mono text-xs", className)}>
           {content}
         </pre>
       </QuietScroller>

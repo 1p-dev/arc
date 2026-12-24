@@ -3,8 +3,10 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AccountPool } from "@/gateway/accountPools";
 import {
   HarnessManagerSourceProvider,
+  type CoderProjectRef,
   type CodersViewData,
   type HarnessManagerDataSource,
   type HarnessesOverviewResponse,
@@ -23,6 +25,14 @@ const state = vi.hoisted(() => ({
     setModelSwitch: vi.fn(async () => {}),
   },
   toast: { success: vi.fn(), error: vi.fn() },
+  contextProjects: [] as Array<{ id: string; name: string; defaultPoolId?: string; allowedPools?: string[] }>,
+}));
+
+vi.mock("@/contexts/ProjectContext", () => ({
+  useProjectOptional: () =>
+    state.contextProjects.length > 0
+      ? { projects: state.contextProjects, setSelectedProjectId: vi.fn() }
+      : null,
 }));
 
 vi.mock("@/gateway/hooks", () => ({
@@ -52,11 +62,11 @@ vi.mock("@/components/ProviderLogo", () => ({ ProviderLogo: () => null }));
 vi.mock("sonner", () => ({ toast: state.toast }));
 
 import AdminHarnesses from "@/pages/admin/AdminHarnesses";
-import { buildCoderGroups } from "@/pages/admin/harnesses/CodersTab";
+import { buildCoderGroups, coderInheritTarget } from "@/pages/admin/harnesses/CodersTab";
 
 const NOW = Date.UTC(2026, 11, 14, 21, 0, 0);
 
-const POOLS = [
+const POOLS: AccountPool[] = [
   { id: "default", name: "Default Pool", isDefault: true, accountOrder: ["anthropic:work"], strategy: { kind: "inherit" }, accountCount: 1 },
   { id: "team-b", name: "Team B Pool", isDefault: false, accountOrder: ["anthropic:b"], strategy: { kind: "inherit" }, accountCount: 1 },
 ];
@@ -247,6 +257,7 @@ beforeEach(() => {
   state.routing.getTable.mockReset().mockResolvedValue({ rules: [] });
   state.toast.success.mockReset();
   state.toast.error.mockReset();
+  state.contextProjects = [];
   setupGateway();
 });
 
@@ -392,7 +403,8 @@ describe("Admin > Harnesses 4-tab shell, Coders tab, and Harnesses overview tab 
     const everyGroup = container.querySelector('[data-coder-group="in-every-project"]');
     expect(everyGroup?.querySelector('[data-coder-row="coder-shared-ep"]')).not.toBeNull();
     expect(everyGroup?.textContent).toContain("In every project");
-    expect(everyGroup?.textContent).toContain("Each project's chats use that project's pool.");
+    expect(everyGroup?.textContent).toContain("Each project's chats follow the pool order above.");
+    expect(container.textContent).toContain("Pool order: session → coder, if the project allows it → project → harness");
     expect(container.textContent).not.toContain("Shared across projects");
     expect(container.textContent).not.toContain("should belong to one project only");
 
@@ -416,6 +428,50 @@ describe("Admin > Harnesses 4-tab shell, Coders tab, and Harnesses overview tab 
     expect(sharedEndpointRow?.textContent).toContain("Claude Code");
     expect(sharedEndpointRow?.textContent).not.toContain("Project Alpha");
     expect(sharedEndpointRow?.textContent).not.toMatch(/all \d+ projects/);
+  });
+
+  it("explains that an unassigned coder works in the Default Project unless a chat is in another project", async () => {
+    const overview: HarnessesOverviewResponse = {
+      now: NOW,
+      projects: [{ id: "proj-a", name: "Project Alpha", defaultPoolId: null, defaultPoolName: null }],
+      availableMachines: [{ name: "local", kind: "local", online: true }],
+      coders: [
+        {
+          agentId: "coder-unassigned",
+          name: "Coder Unassigned",
+          harnessId: "claude",
+          harnessName: "Claude Code",
+          transportMode: "endpoint-routed",
+          machine: null,
+          machineKind: "local",
+          machineOnline: true,
+          mayChange: "folder",
+          projects: [],
+          agentPoolId: null,
+          effectivePool: { poolId: "default", poolName: "Default Pool", source: "harness", unreadable: false },
+          seat: { running: 0, limit: null },
+          runningCount: 0,
+          runningSessions: [],
+        },
+      ],
+    };
+    const source: HarnessManagerDataSource = {
+      ...makeUnsupportedSource(),
+      getOverview: async () => ({ supported: true, data: overview }),
+    };
+    const { container } = render(
+      <MemoryRouter initialEntries={["/admin/harnesses"]}>
+        <HarnessManagerSourceProvider value={source}>
+          <AdminHarnesses />
+        </HarnessManagerSourceProvider>
+      </MemoryRouter>,
+    );
+
+    await screen.findByText("Coder Unassigned");
+    const unassignedGroup = container.querySelector('[data-coder-group="unassigned"]');
+    expect(unassignedGroup?.textContent).toContain(
+      "No project assigned. Works in the Default Project unless a chat is in another project.",
+    );
   });
 
   it("says a machine-signed-in coder with no account is not signed in, naming its computer and home, and keeps Not available yet when nothing is known", async () => {
@@ -666,6 +722,452 @@ describe("Admin > Harnesses 4-tab shell, Coders tab, and Harnesses overview tab 
     await screen.findAllByText("workstation-linux");
     expect(container.querySelector('[data-harnesses-tab="machines"]')?.getAttribute("aria-current")).toBe("page");
     expect(container.querySelector('[data-admin-harnesses-tab="machines"]')).not.toBeNull();
+  });
+
+  it("raises the updated agent cross-payer dialog from CodersTab for projects with settings, without settings, and both", async () => {
+    let policies: Record<
+      string,
+      { projectName: string; defaultPoolId?: string | null; allowedPools: string[]; effectiveAllowedPools: string[] }
+    > = {
+      "proj-a": { projectName: "Project Alpha", allowedPools: ["default"], effectiveAllowedPools: ["default"] },
+      "proj-b": { projectName: "Project Beta", allowedPools: [], effectiveAllowedPools: ["default"] },
+    };
+    state.contextProjects = [
+      { id: "proj-a", name: "Project Alpha" },
+      { id: "proj-b", name: "Project Beta" },
+    ];
+    let projectIds = ["proj-a", "proj-b"];
+    const baseImpl = state.gateway.request.getMockImplementation();
+    state.gateway.request.mockImplementation(async (method: string, params?: Record<string, unknown>) => {
+      if (method === "project.membership.get") return { ok: true, payload: { projectIds } };
+      if (method === "routing.test") {
+        const pid = (params?.context as { projectId?: string } | undefined)?.projectId ?? "";
+        const policy = policies[pid];
+        return {
+          ok: true,
+          payload: {
+            route: {},
+            projectPoolPolicy: policy
+              ? {
+                  projectId: pid,
+                  projectName: policy.projectName,
+                  defaultPoolId: policy.defaultPoolId ?? null,
+                  allowedPools: policy.allowedPools,
+                  effectiveAllowedPools: policy.effectiveAllowedPools,
+                }
+              : null,
+          },
+        };
+      }
+      return baseImpl ? baseImpl(method, params) : { ok: false };
+    });
+
+    const { container } = render(
+      <MemoryRouter initialEntries={["/admin/harnesses"]}>
+        <HarnessManagerSourceProvider value={makeUnsupportedSource()}>
+          <AdminHarnesses />
+        </HarnessManagerSourceProvider>
+      </MemoryRouter>,
+    );
+
+    await screen.findByText("Coder Alpha");
+    const openAndPickTeamB = async () => {
+      const trigger = container.querySelector('[data-coder-pool-select="coder-alpha"]') as HTMLElement;
+      fireEvent.click(trigger);
+      const opt = await waitFor(() => {
+        const found = document.querySelector('[data-pool-option="team-b"]');
+        expect(found).toBeTruthy();
+        return found as HTMLElement;
+      });
+      fireEvent.click(opt);
+      return screen.findByRole("alertdialog");
+    };
+
+    // Both: one with settings, one without.
+    const bothDialog = await openAndPickTeamB();
+    expect(bothDialog.textContent).toContain("Use Team B Pool for this agent?");
+    expect(bothDialog.textContent).toContain(
+      "Project Alpha doesn't allow this pool, so this agent's chats there use the project's pool.",
+    );
+    expect(bothDialog.textContent).toContain(
+      "In Project Beta, which has no pool settings, this pool's accounts run and pay for this agent's chats.",
+    );
+    expect(bothDialog.querySelector('[data-pool-fact="allows"]')?.textContent).toBe("Default Pool");
+    expect(bothDialog.querySelector('[data-pool-fact="applies-to"]')?.textContent).toBe(
+      "This agent's chats without a pool of their own, in projects that allow this pool or have no pool settings. Helpers they start can use it too.",
+    );
+    fireEvent.click(within(bothDialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+
+    // Only a project without pool settings -> omits Project allows.
+    projectIds = ["proj-b"];
+    const noSettingsDialog = await openAndPickTeamB();
+    expect(noSettingsDialog.textContent).toContain(
+      "In Project Beta, which has no pool settings, this pool's accounts run and pay for this agent's chats.",
+    );
+    expect(noSettingsDialog.querySelector('[data-pool-fact="allows"]')).toBeNull();
+    fireEvent.click(within(noSettingsDialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+
+    // Only a project with pool settings.
+    projectIds = ["proj-a"];
+    policies = {
+      "proj-a": { projectName: "Project Alpha", allowedPools: ["default"], effectiveAllowedPools: ["default"] },
+    };
+    const withSettingsDialog = await openAndPickTeamB();
+    expect(withSettingsDialog.textContent).toContain(
+      "Project Alpha doesn't allow this pool, so this agent's chats there use the project's pool.",
+    );
+    expect(withSettingsDialog.querySelector('[data-pool-fact="allows"]')?.textContent).toBe("Default Pool");
+    fireEvent.click(within(withSettingsDialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+
+    // Unreadable project beside one that allows the pool -> refuses with stand-alone message naming the unreadable project.
+    state.toast.error.mockClear();
+    projectIds = ["proj-a", "proj-b"];
+    policies = {
+      "proj-a": { projectName: "Project Alpha", allowedPools: ["team-b"], effectiveAllowedPools: ["team-b"] },
+    };
+    const trigger1 = container.querySelector('[data-coder-pool-select="coder-alpha"]') as HTMLElement;
+    fireEvent.click(trigger1);
+    const opt1 = await waitFor(() => {
+      const found = document.querySelector('[data-pool-option="team-b"]');
+      expect(found).toBeTruthy();
+      return found as HTMLElement;
+    });
+    fireEvent.click(opt1);
+    await waitFor(() => expect(state.toast.error).toHaveBeenCalledTimes(1));
+    expect(state.toast.error).toHaveBeenCalledWith(
+      "Couldn't read Project Beta's pool settings, so nothing was saved. Try again.",
+    );
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(state.gateway.request.mock.calls.filter(([m]) => m === "pools.assignAgent")).toEqual([]);
+
+    // Unreadable project with unknown name -> generic stand-alone message and no raw id.
+    state.toast.error.mockClear();
+    projectIds = ["proj-a", "proj-unknown-coder-id"];
+    const trigger2 = container.querySelector('[data-coder-pool-select="coder-alpha"]') as HTMLElement;
+    fireEvent.click(trigger2);
+    const opt2 = await waitFor(() => {
+      const found = document.querySelector('[data-pool-option="team-b"]');
+      expect(found).toBeTruthy();
+      return found as HTMLElement;
+    });
+    fireEvent.click(opt2);
+    await waitFor(() => expect(state.toast.error).toHaveBeenCalledTimes(1));
+    expect(state.toast.error).toHaveBeenCalledWith(
+      "Couldn't read a project's pool settings, so nothing was saved. Try again.",
+    );
+    expect(String(state.toast.error.mock.calls[0][0])).not.toContain("proj-unknown-coder-id");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(state.gateway.request.mock.calls.filter(([m]) => m === "pools.assignAgent")).toEqual([]);
+  });
+
+  it("uses already-loaded project allowedPools for CodersTab groups, project banner, mixed-pool warning, and Inherit target (never naming the coder's own pool)", async () => {
+    vi.stubGlobal("PointerEvent", MouseEvent);
+    if (!HTMLElement.prototype.hasPointerCapture) {
+      HTMLElement.prototype.hasPointerCapture = () => false;
+    }
+    if (!HTMLElement.prototype.scrollIntoView) {
+      HTMLElement.prototype.scrollIntoView = () => {};
+    }
+
+    state.contextProjects = [
+      { id: "proj-list", name: "List Project", allowedPools: ["team-b", "default"] },
+      { id: "proj-none", name: "Plain Project" },
+    ];
+    const overview: HarnessesOverviewResponse = {
+      now: NOW,
+      projects: [
+        { id: "proj-list", name: "List Project", defaultPoolId: null, defaultPoolName: null },
+        { id: "proj-none", name: "Plain Project", defaultPoolId: null, defaultPoolName: null },
+      ],
+      availableMachines: [{ name: "workstation-linux", kind: "sidekick", online: true }],
+      coders: [
+        {
+          agentId: "coder-list-only",
+          name: "List Coder",
+          harnessId: "claude",
+          harnessName: "Claude Code",
+          transportMode: "endpoint-routed",
+          machine: "workstation-linux",
+          machineKind: "sidekick",
+          machineOnline: true,
+          mayChange: "folder",
+          projects: [{ id: "proj-list", name: "List Project", defaultPoolId: null, defaultPoolName: null }],
+          agentPoolId: "default",
+          effectivePool: { poolId: "default", poolName: "Default Pool", source: "agent", unreadable: false },
+          seat: null,
+          runningCount: 0,
+          runningSessions: [],
+        },
+        {
+          agentId: "coder-mixed-list",
+          name: "Mixed List Coder",
+          harnessId: "claude",
+          harnessName: "Claude Code",
+          transportMode: "endpoint-routed",
+          machine: "workstation-linux",
+          machineKind: "sidekick",
+          machineOnline: true,
+          mayChange: "folder",
+          projects: [
+            { id: "proj-list", name: "List Project", defaultPoolId: null, defaultPoolName: null },
+            { id: "proj-none", name: "Plain Project", defaultPoolId: null, defaultPoolName: null },
+          ],
+          agentPoolId: null,
+          effectivePool: { poolId: "default", poolName: "Default Pool", source: "harness", unreadable: false },
+          seat: null,
+          runningCount: 0,
+          runningSessions: [],
+        },
+      ],
+    };
+    const source: HarnessManagerDataSource = {
+      ...makeUnsupportedSource(),
+      getOverview: async () => ({ supported: true, data: overview }),
+    };
+
+    const { container } = render(
+      <MemoryRouter initialEntries={["/admin/harnesses"]}>
+        <HarnessManagerSourceProvider value={source}>
+          <AdminHarnesses />
+        </HarnessManagerSourceProvider>
+      </MemoryRouter>,
+    );
+
+    await screen.findByText("List Coder");
+
+    // Group header uses the project's first allowed pool in saved order, not "No project pool".
+    const listGroup = container.querySelector('[data-coder-group="proj-list"]') as HTMLElement;
+    expect(listGroup.textContent).toContain("Project pool: Team B Pool");
+    expect(listGroup.textContent).not.toContain("No project pool");
+
+    // Mixed-pools warning counts the allowed-pools-only project as having Team B Pool (different from Plain Project's none).
+    expect(container.querySelector('[data-coder-group="mixed-pools"] [data-coder-row="coder-mixed-list"]')).not.toBeNull();
+    expect(container.querySelector('[data-tab-warning-count="1"]')).not.toBeNull();
+
+    // Opening Inherit on List Coder (whose own pool is Default Pool) names Team B Pool, never Default Pool.
+    fireEvent.click(container.querySelector('[data-coder-pool-select="coder-list-only"]') as HTMLElement);
+    const inheritOpt = await waitFor(() => {
+      const found = document.querySelector('[data-pool-option="inherit"]');
+      expect(found).toBeTruthy();
+      return found as HTMLElement;
+    });
+    expect(inheritOpt.textContent).toContain("Team B Pool");
+    expect(inheritOpt.textContent).not.toContain("Default Pool");
+
+    // Filtering to List Project shows "Pool Team B Pool" in the banner, not "No project pool".
+    fireEvent.click(container.querySelector("[data-coders-project-filter]") as HTMLElement);
+    fireEvent.click(await screen.findByRole("option", { name: "List Project" }));
+    const banner = container.querySelector('[data-coders-available-for-project="proj-list"]') as HTMLElement;
+    expect(banner.textContent).toContain("Pool Team B Pool");
+    expect(banner.textContent).not.toContain("No project pool");
+
+    // When a coder has its own pool in a project with no pool settings, Inherit never names the coder's own pool.
+    const noProjectInherit = coderInheritTarget({
+      coder: {
+        ...overview.coders[0],
+        projects: [{ id: "proj-none", name: "Plain Project", defaultPoolId: null }],
+        agentPoolId: "team-b",
+        effectivePool: { poolId: "team-b", poolName: "Team B Pool", source: "agent", unreadable: false },
+        effectivePoolByProject: {
+          "proj-none": { poolId: "team-b", poolName: "Team B Pool", source: "agent", unreadable: false },
+        },
+      },
+      selectedProject: null,
+      projectById: new Map([["proj-none", { id: "proj-none", name: "Plain Project", defaultPoolId: null }]]),
+      pools: POOLS,
+    });
+    expect(noProjectInherit.name).toBe("Claude Code's pool");
+    expect(noProjectInherit.name).not.toBe("Team B Pool");
+
+    vi.unstubAllGlobals();
+  });
+
+  it("resolves coderInheritTarget across single/filtered project, no project (Default Project), and several projects without leaking Default Project effectivePool", () => {
+    const DEFAULT_PROJECT = "00000000-0000-0000-0000-000000000000";
+    const baseCoder = {
+      agentId: "coder-1",
+      name: "Coder One",
+      harnessId: "claude",
+      harnessName: "Claude Code",
+      transportMode: "endpoint-routed" as const,
+      machine: null,
+      machineKind: "local" as const,
+      machineOnline: true,
+      mayChange: "folder" as const,
+      projects: [] as Array<{ id: string; name: string; defaultPoolId: string | null; allowedPools?: string[] }>,
+      agentPoolId: null as string | null,
+      seat: null,
+      runningCount: 0,
+      runningSessions: [],
+    };
+    const projA: CoderProjectRef = { id: "proj-a", name: "Project A", defaultPoolId: null, allowedPools: ["team-b"] };
+    const projB = { id: "proj-b", name: "Project B", defaultPoolId: null };
+    const projC = { id: "proj-c", name: "Project C", defaultPoolId: null };
+    const defaultProjWithPool = {
+      id: DEFAULT_PROJECT,
+      name: "Default Project",
+      defaultPoolId: null,
+      allowedPools: ["team-b"],
+    };
+
+    // 1. Filtered project has no pool: uses effectivePoolByProject[projB] (not coder.effectivePool from Default Project).
+    expect(
+      coderInheritTarget({
+        coder: {
+          ...baseCoder,
+          projects: [projA, projB],
+          effectivePool: { poolId: "team-b", poolName: "Team B Pool", source: "project", unreadable: false },
+          effectivePoolByProject: {
+            "proj-a": { poolId: "team-b", poolName: "Team B Pool", source: "project", unreadable: false },
+            "proj-b": { poolId: "default", poolName: "Default Pool", source: "harness", unreadable: false },
+          },
+        },
+        selectedProject: projB,
+        projectById: new Map([
+          ["proj-a", projA],
+          ["proj-b", projB],
+        ]),
+        pools: POOLS,
+      }).name,
+    ).toBe("Default Pool");
+
+    // 2. Filtered project has no pool and effectivePoolByProject is source "agent": falls back to harness pool name.
+    expect(
+      coderInheritTarget({
+        coder: {
+          ...baseCoder,
+          projects: [projA, projB],
+          agentPoolId: "team-b",
+          effectivePool: { poolId: "default", poolName: "Default Pool", source: "harness", unreadable: false },
+          effectivePoolByProject: {
+            "proj-b": { poolId: "team-b", poolName: "Team B Pool", source: "agent", unreadable: false },
+          },
+        },
+        selectedProject: projB,
+        projectById: new Map([
+          ["proj-a", projA],
+          ["proj-b", projB],
+        ]),
+        pools: POOLS,
+      }).name,
+    ).toBe("Claude Code's pool");
+
+    // 3. No project: follows Default Project's pool first.
+    expect(
+      coderInheritTarget({
+        coder: {
+          ...baseCoder,
+          projects: [],
+          agentPoolId: "default",
+          effectivePool: { poolId: "default", poolName: "Default Pool", source: "agent", unreadable: false },
+        },
+        selectedProject: null,
+        projectById: new Map([[DEFAULT_PROJECT, defaultProjWithPool]]),
+        pools: POOLS,
+      }).name,
+    ).toBe("Team B Pool");
+
+    // 4. No project and Default Project has no pool: uses Default Project effectivePool unless source is "agent".
+    expect(
+      coderInheritTarget({
+        coder: {
+          ...baseCoder,
+          projects: [],
+          effectivePool: { poolId: "default", poolName: "Default Pool", source: "harness", unreadable: false },
+        },
+        selectedProject: null,
+        projectById: new Map([[DEFAULT_PROJECT, { id: DEFAULT_PROJECT, name: "Default Project", defaultPoolId: null }]]),
+        pools: POOLS,
+      }).name,
+    ).toBe("Default Pool");
+
+    expect(
+      coderInheritTarget({
+        coder: {
+          ...baseCoder,
+          projects: [],
+          agentPoolId: "team-b",
+          effectivePool: { poolId: "team-b", poolName: "Team B Pool", source: "agent", unreadable: false },
+        },
+        selectedProject: null,
+        projectById: new Map([[DEFAULT_PROJECT, { id: DEFAULT_PROJECT, name: "Default Project", defaultPoolId: null }]]),
+        pools: POOLS,
+      }).name,
+    ).toBe("Claude Code's pool");
+
+    // 5. Several projects, none chosen:
+    //    - all share one pool -> that pool
+    //    - all have a pool, not all the same -> "each project's pool"
+    //    - some have a pool, some have none -> "each project's pool, or <Harness>'s pool"
+    //    - none has a pool -> "<Harness>'s pool" (never Default Project's effectivePool)
+    const projDefaultPool = { id: "proj-d", name: "Project D", defaultPoolId: "default" };
+    expect(
+      coderInheritTarget({
+        coder: {
+          ...baseCoder,
+          projects: [projA, { id: "proj-a2", name: "Project A2", defaultPoolId: "team-b" }],
+          effectivePool: { poolId: "default", poolName: "Default Pool", source: "harness", unreadable: false },
+        },
+        selectedProject: null,
+        projectById: new Map<string, CoderProjectRef>([
+          ["proj-a", projA],
+          ["proj-a2", { id: "proj-a2", name: "Project A2", defaultPoolId: "team-b" }],
+        ]),
+        pools: POOLS,
+      }).name,
+    ).toBe("Team B Pool");
+
+    expect(
+      coderInheritTarget({
+        coder: {
+          ...baseCoder,
+          projects: [projA, projDefaultPool],
+          effectivePool: { poolId: "default", poolName: "Default Pool", source: "harness", unreadable: false },
+        },
+        selectedProject: null,
+        projectById: new Map<string, CoderProjectRef>([
+          ["proj-a", projA],
+          ["proj-d", projDefaultPool],
+        ]),
+        pools: POOLS,
+      }).name,
+    ).toBe("each project's pool");
+
+    expect(
+      coderInheritTarget({
+        coder: {
+          ...baseCoder,
+          projects: [projA, projB],
+          effectivePool: { poolId: "default", poolName: "Default Pool", source: "harness", unreadable: false },
+        },
+        selectedProject: null,
+        projectById: new Map([
+          ["proj-a", projA],
+          ["proj-b", projB],
+        ]),
+        pools: POOLS,
+      }).name,
+    ).toBe("each project's pool, or Claude Code's pool");
+
+    expect(
+      coderInheritTarget({
+        coder: {
+          ...baseCoder,
+          projects: [projB, projC],
+          // Default Project has team-b, so coder.effectivePool says Team B Pool — must NOT be used for [projB, projC].
+          effectivePool: { poolId: "team-b", poolName: "Team B Pool", source: "project", unreadable: false },
+        },
+        selectedProject: null,
+        projectById: new Map([
+          ["proj-b", projB],
+          ["proj-c", projC],
+        ]),
+        pools: POOLS,
+      }).name,
+    ).toBe("Claude Code's pool");
   });
 
   it("lays out Coders rows from the table container width rather than viewport breakpoints", async () => {

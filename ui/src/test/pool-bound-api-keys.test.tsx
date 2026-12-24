@@ -7,7 +7,7 @@ import { AccountPoolChooser } from "@/components/pools/AccountPoolChooser";
 import { PoolBoundKeysSection } from "@/components/settings/pools/PoolBoundKeysSection";
 import { PoolAdvancedSection } from "@/components/settings/pools/PoolAdvancedSection";
 import { parseAccountPool, type AccountPool } from "@/gateway/accountPools";
-import type { ApiKeyRecord } from "@/pages/api-keys/key-format";
+import { resolveKeyPool, type ApiKeyRecord } from "@/pages/api-keys/key-format";
 
 vi.mock("@/hooks/use-mobile", () => ({
   useIsMobile: () => false,
@@ -133,7 +133,7 @@ describe("Accounts & Pools: bound API keys and delete-pool warning", () => {
     const alert = await screen.findByRole("alertdialog");
     expect(within(alert).getByText("2 API keys are bound to 1p")).toBeTruthy();
     expect(
-      within(alert).getByText(/leaves 1p-only backend and 1p release bot blocked until you move them to another pool or revoke them in API keys/i),
+      within(alert).getByText(/Arc refuses to delete 1p while 1p-only backend and 1p release bot are bound to it\. Move them to another pool or revoke them in API keys first\./i),
     ).toBeTruthy();
   });
 
@@ -195,5 +195,32 @@ describe("Accounts & Pools: bound API keys and delete-pool warning", () => {
     );
 
     expect(screen.getByRole("button", { name: /account pool for this key: pool deleted/i })).toBeTruthy();
+  });
+
+  it("resolves key pool states cleanly across loading, failed list, failed refresh with cached pool, and real deletion", () => {
+    expect(resolveKeyPool({ poolId: null }, [POOL_DEFAULT], { loading: true, error: "fail" })).toEqual({
+      kind: "unbound",
+    });
+    expect(resolveKeyPool({ poolId: "pool-1p" }, [POOL_DEFAULT], { loading: true })).toEqual({
+      kind: "loading",
+      poolId: "pool-1p",
+    });
+    expect(resolveKeyPool({ poolId: "pool-1p" }, [POOL_DEFAULT], { loading: false, error: "store down" })).toEqual({
+      kind: "unavailable",
+      poolId: "pool-1p",
+    });
+    // Failed refresh after a good load: pool is still in the list in hand.
+    expect(
+      resolveKeyPool({ poolId: "pool-1p" }, [POOL_DEFAULT, POOL_1P], { loading: false, error: "refresh failed" }),
+    ).toEqual({
+      kind: "bound",
+      pool: POOL_1P,
+      chatOff: false,
+    });
+    // Loaded (or older runtime without pools, error: null): missing pool is deleted.
+    expect(resolveKeyPool({ poolId: "pool-gone" }, [POOL_DEFAULT], { loading: false, error: null })).toEqual({
+      kind: "deleted",
+      poolId: "pool-gone",
+    });
   });
 });

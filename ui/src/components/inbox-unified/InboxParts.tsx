@@ -84,6 +84,51 @@ const KIND_WORD: Record<InboxKind, string> = {
   held: "Held",
 };
 
+/**
+ * The sender's mark, shared by the Inbox list (32px) and the opened entry card (24px): an agent's or person's picture
+ * with its fallback swap when there is an avatar, else the sender's initial, never a generated face.
+ */
+export function InboxSenderMark({
+  from,
+  avatar,
+  face,
+  size = "md",
+}: {
+  from: string;
+  avatar?: InboxAvatar;
+  face?: string;
+  size?: "sm" | "md";
+}) {
+  const box = size === "sm" ? "h-6 w-6" : "h-8 w-8";
+  if (avatar) {
+    // The app's own face for the sender: an uploaded picture, else the face this instance generates, swapped in if the
+    // picture fails (lib/agentAvatar).
+    return (
+      <img
+        aria-hidden="true"
+        alt=""
+        src={getAgentAvatarUrl(avatar)}
+        onError={handleAvatarError(avatar)}
+        className={cn(box, "shrink-0 rounded-full bg-[hsl(var(--tile-chip))] object-cover [corner-shape:round]")}
+      />
+    );
+  }
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        box,
+        "flex shrink-0 items-center justify-center rounded-full font-semibold [corner-shape:round]",
+        size === "sm" ? "text-[10px]" : "text-xs",
+        face ? "text-[#2b2824]" : "bg-[hsl(var(--tile-chip))] text-foreground",
+      )}
+      style={face ? { background: face } : undefined}
+    >
+      {from.trim().slice(0, 1).toUpperCase()}
+    </span>
+  );
+}
+
 /** The sender's mark: an agent's or a person's initial, and for a job the jobs' own briefcase (real marks). */
 function Face({ item }: { item: InboxItem }) {
   if (item.kind === "job" || item.kind === "finished") {
@@ -93,31 +138,7 @@ function Face({ item }: { item: InboxItem }) {
       </span>
     );
   }
-  if (item.avatar) {
-    // The app's own face for the sender: an uploaded picture, else the face this instance generates, swapped in if the
-    // picture fails (lib/agentAvatar).
-    return (
-      <img
-        aria-hidden="true"
-        alt=""
-        src={getAgentAvatarUrl(item.avatar)}
-        onError={handleAvatarError(item.avatar)}
-        className="h-8 w-8 shrink-0 rounded-full bg-[hsl(var(--tile-chip))] object-cover [corner-shape:round]"
-      />
-    );
-  }
-  return (
-    <span
-      aria-hidden="true"
-      className={cn(
-        "flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold [corner-shape:round]",
-        item.face ? "text-[#2b2824]" : "bg-[hsl(var(--tile-chip))] text-foreground",
-      )}
-      style={item.face ? { background: item.face } : undefined}
-    >
-      {item.from.slice(0, 1).toUpperCase()}
-    </span>
-  );
+  return <InboxSenderMark from={item.from} avatar={item.avatar} face={item.face} size="md" />;
 }
 
 export function InboxSectionHeader({ title, count, note }: { title: string; count: number; note?: string }) {

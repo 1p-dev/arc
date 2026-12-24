@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { AddAccountDialog, type AddAccountOpening } from "@/components/add-account/AddAccountDialog";
 import { ProviderDetailModal } from "@/components/ProviderDetailModal";
+import { useUsedForSaveQueue } from "./usedForSaveQueue";
 import { DisconnectConfigEntriesDialog } from "@/components/settings/DisconnectConfigEntriesDialog";
 import { DisconnectReferencesDialog } from "@/components/settings/DisconnectReferencesDialog";
 import { PlayerOnePlanRemoveDialog } from "@/components/settings/PlayerOnePlanRemoveDialog";
@@ -38,7 +39,16 @@ import {
   type ProviderAccountCooldown,
   type ProviderAccountIssue,
 } from "@/gateway/providerUsage";
-import { readUsedFor, setUsedForPlace, type AccountPlace, type UsedForAnswer, type UsedForRow } from "@/gateway/accountUsedFor";
+import {
+  readUsedFor,
+  setUsedForPlace,
+  UsedForBillingChangedError,
+  usedForBillingRefusedMessage,
+  type AccountPlace,
+  type UsedForAnswer,
+  type UsedForRow,
+  type UsedForShownBilling,
+} from "@/gateway/accountUsedFor";
 import { pauseAccountInRouter, setAccountUse } from "@/gateway/accountUseApi";
 import { accountTestFailureTitle, accountTestPassLine, testAccount } from "@/gateway/accountTest";
 import { setConnectionOwnerBilling, setModelOwnerBilling } from "@/gateway/ownerBillingApi";
@@ -186,6 +196,37 @@ export function ConnectedProviderDetailModal({
   const [machineRows, setMachineRows] = useState<Array<{ provider: string; email?: string; computerName?: string }>>([]);
   const [accountNames, setAccountNames] = useState<Record<string, string>>({});
   const [usedForAnswer, setUsedForAnswer] = useState<UsedForAnswer | null>(null);
+  const { busy: usedForQueueBusy, completedWrites: usedForCompletedWrites } = useUsedForSaveQueue(profileId);
+  const openRef = useRef(open);
+  const prevProfileIdRef = useRef(profileId);
+  const wasUsedForQueueBusyRef = useRef(false);
+  const lastSeenUsedForWritesRef = useRef(usedForCompletedWrites);
+  const handledUsedForEmptyBySelfRef = useRef(false);
+  useEffect(() => {
+    openRef.current = open;
+  }, [open]);
+  useEffect(() => {
+    if (prevProfileIdRef.current !== profileId) {
+      prevProfileIdRef.current = profileId;
+      wasUsedForQueueBusyRef.current = usedForQueueBusy;
+      lastSeenUsedForWritesRef.current = usedForCompletedWrites;
+      handledUsedForEmptyBySelfRef.current = false;
+      return;
+    }
+    const wasBusy = wasUsedForQueueBusyRef.current;
+    wasUsedForQueueBusyRef.current = usedForQueueBusy;
+    if (!open || !wasBusy || usedForQueueBusy) return;
+    const ranWrite = usedForCompletedWrites > lastSeenUsedForWritesRef.current;
+    lastSeenUsedForWritesRef.current = usedForCompletedWrites;
+    if (handledUsedForEmptyBySelfRef.current) {
+      handledUsedForEmptyBySelfRef.current = false;
+      return;
+    }
+    if (!ranWrite || !profileId || !gw?.request) return;
+    void readUsedFor(gw, profileId)
+      .then((fresh) => setUsedForAnswer(fresh))
+      .catch(() => setUsedForAnswer(null));
+  }, [open, usedForQueueBusy, usedForCompletedWrites, profileId, gw]);
   const [routerManagementHref, setRouterManagementHref] = useState<string | undefined>(undefined);
   const [testState, setTestState] = useState<AccountDetailTestState>({ status: "idle" });
   const [refreshing, setRefreshing] = useState(false);
@@ -248,9 +289,7 @@ export function ConnectedProviderDetailModal({
         gw.request("onboard.status", {}).catch(() => null),
         readUsedFor(gw, profileId).catch(() => null),
       ]);
-      if (usedRes) {
-        setUsedForAnswer(usedRes);
-      }
+      setUsedForAnswer(usedRes);
       if (statusRes?.ok && statusRes.payload) {
         const payload = statusRes.payload as {
           providers?: Array<{
@@ -595,9 +634,15 @@ export function ConnectedProviderDetailModal({
   }, [gw, providerId, displayTitle, notifyAfterChange]);
 
   const handleSwitchUsedFor = useCallback(
-    async (kind: RoutingKind, place: AccountPlace) => {
+    async (kind: RoutingKind, place: AccountPlace, shown?: UsedForShownBilling) => {
+      let billingRefusal: UsedForBillingChangedError | null = null;
       try {
-        const { clearedAllowed } = await setUsedForPlace(gw, { profileId, kind, place });
+        const { clearedAllowed } = await setUsedForPlace(gw, {
+          profileId,
+          kind,
+          place,
+          ...(shown ? { shown } : {}),
+        });
         if (clearedAllowed.length > 0) {
           const count = clearedAllowed.length === 1 ? "1 model" : `${clearedAllowed.length} models`;
           toast.success(
@@ -605,13 +650,23 @@ export function ConnectedProviderDetailModal({
           );
         }
       } catch (err) {
-        toast.error(`Couldn't save that: ${err instanceof Error ? err.message : String(err)}`);
+        if (err instanceof UsedForBillingChangedError) {
+          billingRefusal = err;
+        } else {
+          toast.error(`Couldn't save that: ${err instanceof Error ? err.message : String(err)}`);
+        }
       }
       const fresh = await readUsedFor(gw, profileId).catch(() => null);
-      if (fresh) setUsedForAnswer(fresh);
+      if (openRef.current) {
+        handledUsedForEmptyBySelfRef.current = true;
+      }
+      setUsedForAnswer(fresh);
+      if (billingRefusal) {
+        toast.error(usedForBillingRefusedMessage(ROUTING_KIND_LABELS[kind], displayName, shown));
+      }
       notifyAfterChange();
     },
-    [gw, profileId, displayTitle, notifyAfterChange],
+    [gw, profileId, displayTitle, displayName, notifyAfterChange],
   );
 
   const handleSetAccountUse = useCallback(
@@ -1164,7 +1219,6 @@ export function ConnectedProviderDetailModal({
           setMembershipNote(null);
           void removeAccount(poolIds.length > 0 ? { confirmPoolIds: poolIds } : {});
         }}
-        onMoveToDefault={() => {}}
       />
       <AlertDialog
         open={disconnectAsk !== null}

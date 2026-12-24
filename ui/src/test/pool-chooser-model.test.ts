@@ -83,8 +83,42 @@ describe("the words of the pool chooser", () => {
     expect(inForceSentence(active({ id: "g1", name: "G1", source: "session_explicit" }))).toBe(
       "G1 is in force: set on this chat.",
     );
+    expect(inForceSentence(active({ id: "g1", name: "G1", source: "project" }))).toBe(
+      "G1 is in force: this project's pool.",
+    );
     expect(inForceSentence(active())).toBe("Default Pool is in force: no chat, agent or project pool is set.");
     expect(inForceSentence(active({ id: "gone", name: "gone", source: "agent", exists: false }))).toContain("was deleted");
+  });
+
+  it("reports unreadable pool settings instead of no pool or deleted, for cases A, B and C", () => {
+    const fencedA = "The account pool settings couldn't be read, so this chat can't use your connected accounts until that's fixed. Accounts that need no sign-in still work.";
+    const pausedBC = "The account pool settings couldn't be read, so this chat is paused until that's fixed.";
+    const expectedChip = { name: "Account pools", tag: "Unavailable", quiet: false };
+
+    // A with source default
+    const caseADefault = active({ id: "default", name: "Default Pool", source: "default", exists: true, storeUnavailableFenced: true });
+    expect(inForceSentence(caseADefault)).toBe(fencedA);
+    expect(chipPresentation(caseADefault)).toEqual(expectedChip);
+
+    // A with another source
+    const caseAAgent = active({ id: "default", name: "Default Pool", source: "agent", exists: true, storeUnavailableFenced: true });
+    expect(inForceSentence(caseAAgent)).toBe(fencedA);
+    expect(chipPresentation(caseAAgent)).toEqual(expectedChip);
+
+    // B: sentinel __unreadable__ without flag
+    const caseB = active({ id: "__unreadable__", name: "__unreadable__", source: "default", exists: false });
+    expect(inForceSentence(caseB)).toBe(pausedBC);
+    expect(chipPresentation(caseB)).toEqual(expectedChip);
+
+    // C: chat's own pool id with exists: false and flag
+    const caseC = active({ id: "g1", name: "g1", source: "session_explicit", exists: false, storeUnavailableFenced: true });
+    expect(inForceSentence(caseC)).toBe(pausedBC);
+    expect(chipPresentation(caseC)).toEqual(expectedChip);
+
+    // Real deleted pool stays unchanged
+    const deleted = active({ id: "gone", name: "gone", source: "session_explicit", exists: false });
+    expect(inForceSentence(deleted)).toBe("The account pool set here (gone) was deleted, so nothing runs on it.");
+    expect(chipPresentation(deleted)).toEqual({ name: "gone", tag: "Deleted", quiet: false });
   });
 
   it("counts accounts the way the rows read", () => {

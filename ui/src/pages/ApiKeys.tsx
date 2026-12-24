@@ -145,7 +145,12 @@ export default function ApiKeys() {
     [usage],
   );
 
-  const { pools } = useAccountPools();
+  const {
+    pools,
+    supported: poolsSupported,
+    loading: poolsLoading,
+    error: poolsError,
+  } = useAccountPools();
   const [models, setModels] = useState<ModelChoice[]>([]);
 
   const [keys, setKeys] = useState<ApiKeyRecord[] | null>(null);
@@ -441,6 +446,8 @@ export default function ApiKeys() {
                     key={k.id}
                     k={k}
                     pools={pools}
+                    poolsLoading={poolsLoading}
+                    poolsError={poolsError}
                     spend={spendByKey.get(k.id)}
                     onSettings={
                       isPlainCompletionsKey(k)
@@ -519,11 +526,23 @@ export default function ApiKeys() {
         )}
       </div>
 
-      <CreateKeyDialog open={createOpen} pools={pools} models={models} onOpenChange={setCreateOpen} onCreate={createKey} />
+      <CreateKeyDialog
+        open={createOpen}
+        pools={pools}
+        poolsLoading={poolsLoading}
+        poolsError={poolsError}
+        poolsSupported={poolsSupported}
+        models={models}
+        onOpenChange={setCreateOpen}
+        onCreate={createKey}
+      />
       <CreatedKeyDialog createdKey={createdKey} onClose={() => setCreatedKey(null)} />
       <KeySettingsDialog
         target={settingsTarget}
         pools={pools}
+        poolsLoading={poolsLoading}
+        poolsError={poolsError}
+        poolsSupported={poolsSupported}
         models={models}
         saving={savingSettings}
         saveError={settingsError}

@@ -115,6 +115,8 @@ export type CoderProjectRef = {
   name: string;
   defaultPoolId: string | null;
   defaultPoolName?: string | null;
+  /** Enriched from already-loaded projects when the overview payload omits allowed pools. */
+  allowedPools?: string[];
 };
 
 export type EffectivePoolSource = "session" | "project" | "agent" | "harness" | "legacy";

@@ -1,6 +1,9 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { pinTimeZone } from "@/components/apps/arc-live.test-helpers";
 import { NEW_CHAT_TITLE } from "@/components/session-helpers";
-import { waitingRowOf, historyRowOf } from "@/lib/inbox/inbox-model";
+import { waitingRowOf, historyRowOf, type InboxRequest } from "@/lib/inbox/inbox-model";
 import type { PendingExecApproval } from "@/gateway/execApprovals";
 import type { MailboxAlert } from "@/gateway/jobsApi";
 import {
@@ -16,8 +19,13 @@ import {
   splitSections,
   updateWord,
   vaultRequestIdOf,
+  vaultRowTitle,
   whenLabel,
 } from "./inbox-items";
+
+const VAULT_FIXTURES = JSON.parse(
+  readFileSync(path.resolve(__dirname, "../../../../runtime/test/fixtures/operator-inbox-vault-requests.json"), "utf8"),
+) as Record<"accessPending" | "capabilityPending" | "accessApprovedHistory" | "capabilityDeniedHistory", InboxRequest>;
 
 const NOW = Date.parse("2026-12-16T15:00:00Z");
 const MIN = 60_000;
@@ -39,20 +47,77 @@ function req(id: string, extra: Record<string, unknown> = {}) {
 }
 
 describe("Inbox rows", () => {
-  it("takes a Vault request's id only from its dedupe key, never from its text", () => {
-    expect(vaultRequestIdOf({ dedupeKey: "vault-access:req_123" })).toBe("req_123");
-    expect(vaultRequestIdOf({ dedupeKey: "share:abc", question: "vault-access:req_999" })).toBeNull();
-    expect(vaultRequestIdOf({ dedupeKey: "vault-access:" })).toBeNull();
-    expect(vaultRequestIdOf({ dedupeKey: "vault-access:a b/../c" })).toBeNull();
+  it("recognises a Vault request only from vaultRequest (kind + valid id), never from dedupeKey, text, or action.path", () => {
+    expect(vaultRequestIdOf(VAULT_FIXTURES.accessPending)).toEqual({ kind: "access", id: "vreq-access-1" });
+    expect(vaultRequestIdOf(VAULT_FIXTURES.capabilityPending)).toEqual({ kind: "capability", id: "vreq-cap-1" });
+    expect(vaultRequestIdOf({ dedupeKey: "vault-access:req_123" })).toBeNull();
+    expect(vaultRequestIdOf({ dedupeKey: "vault-capability:cap_1" })).toBeNull();
+    expect(vaultRequestIdOf({ action: { kind: "open_path", path: "/manage/vault?request=r1" } })).toBeNull();
+    expect(vaultRequestIdOf({ vaultRequest: { kind: "access", id: "" } })).toBeNull();
+    expect(vaultRequestIdOf({ vaultRequest: { kind: "access", id: "a b/../c" } })).toBeNull();
+    expect(vaultRequestIdOf({ vaultRequest: { kind: "other", id: "req_1" } })).toBeNull();
     expect(vaultRequestIdOf(null)).toBeNull();
   });
 
-  it("draws a pending question and a Vault request as Needs-you rows that need his answer", () => {
+  it("draws pending access and capability Vault requests from the shared server fixture as clean Needs-you rows, and formats expired and History rows", () => {
+    pinTimeZone("Europe/Malta");
     const q = itemFromEntry(waitingRowOf(req("q1"), NOW), NOW);
     expect(q).toMatchObject({ id: "entry:q1", kind: "question", kindWord: "Needs your answer", stateMark: "ask", from: "Lumi", ago: 4 });
-    const v = itemFromEntry(waitingRowOf(req("v1", { dedupeKey: "vault-access:r1" }), NOW), NOW);
-    expect(v).toMatchObject({ kind: "vault", kindWord: "Needs your answer", stateMark: "ask" });
-    expect(splitSections([q, v]).needsYou.map((i) => i.id).sort()).toEqual(["entry:q1", "entry:v1"]);
+
+    const access = itemFromEntry(waitingRowOf(VAULT_FIXTURES.accessPending, NOW), NOW, undefined, "pending");
+    const cap = itemFromEntry(waitingRowOf(VAULT_FIXTURES.capabilityPending, NOW), NOW, undefined, "pending");
+    expect(access).toMatchObject({
+      kind: "vault",
+      kindWord: "Needs your answer",
+      stateMark: "ask",
+      title: "worker-a is asking to let worker-a in “Billing” use “Stripe key” for call the billing API.",
+      preview: "Approve or deny it in the Vault.",
+    });
+    expect(access.title).not.toContain("https://");
+    expect(access.preview).not.toContain("{");
+
+    expect(cap).toMatchObject({
+      kind: "vault",
+      kindWord: "Needs your answer",
+      stateMark: "ask",
+      title: "worker-a is asking for Process inspection in “Billing” (Reads another process's /proc entry).",
+      preview: "Approve or deny it in the Vault.",
+    });
+    expect(cap.title).not.toContain("https://");
+    expect(cap.preview).not.toContain("{");
+
+    expect(splitSections([q, access, cap]).needsYou.map((i) => i.id).sort()).toEqual([
+      "entry:op-vault-access-1",
+      "entry:op-vault-cap-1",
+      "entry:q1",
+    ]);
+
+    // Expired access and capability rows move to Updates with "Expired" and the expired line.
+    const expiredAccess = itemFromEntry(waitingRowOf(VAULT_FIXTURES.accessPending, NOW), NOW, undefined, "expired");
+    const expiredCap = itemFromEntry(waitingRowOf(VAULT_FIXTURES.capabilityPending, NOW), NOW, undefined, "expired");
+    expect(expiredAccess).toMatchObject({ kindWord: "Expired", preview: "It expired before anyone decided it." });
+    expect(expiredCap).toMatchObject({ kindWord: "Expired", preview: "It expired before anyone decided it." });
+    expect(splitSections([expiredAccess, expiredCap]).needsYou).toEqual([]);
+
+    // The CTA sentence is stripped only at the end of the text, never in the middle.
+    const middleCta = "Please approve or deny this request in Arc: https://arc.example.test/x was mentioned earlier.";
+    expect(vaultRowTitle(middleCta)).toBe(middleCta);
+
+    // Decided History rows show Approved/Denied + you, 09:42 and stripped title.
+    const histApproved = itemFromHistory(historyRowOf(VAULT_FIXTURES.accessApprovedHistory, NOW), NOW);
+    const histDenied = itemFromHistory(historyRowOf(VAULT_FIXTURES.capabilityDeniedHistory, NOW), NOW);
+    expect(histApproved).toMatchObject({
+      kind: "vault",
+      kindWord: "Approved",
+      preview: "you, 09:42",
+      title: "worker-a is asking to let worker-a in “Billing” use “Stripe key” for call the billing API.",
+    });
+    expect(histDenied).toMatchObject({
+      kind: "vault",
+      kindWord: "Denied",
+      preview: "you, 09:42",
+      title: "worker-a is asking for Process inspection in “Billing” (Reads another process's /proc entry).",
+    });
   });
 
   it("says where an ask's conversation stands, never just Question", () => {
@@ -187,6 +252,7 @@ describe("Inbox rows", () => {
       "Done: see the plan and run.sh",
     );
     expect(replyAlertDetails({ title: "X", lastText: "- Set run_notice and ~~old~~ *new*" }).preview).toBe("Set run_notice and old new");
+    expect(replyAlertDetails({ title: "X", lastText: "Keep [*] and 2 * 3 as written" }).preview).toBe("Keep [*] and 2 * 3 as written");
     // The sidebar's name: a pin label when there is no title; no name for a raw key, a blank or the new-chat default.
     expect(replyAlertDetails({ title: null, pinLabel: "Pinned name", lastText: "Hi" }).chatTitle).toBe("Pinned name");
     expect(replyAlertDetails({ title: "agent:mai:aa:1", lastText: "Hi" })).toEqual({ preview: "Hi" });

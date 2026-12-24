@@ -1,12 +1,37 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { toast } from "sonner";
 import { BillingChip } from "@/components/routing-list/BillingChip";
 import { BillingConfirmDialog } from "@/components/routing-list/BillingConfirmDialog";
 import { UsedForList, UsedForRowLine } from "@/components/settings/used-for/UsedForRows";
 import { listSentence, usedForNote } from "@/components/settings/used-for/usedForWords";
-import type { AccountPlace, UsedForAnswer, UsedForRow } from "@/gateway/accountUsedFor";
+import {
+  readUsedFor,
+  usedForBillingRefusedMessage,
+  type AccountPlace,
+  type UsedForAnswer,
+  type UsedForRow,
+  type UsedForShownBilling,
+} from "@/gateway/accountUsedFor";
+import { useGateway } from "@/gateway/hooks";
+import type { BillingPhrase } from "@/lib/billingPhrase";
 import { ROUTING_KIND_LABELS, type RoutingKind } from "@/lib/provider-kinds";
 import { cn } from "@/lib/utils";
 import { DETAIL_CARD, DetailSection } from "./DetailSection";
+import {
+  enqueueUsedForWrites,
+  isFreshOverrideActive,
+  registerUsedForSectionMount,
+  syncUsedForPropAnswer,
+  useUsedForSaveQueue,
+} from "./usedForSaveQueue";
+
+function midSentenceKindLabel(label: string): string {
+  return label ? label.charAt(0).toLowerCase() + label.slice(1) : label;
+}
+
+function billingCheckFailedBeforeSendMessage(kindLabel: string, accountName: string): string {
+  return `Couldn't check whether ${midSentenceKindLabel(kindLabel)} on ${accountName} can add to a bill, so this wasn't switched on. Try again.`;
+}
 
 export interface UsedForSectionProps {
   answer: UsedForAnswer;
@@ -15,8 +40,8 @@ export interface UsedForSectionProps {
   nameOf: (profileId: string) => string | undefined;
   /** Parent router name when this account is behind a router, so off switches read "<Router> covers <Kind>." instead of "Off: ...". */
   routerName?: string;
-  /** Writes one kind's place; omitted in read-only views. */
-  onSwitch?: (kind: RoutingKind, place: AccountPlace) => Promise<void>;
+  /** Writes one kind's place (and the billing terms shown when switching on); omitted in read-only views. */
+  onSwitch?: (kind: RoutingKind, place: AccountPlace, shown?: UsedForShownBilling) => Promise<void>;
   disabled?: boolean;
   /** Optional replacement/extra block for machine sign-ins (e.g. MachineSignInFooter). */
   machineContent?: ReactNode;
@@ -27,7 +52,10 @@ export interface UsedForSectionProps {
 /**
  * The account's Used for switches inside the unified account window: reuses
  * `UsedForList`, `UsedForRowLine`, and `BillingConfirmDialog` so switching a
- * billable use on asks once with the exact same confirmation dialog.
+ * billable use on asks once with the exact same confirmation dialog. Confirmed
+ * writes run in order through a per-account save queue so rapid clicks and
+ * closing the window never lose a choice, while unconfirmed billable clicks
+ * never enter the queue.
  */
 export function UsedForSection({
   answer,
@@ -40,52 +68,150 @@ export function UsedForSection({
   machineContent,
   highlighted,
 }: UsedForSectionProps) {
-  const [pending, setPending] = useState<{ kind: RoutingKind; on: boolean } | null>(null);
-  const [allowingPaidExtra, setAllowingPaidExtra] = useState(false);
-  const [asking, setAsking] = useState<UsedForRow | null>(null);
-  const [askingPaidExtraAll, setAskingPaidExtraAll] = useState(false);
-  const rows = answer.rows;
+  const gw = useGateway();
+  const { desiredByKind, allowingPaidExtra, freshOverride } = useUsedForSaveQueue(answer.profileId);
+  const [asking, setAsking] = useState<{
+    profileId: string;
+    row: UsedForRow;
+    phrase: Extract<BillingPhrase, "pay_per_use" | "plan_can_cost_extra">;
+  } | null>(null);
+  const [askingPaidExtra, setAskingPaidExtra] = useState<{
+    profileId: string;
+    kinds: RoutingKind[];
+    switchedOff: RoutingKind[];
+  } | null>(null);
+  const currentAnswer =
+    freshOverride && isFreshOverrideActive(freshOverride, answer) ? freshOverride.fresh : answer;
+  const rows = currentAnswer.rows;
+
+  useEffect(() => registerUsedForSectionMount(answer.profileId), [answer.profileId]);
+
+  useEffect(() => {
+    syncUsedForPropAnswer(answer.profileId, answer);
+  }, [answer]);
 
   if (rows.length === 0 && !machineContent) {
     return null;
   }
 
+  const activeAsking = asking && asking.profileId === answer.profileId ? asking : null;
+  const activeAskingPaidExtra =
+    askingPaidExtra && askingPaidExtra.profileId === answer.profileId ? askingPaidExtra : null;
+  const activeAskingPaidExtraKinds = activeAskingPaidExtra?.kinds ?? null;
+
   const heldPaidExtraRows = rows.filter(
     (row) => row.phrase === "plan_can_cost_extra" && row.canBill && !row.routable,
   );
 
-  const write = async (kind: RoutingKind, place: AccountPlace) => {
+  const enqueueSingle = (row: UsedForRow, place: AccountPlace, confirmedPhrase?: BillingPhrase) => {
     if (!onSwitch) return;
-    setPending({ kind, on: place === "routable" });
-    try {
-      await onSwitch(kind, place);
-    } finally {
-      setPending(null);
-    }
+    const needsBillingRecheck = place === "routable" && !confirmedPhrase;
+    const shown: UsedForShownBilling | undefined =
+      place === "routable" ? (confirmedPhrase ?? "not_asked") : undefined;
+    const kindLabel = ROUTING_KIND_LABELS[row.kind];
+    enqueueUsedForWrites(answer.profileId, [
+      {
+        kind: row.kind,
+        place,
+        shown,
+        onSwitch,
+        serverRoutable: row.routable,
+        baseAnswer: answer,
+        verifyBeforeSend: needsBillingRecheck
+          ? async () => {
+              if (!gw?.request) return { ok: false, reason: "read_failed" as const };
+              try {
+                const fresh = await readUsedFor(gw, answer.profileId);
+                const freshRow = fresh.rows.find((candidate) => candidate.kind === row.kind);
+                if (!freshRow) {
+                  return { ok: false, reason: "read_failed" as const };
+                }
+                if (freshRow.routable) {
+                  return { ok: false, reason: "already_on" as const, freshAnswer: fresh };
+                }
+                if (freshRow.canBill) {
+                  return { ok: false, reason: "can_bill" as const, freshAnswer: fresh };
+                }
+                return { ok: true, freshAnswer: fresh };
+              } catch {
+                return { ok: false, reason: "read_failed" as const };
+              }
+            }
+          : undefined,
+        onPreSendBlocked: needsBillingRecheck
+          ? ({ reason }) => {
+              if (reason === "already_on") return;
+              if (reason === "can_bill") {
+                toast.error(usedForBillingRefusedMessage(kindLabel, accountName, "not_asked"));
+                return;
+              }
+              toast.error(billingCheckFailedBeforeSendMessage(kindLabel, accountName));
+            }
+          : undefined,
+      },
+    ]);
   };
 
-  const allowHeldPaidExtra = async () => {
-    if (!onSwitch || heldPaidExtraRows.length === 0) return;
-    setAllowingPaidExtra(true);
-    try {
-      for (const row of heldPaidExtraRows) {
-        await onSwitch(row.kind, "routable");
+  const allowHeldPaidExtra = (
+    confirmedKinds: readonly RoutingKind[],
+    switchedOffKinds: readonly RoutingKind[],
+  ) => {
+    if (!onSwitch || confirmedKinds.length === 0) return;
+    const rowByKind = new Map(rows.map((row) => [row.kind, row]));
+    const switchedOffSet = new Set(switchedOffKinds);
+    const toEnqueue: UsedForRow[] = [];
+    for (const kind of confirmedKinds) {
+      if (switchedOffSet.has(kind)) continue;
+      const row = rowByKind.get(kind);
+      // Judge by the waiting choice first, and by the row only when nothing waits.
+      const waitingChoice = desiredByKind.get(kind);
+      const effectiveOn = waitingChoice !== undefined ? waitingChoice : Boolean(row?.routable);
+      if (
+        !row ||
+        row.phrase !== "plan_can_cost_extra" ||
+        !row.canBill ||
+        effectiveOn
+      ) {
+        continue;
       }
-    } finally {
-      setAllowingPaidExtra(false);
+      toEnqueue.push(row);
     }
+    if (toEnqueue.length === 0) return;
+    enqueueUsedForWrites(
+      answer.profileId,
+      toEnqueue.map((row) => ({
+        kind: row.kind,
+        place: "routable" as const,
+        shown: "plan_can_cost_extra" as const,
+        onSwitch,
+        fromAllowAll: true,
+        serverRoutable: row.routable,
+      })),
+    );
   };
 
   const change = (row: UsedForRow, on: boolean) => {
     if (on && row.canBill) {
-      setAsking(row);
+      const dialogPhrase: Extract<BillingPhrase, "pay_per_use" | "plan_can_cost_extra"> =
+        row.phrase === "plan_can_cost_extra" ? "plan_can_cost_extra" : "pay_per_use";
+      setAsking({ profileId: answer.profileId, row, phrase: dialogPhrase });
       return;
     }
-    void write(row.kind, on ? "routable" : "not_routable");
+    if (!on) {
+      setAskingPaidExtra((prev) => {
+        if (!prev || prev.profileId !== answer.profileId || prev.switchedOff.includes(row.kind)) {
+          return prev;
+        }
+        return { ...prev, switchedOff: [...prev.switchedOff, row.kind] };
+      });
+    }
+    enqueueSingle(row, on ? "routable" : "not_routable");
   };
 
-  const askingLabel = asking ? ROUTING_KIND_LABELS[asking.kind] : "";
-  const heldPaidExtraNames = listSentence(heldPaidExtraRows.map((row) => ROUTING_KIND_LABELS[row.kind]));
+  const askingLabel = activeAsking ? ROUTING_KIND_LABELS[activeAsking.row.kind] : "";
+  const askingPaidExtraNames = activeAskingPaidExtraKinds
+    ? listSentence(activeAskingPaidExtraKinds.map((kind) => ROUTING_KIND_LABELS[kind]))
+    : "";
 
   return (
     <div data-provider-detail-used-for data-used-for={answer.profileId}>
@@ -118,8 +244,15 @@ export function UsedForSection({
               <button
                 type="button"
                 data-paid-extra-allow={answer.profileId}
-                disabled={disabled || pending !== null || allowingPaidExtra}
-                onClick={() => setAskingPaidExtraAll(true)}
+                disabled={disabled || allowingPaidExtra}
+                onClick={() => {
+                  const kinds = heldPaidExtraRows
+                    .filter((row) => desiredByKind.get(row.kind) !== true)
+                    .map((row) => row.kind);
+                  if (kinds.length > 0) {
+                    setAskingPaidExtra({ profileId: answer.profileId, kinds, switchedOff: [] });
+                  }
+                }}
                 className="inline-flex h-7 shrink-0 items-center rounded-full bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
               >
                 {allowingPaidExtra ? "Allowing…" : "Allow"}
@@ -128,58 +261,63 @@ export function UsedForSection({
           ) : null}
           {rows.length > 0 ? (
             <UsedForList label={`What ${accountName} is used for`}>
-              {rows.map((row) => (
-                <UsedForRowLine
-                  key={row.kind}
-                  row={row}
-                  on={pending?.kind === row.kind ? pending.on : row.routable}
-                  note={usedForNote(
-                    row,
-                    pending?.kind === row.kind ? pending.on : row.routable,
-                    (id) => (id === answer.profileId ? undefined : nameOf(id)),
-                    false,
-                    routerName,
-                  )}
-                  accountName={accountName}
-                  disabled={disabled || pending !== null || allowingPaidExtra}
-                  onChange={onSwitch ? (on) => change(row, on) : undefined}
-                />
-              ))}
+              {rows.map((row) => {
+                const effectiveOn = desiredByKind.has(row.kind)
+                  ? (desiredByKind.get(row.kind) as boolean)
+                  : row.routable;
+                return (
+                  <UsedForRowLine
+                    key={row.kind}
+                    row={row}
+                    on={effectiveOn}
+                    note={usedForNote(
+                      row,
+                      effectiveOn,
+                      (id) => (id === answer.profileId ? undefined : nameOf(id)),
+                      false,
+                      routerName,
+                    )}
+                    accountName={accountName}
+                    disabled={disabled}
+                    onChange={onSwitch ? (on) => change(row, on) : undefined}
+                  />
+                );
+              })}
             </UsedForList>
           ) : null}
           {machineContent ? <div className="py-1">{machineContent}</div> : null}
         </div>
       </DetailSection>
 
-      {asking ? (
+      {activeAsking ? (
         <BillingConfirmDialog
           open
           onOpenChange={(next) => {
             if (!next) setAsking(null);
           }}
           biller={biller}
-          phrase={asking.phrase === "plan_can_cost_extra" ? "plan_can_cost_extra" : "pay_per_use"}
+          phrase={activeAsking.phrase}
           uses={[{ label: `${askingLabel}, on ${accountName}` }]}
           confirmLabel={
-            asking.phrase === "plan_can_cost_extra" ? "Allow" : `Use for ${askingLabel.toLowerCase()}`
+            activeAsking.phrase === "plan_can_cost_extra" ? "Allow" : `Use for ${askingLabel.toLowerCase()}`
           }
           onConfirm={() => {
-            const row = asking;
+            const { row, phrase: shownPhrase } = activeAsking;
             setAsking(null);
-            void write(row.kind, "routable");
+            enqueueSingle(row, "routable", shownPhrase);
           }}
         />
       ) : null}
 
-      {askingPaidExtraAll ? (
+      {activeAskingPaidExtra ? (
         <BillingConfirmDialog
           open
           onOpenChange={(next) => {
-            if (!next) setAskingPaidExtraAll(false);
+            if (!next) setAskingPaidExtra(null);
           }}
           biller={biller}
           phrase="plan_can_cost_extra"
-          uses={[{ label: `${heldPaidExtraNames}, on ${accountName}` }]}
+          uses={[{ label: `${askingPaidExtraNames}, on ${accountName}` }]}
           confirmLabel="Allow"
           copy={{
             title: "Allow paid extra usage automatically?",
@@ -187,8 +325,9 @@ export function UsedForSection({
             outro: "Switch any use off here at any time. What is already charged stays charged.",
           }}
           onConfirm={() => {
-            setAskingPaidExtraAll(false);
-            void allowHeldPaidExtra();
+            const snapshot = activeAskingPaidExtra;
+            setAskingPaidExtra(null);
+            allowHeldPaidExtra(snapshot.kinds, snapshot.switchedOff);
           }}
         />
       ) : null}

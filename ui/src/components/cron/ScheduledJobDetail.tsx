@@ -99,9 +99,12 @@ export function ScheduledJobFacts({
 
   let next: { value: ReactNode; detail?: ReactNode };
   if (view.live) {
+    const busy = view.live.bar.shape === "sweep";
     next = {
-      value: <StatusWord tone="running" className="text-base">Running now</StatusWord>,
-      detail: (
+      value: <StatusWord tone="running" busy={busy} className="text-base">Running now</StatusWord>,
+      detail: busy ? (
+        view.live.status
+      ) : (
         <div className={cn("mt-1 space-y-1.5", BAR_TONE.running)}>
           <div>{view.live.status}</div>
           <RunBar bar={view.live.bar} label={job.name} valueText={view.live.status} />

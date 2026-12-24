@@ -365,6 +365,54 @@ describe("PoolUsedBySection", () => {
     expect(container.textContent).toContain("Project (follows Default Pool)");
   });
 
+  it("labels a project with an allowed-pools list and no default as Project pool under its first pool, Allowed pool under others, and omits it from Default Pool unless listed", () => {
+    const POOL_CLAUDE: AccountPool = {
+      id: "claude-code",
+      name: "Claude Code",
+      isDefault: false,
+      accountOrder: ["anthropic:cc"],
+      accountCount: 1,
+      strategy: { kind: "inherit" },
+    };
+    const projects = [
+      { id: "p-list-no-default", name: "List Only", allowedPools: ["g1", "claude-code"] },
+      { id: "p-list-with-default-second", name: "Default Second", allowedPools: ["g1", "default"] },
+      { id: "p-list-with-default-first", name: "Default First", allowedPools: ["default", "g1"] },
+      { id: "p-none", name: "No Settings" },
+    ];
+
+    const { container, rerender } = render(
+      <MemoryRouter>
+        <PoolUsedBySection pool={POOL_G1} multiPool projects={projects} boundKeys={[]} />
+      </MemoryRouter>,
+    );
+    expect(container.querySelector('[data-used-by-project="p-list-no-default"]')?.textContent).toContain("Project pool");
+    expect(container.querySelector('[data-used-by-project="p-list-with-default-second"]')?.textContent).toContain("Project pool");
+    expect(container.querySelector('[data-used-by-project="p-list-with-default-first"]')?.textContent).toContain("Allowed pool");
+    expect(container.querySelector('[data-used-by-project="p-none"]')).toBeNull();
+
+    rerender(
+      <MemoryRouter>
+        <PoolUsedBySection pool={POOL_CLAUDE} multiPool projects={projects} boundKeys={[]} />
+      </MemoryRouter>,
+    );
+    expect(container.querySelector('[data-used-by-project="p-list-no-default"]')?.textContent).toContain("Allowed pool");
+    expect(container.querySelector('[data-used-by-project="p-list-with-default-second"]')).toBeNull();
+
+    rerender(
+      <MemoryRouter>
+        <PoolUsedBySection pool={POOL_DEFAULT} multiPool projects={projects} boundKeys={[]} />
+      </MemoryRouter>,
+    );
+    expect(container.querySelector('[data-used-by-project="p-list-no-default"]')).toBeNull();
+    expect(container.querySelector('[data-used-by-project="p-list-with-default-second"]')?.textContent).toContain("Allowed pool");
+    expect(container.querySelector('[data-used-by-project="p-list-with-default-second"]')?.textContent).not.toContain(
+      "follows Default Pool",
+    );
+    expect(container.querySelector('[data-used-by-project="p-list-with-default-first"]')?.textContent).toContain("Project pool");
+    expect(container.querySelector('[data-used-by-project="p-none"]')?.textContent).toContain("Project (follows Default Pool)");
+  });
+
   it("hides Used by in Default Pool only even when 2+ projects and bound keys exist", () => {
     const { container } = render(
       <MemoryRouter>
@@ -721,7 +769,7 @@ describe("ProvidersSection pool tab editor integration", () => {
     expect(within(dialog).getByText(/Remove Claude Work from G1\?/)).toBeInTheDocument();
   });
 
-  it("opens PoolMembershipDialog when deleting a pool via Advanced returns PoolOrphansError", async () => {
+  it("shows the pool_in_use refusal inline with Cancel only when deleting a pool via Advanced is refused", async () => {
     const soloAccount = {
       id: "anthropic:solo",
       provider: "anthropic",
@@ -758,11 +806,12 @@ describe("ProvidersSection pool tab editor integration", () => {
         return {
           ok: false,
           error: {
-            code: "pool_remove_last_pool",
-            message: "Deleting G1 would leave accounts in no pool.",
+            code: "pool_in_use",
+            message: "Claude Solo is only in this pool: add it to another pool or disconnect it first.",
             details: {
-              accounts: [{ id: "anthropic:solo" }],
-              poolsByAccount: { "anthropic:solo": [{ id: "g1", name: "G1" }] },
+              poolId: "g1",
+              poolName: "G1",
+              users: [{ kind: "account", id: "anthropic:solo", name: "Claude Solo" }],
             },
           },
         };
@@ -788,20 +837,21 @@ describe("ProvidersSection pool tab editor integration", () => {
     const confirmDialog = await screen.findByRole("alertdialog");
     fireEvent.click(within(confirmDialog).getByRole("button", { name: "Delete pool" }));
 
-    const orphanDialog = await waitFor(() => {
+    const refusedDialog = await waitFor(() => {
       const el = document.querySelector(
-        '[data-pool-membership-dialog="delete"]',
+        '[data-pool-delete-confirm][data-pool-delete-refused="true"]',
       ) as HTMLElement | null;
       expect(el).not.toBeNull();
       return el!;
     });
-    expect(orphanDialog.textContent).toContain("Claude Solo");
-    expect(
-      within(orphanDialog).getByRole("button", { name: "Move them to Default instead" }),
-    ).toBeInTheDocument();
-    expect(
-      within(orphanDialog).getByRole("button", { name: "Disconnect and delete" }),
-    ).toBeInTheDocument();
+    expect(refusedDialog.textContent).toContain("Can't delete G1");
+    expect(refusedDialog.textContent).toContain(
+      "Claude Solo is only in this pool: add it to another pool or disconnect it first.",
+    );
+    expect(within(refusedDialog).getAllByRole("button").map((b) => b.textContent?.trim())).toEqual([
+      "Cancel",
+    ]);
+    expect(document.querySelector('[data-pool-membership-dialog="delete"]')).toBeNull();
   });
 
   it("keeps Add account reachable on a router-only pool in multi-pool mode without showing the empty-pool prompt", async () => {

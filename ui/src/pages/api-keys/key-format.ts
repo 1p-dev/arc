@@ -27,21 +27,29 @@ export type ApiKeyRecord = {
   seat?: SeatKeyView;
 };
 
+export const POOLS_LOAD_FAILED_MESSAGE =
+  "The account pools couldn't be loaded, so this key's pool can't be shown. Reload the page to try again.";
+
 export type KeyPoolResolution =
   | { kind: "unbound" }
   | { kind: "bound"; pool: AccountPool; chatOff: boolean }
+  | { kind: "loading"; poolId: string }
+  | { kind: "unavailable"; poolId: string }
   | { kind: "deleted"; poolId: string };
 
-/** Resolve a key's `poolId` against the current pools list. */
+/** Resolve a key's `poolId` against the current pools list and its load state. */
 export function resolveKeyPool(
   k: Pick<ApiKeyRecord, "poolId">,
   pools: readonly AccountPool[],
+  poolListState?: { loading?: boolean; error?: string | null },
 ): KeyPoolResolution {
   const poolId = typeof k.poolId === "string" && k.poolId.trim() ? k.poolId.trim() : null;
   if (!poolId) return { kind: "unbound" };
+  if (poolListState?.loading) return { kind: "loading", poolId };
   const pool = pools.find((entry) => entry.id === poolId);
-  if (!pool) return { kind: "deleted", poolId };
-  return { kind: "bound", pool, chatOff: pool.disabledKinds?.chat === true };
+  if (pool) return { kind: "bound", pool, chatOff: pool.disabledKinds?.chat === true };
+  if (poolListState?.error) return { kind: "unavailable", poolId };
+  return { kind: "deleted", poolId };
 }
 
 /** Build canonical `provider/model` ID without duplicating an existing prefix. */

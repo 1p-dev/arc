@@ -3,6 +3,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AccountPool } from "@/gateway/accountPools";
 import type { PoolContext } from "@/gateway/poolContext";
 
 const state = vi.hoisted(() => {
@@ -39,10 +40,11 @@ vi.mock("@/components/chat-settings/useChatSettingsRoute", () => ({
 
 import { ChatPoolChip } from "@/components/pools/ChatPoolChip";
 import { HarnessPoolChip } from "@/components/pools/HarnessPoolChip";
+import { usePoolPick } from "@/components/pools/usePoolPick";
 import { clearEffectiveHarnessPoolCache } from "@/gateway/harnessManager";
 
 // The pools of mai, by name. The project, Example Org, allows only the Default Pool.
-const POOLS = [
+const POOLS: AccountPool[] = [
   { id: "default", name: "Default Pool", isDefault: true, accountOrder: ["a:1"], strategy: { kind: "inherit" }, accountCount: 19, readyCount: 19, payerSummary: "Default Pool (instance default accounts)" },
   { id: "g1", name: "G1", isDefault: false, accountOrder: ["anthropic:g1"], strategy: { kind: "inherit" }, accountCount: 1, readyCount: 1, payerSummary: "G1 (g1)" },
   { id: "claude-code", name: "Claude Code", isDefault: false, accountOrder: ["x:1"], strategy: { kind: "inherit" }, accountCount: 5, readyCount: 5, payerSummary: "Claude Code (claude-code)" },
@@ -184,6 +186,64 @@ describe("the composer's account pool chip", () => {
     const dangling = renderChip();
     const chip = await trigger(dangling.container);
     expect(chip).toHaveAccessibleName("Account pool: gone, Deleted");
+  });
+
+  it("stays visible with warning tone and Unavailable tooltip when the pool store is unreadable (case A with one pool, and case B with failed pool list)", async () => {
+    // Case A: one pool returned (Default Pool), exists: true, storeUnavailableFenced: true.
+    state.request.mockImplementation(async (method: string) =>
+      method === "pools.list"
+        ? { ok: true, payload: { defaultPoolId: "default", pools: [POOLS[0]], agentPools: {} } }
+        : { ok: false, error: { message: `unknown method: ${method}` } },
+    );
+    setChat({
+      ...DEFAULT_CONTEXT,
+      activePool: {
+        id: "default",
+        name: "Default Pool",
+        source: "default",
+        exists: true,
+        storeUnavailableFenced: true,
+        payerSummary: null,
+        inheritedFallback: null,
+      },
+    });
+    const viewA = renderChip();
+    const chipA = await trigger(viewA.container);
+    expect(chipA).toHaveAccessibleName("Account pool: Account pools, Unavailable");
+    expect(chipA.getAttribute("data-pool-quiet")).toBeNull();
+    expect(chipA.className).toContain("--tone-warning");
+    fireEvent.focus(chipA);
+    const tooltipA = await screen.findByRole("tooltip");
+    expect(tooltipA.textContent).toContain("Account pools: unavailable");
+    expect(tooltipA.textContent).not.toContain("Account pool: Default Pool");
+    expect(tooltipA.textContent).toContain(
+      "The account pool settings couldn't be read, so this chat can't use your connected accounts until that's fixed. Accounts that need no sign-in still work.",
+    );
+    cleanup();
+
+    // Case B: pools.list fails (supported: false), activePool has __unreadable__.
+    state.request.mockImplementation(async () => ({ ok: false, error: { message: "pool store locked" } }));
+    setChat({
+      ...DEFAULT_CONTEXT,
+      activePool: {
+        id: "__unreadable__",
+        name: "__unreadable__",
+        source: "default",
+        exists: false,
+        payerSummary: null,
+        inheritedFallback: null,
+      },
+    });
+    const viewB = renderChip();
+    const chipB = await trigger(viewB.container);
+    expect(chipB).toHaveAccessibleName("Account pool: Account pools, Unavailable");
+    expect(chipB.className).toContain("--tone-warning");
+    fireEvent.focus(chipB);
+    const tooltipB = await screen.findByRole("tooltip");
+    expect(tooltipB.textContent).toContain("Account pools: unavailable");
+    expect(tooltipB.textContent).toContain(
+      "The account pool settings couldn't be read, so this chat is paused until that's fixed.",
+    );
   });
 
   it("hides HarnessPoolChip with one pool and renders icon-only with two or more pools", async () => {
@@ -503,4 +563,262 @@ describe("the composer's account pool chip", () => {
     await waitFor(() => expect(state.request).toHaveBeenCalled());
     expect(unsupported.container.querySelector("[data-composer-pool-trigger]")).toBeNull();
   });
+
+  it.each(["inherited", "agent", null] as const)(
+    "saves a click on the shown allowed pool when assignedBy is %s",
+    async (assignedBy) => {
+      setChat({
+        activePool: {
+          id: "default",
+          name: "Default Pool",
+          source: assignedBy === "inherited" ? "session_inherited" : "session_explicit",
+          exists: true,
+          payerSummary: "Default Pool (instance default accounts)",
+          inheritedFallback: { id: "default", name: "Default Pool", source: "default" },
+        },
+        sessionPool: { poolId: "default", assignedBy, coversChildren: true },
+        projectPoolPolicy: POLICY,
+      });
+      const { container } = renderChip();
+      fireEvent.click(await trigger(container));
+      const list = await screen.findByRole("listbox");
+      fireEvent.click(list.querySelector('[data-pool-option="default"]')!);
+      expect(state.selectPool).toHaveBeenCalledTimes(1);
+      expect(state.selectPool).toHaveBeenCalledWith("default");
+      expect(document.querySelector("[data-cross-payer-dialog]")).toBeNull();
+    },
+  );
+
+  it.each(["inherited", "agent", null] as const)(
+    "confirms before saving a click on the shown pool outside the project when assignedBy is %s",
+    async (assignedBy) => {
+      setChat({
+        ...G1_CONTEXT,
+        activePool: {
+          ...G1_CONTEXT.activePool!,
+          source: assignedBy === "inherited" ? "session_inherited" : "session_explicit",
+        },
+        sessionPool: { poolId: "g1", assignedBy, coversChildren: true },
+      });
+      const { container } = renderChip();
+      fireEvent.click(await trigger(container));
+      fireEvent.click((await screen.findByRole("listbox")).querySelector('[data-pool-option="g1"]')!);
+
+      const dialog = await screen.findByRole("alertdialog");
+      expect(dialog.textContent).toContain("Use G1 outside Example Org's allowed pools?");
+      expect(state.selectPool).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+      expect(state.selectPool).not.toHaveBeenCalled();
+
+      fireEvent.click(await trigger(container));
+      fireEvent.click((await screen.findByRole("listbox")).querySelector('[data-pool-option="g1"]')!);
+      fireEvent.click(await screen.findByRole("button", { name: "Use G1" }));
+      await waitFor(() => expect(state.selectPool).toHaveBeenCalledTimes(1));
+      expect(state.selectPool).toHaveBeenCalledWith("g1");
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    },
+  );
+
+  it("ignores a click on the shown pool when set by the operator, including a draft pick, and ignores Inherit while on Inherit", async () => {
+    setChat(G1_CONTEXT);
+    const { container } = renderChip();
+    fireEvent.click(await trigger(container));
+    fireEvent.click((await screen.findByRole("listbox")).querySelector('[data-pool-option="g1"]')!);
+    expect(state.selectPool).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    cleanup();
+
+    setChat(DEFAULT_CONTEXT, { poolId: "g1", coversChildren: true });
+    const draftView = renderChip(null);
+    fireEvent.click(await trigger(draftView.container));
+    fireEvent.click((await screen.findByRole("listbox")).querySelector('[data-pool-option="g1"]')!);
+    expect(state.selectPool).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    cleanup();
+
+    setChat(DEFAULT_CONTEXT);
+    const inheritView = renderChip();
+    fireEvent.click(await trigger(inheritView.container));
+    fireEvent.click((await screen.findByRole("listbox")).querySelector('[data-pool-option="inherit"]')!);
+    expect(state.selectPool).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it.each([
+    ["with project policy", POLICY],
+    ["with null project policy", null],
+  ] as const)(
+    "opens the chooser with the unreadable notice, disables rows, and writes nothing when activePool is unreadable (%s)",
+    async (_label, projectPoolPolicy) => {
+      setChat({
+        activePool: {
+          id: "g1",
+          name: "g1",
+          source: "session_explicit",
+          exists: false,
+          storeUnavailableFenced: true,
+          payerSummary: null,
+          inheritedFallback: null,
+        },
+        sessionPool: { poolId: "g1", assignedBy: "operator", coversChildren: true },
+        projectPoolPolicy,
+      });
+      const { container } = renderChip();
+      fireEvent.click(await trigger(container));
+      const list = await screen.findByRole("listbox", { name: "Account pool for this chat" });
+      const notice = document.querySelector("[data-pool-unreadable]");
+      expect(notice?.textContent).toContain("You can't change the pool until then.");
+      for (const optionId of ["inherit", "default", "g1", "claude-code"]) {
+        const row = list.querySelector<HTMLButtonElement>(`[data-pool-option="${optionId}"]`)!;
+        expect(row.getAttribute("aria-disabled")).toBe("true");
+        expect(row.className).toContain("cursor-not-allowed");
+        expect(row.className).not.toContain("hover:bg-accent");
+      }
+      fireEvent.click(list.querySelector('[data-pool-option="inherit"]')!);
+      fireEvent.click(list.querySelector('[data-pool-option="default"]')!);
+      fireEvent.click(list.querySelector('[data-pool-option="claude-code"]')!);
+      expect(state.selectPool).not.toHaveBeenCalled();
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    },
+  );
+
+  it.each([
+    ["with project policy", POLICY],
+    ["with null project policy", null],
+  ] as const)(
+    "usePoolPick writes nothing for Inherit or any pool when activePool is unreadable (%s)",
+    (_label, projectPoolPolicy) => {
+      const apply = vi.fn(async () => true);
+      function Harness({ activePool }: { activePool: NonNullable<PoolContext["activePool"]> }) {
+        const { pick, dialog } = usePoolPick({
+          pools: POOLS,
+          value: "g1",
+          context: {
+            activePool,
+            sessionPool: { poolId: "g1", assignedBy: "operator", coversChildren: true },
+            projectPoolPolicy,
+          },
+          coversChildren: true,
+          apply,
+        });
+        return (
+          <>
+            <button type="button" onClick={() => pick(null)}>
+              Pick inherit
+            </button>
+            <button type="button" onClick={() => pick("default")}>
+              Pick default
+            </button>
+            <button type="button" onClick={() => pick("claude-code")}>
+              Pick claude-code
+            </button>
+            {dialog}
+          </>
+        );
+      }
+
+      // Case A: fenced default with exists: true
+      render(
+        <Harness
+          activePool={{
+            id: "default",
+            name: "Default Pool",
+            source: "default",
+            exists: true,
+            storeUnavailableFenced: true,
+            payerSummary: null,
+            inheritedFallback: null,
+          }}
+        />,
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Pick inherit" }));
+      fireEvent.click(screen.getByRole("button", { name: "Pick default" }));
+      fireEvent.click(screen.getByRole("button", { name: "Pick claude-code" }));
+      expect(apply).not.toHaveBeenCalled();
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+      cleanup();
+
+      // Case B: __unreadable__ sentinel with exists: false
+      render(
+        <Harness
+          activePool={{
+            id: "__unreadable__",
+            name: "__unreadable__",
+            source: "default",
+            exists: false,
+            payerSummary: null,
+            inheritedFallback: null,
+          }}
+        />,
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Pick inherit" }));
+      fireEvent.click(screen.getByRole("button", { name: "Pick default" }));
+      fireEvent.click(screen.getByRole("button", { name: "Pick claude-code" }));
+      expect(apply).not.toHaveBeenCalled();
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    },
+  );
+
+  it.each([
+    ["inherited", POLICY],
+    ["inherited", null],
+    ["agent", POLICY],
+    ["agent", null],
+    [null, POLICY],
+    [null, null],
+  ] as const)(
+    "writes nothing on a click of the shown pool when activePool is unreadable (assignedBy=%s)",
+    async (assignedBy, projectPoolPolicy) => {
+      const activePool = {
+        id: "g1",
+        name: "g1",
+        source: assignedBy === "inherited" ? ("session_inherited" as const) : ("session_explicit" as const),
+        exists: false,
+        storeUnavailableFenced: true,
+        payerSummary: null,
+        inheritedFallback: null,
+      };
+      setChat({
+        activePool,
+        sessionPool: { poolId: "g1", assignedBy, coversChildren: true },
+        projectPoolPolicy,
+      });
+      const { container } = renderChip();
+      fireEvent.click(await trigger(container));
+      const list = await screen.findByRole("listbox", { name: "Account pool for this chat" });
+      fireEvent.click(list.querySelector('[data-pool-option="g1"]')!);
+      expect(state.selectPool).not.toHaveBeenCalled();
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+      cleanup();
+
+      const apply = vi.fn(async () => true);
+      function Harness() {
+        const { pick, dialog } = usePoolPick({
+          pools: POOLS,
+          value: "g1",
+          context: {
+            activePool,
+            sessionPool: { poolId: "g1", assignedBy, coversChildren: true },
+            projectPoolPolicy,
+          },
+          coversChildren: true,
+          apply,
+        });
+        return (
+          <>
+            <button type="button" onClick={() => pick("g1")}>
+              Pick shown pool
+            </button>
+            {dialog}
+          </>
+        );
+      }
+      render(<Harness />);
+      fireEvent.click(screen.getByRole("button", { name: "Pick shown pool" }));
+      expect(apply).not.toHaveBeenCalled();
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    },
+  );
 });

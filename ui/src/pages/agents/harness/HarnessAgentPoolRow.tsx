@@ -3,8 +3,12 @@ import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { AccountPoolChooser } from "@/components/pools/AccountPoolChooser";
 import { CrossPayerPoolDialog, type CrossPayerRequest } from "@/components/pools/CrossPayerPoolDialog";
-import { projectsOutsidePool } from "@/components/pools/agent-pool-projects";
-import { AGENT_APPLIES_TO } from "@/components/pools/pool-chooser-model";
+import {
+  buildAgentCrossPayerRequest,
+  ProjectPoolPolicyUnreadableError,
+  projectsOutsidePool,
+} from "@/components/pools/agent-pool-projects";
+import { projectEffectivePoolId } from "@/components/pools/pool-chooser-model";
 import { useProjectOptional } from "@/contexts/ProjectContext";
 import {
   assignAgentAccountPool,
@@ -55,8 +59,9 @@ function formatAccountLabel(profileId: string, accounts: ProviderAccountsMap | n
  * Settings > Model on a harness agent's page: editable per-agent account pool
  * (written through `pools.assignAgent`, with cross-payer confirmation when a
  * pick leaves a project's allowed pools), plus the account that served this
- * agent's last turn. When cleared, chats follow: session pool -> project pool
- * -> this agent's pool -> the harness's bound pool (Admin > Harnesses).
+ * agent's last turn. Chats follow: session pool -> this agent's pool (if the
+ * project allows it or has no pool settings) -> the project's pool (default,
+ * else first saved allowed pool) -> the harness's bound pool (Admin > Harnesses).
  * A harness with its own sign-in (Antigravity CLI) has no pool and is hidden.
  */
 export function HarnessAgentPoolRow({ agentId, harness }: { agentId: string; harness: AgentHarness }) {
@@ -65,7 +70,8 @@ export function HarnessAgentPoolRow({ agentId, harness }: { agentId: string; har
   const { pools, agentPools, supported, loading, reload } = useAccountPools();
   const { view } = useHarnessPool(harness.id);
   const { data: providerAccounts } = useProviderAccounts();
-  const project = useProjectOptional()?.selectedProject ?? null;
+  const projectCtx = useProjectOptional();
+  const project = projectCtx?.selectedProject ?? null;
   const [saving, setSaving] = useState(false);
   const [pending, setPending] = useState<{ poolId: string; request: CrossPayerRequest } | null>(null);
   const [lastTurn, setLastTurn] = useState<LastTurnAccountState>({ status: "idle" });
@@ -102,10 +108,13 @@ export function HarnessAgentPoolRow({ agentId, harness }: { agentId: string; har
   const harnessPoolName =
     harnessPool?.name ?? view?.poolName ?? (harnessPoolId === DEFAULT_POOL_ID ? DEFAULT_POOL_NAME : harnessPoolId);
 
-  const projectDefaultId = project?.defaultPoolId?.trim() || null;
-  const projectDefault = projectDefaultId ? pools.find((entry) => entry.id === projectDefaultId) : undefined;
-  const inheritTarget: PoolFallback = projectDefault
-    ? { id: projectDefault.id, name: projectDefault.name, source: "project" }
+  const projectPoolId = projectEffectivePoolId(project);
+  const inheritTarget: PoolFallback = projectPoolId
+    ? {
+        id: projectPoolId,
+        name: pools.find((entry) => entry.id === projectPoolId)?.name ?? projectPoolId,
+        source: "project",
+      }
     : { id: harnessPoolId, name: harnessPoolName, source: "default" };
   const effectivePoolId = own ?? inheritTarget.id;
 
@@ -133,13 +142,20 @@ export function HarnessAgentPoolRow({ agentId, harness }: { agentId: string; har
       return;
     }
     setSaving(true);
+    const projectNames = new Map<string, string>();
+    for (const p of projectCtx?.projects ?? []) {
+      if (p.id && p.name?.trim()) projectNames.set(p.id, p.name.trim());
+    }
+    if (project?.id && project.name?.trim()) projectNames.set(project.id, project.name.trim());
     let outside: Awaited<ReturnType<typeof projectsOutsidePool>>;
     try {
-      outside = await projectsOutsidePool(gw, { agentId, poolId });
+      outside = await projectsOutsidePool(gw, { agentId, poolId, projectNames });
     } catch (error) {
       setSaving(false);
       toast.error(
-        `Could not check which projects this agent works in, so its pool was not changed: ${error instanceof Error ? error.message : String(error)}`,
+        error instanceof ProjectPoolPolicyUnreadableError
+          ? error.message
+          : `Could not check which projects this agent works in, so its pool was not changed: ${error instanceof Error ? error.message : String(error)}`,
       );
       return;
     }
@@ -148,21 +164,9 @@ export function HarnessAgentPoolRow({ agentId, harness }: { agentId: string; har
       await save(poolId);
       return;
     }
-    const pool = pools.find((entry) => entry.id === poolId);
-    const nameOf = (id: string) => pools.find((entry) => entry.id === id)?.name ?? id;
     setPending({
       poolId,
-      request: {
-        poolName: pool?.name ?? poolId,
-        payerSummary: pool?.payerSummary ?? null,
-        projectNames: outside.map((entry) => entry.projectName),
-        projectAllows: outside[0].effectiveAllowedPools.map(nameOf),
-        projectAllowsBy: outside.map((entry) => ({
-          project: entry.projectName,
-          allows: entry.effectiveAllowedPools.map(nameOf),
-        })),
-        appliesTo: AGENT_APPLIES_TO,
-      },
+      request: buildAgentCrossPayerRequest({ poolId, pools, outside }),
     });
   };
 
@@ -198,11 +202,12 @@ export function HarnessAgentPoolRow({ agentId, harness }: { agentId: string; har
           ) : null}
         </div>
         <p className="text-sm text-muted-foreground">
-          Used when a chat or its project has no pool of its own. Otherwise chats follow{" "}
+          Used when a chat has no pool of its own, in projects that allow this pool or have no pool settings. Otherwise
+          chats follow the project&apos;s pool, or{" "}
           <Link to={harnessPath(harness.id)} className="underline underline-offset-4 hover:text-foreground">
             {harness.displayName}&apos;s pool ({harnessPoolName})
-          </Link>
-          .
+          </Link>{" "}
+          if the project has none.
         </p>
       </div>
       <CrossPayerPoolDialog

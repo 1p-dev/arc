@@ -17,10 +17,17 @@ import { Notice, NoticeText } from "@/components/ui/notice";
 import { ResponsivePopover } from "@/components/ui/responsive-popover";
 import { Switch } from "@/components/ui/switch";
 import { DEFAULT_POOL_NAME, type AccountPool } from "@/gateway/accountPools";
-import type { ActivePoolInfo, PoolFallback, ProjectPoolPolicy } from "@/gateway/poolContext";
+import {
+  isActivePoolUnreadable,
+  type ActivePoolInfo,
+  type PoolFallback,
+  type ProjectPoolPolicy,
+} from "@/gateway/poolContext";
 import { cn } from "@/lib/utils";
 import {
   buildPoolRows,
+  chipPresentation,
+  inForceSentence,
   inheritTargetName,
   IN_FORCE_LABEL,
   poolCountWords,
@@ -106,6 +113,8 @@ function ActiveSummary({
   pool: AccountPool | undefined;
   manage: boolean;
 }) {
+  const unreadable = isActivePoolUnreadable(active);
+  const presented = unreadable ? chipPresentation(active) : null;
   const source = sourceLabel(active.source);
   const projectNamed = active.source === "project" && policy?.projectName ? ` · ${policy.projectName}` : "";
   return (
@@ -114,14 +123,22 @@ function ActiveSummary({
         <p className={cn(TEXT_11, "text-muted-foreground")}>Account pool in force</p>
         <p className="mt-0.5 flex min-w-0 flex-wrap items-center gap-1.5">
           <span data-pool-summary-name className="truncate text-sm font-medium text-foreground">
-            {active.name}
+            {presented ? presented.name : active.name}
           </span>
-          <Chip tone="neutral" testId="source">
-            {source}
-            {projectNamed}
-          </Chip>
+          {presented ? (
+            presented.tag ? (
+              <Chip tone="warn" testId="source">
+                {presented.tag}
+              </Chip>
+            ) : null
+          ) : (
+            <Chip tone="neutral" testId="source">
+              {source}
+              {projectNamed}
+            </Chip>
+          )}
         </p>
-        {pool ? (
+        {!unreadable && pool ? (
           <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">
             {poolCountWords(pool)}
             {outsideProject ? " · Outside this project's allowed pools" : ""}
@@ -129,7 +146,7 @@ function ActiveSummary({
         ) : null}
       </div>
       <div className="flex shrink-0 flex-col items-end gap-1.5">
-        {outsideProject ? <Chip tone="warn" testId="outside-project">Outside project</Chip> : null}
+        {!unreadable && outsideProject ? <Chip tone="warn" testId="outside-project">Outside project</Chip> : null}
         {manage ? (
           <Link
             to={MANAGE_POOLS_PATH}
@@ -146,7 +163,6 @@ function ActiveSummary({
 
 const OPTION_CLASS = cn(
   ROW_BASE,
-  ROW_HOVER,
   // Two lines (name, detail): the row grows past the 32px floor and a finger gets 44px.
   "items-start py-2 [@media(pointer:coarse)]:min-h-11",
 );
@@ -169,18 +185,24 @@ function OptionRow({
   testId: string;
   children: ReactNode;
 }) {
+  const blocked = Boolean(disabled || dim);
   return (
     <button
       type="button"
       role="option"
       aria-selected={selected}
-      aria-disabled={disabled || dim ? true : undefined}
+      aria-disabled={blocked ? true : undefined}
       tabIndex={tabbable ? 0 : -1}
       data-pool-option={testId}
       data-selected={selected ? "true" : undefined}
-      className={cn(OPTION_CLASS, selected && ROW_CURRENT, dim && "opacity-60")}
+      className={cn(
+        OPTION_CLASS,
+        !blocked && ROW_HOVER,
+        selected && ROW_CURRENT,
+        blocked && "cursor-not-allowed opacity-60",
+      )}
       onClick={() => {
-        if (!disabled && !dim) onPick();
+        if (!blocked) onPick();
       }}
     >
       <span aria-hidden className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center">
@@ -279,7 +301,7 @@ function PoolList({
                 detail={
                   inheritChatOff
                     ? `${inheritTargetName(inheritTarget)} · Chat is off in it`
-                    : `Follow the agent's and project's default · ${inheritTargetName(inheritTarget)}`
+                    : `Set no pool here · ${inheritTargetName(inheritTarget)}`
                 }
                 detailWarn={inheritChatOff}
               />
@@ -345,6 +367,15 @@ function DanglingNotice({ poolId }: { poolId: string }) {
   );
 }
 
+function UnreadableNotice({ active }: { active: ActivePoolInfo }) {
+  return (
+    <Notice role="alert" tone="warning" accent compact data-pool-unreadable className="mx-3 my-2">
+      <TriangleAlert aria-hidden />
+      <NoticeText>{`${inForceSentence(active)} You can't change the pool until then.`}</NoticeText>
+    </Notice>
+  );
+}
+
 function CoversChildrenRow({
   poolName,
   value,
@@ -404,23 +435,26 @@ export function AccountPoolChooser(props: AccountPoolChooserProps) {
     triggerData,
     className,
   } = props;
+  const unreadable = isActivePoolUnreadable(active);
   // A pool with Chat off is not offered for chat settings, unless this setting holds it or runs on it (see `buildPoolRows`).
   const rows = buildPoolRows({
     pools,
-    inForceId: active?.id ?? null,
+    inForceId: unreadable ? null : (active?.id ?? null),
     policy,
-    keepIds: [value, active?.id, danglingPoolId],
+    keepIds: [value, unreadable ? null : active?.id, danglingPoolId],
     includeChatOff,
   });
   // Nothing but the Default Pool to choose: say so, so a short list is not mistaken for a broken one.
-  const onlyDefault = rows.length === 1 && rows[0].isDefault;
+  const onlyDefault = !unreadable && rows.length === 1 && rows[0].isDefault;
   // Inherit lands on a pool that cannot run chat: it is not offered either (it still names the pool, for a setting on it).
   const inheritChatOff = inheritTarget
     ? pools.find((pool) => pool.id === inheritTarget.id)?.disabledKinds?.chat === true
     : false;
   const activePool = active ? pools.find((pool) => pool.id === active.id) : undefined;
   const activeOutside = active ? (rows.find((row) => row.id === active.id)?.outsideProject ?? false) : false;
-  const dangling = danglingPoolId ?? (active && !active.exists ? active.id : null);
+  const dangling = unreadable ? null : (danglingPoolId ?? (active && !active.exists ? active.id : null));
+  const statusNotice =
+    unreadable && active ? <UnreadableNotice active={active} /> : dangling ? <DanglingNotice poolId={dangling} /> : null;
 
   if (variant === "readonly-link") {
     const pool = pools.find((entry) => entry.id === value);
@@ -443,6 +477,7 @@ export function AccountPoolChooser(props: AccountPoolChooserProps) {
     );
   }
 
+  const listDisabled = disabled || unreadable;
   const list = (
     <PoolList
       rows={rows}
@@ -450,7 +485,7 @@ export function AccountPoolChooser(props: AccountPoolChooserProps) {
       allowInherit={allowInherit}
       unsetOption={unsetOption}
       inheritTarget={inheritTarget}
-      disabled={disabled}
+      disabled={listDisabled}
       onChange={onChange}
       onCreatePool={onCreatePool}
       onlyDefault={onlyDefault}
@@ -482,7 +517,7 @@ export function AccountPoolChooser(props: AccountPoolChooserProps) {
             allowInherit={allowInherit}
             unsetOption={unsetOption}
             inheritTarget={inheritTarget}
-            disabled={disabled}
+            disabled={listDisabled}
             onChange={(next) => {
               close();
               onChange(next);
@@ -522,12 +557,12 @@ export function AccountPoolChooser(props: AccountPoolChooserProps) {
       ) : null}
       {popover ? (
         <div data-pool-scroll className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-          {dangling ? <DanglingNotice poolId={dangling} /> : null}
+          {statusNotice}
           {list}
         </div>
       ) : (
         <>
-          {dangling ? <DanglingNotice poolId={dangling} /> : null}
+          {statusNotice}
           {list}
         </>
       )}
@@ -538,7 +573,7 @@ export function AccountPoolChooser(props: AccountPoolChooserProps) {
             poolName={active?.name ?? pools.find((pool) => pool.id === value)?.name ?? DEFAULT_POOL_NAME}
             value={coversChildren.value}
             onChange={coversChildren.onChange}
-            disabled={disabled || value === null}
+            disabled={disabled || unreadable || value === null}
           />
         </div>
       ) : null}

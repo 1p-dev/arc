@@ -7,7 +7,7 @@ import { useChatSettingsRoute } from "@/components/chat-settings/useChatSettings
 import { ResponsivePopover } from "@/components/ui/responsive-popover";
 import { useChatModelOptional } from "@/contexts/ChatModelContext";
 import { useAccountPools } from "@/gateway/accountPools";
-import type { PoolFallback } from "@/gateway/poolContext";
+import { isActivePoolUnreadable, type PoolFallback } from "@/gateway/poolContext";
 import { cn } from "@/lib/utils";
 import { AccountPoolChooser, MANAGE_POOLS_PATH } from "./AccountPoolChooser";
 import { chipPresentation, inForceSentence, withPoolDraft } from "./pool-chooser-model";
@@ -79,7 +79,8 @@ function ChatPoolChipInner({
   const { pick, dialog } = usePoolPick({ pools, value, context, coversChildren, apply });
 
   const active = context.activePool;
-  if (!supported || (pools.length <= 1 && (active?.exists ?? true))) return null;
+  const unreadable = isActivePoolUnreadable(active);
+  if (!unreadable && (!supported || (pools.length <= 1 && (active?.exists ?? true)))) return null;
   const shown = chipPresentation(active);
   // What clearing the chat's own pool lands on: what the chat would follow, or, when it follows already, what it is on.
   const inheritTarget: PoolFallback | null =
@@ -93,13 +94,13 @@ function ChatPoolChipInner({
       tag={shown.tag}
       quiet={shown.quiet}
       ready={active !== null}
-      danger={active !== null && !active.exists}
+      danger={unreadable || (active !== null && !active.exists)}
     />
   );
   const withTooltip = (node: React.ReactElement) => (
     <ComposerActionTooltip
       icon={<Layers className="h-4 w-4" />}
-      title={active ? `Account pool: ${active.name}` : "Account pool"}
+      title={unreadable ? "Account pools: unavailable" : active ? `Account pool: ${active.name}` : "Account pool"}
       description={active ? `${inForceSentence(active)} Choose which pool's accounts run this chat.` : "Choose which pool's accounts run this chat."}
       suppressed={open || active === null}
     >

@@ -25,6 +25,7 @@ import {
   fromJob,
   type AutomationCard,
 } from "@/lib/automations";
+import { lastPlainLine, plainLine } from "@/lib/plain-line";
 
 const NOW = Date.parse("2026-10-13T12:00:00.000Z");
 const MIN = 60_000;
@@ -156,11 +157,11 @@ describe("the bar for running work", () => {
     const early = viewLiveRun(run, NOW);
     expect(early.bar).toEqual({ shape: "fill", fraction: 0.5 });
     expect(early.status).toBe("About 1m 10s left");
-    expect(early.detail).toBe("Usually 2m 20s");
+    expect(early.detail).toBe("Last time 2m 20s");
 
     const late = viewLiveRun(run, NOW + 80_000);
     expect(late.bar).toEqual({ shape: "overrun" });
-    expect(late.status).toBe("Longer than usual");
+    expect(late.status).toBe("Longer than last time");
   });
 
   it("sweeps when there is no total, naming the steps done", () => {
@@ -196,6 +197,74 @@ describe("the bar for running work", () => {
 
     const silent = liveRunFromConversation({ ...base, liveText: "NO_REPLY" } as unknown as ActiveAgentConversation);
     expect(viewLiveRun(silent, NOW).detail).toBe("Plan my meals");
+  });
+
+  it("turns formatting marks into plain words on both liveText and latestLine", () => {
+    const base = {
+      sessionKey: "agent:mai:main", sessionId: "s1", agentId: "mai", projectId: "p1", startedAt: NOW - MIN,
+      runs: [], session: { title: "Weekly meal plan" }, latestLine: null, liveText: null, liveUpdatedAt: NOW,
+      previewLoaded: true,
+    };
+
+    const fromLive = liveRunFromConversation({
+      ...base,
+      liveText: "- **Opening hours:** see [the plan](/chat/x) and `24 December`",
+    } as unknown as ActiveAgentConversation);
+    expect(viewLiveRun(fromLive, NOW).detail).toBe("Opening hours: see the plan and 24 December");
+
+    const fromLatest = liveRunFromConversation({
+      ...base,
+      latestLine: { role: "assistant", text: "**Checks before the tag.** If either fails" },
+    } as unknown as ActiveAgentConversation);
+    expect(viewLiveRun(fromLatest, NOW).detail).toBe("Checks before the tag. If either fails");
+
+    const unclosed = liveRunFromConversation({
+      ...base,
+      liveText: "**Goog",
+    } as unknown as ActiveAgentConversation);
+    expect(viewLiveRun(unclosed, NOW).detail).toBe("Goog");
+
+    const trailingMarks = liveRunFromConversation({
+      ...base,
+      liveText: "1. Checked the draft\n---",
+    } as unknown as ActiveAgentConversation);
+    expect(viewLiveRun(trailingMarks, NOW).detail).toBe("Checked the draft");
+
+    const liveOnlyMarks = liveRunFromConversation({
+      ...base,
+      liveText: "---\n```ts\n```",
+      latestLine: { role: "assistant", text: "### Ready to ship" },
+    } as unknown as ActiveAgentConversation);
+    expect(viewLiveRun(liveOnlyMarks, NOW).detail).toBe("Ready to ship");
+  });
+
+  it("shows No message to show for an agent only after its first read answers, and never for a job", () => {
+    const base = {
+      sessionKey: "agent:mai:main", sessionId: "s1", agentId: "mai", projectId: "p1", startedAt: NOW - MIN,
+      runs: [], session: { title: "December invoices" }, latestLine: null, liveText: null, liveUpdatedAt: null,
+    };
+
+    const loading = liveRunFromConversation({ ...base, previewLoaded: false } as unknown as ActiveAgentConversation);
+    expect(viewLiveRun(loading, NOW).detail).toBeUndefined();
+
+    const loadedEmpty = liveRunFromConversation({ ...base, previewLoaded: true } as unknown as ActiveAgentConversation);
+    expect(viewLiveRun(loadedEmpty, NOW).detail).toBe("No message to show");
+
+    const jobNoDetail = liveRunFromCard(card({ progress: undefined }))!;
+    expect(viewLiveRun(jobNoDetail, NOW)).toEqual({
+      tone: "running",
+      bar: { shape: "sweep" },
+      detail: undefined,
+      status: "Working",
+    });
+
+    const jobZeroTotal = liveRunFromCard(card({ progress: { done: 0, total: 0, unit: "tasks" } }))!;
+    expect(viewLiveRun(jobZeroTotal, NOW)).toEqual({
+      tone: "running",
+      bar: { shape: "sweep" },
+      detail: undefined,
+      status: "Working",
+    });
   });
 
   it("queues an agent turn with its place, and skips a job worker's turn", () => {
@@ -366,6 +435,41 @@ describe("the last 24 hours", () => {
     } as unknown as ActiveAgentConversation;
     const run = liveRunFromConversation(conversation, { id: "agy-pc-d2", name: "Antigravity d2" } as never);
     expect(run.title).toBe("Antigravity d2");
+  });
+});
+
+describe("plainLine helper", () => {
+  it("strips markdown formatting while keeping literal tokens as written", () => {
+    expect(plainLine("**Checks before the tag.**")).toBe("Checks before the tag.");
+    expect(plainLine("Run `vitest` now")).toBe("Run vitest now");
+    expect(plainLine("- **`account_use` and `agent_use`")).toBe("account_use and agent_use");
+    expect(plainLine("1. First step")).toBe("First step");
+    expect(plainLine("## Heading title")).toBe("Heading title");
+    expect(plainLine("See [the plan](/chat/x) now")).toBe("See the plan now");
+    expect(plainLine("**Goog")).toBe("Goog");
+    expect(plainLine("*Goog")).toBe("Goog");
+    expect(plainLine("---")).toBe("");
+    expect(plainLine("```ts")).toBe("");
+    expect(lastPlainLine("Real words\n---\n```")).toBe("Real words");
+
+    expect(plainLine("[*]")).toBe("[*]");
+    expect(plainLine("2 * 3")).toBe("2 * 3");
+    expect(plainLine("snake_case")).toBe("snake_case");
+    expect(plainLine("C#")).toBe("C#");
+    expect(plainLine("~/projects/demo")).toBe("~/projects/demo");
+    expect(plainLine("#1878")).toBe("#1878");
+    expect(plainLine("Check [*] and 2 * 3 in snake_case for C# at ~/projects/demo #1878"))
+      .toBe("Check [*] and 2 * 3 in snake_case for C# at ~/projects/demo #1878");
+  });
+
+  it("handles 200,000 characters of [ and * quickly", () => {
+    const startBracket = performance.now();
+    expect(plainLine("[".repeat(200_000)).length).toBe(200_000);
+    expect(performance.now() - startBracket).toBeLessThan(500);
+
+    const startStar = performance.now();
+    expect(plainLine("*".repeat(200_000))).toBe("");
+    expect(performance.now() - startStar).toBeLessThan(500);
   });
 });
 

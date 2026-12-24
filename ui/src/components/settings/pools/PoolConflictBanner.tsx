@@ -3,10 +3,11 @@ import { Button } from "@/components/ui/button";
 import { Notice, NoticeText, NoticeTitle } from "@/components/ui/notice";
 import type { AccountPool } from "@/gateway/accountPools";
 import {
+  conflictAttempts,
   describeAttemptedEdit,
   describePoolChanges,
+  evaluateConflictRedo,
   planNullRevisionRepair,
-  planRedoOnFreshPool,
   type PoolConflictFormatContext,
   type PoolConflictState,
 } from "./poolConflict";
@@ -134,25 +135,43 @@ export function PoolUnreadableRevisionNotice({
  */
 export function PoolConflictBanner({
   conflict,
+  currentPool,
   formatContext,
   busy = false,
+  redoDisabled = false,
   onRedo,
   onDismiss,
 }: {
   conflict: PoolConflictState;
+  currentPool?: AccountPool;
   formatContext: PoolConflictFormatContext;
   busy?: boolean;
+  redoDisabled?: boolean;
   onRedo: () => Promise<void> | void;
   onDismiss: () => void;
 }) {
+  const basePool = currentPool ?? conflict.freshPool;
   const changes = describePoolChanges(conflict.beforePool, conflict.freshPool, formatContext);
-  const attemptedText = describeAttemptedEdit(conflict.attempt, conflict.freshPool.name, formatContext);
-  const redoPlan = planRedoOnFreshPool(conflict.freshPool, conflict.attempt);
+  const attempts = conflictAttempts(conflict);
+  const attemptLines = attempts.map((attempt) =>
+    describeAttemptedEdit(attempt, basePool.name, formatContext),
+  );
+  const evaluation = evaluateConflictRedo(basePool, attempts);
+  const multiple = attemptLines.length > 1;
+  const canRedo = evaluation.applicableCount > 0;
+  const blockedMessages =
+    evaluation.blockedReasons.length > 0
+      ? evaluation.blockedReasons
+      : !canRedo
+        ? evaluation.alreadyDoneReasons
+        : [];
 
   return (
     <Notice tone="warning" accent role="alert" data-pool-conflict-banner={conflict.poolId}>
       <AlertTriangle aria-hidden="true" />
-      <NoticeTitle>Someone else changed {conflict.freshPool.name} before your change saved</NoticeTitle>
+      <NoticeTitle>
+        Someone else changed {conflict.freshPool.name} before your {multiple ? "changes" : "change"} saved
+      </NoticeTitle>
       <NoticeText className="space-y-2">
         {changes.length > 0 ? (
           <ul className="list-disc space-y-0.5 pl-4 text-xs" data-pool-conflict-changes>
@@ -166,28 +185,39 @@ export function PoolConflictBanner({
           </p>
         )}
 
-        <p className="text-xs text-foreground" data-pool-conflict-attempt>
-          <span className="font-medium">Your change:</span> {attemptedText}
-        </p>
+        {multiple ? (
+          <div className="space-y-1 text-xs text-foreground" data-pool-conflict-attempt>
+            <p className="font-medium">Your unsaved changes:</p>
+            <ul className="list-disc space-y-0.5 pl-4">
+              {attemptLines.map((line, index) => (
+                <li key={`${index}-${line}`}>{line}</li>
+              ))}
+            </ul>
+          </div>
+        ) : (
+          <p className="text-xs text-foreground" data-pool-conflict-attempt>
+            <span className="font-medium">Your change:</span> {attemptLines[0]}
+          </p>
+        )}
 
-        {redoPlan.canRedo === false ? (
+        {blockedMessages.length > 0 ? (
           <p className="text-xs text-muted-foreground" data-pool-conflict-redo-blocked>
-            {redoPlan.reason}
+            {blockedMessages.join(" ")}
           </p>
         ) : null}
 
         <div className="flex flex-wrap items-center gap-2 pt-0.5">
-          {redoPlan.canRedo ? (
+          {canRedo ? (
             <Button
               type="button"
               variant="outline"
               size="sm"
-              disabled={busy}
+              disabled={busy || redoDisabled}
               onClick={() => void onRedo()}
               data-pool-conflict-redo
               className="h-8 px-3 text-xs [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
             >
-              {busy ? "Saving…" : "Redo my change"}
+              {busy ? "Saving…" : multiple ? "Redo my changes" : "Redo my change"}
             </Button>
           ) : null}
           <Button

@@ -17,20 +17,24 @@ import type { WhatDecidesTraceModel } from "./what-decides-trace";
 export function WhatDecidesTrace({
   trace,
   poolHref = "/admin/accounts",
+  harnessSummary = null,
   loading = false,
   stale = false,
   failed = false,
 }: {
   trace: WhatDecidesTraceModel;
   poolHref?: string;
+  harnessSummary?: string | null;
   loading?: boolean;
   stale?: boolean;
   failed?: boolean;
 }) {
   const inRouter = useInRouterContext();
   const showLoading = useDelayedTrue(loading, LOADER_DELAY_MS);
+  const showHarnessOnly = !failed && Boolean(harnessSummary);
   const canRun =
     !failed &&
+    !showHarnessOnly &&
     Boolean(trace.winningModelLabel) &&
     !trace.poolChatDisabled &&
     trace.activePoolExists &&
@@ -52,7 +56,7 @@ export function WhatDecidesTrace({
         <div className="w-full min-w-0 space-y-1 sm:flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-base font-semibold text-foreground">What decides?</h3>
-            {!failed ? (
+            {!failed && !showHarnessOnly ? (
               <span
                 data-what-decides-pool
                 className="inline-flex max-w-full items-center gap-1.5 whitespace-nowrap rounded-full [corner-shape:round] bg-muted px-2.5 py-0.5 text-xs font-medium text-foreground"
@@ -112,14 +116,16 @@ export function WhatDecidesTrace({
               ? "Checking resolution chain…"
               : failed
                 ? "Simulation failed — retry to inspect this context."
-                : trace.decidingSummary}
+                : showHarnessOnly
+                  ? harnessSummary
+                  : trace.decidingSummary}
           </p>
-          {!failed && trace.activePoolReason ? (
+          {!failed && !showHarnessOnly && trace.activePoolReason ? (
             <p className="text-xs text-muted-foreground" data-what-decides-pool-why>
               {trace.activePoolReason}
             </p>
           ) : null}
-          {!failed && trace.poolConfirmationNote ? (
+          {!failed && !showHarnessOnly && trace.poolConfirmationNote ? (
             <p
               className="flex items-start gap-1.5 text-xs text-foreground"
               data-what-decides-pool-confirmation
@@ -128,7 +134,7 @@ export function WhatDecidesTrace({
               <span className="min-w-0 break-words">{trace.poolConfirmationNote}</span>
             </p>
           ) : null}
-          {!failed && trace.poolSimulationNote ? (
+          {!failed && !showHarnessOnly && trace.poolSimulationNote ? (
             <p
               className="text-xs text-muted-foreground break-words"
               data-what-decides-pool-simulation-note
@@ -161,7 +167,7 @@ export function WhatDecidesTrace({
         ) : null}
       </div>
 
-      {!failed ? (
+      {!failed && !showHarnessOnly ? (
         <>
           {trace.poolStoreUnavailableFenced ? (
             <Notice tone="warning" accent role="status" data-what-decides-fenced>

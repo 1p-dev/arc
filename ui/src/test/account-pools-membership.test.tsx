@@ -35,7 +35,7 @@ describe("Default shows only its own list", () => {
 });
 
 function renderAsk(ask: PoolMembershipAsk) {
-  const handlers = { onRemove: vi.fn(), onDisconnect: vi.fn(), onMoveToDefault: vi.fn(), onOpenChange: vi.fn() };
+  const handlers = { onRemove: vi.fn(), onDisconnect: vi.fn(), onOpenChange: vi.fn() };
   render(<PoolMembershipDialog ask={ask} {...handlers} />);
   return handlers;
 }
@@ -92,20 +92,11 @@ describe("the Remove dialog", () => {
   });
 });
 
-describe("a pool edit or delete that would leave accounts in no pool", () => {
+describe("a pool edit that would leave accounts in no pool", () => {
   it("edit: names them and says saving disconnects them, one confirm", () => {
     const h = renderAsk({ kind: "edit", pool: g1, accounts: [claude] });
     expect(screen.getByText("Claude Work is in no other pool.")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Disconnect and save" }));
-    expect(h.onDisconnect).toHaveBeenCalledTimes(1);
-  });
-
-  it("delete: offers disconnecting them or moving them to Default instead", () => {
-    const h = renderAsk({ kind: "delete", pool: g1, accounts: [claude, { id: "openai:b", name: "OpenAI" }] });
-    expect(screen.getByText(/2 accounts are in no other pool and will be disconnected: Claude Work, OpenAI\./)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Move them to Default instead" }));
-    expect(h.onMoveToDefault).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole("button", { name: "Disconnect and delete" }));
     expect(h.onDisconnect).toHaveBeenCalledTimes(1);
   });
 });
@@ -293,7 +284,6 @@ describe("one-account pool remove reachability (D-1207 done-gate gap A)", () => 
           }}
           onRemove={onRemove}
           onDisconnect={onDisconnect}
-          onMoveToDefault={() => {}}
         />
       </>
     );
@@ -338,8 +328,8 @@ describe("one-account pool remove reachability (D-1207 done-gate gap A)", () => 
   });
 });
 
-describe("delete-pool confirmation wording (D-1207 done-gate gap C)", () => {
-  it("explains that accounts only in the pool ask whether to disconnect or move to Default", () => {
+describe("delete-pool confirmation wording", () => {
+  it("explains that Arc refuses while anything still uses the pool or an account is only in it", () => {
     render(
       <PoolAdvancedSection
         pool={{
@@ -363,6 +353,7 @@ describe("delete-pool confirmation wording (D-1207 done-gate gap C)", () => {
     const confirm = document.querySelector("[data-pool-delete-confirm]");
     expect(confirm).not.toBeNull();
     expect(confirm?.textContent).not.toContain("remain in Default Pool");
-    expect(confirm?.textContent).toContain("disconnect it or move it to Default Pool");
+    expect(confirm?.textContent).not.toContain("falls back to Default Pool");
+    expect(confirm?.textContent).toContain("Arc refuses if any project, agent, harness, session or API key still uses G1, or if an account is only in this pool.");
   });
 });

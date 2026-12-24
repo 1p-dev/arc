@@ -25,6 +25,7 @@ import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinitions } from "@/site-assist/SiteAssistContext";
 import { EntityProjectsTab } from "@/components/projects/EntityProjectsTab";
 import { useProject } from "@/contexts/ProjectContext";
+import { workspaceDeletedNotice, workspaceDeleteQuestion } from "@/lib/workspace-delete";
 import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
 
 type WorkspaceTab = "files" | "cloud" | "knowledge" | "projects";
@@ -316,16 +317,14 @@ export default function WorkspaceFiles() {
 
   const handleMenuDelete = useCallback(async () => {
     if (!detail) return;
-    if (
-      !window.confirm(
-        `Delete workspace "${detail.workspace.name}"? This removes all configured cloud folders (local files are not deleted).`,
-      )
-    )
-      return;
+    if (!window.confirm(workspaceDeleteQuestion(detail.workspace.name))) return;
     setDeletingFromMenu(true);
     try {
-      await api.deleteNamedWorkspace(detail.workspace.id);
-      toast.success(`Deleted "${detail.workspace.name}".`);
+      const notice = workspaceDeletedNotice(
+        detail.workspace.name,
+        await api.deleteNamedWorkspace(detail.workspace.id),
+      );
+      toast[notice.tone](notice.text);
       navigate("/workspaces", { replace: true });
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Failed to delete workspace.");

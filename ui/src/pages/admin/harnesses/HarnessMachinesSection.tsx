@@ -18,8 +18,10 @@ import {
 import { useGateway } from "@/gateway/hooks";
 import { UNAVAILABLE_CONFIG_ROW_CLASSES } from "@/lib/modelAvailability";
 import { cn } from "@/lib/utils";
+import { runningSessionsForMachine } from "./harness-inventory-model";
 import { harnessLabel, plural } from "./model";
 import {
+  computerName,
   quotaWords,
   signedInRowName,
   splitSignedInComputers,
@@ -59,18 +61,24 @@ function SignInWords({ machine, name }: { machine: HarnessSignedInMachine; name:
   );
 }
 
-function RunningWords({ machine }: { machine: HarnessSignedInMachine }) {
+function RunningWords({
+  runningCount,
+  staleSessions,
+}: {
+  runningCount: number;
+  staleSessions: number;
+}) {
   return (
     <>
-      {machine.activeSessions > 0 ? (
-        <span className="font-medium text-foreground">{machine.activeSessions} running</span>
+      {runningCount > 0 ? (
+        <span className="font-medium text-foreground">{runningCount} running</span>
       ) : (
         "Nothing running"
       )}
-      {machine.staleSessions > 0 ? (
+      {staleSessions > 0 ? (
         <span className="font-medium text-[hsl(var(--tone-warning-fg))]">
           {" · "}
-          {plural(machine.staleSessions, "stale session")}
+          {plural(staleSessions, "stale session")}
         </span>
       ) : null}
     </>
@@ -257,6 +265,13 @@ export function HarnessMachinesSection({
           <ul aria-label={`${name} paired machines`} className="divide-y divide-border">
             {shown.map(({ machine, homes }) => {
               const extensionMissing = machine.extensionStatus === "extension_not_installed";
+              const computerRunning = machine.home
+                ? machine.activeSessions
+                : runningSessionsForMachine({
+                    harnessId: view.harness,
+                    machine: { name: computerName(machine), nodeId: machine.nodeId, kind: "sidekick" },
+                    view,
+                  }).runningCount;
               return (
                 <li
                   key={`${machine.nodeId}:${machine.home ?? ""}`}
@@ -286,7 +301,7 @@ export function HarnessMachinesSection({
                           <span>{machine.online ? "Online" : "Offline"}</span>
                           <span aria-hidden="true">·</span>
                           <span>
-                            <RunningWords machine={machine} />
+                            <RunningWords runningCount={computerRunning} staleSessions={machine.staleSessions} />
                           </span>
                         </p>
                       </div>
@@ -303,7 +318,7 @@ export function HarnessMachinesSection({
                       <span>
                         Sign-in home <span className="font-medium text-foreground">~/{home.home}</span>
                         {" · "}
-                        <RunningWords machine={home} />
+                        <RunningWords runningCount={home.activeSessions} staleSessions={home.staleSessions} />
                       </span>
                       <SignInWords machine={home} name={name} />
                     </div>

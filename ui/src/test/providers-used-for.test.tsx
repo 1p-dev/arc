@@ -55,8 +55,14 @@ vi.mock("@/components/ProviderDetailModal", async () => {
       actions?: Parameters<typeof AccountActionBar>[0]["actions"];
       usedFor?: Parameters<typeof UsedForSection>[0];
       focusSection?: "used-for";
+      onOpenChange?: (open: boolean) => void;
     }) => (
       <div data-test-modal={props.profileId} data-focus-section={props.focusSection ?? ""}>
+        {props.onOpenChange ? (
+          <button type="button" data-test-modal-close onClick={() => props.onOpenChange?.(false)}>
+            Close window
+          </button>
+        ) : null}
         {props.actions ? <AccountActionBar actions={props.actions} /> : null}
         {props.usedFor ? <UsedForSection {...props.usedFor} /> : null}
       </div>
@@ -66,8 +72,10 @@ vi.mock("@/components/ProviderDetailModal", async () => {
 vi.mock("@/components/ModelPickerModal", () => ({ isModelFresh: () => true, modelVersion: () => 1 }));
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
 
+import { UsedForSection } from "@/components/provider-detail/UsedForSection";
 import { ProvidersSection } from "@/components/settings/ProvidersSection";
 import { BILL_LINE_OPEN_KEY } from "@/components/settings/used-for/ProvidersBillLine";
+import type { UsedForAnswer } from "@/gateway/accountUsedFor";
 
 type Row = Record<string, unknown>;
 
@@ -223,7 +231,9 @@ describe("the Used for section in the account window", () => {
     expect(calls("providers.setAccountPlace")).toEqual([]);
     fireEvent.click(within(dialog).getByRole("button", { name: "Use for chat" }));
     await waitFor(() =>
-      expect(calls("providers.setAccountPlace")).toEqual([{ profileId: "openai:default", kind: "chat", place: "routable" }]),
+      expect(calls("providers.setAccountPlace")).toEqual([
+        { profileId: "openai:default", kind: "chat", place: "routable", shown: "pay_per_use" },
+      ]),
     );
   });
 
@@ -248,7 +258,7 @@ describe("the Used for section in the account window", () => {
     fireEvent.click(within(keyPanel).getByRole("switch", { name: /^Memory search:/ }));
     await waitFor(() =>
       expect(calls("providers.setAccountPlace")).toEqual([
-        { profileId: "anthropic:max", kind: "pdf-reading", place: "routable" },
+        { profileId: "anthropic:max", kind: "pdf-reading", place: "routable", shown: "not_asked" },
         { profileId: "openai:default", kind: "embedding", place: "not_routable" },
       ]),
     );
@@ -473,5 +483,1354 @@ describe("moving an account in the list", () => {
     fireEvent.keyDown(screen.getByRole("button", { name: "Reorder OpenAI, or press for options" }), { key: "ArrowUp", altKey: true });
     await waitFor(() => expect(state.routing.setTable).toHaveBeenCalled());
     expect(state.routing.setTable.mock.calls[0][0]).toMatchObject({ providerOrder: ["anthropic", "openai", "openai-codex"] });
+  });
+});
+
+function deferred<T = void>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+describe("Used for save queue in the account window", () => {
+  /** Install a controllable server mock where each setAccountPlace call pauses until released and updates `live`. */
+  function setupQueuedServer(
+    initial: Record<string, { stepOpen: boolean; rows: Row[] }>,
+    rows: Row[] = [CLAUDE, CHATGPT, KEY],
+    opts?: {
+      onReadUsedFor?: (
+        profileId: string,
+        readCountForProfile: number,
+        liveEntry: { stepOpen: boolean; rows: Row[] },
+      ) => { ok: boolean; payload?: unknown; error?: { message: string } } | undefined;
+    },
+  ) {
+    const live: Record<string, { stepOpen: boolean; rows: Row[] }> = JSON.parse(JSON.stringify(initial));
+    const readsByProfile: Record<string, number> = {};
+    const pendingWrites: Array<{
+      profileId: string;
+      kind: string;
+      place: string;
+      shown?: string;
+      finish: (opts?: { ok?: boolean; error?: string; details?: Record<string, unknown> }) => void;
+    }> = [];
+
+    state.request.mockImplementation(async (method: string, params: Record<string, unknown> = {}) => {
+      if (method === "onboard.status") {
+        return { ok: true, payload: { providers: rows, accountOrder: { anthropic: ["anthropic:max"] } } };
+      }
+      if (method === "config.get") return { ok: true, payload: { config: {} } };
+      if (method === "providers.usedFor") {
+        const pid = String(params.profileId);
+        const found = live[pid];
+        readsByProfile[pid] = (readsByProfile[pid] ?? 0) + 1;
+        if (found && opts?.onReadUsedFor) {
+          const override = opts.onReadUsedFor(pid, readsByProfile[pid], found);
+          if (override) return override;
+        }
+        return found
+          ? { ok: true, payload: { ok: true, profileId: pid, ...JSON.parse(JSON.stringify(found)) } }
+          : { ok: false, error: { message: "unknown" } };
+      }
+      if (method === "providers.setAccountPlace") {
+        const gate = deferred<{ ok?: boolean; error?: string; details?: Record<string, unknown> }>();
+        const profileId = String(params.profileId);
+        const kind = String(params.kind);
+        const place = String(params.place);
+        const shown = typeof params.shown === "string" ? params.shown : undefined;
+        pendingWrites.push({
+          profileId,
+          kind,
+          place,
+          ...(shown ? { shown } : {}),
+          finish: (opts = { ok: true }) => gate.resolve(opts),
+        });
+        const outcome = await gate.promise;
+        if (outcome.ok === false) {
+          return {
+            ok: false,
+            error: {
+              message: outcome.error ?? "refused by runtime",
+              ...(outcome.details ? { details: outcome.details } : {}),
+            },
+          };
+        }
+        const entry = live[profileId];
+        if (entry) {
+          entry.rows = entry.rows.map((r) => (r.kind === kind ? { ...r, place, routable: place === "routable" } : r));
+        }
+        return { ok: true, payload: { ok: true, profileId, kind, place, clearedAllowed: [] } };
+      }
+      if (method === "models.purposes") return { ok: true, payload: purposes };
+      return { ok: true, payload: {} };
+    });
+
+    return { live, pendingWrites };
+  }
+
+  it("queues two quick switches, keeps the second showing the person's choice through the first read-back, and saves them in order", async () => {
+    const { pendingWrites } = setupQueuedServer({
+      ...USED_FOR,
+      "anthropic:max": {
+        stepOpen: false,
+        rows: [
+          wire("chat", true, "in_your_plan"),
+          wire("image-description", true, "in_your_plan"),
+          wire("pdf-reading", false, "in_your_plan"),
+        ],
+      },
+    });
+    render(<ProvidersSection />);
+    await waitFor(() => expect(calls("providers.usedFor").length).toBeGreaterThanOrEqual(3));
+    const claudePanel = await openAccount("anthropic:max");
+
+    const chatSwitch = within(claudePanel).getByRole("switch", { name: /^Chat:/ });
+    const pdfSwitch = within(claudePanel).getByRole("switch", { name: /^Reading PDFs:/ });
+
+    // Click first switch off -> starts saving.
+    fireEvent.click(chatSwitch);
+    await waitFor(() => expect(pendingWrites).toHaveLength(1));
+    expect(pendingWrites[0]).toMatchObject({ profileId: "anthropic:max", kind: "chat", place: "not_routable" });
+
+    // While first save is in flight, second switch is NOT dimmed and accepts a click immediately.
+    expect(pdfSwitch).not.toBeDisabled();
+    fireEvent.click(pdfSwitch);
+    expect(pdfSwitch).toHaveAttribute("aria-checked", "true");
+    // Second write waits for the first to finish.
+    expect(pendingWrites).toHaveLength(1);
+
+    // First write finishes and triggers readUsedFor (which still reports pdf-reading=false):
+    // pdfSwitch must keep showing the person's choice (true) while its queued write starts and runs.
+    pendingWrites[0].finish({ ok: true });
+    await waitFor(() => expect(pendingWrites).toHaveLength(2));
+    expect(pendingWrites[1]).toMatchObject({ profileId: "anthropic:max", kind: "pdf-reading", place: "routable" });
+    expect(within(panel("anthropic:max")!).getByRole("switch", { name: /^Reading PDFs:/ })).toHaveAttribute("aria-checked", "true");
+
+    pendingWrites[1].finish({ ok: true });
+    await waitFor(() => {
+      expect(within(panel("anthropic:max")!).getByRole("switch", { name: /^Chat:/ })).toHaveAttribute("aria-checked", "false");
+      expect(within(panel("anthropic:max")!).getByRole("switch", { name: /^Reading PDFs:/ })).toHaveAttribute("aria-checked", "true");
+    });
+  });
+
+  it("queues a switch clicked during paid-extra Allow through the same queue in order", async () => {
+    const { pendingWrites } = setupQueuedServer({
+      ...USED_FOR,
+      "anthropic:max": {
+        stepOpen: false,
+        rows: [
+          wire("chat", false, "plan_can_cost_extra"),
+          wire("image-description", false, "plan_can_cost_extra"),
+          wire("pdf-reading", true, "in_your_plan"),
+        ],
+      },
+    });
+    render(<ProvidersSection />);
+    await waitFor(() => expect(calls("providers.usedFor").length).toBeGreaterThanOrEqual(3));
+    const claudePanel = await openAccount("anthropic:max");
+
+    // Click Allow -> confirm billing dialog -> starts saving chat, then image-description.
+    fireEvent.click(within(claudePanel).getByRole("button", { name: "Allow" }));
+    const dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Allow" }));
+
+    await waitFor(() => expect(pendingWrites).toHaveLength(1));
+    expect(pendingWrites[0]).toMatchObject({ kind: "chat", place: "routable" });
+
+    // While Allow is saving chat, click Reading PDFs off -> not disabled, queued behind Allow's writes.
+    const pdfSwitch = within(panel("anthropic:max")!).getByRole("switch", { name: /^Reading PDFs:/ });
+    expect(pdfSwitch).not.toBeDisabled();
+    fireEvent.click(pdfSwitch);
+    expect(pdfSwitch).toHaveAttribute("aria-checked", "false");
+
+    pendingWrites[0].finish({ ok: true });
+    await waitFor(() => expect(pendingWrites).toHaveLength(2));
+    expect(pendingWrites[1]).toMatchObject({ kind: "image-description", place: "routable" });
+
+    pendingWrites[1].finish({ ok: true });
+    await waitFor(() => expect(pendingWrites).toHaveLength(3));
+    expect(pendingWrites[2]).toMatchObject({ kind: "pdf-reading", place: "not_routable" });
+
+    pendingWrites[2].finish({ ok: true });
+    await waitFor(() =>
+      expect(calls("providers.setAccountPlace")).toEqual([
+        { profileId: "anthropic:max", kind: "chat", place: "routable", shown: "plan_can_cost_extra" },
+        { profileId: "anthropic:max", kind: "image-description", place: "routable", shown: "plan_can_cost_extra" },
+        { profileId: "anthropic:max", kind: "pdf-reading", place: "not_routable" },
+      ]),
+    );
+  });
+
+  it("continues the queue after a refused switch, reverting only the refused one while keeping the queued switch on", async () => {
+    const { pendingWrites } = setupQueuedServer({
+      ...USED_FOR,
+      "anthropic:max": {
+        stepOpen: false,
+        rows: [
+          wire("chat", true, "in_your_plan"),
+          wire("pdf-reading", false, "in_your_plan"),
+        ],
+      },
+    });
+    render(<ProvidersSection />);
+    await waitFor(() => expect(calls("providers.usedFor").length).toBeGreaterThanOrEqual(3));
+    const claudePanel = await openAccount("anthropic:max");
+
+    fireEvent.click(within(claudePanel).getByRole("switch", { name: /^Chat:/ }));
+    await waitFor(() => expect(pendingWrites).toHaveLength(1));
+
+    fireEvent.click(within(claudePanel).getByRole("switch", { name: /^Reading PDFs:/ }));
+    expect(within(claudePanel).getByRole("switch", { name: /^Reading PDFs:/ })).toHaveAttribute("aria-checked", "true");
+
+    // First write is refused -> error toast shown, chat reverts to true, queued pdf-reading still runs and saves!
+    pendingWrites[0].finish({ ok: false, error: "chat cannot be disabled" });
+    await waitFor(() => expect(pendingWrites).toHaveLength(2));
+    expect(state.toast.error).toHaveBeenCalledWith("Couldn't save that: chat cannot be disabled");
+    expect(within(panel("anthropic:max")!).getByRole("switch", { name: /^Chat:/ })).toHaveAttribute("aria-checked", "true");
+    expect(within(panel("anthropic:max")!).getByRole("switch", { name: /^Reading PDFs:/ })).toHaveAttribute("aria-checked", "true");
+
+    pendingWrites[1].finish({ ok: true });
+    await waitFor(() =>
+      expect(within(panel("anthropic:max")!).getByRole("switch", { name: /^Reading PDFs:/ })).toHaveAttribute("aria-checked", "true"),
+    );
+  });
+
+  it("keeps saving a queued click for the original account after closing its window or opening another account", async () => {
+    const { pendingWrites } = setupQueuedServer({
+      ...USED_FOR,
+      "anthropic:max": {
+        stepOpen: false,
+        rows: [
+          wire("chat", true, "in_your_plan"),
+          wire("pdf-reading", false, "in_your_plan"),
+        ],
+      },
+    });
+    render(<ProvidersSection />);
+    await waitFor(() => expect(calls("providers.usedFor").length).toBeGreaterThanOrEqual(3));
+    const claudePanel = await openAccount("anthropic:max");
+
+    fireEvent.click(within(claudePanel).getByRole("switch", { name: /^Chat:/ }));
+    await waitFor(() => expect(pendingWrites).toHaveLength(1));
+    fireEvent.click(within(claudePanel).getByRole("switch", { name: /^Reading PDFs:/ }));
+
+    // Close the account window and open another account while the first save is still in flight.
+    fireEvent.click(document.querySelector("[data-test-modal-close]") as HTMLElement);
+    await waitFor(() => expect(panel("anthropic:max")).toBeNull());
+    await openAccount("openai-codex:plus");
+
+    // Release first write -> second write must still save to anthropic:max, never openai-codex:plus.
+    pendingWrites[0].finish({ ok: true });
+    await waitFor(() => expect(pendingWrites).toHaveLength(2));
+    expect(pendingWrites[1]).toMatchObject({ profileId: "anthropic:max", kind: "pdf-reading", place: "routable" });
+    pendingWrites[1].finish({ ok: true });
+    await waitFor(() =>
+      expect(calls("providers.setAccountPlace")).toEqual([
+        { profileId: "anthropic:max", kind: "chat", place: "not_routable" },
+        { profileId: "anthropic:max", kind: "pdf-reading", place: "routable", shown: "not_asked" },
+      ]),
+    );
+  });
+
+  it("never saves a billable click when its question is answered no or closed, and still saves the next click", async () => {
+    const { pendingWrites } = setupQueuedServer(USED_FOR);
+    render(<ProvidersSection />);
+    await waitFor(() => expect(calls("providers.usedFor").length).toBeGreaterThanOrEqual(3));
+    const keyPanel = await openAccount("openai:default");
+
+    // Start one save (turning Spoken replies off does not bill).
+    fireEvent.click(within(keyPanel).getByRole("switch", { name: /^Spoken replies:/ }));
+    await waitFor(() => expect(pendingWrites).toHaveLength(1));
+
+    // Click billable Chat ON while Spoken replies is saving -> asks first, does NOT enqueue yet.
+    fireEvent.click(within(keyPanel).getByRole("switch", { name: /^Chat:/ }));
+    const dialog = await screen.findByRole("alertdialog");
+    // Answer no -> Chat stays off and is never saved.
+    fireEvent.click(within(dialog).getByRole("button", { name: "Keep it for when I pick it" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(within(keyPanel).getByRole("switch", { name: /^Chat:/ })).toHaveAttribute("aria-checked", "false");
+
+    // Next click (Memory search off) queues and saves cleanly after Spoken replies.
+    fireEvent.click(within(keyPanel).getByRole("switch", { name: /^Memory search:/ }));
+    pendingWrites[0].finish({ ok: true });
+    await waitFor(() => expect(pendingWrites).toHaveLength(2));
+    expect(pendingWrites[1]).toMatchObject({ profileId: "openai:default", kind: "embedding", place: "not_routable" });
+    pendingWrites[1].finish({ ok: true });
+
+    await waitFor(() =>
+      expect(calls("providers.setAccountPlace")).toEqual([
+        { profileId: "openai:default", kind: "spoken-replies", place: "not_routable" },
+        { profileId: "openai:default", kind: "embedding", place: "not_routable" },
+      ]),
+    );
+  });
+
+  it("saves nothing for a billable click if the account window closes while its confirmation question is open", async () => {
+    const { pendingWrites } = setupQueuedServer(USED_FOR);
+    render(<ProvidersSection />);
+    await waitFor(() => expect(calls("providers.usedFor").length).toBeGreaterThanOrEqual(3));
+    const keyPanel = await openAccount("openai:default");
+
+    // Start a non-billable save, then open the billing question for Chat.
+    fireEvent.click(within(keyPanel).getByRole("switch", { name: /^Spoken replies:/ }));
+    await waitFor(() => expect(pendingWrites).toHaveLength(1));
+    fireEvent.click(within(keyPanel).getByRole("switch", { name: /^Chat:/ }));
+    await screen.findByRole("alertdialog");
+
+    // Close the account window while the billing dialog is still open.
+    fireEvent.click(document.querySelector("[data-test-modal-close]") as HTMLElement);
+    await waitFor(() => expect(panel("openai:default")).toBeNull());
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+
+    // Finish the already-started write -> nothing is ever saved for Chat.
+    pendingWrites[0].finish({ ok: true });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(calls("providers.setAccountPlace")).toEqual([
+      { profileId: "openai:default", kind: "spoken-replies", place: "not_routable" },
+    ]);
+  });
+
+  it("freezes the paid-extra Allow list when its question opens so a row switched off during save does not join it", async () => {
+    const { pendingWrites } = setupQueuedServer({
+      ...USED_FOR,
+      "anthropic:max": {
+        stepOpen: false,
+        rows: [
+          wire("chat", false, "plan_can_cost_extra", { canBill: true }),
+          wire("image-generation", true, "plan_can_cost_extra", { canBill: true }),
+        ],
+      },
+    });
+    render(<ProvidersSection />);
+    await waitFor(() => expect(calls("providers.usedFor").length).toBeGreaterThanOrEqual(3));
+    const claudePanel = await openAccount("anthropic:max");
+
+    // Switch Making images off, then open the Allow question while that save is still in flight.
+    fireEvent.click(within(claudePanel).getByRole("switch", { name: /^Making images:/, hidden: true }));
+    await waitFor(() => expect(pendingWrites).toHaveLength(1));
+
+    const readsBefore = calls("providers.usedFor").length;
+    fireEvent.click(claudePanel.querySelector('[data-paid-extra-allow="anthropic:max"]') as HTMLElement);
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toContain("Chat, on Claude");
+    expect(dialog.textContent).not.toContain("Making images");
+
+    // Finish the Making images off-save so its read-back marks Making images held.
+    pendingWrites[0].finish({ ok: true });
+    await waitFor(() => expect(calls("providers.usedFor").length).toBeGreaterThanOrEqual(readsBefore + 1));
+
+    // The open dialog keeps the exact list from when it opened and confirming saves only Chat.
+    const openDialog = screen.getByRole("alertdialog");
+    expect(openDialog.textContent).toContain("Chat, on Claude");
+    expect(openDialog.textContent).not.toContain("Making images");
+
+    fireEvent.click(within(openDialog).getByRole("button", { name: "Allow" }));
+    await waitFor(() => expect(pendingWrites).toHaveLength(2));
+    pendingWrites[1].finish({ ok: true });
+    await waitFor(() => expect(calls("providers.usedFor").length).toBeGreaterThanOrEqual(readsBefore + 2));
+
+    expect(calls("providers.setAccountPlace")).toEqual([
+      { profileId: "anthropic:max", kind: "image-generation", place: "not_routable" },
+      { profileId: "anthropic:max", kind: "chat", place: "routable", shown: "plan_can_cost_extra" },
+    ]);
+    expect(within(claudePanel).getByRole("switch", { name: /^Chat:/ })).toHaveAttribute("aria-checked", "true");
+    expect(within(claudePanel).getByRole("switch", { name: /^Making images:/ })).toHaveAttribute("aria-checked", "false");
+  });
+
+  it("skips a use in the frozen paid-extra Allow list if it no longer needs allowing when confirmed", async () => {
+    const { live, pendingWrites } = setupQueuedServer({
+      ...USED_FOR,
+      "anthropic:max": {
+        stepOpen: false,
+        rows: [
+          wire("chat", false, "plan_can_cost_extra", { canBill: true }),
+          wire("image-generation", false, "plan_can_cost_extra", { canBill: true }),
+          wire("pdf-reading", true, "in_your_plan"),
+        ],
+      },
+    });
+    render(<ProvidersSection />);
+    await waitFor(() => expect(calls("providers.usedFor").length).toBeGreaterThanOrEqual(3));
+    const claudePanel = await openAccount("anthropic:max");
+
+    fireEvent.click(within(claudePanel).getByRole("switch", { name: /^Reading PDFs:/ }));
+    await waitFor(() => expect(pendingWrites).toHaveLength(1));
+
+    const readsBefore = calls("providers.usedFor").length;
+    fireEvent.click(claudePanel.querySelector('[data-paid-extra-allow="anthropic:max"]') as HTMLElement);
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toContain("Chat and Making images, on Claude");
+
+    // While the dialog is open, Chat becomes allowed on the server before the read-back arrives.
+    live["anthropic:max"].rows = live["anthropic:max"].rows.map((r) =>
+      r.kind === "chat" ? { ...r, place: "routable", routable: true } : r,
+    );
+    pendingWrites[0].finish({ ok: true });
+    await waitFor(() => expect(calls("providers.usedFor").length).toBeGreaterThanOrEqual(readsBefore + 1));
+
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Allow" }));
+    await waitFor(() => expect(pendingWrites).toHaveLength(2));
+    pendingWrites[1].finish({ ok: true });
+    await waitFor(() => expect(calls("providers.usedFor").length).toBeGreaterThanOrEqual(readsBefore + 2));
+
+    expect(calls("providers.setAccountPlace")).toEqual([
+      { profileId: "anthropic:max", kind: "pdf-reading", place: "not_routable" },
+      { profileId: "anthropic:max", kind: "image-generation", place: "routable", shown: "plan_can_cost_extra" },
+    ]);
+  });
+
+  it("keeps a use named in the paid-extra Allow question off if it is switched off before confirming", async () => {
+    const { live, pendingWrites } = setupQueuedServer({
+      ...USED_FOR,
+      "anthropic:max": {
+        stepOpen: false,
+        rows: [
+          wire("chat", false, "plan_can_cost_extra", { canBill: true }),
+          wire("image-generation", false, "plan_can_cost_extra", { canBill: true }),
+          wire("pdf-reading", true, "in_your_plan"),
+        ],
+      },
+    });
+    render(<ProvidersSection />);
+    await waitFor(() => expect(calls("providers.usedFor").length).toBeGreaterThanOrEqual(3));
+    const claudePanel = await openAccount("anthropic:max");
+
+    fireEvent.click(within(claudePanel).getByRole("switch", { name: /^Reading PDFs:/ }));
+    await waitFor(() => expect(pendingWrites).toHaveLength(1));
+
+    const readsBefore = calls("providers.usedFor").length;
+    fireEvent.click(claudePanel.querySelector('[data-paid-extra-allow="anthropic:max"]') as HTMLElement);
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toContain("Chat and Making images, on Claude");
+
+    // A read-back arrives with Making images enabled, and the person switches Making images off before confirming Allow.
+    live["anthropic:max"].rows = live["anthropic:max"].rows.map((r) =>
+      r.kind === "image-generation" ? { ...r, place: "routable", routable: true } : r,
+    );
+    pendingWrites[0].finish({ ok: true });
+    await waitFor(() => expect(calls("providers.usedFor").length).toBeGreaterThanOrEqual(readsBefore + 1));
+
+    fireEvent.click(within(claudePanel).getByRole("switch", { name: /^Making images:/, hidden: true }));
+    await waitFor(() => expect(pendingWrites).toHaveLength(2));
+    pendingWrites[1].finish({ ok: true });
+    await waitFor(() => expect(calls("providers.usedFor").length).toBeGreaterThanOrEqual(readsBefore + 2));
+
+    // Confirming the still-open Allow dialog saves only Chat and leaves Making images off.
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Allow" }));
+    await waitFor(() => expect(pendingWrites).toHaveLength(3));
+    pendingWrites[2].finish({ ok: true });
+    await waitFor(() => expect(calls("providers.usedFor").length).toBeGreaterThanOrEqual(readsBefore + 3));
+
+    expect(calls("providers.setAccountPlace")).toEqual([
+      { profileId: "anthropic:max", kind: "pdf-reading", place: "not_routable" },
+      { profileId: "anthropic:max", kind: "image-generation", place: "not_routable" },
+      { profileId: "anthropic:max", kind: "chat", place: "routable", shown: "plan_can_cost_extra" },
+    ]);
+    expect(within(claudePanel).getByRole("switch", { name: /^Chat:/ })).toHaveAttribute("aria-checked", "true");
+    expect(within(claudePanel).getByRole("switch", { name: /^Making images:/ })).toHaveAttribute("aria-checked", "false");
+  });
+
+  it("honours Allow over an off-click queued before the question opened by cancelling the waiting off", async () => {
+    const { pendingWrites } = setupQueuedServer({
+      ...USED_FOR,
+      "anthropic:max": {
+        stepOpen: false,
+        rows: [wire("image-generation", false, "plan_can_cost_extra", { canBill: true })],
+      },
+    });
+    render(<ProvidersSection />);
+    await waitFor(() => expect(calls("providers.usedFor").length).toBeGreaterThanOrEqual(3));
+    const claudePanel = await openAccount("anthropic:max");
+
+    // 1. Switch Making images on and confirm -> save is in flight.
+    fireEvent.click(within(claudePanel).getByRole("switch", { name: /^Making images:/ }));
+    const firstDialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(firstDialog).getByRole("button", { name: "Allow" }));
+    await waitFor(() => expect(pendingWrites).toHaveLength(1));
+    expect(pendingWrites[0]).toMatchObject({ kind: "image-generation", place: "routable" });
+
+    // 2. Switch Making images off again while the on-save is still running -> off waits in the queue.
+    fireEvent.click(within(claudePanel).getByRole("switch", { name: /^Making images:/ }));
+    expect(within(claudePanel).getByRole("switch", { name: /^Making images:/ })).toHaveAttribute("aria-checked", "false");
+
+    // 3. Click Allow -> question names Making images (the off came before the question).
+    const readsBefore = calls("providers.usedFor").length;
+    fireEvent.click(claudePanel.querySelector('[data-paid-extra-allow="anthropic:max"]') as HTMLElement);
+    const allowDialog = await screen.findByRole("alertdialog");
+    expect(allowDialog.textContent).toContain("Making images, on Claude");
+
+    // 4. Confirm Allow while the off is still waiting -> cancels the waiting off and keeps the running on.
+    fireEvent.click(within(allowDialog).getByRole("button", { name: "Allow" }));
+    expect(within(claudePanel).getByRole("switch", { name: /^Making images:/ })).toHaveAttribute("aria-checked", "true");
+
+    // Finish the running on-save; no off-save runs afterwards and Making images stays on.
+    pendingWrites[0].finish({ ok: true });
+    await waitFor(() => expect(calls("providers.usedFor").length).toBeGreaterThanOrEqual(readsBefore + 1));
+    await new Promise((r) => setTimeout(r, 20));
+
+    expect(calls("providers.setAccountPlace")).toEqual([
+      { profileId: "anthropic:max", kind: "image-generation", place: "routable", shown: "plan_can_cost_extra" },
+    ]);
+    expect(within(claudePanel).getByRole("switch", { name: /^Making images:/ })).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("re-reads before sending a waiting switch-on, shows the fresh billable state, tells the person, and asks on the next click", async () => {
+    let preSendChangedToBillable = false;
+    const { pendingWrites } = setupQueuedServer(
+      {
+        ...USED_FOR,
+        "anthropic:max": {
+          stepOpen: false,
+          rows: [
+            wire("pdf-reading", true, "in_your_plan"),
+            wire("image-generation", false, "in_your_plan", { canBill: false }),
+          ],
+        },
+      },
+      [CLAUDE, CHATGPT, KEY],
+      {
+        onReadUsedFor: (pid, count, liveEntry) => {
+          // Read 1: initial page load. Read 2: after pdf-reading save (still old). Read 3: pre-send check sees paid extra!
+          if (pid === "anthropic:max" && count >= 3) {
+            preSendChangedToBillable = true;
+            return {
+              ok: true,
+              payload: {
+                ok: true,
+                profileId: pid,
+                stepOpen: false,
+                rows: liveEntry.rows.map((r) =>
+                  r.kind === "image-generation"
+                    ? wire("image-generation", false, "plan_can_cost_extra", { canBill: true })
+                    : r,
+                ),
+              },
+            };
+          }
+          return undefined;
+        },
+      },
+    );
+    render(<ProvidersSection />);
+    await waitFor(() => expect(calls("providers.usedFor").length).toBeGreaterThanOrEqual(3));
+    const claudePanel = await openAccount("anthropic:max");
+
+    fireEvent.click(within(claudePanel).getByRole("switch", { name: /^Reading PDFs:/ }));
+    await waitFor(() => expect(pendingWrites).toHaveLength(1));
+
+    // Making images is queued without a dialog because the page currently says it cannot bill.
+    fireEvent.click(within(claudePanel).getByRole("switch", { name: /^Making images:/ }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+
+    // Finish write 1 -> pre-send check sees Making images can bill now -> does NOT save, updates row, tells the person.
+    pendingWrites[0].finish({ ok: true });
+    await waitFor(() =>
+      expect(state.toast.error).toHaveBeenCalledWith(
+        "Making images on Claude can add to a bill now, so this wasn't switched on. Switch it on again to allow it.",
+      ),
+    );
+    expect(preSendChangedToBillable).toBe(true);
+    expect(calls("providers.setAccountPlace")).toEqual([
+      { profileId: "anthropic:max", kind: "pdf-reading", place: "not_routable" },
+    ]);
+    expect(within(claudePanel).getByRole("switch", { name: /^Making images:/ })).toHaveAttribute("aria-checked", "false");
+    expect(
+      within(claudePanel.querySelector('[data-used-for-kind="image-generation"]') as HTMLElement).getByText(
+        "Plan, can cost extra",
+      ),
+    ).toBeInTheDocument();
+
+    // Clicking Making images again now opens the billing confirmation question.
+    fireEvent.click(within(claudePanel).getByRole("switch", { name: /^Making images:/ }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toContain("Making images, on Claude");
+  });
+
+  it("keeps the rows and switch off with a notice when the pre-send check fails for a waiting switch-on", async () => {
+    const { pendingWrites } = setupQueuedServer(
+      {
+        ...USED_FOR,
+        "anthropic:max": {
+          stepOpen: false,
+          rows: [
+            wire("pdf-reading", true, "in_your_plan"),
+            wire("image-generation", false, "in_your_plan", { canBill: false }),
+          ],
+        },
+      },
+      [CLAUDE, CHATGPT, KEY],
+      {
+        onReadUsedFor: (pid, count) => {
+          if (pid === "anthropic:max" && count === 3) {
+            return { ok: false, error: { message: "gateway timeout" } };
+          }
+          return undefined;
+        },
+      },
+    );
+    render(<ProvidersSection />);
+    await waitFor(() => expect(calls("providers.usedFor").length).toBeGreaterThanOrEqual(3));
+    const claudePanel = await openAccount("anthropic:max");
+
+    fireEvent.click(within(claudePanel).getByRole("switch", { name: /^Reading PDFs:/ }));
+    await waitFor(() => expect(pendingWrites).toHaveLength(1));
+    fireEvent.click(within(claudePanel).getByRole("switch", { name: /^Making images:/ }));
+
+    pendingWrites[0].finish({ ok: true });
+    await waitFor(() =>
+      expect(state.toast.error).toHaveBeenCalledWith(
+        "Couldn't check whether making images on Claude can add to a bill, so this wasn't switched on. Try again.",
+      ),
+    );
+    expect(calls("providers.setAccountPlace")).toEqual([
+      { profileId: "anthropic:max", kind: "pdf-reading", place: "not_routable" },
+    ]);
+    // Rows stay visible and Making images shows off (as last confirmed).
+    expect(within(claudePanel).getByRole("switch", { name: /^Making images:/ })).toHaveAttribute("aria-checked", "false");
+    expect(within(claudePanel).getByRole("switch", { name: /^Reading PDFs:/ })).toHaveAttribute("aria-checked", "false");
+  });
+
+  it("skips saving with no notice when the pre-send check finds the use already on", async () => {
+    const { pendingWrites } = setupQueuedServer(
+      {
+        ...USED_FOR,
+        "anthropic:max": {
+          stepOpen: false,
+          rows: [
+            wire("pdf-reading", true, "in_your_plan"),
+            wire("image-generation", false, "in_your_plan", { canBill: false }),
+          ],
+        },
+      },
+      [CLAUDE, CHATGPT, KEY],
+      {
+        onReadUsedFor: (pid, count, liveEntry) => {
+          if (pid === "anthropic:max" && count >= 3) {
+            return {
+              ok: true,
+              payload: {
+                ok: true,
+                profileId: pid,
+                stepOpen: false,
+                rows: liveEntry.rows.map((r) =>
+                  r.kind === "image-generation" ? wire("image-generation", true, "in_your_plan") : r,
+                ),
+              },
+            };
+          }
+          return undefined;
+        },
+      },
+    );
+    render(<ProvidersSection />);
+    await waitFor(() => expect(calls("providers.usedFor").length).toBeGreaterThanOrEqual(3));
+    const claudePanel = await openAccount("anthropic:max");
+
+    fireEvent.click(within(claudePanel).getByRole("switch", { name: /^Reading PDFs:/ }));
+    await waitFor(() => expect(pendingWrites).toHaveLength(1));
+    fireEvent.click(within(claudePanel).getByRole("switch", { name: /^Making images:/ }));
+
+    const readsBefore = calls("providers.usedFor").length;
+    pendingWrites[0].finish({ ok: true });
+    await waitFor(() => expect(calls("providers.usedFor").length).toBeGreaterThanOrEqual(readsBefore + 2));
+    await new Promise((r) => setTimeout(r, 20));
+
+    expect(calls("providers.setAccountPlace")).toEqual([
+      { profileId: "anthropic:max", kind: "pdf-reading", place: "not_routable" },
+    ]);
+    expect(state.toast.error).not.toHaveBeenCalled();
+    expect(within(claudePanel).getByRole("switch", { name: /^Making images:/ })).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("treats a use missing from the pre-send check as a failed check without saving", async () => {
+    const { pendingWrites } = setupQueuedServer(
+      {
+        ...USED_FOR,
+        "anthropic:max": {
+          stepOpen: false,
+          rows: [
+            wire("pdf-reading", true, "in_your_plan"),
+            wire("image-generation", false, "in_your_plan", { canBill: false }),
+          ],
+        },
+      },
+      [CLAUDE, CHATGPT, KEY],
+      {
+        onReadUsedFor: (pid, count, liveEntry) => {
+          if (pid === "anthropic:max" && count === 3) {
+            return {
+              ok: true,
+              payload: {
+                ok: true,
+                profileId: pid,
+                stepOpen: false,
+                rows: liveEntry.rows.filter((r) => r.kind !== "image-generation"),
+              },
+            };
+          }
+          return undefined;
+        },
+      },
+    );
+    render(<ProvidersSection />);
+    await waitFor(() => expect(calls("providers.usedFor").length).toBeGreaterThanOrEqual(3));
+    const claudePanel = await openAccount("anthropic:max");
+
+    fireEvent.click(within(claudePanel).getByRole("switch", { name: /^Reading PDFs:/ }));
+    await waitFor(() => expect(pendingWrites).toHaveLength(1));
+    fireEvent.click(within(claudePanel).getByRole("switch", { name: /^Making images:/ }));
+
+    pendingWrites[0].finish({ ok: true });
+    await waitFor(() =>
+      expect(state.toast.error).toHaveBeenCalledWith(
+        "Couldn't check whether making images on Claude can add to a bill, so this wasn't switched on. Try again.",
+      ),
+    );
+    expect(calls("providers.setAccountPlace")).toEqual([
+      { profileId: "anthropic:max", kind: "pdf-reading", place: "not_routable" },
+    ]);
+    expect(within(claudePanel).getByRole("switch", { name: /^Making images:/ })).toHaveAttribute("aria-checked", "false");
+  });
+
+  it("sends a waiting switch-off directly without a pre-send read", async () => {
+    let claudeReads = 0;
+    const { pendingWrites } = setupQueuedServer(
+      {
+        ...USED_FOR,
+        "anthropic:max": {
+          stepOpen: false,
+          rows: [
+            wire("chat", true, "in_your_plan"),
+            wire("pdf-reading", true, "in_your_plan"),
+          ],
+        },
+      },
+      [CLAUDE, CHATGPT, KEY],
+      {
+        onReadUsedFor: (pid, count) => {
+          if (pid === "anthropic:max") claudeReads = count;
+          return undefined;
+        },
+      },
+    );
+    render(<ProvidersSection />);
+    await waitFor(() => expect(calls("providers.usedFor").length).toBeGreaterThanOrEqual(3));
+    const claudePanel = await openAccount("anthropic:max");
+
+    fireEvent.click(within(claudePanel).getByRole("switch", { name: /^Chat:/ }));
+    await waitFor(() => expect(pendingWrites).toHaveLength(1));
+    fireEvent.click(within(claudePanel).getByRole("switch", { name: /^Reading PDFs:/ }));
+
+    // Finish write 1 -> write 1 does 1 read-back (count=2), then write 2 starts immediately with NO pre-send read.
+    pendingWrites[0].finish({ ok: true });
+    await waitFor(() => expect(pendingWrites).toHaveLength(2));
+    expect(pendingWrites[1]).toMatchObject({ profileId: "anthropic:max", kind: "pdf-reading", place: "not_routable" });
+    expect(claudeReads).toBe(2);
+
+    pendingWrites[1].finish({ ok: true });
+    await waitFor(() =>
+      expect(calls("providers.setAccountPlace")).toEqual([
+        { profileId: "anthropic:max", kind: "chat", place: "not_routable" },
+        { profileId: "anthropic:max", kind: "pdf-reading", place: "not_routable" },
+      ]),
+    );
+  });
+
+  it("keeps a switch-off after a queued switch-on even when the page row still shows off", async () => {
+    const { pendingWrites } = setupQueuedServer({
+      ...USED_FOR,
+      "anthropic:max": {
+        stepOpen: false,
+        rows: [
+          wire("pdf-reading", true, "in_your_plan"),
+          wire("chat", false, "in_your_plan"),
+        ],
+      },
+    });
+    render(<ProvidersSection />);
+    await waitFor(() => expect(calls("providers.usedFor").length).toBeGreaterThanOrEqual(3));
+    const claudePanel = await openAccount("anthropic:max");
+
+    fireEvent.click(within(claudePanel).getByRole("switch", { name: /^Reading PDFs:/ }));
+    await waitFor(() => expect(pendingWrites).toHaveLength(1));
+
+    // Switch Chat on (queued), then switch Chat off while its page row still says off -> switch-off still sends.
+    fireEvent.click(within(claudePanel).getByRole("switch", { name: /^Chat:/ }));
+    fireEvent.click(within(claudePanel).getByRole("switch", { name: /^Chat:/ }));
+
+    pendingWrites[0].finish({ ok: true });
+    await waitFor(() => expect(pendingWrites).toHaveLength(2));
+    expect(pendingWrites[1]).toMatchObject({ profileId: "anthropic:max", kind: "chat", place: "not_routable" });
+    pendingWrites[1].finish({ ok: true });
+    await waitFor(() =>
+      expect(calls("providers.setAccountPlace")).toEqual([
+        { profileId: "anthropic:max", kind: "pdf-reading", place: "not_routable" },
+        { profileId: "anthropic:max", kind: "chat", place: "not_routable" },
+      ]),
+    );
+  });
+
+  it("uses the waiting choice in paid-extra Allow when an earlier switch-on finishes while a switch-off still waits", async () => {
+    const { pendingWrites } = setupQueuedServer({
+      ...USED_FOR,
+      "anthropic:max": {
+        stepOpen: false,
+        rows: [
+          wire("image-generation", false, "plan_can_cost_extra", { canBill: true }),
+          wire("pdf-reading", true, "in_your_plan"),
+        ],
+      },
+    });
+    render(<ProvidersSection />);
+    await waitFor(() => expect(calls("providers.usedFor").length).toBeGreaterThanOrEqual(3));
+    const claudePanel = await openAccount("anthropic:max");
+
+    // 1. Switch Making images on (confirmed) -> write 1 in flight.
+    fireEvent.click(within(claudePanel).getByRole("switch", { name: /^Making images:/ }));
+    const firstDialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(firstDialog).getByRole("button", { name: "Allow" }));
+    await waitFor(() => expect(pendingWrites).toHaveLength(1));
+
+    // 2. Queue Reading PDFs off, then Making images off behind it.
+    fireEvent.click(within(claudePanel).getByRole("switch", { name: /^Reading PDFs:/ }));
+    fireEvent.click(within(claudePanel).getByRole("switch", { name: /^Making images:/ }));
+
+    // 3. Open Allow -> names Making images.
+    const readsBefore = calls("providers.usedFor").length;
+    fireEvent.click(claudePanel.querySelector('[data-paid-extra-allow="anthropic:max"]') as HTMLElement);
+    const allowDialog = await screen.findByRole("alertdialog");
+    expect(allowDialog.textContent).toContain("Making images, on Claude");
+
+    // 4. Write 1 (Making images on) finishes while the dialog is open: row now says on, while Making images off still waits behind Reading PDFs.
+    pendingWrites[0].finish({ ok: true });
+    await waitFor(() => expect(pendingWrites).toHaveLength(2));
+    expect(pendingWrites[1]).toMatchObject({ kind: "pdf-reading", place: "not_routable" });
+    await waitFor(() => expect(calls("providers.usedFor").length).toBeGreaterThanOrEqual(readsBefore + 1));
+
+    // 5. Confirm Allow -> cancels the waiting Making images off so Making images ends on.
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Allow" }));
+    pendingWrites[1].finish({ ok: true });
+    await waitFor(() => expect(calls("providers.usedFor").length).toBeGreaterThanOrEqual(readsBefore + 2));
+    await new Promise((r) => setTimeout(r, 20));
+
+    expect(calls("providers.setAccountPlace")).toEqual([
+      { profileId: "anthropic:max", kind: "image-generation", place: "routable", shown: "plan_can_cost_extra" },
+      { profileId: "anthropic:max", kind: "pdf-reading", place: "not_routable" },
+    ]);
+    expect(within(claudePanel).getByRole("switch", { name: /^Making images:/ })).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("shows the fresh pre-send billable row and asks on the next click after closing and reopening the account window", async () => {
+    const { pendingWrites } = setupQueuedServer(
+      {
+        ...USED_FOR,
+        "anthropic:max": {
+          stepOpen: false,
+          rows: [
+            wire("pdf-reading", true, "in_your_plan"),
+            wire("image-generation", false, "in_your_plan", { canBill: false }),
+          ],
+        },
+      },
+      [CLAUDE, CHATGPT, KEY],
+      {
+        onReadUsedFor: (pid, count, liveEntry) => {
+          // Read 1: initial page load. Read 2: after pdf-reading save (still old). Read 3: pre-send check sees paid extra!
+          if (pid === "anthropic:max" && count >= 3) {
+            return {
+              ok: true,
+              payload: {
+                ok: true,
+                profileId: pid,
+                stepOpen: false,
+                rows: liveEntry.rows.map((r) =>
+                  r.kind === "image-generation"
+                    ? wire("image-generation", false, "plan_can_cost_extra", { canBill: true })
+                    : r,
+                ),
+              },
+            };
+          }
+          return undefined;
+        },
+      },
+    );
+    render(<ProvidersSection />);
+    await waitFor(() => expect(calls("providers.usedFor").length).toBeGreaterThanOrEqual(3));
+    const claudePanel = await openAccount("anthropic:max");
+
+    fireEvent.click(within(claudePanel).getByRole("switch", { name: /^Reading PDFs:/ }));
+    await waitFor(() => expect(pendingWrites).toHaveLength(1));
+    fireEvent.click(within(claudePanel).getByRole("switch", { name: /^Making images:/ }));
+
+    // Close the account window while the first save is still in flight.
+    fireEvent.click(document.querySelector("[data-test-modal-close]") as HTMLElement);
+    await waitFor(() => expect(panel("anthropic:max")).toBeNull());
+
+    // Finish write 1 -> page gets write 1's read-back, then pre-send check finds Making images can bill now.
+    pendingWrites[0].finish({ ok: true });
+    await waitFor(() =>
+      expect(state.toast.error).toHaveBeenCalledWith(
+        "Making images on Claude can add to a bill now, so this wasn't switched on. Switch it on again to allow it.",
+      ),
+    );
+    expect(calls("providers.setAccountPlace")).toEqual([
+      { profileId: "anthropic:max", kind: "pdf-reading", place: "not_routable" },
+    ]);
+
+    // Reopen Claude -> shows the fresh billable row immediately and the very next click asks the billing question.
+    const reopened = await openAccount("anthropic:max");
+    expect(within(reopened).getByRole("switch", { name: /^Making images:/ })).toHaveAttribute("aria-checked", "false");
+    expect(
+      within(reopened.querySelector('[data-used-for-kind="image-generation"]') as HTMLElement).getByText(
+        "Plan, can cost extra",
+      ),
+    ).toBeInTheDocument();
+
+    state.toast.error.mockClear();
+    fireEvent.click(within(reopened).getByRole("switch", { name: /^Making images:/ }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toContain("Making images, on Claude");
+    expect(state.toast.error).not.toHaveBeenCalled();
+  });
+
+  it("shows the use as on when reopening the account window after a pre-send check found it already on", async () => {
+    const { pendingWrites } = setupQueuedServer(
+      {
+        ...USED_FOR,
+        "anthropic:max": {
+          stepOpen: false,
+          rows: [
+            wire("pdf-reading", true, "in_your_plan"),
+            wire("image-generation", false, "in_your_plan", { canBill: false }),
+          ],
+        },
+      },
+      [CLAUDE, CHATGPT, KEY],
+      {
+        onReadUsedFor: (pid, count, liveEntry) => {
+          if (pid === "anthropic:max" && count >= 3) {
+            return {
+              ok: true,
+              payload: {
+                ok: true,
+                profileId: pid,
+                stepOpen: false,
+                rows: liveEntry.rows.map((r) =>
+                  r.kind === "image-generation" ? wire("image-generation", true, "in_your_plan") : r,
+                ),
+              },
+            };
+          }
+          return undefined;
+        },
+      },
+    );
+    render(<ProvidersSection />);
+    await waitFor(() => expect(calls("providers.usedFor").length).toBeGreaterThanOrEqual(3));
+    const claudePanel = await openAccount("anthropic:max");
+
+    fireEvent.click(within(claudePanel).getByRole("switch", { name: /^Reading PDFs:/ }));
+    await waitFor(() => expect(pendingWrites).toHaveLength(1));
+    fireEvent.click(within(claudePanel).getByRole("switch", { name: /^Making images:/ }));
+
+    fireEvent.click(document.querySelector("[data-test-modal-close]") as HTMLElement);
+    await waitFor(() => expect(panel("anthropic:max")).toBeNull());
+
+    const readsBefore = calls("providers.usedFor").length;
+    pendingWrites[0].finish({ ok: true });
+    await waitFor(() => expect(calls("providers.usedFor").length).toBeGreaterThanOrEqual(readsBefore + 2));
+    await new Promise((r) => setTimeout(r, 20));
+
+    const reopened = await openAccount("anthropic:max");
+    expect(within(reopened).getByRole("switch", { name: /^Making images:/ })).toHaveAttribute("aria-checked", "true");
+    expect(state.toast.error).not.toHaveBeenCalled();
+  });
+
+  it("shows the fresh pre-send billable row and asks on the next click when another account was opened in between", async () => {
+    const { pendingWrites } = setupQueuedServer(
+      {
+        ...USED_FOR,
+        "anthropic:max": {
+          stepOpen: false,
+          rows: [
+            wire("pdf-reading", true, "in_your_plan"),
+            wire("image-generation", false, "in_your_plan", { canBill: false }),
+          ],
+        },
+      },
+      [CLAUDE, CHATGPT, KEY],
+      {
+        onReadUsedFor: (pid, count, liveEntry) => {
+          if (pid === "anthropic:max" && count >= 3) {
+            return {
+              ok: true,
+              payload: {
+                ok: true,
+                profileId: pid,
+                stepOpen: false,
+                rows: liveEntry.rows.map((r) =>
+                  r.kind === "image-generation"
+                    ? wire("image-generation", false, "plan_can_cost_extra", { canBill: true })
+                    : r,
+                ),
+              },
+            };
+          }
+          return undefined;
+        },
+      },
+    );
+    render(<ProvidersSection />);
+    await waitFor(() => expect(calls("providers.usedFor").length).toBeGreaterThanOrEqual(3));
+    const claudePanel = await openAccount("anthropic:max");
+
+    fireEvent.click(within(claudePanel).getByRole("switch", { name: /^Reading PDFs:/ }));
+    await waitFor(() => expect(pendingWrites).toHaveLength(1));
+    fireEvent.click(within(claudePanel).getByRole("switch", { name: /^Making images:/ }));
+
+    // Close Claude and open ChatGPT while Claude's first save is still in flight.
+    fireEvent.click(document.querySelector("[data-test-modal-close]") as HTMLElement);
+    await waitFor(() => expect(panel("anthropic:max")).toBeNull());
+    await openAccount("openai-codex:plus");
+
+    pendingWrites[0].finish({ ok: true });
+    await waitFor(() =>
+      expect(state.toast.error).toHaveBeenCalledWith(
+        "Making images on Claude can add to a bill now, so this wasn't switched on. Switch it on again to allow it.",
+      ),
+    );
+
+    // Return to Claude -> fresh billable row is shown and the next click asks right away.
+    fireEvent.click(document.querySelector("[data-test-modal-close]") as HTMLElement);
+    await waitFor(() => expect(panel("openai-codex:plus")).toBeNull());
+    const reopened = await openAccount("anthropic:max");
+    expect(
+      within(reopened.querySelector('[data-used-for-kind="image-generation"]') as HTMLElement).getByText(
+        "Plan, can cost extra",
+      ),
+    ).toBeInTheDocument();
+
+    state.toast.error.mockClear();
+    fireEvent.click(within(reopened).getByRole("switch", { name: /^Making images:/ }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toContain("Making images, on Claude");
+    expect(state.toast.error).not.toHaveBeenCalled();
+  });
+
+  it("replaces a pre-send override when a newer page answer arrives after a save whose rows reached the page before it returned", async () => {
+    const profileId = "anthropic:sync-before-return";
+    const initialAnswer: UsedForAnswer = {
+      profileId,
+      stepOpen: false,
+      rows: [
+        { kind: "pdf-reading", place: "routable", routable: true, phrase: "in_your_plan", canBill: false },
+        { kind: "image-generation", place: "not_routable", routable: false, phrase: "in_your_plan", canBill: false },
+      ],
+    };
+    const afterSaveAnswer: UsedForAnswer = {
+      profileId,
+      stepOpen: false,
+      rows: [
+        { kind: "pdf-reading", place: "not_routable", routable: false, phrase: "in_your_plan", canBill: false },
+        { kind: "image-generation", place: "not_routable", routable: false, phrase: "in_your_plan", canBill: false },
+      ],
+    };
+    const newerPageAnswer: UsedForAnswer = {
+      profileId,
+      stepOpen: false,
+      rows: [
+        { kind: "pdf-reading", place: "routable", routable: true, phrase: "in_your_plan", canBill: false },
+        { kind: "image-generation", place: "not_routable", routable: false, phrase: "in_your_plan", canBill: false },
+      ],
+    };
+
+    state.request.mockImplementation(async (method: string) => {
+      if (method === "providers.usedFor") {
+        return {
+          ok: true,
+          payload: {
+            ok: true,
+            profileId,
+            stepOpen: false,
+            rows: [
+              wire("pdf-reading", false, "in_your_plan"),
+              wire("image-generation", false, "plan_can_cost_extra", { canBill: true }),
+            ],
+          },
+        };
+      }
+      return { ok: true, payload: {} };
+    });
+
+    const firstWriteGate = deferred<void>();
+    const switchCalls: Array<{ kind: string; place: string }> = [];
+    const { rerender } = render(
+      <UsedForSection
+        answer={initialAnswer}
+        accountName="Claude"
+        biller="Anthropic"
+        nameOf={() => undefined}
+        onSwitch={async (kind, place) => {
+          switchCalls.push({ kind, place });
+          await firstWriteGate.promise;
+          // Deliver the post-save rows to the page before the save promise returns.
+          rerender(
+            <UsedForSection
+              answer={afterSaveAnswer}
+              accountName="Claude"
+              biller="Anthropic"
+              nameOf={() => undefined}
+              onSwitch={async () => undefined}
+            />,
+          );
+        }}
+      />,
+    );
+
+    // Start write 1 (pdf-reading off), then queue write 2 (image-generation on, non-billable on screen).
+    fireEvent.click(screen.getByRole("switch", { name: /^Reading PDFs:/ }));
+    await waitFor(() => expect(switchCalls).toHaveLength(1));
+    fireEvent.click(screen.getByRole("switch", { name: /^Making images:/ }));
+
+    // Finish write 1: its rows reach the page before onSwitch returns, then write 2's pre-send check blocks.
+    firstWriteGate.resolve();
+    await waitFor(() =>
+      expect(state.toast.error).toHaveBeenCalledWith(
+        "Making images on Claude can add to a bill now, so this wasn't switched on. Switch it on again to allow it.",
+      ),
+    );
+    expect(switchCalls).toEqual([{ kind: "pdf-reading", place: "not_routable" }]);
+    expect(
+      within(document.querySelector('[data-used-for-kind="image-generation"]') as HTMLElement).getByText(
+        "Plan, can cost extra",
+      ),
+    ).toBeInTheDocument();
+
+    // A newer answer arrives from the page: it must replace the pre-send override and show its own rows.
+    rerender(
+      <UsedForSection
+        answer={newerPageAnswer}
+        accountName="Claude"
+        biller="Anthropic"
+        nameOf={() => undefined}
+        onSwitch={async () => undefined}
+      />,
+    );
+    await waitFor(() => {
+      expect(screen.getByRole("switch", { name: /^Reading PDFs:/ })).toHaveAttribute("aria-checked", "true");
+      expect(
+        within(document.querySelector('[data-used-for-kind="image-generation"]') as HTMLElement).getByText(
+          "In your plan",
+        ),
+      ).toBeInTheDocument();
+    });
+  });
+
+  it("handles runtime billing_changed refusal after not_asked with fresh answer, stand-alone message, and next click asking", async () => {
+    const { live, pendingWrites } = setupQueuedServer({
+      ...USED_FOR,
+      "anthropic:max": {
+        stepOpen: false,
+        rows: [wire("image-generation", false, "in_your_plan", { canBill: false })],
+      },
+    });
+    render(<ProvidersSection />);
+    await waitFor(() => expect(calls("providers.usedFor").length).toBeGreaterThanOrEqual(3));
+    const claudePanel = await openAccount("anthropic:max");
+
+    // Pre-send read sees in_your_plan, then runtime refuses setAccountPlace because paid extra turned on in between.
+    fireEvent.click(within(claudePanel).getByRole("switch", { name: /^Making images:/ }));
+    await waitFor(() => expect(pendingWrites).toHaveLength(1));
+    expect(pendingWrites[0]).toMatchObject({ profileId: "anthropic:max", kind: "image-generation", place: "routable", shown: "not_asked" });
+
+    live["anthropic:max"].rows = [wire("image-generation", false, "plan_can_cost_extra", { canBill: true })];
+    pendingWrites[0].finish({
+      ok: false,
+      error: "This use bills differently now, so it wasn't switched on. Reload the page and try again.",
+      details: { reason: "billing_changed", kind: "image-generation", phrase: "plan_can_cost_extra" },
+    });
+
+    await waitFor(() =>
+      expect(state.toast.error).toHaveBeenCalledWith(
+        "Making images on Claude can add to a bill now, so this wasn't switched on. Switch it on again to allow it.",
+      ),
+    );
+    expect(within(claudePanel).getByRole("switch", { name: /^Making images:/ })).toHaveAttribute("aria-checked", "false");
+
+    // Next click opens the billing dialog with Plan, can cost extra and sends shown: "plan_can_cost_extra".
+    fireEvent.click(within(claudePanel).getByRole("switch", { name: /^Making images:/ }));
+    const dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Allow" }));
+    await waitFor(() => expect(pendingWrites).toHaveLength(2));
+    expect(pendingWrites[1]).toMatchObject({
+      profileId: "anthropic:max",
+      kind: "image-generation",
+      place: "routable",
+      shown: "plan_can_cost_extra",
+    });
+    pendingWrites[1].finish({ ok: true });
+    await waitFor(() =>
+      expect(within(claudePanel).getByRole("switch", { name: /^Making images:/ })).toHaveAttribute("aria-checked", "true"),
+    );
+  });
+
+  it("handles runtime billing_changed refusal after a yes with fresh answer, stand-alone changed-terms message, and queued switch sends what the dialog showed", async () => {
+    const { live, pendingWrites } = setupQueuedServer({
+      ...USED_FOR,
+      "anthropic:max": {
+        stepOpen: false,
+        rows: [
+          wire("pdf-reading", true, "in_your_plan"),
+          wire("image-generation", false, "pay_per_use", { canBill: true }),
+        ],
+      },
+    });
+    render(<ProvidersSection />);
+    await waitFor(() => expect(calls("providers.usedFor").length).toBeGreaterThanOrEqual(3));
+    const claudePanel = await openAccount("anthropic:max");
+
+    // Start write 1 (pdf-reading off), then confirm Making images under "pay_per_use" while write 1 is in flight.
+    fireEvent.click(within(claudePanel).getByRole("switch", { name: /^Reading PDFs:/ }));
+    await waitFor(() => expect(pendingWrites).toHaveLength(1));
+
+    fireEvent.click(within(claudePanel).getByRole("switch", { name: /^Making images:/ }));
+    const firstDialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(firstDialog).getByRole("button", { name: "Use for making images" }));
+
+    // Write 1's read-back reports Making images is now plan_can_cost_extra, but the queued write MUST send what the question showed ("pay_per_use").
+    live["anthropic:max"].rows = [
+      wire("pdf-reading", false, "in_your_plan"),
+      wire("image-generation", false, "plan_can_cost_extra", { canBill: true }),
+    ];
+    pendingWrites[0].finish({ ok: true });
+    await waitFor(() => expect(pendingWrites).toHaveLength(2));
+    expect(pendingWrites[1]).toMatchObject({
+      profileId: "anthropic:max",
+      kind: "image-generation",
+      place: "routable",
+      shown: "pay_per_use",
+    });
+
+    // Runtime refuses with current phrase plan_can_cost_extra -> stand-alone message (no "Couldn't save that:").
+    pendingWrites[1].finish({
+      ok: false,
+      error: "This use bills differently now, so it wasn't switched on. Reload the page and try again.",
+      details: { reason: "billing_changed", kind: "image-generation", phrase: "plan_can_cost_extra" },
+    });
+    await waitFor(() =>
+      expect(state.toast.error).toHaveBeenCalledWith(
+        "Making images on Claude bills differently now, so this wasn't switched on. Switch it on again to see how.",
+      ),
+    );
+    expect(within(claudePanel).getByRole("switch", { name: /^Making images:/ })).toHaveAttribute("aria-checked", "false");
+
+    // Next click asks with Plan, can cost extra and sends shown: "plan_can_cost_extra".
+    fireEvent.click(within(claudePanel).getByRole("switch", { name: /^Making images:/ }));
+    const nextDialog = await screen.findByRole("alertdialog");
+    expect(nextDialog.textContent).toContain("Plan, can cost extra");
+    fireEvent.click(within(nextDialog).getByRole("button", { name: "Allow" }));
+    await waitFor(() => expect(pendingWrites).toHaveLength(3));
+    expect(pendingWrites[2]).toMatchObject({
+      profileId: "anthropic:max",
+      kind: "image-generation",
+      place: "routable",
+      shown: "plan_can_cost_extra",
+    });
+    pendingWrites[2].finish({ ok: true });
+    await waitFor(() =>
+      expect(within(claudePanel).getByRole("switch", { name: /^Making images:/ })).toHaveAttribute("aria-checked", "true"),
+    );
+  });
+
+  it("shows the runtime's newer Used for answer when reopening the account window after a use was allowed elsewhere", async () => {
+    let allowedElsewhere = false;
+    const { pendingWrites } = setupQueuedServer(
+      {
+        ...USED_FOR,
+        "anthropic:max": {
+          stepOpen: false,
+          rows: [
+            wire("pdf-reading", true, "in_your_plan"),
+            wire("image-generation", false, "in_your_plan", { canBill: false }),
+          ],
+        },
+      },
+      [CLAUDE, CHATGPT, KEY],
+      {
+        onReadUsedFor: (pid, count, liveEntry) => {
+          if (pid !== "anthropic:max") return undefined;
+          if (allowedElsewhere) {
+            return {
+              ok: true,
+              payload: {
+                ok: true,
+                profileId: pid,
+                stepOpen: false,
+                rows: liveEntry.rows.map((r) =>
+                  r.kind === "image-generation"
+                    ? wire("image-generation", true, "plan_can_cost_extra", { canBill: true })
+                    : r,
+                ),
+              },
+            };
+          }
+          if (count >= 3) {
+            return {
+              ok: true,
+              payload: {
+                ok: true,
+                profileId: pid,
+                stepOpen: false,
+                rows: liveEntry.rows.map((r) =>
+                  r.kind === "image-generation"
+                    ? wire("image-generation", false, "plan_can_cost_extra", { canBill: true })
+                    : r,
+                ),
+              },
+            };
+          }
+          return undefined;
+        },
+      },
+    );
+
+    const firstView = render(<ProvidersSection />);
+    await waitFor(() => expect(calls("providers.usedFor").length).toBeGreaterThanOrEqual(3));
+    const claudePanel = await openAccount("anthropic:max");
+
+    fireEvent.click(within(claudePanel).getByRole("switch", { name: /^Reading PDFs:/ }));
+    await waitFor(() => expect(pendingWrites).toHaveLength(1));
+    fireEvent.click(within(claudePanel).getByRole("switch", { name: /^Making images:/ }));
+
+    // Close the account window while the first save is still in flight.
+    fireEvent.click(document.querySelector("[data-test-modal-close]") as HTMLElement);
+    await waitFor(() => expect(panel("anthropic:max")).toBeNull());
+
+    // Finish write 1 -> pre-send check stops Making images because it can bill now.
+    pendingWrites[0].finish({ ok: true });
+    await waitFor(() =>
+      expect(state.toast.error).toHaveBeenCalledWith(
+        "Making images on Claude can add to a bill now, so this wasn't switched on. Switch it on again to allow it.",
+      ),
+    );
+
+    // Later, Making images is allowed on another page or tab, and the person returns to Accounts.
+    allowedElsewhere = true;
+    const readsBeforeReturn = calls("providers.usedFor").length;
+    firstView.unmount();
+    render(<ProvidersSection />);
+    await waitFor(() => expect(calls("providers.usedFor").length).toBeGreaterThanOrEqual(readsBeforeReturn + 3));
+    const reopened = await openAccount("anthropic:max");
+    expect(within(reopened).getByRole("switch", { name: /^Making images:/ })).toHaveAttribute("aria-checked", "true");
+    expect(
+      within(reopened.querySelector('[data-used-for-kind="image-generation"]') as HTMLElement).getByText(
+        "Plan, can cost extra",
+      ),
+    ).toBeInTheDocument();
   });
 });

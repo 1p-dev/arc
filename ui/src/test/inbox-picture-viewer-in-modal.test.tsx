@@ -42,7 +42,7 @@ function Card() {
   return (
     <InboxEntryCard
       card={CARD}
-      who={{ name: "Mai", avatarUrl: "https://example.test/mai.png", project: "" }}
+      who={{ name: "Mai", avatar: { id: "main", name: "Mai", identity: { avatarUrl: "https://example.test/mai.png" } }, project: "" }}
       marks={{}}
       times={{ asked: "" }}
       canDismiss={false}

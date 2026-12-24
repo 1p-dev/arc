@@ -2,7 +2,11 @@ import { useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ModelRoutingEditor } from "@/components/ModelRoutingEditor";
 import { AgentsMayAskSwitch } from "@/components/settings/AgentsMayAskSwitch";
-import { AlsoUsedAutomatically } from "@/components/settings/AlsoUsedAutomatically";
+import {
+  AlsoUsedAutomatically,
+  type SetAccountChatOptions,
+  type SetAccountChatResult,
+} from "@/components/settings/AlsoUsedAutomatically";
 import { AutoNoteField } from "@/components/settings/AutoNoteField";
 import { AutoPickToggle } from "@/components/settings/AutoPickToggle";
 import { ListScopeNote } from "@/components/settings/ListScopeNote";
@@ -14,6 +18,7 @@ import {
   chatModelKey,
   chatModelLevel,
   providerKeptOut,
+  providerLocallyKeptOut,
   usedAutomatically,
   withProviderChat,
   type ChatModelRow,
@@ -36,8 +41,12 @@ export interface AgentModelsDefaultProps {
   unavailableModels?: RoutingUnavailableModel[];
   switches: ChatSwitches;
   onSetSwitch: (modelKey: string, value: ChatModelSwitch) => Promise<boolean>;
-  /** Write a provider's accounts' place for chat; resolves true when written. */
-  onSetAccountChat?: (provider: string, on: boolean) => Promise<boolean>;
+  /** Write a provider's accounts' place for chat. */
+  onSetAccountChat?: (
+    provider: string,
+    on: boolean,
+    options?: SetAccountChatOptions,
+  ) => Promise<SetAccountChatResult>;
   /** "Agents can ask to use models outside routing", as the runtime has it; undefined until read. */
   agentsMayAsk?: boolean;
   /** Writes it; throws with the runtime's words when refused. Absent: the switch is not drawn. */
@@ -101,9 +110,10 @@ export function AgentModelsDefault(props: AgentModelsDefaultProps) {
     if (orderKeys.has(key)) return;
     const next = [...props.chain.slice(0, index), key, ...props.chain.slice(index)];
     const keptOut = providerKeptOut(model.provider, models, accounts);
-    const level = chatModelLevel(model, { keptOut, switches: props.switches, ignored });
+    const locallyKeptOut = providerLocallyKeptOut(model.provider, accounts);
+    const level = chatModelLevel(model, { keptOut, locallyKeptOut, switches: props.switches, ignored });
     if (level === "off" || usedAutomatically(level)) props.onChainChange(next);
-    else asking.run(model, level === "account" ? "always" : null, () => props.onChainChange(next));
+    else asking.run(model, keptOut ? "always" : null, () => props.onChainChange(next));
   };
 
   const orderList = () => orderRef.current?.querySelector<HTMLElement>('[data-list="routable"]') ?? null;
@@ -113,10 +123,11 @@ export function AgentModelsDefault(props: AgentModelsDefaultProps) {
   });
 
   const setAccountChat = props.onSetAccountChat
-    ? async (provider: string, on: boolean) => {
-        const ok = await props.onSetAccountChat!(provider, on);
+    ? async (provider: string, on: boolean, options?: SetAccountChatOptions) => {
+        const res = await props.onSetAccountChat!(provider, on, options);
+        const ok = typeof res === "boolean" ? res : res.ok;
         if (ok) setPlaced((prev) => ({ ...prev, on: { ...prev.on, [provider]: on } }));
-        return ok;
+        return res;
       }
     : undefined;
 

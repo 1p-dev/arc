@@ -12,7 +12,6 @@ import { InboxControls, InboxList, InboxPickOne, InboxPlainList, InboxTopBar } f
 import { useInboxSources } from "./inbox-sources-context";
 import type { InboxEntryForm, InboxEntryViewProps } from "./inbox-entry-seam";
 import { entryAction, vaultRequestIdOf, type InboxListItem } from "./inbox-items";
-import { VaultRequestDetail } from "./VaultRequestDetail";
 
 /**
  * The entry view, loaded when an entry first opens: it carries the chat's Thread and composer, which the Inbox's
@@ -33,10 +32,7 @@ function renderEntry(props: InboxEntryViewProps): ReactNode {
 }
 
 /** An item opened in place that is not an entry: the bell's own controls for it, under the Inbox's top bar. */
-type Detail =
-  | { kind: "approval"; itemId: string }
-  | { kind: "share"; itemId: string }
-  | { kind: "vault"; requestId: string; title: string };
+type Detail = { kind: "approval"; itemId: string } | { kind: "share"; itemId: string };
 
 const HOLD_AFTER_MS = 400;
 /** The entry states that wait for him: what settling one moves on to. */
@@ -174,11 +170,6 @@ export function InboxView({
           void sources.runAction(raw);
           return;
         }
-        const vaultId = tab !== "others" ? vaultRequestIdOf(raw) : null;
-        if (vaultId) {
-          setDetail({ kind: "vault", requestId: vaultId, title: s.row.subject });
-          return;
-        }
         leaveFor(s.row.id, tab);
         return;
       }
@@ -259,7 +250,7 @@ export function InboxView({
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [entryId, split]);
-  const shownMarkedId = split ? (detail && detail.kind !== "vault" ? detail.itemId : entryId ? `entry:${entryId}` : null) : (markedId ?? lastOpenedId);
+  const shownMarkedId = split ? (detail ? detail.itemId : entryId ? `entry:${entryId}` : null) : (markedId ?? lastOpenedId);
 
   const controls = (
     <InboxControls
@@ -352,16 +343,12 @@ export function InboxView({
   }
   let detailNode: ReactNode = null;
   if (detail) {
-    const item = detail.kind === "vault" ? null : tabItems.find((i) => i.id === detail.itemId) ?? null;
+    const item = tabItems.find((i) => i.id === detail.itemId) ?? null;
     let body: ReactNode = (
       <p className="mx-auto w-full max-w-[795px] px-4 py-4 text-sm text-muted-foreground">This is no longer waiting.</p>
     );
-    let title = detail.kind === "vault" ? detail.title : item?.title ?? "";
-    if (detail.kind === "vault") {
-      body = (
-        <VaultRequestDetail requestId={detail.requestId} onDecided={() => list.refresh(false)} onOpenVault={sources.goTo} />
-      );
-    } else if (item?.source.type === "approval") {
+    let title = item?.title ?? "";
+    if (item?.source.type === "approval") {
       const { approval, expired } = item.source;
       body = (
         <ApprovalDetail

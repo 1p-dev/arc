@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { AlertCircle, RefreshCw, ShieldOff } from "lucide-react";
 import { toast } from "sonner";
@@ -12,8 +12,9 @@ import { Button } from "@/components/ui/button";
 import { Notice, NoticeEnd, NoticeText } from "@/components/ui/notice";
 import { DEFAULT_POOL_ID, useAccountPools } from "@/gateway/accountPools";
 import { useGateway } from "@/gateway/hooks";
-import { resetKindLists, setKindOrder, setModelSwitch, type ListedKind } from "@/gateway/kindLists";
+import { resetKindLists, setKindOrder, setModelSwitch, type ListedKind, type ModelSwitch } from "@/gateway/kindLists";
 import type { PurposeListRow, PurposeLists } from "@/gateway/modelPurposesApi";
+import { billingCanCost } from "@/lib/billingPhrase";
 import { writeForMove } from "./kind-moves";
 import { hasAccount, rowBilling, servingRows, shownListRows, toRoutingRow } from "./kind-rows";
 import { listRowProviderTitle, saveErrorText } from "./purposes";
@@ -68,7 +69,28 @@ type Props = {
   renderStatus?: (row: PurposeListRow) => ReactNode;
 };
 
-type Asking = { row: PurposeListRow; resolve: (yes: boolean) => void };
+type Asking = { row: PurposeListRow; cancelLabel?: string; resolve: (yes: boolean) => void };
+
+type UndoToastEntry = {
+  id: string | number;
+  key: string;
+  targetSwitch: ModelSwitch;
+  fallbackRow: PurposeListRow;
+};
+
+/** Both Turn back on and Undo ask once before restoring "always" on a model that can add to a bill. */
+function restoreNeedsConfirm(targetSwitch: ModelSwitch, row: PurposeListRow): boolean {
+  return targetSwitch === "always" && billingCanCost(rowBilling(row));
+}
+
+function findLiveRow(current: PurposeLists | undefined, key: string): PurposeListRow | undefined {
+  if (!current) return undefined;
+  return (
+    current.off?.find((row) => row.key === key) ??
+    current.routable?.find((row) => row.key === key) ??
+    current.notRoutable?.find((row) => row.key === key)
+  );
+}
 
 export function KindLists(props: Props) {
   const { kind, lists, refresh, what } = props;
@@ -135,11 +157,69 @@ export function KindLists(props: Props) {
     [refresh, what],
   );
 
-  const askBilling = useCallback((row: PurposeListRow) => new Promise<boolean>((resolve) => setAsking({ row, resolve })), []);
+  const askBilling = useCallback(
+    (row: PurposeListRow, cancelLabel?: string) =>
+      new Promise<boolean>((resolve) => setAsking({ row, cancelLabel, resolve })),
+    [],
+  );
   const answer = (yes: boolean) => {
     asking?.resolve(yes);
     setAsking(null);
   };
+
+  const mountedRef = useRef(true);
+  const currentKindRef = useRef(kind);
+  currentKindRef.current = kind;
+  const latestListsRef = useRef<PurposeLists | undefined>(lists);
+  latestListsRef.current = lists;
+  const listsByKindRef = useRef(new Map<ListedKind, PurposeLists | undefined>());
+  listsByKindRef.current.set(kind, lists);
+  const refreshRef = useRef(refresh);
+  refreshRef.current = refresh;
+  const askingRef = useRef<Asking | null>(asking);
+  askingRef.current = asking;
+  const undoToastsRef = useRef<UndoToastEntry[]>([]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const restoreRow = useCallback(
+    async (row: PurposeListRow, targetSwitch: ModelSwitch) => {
+      if (restoreNeedsConfirm(targetSwitch, row)) {
+        const yes = await askBilling(row, "Leave it turned off");
+        if (!yes) return;
+      }
+      await write(() => setModelSwitch(gateway, kind, row.key, targetSwitch));
+    },
+    [askBilling, gateway, kind, write],
+  );
+  const restoreRowRef = useRef(restoreRow);
+  restoreRowRef.current = restoreRow;
+
+  // Close any open billing prompt or Undo toast that would have to ask when leaving this page or switching kind.
+  useEffect(() => {
+    const effectKind = kind;
+    return () => {
+      if (askingRef.current) {
+        askingRef.current.resolve(false);
+        setAsking(null);
+      }
+      const tracked = undoToastsRef.current;
+      undoToastsRef.current = [];
+      // Judge by the outgoing kind's lists so shared row keys across kinds use the right rows.
+      const outgoingLists = listsByKindRef.current.get(effectKind);
+      for (const entry of tracked) {
+        const liveRow = findLiveRow(outgoingLists, entry.key) ?? entry.fallbackRow;
+        if (restoreNeedsConfirm(entry.targetSwitch, liveRow)) {
+          toast.dismiss?.(entry.id);
+        }
+      }
+    };
+  }, [kind]);
 
   const onChange = async (next: RoutingRow[], move: RoutingMove) => {
     const row = byKey.get(move.id);
@@ -159,15 +239,49 @@ export function KindLists(props: Props) {
   // Turning a row off asks nothing (it can only stop a use, never start a bill) and says so, with an Undo that puts
   // back the row's own switch, as the runtime sent it (none: it follows its account again). Turning one back on puts
   // back the switch it had when it was turned off (`offFrom`; none: it follows its account), so it returns to the
-  // place it had, its place in the order too while the order still holds it.
-  const turnOff = (row: PurposeListRow) =>
+  // place it had, its place in the order too while the order still holds it. Both Turn back on and Undo ask once first
+  // when restoring "always" on a row that can bill.
+  const turnOff = (row: PurposeListRow) => {
+    const originKind = kind;
+    const targetSwitch: ModelSwitch = row.switch ?? null;
     void write(async () => {
-      await setModelSwitch(gateway, kind, row.key, "off");
-      toast(`${row.name} is turned off for ${purposeInSentence(props.use)}`, {
-        action: { label: "Undo", onClick: () => void write(() => setModelSwitch(gateway, kind, row.key, row.switch ?? null)) },
+      await setModelSwitch(gateway, originKind, row.key, "off");
+      const pageStillHere = mountedRef.current && currentKindRef.current === originKind;
+      const originLists = pageStillHere ? latestListsRef.current : listsByKindRef.current.get(originKind);
+      const currentRow = findLiveRow(originLists, row.key) ?? row;
+      const message = `${row.name} is turned off for ${purposeInSentence(props.use)}`;
+      // Decide before showing: if the page has left or changed kind and Undo would ask, show the message without Undo.
+      if (!pageStillHere && restoreNeedsConfirm(targetSwitch, currentRow)) {
+        toast(message);
+        return;
+      }
+      const toastId = toast(message, {
+        action: {
+          label: "Undo",
+          onClick: () => {
+            if (mountedRef.current && currentKindRef.current === originKind) {
+              const liveRow = findLiveRow(latestListsRef.current, row.key) ?? row;
+              void restoreRowRef.current(liveRow, targetSwitch);
+              return;
+            }
+            const lastRow = findLiveRow(listsByKindRef.current.get(originKind), row.key) ?? row;
+            if (restoreNeedsConfirm(targetSwitch, lastRow)) {
+              return;
+            }
+            void setModelSwitch(gateway, originKind, row.key, targetSwitch)
+              .then(() => refreshRef.current())
+              .catch((err) => {
+                toast.error(saveErrorText(what, err));
+              });
+          },
+        },
       });
+      if (toastId !== undefined && toastId !== null && pageStillHere) {
+        undoToastsRef.current.push({ id: toastId, key: row.key, targetSwitch, fallbackRow: row });
+      }
     });
-  const turnBackOn = (row: PurposeListRow) => void write(() => setModelSwitch(gateway, kind, row.key, row.offFrom ?? null));
+  };
+  const turnBackOn = (row: PurposeListRow) => void restoreRow(row, row.offFrom ?? null);
 
   const resetAction = lists?.customised ? (
     <Button
@@ -277,6 +391,7 @@ export function KindLists(props: Props) {
           biller={listRowProviderTitle(asked)}
           phrase={askedPhrase}
           uses={[{ label: `${asked.name}, for ${props.use.toLowerCase()}` }]}
+          copy={asking?.cancelLabel ? { cancelLabel: asking.cancelLabel } : undefined}
           onConfirm={() => answer(true)}
         />
       ) : null}

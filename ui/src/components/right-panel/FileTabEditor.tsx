@@ -1,8 +1,10 @@
 import { Suspense, useRef, type ReactNode } from "react";
 import { AutoGrowTextarea, ModeToggle } from "@/components/md-editor-controls";
 import CodeEditor from "@/components/workspace/CodeEditor";
+import { FILE_PAGE_MARGIN } from "@/components/workspace/file-page-margin";
 import { lazyWithRetry } from "@/lib/lazyWithRetry";
 import { isCodeFile, isMarkdownFile } from "@/lib/file-edit";
+import { cn } from "@/lib/utils";
 import { QuietScroller } from "@/components/QuietScroller";
 import { anchorScroller } from "@/lib/reading-anchor/dom";
 import type { MarkdownAssets } from "@/components/markdown/plugins";
@@ -62,7 +64,7 @@ export function FileTabEditor({
     return (
       <div className="flex h-full min-h-0 flex-col">
         <div className="flex h-11 shrink-0 items-center justify-end gap-2 border-b border-border px-3">{toggle}</div>
-        <TextEditorScroller frameClassName="flex-1" className="overflow-y-auto px-6 py-6">{plain}</TextEditorScroller>
+        <TextEditorScroller frameClassName="flex-1" className={cn("overflow-y-auto py-6", FILE_PAGE_MARGIN)}>{plain}</TextEditorScroller>
       </div>
     );
   }

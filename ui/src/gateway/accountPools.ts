@@ -1,8 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  readPoolInUseRefusal,
+  type PoolDeleteRefusal,
+  type PoolDeleteRefusalUser,
+  type PoolDeleteRefusalUserKind,
+} from "@/lib/pool-delete-refusal";
 import { isRoutingKind, type RoutingKind } from "@/lib/provider-kinds";
 import type { GatewayClient } from "./client";
 import { useGateway, useGatewayStatus } from "./hooks";
 import { subscribeModelCatalogRevision } from "./modelCatalogRevision";
+
+export {
+  readPoolInUseRefusal,
+  type PoolDeleteRefusal,
+  type PoolDeleteRefusalUser,
+  type PoolDeleteRefusalUserKind,
+};
 
 /**
  * Unified Account Pools gateway client (`pools.*`).
@@ -447,7 +460,7 @@ function parsePoolRefList(raw: unknown): AccountPoolRef[] {
 
 /**
  * The runtime refused a pool change because it would leave these accounts in no pool. Removing an account from its
- * last pool disconnects it, so the page asks once and disconnects them first (or, on a delete, moves them to Default).
+ * last pool disconnects it, so the page asks once and disconnects them first.
  */
 export class PoolOrphansError extends Error {
   readonly accounts: PoolOrphan[];
@@ -591,13 +604,18 @@ export async function updateAccountPool(gw: PoolsGateway, input: UpdateAccountPo
 export async function deleteAccountPool(
   gw: PoolsGateway,
   id: string,
-  opts: { moveOrphansToDefault?: boolean } = {},
-): Promise<void> {
-  const res = await gw.request("pools.delete", { id, ...(opts.moveOrphansToDefault ? { moveOrphansTo: DEFAULT_POOL_ID } : {}) });
-  throwIfOrphans(res);
+  poolName?: string,
+): Promise<PoolDeleteRefusal | undefined> {
+  const res = await gw.request("pools.delete", { id });
+  const refusal = readPoolInUseRefusal(res, {
+    poolId: id,
+    ...(poolName ? { poolName } : {}),
+  });
+  if (refusal) return refusal;
   if (!res?.ok) {
     throw new Error((res?.error as { message?: string } | undefined)?.message ?? "Could not delete pool.");
   }
+  return undefined;
 }
 
 export async function assignProjectAccountPools(

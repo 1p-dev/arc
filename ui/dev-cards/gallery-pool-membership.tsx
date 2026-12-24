@@ -2,7 +2,7 @@
  * The pool membership dialog (D-1207, Frank 7 Dec 2026) in each of its states, over the real `PoolMembershipDialog`:
  * `?case=remove-others` (Remove from Default, the account also in G1 and Studio), `remove-last` (G1 is its only pool,
  * so it disconnects), `remove-router` (a router copy in its last pool), `edit` (a pool save that would leave an
- * account in no pool), `delete` (a pool delete), `stopped` (2 of 3 disconnected, the rest kept), and
+ * account in no pool), `stopped` (2 of 3 disconnected, the rest kept), and
  * `one-account-remove` (a one-account pool's bare row opening the Remove dialog from its row options menu).
  * `&theme=dark`. Served by `vite` from `ui/` at `/dev-cards/gallery-pool-membership.html`;
  * `gallery-pool-membership.shoot.mjs` shoots it. Nothing here ships.
@@ -34,7 +34,6 @@ const CASES: Record<string, { ask: PoolMembershipAsk; note?: string }> = {
     },
   },
   edit: { ask: { kind: "edit", pool: g1, accounts: [claude] } },
-  delete: { ask: { kind: "delete", pool: studio, accounts: [claude, { id: "openai:team", name: "OpenAI Team" }] } },
   stopped: {
     ask: { kind: "edit", pool: g1, accounts: [claude, { id: "openai:team", name: "OpenAI Team" }] },
     note: "1 of 2 disconnected; OpenAI Team couldn't be disconnected (the store could not be read), so G1 wasn't changed.",
@@ -84,7 +83,6 @@ function OneAccountPoolGallery() {
         }}
         onRemove={noop}
         onDisconnect={noop}
-        onMoveToDefault={noop}
       />
     </div>
   );
@@ -109,7 +107,6 @@ if (scenario === "one-account-remove") {
         onOpenChange={noop}
         onRemove={noop}
         onDisconnect={noop}
-        onMoveToDefault={noop}
       />
     </StrictMode>,
   );

@@ -13,6 +13,7 @@ import {
   isPlainCompletionsKey,
   keyScopeLabel,
   keyStatus,
+  POOLS_LOAD_FAILED_MESSAGE,
   relTime,
   resolveKeyPool,
   type ApiKeyRecord,
@@ -127,24 +128,30 @@ function Spend({ spend, canSpend }: { spend?: ApiKeyUsageTotals; canSpend: boole
 export function ModelKeyRow({
   k,
   pools = [],
+  poolsLoading = false,
+  poolsError = null,
   spend,
   onSettings,
   onRevoke,
 }: {
   k: ApiKeyRecord;
   pools?: readonly AccountPool[];
+  poolsLoading?: boolean;
+  poolsError?: string | null;
   spend?: ApiKeyUsageTotals;
   onSettings?: () => void;
   onRevoke: () => void;
 }) {
   const status = keyStatus(k);
   const plainModelKey = isPlainCompletionsKey(k);
-  const poolState = plainModelKey ? resolveKeyPool(k, pools) : ({ kind: "unbound" } as const);
+  const poolState = plainModelKey
+    ? resolveKeyPool(k, pools, { loading: poolsLoading, error: poolsError })
+    : ({ kind: "unbound" } as const);
   const allowedModels = plainModelKey && Array.isArray(k.allowedModels) && k.allowedModels.length > 0 ? k.allowedModels : null;
   const multiPool = pools.length > 1;
   // Single-pool installs with an unbound, unrestricted key stay completely clutter-free.
   const showScopeLine =
-    plainModelKey && (multiPool || poolState.kind !== "unbound" || allowedModels !== null);
+    plainModelKey && (multiPool || (poolState.kind !== "unbound" && poolState.kind !== "loading") || allowedModels !== null);
 
   const statusTag =
     status !== "active" ? (
@@ -155,6 +162,10 @@ export function ModelKeyRow({
         title="The pool this key was bound to was deleted. Calls with this key are blocked until you choose another pool or revoke it."
       >
         Blocked: pool deleted
+      </StateTag>
+    ) : poolState.kind === "unavailable" ? (
+      <StateTag tone="automatic" title={POOLS_LOAD_FAILED_MESSAGE}>
+        Pool not loaded
       </StateTag>
     ) : poolState.kind === "bound" && poolState.chatOff ? (
       <StateTag
@@ -196,7 +207,11 @@ export function ModelKeyRow({
               <span className="text-destructive" data-key-pool-deleted>
                 Pool deleted. Open Settings to choose another pool or revoke this key.
               </span>
-            ) : (
+            ) : poolState.kind === "unavailable" ? (
+              <span className="text-muted-foreground" data-key-pool-unavailable>
+                {POOLS_LOAD_FAILED_MESSAGE}
+              </span>
+            ) : poolState.kind === "loading" ? null : (
               <span className="text-muted-foreground" data-key-pool-unbound>
                 Default behaviour
               </span>
@@ -218,7 +233,7 @@ export function ModelKeyRow({
                   </span>
                 ) : null}
               </span>
-            ) : poolState.kind !== "deleted" ? (
+            ) : poolState.kind !== "deleted" && poolState.kind !== "unavailable" && poolState.kind !== "loading" ? (
               <span className="text-muted-foreground" data-key-all-models>
                 {poolState.kind === "bound" ? "All models in pool" : "All models"}
               </span>

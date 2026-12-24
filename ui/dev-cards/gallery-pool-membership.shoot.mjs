@@ -20,7 +20,6 @@ const EXPECT = {
   "remove-router": ["D3 lives in CLIProxyAPI: remove it there."],
   "one-account-remove": ["Remove Claude G1 from G1?", "Also remove it from those", "Remove from G1"],
   edit: ["Claude Work is in no other pool.", "Disconnect and save"],
-  delete: ["Move them to Default instead", "Disconnect and delete"],
   stopped: ["1 of 2 disconnected"],
 };
 const onlyCases = process.env.GALLERY_CASES ? new Set(process.env.GALLERY_CASES.split(",").map((s) => s.trim()).filter(Boolean)) : null;

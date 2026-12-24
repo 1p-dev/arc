@@ -419,7 +419,7 @@ export function resolveInstallEvidence(params: {
   return { kind: "not-checked" };
 }
 
-function runningSessionsForMachine(params: {
+export function runningSessionsForMachine(params: {
   harnessId: string;
   machine: Pick<MachineListItem, "name" | "nodeId" | "kind">;
   coders?: readonly HarnessCoderOverviewRow[];

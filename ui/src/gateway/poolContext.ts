@@ -5,6 +5,9 @@
  * of its own.
  */
 
+/** Sentinel active-pool id returned by the runtime when the pool store could not be read. */
+export const UNREADABLE_ACTIVE_POOL_ID = "__unreadable__";
+
 /** The tier of the ladder that chose the pool (`ActivePoolSource` in the runtime). */
 export type ActivePoolSource = "session_explicit" | "session_inherited" | "agent" | "project" | "default";
 
@@ -49,7 +52,7 @@ export type ProjectPoolPolicy = {
   defaultPoolId: string | null;
   /** As saved on the project; empty when nothing is saved. */
   allowedPools: string[];
-  /** The pools agents here may use without asking (the runtime's own rule: Default, plus the project's default, when none is saved). */
+  /** The pools agents here may use without asking (the runtime's own rule: the saved allowed pools when there are any, else the project's default pool alone, else the Default Pool alone). */
   effectiveAllowedPools: string[];
 };
 
@@ -60,6 +63,17 @@ export type PoolContext = {
 };
 
 export const NO_POOL_CONTEXT: PoolContext = { activePool: null, sessionPool: null, projectPoolPolicy: null };
+
+/**
+ * Whether the runtime reported that the account pool settings could not be read
+ * (`storeUnavailableFenced: true` or sentinel id `__unreadable__`). Checked before `exists` and `source`.
+ */
+export function isActivePoolUnreadable(
+  active: Pick<ActivePoolInfo, "id" | "storeUnavailableFenced"> | null | undefined,
+): boolean {
+  if (!active) return false;
+  return active.storeUnavailableFenced === true || active.id === UNREADABLE_ACTIVE_POOL_ID;
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);

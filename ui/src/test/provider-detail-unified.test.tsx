@@ -465,4 +465,363 @@ describe("ConnectedProviderDetailModal (header status panel entry point)", () =>
     expect(within(dialog).getByText("Managed in CLIProxyAPI")).toBeInTheDocument();
     expect(within(dialog).queryByRole("button", { name: /^Remove$/i })).toBeNull();
   });
+
+  it("removes Used for rows in ConnectedProviderDetailModal when the read-back after a save fails", async () => {
+    let usedForReads = 0;
+    state.request.mockImplementation(async (method: string) => {
+      if (method === "onboard.status") {
+        return {
+          ok: true,
+          payload: {
+            providers: [{ id: "anthropic:d3", provider: "anthropic", source: "profile", accountKind: "subscription" }],
+          },
+        };
+      }
+      if (method === "providers.usedFor") {
+        usedForReads += 1;
+        if (usedForReads === 1) {
+          return {
+            ok: true,
+            payload: {
+              ok: true,
+              profileId: "anthropic:d3",
+              stepOpen: false,
+              rows: [
+                {
+                  kind: "chat",
+                  place: "routable",
+                  routable: true,
+                  phrase: "in_your_plan",
+                  canBill: false,
+                  decidedBy: "account",
+                  position: 1,
+                },
+              ],
+            },
+          };
+        }
+        return { ok: false, error: { message: "read-back failed" } };
+      }
+      if (method === "providers.setAccountPlace") {
+        return { ok: true, payload: { ok: true, profileId: "anthropic:d3", kind: "chat", place: "not_routable", clearedAllowed: [] } };
+      }
+      return { ok: true, payload: {} };
+    });
+
+    render(
+      <ConnectedProviderDetailModal
+        open
+        onOpenChange={() => {}}
+        providerId="anthropic"
+        profileId="anthropic:d3"
+        title="Claude"
+      />,
+    );
+
+    const dialog = await screen.findByRole("dialog");
+    const chatSwitch = await within(dialog).findByRole("switch", { name: /^Chat:/ });
+    fireEvent.click(chatSwitch);
+
+    await waitFor(() => expect(dialog.querySelector("[data-provider-detail-used-for]")).toBeNull());
+  });
+
+  it("re-reads Used for rows in ConnectedProviderDetailModal when a reopened window's account queue empties", async () => {
+    const liveRows = [
+      {
+        kind: "chat",
+        place: "routable",
+        routable: true,
+        phrase: "in_your_plan",
+        canBill: false,
+        decidedBy: "account",
+        position: 1,
+      },
+      {
+        kind: "pdf-reading",
+        place: "routable",
+        routable: true,
+        phrase: "in_your_plan",
+        canBill: false,
+        decidedBy: "account",
+        position: 1,
+      },
+    ];
+    const pendingWrites: Array<{ kind: string; finish: () => void }> = [];
+
+    state.request.mockImplementation(async (method: string, params?: Record<string, unknown>) => {
+      if (method === "onboard.status") {
+        return {
+          ok: true,
+          payload: {
+            providers: [{ id: "anthropic:d3", provider: "anthropic", source: "profile", accountKind: "subscription" }],
+          },
+        };
+      }
+      if (method === "providers.usedFor") {
+        return {
+          ok: true,
+          payload: {
+            ok: true,
+            profileId: "anthropic:d3",
+            stepOpen: false,
+            rows: liveRows.map((r) => ({ ...r })),
+          },
+        };
+      }
+      if (method === "providers.setAccountPlace") {
+        const kind = String(params?.kind);
+        const place = String(params?.place);
+        await new Promise<void>((resolve) => {
+          pendingWrites.push({ kind, finish: resolve });
+        });
+        for (const row of liveRows) {
+          if (row.kind === kind) {
+            row.place = place;
+            row.routable = place === "routable";
+          }
+        }
+        return { ok: true, payload: { ok: true, profileId: "anthropic:d3", kind, place, clearedAllowed: [] } };
+      }
+      return { ok: true, payload: {} };
+    });
+
+    const first = render(
+      <ConnectedProviderDetailModal
+        open
+        onOpenChange={() => {}}
+        providerId="anthropic"
+        profileId="anthropic:d3"
+        title="Claude"
+      />,
+    );
+
+    const dialog1 = await screen.findByRole("dialog");
+    fireEvent.click(await within(dialog1).findByRole("switch", { name: /^Chat:/ }));
+    await waitFor(() => expect(pendingWrites).toHaveLength(1));
+    fireEvent.click(within(dialog1).getByRole("switch", { name: /^Reading PDFs:/ }));
+
+    // Close and reopen the modal in a fresh instance while the first write is still in flight.
+    first.unmount();
+    render(
+      <ConnectedProviderDetailModal
+        open
+        onOpenChange={() => {}}
+        providerId="anthropic"
+        profileId="anthropic:d3"
+        title="Claude"
+      />,
+    );
+
+    const dialog2 = await screen.findByRole("dialog");
+    await within(dialog2).findByRole("switch", { name: /^Chat:/ });
+
+    // Drain both queued writes from the closed first modal -> reopened modal re-reads when the queue empties.
+    pendingWrites[0].finish();
+    await waitFor(() => expect(pendingWrites).toHaveLength(2));
+    pendingWrites[1].finish();
+
+    await waitFor(() => {
+      expect(within(dialog2).getByRole("switch", { name: /^Chat:/ })).toHaveAttribute("aria-checked", "false");
+      expect(within(dialog2).getByRole("switch", { name: /^Reading PDFs:/ })).toHaveAttribute("aria-checked", "false");
+    });
+  });
+
+  it("sends shown from ConnectedProviderDetailModal and shows stand-alone changed-terms message after runtime refusal", async () => {
+    let phrase: "pay_per_use" | "plan_can_cost_extra" = "pay_per_use";
+    state.request.mockImplementation(async (method: string, params?: Record<string, unknown>) => {
+      if (method === "onboard.status") {
+        return {
+          ok: true,
+          payload: {
+            providers: [{ id: "anthropic:d3", provider: "anthropic", source: "profile", accountKind: "api" }],
+          },
+        };
+      }
+      if (method === "providers.usedFor") {
+        return {
+          ok: true,
+          payload: {
+            ok: true,
+            profileId: "anthropic:d3",
+            stepOpen: false,
+            rows: [
+              {
+                kind: "chat",
+                place: "not_routable",
+                routable: false,
+                phrase,
+                canBill: true,
+                decidedBy: "account",
+              },
+            ],
+          },
+        };
+      }
+      if (method === "providers.setAccountPlace") {
+        if (params?.shown === "pay_per_use") {
+          phrase = "plan_can_cost_extra";
+          return {
+            ok: false,
+            error: {
+              message: "This use bills differently now, so it wasn't switched on. Reload the page and try again.",
+              details: { reason: "billing_changed", kind: "chat", phrase: "plan_can_cost_extra" },
+            },
+          };
+        }
+        return { ok: true, payload: { ok: true, profileId: "anthropic:d3", kind: "chat", place: "routable", clearedAllowed: [] } };
+      }
+      return { ok: true, payload: {} };
+    });
+
+    render(
+      <ConnectedProviderDetailModal
+        open
+        onOpenChange={() => {}}
+        providerId="anthropic"
+        profileId="anthropic:d3"
+        title="Claude"
+      />,
+    );
+
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(await within(dialog).findByRole("switch", { name: /^Chat:/ }));
+    const confirm1 = await screen.findByRole("alertdialog");
+    fireEvent.click(within(confirm1).getByRole("button", { name: "Use for chat" }));
+
+    await waitFor(() =>
+      expect(state.toast.error).toHaveBeenCalledWith(
+        "Chat on Claude bills differently now, so this wasn't switched on. Switch it on again to see how.",
+      ),
+    );
+    expect(state.request).toHaveBeenCalledWith("providers.setAccountPlace", {
+      profileId: "anthropic:d3",
+      kind: "chat",
+      place: "routable",
+      shown: "pay_per_use",
+    });
+  });
+
+  it("shows the runtime's newer Used for answer when reopening ConnectedProviderDetailModal after a pre-send stop and an outside change", async () => {
+    let readCount = 0;
+    let allowedElsewhere = false;
+    let pdfRoutable = true;
+    const pendingWrites: Array<{ finish: () => void }> = [];
+
+    state.request.mockImplementation(async (method: string, params?: Record<string, unknown>) => {
+      if (method === "onboard.status") {
+        return {
+          ok: true,
+          payload: {
+            providers: [{ id: "anthropic:d3", provider: "anthropic", source: "profile", accountKind: "subscription" }],
+          },
+        };
+      }
+      if (method === "providers.usedFor") {
+        readCount += 1;
+        const imageRow = allowedElsewhere
+          ? {
+              kind: "image-generation",
+              place: "routable",
+              routable: true,
+              phrase: "plan_can_cost_extra",
+              canBill: true,
+              decidedBy: "account",
+            }
+          : readCount >= 3
+            ? {
+                kind: "image-generation",
+                place: "not_routable",
+                routable: false,
+                phrase: "plan_can_cost_extra",
+                canBill: true,
+                decidedBy: "account",
+              }
+            : {
+                kind: "image-generation",
+                place: "not_routable",
+                routable: false,
+                phrase: "in_your_plan",
+                canBill: false,
+                decidedBy: "account",
+              };
+        return {
+          ok: true,
+          payload: {
+            ok: true,
+            profileId: "anthropic:d3",
+            stepOpen: false,
+            rows: [
+              {
+                kind: "pdf-reading",
+                place: pdfRoutable ? "routable" : "not_routable",
+                routable: pdfRoutable,
+                phrase: "in_your_plan",
+                canBill: false,
+                decidedBy: "account",
+              },
+              imageRow,
+            ],
+          },
+        };
+      }
+      if (method === "providers.setAccountPlace") {
+        await new Promise<void>((resolve) => pendingWrites.push({ finish: resolve }));
+        if (params?.kind === "pdf-reading") {
+          pdfRoutable = params.place === "routable";
+        }
+        return {
+          ok: true,
+          payload: {
+            ok: true,
+            profileId: "anthropic:d3",
+            kind: params?.kind,
+            place: params?.place,
+            clearedAllowed: [],
+          },
+        };
+      }
+      return { ok: true, payload: {} };
+    });
+
+    const first = render(
+      <ConnectedProviderDetailModal
+        open
+        onOpenChange={() => {}}
+        providerId="anthropic"
+        profileId="anthropic:d3"
+        title="Claude"
+      />,
+    );
+
+    const dialog1 = await screen.findByRole("dialog");
+    fireEvent.click(await within(dialog1).findByRole("switch", { name: /^Reading PDFs:/ }));
+    await waitFor(() => expect(pendingWrites).toHaveLength(1));
+    fireEvent.click(within(dialog1).getByRole("switch", { name: /^Making images:/ }));
+
+    // Close the window while the first save is still in flight.
+    first.unmount();
+
+    pendingWrites[0].finish();
+    await waitFor(() =>
+      expect(state.toast.error).toHaveBeenCalledWith(
+        "Making images on Claude can add to a bill now, so this wasn't switched on. Switch it on again to allow it.",
+      ),
+    );
+
+    // Later, Making images is allowed elsewhere and the person opens the header window again.
+    allowedElsewhere = true;
+    render(
+      <ConnectedProviderDetailModal
+        open
+        onOpenChange={() => {}}
+        providerId="anthropic"
+        profileId="anthropic:d3"
+        title="Claude"
+      />,
+    );
+
+    const dialog2 = await screen.findByRole("dialog");
+    await within(dialog2).findByRole("switch", { name: /^Making images:/ });
+    expect(within(dialog2).getByRole("switch", { name: /^Making images:/ })).toHaveAttribute("aria-checked", "true");
+  });
 });

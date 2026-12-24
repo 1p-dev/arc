@@ -75,6 +75,8 @@ export type ActiveAgentConversation = {
   runs: ActiveAgentRun[];
   session: SessionIndexRow | null;
   latestLine: ActiveConversationLine | null;
+  /** True once a `sessions.preview` read for this chat has succeeded. */
+  previewLoaded?: boolean;
   liveText: string | null;
   liveUpdatedAt: number | null;
 };
@@ -117,17 +119,31 @@ async function fetchSessionPreviews(
   sessionKeys: string[],
 ): Promise<Record<string, ActiveConversationLine[]>> {
   const previews: Record<string, ActiveConversationLine[]> = {};
-  const responses = await Promise.all(
-    chunks(sessionKeys, PREVIEW_BATCH_SIZE).map((batch) =>
+  const batches = chunks(sessionKeys, PREVIEW_BATCH_SIZE);
+  const settled = await Promise.allSettled(
+    batches.map((batch) =>
       gateway.request("sessions.preview", { keys: batch, limit: 4, maxChars: 320 }),
     ),
   );
-  for (const response of responses) {
+  for (let i = 0; i < settled.length; i += 1) {
+    const outcome = settled[i];
+    if (outcome.status !== "fulfilled") continue;
+    const response = outcome.value;
     if (!response.ok || !response.payload) continue;
     const payload = response.payload as {
-      previews?: Array<{ key: string; items?: ActiveConversationLine[] }>;
+      previews?: Array<{ key: string; status?: string; items?: ActiveConversationLine[] }>;
     };
-    for (const preview of payload.previews ?? []) previews[preview.key] = preview.items ?? [];
+    const received = new Map<string, { status?: string; items?: ActiveConversationLine[] }>();
+    for (const preview of payload.previews ?? []) received.set(preview.key, preview);
+    for (const key of batches[i]) {
+      const entry = received.get(key);
+      if (entry?.status === "error") continue;
+      previews[key] = entry?.items ?? [];
+    }
+    for (const [key, entry] of received) {
+      if (entry.status === "error") continue;
+      previews[key] = entry.items ?? [];
+    }
   }
   return previews;
 }
@@ -417,6 +433,7 @@ export function useActiveAgentConversations(): {
       const sortedRuns = [...activeRuns].sort((a, b) => a.startedAt - b.startedAt);
       const first = sortedRuns[0];
       const live = liveByKey[sessionKey] ?? null;
+      const previewLoaded = Object.prototype.hasOwnProperty.call(previewsByKey, sessionKey);
       return {
         sessionKey,
         sessionId: first.sessionId,
@@ -426,6 +443,7 @@ export function useActiveAgentConversations(): {
         runs: sortedRuns,
         session: rowsByKey[sessionKey] ?? null,
         latestLine: latestConversationLine(previewsByKey[sessionKey] ?? []),
+        previewLoaded,
         liveText: live?.text ?? null,
         liveUpdatedAt: live?.at ?? null,
       } satisfies ActiveAgentConversation;

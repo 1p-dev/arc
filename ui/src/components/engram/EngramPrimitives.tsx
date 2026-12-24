@@ -7,6 +7,7 @@ import type {
   EngramRunStatus,
 } from "@/gateway/engramCoordinatorApi";
 import { cn } from "@/lib/utils";
+import { engramCheckWords } from "@/lib/engram-check-words";
 import { formatEngramTime } from "@/lib/engram-format";
 import { Notice, NoticeText, NoticeTitle } from "@/components/ui/notice";
 import { SECTION_LIST_CLASS, SectionCount, SectionHeader } from "@/components/SectionHeader";
@@ -159,6 +160,17 @@ export function EngramPauseBanner({
         {settings.lastFailureReason ? (
           <p className="mt-1 break-words text-xs">{settings.lastFailureReason}</p>
         ) : null}
+      </Notice>
+    );
+  }
+  if (pause.paused && pause.check) {
+    const words = engramCheckWords(pause.check);
+    return (
+      <Notice role="status" tone="warning" accent>
+        <CirclePause aria-hidden="true" />
+        <NoticeTitle>{words.title}</NoticeTitle>
+        <NoticeText>{words.text}</NoticeText>
+        {pause.reason ? <p className="mt-1 break-words text-xs">{pause.reason}</p> : null}
       </Notice>
     );
   }

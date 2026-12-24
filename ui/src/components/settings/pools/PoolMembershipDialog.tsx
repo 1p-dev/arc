@@ -14,7 +14,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 /**
  * The one ask when an account leaves a pool (D-1207, Frank 7 Dec 2026): "Remove" inside a pool takes it out of that
  * pool only, naming its other pools with "also remove it from those"; a change that leaves an account in no pool
- * disconnects it, said once in this same dialog. A pool edit or delete that would leave accounts in no pool asks here
+ * disconnects it, said once in this same dialog. A pool edit that would leave accounts in no pool asks here
  * too (the Arc lead, 19:26). A router's copy is never disconnected here: it lives in the router (Mai, 19:30).
  */
 export type PoolMembershipAccount = { id: string; name: string; routerCopy?: boolean; routerName?: string };
@@ -23,8 +23,7 @@ export type PoolRef = { id: string; name: string };
 export type PoolMembershipAsk =
   | { kind: "remove"; account: PoolMembershipAccount; pool: PoolRef; otherPools: PoolRef[] }
   | { kind: "disconnect"; account: PoolMembershipAccount; pools: PoolRef[] }
-  | { kind: "edit"; pool: PoolRef; accounts: PoolMembershipAccount[]; poolsByAccount?: Readonly<Record<string, PoolRef[]>> }
-  | { kind: "delete"; pool: PoolRef; accounts: PoolMembershipAccount[]; poolsByAccount?: Readonly<Record<string, PoolRef[]>> };
+  | { kind: "edit"; pool: PoolRef; accounts: PoolMembershipAccount[]; poolsByAccount?: Readonly<Record<string, PoolRef[]>> };
 
 export const DISCONNECT_MAY_ASK = "A disconnect may ask about chats that use the account, or about its plan.";
 
@@ -48,7 +47,6 @@ export function PoolMembershipDialog({
   onOpenChange,
   onRemove,
   onDisconnect,
-  onMoveToDefault,
 }: {
   ask: PoolMembershipAsk | null;
   busy?: boolean;
@@ -59,8 +57,6 @@ export function PoolMembershipDialog({
   onRemove: (alsoFromPoolIds: string[]) => void;
   /** The change leaves the accounts in no pool: disconnect them, then apply it. */
   onDisconnect: (alsoFromPoolIds: string[]) => void;
-  /** `delete` only: move the accounts to Default instead, disconnecting nothing. */
-  onMoveToDefault: () => void;
 }) {
   const [alsoFrom, setAlsoFrom] = useState<string[]>([]);
   const askKey = ask
@@ -76,7 +72,6 @@ export function PoolMembershipDialog({
   let warning: string | null = null;
   let blocked: string | null = null;
   let primary: { label: string; run: () => void } | null = null;
-  let secondary: { label: string; run: () => void } | null = null;
 
   if (ask.kind === "remove") {
     const leavesNone = ask.otherPools.every((p) => alsoFrom.includes(p.id));
@@ -102,18 +97,12 @@ export function PoolMembershipDialog({
         : `This disconnects it from ${ask.pools.map((p) => p.name).join(", ")}.`;
     blocked = routerLine([ask.account]);
     primary = blocked ? null : { label: "Disconnect", run: () => onDisconnect(ask.pools.map((p) => p.id)) };
-  } else if (ask.kind === "edit") {
+  } else {
     title = `Save ${ask.pool.name}?`;
     body = `${names(ask.accounts)} ${ask.accounts.length === 1 ? "is" : "are"} in no other pool.`;
     blocked = routerLine(ask.accounts);
     warning = blocked ? null : `Saving disconnects ${ask.accounts.length === 1 ? "it" : "them"}.`;
     primary = blocked ? null : { label: "Disconnect and save", run: () => onDisconnect([]) };
-  } else {
-    title = `Delete ${ask.pool.name}?`;
-    body = `${ask.accounts.length} ${ask.accounts.length === 1 ? "account is" : "accounts are"} in no other pool and will be disconnected: ${names(ask.accounts)}.`;
-    blocked = routerLine(ask.accounts);
-    primary = blocked ? null : { label: "Disconnect and delete", run: () => onDisconnect([]) };
-    secondary = { label: "Move them to Default instead", run: onMoveToDefault };
   }
 
   return (
@@ -155,7 +144,7 @@ export function PoolMembershipDialog({
                   {warning} {DISCONNECT_MAY_ASK}
                 </p>
               ) : null}
-              {(ask.kind === "delete" || ask.kind === "disconnect") && !blocked ? <p>{DISCONNECT_MAY_ASK}</p> : null}
+              {ask.kind === "disconnect" && !blocked ? <p>{DISCONNECT_MAY_ASK}</p> : null}
               {blocked ? <p className="font-medium text-foreground" data-router-copy-blocked>{blocked}</p> : null}
               {note ? (
                 <p className="text-foreground" data-pool-membership-note>
@@ -165,22 +154,10 @@ export function PoolMembershipDialog({
             </div>
           </AlertDialogDescription>
         </AlertDialogHeader>
-        {/* Three buttons on a delete: wrap rather than run past the dialog's edge. */}
         <AlertDialogFooter className="flex-wrap gap-y-2">
           <AlertDialogCancel disabled={busy} className="[@media(pointer:coarse)]:min-h-11">
-            {primary || secondary ? "Cancel" : "Close"}
+            {primary ? "Cancel" : "Close"}
           </AlertDialogCancel>
-          {secondary ? (
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={busy}
-              onClick={secondary.run}
-              className="[@media(pointer:coarse)]:min-h-11"
-            >
-              {secondary.label}
-            </Button>
-          ) : null}
           {primary ? (
             <Button
               type="button"

@@ -52,6 +52,15 @@ afterEach(() => {
   mocks.request.mockImplementation(async () => ({ ok: true, payload: { request: {} } }));
 });
 
+const OUTSIDE_STARTERS = [
+  "a webhook",
+  "an email",
+  "a contact",
+  "another person's phone call",
+  "another Arc instance",
+  "a scheduled job that one of them set or whose maker isn't recorded",
+] as const;
+
 describe("the outside-relay-targets permission request card", () => {
   it("shows the target session chips, outside-turn reach note, permissions link, and approves via permission.request.resolve", async () => {
     const { container } = renderCard({
@@ -62,9 +71,12 @@ describe("the outside-relay-targets permission request card", () => {
 
     expect(screen.getByText(QUESTION)).toBeTruthy();
     expect(container.querySelector(`[data-permission-request-relay-target="${TARGET}"]`)?.textContent).toBe(TARGET);
-    expect(container.querySelector("[data-permission-request-relay-note]")?.textContent).toContain(
-      "Outside turns (webhooks, cron jobs, email, and contacts) on this agent will be able to message these sessions.",
-    );
+    const note = container.querySelector("[data-permission-request-relay-note]")?.textContent ?? "";
+    expect(note).toContain("This agent will be able to message these chats when it is started by");
+    for (const starter of OUTSIDE_STARTERS) {
+      expect(note).toContain(starter);
+    }
+    expect(note).toContain("Nothing is written if the list changes before you answer.");
     expect(container.querySelector("[data-permission-request-permissions-link]")?.getAttribute("href")).toBe(
       "/agents/local-lead/settings/permissions",
     );
@@ -92,9 +104,50 @@ describe("the outside-relay-targets permission request card", () => {
     expect(container.querySelector(`[data-permission-request-relay-target="${DEFAULT_TARGET}"]`)?.textContent).toBe(
       DEFAULT_TARGET,
     );
-    expect(container.querySelector("[data-permission-request-relay-note]")?.textContent).toContain(
-      "fall back to the site default targets above",
+    const note = container.querySelector("[data-permission-request-relay-note]")?.textContent ?? "";
+    expect(note).toContain("Clears this agent's own list. It will use the site default chats above when it is started by");
+    for (const starter of OUTSIDE_STARTERS) {
+      expect(note).toContain(starter);
+    }
+    expect(note).toContain("Nothing is written if the list changes before you answer.");
+  });
+
+  it("names every outside starter when clearing with no site default and when blocking defaults", () => {
+    const clearNoDefault = renderCard(
+      {
+        kind: "outside-relay-targets",
+        targets: null,
+        expectedPrevious: [TARGET],
+      },
+      "Mai asks to let Local Lead clear its list of chats that outside messages can reach",
     );
+    const clearNote = clearNoDefault.container.querySelector("[data-permission-request-relay-note]")?.textContent ?? "";
+    expect(clearNote).toContain(
+      "Clears this agent's list of chats that outside messages can reach. It will no longer be able to message extra chats when it is started by",
+    );
+    for (const starter of OUTSIDE_STARTERS) {
+      expect(clearNote).toContain(starter);
+    }
+    expect(clearNote).toContain("Nothing is written if the list changes before you answer.");
+    clearNoDefault.unmount();
+
+    const block = renderCard(
+      {
+        kind: "outside-relay-targets",
+        targets: [],
+        expectedPrevious: null,
+        inheritedDefaults: [DEFAULT_TARGET],
+      },
+      "Mai asks to block site default chats for Local Lead",
+    );
+    const blockNote = block.container.querySelector("[data-permission-request-relay-note]")?.textContent ?? "";
+    expect(blockNote).toContain(
+      "This agent will not be able to message any chat on its list or on the site default list when it is started by",
+    );
+    for (const starter of OUTSIDE_STARTERS) {
+      expect(blockNote).toContain(starter);
+    }
+    expect(blockNote).toContain("Nothing is written if the list changes before you answer.");
   });
 });
 

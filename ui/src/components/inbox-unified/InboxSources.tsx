@@ -37,10 +37,12 @@ import {
   itemFromShareRequest,
   replyAlertDetails,
   splitSections,
+  vaultRequestIdOf,
   type HeldQueueAlert,
   type InboxListItem,
   type ReplyAlert,
 } from "./inbox-items";
+import { useInboxVaultStatus } from "./inbox-vault-status";
 import { modeSwitchModel, readRememberedDayMode, rememberDayMode, type ModeSwitchModel } from "./inbox-mode";
 import { playAlertSound, readSoundPreference, writeSoundPreference, type AlertTone } from "./inbox-sound";
 
@@ -309,6 +311,7 @@ export function InboxSourcesProvider({ children }: { children: ReactNode }) {
 
   // --- Rows ---
   const now = list.now;
+  const vaultStateOf = useInboxVaultStatus(list.waitingRows, gateway);
   // Mail leaves the list once opened (it is marked read), at once, before the mailbox is read again.
   const [openedMail, setOpenedMail] = useState<ReadonlySet<string>>(() => new Set());
   const unreadMail = useMemo(
@@ -317,7 +320,10 @@ export function InboxSourcesProvider({ children }: { children: ReactNode }) {
   );
   const inboxItems = useMemo(() => {
     const items: InboxListItem[] = [];
-    for (const row of list.waitingRows) items.push(itemFromEntry(row, now, avatarOf));
+    for (const row of list.waitingRows) {
+      const vaultRef = vaultRequestIdOf(row.raw);
+      items.push(itemFromEntry(row, now, avatarOf, vaultRef ? vaultStateOf(vaultRef) : undefined));
+    }
     for (const approval of approvals.overdue) items.push(itemFromApproval(approval, false, agentNameOf, now, avatarOf));
     for (const approval of approvals.expired ?? []) items.push(itemFromApproval(approval, true, agentNameOf, now, avatarOf));
     for (const request of shareJoinRequests) items.push(itemFromShareRequest(request, now));
@@ -327,7 +333,7 @@ export function InboxSourcesProvider({ children }: { children: ReactNode }) {
     for (const alert of replyAlerts) items.push(itemFromReplyAlert(alert, agentNameOf, now, avatarOf));
     for (const held of heldQueueAlerts) items.push(itemFromHeldQueue(held, agentNameOf, now, avatarOf, projectNameOf));
     return splitSections(items);
-  }, [agentNameOf, approvals.expired, approvals.overdue, avatarOf, heldQueueAlerts, jobTitles, list.waitingRows, now, projectNameOf, replyAlerts, shareJoinRequests, unreadMail]);
+  }, [agentNameOf, approvals.expired, approvals.overdue, avatarOf, heldQueueAlerts, jobTitles, list.waitingRows, now, projectNameOf, replyAlerts, shareJoinRequests, unreadMail, vaultStateOf]);
   useEffect(() => {
     for (const message of unreadMail) {
       const jobId = message.jobId;
@@ -367,7 +373,7 @@ export function InboxSourcesProvider({ children }: { children: ReactNode }) {
       const s = item.source;
       if (s.type === "entry") {
         const raw = s.row.raw as OperatorRequest | null | undefined;
-        if (!entryNeedsYou(s.row)) return isUrgentNotificationLevel(raw?.urgency);
+        if (!entryNeedsYou(s.row, s.vaultState)) return isUrgentNotificationLevel(raw?.urgency);
         return entryAction(raw)?.kind !== "open_chat";
       }
       if (s.type === "mail") return isNegativeMailboxAlert(s.message);

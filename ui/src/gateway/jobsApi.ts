@@ -370,6 +370,14 @@ export type MountSyncRun = {
   detail?: string;
 };
 
+/** What `workspace.delete` answers. */
+export type WorkspaceDeletion = {
+  deleted: true;
+  id: string;
+  /** What became of its Fold project (the search index); absent when it had none. */
+  foldProject?: { outcome: "deleted" | "gone" | "shared" | "otherFolder" | "failed"; reason?: string };
+};
+
 export type NamedWorkspaceDetail = {
   workspace: NamedWorkspace;
   mounts: WorkspaceMountPoint[];
@@ -1643,7 +1651,7 @@ export function useJobsApi() {
           const payload = res.payload as { message?: string } | undefined;
           throw new Error(payload?.message || res.error?.message || "Failed to delete workspace.");
         }
-        return res.payload as { deleted: true; id: string };
+        return res.payload as WorkspaceDeletion;
       },
 
       pinWorkspace: async (id: string, pinned: boolean) => {
@@ -2208,6 +2216,8 @@ export type OperatorRequest = {
   tags?: string[];
   projectId?: string;
   action?: OperatorRequestAction;
+  /** Vault request identity when this entry represents a pending/decided Vault access or capability request. */
+  vaultRequest?: { kind: "access" | "capability"; id: string };
   /** A question's choices: answering with one resolves it on every channel it went to. */
   options?: string[];
   /** The asker's recommended answer: one option's exact text, or a short line of its own. Shown first. */

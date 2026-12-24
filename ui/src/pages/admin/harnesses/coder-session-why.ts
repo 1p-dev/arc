@@ -21,11 +21,10 @@ import {
 } from "@/gateway/poolContext";
 import type { ProviderAccountsMap } from "@/gateway/providerAccounts";
 import { inForceSentence } from "@/components/pools/pool-chooser-model";
-import { acpHarnessDisplayName } from "@/lib/acp-harness";
+import { acpHarnessDisplayName, acpHarnessSessionTag } from "@/lib/acp-harness";
 import { accountDisplayName } from "@/lib/accountName";
 import { sanitizeTileAccountLabel, stripInternalViaIds } from "@/lib/accountPoolDisplay";
 import { readModelChosenBy, type ModelChosenBy } from "@/lib/modelChosenBy";
-import { chosenByChipWords } from "@/lib/modelChosenByWords";
 import { availabilityToneClasses } from "@/lib/modelAvailability";
 import { providerDisplayName } from "@/lib/provider-display";
 import { HARNESS_STATUS_WORKING_CLASS } from "./HarnessVisualParts";
@@ -67,6 +66,7 @@ export type SessionTargetView =
 /** Stored fields read from a bounded `sessions.list({ keys })` call. */
 export type CoderSessionRowMeta = {
   key: string;
+  title?: string;
   label?: string;
   displayName?: string;
   status?: string;
@@ -196,6 +196,7 @@ export function parseSessionRowMeta(raw: unknown): CoderSessionRowMeta | null {
   const sessionTarget = parseSessionTarget(raw.sessionTarget);
   return {
     key,
+    ...(readText(raw.title) ? { title: readText(raw.title) } : {}),
     ...(readText(raw.label) ? { label: readText(raw.label) } : {}),
     ...(readText(raw.displayName) ? { displayName: readText(raw.displayName) } : {}),
     ...(readText(raw.status) ? { status: readText(raw.status) } : {}),
@@ -1061,8 +1062,8 @@ function formatHarnessEffectiveReason(params: {
       return `${poolName} is in force: set on this session.`;
     case "project":
       return sessionProject?.name
-        ? `${poolName} is in force: ${sessionProject.name}'s default pool.`
-        : `${poolName} is in force: this project's default pool.`;
+        ? `${poolName} is in force: ${sessionProject.name}'s pool.`
+        : `${poolName} is in force: this project's pool.`;
     case "agent":
       return `${poolName} is in force: ${coder.name}'s own pool.`;
     case "harness":
@@ -1324,31 +1325,53 @@ export function resolveWhyActivePool(params: {
   };
 }
 
-export function formatWhyRouteLine(
-  why: CoderSessionWhyData | null,
-  meta?: CoderSessionRowMeta,
-): string {
-  const route = why?.route;
-  const modelLabel = route?.primary
-    ? `${route.primary.provider}/${route.primary.model}`
-    : meta?.model
-      ? meta.modelProvider && !meta.model.includes("/")
-        ? `${meta.modelProvider}/${meta.model}`
-        : meta.model
-      : null;
+const RAW_AGENT_SESSION_KEY = /^agent:[^:\s]+:.+/;
 
-  if (route?.chosenBy) {
-    const words = chosenByChipWords(route.chosenBy);
-    return modelLabel ? `${words} · ${modelLabel}` : words;
+/**
+ * Display name for a session row on Admin > Harnesses > Coders.
+ * Order: stored session title (`sessions.list` `title`), then session label
+ * (`sessions.list` `label` or overview `label`), then non-key `displayName`,
+ * falling back to `Session <key ending>` only when none is set.
+ */
+export function resolveCoderSessionTitle(params: {
+  sessionKey: string;
+  overviewLabel?: string;
+  meta?: CoderSessionRowMeta;
+}): string {
+  const { sessionKey, overviewLabel, meta } = params;
+  const candidates = [meta?.title, meta?.label, overviewLabel, meta?.displayName];
+  for (const candidate of candidates) {
+    const trimmed = candidate?.trim();
+    if (trimmed && !RAW_AGENT_SESSION_KEY.test(trimmed)) {
+      return trimmed;
+    }
   }
-  if (route?.source === "none" && route.reason) {
-    return route.reason;
+  return `Session ${acpHarnessSessionTag(sessionKey)}`;
+}
+
+export function formatRecordedSessionModel(meta?: CoderSessionRowMeta): string | null {
+  const model = meta?.model?.trim();
+  if (!model) return null;
+  const provider = meta?.modelProvider?.trim();
+  return provider && !model.includes("/") ? `${provider}/${model}` : model;
+}
+
+/**
+ * Format Fact 3 ("Model & rules") in a session's Why panel.
+ *
+ * Reads the model strictly from the session's own `sessions.list` record (`meta.model` /
+ * `meta.modelProvider`) and never presents today's `routing.test` simulation (`route.primary`,
+ * `route.chosenBy`, `route.matchedRuleId`) as the model or rule for a running session.
+ */
+export function formatWhyRouteLine(params: {
+  transportMode: HarnessCoderOverviewRow["transportMode"];
+  meta?: CoderSessionRowMeta;
+}): string {
+  const recordedModel = formatRecordedSessionModel(params.meta);
+  if (params.transportMode === "machine-signed-in") {
+    return recordedModel
+      ? `${recordedModel} · Computer sign-in`
+      : "No model recorded · Computer sign-in";
   }
-  if (route?.matchedRuleId) {
-    return modelLabel ? `Rule ${route.matchedRuleId} · ${modelLabel}` : `Rule ${route.matchedRuleId}`;
-  }
-  if (modelLabel) {
-    return modelLabel;
-  }
-  return "Follows Routing & Models";
+  return recordedModel ?? "No model recorded · Follows Routing & Models";
 }

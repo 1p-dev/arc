@@ -71,10 +71,54 @@ export interface UsedForAnswer {
   onlyHarness?: string;
 }
 
-type Answer = { ok: boolean; payload?: unknown; error?: { message?: string } };
+type Answer = { ok: boolean; payload?: unknown; error?: { message?: string; details?: unknown } };
 /** The one call this module makes; the gateway client and a test's fake both fit. */
 export interface UsedForGateway {
   request(method: string, params?: Record<string, unknown>): Promise<Answer>;
+}
+
+/** What the operator saw before a switch-on: the dialog's billing phrase, or `"not_asked"`. */
+export type UsedForShownBilling = BillingPhrase | "not_asked";
+
+/** First line shown when a billing confirmation question reopens with changed terms. */
+export const BILLING_ASKING_AGAIN_LEAD =
+  "This bills differently from what the last question said, so Arc is asking again.";
+
+const BILLING_CHANGED_DEFAULT_MESSAGE =
+  "This use bills differently now, so it wasn't switched on. Reload the page and try again.";
+
+/** Typed error thrown when `providers.setAccountPlace` refuses because billing terms changed. */
+export class UsedForBillingChangedError extends Error {
+  readonly code = "billing_changed" as const;
+  readonly kind: RoutingKind;
+  readonly phrase: BillingPhrase;
+
+  constructor(params: { kind: RoutingKind; phrase: BillingPhrase; message?: string }) {
+    super(params.message ?? BILLING_CHANGED_DEFAULT_MESSAGE);
+    this.name = "UsedForBillingChangedError";
+    this.kind = params.kind;
+    this.phrase = params.phrase;
+  }
+}
+
+/** True when `setUsedForPlace` failed with `billing_changed`, whether or not this build knows the wire phrase. */
+export function isBillingChangedFailure(err: unknown): boolean {
+  return (
+    err instanceof UsedForBillingChangedError ||
+    (err instanceof Error && (err as { code?: unknown }).code === "billing_changed")
+  );
+}
+
+/** Stand-alone notice for account windows when a switch-on is refused because billing terms changed. */
+export function usedForBillingRefusedMessage(
+  kindLabel: string,
+  accountName: string,
+  shown?: UsedForShownBilling,
+): string {
+  if (!shown || shown === "not_asked") {
+    return `${kindLabel} on ${accountName} can add to a bill now, so this wasn't switched on. Switch it on again to allow it.`;
+  }
+  return `${kindLabel} on ${accountName} bills differently now, so this wasn't switched on. Switch it on again to see how.`;
 }
 
 function isPlace(value: unknown): value is AccountPlace {
@@ -145,10 +189,22 @@ function failure(answer: Answer, fallback: string): Error {
   return new Error(answer.error?.message ?? fallback);
 }
 
+let nextUsedForReadOrder = 0;
+const readOrderByAnswer = new WeakMap<UsedForAnswer, number>();
+
+/** Monotonic request-start order recorded by `readUsedFor`, or undefined for answers not returned by `readUsedFor`. */
+export function usedForReadOrder(answer: UsedForAnswer | null | undefined): number | undefined {
+  return answer ? readOrderByAnswer.get(answer) : undefined;
+}
+
 /** What one account is used for. Undefined when the runtime has no answer for it (not a stored account). */
 export async function readUsedFor(gateway: UsedForGateway, profileId: string): Promise<UsedForAnswer | undefined> {
+  const readOrder = ++nextUsedForReadOrder;
   const answer = await gateway.request("providers.usedFor", { profileId });
-  return answer.ok ? parseUsedFor(answer.payload) : undefined;
+  if (!answer.ok) return undefined;
+  const parsed = parseUsedFor(answer.payload);
+  if (parsed) readOrderByAnswer.set(parsed, readOrder);
+  return parsed;
 }
 
 /**
@@ -159,10 +215,29 @@ export async function readUsedFor(gateway: UsedForGateway, profileId: string): P
  */
 export async function setUsedForPlace(
   gateway: UsedForGateway,
-  params: { profileId: string; kind: RoutingKind; place: AccountPlace },
+  params: {
+    profileId: string;
+    kind: RoutingKind;
+    place: AccountPlace;
+    /** The billing phrase the question showed, or `"not_asked"` when no question was asked. */
+    shown?: UsedForShownBilling;
+  },
 ): Promise<{ clearedAllowed: string[] }> {
   const answer = await gateway.request("providers.setAccountPlace", { ...params });
-  if (!answer.ok) throw failure(answer, "The change was not saved.");
+  if (!answer.ok) {
+    const details = answer.error?.details as { reason?: unknown; kind?: unknown; phrase?: unknown } | undefined;
+    if (details?.reason === "billing_changed") {
+      const phrase = billingPhraseFromWire(details.phrase);
+      const kind = isRoutingKind(details.kind) ? details.kind : params.kind;
+      if (phrase) {
+        throw new UsedForBillingChangedError({ kind, phrase, message: answer.error?.message });
+      }
+      const err = failure(answer, BILLING_CHANGED_DEFAULT_MESSAGE) as Error & { code?: string };
+      err.code = "billing_changed";
+      throw err;
+    }
+    throw failure(answer, "The change was not saved.");
+  }
   const cleared = (answer.payload as { clearedAllowed?: unknown } | undefined)?.clearedAllowed;
   return { clearedAllowed: Array.isArray(cleared) ? cleared.filter((id): id is string => typeof id === "string") : [] };
 }

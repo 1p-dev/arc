@@ -45,6 +45,7 @@ import {
   type FlowSummary,
 } from "@/hooks/useFlows";
 import { cn } from "@/lib/utils";
+import { RunBusyDot } from "@/components/dashboard/RunTable";
 import { Notice, NoticeText } from "@/components/ui/notice";
 import {
   FLOW_GROUP_LABEL,
@@ -516,13 +517,17 @@ function LastRunsCell({ row, now }: { row: Row; now: number }) {
     word = "No recent runs";
     tone = "muted";
   }
+  const busy = health.liveRuns.length > 0 && !health.waiting;
   return (
     <div className="min-w-0">
-      <div className="mb-1.5 flex items-baseline justify-between gap-3 text-xs">
+      <div className={cn(!busy && "mb-1.5", "flex items-baseline justify-between gap-3 text-xs")}>
         <span className="min-w-0 truncate text-muted-foreground" title={detail}>{detail ?? ""}</span>
-        <span className={cn("shrink-0 font-semibold tabular-nums", STATUS_TEXT[tone])}>{word}</span>
+        <span className={cn(busy && "inline-flex items-center gap-1.5", "shrink-0 whitespace-nowrap font-semibold tabular-nums", STATUS_TEXT[tone])}>
+          {busy ? <RunBusyDot /> : null}
+          {word}
+        </span>
       </div>
-      <RecentRunsBar outcomes={health.recentOutcomes} running={health.liveRuns.length > 0 && !health.waiting} label={`${row.flow.name} recent runs`} />
+      {busy ? null : <RecentRunsBar outcomes={health.recentOutcomes} running={false} label={`${row.flow.name} recent runs`} />}
     </div>
   );
 }
