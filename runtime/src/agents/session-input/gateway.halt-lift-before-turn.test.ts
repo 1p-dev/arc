@@ -11,10 +11,9 @@ import type { SubagentRunParams } from "../../plugins/runtime/types.js";
 import type { DeliverSessionInputParams } from "./types.js";
 
 /**
- * A lead's first message to a halted coding harness was refused and lost, and its second one worked. The halt was
- * lifted when the turn's lifecycle start was saved, while the same turn was already asking for its endpoint key, and a
- * halted session gets none. Here the turn asks for its key before its start is saved, as on the live installation, with
- * the real queue, session store, halt rule and seat-key check; only the run itself is played.
+ * A message to a halted coding harness must lift the halt before its turn asks for an endpoint key, since a halted
+ * session gets none. Here the turn asks for its key before its lifecycle start is saved, with the real queue, session
+ * store, halt rule and seat-key check; only the run itself is played.
  */
 
 const doubles = vi.hoisted(() => ({

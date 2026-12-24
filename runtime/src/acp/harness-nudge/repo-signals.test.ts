@@ -419,7 +419,7 @@ describe("extractTouchedReposFromCommand", () => {
     );
   });
 
-  it("excludes *-arc record repos (matching repo-check.md)", () => {
+  it("excludes *-arc record repos", () => {
     expect(isExcludedRecordRepo({ bare: "example-arc" })).toBe(true);
     expect(isExcludedRecordRepo({ bare: "local-arc" })).toBe(true);
     expect(isExcludedRecordRepo({ bare: "example-ops-arc" })).toBe(true);

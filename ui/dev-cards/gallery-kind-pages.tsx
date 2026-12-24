@@ -21,7 +21,6 @@ import { TooltipProvider } from "../src/components/ui/tooltip";
 import type { PurposeListRow, PurposeProvider } from "../src/gateway/modelPurposesApi";
 import { GatewayContext } from "../src/gateway/store";
 import AdminRouting from "../src/pages/admin/AdminRouting";
-import AdminVoice from "../src/pages/admin/AdminVoice";
 import { SiteAssistProvider } from "../src/site-assist/SiteAssistContext";
 
 const params = new URLSearchParams(window.location.search);
@@ -275,9 +274,9 @@ const PAGES: Record<string, { route?: string; body: ReactNode }> = {
   },
   images: { route: "/admin/routing/other/images", body: <AdminRouting /> },
   vision: { route: "/admin/routing/other/vision", body: <AdminRouting /> },
-  speech: { route: "/admin/voice", body: <AdminVoice /> },
-  transcription: { route: "/admin/voice/transcription", body: <AdminVoice /> },
-  calls: { route: "/admin/voice/calls", body: <AdminVoice /> },
+  speech: { route: "/admin/routing/other/voice", body: <AdminRouting /> },
+  transcription: { route: "/admin/routing/other/voice/transcription", body: <AdminRouting /> },
+  calls: { route: "/admin/routing/other/voice/calls", body: <AdminRouting /> },
 };
 
 function Gallery() {

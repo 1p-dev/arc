@@ -10,7 +10,7 @@
  * - ignores metadata commands (`git fetch`, `ls-remote`, `ls-tree`, `branch`, `status`, `remote`, plain `git log`,
  *   `gh pr list`/`view`/`checks`/`status`, `gh issue`/`run`/`workflow`, non-content `gh api`),
  * - normalises names through `parseRepoQuery` (`search/sources/repos.ts`) so R2 matches `#1265` and `context_search`,
- * - excludes `*-arc` record repos (matching `coders-repo-memory/repo-check.md`).
+ * - excludes `*-arc` record repos.
  *
  * Pure: no filesystem I/O, no `git` subprocess, no clock. Arbitrary directory basenames and task-only `wt-*` folders
  * are skipped rather than guessed or probed on disk so false nudges stay near zero.
@@ -335,7 +335,7 @@ export function repoKey(repo: NormalizedRepo): string {
 }
 
 /**
- * Record/plan repositories excluded from R2 nudges (matching `coders-repo-memory/repo-check.md`):
+ * Record/plan repositories excluded from R2 nudges:
  * `*-arc` record repos (`example-arc`, `example-ops-arc`, `local-arc`, ...).
  */
 export function isExcludedRecordRepo(repo: Pick<NormalizedRepo, "bare">): boolean {

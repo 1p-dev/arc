@@ -11,8 +11,8 @@ function nextTry(check: EngramInventoryCheck, lead: string, now: number): string
 }
 
 /**
- * What the dashboard card and the Engram page say while a failed Memory Space check pauses sleep. The words were
- * agreed with the operator's lead: a check that was only slow does not read as Engram being unavailable.
+ * What the dashboard card and the Engram page say while a failed Memory Space check pauses sleep. A check that was
+ * only slow does not read as Engram being unavailable.
  */
 export function engramCheckWords(check: EngramInventoryCheck, now = Date.now()): { title: string; text: string } {
   const slow = check.state === "slow";
