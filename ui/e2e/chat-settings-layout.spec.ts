@@ -213,9 +213,12 @@ test.describe("on a desktop", () => {
 
     // The arrow keys move through the items, and the pane follows, opening an item on its first page.
     await page.keyboard.press("ArrowDown");
+    await expect(rail.getByRole("tab", { name: "Account pool" })).toBeFocused();
+    await page.keyboard.press("ArrowDown");
     await expect(rail.getByRole("tab", { name: "Pinned items" })).toBeFocused();
     await expect(titleLocator).toHaveText("Pinned items");
     await expect(dialog.getByRole("navigation", { name: "Pinned items pages" }).getByRole("button")).toHaveText(["Pinned", "Add"]);
+    await page.keyboard.press("ArrowUp");
     await page.keyboard.press("ArrowUp");
     await expect(titleLocator).toHaveText("Compaction");
     // Tab goes on to the close.
@@ -441,6 +444,8 @@ test.describe("on a phone", () => {
     await dialog.getByRole("button", { name: "Close" }).focus();
     await page.keyboard.press("Tab");
     await expect(dialog.getByRole("tab", { name: "Compaction" })).toBeFocused();
+    await page.keyboard.press("ArrowRight");
+    await expect(dialog.getByRole("tab", { name: "Account pool" })).toBeFocused();
     await page.keyboard.press("ArrowRight");
     await expect(dialog.getByRole("tab", { name: "Pinned items" })).toBeFocused();
     await page.keyboard.press("ArrowRight");
