@@ -103,7 +103,7 @@ for (const theme of ["light", "dark"]) {
       // The Accounts page: its title button opens the chooser on every provider.
       await page.goto(url(theme), { waitUntil: "networkidle" });
       await page.waitForSelector("body[data-gallery-ready]");
-      await page.getByRole("button", { name: "Add an account" }).first().click();
+      await page.getByRole("button", { name: "Add account" }).first().click();
       await page.locator('[data-provider-card="elevenlabs"]').waitFor();
       await shoot("chooser");
 

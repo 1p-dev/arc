@@ -20,7 +20,7 @@ import { WebSearchSection } from "../src/components/settings/WebSearchSection";
 import { TooltipProvider } from "../src/components/ui/tooltip";
 import type { PurposeListRow, PurposeProvider } from "../src/gateway/modelPurposesApi";
 import { GatewayContext } from "../src/gateway/store";
-import AdminImages from "../src/pages/admin/AdminImages";
+import AdminRouting from "../src/pages/admin/AdminRouting";
 import AdminVoice from "../src/pages/admin/AdminVoice";
 import { SiteAssistProvider } from "../src/site-assist/SiteAssistContext";
 
@@ -273,8 +273,8 @@ const PAGES: Record<string, { route?: string; body: ReactNode }> = {
       </Frame>
     ),
   },
-  images: { route: "/admin/images", body: <AdminImages /> },
-  vision: { route: "/admin/images/vision", body: <AdminImages /> },
+  images: { route: "/admin/routing/other/images", body: <AdminRouting /> },
+  vision: { route: "/admin/routing/other/vision", body: <AdminRouting /> },
   speech: { route: "/admin/voice", body: <AdminVoice /> },
   transcription: { route: "/admin/voice/transcription", body: <AdminVoice /> },
   calls: { route: "/admin/voice/calls", body: <AdminVoice /> },

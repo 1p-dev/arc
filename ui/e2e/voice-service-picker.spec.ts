@@ -99,13 +99,15 @@ async function openAccounts(context: BrowserContext): Promise<Page> {
   );
   const page = await context.newPage();
   await page.goto("/admin/accounts", { waitUntil: "domcontentloaded" });
-  await expect(page.getByRole("button", { name: "Add an account" })).toBeVisible({ timeout: 90_000 });
+  await expect(page.locator("[data-pool-add-account]")).toBeVisible({ timeout: 90_000 });
   return page;
 }
 
-/** The operator's clicks: Add an account, the provider's card, the key, then confirm what it is used for. */
+/** The operator's clicks: Add account, Connect a new account, the provider's card, the key, then confirm what it is used for. */
 async function addKeyAccount(page: Page, providerCard: string, fakeKey: string): Promise<void> {
-  await page.getByRole("button", { name: "Add an account" }).click();
+  // With several pools the open pool's Add account lists the connected accounts first; a new one is under them.
+  await page.locator("[data-pool-add-account]").click();
+  await page.locator("[data-pool-connect-new-account]").click();
   const dialog = page.locator("[data-add-account-dialog]");
   await expect(dialog).toBeVisible({ timeout: 15_000 });
   await expect(dialog.locator("[data-provider-card]").first()).toBeVisible({ timeout: 15_000 });

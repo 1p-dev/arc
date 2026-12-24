@@ -76,7 +76,7 @@ try {
     height: 860,
     touch: false,
     act: async (page) => {
-      await page.getByRole("button", { name: "Add an account" }).first().click();
+      await page.getByRole("button", { name: "Add account" }).first().click();
       await page.locator('[data-provider-card="player-one-provider"]').waitFor();
     },
   });

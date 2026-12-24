@@ -21,7 +21,7 @@ import "../src/index.css";
 import { AgentSlider } from "../src/components/chat/AgentSlider";
 import type { OrgJournalEntry, OrgSession } from "../src/components/org-popup/org-types";
 import type { GatewayClient } from "../src/gateway/client";
-import type { ResponseFrame } from "../src/gateway/protocol";
+import type { ResponseFrame } from "../src/gateway/types";
 import { GatewayContext } from "../src/gateway/store";
 import { useAgentList } from "../src/monitors/hooks";
 import { agentsMonitor } from "../src/monitors/instances";

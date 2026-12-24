@@ -1,6 +1,7 @@
 /**
  * The Add an account dialog over a fake gateway, from two of its ways in: the Accounts page's title button
- * (`?page=accounts`, the default) and Image Models' "Add an image provider" under its list (`?page=images`).
+ * (`?page=accounts`, the default) and "Add an image provider" under the Images list of Routing & Models
+ * (`?page=images`).
  * `?page=images&step=used-for` opens the dialog on the last step for an OpenAI key added from Image Models, so making
  * images leads its Used for list. The providers are a live instance's, each with what a new key or sign-in would serve
  * and how it would bill as `providers.available` sends it. Nothing here ships; it sits outside the app's entry graph
@@ -24,7 +25,7 @@ import { GatewayContext } from "../src/gateway/store";
 import type { ResponseFrame } from "../src/gateway/types";
 import { ProjectProvider } from "../src/contexts/ProjectContext";
 import { kindsOfGroup } from "../src/lib/provider-groups";
-import AdminImages from "../src/pages/admin/AdminImages";
+import AdminRouting from "../src/pages/admin/AdminRouting";
 import { SiteAssistProvider } from "../src/site-assist/SiteAssistContext";
 import { createShellGateway } from "./gallery-shell-gateway";
 
@@ -232,7 +233,7 @@ function Page() {
   if (pageName === "images") {
     return (
       <div data-gallery-page="images" className="h-[100dvh] bg-background text-foreground">
-        <AdminImages />
+        <AdminRouting />
         {step === "used-for" ? (
           <AddAccountDialog
             open
@@ -261,7 +262,7 @@ function Page() {
 createRoot(document.getElementById("root") as HTMLElement).render(
   <StrictMode>
     <GatewayContext.Provider value={gateway}>
-      <MemoryRouter initialEntries={[pageName === "images" ? "/admin/images" : "/admin/accounts"]}>
+      <MemoryRouter initialEntries={[pageName === "images" ? "/admin/routing/other/images" : "/admin/accounts"]}>
         <ProjectProvider>
           <SiteAssistProvider>
             <TooltipProvider>

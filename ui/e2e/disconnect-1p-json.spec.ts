@@ -215,7 +215,9 @@ test.describe("T-1209: real Accounts click disconnect removes 1p.json, models.js
     page.on("pageerror", (err) => consoleErrors.push(String(err)));
 
     // 1. Connect a fake Anthropic OAuth account through the real Add an account flow.
-    await page.getByRole("button", { name: "Add an account" }).click();
+    // With several pools the open pool's Add account lists the connected accounts first; a new one is under them.
+    await page.locator("[data-pool-add-account]").click();
+    await page.locator("[data-pool-connect-new-account]").click();
     const dialog = page.locator("[data-add-account-dialog]");
     await expect(dialog).toBeVisible({ timeout: 15_000 });
     await dialog.locator('[data-provider-card="claude-code"]').click();

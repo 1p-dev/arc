@@ -214,7 +214,9 @@ async function signInFakeClaudeInG1(page: Page, codeTag: string): Promise<string
   await g1Tab.click();
   await expect(g1Tab).toHaveAttribute("aria-selected", "true");
 
-  await page.getByRole("button", { name: "Add an account" }).click();
+  // With several pools the open pool's Add account lists the connected accounts first; a new one is under them.
+  await page.locator("[data-pool-add-account]").click();
+  await page.locator("[data-pool-connect-new-account]").click();
   const dialog = page.locator("[data-add-account-dialog]");
   await expect(dialog).toBeVisible({ timeout: 15_000 });
 

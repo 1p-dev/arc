@@ -79,7 +79,7 @@ test.describe("the large dialogs scroll on the compositor at 100 %", () => {
   test("Add an account: the cards", async ({ page }) => {
     await page.goto("/dev-cards/gallery-add-account.html");
     await page.waitForSelector("body[data-gallery-ready]", { timeout: 60_000 });
-    await page.getByRole("button", { name: "Add an account" }).first().click();
+    await page.getByRole("button", { name: "Add account" }).first().click();
     await page.locator("[data-provider-card]").first().waitFor();
     await page.waitForTimeout(400);
     const facts = await scrollerFacts(page, page.locator("[data-add-account-results]").locator(".."));

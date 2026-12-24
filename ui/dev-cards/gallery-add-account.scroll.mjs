@@ -367,7 +367,7 @@ for (const entry of CASES.flatMap((one) => VARIANTS.map((variant) => ({ ...one, 
     page.on("pageerror", (error) => errors.push(String(error)));
     await page.goto(`${base}/dev-cards/gallery-add-account.html?theme=light`, { waitUntil: "networkidle" });
     await page.waitForSelector("body[data-gallery-ready]");
-    await page.getByRole("button", { name: "Add an account" }).first().click();
+    await page.getByRole("button", { name: "Add account" }).first().click();
     await page.locator("[data-provider-card]").first().waitFor();
     await page.evaluate(() => document.fonts.ready);
     if (VARIANT_CSS[entry.variant]) await page.addStyleTag({ content: VARIANT_CSS[entry.variant] });

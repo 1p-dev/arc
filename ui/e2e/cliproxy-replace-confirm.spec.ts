@@ -245,10 +245,10 @@ test.describe("CLIProxyAPI in-place rotation and different-address replace confi
     page.on("pageerror", (err) => pageErrors.push(String(err)));
 
     await page.goto("/admin/accounts", { waitUntil: "domcontentloaded" });
-    await expect(page.getByRole("button", { name: /Add an account/i }).first()).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByRole("button", { name: "Add account" }).first()).toBeVisible({ timeout: 60_000 });
 
     const openCliProxyChooser = async () => {
-      await page.getByRole("button", { name: /Add an account/i }).first().click();
+      await page.getByRole("button", { name: "Add account" }).first().click();
       const card = page.locator("button").filter({ hasText: "CLIProxyAPI" }).first();
       await expect(card).toBeVisible({ timeout: 30_000 });
       await card.click();

@@ -35,6 +35,8 @@ function fakeGateway(page: Page) {
   ];
   const reply: { runId: string; at: string } = { runId: "", at: "" };
   let state: "answering" | "replied" | null = null;
+  /** Whether the agent is on another turn of the same chat, as `sessions.active` lists it. */
+  let busy = false;
   const request = () => ({
     id: ENTRY_ID,
     question: "Add these lines to the Antigravity skill, so agents know where sign-ins live?",
@@ -88,6 +90,14 @@ function fakeGateway(page: Page) {
         rows.push({ id: String(params.idempotencyKey), role: "operator", at: reply.at, parts: [{ type: "text", text: String(params.message ?? "") }] });
         return { ok: true, requestId: ENTRY_ID, runId: reply.runId, userMessageId: params.idempotencyKey, sessionKey: SESSION, replyTurnAt: reply.at, request: request() };
       }
+      case "sessions.active":
+        // Read once after the accept: the entry says the reply waits only when another run is on its session.
+        return {
+          ts: Date.now(),
+          runs: busy
+            ? [{ sessionKey: SESSION, sessionId: "s-busy", runId: "run-busy", agentId: "main", projectId: PROJECT, startedAt: Date.now() - 20_000, origin: "chat" }]
+            : [],
+        };
       case "operator.markNoticesRead":
         return { ok: true, marked: 0, skipped: [] };
       case "agents.list":
@@ -167,11 +177,13 @@ function fakeGateway(page: Page) {
     },
     /** The busy turn ahead of the reply: another run of the same chat starting and streaming. */
     otherRunWorking() {
+      busy = true;
       send("agent", { runId: "run-busy", seq: 1, stream: "lifecycle", ts: Date.now(), sessionKey: SESSION, data: { phase: "start" } });
       send("chat", { runId: "run-busy", sessionKey: SESSION, seq: 2, state: "delta", message: { role: "assistant", content: [{ type: "text", text: "Relaying to the Arc lead." }], timestamp: Date.now() } });
     },
     /** The reply's own run starts (server-chat.ts broadcasts the lifecycle frame to every client). */
     replyRunStarts() {
+      busy = false;
       send("agent", { runId: reply.runId, seq: 1, stream: "lifecycle", ts: Date.now(), sessionKey: SESSION, data: { phase: "start", startedAt: Date.now() } });
     },
     /** The reply's run ends with its answer; `shown` false is the reader that lost it (17 Dec 16:21). */
@@ -239,8 +251,8 @@ for (const width of [1440, 390] as const) {
         await expect(line(page)).toHaveCount(0);
         await shot(page, `${surface}-${width}-0-before`);
 
-        await sendReply(page);
         gateway.otherRunWorking();
+        await sendReply(page);
         await expect(line(page)).toBeVisible({ timeout: 2000 });
         await shot(page, `${surface}-${width}-1-accepted`);
 
