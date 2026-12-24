@@ -29,7 +29,6 @@ The runtime image copies in:
 
 - the compiled runtime from `runtime/` as `/app/dist`, with its `node_modules`, `package.json` and the `1p.mjs` launcher
 - `runtime/assets/` as `/app/assets`
-- `plugin/` as `/app/team-orchestration`
 - `runtime/assets/flowdown/` inside `/app/assets/flowdown/` (and staged into `/app/dist/assets/flowdown/`)
 - `deploy/` as `/app/deploy`
 - `services/player-one-docs/` as `/opt/player-one-docs`

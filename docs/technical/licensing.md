@@ -17,7 +17,7 @@ Nothing here is legal advice. A licence appears on this page only where a file i
 | Search indexer | `services/search-indexer/` | None | `services/search-indexer/package.json` carries no `license` field |
 | Vault | `services/vault/` | None | Go module, and `services/vault/go.mod` declares no licence |
 | Voice bot | `services/voice-bot/` | None | Python service with `requirements.txt` only, and no manifest that declares a licence |
-| Test harness and repository tooling | `tests/`, `scripts/`, `plugin/` | None | No `LICENSE` file, and the manifests carry no `license` field |
+| Test harness and repository tooling | `tests/`, `scripts/` | None | No `LICENSE` file, and the manifests carry no `license` field |
 
 The repository root carries `LICENSE`, the Apache License 2.0 for Player One itself (copyright 2026 Player One, stated in `NOTICE`), and `NOTICE`, which names the projects Player One is derived from or built on and where their notices live. There is no `THIRD-PARTY-LICENSES` file. The other tracked licence files are `runtime/LICENSE`, `runtime/extensions/open-prose/skills/prose/LICENSE` and `ui/src/lib/pipecat-ws/LICENSE`.
 

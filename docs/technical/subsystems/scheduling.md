@@ -32,7 +32,7 @@ The store is `<state>/cron/jobs.json`, on a fresh install `~/.1p/cron/jobs.json`
 
 Two regressions were accepted with the review of lane G (eddd3a0a5b). One is gone:
 
-- A dashboard one-shot into a harness chat that had already fired was refused, since its job was gone when its turn reached the harness ([#160](https://github.com/1p-dev/arc/issues/160)). Since 23 Nov 2026 the scheduler stamps a job's maker as it fires and the stamp travels with the job's id, so it passes; only a turn an older build queued, with no stamp, is still refused this way.
+- A dashboard one-shot into a harness chat that had already fired was refused, since its job was gone when its turn reached the harness. Since 23 Nov 2026 the scheduler stamps a job's maker as it fires and the stamp travels with the job's id, so it passes; only a turn an older build queued, with no stamp, is still refused this way.
 
 The other is what the operator sees:
 

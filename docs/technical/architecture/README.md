@@ -30,8 +30,6 @@ Every installation receives the runtime and the UI from the same commit, and the
 
 A reverse proxy sits in front and routes by path. The UI is the catch-all; the runtime claims the WebSocket path, `/v1`, the sign-in API, the health probe and the asset prefixes below. `deploy/docker-compose.yml` shows that routing for a single-host deployment.
 
-The orchestration that used to live in a separate plugin under `plugin/` now compiles into the runtime. What remains in that directory is the container pre-flight script the image runs before the runtime starts.
-
 ## A request, end to end
 
 1. The browser loads the single-page app. The proxy sends anything not claimed by another route to the UI container, which serves the static bundle.

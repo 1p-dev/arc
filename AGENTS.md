@@ -23,7 +23,7 @@ Read the guides that apply to the part of the repository you are changing before
 | `services/search-indexer/` | SQLite FTS5 full-text search service for chats, jobs, agents, skills, and workspace files. |
 | `services/voice-bot/` | Python real-time voice service. |
 | `services/player-one-docs/` | Document conversion and PDF/Office toolchain shipped in the runtime image. |
-| `packages/web-sdk/` | Published npm SDK for browser clients. |
+| `packages/web-sdk/` | npm SDK for browser clients. |
 | `platform-tests/` | Cross-component unit tests (no live runtime or network required). |
 | `docs/` | Technical architecture, subsystem guides, operations docs, and generated reference pages. |
 
@@ -52,7 +52,7 @@ npm --prefix ui run typecheck
 
 # Run targeted tests (batch paths into one invocation)
 pnpm --dir runtime test -- src/path/to/file.test.ts
-npm --prefix platform-tests run test:unit -- unit/path-to-file.test.ts
+(cd platform-tests && npx vitest run unit/<file>.test.ts)
 npm --prefix ui test
 
 # Type-aware lint, boundary checks, and formatting on changed files

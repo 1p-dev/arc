@@ -215,8 +215,8 @@ No Apple or Google credential was available when this was built, so delivery to 
 
 Two Sidekick Mobile PRs remain open and on hold pending alignment with the unified notifications and `#658` push-trust contracts:
 
-- **Live Activity and Android live run updates ([1p-dev/arc#611](https://github.com/1p-dev/arc/pull/611)):** must rebase onto `main` + `#658`, preserve `createPhoneNotificationChannel`, replace raw `chatId` with keyed `chatRef`/`refKey`, isolate its run-update outbox so periodic updates cannot starve urgent inbox pushes, short-circuit when zero phones are registered, and skip worker/harness sessions.
-- **VoIP phone ringing ([1p-dev/arc#618](https://github.com/1p-dev/arc/pull/618)):** to register as a self-registered `NotificationChannel` (Urgent-only) and switch to `chatRef`.
+- **Live Activity and Android live run updates:** must rebase onto `main` + `#658`, preserve `createPhoneNotificationChannel`, replace raw `chatId` with keyed `chatRef`/`refKey`, isolate its run-update outbox so periodic updates cannot starve urgent inbox pushes, short-circuit when zero phones are registered, and skip worker/harness sessions.
+- **VoIP phone ringing:** to register as a self-registered `NotificationChannel` (Urgent-only) and switch to `chatRef`.
 
 ## The phone apps as nodes
 

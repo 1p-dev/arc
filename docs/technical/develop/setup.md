@@ -26,7 +26,7 @@ git clone https://github.com/1p-dev/arc.git
 cd arc
 ```
 
-Expected result: a tree with `runtime/`, `ui/`, `services/`, `ops/`, `deploy/` and `scripts/` at the top. There is no `package.json` at the root, so the two installs below are separate and neither is run from here.
+Expected result: a tree with `runtime/`, `ui/`, `services/`, `deploy/` and `scripts/` at the top. There is no `package.json` at the root, so the two installs below are separate and neither is run from here.
 
 ## 2. Select the pinned Node version
 
@@ -60,6 +60,8 @@ PLAYER_ONE_SEED_PASSWORD='<choose a password>' \
 PLAYER_ONE_GATEWAY_URL=ws://127.0.0.1:19001/ws \
 pnpm gateway:dev
 ```
+
+The very first start may restart once and give you your prompt back while Arc keeps running in the background. `curl http://127.0.0.1:19001/healthz` shows it is up; stop it with `kill $(lsof -ti tcp:19001 -sTCP:LISTEN)`. Start it again to keep it in the foreground.
 
 | Variable | Effect |
 |---|---|

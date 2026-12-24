@@ -492,7 +492,7 @@ New versions are announced on [GitHub Releases](https://github.com/1p-dev/arc/re
 
 ```bash
 cd ~/arc
-./upgrade.sh v4.2.0
+./upgrade.sh <version>
 ```
 
 **From a source checkout:** take a backup first (see [Backing up](#backing-up), setting `dir="$HOME/arc-backups/${ts}-manual"` so the backup stays outside your checkout), since `docker compose` does not prompt for a backup or run preflight checks. Then update the checkout, rebuild, and verify from `deploy/`:
@@ -504,7 +504,7 @@ docker compose up -d --build
 ./smoke-check.sh
 ```
 
-If you checked out a release tag instead of tracking a branch, fetch and switch to the new tag (`git fetch --tags && git checkout v4.2.0`) instead of `git pull`. `docker compose up -d --build` rebuilds `gateway`, `ui`, and `search-indexer` from the checkout (add `--profile voice-bot` if you run voice without `COMPOSE_PROFILES=voice-bot` in `.env`); `fold`, `qdrant`, and `traefik` use prebuilt images, so if you pinned `FOLD_VERSION`, `QDRANT_IMAGE`, or `TRAEFIK_IMAGE` in `.env`, update them to match `deploy/versions.env` before running `docker compose up -d --build` (updating `ARC_VERSION` to match keeps the local image tags aligned too).
+If you checked out a release tag instead of tracking a branch, fetch and switch to the new tag (`git fetch --tags && git checkout <version>`) instead of `git pull`. `docker compose up -d --build` rebuilds `gateway`, `ui`, and `search-indexer` from the checkout (add `--profile voice-bot` if you run voice without `COMPOSE_PROFILES=voice-bot` in `.env`); `fold`, `qdrant`, and `traefik` use prebuilt images, so if you pinned `FOLD_VERSION`, `QDRANT_IMAGE`, or `TRAEFIK_IMAGE` in `.env`, update them to match `deploy/versions.env` before running `docker compose up -d --build` (updating `ARC_VERSION` to match keeps the local image tags aligned too).
 
 #### Disk space for an upgrade
 
