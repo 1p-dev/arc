@@ -788,6 +788,31 @@ export const registerTelegramHandlers = ({
     return { allowed: true };
   };
 
+  /** Whether this sender is the owner, by their own Telegram id; false when it cannot be told. */
+  const isOwnerSender = (params: { cfg: typeof cfg; chatId: number; senderId: string }): boolean => {
+    if (!params.senderId) {
+      return false;
+    }
+    try {
+      const auth = resolveCommandAuthorization({
+        ctx: {
+          Provider: "telegram",
+          Surface: "telegram",
+          OriginatingChannel: "telegram",
+          AccountId: accountId,
+          ChatType: "direct",
+          From: `telegram:${params.chatId}`,
+          SenderId: params.senderId,
+        },
+        cfg: params.cfg,
+        commandAuthorized: true,
+      });
+      return auth.senderIsOwner === true && auth.ownerAuthoritySource !== "none";
+    } catch {
+      return false;
+    }
+  };
+
   // Handle emoji reactions to messages.
   bot.on("message_reaction", async (ctx) => {
     try {
@@ -905,28 +930,7 @@ export const registerTelegramHandlers = ({
       if (isGroup) {
         reactionOrigin = "group";
       } else {
-        let isOwner = false;
-        if (senderId) {
-          try {
-            const auth = resolveCommandAuthorization({
-              ctx: {
-                Provider: "telegram",
-                Surface: "telegram",
-                OriginatingChannel: "telegram",
-                AccountId: accountId,
-                ChatType: "direct",
-                From: `telegram:${chatId}`,
-                SenderId: senderId,
-              },
-              cfg: freshCfg,
-              commandAuthorized: true,
-            });
-            isOwner = auth.senderIsOwner === true && auth.ownerAuthoritySource !== "none";
-          } catch {
-            isOwner = false;
-          }
-        }
-        if (isOwner) {
+        if (isOwnerSender({ cfg: freshCfg, chatId, senderId })) {
           reactionOrigin = "operator";
         } else {
           const tokens = new Set(sessionKey.trim().toLowerCase().split(":").filter(Boolean));
@@ -1507,6 +1511,11 @@ export const registerTelegramHandlers = ({
             cfg,
             agentDir: resolveAgentDir(cfg, currentSessionState.agentId),
             sessionEntry: currentSessionState.sessionEntry,
+            accountChat: {
+              forOwner: isOwnerSender({ cfg: runtimeCfg, chatId, senderId }),
+              // `isGroup` leaves channels out here; the account shows in a private chat alone.
+              isGroup: callbackMessage.chat.type !== "private",
+            },
           });
           await editMessageWithButtons(text, buttons);
           return;

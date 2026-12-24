@@ -255,6 +255,8 @@ async function processMessageWithPipeline(params: {
       storePath,
       sessionKey: ctxPayload.SessionKey ?? route.sessionKey,
       ctx: ctxPayload,
+      // A new chat's row is made by its first message (`recordInboundSession` says why).
+      createIfMissing: false,
     })
     .catch((err) => {
       runtime.error?.(`googlechat: failed updating session meta: ${String(err)}`);

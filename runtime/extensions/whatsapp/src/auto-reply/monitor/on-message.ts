@@ -112,7 +112,8 @@ export function createWebOnMessageHandler(params: {
         OriginatingChannel: "whatsapp",
         OriginatingTo: conversationId,
       } satisfies MsgContext;
-      updateLastRouteInBackground({
+      // Before the mention check, so a group is listed from its first message, whoever it is for.
+      await updateLastRouteInBackground({
         cfg: params.cfg,
         backgroundTasks: params.backgroundTasks,
         storeAgentId: route.agentId,

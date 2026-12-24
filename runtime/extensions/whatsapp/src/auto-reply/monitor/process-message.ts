@@ -377,7 +377,7 @@ export async function processMessage(params: {
     sessionKey: params.route.sessionKey,
   });
   if (dmRouteTarget && inboundLastRouteSessionKey === params.route.mainSessionKey && shouldUpdateMainLastRoute) {
-    updateLastRouteInBackground({
+    await updateLastRouteInBackground({
       cfg: params.cfg,
       backgroundTasks: params.backgroundTasks,
       storeAgentId: params.route.agentId,
@@ -396,6 +396,8 @@ export async function processMessage(params: {
     storePath,
     sessionKey: params.route.sessionKey,
     ctx: ctxPayload,
+    // A new chat's row is made by its first message (`recordInboundSession` says why).
+    createIfMissing: false,
   }).catch((err) => {
     params.replyLogger.warn(
       {

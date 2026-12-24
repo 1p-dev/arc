@@ -872,6 +872,7 @@ export const dispatchTelegramMessage = async ({
                   authProfileOverride?: string;
                   poolId?: string;
                   poolAssignedBy?: "operator" | "agent" | "inherited";
+                  poolInheritedFromOperator?: true;
                 }
               | undefined;
             try {
@@ -882,15 +883,10 @@ export const dispatchTelegramMessage = async ({
                     sessionKey,
                   )
                 : undefined;
-              session = entry
-                ? {
-                    ...(entry.modelProvider ? { modelProvider: entry.modelProvider } : {}),
-                    ...(entry.model ? { model: entry.model } : {}),
-                    ...(entry.authProfileOverride ? { authProfileOverride: entry.authProfileOverride } : {}),
-                    ...(entry.poolId ? { poolId: entry.poolId } : {}),
-                    ...(entry.poolAssignedBy ? { poolAssignedBy: entry.poolAssignedBy } : {}),
-                  }
-                : undefined;
+              // The chat's row as stored: the label's account and its pool are resolved exactly as the chat's own
+              // (the pool rule may read more than the pool fields, such as the mark the operator's pick leaves on
+              // an inherited pool, or who started the chat).
+              session = entry ? { ...entry } : undefined;
             } catch {
               // No session entry: the agent's own account.
             }

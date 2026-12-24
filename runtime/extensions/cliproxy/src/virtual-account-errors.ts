@@ -1,5 +1,5 @@
 import { parseCliProxyTraceId } from "player-one/plugin-sdk/router-provider";
-import { parseVendorSuspension } from "player-one/plugin-sdk/virtual-account-adapter";
+import { isRouterUpstreamOverload, parseVendorSuspension } from "player-one/plugin-sdk/virtual-account-adapter";
 import type {
   AdapterConnectionContext,
   AdapterConnectionHealth,
@@ -496,6 +496,7 @@ function matchRateLimitOrQuotaReason(code: string | undefined, message: string |
 /**
  * Classify a CLIProxyAPI wire error into the adapter contract:
  * - Local connection-hold refusal (`connection_unhealthy`) -> NEVER re-arms or extends the hold
+ * - `auth_unavailable` quoting a provider overload or 5xx -> retryable `upstream_error`, never a cooldown
  * - HTTP 503 `auth_unavailable`/`auth_not_found`/`model_cooldown` (even quoting upstream 404), HTTP 429,
  *   or matching text codes (even when `err.status` is missing) -> `account_model_cooldown` with exact `retryAt`
  * - Explicit transport/network failure or router client-key 401 -> `connection_unreachable` (records 20 s hold)
@@ -542,6 +543,11 @@ export function classifyCliProxyWireError(
   if (effectiveStatus === 429) {
     const retryAt = now + (retryAfterSec !== undefined ? retryAfterSec * 1000 : DEFAULT_COOLDOWN_FALLBACK_MS);
     return { kind: "account_model_cooldown", retryAt, reason: cooldownReason ?? "rate_limit", trace };
+  }
+  // The router is resting the account after a provider overload: not a limit, so no cooldown, and the next account's turn.
+  if ((effectiveStatus === 503 || effectiveStatus === undefined) && isRouterUpstreamOverload(combinedText)) {
+    const pausedUntil = now + (retryAfterSec !== undefined ? retryAfterSec * 1000 : DEFAULT_COOLDOWN_FALLBACK_MS);
+    return { kind: "upstream_error", retryable: true, reason: "upstream_overloaded", pausedUntil, trace };
   }
   if (effectiveStatus === 503) {
     const cooldown503 = matchCooldown503Reason(err.code, err.message);

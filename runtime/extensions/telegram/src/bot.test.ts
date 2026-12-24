@@ -697,6 +697,73 @@ describe("createTelegramBot", () => {
     }
   });
 
+  it("shows the account on a /models page button only to the owner, in a private chat", async () => {
+    const restoreRouting = seedRoutingDefault(["anthropic/shared-model"]);
+    const config = {
+      agents: {
+        defaults: { model: "anthropic/shared-model" },
+        list: [{ id: "main", default: true, agentDir: routingDbDir }],
+      },
+      commands: { ownerAllowFrom: ["telegram:9"] },
+      channels: {
+        telegram: {
+          dmPolicy: "open",
+          allowFrom: ["*"],
+          groupPolicy: "open",
+          capabilities: { inlineButtons: "all" },
+        },
+      },
+    } satisfies NonNullable<Parameters<typeof createTelegramBot>[0]["config"]>;
+    try {
+      loadConfig.mockReturnValue(config);
+      onSpy.mockClear();
+      createTelegramBot({ token: "tok", config });
+      const callbackHandler = onSpy.mock.calls.find((call) => call[0] === "callback_query")?.[1] as (
+        ctx: Record<string, unknown>,
+      ) => Promise<void>;
+      const press = async (from: number, chat: Record<string, unknown>) => {
+        editMessageTextSpy.mockClear();
+        await callbackHandler({
+          callbackQuery: {
+            id: `cbq-page-${from}-${String(chat.type)}`,
+            data: "mdl_list_anthropic_1",
+            from: { id: from, first_name: "Ada" },
+            message: { chat, date: 1736380800, message_id: 21 },
+          },
+          me: { username: "player_one_bot" },
+          getFile: async () => ({ download: async () => new Uint8Array() }),
+        });
+        expect(editMessageTextSpy).toHaveBeenCalledTimes(1);
+        return String(editMessageTextSpy.mock.calls[0]?.[2]);
+      };
+
+      const shown = await press(9, { id: 9, type: "private" });
+      expect(shown).toContain("🔑 api-key (anthropic:default)");
+      expect(shown).not.toContain("🔑 Account");
+
+      for (const [from, chat, line] of [
+        [
+          9,
+          { id: -1001, type: "supergroup", title: "Team" },
+          "🔑 Account details show only in your own direct chat with me.",
+        ],
+        [
+          9,
+          { id: -1002, type: "channel", title: "News" },
+          "🔑 Account details show only in your own direct chat with me.",
+        ],
+        [10, { id: 10, type: "private" }, "🔑 Account: shown in the web chat"],
+      ] as const) {
+        const text = await press(from, chat);
+        expect(text).toContain("Models (anthropic · 🔑 api-key)");
+        expect(text).toContain(line);
+        expect(text).not.toContain("anthropic:default");
+      }
+    } finally {
+      restoreRouting();
+    }
+  });
+
   it("resets overrides when selecting the configured default model", async () => {
     onSpy.mockClear();
     replySpy.mockClear();

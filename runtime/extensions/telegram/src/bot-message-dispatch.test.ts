@@ -2170,4 +2170,41 @@ describe("dispatchTelegramMessage draft streaming", () => {
       }),
     );
   });
+
+  it("labels a DM topic on the pool the operator picked for the chat's parent, mark and all", async () => {
+    dispatchReplyWithBufferedBlockDispatcher.mockResolvedValue({ queuedFinal: true });
+    // An inherited pool the operator picked for the parent: without the mark, the label's pool resolution would
+    // set it aside where the chat's project doesn't list it, and the label would pay from another pool.
+    getSessionEntry.mockReturnValue({
+      spawnedBy: "agent:default:main",
+      poolId: "g1",
+      poolAssignedBy: "inherited",
+      poolInheritedFromOperator: true,
+    });
+    const bot = createBot();
+
+    await dispatchWithContext({
+      bot,
+      context: createContext({
+        ctxPayload: {
+          SessionKey: "agent:default:telegram:dm:local",
+          RawBody: "Need help with invoices",
+        } as TelegramMessageContext["ctxPayload"],
+      }),
+      telegramCfg: { autoTopicLabel: true },
+    });
+    await vi.waitFor(() => expect(generateTopicLabel).toHaveBeenCalled());
+
+    expect(generateTopicLabel).toHaveBeenCalledWith(
+      expect.objectContaining({
+        // The row as stored, lineage included, since the pool rule reads more of it than the pool fields.
+        session: expect.objectContaining({
+          spawnedBy: "agent:default:main",
+          poolId: "g1",
+          poolAssignedBy: "inherited",
+          poolInheritedFromOperator: true,
+        }),
+      }),
+    );
+  });
 });

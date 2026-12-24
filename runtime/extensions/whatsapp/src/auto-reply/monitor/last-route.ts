@@ -10,6 +10,11 @@ export function trackBackgroundTask(backgroundTasks: Set<Promise<unknown>>, task
   });
 }
 
+/**
+ * Write the chat's last route, making its row when it has none. Never rejects: a failed write is a warning. Wait for it
+ * before dispatching a message into the same chat: a row made while that message opens the chat has another session id,
+ * and the message is refused.
+ */
 export function updateLastRouteInBackground(params: {
   cfg: ReturnType<typeof loadConfig>;
   backgroundTasks: Set<Promise<unknown>>;
@@ -20,7 +25,7 @@ export function updateLastRouteInBackground(params: {
   accountId?: string;
   ctx?: MsgContext;
   warn: (obj: unknown, msg: string) => void;
-}) {
+}): Promise<unknown> {
   const storePath = resolveStorePath(params.cfg.session?.store, {
     agentId: params.storeAgentId,
   });
@@ -45,6 +50,7 @@ export function updateLastRouteInBackground(params: {
     );
   });
   trackBackgroundTask(params.backgroundTasks, task);
+  return task;
 }
 
 export function awaitBackgroundTasks(backgroundTasks: Set<Promise<unknown>>) {
