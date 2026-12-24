@@ -331,7 +331,11 @@ describe("the chat model gets the same framing per group", () => {
 
   it("marks candidates from a named source in both hydrated judgement and group chat prompts (T-1209)", () => {
     const namedCandidate: Candidate = {
-      ...candidate("file", "fold:g1-orders-coop tests/AuthTests.cs", "[Acme.Orders.Coop] tests/AuthTests.cs: signed tests"),
+      ...candidate(
+        "file",
+        "fold:g1-orders-coop tests/AuthTests.cs",
+        "[Acme.Orders.Coop] tests/AuthTests.cs: signed tests",
+      ),
       named: true,
     };
     const question = buildHydratedQuestion(namedCandidate);

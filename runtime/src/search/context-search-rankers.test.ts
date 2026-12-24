@@ -698,7 +698,13 @@ describe("rescueNamedBelowThreshold (T-1209)", () => {
     const list = [
       row("tool", "sandbox_search_get_file", 0.8, "tools"),
       row("chat", "chat:local@1", 0.65, "fts5"),
-      row("file", "fold:g1-orders-coop dev-skills/orders-coop-build-and-run/SKILL.md", 0.41, "fold:g1-orders-coop", true),
+      row(
+        "file",
+        "fold:g1-orders-coop dev-skills/orders-coop-build-and-run/SKILL.md",
+        0.41,
+        "fold:g1-orders-coop",
+        true,
+      ),
       row("file", "fold:g1-orders-coop tests/OrdersCoopApiFactory.cs", 0.38, "fold:g1-orders-coop", true),
       row("file", "fold:g1-orders-coop tests/AuthTests.cs", 0.31, "fold:g1-orders-coop", true),
       row("file", "fold:g1-orders-coop README.md", 0.25, "fold:g1-orders-coop", true),
@@ -716,7 +722,10 @@ describe("rescueNamedBelowThreshold (T-1209)", () => {
       "sandbox_search_get_file",
       "chat:local@1",
     ]);
-    expect(rescued.notShown.map((s) => s.key)).toEqual(["fold:g1-orders-coop README.md", "fold:g1-orders-coop unrelated.cs"]);
+    expect(rescued.notShown.map((s) => s.key)).toEqual([
+      "fold:g1-orders-coop README.md",
+      "fold:g1-orders-coop unrelated.cs",
+    ]);
   });
 
   it("does not rescue rows below the floor, nor when the named source already has a shown row", () => {
@@ -762,7 +771,12 @@ describe("rescueNamedBelowThreshold (T-1209)", () => {
       RANKER_THRESHOLDS.judgement,
       2,
     );
-    const rescued = rescueNamedBelowThreshold(regular, new Set(["fold:g1-orders-coop"]), RANKER_THRESHOLDS.judgement, 2);
+    const rescued = rescueNamedBelowThreshold(
+      regular,
+      new Set(["fold:g1-orders-coop"]),
+      RANKER_THRESHOLDS.judgement,
+      2,
+    );
     expect(rescued.shown.map((s) => s.key)).toEqual(["fold:g1-orders-coop a.cs", "fold:g1-orders-coop b.cs"]);
     expect(rescued.notShown.map((s) => s.key)).toEqual(["t1", "c1"]);
   });

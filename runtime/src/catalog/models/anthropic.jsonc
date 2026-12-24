@@ -252,7 +252,7 @@
     // - A FORCED tool_choice (any, or one named tool) is a 400 (`forcedToolChoice`), and so is a non-default
     //   temperature, top_p or top_k (`refusedParams`).
     // - NEW: computer use works only through computer_toolset_20260801; computer_20251124, which Fable 5.1 took, is a
-    //   400 on every platform except Amazon Bedrock (`refusedToolTypes`). 
+    //   400 on every platform except Amazon Bedrock (`refusedToolTypes`).
     // - NEW: the prefix check on replayed thinking blocks is enforced for EVERY account, whatever its age (Fable 5.1
     //   enforces it only for accounts created on or after 2026-08-31), and the blocks stay with the account that
     //   produced them (`thinkingBinding`). No earlier model reads its blocks, Fable 5.1 and Opus 5.5 included.

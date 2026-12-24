@@ -2069,7 +2069,8 @@ describe("when a source times out during a ranked search (T-1c5286818262)", () =
 });
 
 describe("named source rows survive ranking and footer distinguishes 0 kept from 0 candidates (T-1209)", () => {
-  const CALL1_QUERY = "deny-by-default tests EndpointDataSource OrdersCoopApiFactory signed happy path Mongo round trip";
+  const CALL1_QUERY =
+    "deny-by-default tests EndpointDataSource OrdersCoopApiFactory signed happy path Mongo round trip";
   const CALL1_BRIEF =
     "Find Acme.Orders.Coop's tests (factory, signed request helpers, Mongo fixture) as the pattern for Service.Template's baseline tests. Short excerpts.";
   const rowIds = (out: string) =>
@@ -2179,7 +2180,9 @@ describe("named source rows survive ranking and footer distinguishes 0 kept from
     // Judge request carries the anti-search-tool guard for tools and named-source framing + repo name for Fold rows.
     const judgeReq = buildJudgeRequest(CALL1_BRIEF, capturedKeyed);
     const toolEntry = capturedKeyed.find(({ candidate }) => candidate.id === "sandbox_search_get_file");
-    const foldEntry = capturedKeyed.find(({ candidate }) => candidate.id.includes("orders-coop-build-and-run/SKILL.md"));
+    const foldEntry = capturedKeyed.find(({ candidate }) =>
+      candidate.id.includes("orders-coop-build-and-run/SKILL.md"),
+    );
     expect(toolEntry).toBeDefined();
     expect(foldEntry).toBeDefined();
     expect(judgeReq.questions[toolEntry!.key]?.instructions).toContain(

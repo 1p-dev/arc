@@ -27,7 +27,8 @@ const DivisionRenameToolSchema = Type.Object({
   arcDivision: Type.String({
     minLength: 1,
     maxLength: 64,
-    description: 'The division id to rename (for example "example-division-0a1b2c3d4e5f"). The id itself does not change.',
+    description:
+      'The division id to rename (for example "example-division-0a1b2c3d4e5f"). The id itself does not change.',
   }),
   name: Type.String({
     description:

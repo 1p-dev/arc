@@ -176,7 +176,9 @@ describe("a trusted agent confirming a harness agent's settings", () => {
   });
 
   it("still refuses a sandboxed agent, with no token", async () => {
-    const result = await update({ agentId: "robin", harness: { machine: "runner-host" } }, robin(), { sandboxed: true });
+    const result = await update({ agentId: "robin", harness: { machine: "runner-host" } }, robin(), {
+      sandboxed: true,
+    });
     expect(result.result).toMatchObject({ ok: false, error: "harness_creator_forbidden" });
     expect((result.result as { message: string }).message).not.toContain("confirm");
     expect(result.writes).toEqual([]);
