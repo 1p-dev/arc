@@ -148,6 +148,8 @@ npm test
 
 Batch test files into one invocation instead of running a suite per file. [Testing](testing.md) covers the suites and their configuration, and [Building and releasing](build.md) covers `pnpm build` and the images.
 
+On a slow or busy machine a few tests can time out (`backup-move`, `agent.owner-mark-after-run`, `voice/cold-load`, `one-turn-limit.burst`, the `chat-settings-layout` screen spec): run that file alone.
+
 ## Related
 
 - [Repository layout](../architecture/repository.md)

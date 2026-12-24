@@ -1021,9 +1021,8 @@ export function createOpenAIWebSocketStreamFn(
         });
       }).catch(async (err: unknown) => {
         // The in-flight leg. Connect, send and broken-session failures
-        // above all fall back to HTTP; before this, a failure AFTER the send did
-        // not, so one error frame ended the turn with an HTTP path sitting right
-        // there -- the defect a customer hit on 2026-08-23 (tenant 5e6f7082).
+        // above all fall back to HTTP. A failure AFTER the send must too, or one
+        // error frame ends the turn with an HTTP path sitting right there.
         //
         // We fall back on ANY post-send failure that has streamed nothing,
         // rather than trying to sort transport faults from provider rejections:

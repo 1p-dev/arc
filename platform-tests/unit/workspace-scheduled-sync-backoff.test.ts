@@ -9,12 +9,12 @@ import {
 } from "../../runtime/src/workspaces/mounts.js";
 
 /**
- * Two independent brakes on the scheduler, both added after live incidents and
- * both easy to lose in a relocation because they are pure arithmetic.
+ * Two independent brakes on the scheduler, both
+ * easy to lose in a relocation because they are pure arithmetic.
  *
- * The failure circuit (six consecutive failures, 2026-08-01) stops a broken
+ * The failure circuit (six consecutive failures) stops a broken
  * mount from being retried every tick forever. The duration-aware pacing
- * (2026-07-07, seen on mai) stops a mount whose pass takes longer than the
+ * stops a mount whose pass takes longer than the
  * schedule interval from showing "syncing..." most of the time.
  *
  * Neither applies to a manual "sync now": that is the CALLER's rule, and it is

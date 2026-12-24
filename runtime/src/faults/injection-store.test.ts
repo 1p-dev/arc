@@ -115,7 +115,7 @@ describe("dispatchFaultHook (class O)", () => {
     expect(hit?.assessment.injected).toEqual({ faultId: fault.id });
     expect(hit?.assessment.verdict).toBe("overloaded");
     expect(hit?.error).toBeInstanceOf(Error);
-    // Ruling 15: the synthetic error reads like the real incident (no drill
+    // Ruling 15: the synthetic error reads like the real failure (no drill
     // marker in the message); provenance lives on the assessment only.
     expect((hit!.error as Error).message).not.toContain(fault.id);
     expect((hit!.error as Error).message).not.toMatch(/injected/i);

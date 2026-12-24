@@ -15,11 +15,9 @@
  * A path check that passes on mai therefore proves nothing about k8s. Every
  * consumer, runtime or plugin, picks the root its artefact actually lives in
  * through the resolvers here; nothing else derives `~/.1p` or
- * `<stateDir>/...` on its own. The 2026-06-14 incident (the plugin resolved
- * `os.homedir()` where the runtime read `PLAYER_ONE_STATE_DIR`, and put its
- * database in a different tree on k8s) and the 2026-08-17 one (two writes to a
- * same-named config under the config home that the runtime never reads) are
- * both this fact restated by hand.
+ * `<stateDir>/...` on its own. Resolving `os.homedir()` where the runtime reads
+ * `PLAYER_ONE_STATE_DIR` puts a database in a different tree on k8s, and a
+ * same-named config under the config home is one the runtime never reads.
  *
  * The state dir and the config file path themselves are owned by
  * `./config-path.ts` (the config-location fact, canon.md ruling 16); this

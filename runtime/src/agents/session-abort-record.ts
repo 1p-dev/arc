@@ -4,12 +4,10 @@
  * Why this exists: when a person stops a worker, the only witness the job
  * layer ever sees is `subagent_ended`, whose vocabulary is `subagent-complete`
  * / `error` / `killed` / `reset`. Nothing in it says a person pressed Stop, so
- * the terminal release read two operator stops as workers "ending without
- * reporting" and the coordinator saved a memory note about an early-exit
- * pattern that never happened (2026-09-07, items 31 and 34 of the
- * vault-and-approvals incident).
+ * the terminal release would read an operator stop as a worker "ending without
+ * reporting".
  *
- * The transcript cannot answer instead: one of those two sessions left a
+ * The transcript cannot answer instead: a stopped session can leave a
  * zero-byte transcript file, and tailing JSONL on the ending path costs more
  * than the answer is worth. The stop and the ending happen seconds apart in
  * ONE process, so the structured reason is kept here -- written where the

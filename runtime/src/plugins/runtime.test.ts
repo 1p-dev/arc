@@ -40,7 +40,7 @@ describe("plugin runtime route registry", () => {
     // minted at process start -- NEVER resolved from a loaded plugin record.
     // The old pins bound trust to the registry's team-orchestration winner;
     // after the flip no such plugin exists, and resolving from the registry
-    // is exactly what wiped the trusted slot at deploy 75.
+    // would wipe the trusted slot.
     const core = getCoreRegistrarIdentity();
     expect(getTrustedEngramPluginInstance()).toBe(core);
     expect(getTrustedMemorySpaceProviderPluginInstance()).toBe(core);

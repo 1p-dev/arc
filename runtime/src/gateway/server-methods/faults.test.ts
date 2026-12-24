@@ -93,11 +93,10 @@ describe("faults.set", () => {
   });
 
   /**
-   * The live incident this arm exists for: an earlier drill flagged
-   * gpt-5.6-luna `model_not_found` in routing.db, and every model-level fault
-   * armed on luna afterwards was vacuous -- the model was dropped at compile
-   * before any fault could apply. The check that should have said so answered
-   * "unknown" for an entire round.
+   * What this arm exists for: once a drill has flagged a model
+   * `model_not_found` in routing.db, every model-level fault armed on it
+   * afterwards is vacuous -- the model is dropped at compile before any fault
+   * can apply. The check must say so rather than answer "unknown".
    */
   it("reports MASKED, with the reason, for a model carrying a routing_unavailable row", async () => {
     mocks.readUnavailableModels.mockReturnValue([{ modelKey: "openai-codex/gpt-5.6-luna", reason: "model_not_found" }]);

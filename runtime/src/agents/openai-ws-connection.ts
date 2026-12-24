@@ -172,8 +172,8 @@ export interface ErrorEvent {
   /** Where OpenAI actually puts the detail. */
   error?: ErrorEventDetail;
   /** A flat frame is tolerated so a genuinely flat error still reads. Optional
-   *  because the wire does not guarantee them -- reading them as required is
-   *  what rendered "undefined (code=undefined)" to a customer on 2026-08-23. */
+   *  because the wire does not guarantee them -- reading them as required
+   *  renders "undefined (code=undefined)". */
   code?: string;
   message?: string;
   param?: string;

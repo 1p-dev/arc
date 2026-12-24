@@ -277,10 +277,10 @@ describe("effective Memory Space access", () => {
 });
 
 describe("sandboxed effective Memory Space access", () => {
-  // The Sandy incident (2026-08-18): a jailed agent linked into a project
-  // resolved every project-connected internal memory like a trusted agent, so
-  // the context_connections preview reported Business Brain/Test1/Test2 as a
-  // sandboxed agent's automatic context. The resolver must apply the jail
+  // A jailed agent linked into a project must not resolve every
+  // project-connected internal memory like a trusted agent, or the
+  // context_connections preview reports internal Spaces as its automatic
+  // context. The resolver must apply the jail
   // rule itself; the jail tools' stricter check must never disagree with it.
   const projectEdge = policy({ projectLinked: true, projectWrite: true });
   const globalEdge = policy({ global: true, globalWrite: true });

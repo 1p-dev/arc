@@ -96,7 +96,7 @@ beforeEach(() => {
   vi.stubEnv("PLAYER_ONE_STATE_DIR", stateDir);
   invalidateImportedAgentCache();
   clearAgentProfileCache();
-  // The card that caused the incident: the relay advertising itself as an
+  // The card to refuse: the relay advertising itself as an
   // ordinary worker. Written to disk now that the real registry reads it, so
   // the reserved-role override is genuinely exercised rather than assumed.
   const profileDir = path.join(stateDir, "agents", "passthrough");

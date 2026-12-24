@@ -30,7 +30,7 @@ Over the WebSocket protocol there are three more. `health.ready` kicks warm-up i
 If you are wiring a container platform, the three probes ask three different questions and must not share one endpoint.
 
 - **Startup and readiness** point at `/health`. Both are reversible, so they may reflect warm-up state. Give startup a generous failure threshold: a cold start compiles the model catalogue.
-- **Liveness** points at `/healthz`, and only there. Liveness is the one probe whose consequence is a restart, and a restart fixes neither a degraded dependency nor a failed warm-up. Pointing liveness at a composite endpoint turns a slow dependency into a kill switch, and that has caused an outage before.
+- **Liveness** points at `/healthz`, and only there. Liveness is the one probe whose consequence is a restart, and a restart fixes neither a degraded dependency nor a failed warm-up. Pointing liveness at a composite endpoint turns a slow dependency into a kill switch.
 
 The shipped image already carries a health check on `/health` with a 120 second start period, three retries and a 30 second interval. `docker inspect --format='{{.State.Health.Status}}' <container>` reads the result: `starting`, `healthy` or `unhealthy`. In Compose, a dependent service waits with `condition: service_healthy`.
 

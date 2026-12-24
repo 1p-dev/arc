@@ -1,6 +1,6 @@
 /**
- * The gateway's content host answers agent-made pages and nothing else
- * (1p-dev/arc#61): a request on it never reaches the UI, the API, a plugin
+ * The gateway's content host answers agent-made pages and nothing else:
+ * a request on it never reaches the UI, the API, a plugin
  * route or a WebSocket, while the same paths on the UI's host behave as before.
  */
 import { EventEmitter } from "node:events";

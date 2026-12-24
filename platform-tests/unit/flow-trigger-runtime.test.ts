@@ -2119,7 +2119,7 @@ describe("schedule-only compiled triggers", () => {
     });
     expect(flowTriggerRequiresStagedActivation(sub)).toBe(false);
 
-    // The two activation paths the customer had: the RPC the UI calls and the
+    // The two activation paths: the RPC the UI calls and the
     // agent tool. Neither may ask a schedule for a readiness report.
     expect(await api.call("flowdown.triggers.setState", { id: sub.id, state: "disabled" })).toMatchObject({ ok: true });
     expect(await api.call("flowdown.triggers.setState", { id: sub.id, state: "active" })).toMatchObject({
@@ -2349,9 +2349,9 @@ describe("schedule-only compiled triggers", () => {
     ]);
   });
 
-  it("the legacy id is the id the world stored: a stored row on 5d1c0e7a and subscription-nudge on mai", () => {
-    // Known answers for stored legacy rows (one trigger listed disabled)
-    // and from mai's live trigger list; inputs are the stored build rows.
+  it("the legacy id keeps its known answers for a schedule row and an event row", () => {
+    // Known answers: stored rows carry ids made this way, so the derivation must
+    // not change.
     expect(
       legacyCompiledSubscriptionId({
         workspaceId: "5d1c0e7a-2f4b-4c86-9a3d-0b7e6c5f4a21",

@@ -1,13 +1,11 @@
 /**
  * Which sandbox backend a config asks for, and whether it can actually run.
  *
- * The rule this module owns exists because of tenant 4d5e6f71 (#715). Its
- * default agent carried `sandbox: {mode: "all"}` and NO `backend`. The backend
- * defaulted to the bare string "docker"; a k8s tenant pod has no Docker; so
- * every agent turn threw ENOENT inside every model attempt, for ever, and the
- * failure surfaced as a provider outage that never happened. The config was
- * unusable from the moment it was written and nothing said so until it reached
- * the model chain.
+ * The case this module's rule exists for (#715): `sandbox: {mode: "all"}` and NO
+ * `backend`. Were the backend to default to the bare string "docker" on a k8s
+ * pod, which has no Docker, every agent turn would throw ENOENT inside every
+ * model attempt and surface as a provider outage that never happened. Such a
+ * config is unusable from the moment it is written, so that is when to say so.
  *
  * The operator's ruling is RESOLVE-AND-REFUSE: pick the backend the host can
  * actually run, record that choice explicitly so the config describes itself,

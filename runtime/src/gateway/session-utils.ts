@@ -556,7 +556,7 @@ function mergeSessionEntryIntoCombined(params: {
  *  - **A reader that genuinely has no key and no index to use.**
  *    `resolveSessionKeyForTranscriptFile` is the one: it matches a transcript
  *    PATH against every session, and there is no index on the path. Nothing on a
- *    turn reaches it any more (incident 3, e4f684338 / 5724c1779) -- only a
+ *    turn reaches it any more -- only a
  *    listener handed no session key, and every emitter now names one.
  *  - **NOT a gateway session RPC.** `sessions.list`, `sessions.resolve` and
  *    `sessions.usage` each answer with a page or one row, and every question

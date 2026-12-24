@@ -5,9 +5,9 @@
  *
  * Characterisation for the chunk 02 move. Every case here is something a
  * consumer of `getDb()` relies on without saying so: that two callers share
- * one connection (the WAL write convoy of 2026-06-23 was exactly two callers
- * NOT sharing one), that the file lands under `<stateDir>/jobs` and nowhere
- * else (the 2026-06-14 homedir incident), and that the pragmas are the ones
+ * one connection (two callers NOT sharing one is a WAL write convoy), that the file lands under
+ * `<stateDir>/jobs` and nowhere
+ * else, and that the pragmas are the ones
  * the contention plan settled on.
  */
 import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";

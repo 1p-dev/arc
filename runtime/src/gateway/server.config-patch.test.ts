@@ -92,7 +92,7 @@ describe("gateway config methods", () => {
   });
 
   it("keeps secret reference ids when a redacted config.get snapshot is set back (#441)", async () => {
-    // The outage shape from 2026-08-19: config.get redacts every secret
+    // config.get redacts every secret
     // reference's id; a caller writes that snapshot straight back through
     // config.set. The ids on disk must survive, token-named paths included --
     // before the fix only apiKey/password/secret-named refs were restored and

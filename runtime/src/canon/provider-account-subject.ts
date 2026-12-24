@@ -4,10 +4,9 @@
  * Every "this account can no longer sign in" surface names the same thing --
  * the dashboard's dead-provider alert, the terminal-credential card on the main
  * session, the refused-discovery-key card -- and each of them used to derive
- * the name itself. They disagreed, and the cheapest of them won the incident:
- * on 2026-09-15 the operator's dashboard announced that "default" could not log
- * in. "default" is the tail of the profile id `xai:default`. Nothing on the row
- * said xAI, and nothing said which account.
+ * the name itself. They disagreed, and the cheapest of them could announce that
+ * "default" could not log in. "default" is the tail of the profile id
+ * `xai:default`: it says neither xAI nor which account.
  *
  * So the fact is one fact, in two halves, and this module owns both:
  *

@@ -97,7 +97,7 @@ describe("OAuth refresh exchange failure classification", () => {
     },
     {
       // Anthropic's dead-refresh-token shape, verbatim from the 18-19 Aug
-      // incident logs (#444, server1): flat error string, prose in a sibling key.
+      // provider logs (#444): flat error string, prose in a sibling key.
       status: 400,
       error: "invalid_grant",
       error_description: "Refresh token expired",
@@ -209,8 +209,7 @@ describe("OAuth refresh exchange failure classification", () => {
   });
 
   it("caps transient backoff at one hour no matter how long it flaps", () => {
-    // The 18-20 Aug incident escalated 58s -> 3512s on a mislabelled dead
-    // token; that stayed within this ladder's cap. The cap is the guarantee
+    // The cap is the guarantee
     // that a genuinely transient flap can never manufacture a multi-hour
     // outage, so it gets pinned rather than trusted.
     expect(calculateOAuthRefreshBackoffMs(1)).toBe(60_000);

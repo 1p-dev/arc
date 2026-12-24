@@ -18,8 +18,7 @@
  *    projector exist at all;
  *  - if the module is ever evaluated twice, boot starts one client and the
  *    tools get a second that nothing ever started -- no socket, every vault use
- *    failing closed. That is the 2026-08-23 incident's shape ("if the vault is
- *    not enabled, it's just as bad"), and it is why the move puts the slot on a
+ *    failing closed. That is as bad as no vault at all, and it is why the move puts the slot on a
  *    global symbol with a two-graph proof beside the seam.
  *
  * `platform: "darwin"` keeps `start()` a no-op so no case touches a socket, and

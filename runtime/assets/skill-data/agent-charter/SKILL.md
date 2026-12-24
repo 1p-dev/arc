@@ -17,7 +17,7 @@ disable-model-invocation: true
 
 An agent flow is **not compiled**. You write a **charter** — a `shape: agent`
 FLOW.md — and the platform wires it onto the shared concierge backbone
-(`plugin/flow-backbones/concierge/`). You give the LLM what it needs and the goal;
+(`runtime/assets/flow-backbones/concierge/`). You give the LLM what it needs and the goal;
 it drives the rest (skill-first-principles). Worked example:
 `private-repo/1p/plans/concierge/details/examples/calendar.FLOW.md`.
 

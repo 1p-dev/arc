@@ -232,7 +232,7 @@ export function startAcpSpawnParentStreamRelay(params: {
     eventSequence += 1;
     // The scheduled jobs the harness's work descends from (its run's and its session's, `reportTurnFor`), which the
     // parent's turn this wakes carries, so what it sends on is judged by their makers (the review of lane G,
-    // eddd3a0a5b, G3). Left unstamped: `acp-progress` is self-originating (`sessions/message-origin.ts`), so the woken
+    // G3). Left unstamped: `acp-progress` is self-originating (`sessions/message-origin.ts`), so the woken
     // turn never inherits the parent's last turn origin.
     const { scheduledJobs, scheduledJobMakers } = reportTurnFor({ runId, sessionKey: params.childSessionKey });
     if (params.teamChatChain) {

@@ -1,5 +1,5 @@
 /**
- * The state a prod tenant was left in when a config recovery put an older
+ * The state left when a config recovery puts an older
  * 1p.json over the current one: the Anthropic sign-in's credential is in the
  * auth store and its `auth.profiles` registration is gone. The boot puts the
  * registration back (the router counts the store itself too, see

@@ -414,7 +414,7 @@ describe("cron.add and the session that made the job", () => {
     }
   });
 
-  // The review of lane G (eddd3a0a5b), G2: the jobs the making turn descends from are the runtime's stamp too.
+  // The review of lane G, G2: the jobs the making turn descends from are the runtime's stamp too.
   it("keeps the parentJobs the runtime's own connection states, and refuses them from any other", async () => {
     const respond = await callAdd(
       addParams({
@@ -540,7 +540,7 @@ describe("cron.update and the session that reshapes the job", () => {
     }
   });
 
-  // The review of lane G (eddd3a0a5b), G2: a job a scheduled turn reshapes is that turn's work too.
+  // The review of lane G, G2: a job a scheduled turn reshapes is that turn's work too.
   describe("the jobs the job descends from", () => {
     it("adds the editing turn's jobs to the ones it has when the edit reshapes it, and keeps them when not", async () => {
       current = { ...current, parentJobs: ["job-t"] };
@@ -678,7 +678,7 @@ describe("cron.update and the session that reshapes the job", () => {
   });
 });
 
-// The review of lane G (d367ebbc29), N1: a job bound to a chat runs there under that chat's key, so anyone but the
+// The review of lane G, N1: a job bound to a chat runs there under that chat's key, so anyone but the
 // operator binds one only to their own chat, on add and on any edit that reshapes it.
 describe("cron.add and cron.update and the chat a job is bound to", () => {
   const MAINS_CHAT = "agent:main:main";

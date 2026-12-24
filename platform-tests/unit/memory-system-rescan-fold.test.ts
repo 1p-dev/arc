@@ -4,12 +4,10 @@ import * as path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-// #704, the reading on mai -- a primary the rescan recovered for a re-forged
-// agent took saves and answered no searches. The sweep registered the Space
-// and stopped: no Fold project, and a registered Space without one is
-// invisible to context_search whatever its access says (the 2026-07-04
-// incident that made the attach mandatory on create). The rescan was the one
-// registration path that skipped it. Now a Space the sweep DISCOVERED gets its
+// #704 -- a registered Space without a Fold project is invisible to
+// context_search whatever its access says: it takes saves and answers no
+// searches. So the attach is mandatory on every registration path, the rescan
+// included. A Space the sweep DISCOVERED gets its
 // Fold project from the tool, the way a created one does; a Space the sweep
 // merely refreshed is not touched, and Fold not configured says nothing.
 //

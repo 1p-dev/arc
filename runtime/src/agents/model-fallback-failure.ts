@@ -826,8 +826,8 @@ function presentTerminalModelFailureBase(params: {
     return {
       reason,
       // No provider named and no availableProviders hint: nothing about this
-      // failure is about a provider, and naming one is what made a customer
-      // ask whether they even had a Groq account (#542).
+      // failure is about a provider, and naming one misdirects the
+      // operator (#542).
       title,
       message: `This instance is not accepting new work. Nothing is wrong with the model or the account. ${closing}`,
       action: { label: "Back to the chat", path: "/" },
@@ -846,7 +846,7 @@ function presentTerminalModelFailureBase(params: {
     // actionable -- but here the message IS the remedy ("the docker command
     // was not found in PATH... or set agents.defaults.sandbox.mode=off"), and
     // replacing it with "A provider returned an error we could not read" is
-    // exactly what sent a tenant hunting a provider outage that never
+    // exactly what sends an operator hunting a provider outage that never
     // happened (#715). No provider is named and no availableProviders hint is
     // offered: nothing here is about a provider, and naming one misdirects
     // (the same correction #542 made for a drain).
@@ -915,7 +915,7 @@ function presentTerminalModelFailureBase(params: {
       title: "The configured model is not available",
       // The chain IS the thing to fix here, and an unused connected provider is
       // genuinely useful to mention -- unlike on the reasons above, where the
-      // same hint sent a customer looking for a Groq account they never had.
+      // same hint would misdirect.
       message: appendHint(
         "The provider does not offer this model on the connected account. Choose another model or update this agent's fallback chain under Admin → Routing & Models.",
         hint,
@@ -932,7 +932,7 @@ function presentTerminalModelFailureBase(params: {
 
   // Every attempt WAS classified; they simply disagree, so the unanimity rule
   // above could not pick one. That is not "we could not read it", and saying so
-  // is what sent a customer looking for a paused account that no reason in the
+  // would send the operator looking for a paused account that no reason in the
   // walk had paused (#686: an Anthropic `overloaded` above a
   // Codex `model_not_found` read as "A provider returned an error we could not
   // read. The account is paused briefly as a precaution."). Name the real
@@ -972,10 +972,8 @@ function presentTerminalModelFailureBase(params: {
   // keeps it that way as new reasons are added.
   //
   // `unknown` means the provider said something we could not classify -- not
-  // that the agent is misconfigured. The old copy here ("No working model is
-  // configured") sent customers to edit a fallback chain that was fine, and it
-  // is the arm a customer reached on 2026-08-23 (prod tenant 5e6f7082) when an
-  // unreadable WebSocket error frame classified as `unknown`. An unclassified
+  // that the agent is misconfigured. Copy such as "No working model is
+  // configured" would send the operator to edit a fallback chain that is fine. An unclassified
   // failure still benches the account (canon reason policy), so the notice says
   // that plainly and gives the one next step. Operator ruling 2026-08-25: the
   // surfaced notice reads as a consumer sentence, never the raw reason word.

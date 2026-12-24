@@ -487,8 +487,8 @@ describe("exec approvals", () => {
     // The same elevated allowlist miss that raises a card for a chat turn, on a
     // run with nobody in front of it: no `attended`. A card raised for a
     // scheduled task, a spawned subagent or a job worker expires at 120 s in
-    // somebody else's dashboard and its command is dropped unrun (ten of the
-    // thirteen cards in the 2026-09-07 incident). So the gate answers in the
+    // somebody else's dashboard and its command is dropped unrun. So the
+    // gate answers in the
     // tool result -- which gate stopped it, and the keys that make it runnable
     // -- and registers no approval at all.
     const calls: string[] = [];

@@ -163,7 +163,7 @@ describe("spawnSubagentDirect and the origin of the turn that spawns", () => {
     expect(firstTask()?.inputProvenance).toMatchObject({ origin: "operator" });
   });
 
-  // The review of lane G (eddd3a0a5b), G1: a helper a scheduled turn spawned carried the origin and not the jobs, so
+  // The review of lane G, G1: a helper a scheduled turn spawned carried the origin and not the jobs, so
   // its message to a coding harness was judged as the operator's.
   it("records on a helper a scheduled turn spawns the jobs that turn descends from, and its first task carries them", async () => {
     const { holdRunTurnOrigin } = await import("./turn-origin.js");

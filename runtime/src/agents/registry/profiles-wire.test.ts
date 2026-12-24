@@ -114,7 +114,7 @@ describe("agents.profiles wire shape", () => {
     const detail = buildAgentsProfilesResponse({ ...fixture, detail: true });
 
     // The instrument must be able to trip: the same agents, unprojected, blow
-    // the budget by a wide margin (this is the frame the incident was about).
+    // the budget by a wide margin.
     expect(bytesOf(detail)).toBeGreaterThan(3 * ROSTER_BUDGET_BYTES);
     expect(bytesOf(roster)).toBeLessThan(ROSTER_BUDGET_BYTES);
   });

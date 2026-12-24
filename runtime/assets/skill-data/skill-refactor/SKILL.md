@@ -64,7 +64,7 @@ Choose when:
 - Each branch could be invoked independently
 - Loading the whole thing for one branch is wasteful
 
-Propose: turn the existing skill into a thin router (read-only map + triage), and break each branch into its own sibling skill at the same `plugin/skills/` level. The router stays `tier: core` if the original was; sub-skills become `tier: deferred` and get loaded via `skills_search` when their branch fires.
+Propose: turn the existing skill into a thin router (read-only map + triage), and break each branch into its own sibling skill at the same `runtime/assets/skills/` level. The router stays `tier: core` if the original was; sub-skills become `tier: deferred` and get loaded via `skills_search` when their branch fires.
 
 ## Propose -- format the operator sees
 
@@ -80,15 +80,15 @@ Always show the operator this structure before touching any file. Use a `confirm
 <For Outcome B or C, show the proposed file layout:>
 
 Before:
-  plugin/skills/<name>/
+  runtime/assets/skills/<name>/
     SKILL.md           (N lines)
 
 After:
-  plugin/skills/<name>/
+  runtime/assets/skills/<name>/
     SKILL.md           (~120 lines, router/decision)
     REFERENCE.md       (extracted: API contracts, sources X-Y)
     CREATING.md        (extracted: authoring flow, sources P-Q)
-  plugin/skills/<new-sub-skill>/
+  runtime/assets/skills/<new-sub-skill>/
     SKILL.md           (extracted from sources A-B; tier: deferred)
 
 **Inbound references that need updating:**

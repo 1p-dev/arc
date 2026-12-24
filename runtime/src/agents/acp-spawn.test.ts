@@ -602,7 +602,7 @@ describe("spawnAcpDirect", () => {
     expect(lineagePatch()?.messageOrigin).toBeUndefined();
   });
 
-  // The review of lane G (eddd3a0a5b), G1: every later turn of a harness session a scheduled turn started carries the
+  // The review of lane G, G1: every later turn of a harness session a scheduled turn started carries the
   // jobs that turn descends from, so they are recorded on its row beside its origin.
   it("records on a coding-harness session the scheduled jobs the starting turn descends from", async () => {
     const lineagePatch = () =>

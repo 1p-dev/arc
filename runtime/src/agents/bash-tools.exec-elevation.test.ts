@@ -171,7 +171,7 @@ describe("resolveExecElevation -- the nine cells", () => {
   });
 
   it("row 2: an inherited on or ask elevates nothing, and answers a request in ask mode", () => {
-    // Column 1, the cell the incident was made of.
+    // Column 1: an inherited `on` is availability, not a request.
     expect(decide({ defaults: RESOLVED_ON }).mode).toBe("off");
     expect(decide({ defaults: RESOLVED_ON }).elevated).toBe(false);
     expect(decide({ defaults: RESOLVED_ON }).refusal).toBeUndefined();

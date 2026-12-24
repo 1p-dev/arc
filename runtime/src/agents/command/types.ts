@@ -182,9 +182,8 @@ export type AgentCommandOpts = {
    * Parse inline slash directives (e.g. "/model x") out of the message text.
    * Defaults to true (operator chat). API ingress (openai-compat) MUST set
    * false: its payloads are machine-built and may EMBED directive-shaped
-   * text -- Fold summarising our own docs shipped chunks containing
-   * "/model switch", which set a session model override of "switch" and
-   * dispatched as anthropic/switch (live incident, 2026-06-12). The `agent`
+   * text -- a document chunk containing "/model switch" would set a session
+   * model override of "switch" and dispatch as anthropic/switch. The `agent`
    * method sets false for every turn whose text is somebody else's words: a
    * `remote_peer` turn or an app's turn on /v1 (`inputProvenanceAllowsCommands`).
    */

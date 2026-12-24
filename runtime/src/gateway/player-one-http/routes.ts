@@ -156,7 +156,7 @@ export function installPlayerOneHttpRoutes(): void {
     match: "prefix",
   });
   // The same handler answers `/__files__/` on the content host, the only path
-  // that host serves (gateway/content-origin.ts, 1p-dev/arc#61).
+  // that host serves (gateway/content-origin.ts).
   setContentHostHandler(serveFileHttpHandler);
   // The router management UI is answered ONLY on the dedicated router host
   // (gateway/router-origin.ts, A-1128-06 Step 4), never on the UI or content host.

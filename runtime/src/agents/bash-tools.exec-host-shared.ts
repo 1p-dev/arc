@@ -88,9 +88,6 @@ export function describeAskGates(params: {
  * CLI / HTTP turn, a voice call and the session-memory hook all have none: the
  * card is raised into somebody else's dashboard, expires at 120 s, and the
  * command is dropped unrun while the run reports a failure nobody can act on.
- * Ten of the thirteen cards in the 2026-09-07 incident ended exactly that way,
- * and the runs that raised them spent their turns explaining a policy change
- * that had not happened.
  *
  * So the gate answers in the tool result instead, where the caller can read it:
  * which gate stopped the command, and the three things that make it runnable.

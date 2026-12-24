@@ -11,9 +11,8 @@ import {
 
 /**
  * A push of an empty folder succeeds having moved nothing, and reads exactly
- * like a real transfer ("Synced OK"). That is what made Zendesk 2307
- * undiagnosable: the files had been written to a different directory, and no
- * surface ever said the synced folder was empty.
+ * like a real transfer ("Synced OK"), so files written to a different directory
+ * go unnoticed unless a surface says the synced folder is empty.
  */
 describe("empty cloud-sync source", () => {
   let root: string;
@@ -105,7 +104,7 @@ describe("empty cloud-sync source", () => {
   /**
    * Guarding every way a file can be written is hopeless -- a shell redirect
    * bypasses any tool-level check -- so the outcome is what gets inspected.
-   * This is the Zendesk 2307 shape: the mount folder empty, an identically
+   * The shape to catch: the mount folder empty, an identically
    * named folder full of files one level down inside a job.
    */
   describe("findShadowedCopy", () => {

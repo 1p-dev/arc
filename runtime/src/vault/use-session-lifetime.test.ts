@@ -42,7 +42,7 @@ import type { VaultAuthorizationContext } from "./types.js";
  *
  * The clock here advances one millisecond on every read. That is not a
  * contrivance -- it is the same monotone clock production has, sampled where it
- * always could tick -- and it makes the incident deterministic.
+ * always could tick -- and it makes the failure deterministic.
  */
 
 const T0 = 1_788_600_708_770;

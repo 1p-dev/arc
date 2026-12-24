@@ -346,10 +346,9 @@ describe("what a change reaches", () => {
   });
 
   it("ignores tests outside a lane's vitest.config include, such as Playwright specs in ui/e2e", async () => {
-    // ui/e2e/disconnect-1p-json.spec.ts (and sibling Playwright specs) name
-    // runtime/test/account-pools/account-pools-ui.harness.ts and walk temp
-    // directories while naming "runtime", but ui/vitest.config.ts only collects
-    // ui/src, so Playwright specs must not wake the Vitest ui lane.
+    // ui/e2e/voice-service-picker.spec.ts starts
+    // runtime/test/account-pools/account-pools-ui.harness.ts, but
+    // ui/vitest.config.ts only collects ui/src, so Playwright specs must not wake the Vitest ui lane.
     const s = await scopes(["runtime/test/account-pools/account-pools-ui.harness.ts"]);
     expect(s.ui).toMatch(/^skip:/);
     expect(s["ui-motion"]).toMatch(/^skip:/);

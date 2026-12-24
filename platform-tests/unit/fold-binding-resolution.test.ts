@@ -56,7 +56,7 @@ describe("resolveCandidateProject", () => {
   });
 
   it("falls back to the source's own slug when the stored UUID has stopped resolving", async () => {
-    // The exact mai case: the binding holds 85efb854, Fold has the project at 238a7666.
+    // The binding holds an id Fold no longer has; Fold has the project under another id and the same slug.
     const result = await resolveCandidateProject({
       client: clientResolving({ "coordinator-engram": PROJECT }),
       projectRef: "85efb854-11e9-43c8-8e61-634a2addd6da",

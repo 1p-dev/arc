@@ -121,7 +121,7 @@ export type CronServiceDeps = {
    * `:cron:<jobId>` session, instead of waking the chat it names: when anyone
    * but the operator made it and that chat is not its maker's own
    * (`agents/harness-permissions/job-maker.ts`, `mainJobRunsIsolated`; the
-   * review of lane G, eddd3a0a5b, G4). Absent, a main job wakes its chat.
+   * review of lane G, G4). Absent, a main job wakes its chat.
    */
   mainJobRunsIsolated?: (job: CronJob) => boolean;
   runIsolatedAgentJob: (params: { job: CronJob; message: string; abortSignal?: AbortSignal }) => Promise<

@@ -6,7 +6,7 @@
  * 0.3.206 every entry point resolved it its own way: the auto-reply path from
  * the message sender, a scheduled run from the job owner, a spawned child from
  * a 30-minute in-process record of its parent's decision, and the agent RPC not
- * at all. That asymmetry is the whole of the 2026-09-07 incident: the SAME
+ * at all. The cost of that asymmetry: the SAME
  * dashboard chat answered a command one way through the channel path and
  * another through the agent RPC, and a message queued while a run was busy
  * arrived through the channel path with a stale sender block and changed the

@@ -182,9 +182,8 @@ Fold's indexer/memory calls hit the OpenAI-compatible
   there is echoed back but otherwise ignored, so route Fold with a
   `surface=fold` rule rather than trying to pin models in Fold's config.
 - Message content on this endpoint is NEVER parsed for slash directives
-  (machine-built payloads can legitimately contain `/model ...` text; a
-  2026-06-12 incident had Fold's summaries of our own docs setting bogus
-  session overrides like `anthropic/switch` before this was disabled).
+  (machine-built payloads can legitimately contain `/model ...` text,
+  which would otherwise set bogus session overrides like `anthropic/switch`).
 - Sessions are throwaway per request unless the caller pins
   `x-player-one-session-key` or sends an OpenAI `user` field.
 
@@ -397,9 +396,9 @@ Simulate the real Fold context, normally `{ agentId: "passthrough", surface: "fo
 Never tell the operator a route is set until you have PROVEN it with
 `simulate` -- and simulate the FULL context the run actually carries, not a
 convenient subset. A rule can look right and still never fire (wrong
-predicate, or a higher rule wins first). The voice incident: a
-`surface=voice` change was needed, but simulating only `surface=voice`
-without `agentId` would have hidden that `agent=main` outranks it for a real
+predicate, or a higher rule wins first). For a
+`surface=voice` change, simulating only `surface=voice`
+without `agentId` hides that `agent=main` outranks it for a real
 main-agent call.
 
 So, for every change, simulate the genuine contexts:

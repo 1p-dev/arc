@@ -86,7 +86,7 @@ User: "Write a literature review on X"
 
 Some skills are children of a router skill (e.g. `gws-gmail-send` is a child of `google-workspace`). Children are:
 
-- Stored in `plugin/skill-data/` (not `plugin/skills/`) to avoid Arc's recursive scanner adding them to the prompt
+- Stored in `runtime/assets/skill-data/` (not `runtime/assets/skills/`) to avoid Arc's recursive scanner adding them to the prompt
 - Synced to `~/.1p/skill-data/` at runtime
 - Excluded from the search index (the parent router handles discovery)
 - Referenced by their parent skill, which tells the agent which child to read
@@ -166,8 +166,8 @@ Custom agents can override this via `preloadSkills` in their profile.
 
 ### Plugin startup sequence
 
-1. `discoverSkills()` scans `plugin/skills/` for directories containing SKILL.md
-2. Child skills are discovered from `plugin/skill-data/`
+1. `discoverSkills()` scans `runtime/assets/skills/` for directories containing SKILL.md
+2. Child skills are discovered from `runtime/assets/skill-data/`
 3. `syncSkillFiles()` writes each skill to `~/.1p/skills/` (or `~/.1p/skill-data/` for children), skipping unchanged files (MD5 hash comparison)
 4. `generateCatalogue()` creates the `skill-catalogue` SKILL.md pointing agents to the `skills_search` tool
 5. `ensureSkillsEnabled()` updates `1p.json` to enable core skills and disable deferred ones
@@ -183,21 +183,21 @@ Arc caches each agent's skill list in its session store (`~/.1p/agents/<name>/se
 
 ## Adding a new skill
 
-1. Create `plugin/skills/<name>/SKILL.md` with frontmatter
+1. Create `runtime/assets/skills/<name>/SKILL.md` with frontmatter
 2. Set `tier: deferred` unless it must be in every session's prompt
 3. Optionally add `tags: [keyword1, keyword2]` to improve search relevance
 4. Restart the gateway. `skills-sync.ts` discovers and indexes it automatically
 
 For child skills (sub-skills of a router):
 
-1. Create `plugin/skill-data/<name>/SKILL.md`
+1. Create `runtime/assets/skill-data/<name>/SKILL.md`
 2. Add a reference in the parent router skill's SKILL.md
 3. Restart the gateway
 
 ## File layout
 
 ```
-plugin/
+runtime/assets/
   skills/                    # Top-level skills (discovered by skills-sync)
     nano-common-router/SKILL.md # Core: mandatory thin routing
     job-worker/SKILL.md      # Core: generic task execution
@@ -210,10 +210,10 @@ plugin/
     gws-gmail-send/SKILL.md  # Child of google-workspace
     gws-gmail-read/SKILL.md  # Child of google-workspace
     ...
-  src/
-    skills-sync.ts           # Discovery, sync, index, scoring
-    tools/
-      skills-search.ts       # Agent tool registration
   docs/
     skills-system.md         # This file
+runtime/src/agents/skills/
+  sync.ts                    # Discovery, sync, index, scoring
+  tools/
+    search-tool.ts           # Agent tool registration
 ```

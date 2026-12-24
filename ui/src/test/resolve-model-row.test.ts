@@ -25,7 +25,7 @@ describe("resolveModelRow", () => {
   });
 
   it("a bare id matching several rows takes the serving provider's row, not the first", () => {
-    // The incident shape: a codex-served session, bare id, two rows. First-in-
+    // A codex-served session, bare id, two rows. First-in-
     // list is openai at 1,050,000; the session is on codex at 372,000.
     const row = resolveModelRow(ROWS, "gpt-5.6-terra", { servingProvider: "openai-codex" });
     expect(row?.provider).toBe("openai-codex");

@@ -192,7 +192,7 @@ describe("resumeJob chain-scoped capacity hold (#505)", () => {
   const CHAIN = ["anthropic/claude-opus-5", "anthropic/claude-sonnet-5"];
 
   it("holds on the chain when the instance says available and an attempt is already spent", async () => {
-    // The incident shape: instance-wide available (a Groq account is free),
+    // The shape to catch: instance-wide available (a Groq account is free),
     // the all-Anthropic chain exhausted, and one resume already burned.
     capacity.hold = null;
     const retryAt = Date.now() + 15 * 60_000;

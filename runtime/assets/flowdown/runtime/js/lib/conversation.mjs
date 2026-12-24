@@ -228,11 +228,11 @@ export class HumanConversation extends ConversationBase {
     const subject = opts.subject ?? this.subject;
     this._record("send", { target: this.target, message, subject });
     // The BUILD acceptance smoke resolves the target and asserts the runtime
-    // could deliver to it, without calling the verb (#593). It used to return
-    // here before resolving anything, so the smoke was silent about `send()`
+    // could deliver to it, without calling the verb (#593). Returning
+    // here before resolving anything would leave the smoke silent about `send()`
     // altogether: an artifact whose only human-facing act is a send could be
-    // accepted with nothing having attempted delivery, which is how #592 --
-    // a session target `notify_human` refuses -- reached a customer-facing run.
+    // accepted with nothing having attempted delivery, even to a session target
+    // `notify_human` refuses (#592).
     //
     // Same carve-out `ask()` already uses, so this file gains no new concept.
     // Plain FLOWDOWN_TEST_MODE and FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS are

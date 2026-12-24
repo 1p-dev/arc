@@ -1,11 +1,10 @@
 /**
  * A credential the manifest declares must be one the artifact calls.
  *
- * A build on mai
- * declared `frank_gmail`, passed the dry-open ("openable"), passed 5/5
- * acceptance cases on injected fixtures, and its first real run returned
- * `mailbox_unavailable` -- because artifact.mjs never called
- * rt.credentials at all. The artifact below is that build's, byte for byte.
+ * The manifest below declares `frank_gmail` and its artifact never calls
+ * rt.credentials. Such a build passes the dry-open ("openable") and its
+ * acceptance cases on injected fixtures, and its first real run returns
+ * `mailbox_unavailable`.
  */
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

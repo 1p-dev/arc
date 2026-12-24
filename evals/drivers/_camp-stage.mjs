@@ -1,4 +1,4 @@
-// Campaign helper: push a locally-authored FLOW.md to mai at flows/<name>/FLOW.md
+// Campaign helper: push a locally-authored FLOW.md to flows/<name>/FLOW.md
 // and wipe any prior generated artifact/build rows so a clean compile is forced.
 //   node evals/drivers/_camp-stage.mjs <flowName>
 import { readFileSync } from "node:fs";
@@ -9,7 +9,7 @@ import { openContext, closeContext, log } from "./concierge-helpers.mjs";
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const flow = process.argv[2];
 if (!flow) { console.error("usage: node evals/drivers/_camp-stage.mjs <flowName>"); process.exit(2); }
-const local = join(__dirname, "_camp-flows", flow, "FLOW.md");
+const local = join(__dirname, "camp-flows", flow, "FLOW.md");
 const src = readFileSync(local, "utf8");
 const FLOWS_ROOT = process.env.EVAL_FLOWS_ROOT ?? "~/.1p/workspaces/main/flows";
 const DIR = `${FLOWS_ROOT}/${flow}`;

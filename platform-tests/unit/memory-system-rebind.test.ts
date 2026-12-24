@@ -10,12 +10,11 @@ import {
 } from "../../runtime/src/knowledge/memory-systems.js";
 import { bulkMembership, createProject, setSessionProjectId } from "player-one/plugin-sdk/projects";
 
-// The player-one-support-kb incident (2026-07-03, tenant-1a2b3c4e): a memory system
-// created once before its owner agent existed (→ shared home) and once after
-// (→ agent workspace) ended up with its registry row pointing at the new home,
-// its Fold project indexing the abandoned one, its binding slug wiped, the
-// attach tool refusing to repair ("already bound"), and the boot scan flipping
-// the row back to the orphan every sweep. Four fixes, tested here:
+// A memory system created once before its owner agent exists (→ shared home) and
+// once after (→ agent workspace) must not end up with its registry row pointing
+// at the new home and its Fold project indexing the abandoned one, its binding
+// slug wiped, the attach tool refusing to repair ("already bound"), or the boot
+// scan flipping the row back to the orphan. Four rules, tested here:
 //   1. create passes fold_project only when explicitly given (no binding wipe)
 //   2. create refreshes an existing system IN PLACE (placement never re-derived)
 //   3. attachFoldToMemorySystem verifies + heals (stale root, dead project,

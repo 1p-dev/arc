@@ -32,9 +32,8 @@ type MatrixChannelShape = {
 const readMatrixChannel = (config: PlayerOneConfig): MatrixChannelShape =>
   ((config.channels ?? {}) as Record<string, unknown>).matrix as MatrixChannelShape;
 
-// The real config from incident 2026-06-20 (tenant-3c4d5e60). It lives in the
-// gitignored .local/ (it carries operator PII), so we load it at runtime when
-// present and skip otherwise. This is the exact config that crash-looped: an
+// A real config. It lives in the gitignored .local/ (it carries operator PII),
+// so we load it at runtime when present and skip otherwise. Its shape: an
 // enabled Telegram channel whose botToken env ref (TELEGRAM_BOT_TOKEN) was never
 // provisioned in the pod.
 function loadIncidentConfig(): PlayerOneConfig | null {
@@ -422,12 +421,12 @@ describe("prepareSecretsRuntimeSnapshot — optional channel secrets", () => {
   });
 
   it.skipIf(incidentConfig === null)(
-    "reproduces incident 3c4d5e60: boots degraded instead of throwing when TELEGRAM_BOT_TOKEN is unset",
+    "boots degraded instead of throwing when TELEGRAM_BOT_TOKEN is unset",
     async () => {
       const config = structuredClone(incidentConfig as PlayerOneConfig);
-      // Resolve the runtime snapshot with the env var ABSENT, exactly as the pod
-      // was. Before the fix this threw "Startup failed: required secrets are
-      // unavailable" and crash-looped; now it must resolve to a snapshot.
+      // Resolve the runtime snapshot with the env var ABSENT. This must not throw
+      // "Startup failed: required secrets are unavailable", which crash-loops the
+      // pod; it must resolve to a snapshot.
       const snapshot = await prepareSecretsRuntimeSnapshot({
         config,
         env: {},
@@ -442,7 +441,7 @@ describe("prepareSecretsRuntimeSnapshot — optional channel secrets", () => {
   );
 
   it.skipIf(incidentConfig === null)(
-    "resolves the incident config's Telegram token when TELEGRAM_BOT_TOKEN is provided",
+    "resolves the real config's Telegram token when TELEGRAM_BOT_TOKEN is provided",
     async () => {
       const config = structuredClone(incidentConfig as PlayerOneConfig);
       const snapshot = await prepareSecretsRuntimeSnapshot({

@@ -6,7 +6,7 @@ import "testing"
 // the whole body in memory; that buffer is gone, so the ceiling is a policy
 // choice and is raised to accommodate the single-request Drive uploads gws
 // sends. These pin the ceiling's value, so a future tightening fails here
-// rather than surfacing as a customer's 413.
+// rather than surfacing as a 413.
 
 func TestHTTPPolicyRequestCeilingIs256MiB(t *testing.T) {
 	if MaxRequestBytes != 256*1024*1024 {

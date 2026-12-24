@@ -1158,7 +1158,7 @@ describe("the origin a team-chat message carries", () => {
     expect(delivered(deliverSessionInput)?.input?.inputProvenance).toMatchObject({ origin: "operator" });
   });
 
-  // The review of lane G (d367ebbc29), N1: a scheduled job's run bound to a chat sends under that chat's key, so the
+  // The review of lane G, N1: a scheduled job's run bound to a chat sends under that chat's key, so the
   // job rides the message (`sessions/turn-scheduled-jobs.ts`) for a coding harness's door to judge its maker.
   it("carries the scheduled jobs the sending turn descends from, whatever the sender's key", async () => {
     const thread = openPair();
@@ -1209,7 +1209,7 @@ describe("the origin a team-chat message carries", () => {
     expect(delivered(deliverSessionInput)?.input?.inputProvenance).toMatchObject({ origin: "contact" });
   });
 
-  // The review of lane G (eddd3a0a5b), G1: a chat a scheduled turn starts carries that turn's jobs on every turn.
+  // The review of lane G, G1: a chat a scheduled turn starts carries that turn's jobs on every turn.
   it("records on a chat it starts the scheduled jobs the starting turn descends from", async () => {
     const gateway = vi.fn(async (request: { method: string }) => {
       if (request.method === "sessions.create" || request.method === "sessions.patch") {

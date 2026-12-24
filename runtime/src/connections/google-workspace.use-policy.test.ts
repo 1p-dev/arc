@@ -47,11 +47,10 @@ describe("google workspace use policy", () => {
   });
 
   /**
-   * #578. A customer's 41-60 MB Drive uploads returned 413 from the broker's
-   * compatibility proxy, which buffered the whole body under a 16 MiB cap.
-   * The broker streams now, so the cap is a policy choice; this pins it, and
+   * #578. The broker streams an upload's body rather than buffering it whole, so
+   * the cap is a policy choice; this pins it, and
    * pins that the runtime's own bound accepts it, so a future tightening on
-   * EITHER side fails here instead of as a customer's 413.
+   * EITHER side fails here instead of as a 413.
    */
   it("grants Drive a request ceiling that fits a single-request video upload", () => {
     const spec = adapter.use?.({ capability: "drive", access: "readwrite", transport: "proxy" });

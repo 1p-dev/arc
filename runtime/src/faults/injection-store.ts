@@ -353,7 +353,7 @@ export function dispatchFaultHook(input: {
     evidence: { messageExcerpt: `injected fault ${record.id}: ${record.state}` },
   };
   // Ruling 15: a drill is transcript-invisible -- the synthetic error reads
-  // exactly as the real incident would, so cards and decision lines show a
+  // exactly as the real failure would, so cards and decision lines show a
   // provider failure, not a drill. Provenance stays on the assessment
   // (`injected`, and the log-side evidence excerpt keeps the fault id).
   return {

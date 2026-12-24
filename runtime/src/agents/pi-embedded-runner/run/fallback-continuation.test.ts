@@ -855,8 +855,8 @@ describe("fallbackContinuationEntryMissing", () => {
   it("a non-Engram fallback still refuses to continue without its typed entry", () => {
     const harness = createHarness([userMessage, failedAssistant]);
 
-    // Simulate the lost-entry state the guard exists for (the 2026-03
-    // context-loss incident): unsuppressed, transition present, no entry.
+    // Simulate the lost-entry state the guard exists for:
+    // unsuppressed, transition present, no entry.
     const missing = fallbackContinuationEntryMissing({
       fallbackTransition: transition,
       suppressModelContext: false,

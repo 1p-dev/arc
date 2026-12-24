@@ -3218,8 +3218,8 @@ function autoPickFor(
  * Healthy models are still preferred and tried first, so the correct-flag case
  * behaves exactly as before; when they are exhausted the flagged model is
  * attempted rather than the run dying, and if it really is gone that attempt
- * simply re-writes the flag. This also widens the chain that the 2026-07-02
- * incident found collapsed to a single entry.
+ * simply re-writes the flag. This also keeps the chain from collapsing to a
+ * single entry.
  *
  * Only `model_not_found` rows qualify (`readRetryableUnavailableModelKeys`):
  * `operator_ignored` is deliberate intent and stays a hard block, and a model

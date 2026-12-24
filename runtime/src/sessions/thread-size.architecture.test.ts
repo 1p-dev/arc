@@ -1,8 +1,8 @@
 // The guard that keeps this plan from unravelling.
 //
-// The 2026-08-04 incidents were not caused by a bad formula. They were caused
-// by several places each computing thread size their own way, so a decision
-// landed on whichever answer happened to be stale or model-inappropriate. A
+// The risk is not a bad formula. It is several places each computing thread size
+// their own way, so a decision lands on whichever answer happens to be stale or
+// model-inappropriate. A
 // convention cannot hold that line -- the next person to need a token count
 // will reach for the nearest function. So this is a test.
 //

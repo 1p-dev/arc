@@ -480,8 +480,8 @@ export function prepareFallbackTransitionContext(params: {
 
 /**
  * Should the fallback continuation refuse to proceed because its typed system
- * entry is missing? The guard exists because a lost entry once replaced user
- * prompts with generic placeholders (the 2026-03 context-loss incident), so a
+ * entry is missing? The guard exists because a lost entry would replace user
+ * prompts with generic placeholders, so a
  * continuation with a transition but no persisted entry must fail loudly.
  *
  * Suppression is the one legitimate no-entry state: Engram runs deliberately
@@ -510,9 +510,9 @@ export function fallbackContinuationEntryMissing(params: {
  * entry to continue with (undefined is the legitimate suppressed state) or
  * throws the guard error for a genuinely lost continuation.
  *
- * Exists so runEmbeddedAttempt carries no guard logic of its own -- the
- * 2026-08-15 incident was exactly a call site combining these pieces with one
- * condition missing, and an inline recombination would be invisible to the
+ * Exists so runEmbeddedAttempt carries no guard logic of its own: a
+ * call site that combined these pieces itself could miss one condition, and an
+ * inline recombination would be invisible to the
  * predicate's tests.
  */
 export function prepareGuardedFallbackContinuation(params: {

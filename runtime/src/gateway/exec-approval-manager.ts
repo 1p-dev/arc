@@ -14,8 +14,8 @@ const RESOLVED_ENTRY_GRACE_MS = 15_000;
  * The record leaves the pending map fifteen seconds after it expires, so a
  * click on a card that expired minutes ago used to be indistinguishable from a
  * click on an id that never existed: both answered "unknown or expired approval
- * id", and the operator saw "Failed to submit approval" (2026-09-07, item 30 of
- * the incident report -- the click landed 29 minutes after the prompts expired).
+ * id", and the operator saw "Failed to submit approval" for a
+ * card that had simply timed out.
  *
  * The ledger below keeps the instant it expired and the copy of the request
  * that may leave the gateway, so the resolve path can tell the operator WHICH

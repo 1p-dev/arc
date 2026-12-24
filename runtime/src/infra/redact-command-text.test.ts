@@ -8,7 +8,7 @@ import {
   redactCommandText,
 } from "./redact-command-text.js";
 
-// The shape of the command from the 2026-09-03 incident (#682), with a token
+// The shape of command that must be masked (#682), with a token
 // that is not a real credential but matches the live `ek_` line-key shape.
 const LINE_KEY = "ek_live_9f31c4a7b2e84d5f8c1a6b3d";
 const WEBHOOK_SECRET = "wh_s3cr3t_value_that_must_never_appear_at_all";

@@ -669,8 +669,8 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
       if (!outcome.ok) {
         // Log the full rejection body server-side BEFORE responding: a failed
         // forge otherwise leaves no trace in the runtime logs (the payload
-        // goes only to the UI), which is what made the #88 incident
-        // undiagnosable from the server.
+        // goes only to the UI) and cannot be diagnosed from the
+        // server (#88).
         api.logger.warn(
           `[forge.commit] rejected: error=${outcome.error}` +
             ` draft id=${(draft.id ?? "").trim()} title="${fTitle}" sandbox=${!!draft.sandbox}` +

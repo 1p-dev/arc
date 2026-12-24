@@ -524,8 +524,8 @@ export function buildApprovalPendingMessage(params: {
   /** What an Always allow would cover, when the host knows (#793). */
   alwaysAllowText?: string;
 }) {
-  // This block is a tool result, so it is as durable as a system entry and the
-  // incident of #682 put the secret here too. Render, never echo.
+  // This block is a tool result, so it is as durable as a system entry, and a
+  // secret in the command would land here too (#682). Render, never echo.
   const renderedCommand = renderExecApprovalCommandText(params.command);
   let fence = "```";
   while (renderedCommand.includes(fence)) {

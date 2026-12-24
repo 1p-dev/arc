@@ -2,7 +2,7 @@
  * A main job wakes the chat it names only when the operator made it or that
  * chat made it; any other main job runs as an isolated run of its agent in its
  * own `:cron:<jobId>` session (`agents/harness-permissions/job-maker.ts`,
- * `mainJobRunsIsolated`; the review of lane G, eddd3a0a5b, G4). The scheduler
+ * `mainJobRunsIsolated`; the review of lane G, G4). The scheduler
  * asks through its `mainJobRunsIsolated` dep, which the gateway wires to the
  * rule (`gateway/server-cron.ts`).
  */

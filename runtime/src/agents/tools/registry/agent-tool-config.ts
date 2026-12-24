@@ -107,15 +107,11 @@ function parseToolConfigMap(raw: unknown): ToolConfigMap {
  * version is stored on disk in plugin-state.json's `toolConfigVersion`
  * field.
  *
- * A bump does NOT cost the operator their overrides. Until 2026-09-14 the
- * migration wiped the whole `toolConfig` map, so every stored `alsoAllow`
- * and `deny` on every agent died on the first boot of a release that moved
- * the number -- mai logged "migrated v13 -> v14: cleared 2 per-agent
- * override(s)" on 0.3.233 and the operator's deny lists were gone. A deny
- * lives only in this file, so it vanished outright; an `alsoAllow` of a tool
- * the group template already granted came back with the template and looked
- * preserved, which is exactly the "deny discarded, alsoAllow persists"
- * shape reported in #729. The operator's ruling that day: a version bump
+ * A bump does NOT cost the operator their overrides. Wiping the
+ * `toolConfig` map would lose every stored `alsoAllow` and `deny`. A deny lives
+ * only in this file, so it would vanish outright, while an `alsoAllow` of a tool
+ * the group template already grants would come back with the template and look
+ * preserved (#729). The operator's ruling: a version bump
  * keeps every stored group, `alsoAllow` and `deny`.
  *
  * What the bump is actually for is the layer UNDERNEATH: `resolveAgentTools`

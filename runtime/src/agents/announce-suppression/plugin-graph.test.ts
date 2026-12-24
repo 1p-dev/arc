@@ -75,7 +75,7 @@ describe("the announce-suppression state across the plugin loader's second graph
   });
 
   it("answers the announce flow with a mark the plugin graph made", () => {
-    // The exact incident shape: task_spawn_worker marks from the plugin's
+    // The two-graph shape: task_spawn_worker marks from the plugin's
     // graph, runSubagentAnnounceFlow reads from core's.
     pluginGraph.markWorkerInFlight(COORD, WORKER);
     expect(hasInFlightWorker(COORD)).toBe(true);

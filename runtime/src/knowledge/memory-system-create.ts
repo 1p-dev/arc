@@ -428,9 +428,9 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
         // depends on transient state (does the owner agent exist yet? does
         // <agent-ws>/memory exist?), so a second create for the same slug can
         // resolve to a DIFFERENT home; honouring that would silently split
-        // the system from its Fold index (live incident: player-one-support-kb was
-        // created once before its agent existed and once after — new files
-        // landed in the new home while Fold kept indexing the abandoned one).
+        // the system from its Fold index (created once before its agent
+        // exists and once after, new files land in the new home while Fold
+        // keeps indexing the abandoned one).
         // Contract completeness controls only whether missing scaffold files
         // may be repaired. It never controls the registered root.
         const settingsFilePath = path.join(systemRoot, "system", "settings.json");
@@ -776,10 +776,10 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
 
         // Best-effort: EVERY new system gets its own Fold project so it's
         // searchable out of the box — without one the system is INVISIBLE to
-        // context_search fan-out, whatever access.json says (live incident
-        // 2026-07-04: `random-memories` landed in the shared workspace, the
-        // old agent-primary-only guard skipped the attach, and the owner's
-        // recall came back empty until a manual memory_system_attach_fold).
+        // context_search fan-out, whatever access.json says (a guard
+        // that attached only an agent's primary system would leave one in the
+        // shared workspace with empty recall until a manual
+        // memory_system_attach_fold).
         // No-op when Fold isn't configured or the operator named an explicit
         // fold_project; on the refresh path this also heals dead/half
         // bindings. Never fails the create. After the attach, trigger +
@@ -845,8 +845,8 @@ export function createMemorySystemCreateTool(workspaceDir?: string, sessionKey?:
 
         // `created` must be honest: a re-call on an existing system writes no
         // files and DROPS the supplied README (seed-once
-        // by design) — reporting created:true there let callers believe their
-        // config took effect (live incident: player-one-support-kb re-create).
+        // by design) — reporting created:true there lets callers believe their
+        // config took effect.
         const createdNow = !existingRow;
         const repairedExisting = !!existingRow && wrote.length > 0;
         // A create that leaves the fold project at 0 while source files exist

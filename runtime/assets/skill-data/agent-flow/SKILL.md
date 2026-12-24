@@ -53,7 +53,7 @@ deterministic work.
 ## How it is built + run
 
 - It does NOT compile an artifact. It **instantiates the shared backbone**
-  (`plugin/flow-backbones/concierge/`) behind a **charter** — author it with
+  (`runtime/assets/flow-backbones/concierge/`) behind a **charter** — author it with
   `agent-charter`.
 - The protocol you follow while it runs (reading inbound cards, auth/security,
   per-contact tailoring, the actions) is in the `concierge` skill — load it

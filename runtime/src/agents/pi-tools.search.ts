@@ -153,8 +153,8 @@ function resultNotes(params: {
   // Empty results must say what was (and was NOT) searched: this tool is
   // hard-scoped to the agent's own workspace, and jailed agents' knowledge
   // bases live elsewhere (served by the host-side proxy tools). A bare
-  // `hits: []` reads as "that knowledge does not exist" and sent live
-  // support agents chasing nothing (incident 2026-07-03).
+  // `hits: []` reads as "that knowledge does not exist" and sends
+  // support agents chasing nothing.
   if (params.scan.hits.length === 0) {
     notes.push(NO_HITS_NOTE);
   }

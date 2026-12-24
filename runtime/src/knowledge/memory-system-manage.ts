@@ -942,11 +942,9 @@ export type DiscoveredFoldAttachment = {
 /**
  * Attach a Fold project to each Space a sweep has just registered, so a
  * discovered Space is searchable the way a created one is. A Space with no
- * Fold project is invisible to context_search whatever its access says (the
- * 2026-07-04 incident that made the attach mandatory on create), and the
- * rescan was the one registration path that skipped it: a primary the rescan
- * recovered for a re-forged agent took saves and answered no searches
- * (mai, 2026-09-04, #704). The attach is the same idempotent one the attach
+ * Fold project is invisible to context_search whatever its access says: it
+ * takes saves and answers no searches (#704). So the attach is mandatory on the
+ * rescan as on create. The attach is the same idempotent one the attach
  * tool runs; the index is queued, not polled, since a sweep may find several.
  * Best-effort per Space and never throws: the registrations already happened.
  * Nothing to say when Fold is not configured.

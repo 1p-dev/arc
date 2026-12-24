@@ -122,10 +122,9 @@ describe("fold change notifier", () => {
   });
 
   it("watch-ignore filter is scoped BELOW the root — a dot-dir in the root's own path must not kill the watcher", async () => {
-    // Live incident (tenant-1a2b3c4e, 2026-07-04): the standard workspace base is
-    // ~/.1p/workspaces; testing the dot-regex against ABSOLUTE paths
-    // matched "/.1p/" and chokidar ignored the root itself — zero dirs
-    // watched on every standard install since the chokidar switch.
+    // The standard workspace base is ~/.1p/workspaces. Testing the dot-regex
+    // against ABSOLUTE paths matches "/.1p/", so chokidar would ignore the root
+    // itself and watch nothing on a standard install.
     const { makeWatchIgnoreFilter } = await import("../../runtime/src/events/workspace-watcher.js");
     const root = "/home/node/.1p/workspaces";
     const ignore = makeWatchIgnoreFilter(root);

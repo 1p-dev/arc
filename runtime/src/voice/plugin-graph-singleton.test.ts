@@ -27,8 +27,7 @@ import {
  * cannot see, so channel-voice is never force-loaded and the agent answers a
  * spoken call in writing. Nothing raises; nothing is logged.
  *
- * The prime-runtime case is the same defect with a recorded incident behind it
- * (2026-07-15, plugin double-evaluation): a hook-only evaluation registering
+ * The prime-runtime case is the same defect (plugin double-evaluation): a hook-only evaluation registering
  * its runner LAST must not displace the gateway-bound runner that can actually
  * issue the invisible prime.
  */

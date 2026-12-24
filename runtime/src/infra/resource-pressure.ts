@@ -77,7 +77,7 @@ const STARVATION_REENTRY_COOLDOWN_MS = SLOPE_WINDOW_MS;
  * into the limit and produced "Memory pressure elevated (21%)" alerts that
  * collapsed back to ok one sample later. The projection keeps its real value
  * above this floor: bumping elevated->high and high->critical minutes early
- * during a genuine runaway climb (the #138 incident class).
+ * during a genuine runaway climb (#138).
  */
 const SLOPE_MIN_FRACTION = 0.7;
 

@@ -115,7 +115,7 @@ export interface MemoryDiagnosis {
 
 /**
  * Turn the raw split into the decision an agent under pressure actually needs.
- * Encodes what a live OOM crash-loop investigation established: a runtime at
+ * The case it encodes: a runtime at
  * 1,402 MB RSS with a 223 MB live heap and a 941 MB `[heap]` arena is not
  * retention a snapshot can find, and not something shedding load will fix.
  */

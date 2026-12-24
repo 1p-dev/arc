@@ -188,7 +188,7 @@ describe("envelope invariant end to end", () => {
     });
     __testing.setRunPlayerOneCompactorCallForTest(run);
 
-    // The shape that broke production: long reasoning, huge tool-call
+    // The hardest shape: long reasoning, huge tool-call
     // arguments (file bodies ride there), big results.
     const messages: AgentMessage[] = [];
     for (let turn = 0; turn < 12; turn += 1) {

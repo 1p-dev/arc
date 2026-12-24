@@ -4,11 +4,11 @@
  *
  * 1. A waiting session that stays in a running FIFO turn receives its `granted`
  *    notice immediately on the interrupt steer path instead of waiting behind
- *    `inFlightSessions` until the turn finishes (10 Dec incident).
+ *    `inFlightSessions` until the turn finishes.
  * 2. A queued `granted` notice whose claim was released, broken, or expired
  *    before delivery is dropped with a receipt on both the interrupt and FIFO
  *    paths — including if the claim ends while an armed steer waits — so no
- *    stale grant ever steers or starts a turn (11 Dec incident).
+ *    stale grant ever steers or starts a turn.
  * 3. Non-grant lock notices (`expired`, `broken`, `wait-expired`) and ordinary
  *    deliveries are untouched.
  * 4. A `granted` notice given up on after its tries passes the lock on: the next

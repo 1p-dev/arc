@@ -126,8 +126,7 @@ describe("posture mapping", () => {
 
   it("rides the worse of memory and CPU (#223): the Zoe storm profile postures shed", () => {
     start({ mode: "enforce" });
-    // The incident shape: memory fine, CPU starved. Before #223 this
-    // classified "ok"/normal for the whole storm.
+    // Memory fine, CPU starved: this must not classify as "ok"/normal (#223).
     setResourceMonitorSnapshotForTests(
       snapshot("ok", {
         memory: { currentBytes: 1 * GIB, workingSetBytes: 1 * GIB, limitBytes: 4 * GIB, fraction: 0.25 },

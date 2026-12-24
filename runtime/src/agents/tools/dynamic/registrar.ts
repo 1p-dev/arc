@@ -53,8 +53,7 @@ function buildToolFactory(def: DynamicToolDefinition): (ctx: unknown) => unknown
         // (and any tool_update) lands on disk + re-registers, but an earlier
         // factory instance can still be the one a session constructs from --
         // executing its stale snapshot made jailed agents hit `unverified_tool`
-        // on tools the owner had just verified (live incident 2026-07-02,
-        // session d08769f9). Disk is the one source of truth across module
+        // on tools the owner had just verified. Disk is the one source of truth across module
         // instances and processes; retiredAt rides along so retire also
         // fail-closes here via the executor's retired check.
         const live = (await readDefinition(def.name)) ?? def;

@@ -1,13 +1,13 @@
 /**
  * The container runtime boot ORDER, driven through the real CLI entry.
  *
- * tenant-1a2b3c4e crash-looped on 0.3.177 with a persisted config still naming the
+ * A persisted config may still name the
  * retired `<image>/player-one-models` and `<image>/email` load paths. The repair for
- * exactly that config already existed -- `RETIRED_ROOT_BUNDLED_EXTENSION_IDS`
+ * exactly that config -- `RETIRED_ROOT_BUNDLED_EXTENSION_IDS`
  * in config/container-bootstrap.ts, called from server.impl.ts before plugin
  * discovery -- and `container-bootstrap.test.ts` proved both the repair and its
- * position inside `startGatewayServer`. The process never got there: the CLI
- * pre-action config guard exited fail-closed first.
+ * position inside `startGatewayServer`. The process must get that far: a CLI
+ * pre-action config guard that exits fail-closed first crash-loops the container.
  *
  * Issue #221 had already fixed that once, for the argv the test used
  * (`["gateway"]`). The shipped argv is `runtime --bind lan --port 18789`
@@ -308,7 +308,7 @@ describe("container gateway boot order", () => {
   // field, sanitize cannot repair it by dropping the reported path, run.ts's
   // own loadConfig() dies fail-closed, and the reconcile that scrubs exactly
   // this record never runs: any future tightened/required field in any
-  // persisted record resurrects the tenant-1a2b3c4e crash-loop shape.
+  // persisted record resurrects that crash loop.
   it("boots and converges when an installs record predates the required source field", async () => {
     const fixture = await createContainerFixture({ installsRecord: { version: "1.0.0" } });
     try {

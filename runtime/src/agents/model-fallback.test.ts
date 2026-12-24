@@ -108,12 +108,10 @@ describe("shouldFlagRouteCandidateUnavailable", () => {
 });
 
 describe("run-level fallback failure event", () => {
-  // #542 (tenant-2b3c4d5f, 0.3.168): while the runtime was draining for a
-  // restart, every candidate was rejected by the queue with GatewayDrainingError.
-  // That is not a FailoverError, so each attempt recorded `unknown`, the walk
-  // burned the whole chain ("All models failed (2)"), and the customer was shown
-  // "No working model is configured ... groq is connected" and asked whether
-  // they even had Groq.
+  // #542: while the runtime drains for a restart, the queue rejects every
+  // candidate with GatewayDrainingError. That is not a FailoverError, so a walk
+  // that recorded each attempt as `unknown` would burn the whole chain and tell
+  // the operator that no working model is configured.
   it("stops the walk on a draining gateway instead of burning the chain", async () => {
     const cfg = makeCfg({
       agents: {
@@ -139,13 +137,11 @@ describe("run-level fallback failure event", () => {
     expect(run).toHaveBeenCalledTimes(1);
   });
 
-  // #715 (tenant-4d5e6f71, 0.3.216): the default agent's sandbox had
-  // `mode: "all"` and no `backend`, the backend defaulted to "docker", and a
-  // k8s tenant pod has no Docker -- so `execDockerRaw` threw ENOENT INSIDE
-  // every model attempt, in 105-190 ms, before any provider was contacted. The
-  // walk counted each one as a failed candidate (reason=unknown), burned all
-  // seven models, presented a provider outage and paused the accounts. This is
-  // the test that would have caught it.
+  // #715: a sandbox with `mode: "all"` and the "docker" backend on a pod with no
+  // Docker makes `execDockerRaw` throw ENOENT INSIDE every model attempt, before
+  // any provider is contacted. A walk that counted each one as a failed candidate
+  // (reason=unknown) would burn every model, present a provider outage and pause
+  // the accounts.
   it("stops the walk on a local configuration fault and blames no provider (#715)", async () => {
     const cfg = makeCfg({
       agents: {
@@ -189,8 +185,8 @@ describe("run-level fallback failure event", () => {
     expect(failure.presentation.attempts[0]?.dispatched).toBeUndefined();
     // 4. No account is paused or cooled: the reason does not bench a profile.
     expect(isBenchableFailureReason("invalid_config")).toBe(false);
-    // 5. The REAL message reaches the card, in place of the headline that sent
-    //    the tenant hunting a provider outage that never happened.
+    // 5. The REAL message reaches the card, in place of a headline that would
+    //    send the operator hunting a provider outage that never happened.
     expect(failure.presentation.message).toContain('the "docker" command was not found in PATH');
     expect(failure.presentation.message).not.toContain("returned an error we could not read");
     expect(failure.presentation.message).not.toContain("account is paused");

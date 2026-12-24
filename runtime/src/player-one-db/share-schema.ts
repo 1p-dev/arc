@@ -14,7 +14,7 @@ import type { DatabaseSync } from "node:sqlite";
  * Every CHECK is in the CREATE because SQLite cannot add one by ALTER. Until
  * the round's deploy no instance holds v57, so a column change is an edit of
  * these statements; after it, a column is a PRAGMA-guarded ALTER in its own
- * ensure helper (the panels outage of 2026-10-13, `schema.test.ts`).
+ * ensure helper (`schema.test.ts`).
  *
  * `share_sends`, `share_chat_wake` and `share_chat_budget` carry the columns
  * the files-and-wake lane asked for (its plan, "Data and wire shapes"); that

@@ -1,7 +1,7 @@
 /**
  * #776: the synchronous stretch of an automatic compaction, from Player One's exact
- * turn cut to the compactor's provider call, over a transcript shaped like the
- * one that crash-looped a tenant: an older section behind a previous
+ * turn cut to the compactor's provider call, over a transcript of the
+ * worst shape: an older section behind a previous
  * compaction, ~370 compacted messages, a retained suffix, all near a 1M
  * window. Everything in that stretch runs as one macrotask, so whatever it
  * costs is time the event loop, and `/health`, cannot answer.

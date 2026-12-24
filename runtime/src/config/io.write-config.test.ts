@@ -117,7 +117,7 @@ describe("config io write", () => {
   });
 
   it("repairs a redacted secret ref instead of persisting the placeholder", async () => {
-    // The mai outage: config.get hands back a snapshot whose secret ids are
+    // config.get hands back a snapshot whose secret ids are
     // REDACTED_SENTINEL, and the caller writes it straight back. Left alone
     // that replaces a live vault pointer with a string resolving to nothing.
     await withSuiteHome(async (home) => {

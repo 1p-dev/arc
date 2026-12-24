@@ -27,7 +27,7 @@ const LADDER_HOME = "runtime/src/flowdown/runtime/shipped-paths.ts";
  * made the ladder TESTABLE, not tested, and under that exemption it went dead
  * on mai for every semantic lint while this guard stayed green. Parameterised
  * is not pinned. If a file needs to be listed here again, pin its rungs first
- * and say which incident the exemption is worth.
+ * and say what the exemption is worth.
  */
 const ALREADY_PARAMETERISED = new Set<string>();
 

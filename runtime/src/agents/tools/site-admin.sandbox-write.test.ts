@@ -4,9 +4,9 @@ import { applyAgentOp } from "./site-admin.js";
 /**
  * Resolve-and-refuse at the `site_admin update_agent` writer (#715).
  *
- * The incident's config was written with `sandbox: {mode: "all"}` and no
- * backend, and nothing anywhere said it could not run. These pin that such a
- * write now either records the backend it resolved to, or is refused with a
+ * A config with `sandbox: {mode: "all"}` and no backend may name a sandbox that
+ * cannot run. These pin that such a
+ * write either records the backend it resolved to, or is refused with a
  * sentence naming what is wrong.
  */
 function configWith(agent: Record<string, unknown>): Record<string, any> {
@@ -15,7 +15,7 @@ function configWith(agent: Record<string, unknown>): Record<string, any> {
 
 describe("site_admin update_agent: sandbox writes", () => {
   it("records the resolved backend when the write names none", () => {
-    // The incident's own write. It is allowed -- the sandbox is usable -- but
+    // `mode` alone. It is allowed -- the sandbox is usable -- but
     // it may not stay implicit: a config that does not say which backend it
     // uses cannot be read by a person, and silently follows a default that a
     // later release can change under it.
@@ -54,7 +54,7 @@ describe("site_admin update_agent: sandbox writes", () => {
 
   it("judges the sandbox as it will BE, not the patch alone", () => {
     // An update that sets only `mode` inherits the backend and target already
-    // on the entry. Judging the patch by itself would miss the incident shape
+    // on the entry. Judging the patch by itself would miss a bad one
     // in one direction and false-refuse a perfectly good write in the other.
     const config = configWith({
       id: "support",

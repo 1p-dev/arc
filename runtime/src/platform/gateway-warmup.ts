@@ -148,9 +148,8 @@ const GATEWAY_READY_STATUS_PATH = "/tmp/gateway-ready.json";
 
 /**
  * How long the model-catalogue load may run before "starting" is declared
- * stuck. The documented startup probe allows 300 s for a cold start
- * (ops/docs/gateway-readiness.md), so a load still running past that is not a
- * slow boot, it is a hung one. When the watchdog fires the state is written as
+ * stuck. A startup probe allows 300 s for a cold start, so a load still running
+ * past that is not a slow boot, it is a hung one. When the watchdog fires the state is written as
  * `failed` -- a distinct, alertable reading -- and the load is left to finish:
  * a late completion still writes `ready` over it (#716).
  */

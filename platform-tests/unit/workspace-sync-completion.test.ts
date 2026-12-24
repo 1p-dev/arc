@@ -15,7 +15,7 @@ import {
  * Reporting: rclone's `core/command` returns job-level `success: true` even
  * when the command itself failed, putting the failure in `output.error`. If the
  * reconciliation ever trusts the job flag alone, every failed sync on a
- * connection-backed remote reports "Synced OK" (Zendesk 2307 / issue #360).
+ * connection-backed remote reports "Synced OK" (issue #360).
  *
  * Direction: a push sends the local folder to the remote. `push` runs rclone
  * `sync`, which makes the destination match the source, so an inverted mapping

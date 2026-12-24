@@ -9,9 +9,7 @@
  * Search results broke that in practice. Citing a source chat as
  * `session:agent:main:aa:<uuid>` printed a byte-exact routing target into the
  * worker's context, often many times over, and a model scanning for "a session
- * key to reply to" cannot tell provenance from destination. On 2026-08-06 a
- * worker's context carried ten such citations for a chat that had stopped being
- * current, which is what a lost-report incident was misdiagnosed as.
+ * key to reply to" cannot tell provenance from destination.
  *
  * So we keep the identity and drop the routability: `chat:main/aa/<uuid>`.
  * Slashes replace colons, which makes the string useless as a `sessionKey`

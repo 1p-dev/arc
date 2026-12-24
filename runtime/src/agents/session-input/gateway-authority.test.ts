@@ -504,7 +504,7 @@ describe("trusted session input run authority", () => {
       text: "Recover the malformed tool call.",
     });
     expect(other?.inputProvenance).toBeUndefined();
-    // The review of lane G (eddd3a0a5b), G3: an entry reporting on scheduled work (a harness's start relay) carries
+    // The review of lane G, G3: an entry reporting on scheduled work (a harness's start relay) carries
     // its jobs onto the turn it starts, with no origin of its own, so that turn continues the session's last.
     const report = await runFor({
       kind: "system",

@@ -313,8 +313,7 @@ function googleWorkspaceUse(input: {
       // 256 MiB (#578). The broker streams the body now, so this is a policy
       // ceiling rather than a memory budget; it covers the single-request and
       // multipart uploads gws sends to Drive, and above it the documented path
-      // is uploadType=resumable. A customer's 41-60 MB videos hit the old
-      // 16 MiB buffer as 413 "request too large".
+      // is uploadType=resumable.
       maxRequestBytes: 256 * 1024 * 1024,
       maxResponseBytes: 64 * 1024 * 1024,
       responseMode: "full",

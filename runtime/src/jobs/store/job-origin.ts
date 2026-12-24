@@ -41,9 +41,9 @@ export function readJobOrigin(jobId: string): MessageOrigin | undefined {
  * stamps (`Job.scheduledJobMakers`), if any. Every turn of the job's sessions
  * carries them, so a job a scheduled turn created, re-run later, still gives
  * a coding harness work only on its jobs' makers' standing
- * (`agents/harness-permissions/scheduled.ts`; the review of lane G,
- * eddd3a0a5b). Found as the origin is; a store that throws, or a list that
- * will not parse, is left to throw.
+ * (`agents/harness-permissions/scheduled.ts`; the review of lane G).
+ * Found as the origin is; a store that throws, or a list that will not parse, is
+ * left to throw.
  */
 export function readJobScheduledJobsForSession(sessionKey: string): ScheduledJobsStamp {
   const jobId = getJobIdForSession(sessionKey);

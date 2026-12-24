@@ -162,7 +162,7 @@ describe("cron createdBy", () => {
     expect(restored[0]?.makerSessionKey).toBeUndefined();
   });
 
-  // The review of lane G (eddd3a0a5b), G2: the jobs the making turn descends from are the runtime's stamp, as the
+  // The review of lane G, G2: the jobs the making turn descends from are the runtime's stamp, as the
   // maker is, so a backup restore drops them too: a portable file could otherwise name any lineage.
   it("keeps the jobs a job descends from on disk, and a backup restore drops them", async () => {
     const { storePath } = await makeStorePath();

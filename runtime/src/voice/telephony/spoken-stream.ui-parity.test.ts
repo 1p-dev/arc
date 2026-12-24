@@ -60,7 +60,7 @@ function chatUi(text: string): { spoken: string; sawSay: boolean } {
 }
 
 describe("the say tag, one table for every reader", () => {
-  it("has the cases the incident needs", () => {
+  it("has every quoting case", () => {
     const names = cases.map((c) => c.name).join("|");
     expect(names).toMatch(/double/);
     expect(names).toMatch(/single/);

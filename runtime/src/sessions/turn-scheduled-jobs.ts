@@ -19,7 +19,7 @@
 
 /**
  * The most job ids one turn may carry and still be judged. A list is never
- * cut silently (the review of lane G, eddd3a0a5b, L1): it keeps one id past
+ * cut silently (the review of lane G, L1): it keeps one id past
  * the limit, and a list that long is overflowed, which a harness rule refuses
  * (`scheduledJobsOverflowed`).
  */
@@ -57,8 +57,8 @@ export function scheduledJobsOverflowed(jobs: readonly string[] | undefined): bo
 
 /**
  * Pure. The scheduled jobs a stored turn record carries: its `scheduledJobs`,
- * and the single `scheduledJob` id the build with eddd3a0a5b ("A turn's stored
- * record keeps its scheduled job", lane G) wrote before the list. That build
+ * and the single `scheduledJob` id an older build wrote before
+ * the list. That build
  * may have reached an instance, so a last turn it stored there is read as the
  * one job it named; the old name can go once no stored last turn can hold it.
  */

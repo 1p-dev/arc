@@ -97,7 +97,7 @@ You are done when `pnpm check` is green from `runtime/`, the test files you touc
 
 ## Guards: what a change must never do
 
-These caused real outages. They are rules, not preferences.
+Breaking one of these can take an installation down. They are rules, not preferences.
 
 - **Never write something that can throw on the way up.** A runtime that fails at boot is restarted, fails again, and leaves the installation with every surface down and no log beyond the same stack. Nothing throws at module scope, nothing does failable work at import time, every retry and reconnect is bounded, and a fault in one surface degrades that surface rather than the process. Catch at the boundary, mark the consumer degraded, and raise a boot notice naming what is being served instead.
 - **Never truncate the configuration file in place.** Configuration is the runtime's lifeline, and an empty or corrupt file crash-loops it. Write only through `writeConfigFileAtomic`, and validate before writing anything the runtime reads at startup.

@@ -1,6 +1,6 @@
 # Platform caller checker seam (`player-one/plugin-sdk/host-apps`)
 
-Interface for the operator-only runtime seam that lets a hosting extension verify and authorise software callers presenting exchanged platform tokens on HTTP bearer calls and WebSocket connections. Written against `1p-dev/arc` `main` `c6f911e2a9`.
+Interface for the operator-only runtime seam that lets a hosting extension verify and authorise software callers presenting exchanged platform tokens on HTTP bearer calls and WebSocket connections.
 
 ## Subpath and registration
 
@@ -17,7 +17,7 @@ export function registerPlatformCallerChecker(
 - **Single registration:** Only one checker may be registered at a time. A second call while one is active is refused with `already_registered` and does not replace the active checker. Calling the returned `unregister()` clears only that registration (idempotent).
 - **Never throws:** Expected refusals return `{ ok: false, code, message }` using `HostAppOperatorRefusal`. Registration is synchronous (no I/O) and may be called from `register(api)` or a pre-listen task; `await`ing the return value also works.
 - **Older gateways:** Import `"player-one/plugin-sdk/host-apps"` as a namespace (`import("player-one/plugin-sdk/host-apps")`) and check `typeof sdk.registerPlatformCallerChecker === "function"`. When absent, skip registration with one log line.
-- **First gateway version carrying this seam:** The first release tag after `v4.0.54` that includes this PR's merge. As of `c6f911e2a9`, `v4.0.55` has not been tagged yet and `#1052` / `#1056` are on `main` after `v4.0.54`, so this seam can land in **`v4.0.55`** alongside `#1052` and `#1056` if Ops cuts `v4.0.55` after this PR merges, or in **`v4.0.56`** if `v4.0.55` is cut first. Hosting extensions keep their `gateway` compatibility range at `>=4.0.13 <5.0.0` and feature-check the export.
+- **Compatibility range:** Hosting extensions keep their `gateway` compatibility range at `>=4.0.13 <5.0.0` and feature-check the export.
 
 ```ts
 export type PlatformCallerCheckerRegisterCode =

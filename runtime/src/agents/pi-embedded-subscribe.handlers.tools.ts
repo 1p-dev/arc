@@ -542,8 +542,7 @@ export async function handleToolExecutionEnd(
 
   // Run-level failure circuit breaker (hard backstop). The plugin injects an
   // inline STOP directive first to coax the model out of a failing-tool loop;
-  // this guarantees termination when the model ignores it (it ignored 440
-  // injected hints in the process-not-found incident). State is per-run and
+  // this guarantees termination when the model ignores it. State is per-run and
   // GC'd at run end — no global growth on a long-lived runtime. Aborts via the
   // same path the UI stop button uses. Sees unknown-tool errors too (they flow
   // through this event), unlike the per-tool loop detector.

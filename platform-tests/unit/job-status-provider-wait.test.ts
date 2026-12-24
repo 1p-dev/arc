@@ -56,9 +56,8 @@ afterEach(() => {
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });
 
-// The original incident question was "are we doing any work? Where are we?" and
-// the honest answer needed a dig through coordinator transcripts. job_status is
-// where that answer belongs.
+// "Are we doing any work? Where are we?" must not need a dig through coordinator
+// transcripts. job_status is where that answer belongs.
 describe("job_status during a provider-capacity hold", () => {
   const armed = {
     needsResume: true,

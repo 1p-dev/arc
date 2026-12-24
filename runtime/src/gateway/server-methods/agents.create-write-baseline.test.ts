@@ -26,8 +26,8 @@
 // replace-vs-patch by roster coverage: a candidate covering every file-backed
 // agent is authoritative for the entries it names and serialises them WHOLE.
 // A create routed through a baseline that did NOT compose would carry a
-// one-agent roster and rewrite the bystanders as stubs -- the mai incident of
-// 2026-08-31. So the bystanders are asserted byte-identical, key by key, and
+// one-agent roster and rewrite the bystanders as stubs.
+// So the bystanders are asserted byte-identical, key by key, and
 // not merely present.
 import fsSync from "node:fs";
 import path from "node:path";

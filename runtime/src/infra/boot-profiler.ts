@@ -698,10 +698,8 @@ export async function bootTimeLate<T>(name: string, fn: () => Promise<T>): Promi
  *
  * For late work whose start and end are events rather than one awaited call. A
  * chokidar watch starts walking its tree when `watch()` returns and is done at
- * its `ready` event, and in between it holds the main thread in long slices:
- * on 2026-10-14 a customer tenant's workspace walk blocked the loop for 7 to
- * 14 s at a time after readiness, `/healthz` timed out and the liveness probe
- * killed the gateway, with no log line naming the walk (#64). Open, the step is
+ * its `ready` event, and in between it holds the main thread in long slices,
+ * which can time `/healthz` out with no log line naming the walk (#64). Open, the step is
  * named on the lag monitor's blocked lines and in the boot CPU profiler's block
  * records, and the clean-shutdown sentinel records it if a stop arrives first.
  *

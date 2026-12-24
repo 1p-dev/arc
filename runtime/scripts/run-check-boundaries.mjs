@@ -7,7 +7,7 @@
  * and twenty bespoke boundary guards -- the extension/core import boundary, the
  * plugin-sdk subpath rules, the centralised path comparison, the wire header
  * names, the pairing account scope, and the rest. Every one of them is a rule
- * somebody wrote down after an incident.
+ * the type-check and the tests cannot see.
  *
  * Until 2026-09-06 `scripts/test-all.sh` ran none of it. `tc-runtime` covered
  * the type-check and `runtime-lint` covered oxlint (added the same week, itself

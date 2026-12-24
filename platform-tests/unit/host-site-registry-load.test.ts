@@ -167,8 +167,7 @@ describe("hosting registry load faults (#364)", () => {
     initHostSite(stateDir);
     await serve().catch(() => undefined);
 
-    // The fault clears -- the registry was intact on disk the whole time, which
-    // is what the reporter confirmed after the incident.
+    // The fault clears -- the registry was intact on disk the whole time.
     await fs.rmdir(registryPath);
     await fs.writeFile(registryPath, registryJson(), "utf-8");
 

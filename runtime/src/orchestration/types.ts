@@ -420,7 +420,7 @@ export type OrchestratorState = {
   waitingOnProviderUntil?: string;
   /**
    * The `lastResumedAt` whose attempt has already been refunded, so a long
-   * outage refunds it once rather than once per 30-second tick. Zendesk 2666:
+   * outage refunds it once rather than once per 30-second tick:
    * an attempt spent discovering that a chain is still throttled bought no
    * work, so it is given back when the very next capacity question says the
    * chain is exhausted. An attempt that died on the work leaves the chain
@@ -586,7 +586,7 @@ export type Job = {
    * (`sessions/turn-scheduled-jobs.ts`). Written once with `origin` and never
    * cleared: every turn of the job's coordinator and workers carries them,
    * whoever runs the job later, so a coding harness's door judges each job's
-   * maker (`jobs/store/job-origin.ts`; the review of lane G, eddd3a0a5b).
+   * maker (`jobs/store/job-origin.ts`; the review of lane G).
    */
   scheduledJobs?: string[];
   /** And by id, the maker the runtime stamped on each as it fired, written with them. */

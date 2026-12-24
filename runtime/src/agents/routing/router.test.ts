@@ -771,7 +771,7 @@ describe("routing store", () => {
     expect(purgeStaleUnavailable("new-signature")).toBe(0);
   });
 
-  it("demotes a flagged fallback to last resort instead of losing it (mai incident)", () => {
+  it("demotes a flagged fallback to last resort instead of losing it", () => {
     freshStore();
     connectProvider("anthropic");
     connectProvider("openai");
@@ -783,10 +783,9 @@ describe("routing store", () => {
     expect(healthy.restoredQuarantined).toBeUndefined();
 
     // Dispatch feedback flags the only fallback (e.g. model_not_found). The
-    // incident this test is named for was the chain then collapsing to a
-    // SINGLE entry, so a routine cooldown on Sonnet became a total failure.
-    // The flag still demotes GPT below every healthy model, but it no longer
-    // removes the only thing left to try when Sonnet fails.
+    // chain must not then collapse to a SINGLE entry, or a routine cooldown on
+    // Sonnet becomes a total failure. The flag demotes GPT below every healthy
+    // model, but it never removes the only thing left to try when Sonnet fails.
     flagModelUnavailable({ modelKey: GPT, reason: "model_not_found", catalogSignature: "" });
     const route = resolveRoute({ cfg: {}, context: {} });
     expect(route.source).toBe("default");
@@ -1241,7 +1240,7 @@ describe("catalogue-miss verdicts follow connectivity", () => {
     }
   });
 
-  it("a capability resolution does not stamp the unsubscribed catalogue (the 15-row incident)", () => {
+  it("a capability resolution does not stamp the unsubscribed catalogue", () => {
     freshStore();
     const CODERS = curatedModelsForRole("coding");
     const providers = [...new Set(CODERS.map((ref) => ref.split("/")[0]))];

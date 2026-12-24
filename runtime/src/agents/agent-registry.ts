@@ -25,8 +25,7 @@
 //
 // DELIBERATELY NOT A WATCHER. Do not "optimise" this into fs.watch/inotify: a
 // watch per agent per state dir consumes an inotify instance and watch
-// descriptor each, and this runtime has already been taken down once by
-// inotify exhaustion (the config-watcher ENOSPC incident). Stat-on-read costs
+// descriptor each, and inotify exhaustion (ENOSPC) takes the runtime down. Stat-on-read costs
 // one syscall, holds no kernel resource, needs no teardown, and cannot leak
 // when an agent is deleted. This module opens no handles, creates no files and
 // allocates no inodes -- it only stats and reads. The cache is bounded by

@@ -39,7 +39,7 @@ concierge backbone** behind a charter.
 | understand the shape — model, guarantees, when to pick it | `agent-flow` (descriptor) |
 | author/edit an agent flow (write its charter) | `agent-charter` |
 | understand the protocol the backbone speaks (actions, correlation, privacy, the muzzle) | `concierge` |
-| see the backbone substrate itself | `plugin/flow-backbones/concierge/` (artifact + charter template + manifest) |
+| see the backbone substrate itself | `runtime/assets/flow-backbones/concierge/` (artifact + charter template + manifest) |
 | run / trigger it | `flowdown-invoke` (shared invoke; `flow_runs_start`) |
 | compose with another shape (e.g. call a state-machine sub-flow for deterministic work) | `flow-select` → that shape, then `flow_runs_start` by run code |
 

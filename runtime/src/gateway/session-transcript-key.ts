@@ -198,13 +198,10 @@ export function resolveSessionKeyForTranscriptFile(sessionFile: string): string 
     return undefined;
   }
   const cfg = loadConfig();
-  // Indexed candidates, not a walk of every namespace (#735). This was incident
-  // 3 itself -- the walk cost 852 to 1252 ms at the tenant's 5788 sessions and
-  // charged it to `system-entry:tail` -- and the previous fix (e4f684338,
-  // 5724c1779) was to stop CALLING it, by making every transcript emitter name
-  // its session (`system-entry-live-push-key.sites.test.ts` pins each site).
-  // That left a function nothing should reach which was still ruinous if
-  // anything did.
+  // Indexed candidates, not a walk of every namespace (#735). Every
+  // transcript emitter names its session, so nothing on a turn should reach this
+  // (`system-entry-live-push-key.sites.test.ts` pins each site), and it must stay
+  // cheap if anything does.
   //
   // Two arms, because neither alone is complete and their union is a superset of
   // what the walk considered:

@@ -4,8 +4,8 @@ import * as path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-// The Sandy incident (2026-08-18): main created a sandboxed agent's primary
-// Memory Space and was then (correctly) denied the save_memory seed -- a
+// Main may create a sandboxed agent's primary Memory Space, and is then
+// (correctly) denied the save_memory seed -- a
 // primary follows its canonical owner, and the jailed owner cannot receive a
 // paste from its creator either. `seed_files` is the supported create-time
 // channel for that initial content: written into memory/inbox/ as the Space

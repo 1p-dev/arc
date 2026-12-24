@@ -748,7 +748,7 @@ export function noticeOriginFor(sessionKey: string | undefined): MessageOrigin |
  * What a report on a session's work carries, paired: the origin above, and the
  * scheduled jobs the reporting run and the session descend from, so a hop that
  * stamps a report never copies the one without the other (the review of lane
- * G, eddd3a0a5b, G3).
+ * G, G3).
  */
 export function reportTurnFor(params: { runId?: string; sessionKey?: string }): TurnOrigin {
   const key = params.sessionKey?.trim();

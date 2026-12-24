@@ -1,11 +1,11 @@
 // Tests for the loopback runtime client and the subagent backend fallback.
 //
-// The case this file exists for is the one that broke production: the client
+// The case this file exists for: the client
 // must ALWAYS dial 127.0.0.1 and must never honour PLAYER_ONE_GATEWAY_LISTEN_URL. On k8s
 // tenants that variable holds the public URL for the UI and the auth client, so
-// a client that read it opened a WebSocket through Cloudflare, got an HTTP 200
-// instead of a 101 upgrade, and every RPC failed with "gateway_error: Unexpected
-// server response: 200" (v0.2.15 recovery on tenant-1a2b3c4e).
+// a client that read it would open a WebSocket through Cloudflare, get an HTTP 200
+// instead of a 101 upgrade, and fail every RPC with "gateway_error: Unexpected
+// server response: 200".
 //
 // The two entry points also disagree about token precedence on purpose, which
 // is invisible until a tenant sets both, so both orders are pinned.

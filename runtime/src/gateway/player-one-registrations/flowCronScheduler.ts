@@ -128,8 +128,7 @@ async function tick(api: PlayerOnePluginApi): Promise<void> {
           );
           // A trigger whose flow has no accepted build (or whose artifact
           // vanished) can never succeed until someone recompiles. Left
-          // active, it fires into the void on every slot forever (live
-          // incident: support-ticket-hourly-response, hourly, silently).
+          // active, it fires into the void on every slot forever, silently.
           // Disable it with the failure recorded on its fire history;
           // accepting a new build re-registers the flow's trigger rows
           // active, so this self-heals on the next compile.

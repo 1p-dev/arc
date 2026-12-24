@@ -44,8 +44,8 @@ rewording ROLE.md until something leaks.
 The skill covers: threat model, design conversation, `agent_create
 sandbox:true`, knowledge base setup, workspace sharing, channel
 binding, tool authoring (points at `tool-author`), suggestions review,
-edit path. Do not skip it -- it contains the post-mortem lessons from
-the live deployments.
+edit path. Do not skip it -- it contains the lessons from
+real deployments.
 
 **Giving the jailed agent its tools** (register key -> author -> target +
 `sandbox_` prefix -> introduce -> VERIFY the agent can actually reach it ->

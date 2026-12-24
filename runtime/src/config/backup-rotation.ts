@@ -134,10 +134,8 @@ function goodBackupDateStamp(now: Date): string {
  *
  * The `.bak` ring rotates on every write, so its depth is measured in writes
  * rather than in time. A config is written several times per boot, so a night
- * of restarts is enough to push every good copy off the end of the ring. That
- * is what turned the 2026-08-19 secret-reference corruption into an outage:
- * six backups existed and all six were copies of the damage, so recovery came
- * from an unrelated `.broken` file left over from the previous day.
+ * of restarts is enough to push every good copy off the end of the ring,
+ * and then every backup is a copy of the damage.
  *
  * Writing at most once per day makes the depth immune to write churn: four
  * copies are four days, however busy the instance has been.

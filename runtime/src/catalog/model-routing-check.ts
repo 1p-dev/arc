@@ -53,8 +53,7 @@
 // catalogue at resolution time -- unknown/withdrawn models are skipped and
 // flagged (route.model_unavailable), and the flags purge when the catalogue
 // changes. Boot-rewriting store rows would duplicate that mechanism (and a
-// rewriting scanner walking into definitions is how the gpt-5.3-codex
-// schema-corruption incident happened). This file's remaining scope is the
+// rewriting scanner that walks into definitions corrupts the schema). This file's remaining scope is the
 // OTHER config model refs (heartbeat/channel overrides) plus any
 // legacy pins on installs that have not migrated yet.
 //

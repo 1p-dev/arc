@@ -3,9 +3,8 @@
  *
  * This module is the single owner of every set of structured OAuth refresh
  * error codes. Consumers import from here. Do not add a code anywhere else --
- * the #480 incident was a dead token classified transient for eleven days
- * because one of five copies of this vocabulary was missing the provider's
- * real verdict code. The last copies that could not import it, string-patched
+ * a copy that misses a provider's real verdict code classifies a dead token as
+ * transient (#480). The last copies that could not import it, string-patched
  * into pi-ai's OAuth adapters, went with #14: the runtime now makes every
  * refresh exchange itself and reads the code with this vocabulary.
  *

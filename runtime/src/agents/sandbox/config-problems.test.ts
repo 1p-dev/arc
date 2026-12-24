@@ -27,7 +27,7 @@ const IMPLICIT_SANDBOX_NON_DEFAULT = cfg({
 });
 
 describe("listSandboxConfigProblems", () => {
-  it("finds the incident's config: an enabled sandbox with no backend and no ssh target", () => {
+  it("finds an enabled sandbox with no backend and no ssh target", () => {
     const problems = listSandboxConfigProblems(IMPLICIT_SANDBOX_NON_DEFAULT);
     expect(problems).toHaveLength(1);
     expect(problems[0]?.agentId).toBe("support");

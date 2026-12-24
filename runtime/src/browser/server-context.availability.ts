@@ -321,8 +321,8 @@ export function createProfileAvailability({
       isRunningProcessAlive(tracked)
     ) {
       // A browser we hold a live handle for is busy, not gone, when one short
-      // probe misses. On 171 that single miss stopped a customer's browser with
-      // the page they were editing in it (#625). Bounded second look; a process
+      // probe misses, and stopping it loses the page being edited in it (#625).
+      // Bounded second look; a process
       // that has exited skips it and is replaced at once.
       httpReachable = await isHttpReachable(PROFILE_TRACKED_HTTP_RECHECK_TIMEOUT_MS);
       if (!httpReachable) {

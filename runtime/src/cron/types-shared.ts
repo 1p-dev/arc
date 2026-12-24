@@ -34,7 +34,7 @@ export type CronJobBase<TSchedule, TSessionTarget, TWakeMode, TPayload, TDeliver
    * runtime's stamp from that turn, never taken from params, never cut
    * (`cron/scheduled-lineage.ts`). Its runs, callbacks and wakes carry them
    * after its own id, so a job a scheduled turn makes is judged by that turn's
-   * jobs too (the review of lane G, eddd3a0a5b, G2).
+   * jobs too (the review of lane G, G2).
    */
   parentJobs?: string[];
   /**

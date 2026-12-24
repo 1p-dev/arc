@@ -12,8 +12,8 @@ import { appendFallbackTransitionSystemEntry } from "./fallback-continuation.js"
  *
  * When the cause is the operator's own decision -- they ignored the model --
  * the card is a calm substitution notice. "Attempting model fallback" framing
- * on a deliberate ignore turned a WORKING substitution into a perceived
- * outage, live on mai 2026-08-20. When the cause is a fault, the recovery
+ * on a deliberate ignore turns a WORKING substitution into a perceived
+ * outage. When the cause is a fault, the recovery
  * framing stays exactly as it was.
  *
  * The negative assertions are the load-bearing ones: the intent card must NOT

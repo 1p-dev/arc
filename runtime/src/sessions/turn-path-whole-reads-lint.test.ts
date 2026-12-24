@@ -55,12 +55,12 @@ const rules = (source: string): string[] => guard.findViolations(source, "probe.
 const runtimeRoot = path.resolve(import.meta.dirname, "../..");
 
 describe("the four shipped shapes, as the guard must see them", () => {
-  it("catches pi's whole-file open -- incident 1, the 0.3.197 block", () => {
+  it("catches pi's whole-file open", () => {
     expect(rules("const manager = SessionManager.open(params.sessionFile);")).toEqual(["pi-whole-open"]);
     expect(rules("sessionManager = guardSessionManager(SessionManager.open(file), opts);")).toEqual(["pi-whole-open"]);
   });
 
-  it("catches the repair scan's whole read -- incident 1's larger half", () => {
+  it("catches the repair scan's whole read", () => {
     expect(rules('const content = await fs.readFile(sessionFile, "utf-8");')).toEqual(["whole-transcript"]);
     expect(rules('const raw = fs.readFileSync(transcriptPath, "utf8");')).toEqual(["whole-transcript"]);
     expect(rules('const raw = await fs.promises.readFile(transcriptPath, "utf-8");')).toEqual(["whole-transcript"]);
@@ -68,14 +68,14 @@ describe("the four shipped shapes, as the guard must see them", () => {
     expect(rules('const raw = readFileSync(transcriptPath, "utf8");')).toEqual(["whole-transcript"]);
   });
 
-  it("catches a whole-store materialiser -- incident 3's first half", () => {
+  it("catches a whole-store materialiser", () => {
     expect(rules("const store = loadSessionStore(storePath);")).toEqual(["whole-store"]);
     expect(rules("const { store } = loadCombinedSessionStoreForGateway(cfg);")).toEqual(["whole-store"]);
     expect(rules("const store = loadSessionStoreSummary(storePath);")).toEqual(["whole-store"]);
     expect(rules("const store = readSessionStoreReadOnly(storePath);")).toEqual(["whole-store"]);
   });
 
-  it("catches a realpathSync walk over the store -- incident 3's second half", () => {
+  it("catches a realpathSync walk over the store", () => {
     expect(
       rules(
         [
@@ -172,7 +172,7 @@ describe("the entry list is a real list of real modules", () => {
     }
   });
 
-  it("puts the modules of all four incidents on the walked graph", () => {
+  it("puts the turn path's modules on the walked graph", () => {
     const scan = guard.scanTurnPath();
     expect(scan.missingEntries).toEqual([]);
     // Half the runtime, and that is the point: a turn reaches a long way.

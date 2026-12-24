@@ -367,7 +367,6 @@ export function createJobRunTool(
         // coordinating. That duplicates every downstream task and burns
         // tokens. Reuse any non-terminal run regardless of instruction text
         // unless the job explicitly opted in to concurrent runs.
-        // (See engram: customer V3 postmortem, 2026-04-19.)
         const allowConcurrent = job.team.config?.allowConcurrentRuns === true;
         const activeRun = allowConcurrent
           ? undefined

@@ -8,7 +8,7 @@ import {
 
 describe("sandbox backend resolution", () => {
   it("resolves to ssh when nothing names a backend (#715)", () => {
-    // The incident's exact config: mode set, backend absent. It used to
+    // Mode set, backend absent. It must not
     // resolve to "docker" on a pod with no Docker.
     expect(resolveSandboxBackendId({ mode: "all" })).toBe("ssh");
     expect(DEFAULT_SANDBOX_BACKEND).toBe("ssh");
@@ -36,7 +36,7 @@ describe("sandbox backend refusal", () => {
   });
 
   it("refuses an implicit sandbox with no ssh target, naming both the cause and the fix", () => {
-    // THE incident shape: `{mode: "all"}` and nothing else.
+    // `{mode: "all"}` and nothing else.
     const message = describeUnusableSandboxBackend({
       sandbox: { mode: "all" },
       configPath: "agents.list.0.sandbox",

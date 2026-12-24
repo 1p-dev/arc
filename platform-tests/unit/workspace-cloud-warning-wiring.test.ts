@@ -28,8 +28,7 @@ import type { Workspace } from "../../runtime/src/orchestration/types.js";
  * The helpers behind these warnings have their own unit tests. This file covers
  * the wiring instead: that the tools actually call them and put the result
  * where an agent will read it. Without this, a refactor can drop the field and
- * every other test still passes -- which is how the Zendesk 2307 blind spot
- * existed in the first place.
+ * every other test still passes.
  */
 let directory: string;
 const CONTEXT: WorkspaceCallerContext = {
@@ -119,7 +118,7 @@ describe("cloud sync warning wiring", () => {
   });
 
   it("workspace_cloud_status points at the misplaced copy when there is one", async () => {
-    // The Zendesk 2307 shape end to end: mount folder empty, an identically
+    // End to end: mount folder empty, an identically
     // named folder full of files inside a job. The status call must say where
     // they are, not merely that the folder is empty.
     const workspace = await workspaceWithMount({

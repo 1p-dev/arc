@@ -3,11 +3,9 @@ import { REDACTED_SENTINEL } from "./redact-snapshot.js";
 import { restoreRedactedSecretRefs } from "./secret-ref-guard.js";
 
 /**
- * The 2026-08-19 mai outage, in miniature: `config.get` returns a snapshot with
- * every secret ref's id replaced by the sentinel, and something wrote that
- * snapshot back. Five pointers were destroyed -- both Telegram bot tokens, both
- * Slack tokens and the runtime auth token -- and every channel that needed them
- * came up `not configured`.
+ * `config.get` returns a snapshot with every secret ref's id replaced by the
+ * sentinel. A caller may write that snapshot straight back, and the pointers on
+ * disk must survive it: a ref whose id is the sentinel resolves to nothing.
  */
 const redactedRef = () => ({ source: "vault", provider: "player-one", id: REDACTED_SENTINEL });
 

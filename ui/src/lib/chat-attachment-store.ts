@@ -566,7 +566,7 @@ export function describeChatAttachmentUploadError(error: unknown): string {
   }
   // A dropped connection arrives as the fetch layer's own wording -- "Failed
   // to fetch", "NetworkError when attempting to fetch resource", "Load
-  // failed" -- which reached a customer verbatim (#537). Say what happened and
+  // failed" -- which must not reach the person verbatim (#537). Say what happened and
   // what to do, and mention the draft, because the message is put back there.
   if (
     /failed to fetch|networkerror|network request failed|load failed|err_internet_disconnected/i

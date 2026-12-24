@@ -761,8 +761,7 @@ async function resolveControlWindow(params: {
  * A node call with a clock around it.
  *
  * The gateway log times the whole call, network included, so a slow computer
- * and a slow link read the same -- a customer log on 2026-09-15 had one at
- * 7.9 s with no way to split it. Timing each leg here, beside the companion's
+ * and a slow link read the same. Timing each leg here, beside the companion's
  * own `tookMs` when it sends one, is what separates them.
  */
 async function timedSidekickCommand(params: {

@@ -40,7 +40,7 @@ const REAL_CONFIG = {
   gateway: { auth: { mode: "token", token: "a-secret-token" } }, // secret-scan-ok (test fixture)
 };
 
-// Real config from incident 2026-06-20 (tenant-3c4d5e60), loaded from gitignored
+// A real config, loaded from gitignored
 // .local/ when present (it carries operator PII) and skipped otherwise.
 function loadIncidentConfig(): Record<string, unknown> | null {
   const candidates = [
@@ -234,7 +234,7 @@ describe("readGatewayBootConfigSnapshot", () => {
   });
 
   it.skipIf(incidentConfig === null)(
-    "boots on the real incident config (validates clean or sanitizes, never bricks)",
+    "boots on the real config (validates clean or sanitizes, never bricks)",
     async () => {
       await withTempHomeConfig(incidentConfig as Record<string, unknown>, async () => {
         const snapshot = await readGatewayBootConfigSnapshot();

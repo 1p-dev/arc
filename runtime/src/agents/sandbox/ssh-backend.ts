@@ -233,10 +233,9 @@ class SshSandboxBackendImpl {
         ]),
       });
       if (exists.stdout.toString("utf8").trim() === "1") {
-        // The runtime dir exists -- but the jail copy used to be upload-once,
-        // so host-side edits (KNOWLEDGE/, ROLE.md) made after the first
-        // upload never reached the jailed agent's read/search (stale-jail
-        // incident, 2026-07-03). Compare the content signature recorded at
+        // The runtime dir exists -- but a jail copy uploaded only once
+        // would never carry host-side edits (KNOWLEDGE/, ROLE.md) made after
+        // the first upload to the jailed agent's read/search. Compare the content signature recorded at
         // the last upload and re-sync when the host content changed. A
         // missing/unreadable marker (pre-marker runtimes) counts as stale, so
         // existing jails self-heal on their next session.

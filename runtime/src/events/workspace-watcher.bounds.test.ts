@@ -7,11 +7,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * The workspace watch is bounded whatever a workspace holds.
  *
  * chokidar walks every directory under its root and keeps an fs.watch handle
- * per file and folder, all on the main thread. On 2026-10-14 a job on a customer
- * tenant left about 146,000 entries of hostile-input fixtures in its
- * workspace (directory chains 1,500 levels deep, symlinks into
- * /usr/lib/python3.11); every boot walked them, starved /healthz until the
- * liveness probe killed the gateway, and finally ran the heap out of memory.
+ * per file and folder, all on the main thread. A huge tree (deep directory
+ * chains, symlinks out of the workspace) walked at every boot would starve
+ * /healthz until the liveness probe kills the gateway, or run the heap out of
+ * memory.
  * These cases pin the three limits against a real chokidar on real trees:
  * symlinks are not followed (out of the root, or in a loop), the walk stops
  * at a depth, and one root holds at most its budget of entries. The wiring

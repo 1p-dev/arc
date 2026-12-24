@@ -660,8 +660,8 @@ function acceptanceEnvironmentFromRun(run: RunBrief): Record<string, string> | n
  *
  * The ask's own lifetime bounds the wait for that suspension. The parent has
  * to receive the askFlow reply and then register its wait, and that round trip
- * has no fixed length: one took 9 s on a customer instance, which the fixed
- * 5 s this used to allow had already spent (#891). So delivery gives up only
+ * has no fixed length, so a fixed allowance can be spent before it ends
+ * (#891). So delivery gives up only
  * when the ask is settled some other way (its hard deadline swept, cancelled,
  * or delivered by a duplicate call on the same correlation), when its hard
  * deadline has passed (the sweep times it out as `hard_deadline`, the one

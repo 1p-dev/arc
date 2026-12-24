@@ -16,8 +16,8 @@ import { claimOperatorTool, clearOperatorToolClaimsForTest } from "./operator-to
  * The cache exists because the not-found classifier runs on a synchronous hook
  * in a hot failing loop. Two copies would not be a correctness bug on their own
  * -- but `__clearAllowlistCache` in one graph would leave the other serving a
- * config the operator has already changed, which is the shape of every stale
- * policy incident this reader is the authority for. The case below forces the
+ * config the operator has already changed, which is the stale
+ * policy this reader must never serve. The case below forces the
  * question: the file changes with its mtime and size held back (the cache key
  * is `configSourceCacheKey`, which reads both), so ONLY a shared cache can
  * produce the stale answer, and only a shared clear can produce the fresh one.

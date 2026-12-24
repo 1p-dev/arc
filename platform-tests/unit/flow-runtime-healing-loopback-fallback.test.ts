@@ -209,8 +209,8 @@ describe("healing falls back to the loopback gateway when it has no request scop
     await requestFlowRunHealing({ runId: run.id, reason: "artifact_failed", error: "exit 2" });
     await waitFor(() => kinds(run.id).includes("healing_completed"), "healing_completed");
 
-    // One client, loopback, on the default gateway port: the k8s incident this
-    // client exists for was a caller that dialled the public URL instead.
+    // One client, loopback, on the default gateway port: this
+    // client exists so that no caller dials the public URL instead.
     expect(loopback.connects).toHaveLength(1);
     expect(loopback.connects[0].url).toBe("ws://127.0.0.1:18789");
     const submitted = loopback.requests.find((r) => r.method === "agent");

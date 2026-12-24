@@ -18,10 +18,9 @@ import {
 /**
  * The websocket hot path, pinned on the wire.
  *
- * On 2026-08-21 a customer opened a chat and the UI pulled a 236 KB
- * `agents.profiles` response it never read. The handler was fine at ten agents
- * and a flood at a hundred, and no unit test could see it: the size lived in
- * the composed frame on the wire, at tenant scale. This spec records what the
+ * A response the UI never reads can be fine at ten agents and a flood at a
+ * hundred, and no unit test can see it: the size lives in the composed frame on
+ * the wire. This spec records what the
  * app actually requests on three hot paths -- the initial connect, a warm
  * in-app chat open and a cold page load on a chat URL -- and compares it to a
  * committed baseline: which methods fire, how often, and how large their

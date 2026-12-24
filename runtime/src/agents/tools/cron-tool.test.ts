@@ -553,7 +553,7 @@ describe("cron tool", () => {
     });
   });
 
-  // The review of lane G (d367ebbc29), N1: a job bound to a chat runs in it under that chat's key, as its agent.
+  // The review of lane G, N1: a job bound to a chat runs in it under that chat's key, as its agent.
   describe("a job bound to a chat names only the caller's own", () => {
     const boundJob = (sessionTarget: string) => ({
       name: "deploy",
@@ -601,7 +601,7 @@ describe("cron tool", () => {
     expect((call.params as { patch?: Record<string, unknown> }).patch).not.toHaveProperty("makerSessionKey");
   });
 
-  // The review of lane G (eddd3a0a5b), G2: a job a scheduled turn makes is that turn's work too, so its runs carry the
+  // The review of lane G, G2: a job a scheduled turn makes is that turn's work too, so its runs carry the
   // jobs the turn descends from. The lineage is the runtime's to stamp, never the model's.
   describe("the jobs the turn making a job descends from", () => {
     const scheduledTurn = {

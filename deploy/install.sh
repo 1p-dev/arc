@@ -1978,7 +1978,7 @@ main() {
 
     if (( OPT_UPGRADE == 1 )); then
       local upgrade_target="${target_version:-}"
-      [[ -n "$upgrade_target" ]] || die "Pass a target version to --upgrade (for example --upgrade v4.2.0)." 2
+      [[ -n "$upgrade_target" ]] || die "Pass a target version to --upgrade (for example --upgrade <version>)." 2
       local upgrade_args=("v${upgrade_target}" "--dir" "$install_dir")
       (( OPT_DRY_RUN == 1 )) && upgrade_args+=("--dry-run")
       (( OPT_SKIP_SMOKE == 1 )) && upgrade_args+=("--skip-smoke")

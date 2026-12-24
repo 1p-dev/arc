@@ -4,9 +4,9 @@
  * The inline STOP directive (agents/tools/policy/failure-loop-tracker.ts, on
  * the tool-result channel) tries to coax
  * the model out of a failing-tool loop first. But an injected message only works
- * if the model obeys it — and a wedged model may not (live incident: a
- * `sysadmin` agent called an unloaded `process` tool 440 times in a single run,
- * ignoring every injected hint, until an operator aborted by hand). This breaker
+ * if the model obeys it — and a wedged model may not: it can
+ * call an unloaded tool hundreds of times in a single run, ignoring every
+ * injected hint. This breaker
  * is the guarantee: it counts consecutive tool failures for the current run and,
  * past a hard ceiling, aborts the run.
  *

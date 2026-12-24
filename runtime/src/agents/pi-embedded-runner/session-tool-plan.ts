@@ -11,9 +11,8 @@
  *
  * The store is held through `resolveGlobalSingleton`. A plain module-scoped Map
  * is not enough: plugin double-evaluation gives this codebase two copies of a
- * module graph, and a second copy of a per-session store is silently empty. The
- * July 2026 `tools_load` dispatch incident was exactly that, and the symptom
- * there was also "works, but the state I stored is not the state I read".
+ * module graph, and a second copy of a per-session store is silently empty: it
+ * works, but the state stored is not the state read.
  */
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";

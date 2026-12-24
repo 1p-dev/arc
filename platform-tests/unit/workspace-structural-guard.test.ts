@@ -70,9 +70,8 @@ function payload<T = Record<string, unknown>>(result: unknown): T {
 type Refusal = { status?: string; error?: string; message?: string };
 
 /**
- * The workspace the incident happened in: a project workspace, neither an agent
- * workspace nor the default, which is exactly the kind the old protection list
- * left empty.
+ * A project workspace, neither an agent workspace nor the default: the kind a
+ * per-kind protection list is easiest to leave empty.
  */
 async function projectWorkspace(name: string): Promise<{ workspace: Workspace; context: Record<string, string> }> {
   const project = createProject({ name: `${name} project` });

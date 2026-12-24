@@ -122,7 +122,7 @@ Frontmatter rules:
 - **Persona skill.** Pair an agent with a `voice-of-X` skill to anchor its writing style. Combine with the writer role.
 - **Project-specific skill pack.** Drop a skill into a workspace's `skills/` directory. The agent loads it when working there, forgets it elsewhere.
 - **Custom agent + custom skill bundle.** Forge a new agent, point its `preloadSkills` at a set of skills that form its operating manual. The agent shows up knowing its job.
-- **Update-driven rollout.** Write a `plugin/updates/agent/<date>-foo.md` style announcement so every agent sees the new rule on their next turn. No redeploy.
+- **Update-driven rollout.** Write a `runtime/assets/updates/agent/<date>-foo.md` style announcement so every agent sees the new rule on their next turn. No redeploy.
 
 ## Related skills
 

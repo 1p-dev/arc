@@ -716,7 +716,7 @@ describe("gateway sessions patch", () => {
     );
   });
 
-  // The review of lane G (eddd3a0a5b), G1: every later turn of a helper a scheduled turn started carries its jobs.
+  // The review of lane G, G1: every later turn of a helper a scheduled turn started carries its jobs.
   test("records the scheduled jobs a helper's starting turn descends from, for good, and on helpers only", async () => {
     const key = "agent:main:subagent:child";
     const entry = expectPatchOk(

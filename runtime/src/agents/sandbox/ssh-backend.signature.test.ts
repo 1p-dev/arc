@@ -6,8 +6,7 @@ import { computeLocalContentSignature } from "./ssh-backend.js";
 
 // The content signature gates jail re-sync: equal signature -> the runtime is
 // considered fresh and NOT re-uploaded; any change to the mirrored dirs must
-// change it (a stale signature would mean a stale jail -- the upload-once
-// incident, 2026-07-03).
+// change it (a stale signature would mean a stale jail).
 
 let base: string;
 let ws: string;

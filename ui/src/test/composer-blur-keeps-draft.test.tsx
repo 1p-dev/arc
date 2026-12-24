@@ -3,11 +3,9 @@
 /**
  * A typed draft is sent only by Enter or the send button (#756).
  *
- * Losing focus never sends, on any device. On 0.3.246 a customer's desktop
- * sent every half-typed message the moment he clicked away to select text to
- * copy; after that fix the composer still sent on blur on a phone, as the iOS
- * keyboard-dismiss gesture, and on 2026-09-25 the operator's phone sent a
- * draft when he tapped outside the input. The operator's ruling: putting the
+ * Losing focus never sends, on any device: not on a desktop when the person
+ * clicks away to select text to copy, and not on a phone on the iOS
+ * keyboard-dismiss gesture or a tap outside the input. The operator's ruling: putting the
  * keyboard away or tapping outside keeps the text in the input exactly as
  * typed, and tapping back in carries on from there.
  *

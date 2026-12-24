@@ -38,7 +38,7 @@
  * (type-only imports erased, because they erase at run time too) and classifies
  * every call site in it.
  *
- * WHAT IS FORBIDDEN in that graph, one rule per incident:
+ * WHAT IS FORBIDDEN in that graph:
  *
  *   whole-store         a call to a whole-store materialiser -- `loadSessionStore`,
  *                       `loadCombinedSessionStoreForGateway`,
@@ -53,10 +53,10 @@
  *                       transcript or a session store.
  *   sessions-readdir    `readdir` / `readdirSync` of a sessions directory.
  *   pi-whole-open       `SessionManager.open(...)`, which reads and parses the
- *                       whole transcript in its constructor. Incident 1.
+ *                       whole transcript in its constructor.
  *                       `openSessionManagerOffLoop` is the replacement.
  *   store-walk-realpath `realpathSync` inside a loop over a store or a session
- *                       map. Incident 3's per-candidate syscall.
+ *                       map: one syscall per candidate.
  *
  * WHAT IS NOT JUDGED HERE. Two exemptions, both by file and both stated:
  * `GRAPH_STOPS` are modules the walk does not go THROUGH (a tool body runs when
@@ -100,7 +100,7 @@ export const TURN_PATH_ENTRIES = [
   },
   {
     file: "src/agents/pi-embedded-runner/run/attempt.ts",
-    why: "one attempt of a turn; incident 1 was here",
+    why: "one attempt of a turn, start to finish",
   },
   {
     file: "src/agents/pi-embedded-runner/compact.ts",
@@ -124,7 +124,7 @@ export const TURN_PATH_ENTRIES = [
   },
   {
     file: "src/sessions/system-entry.ts",
-    why: "the system-entry writer; incident 2 was here",
+    why: "the system-entry writer",
   },
   {
     file: "src/gateway/system-entry.ts",
@@ -132,7 +132,7 @@ export const TURN_PATH_ENTRIES = [
   },
   {
     file: "src/sessions/transcript-tail-append.ts",
-    why: "the tail append; incident 2's fix",
+    why: "the tail append every system entry goes through",
   },
   {
     file: "src/gateway/server-methods/chat-transcript-inject.ts",
@@ -149,7 +149,7 @@ export const TURN_PATH_ENTRIES = [
   },
   {
     file: "src/gateway/session-transcript-key.ts",
-    why: "incident 3: the resolver a keyless listener falls back to",
+    why: "the resolver a keyless listener falls back to",
   },
   {
     file: "src/gateway/sessions-history-http.ts",
@@ -161,19 +161,18 @@ export const TURN_PATH_ENTRIES = [
   },
   {
     file: "src/sessions/session-manager-open.ts",
-    why: "incident 1's fix: the off-loop open",
+    why: "the off-loop open that replaces the whole-file one",
   },
   {
     file: "src/agents/session-file-repair.ts",
-    why: "incident 1's other half: the repair scan",
+    why: "the repair scan that runs before a turn",
   },
 ];
 /**
  * `src/gateway/server.impl.ts` registers two more transcript listeners and is
  * deliberately NOT an entry: it is the whole gateway, so its graph is the whole
  * runtime and the check would say nothing about turns. What those two listeners
- * RUN is `session-transcript-key.ts`, which is an entry above, and that is the
- * module incident 3 was in.
+ * RUN is `session-transcript-key.ts`, which is an entry above.
  */
 
 /**

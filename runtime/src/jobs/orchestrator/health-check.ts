@@ -76,7 +76,7 @@ export function classifyStuckClaim(params: { workerSessionKey?: string | null; t
   // The ledger is keyed by SESSION, and `workerSessionKey` is UNIQUE, so a
   // long-lived worker keeps ONE row across every task it ever runs. A
   // self-claim does not spawn, so nothing re-points that row at the new task
-  // (Zendesk 2666: the row still named a task from six days earlier, status
+  // (it can still name a task from days earlier, status
   // `done`). A row that is not about THIS claim is not evidence about it --
   // neither to convict nor to acquit -- so it is ignored rather than read.
   const terminalError = run && run.taskId === params.taskId && run.status === "failed" ? (run.error ?? "").trim() : "";

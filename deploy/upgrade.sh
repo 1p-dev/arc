@@ -19,9 +19,9 @@ set +x
 # ============================================================================
 
 MSG_LATEST_REFUSED='Error: "latest" is not allowed. Pass a pinned release version, for example:
-  ./upgrade.sh v4.2.0'
+  ./upgrade.sh <version>'
 
-MSG_INVALID_VERSION_FMT='Error: invalid version "%s". Pass a release version such as v4.2.0 or 4.2.0.'
+MSG_INVALID_VERSION_FMT='Error: invalid version "%s". Pass a release version such as vX.Y.Z or X.Y.Z.'
 
 MSG_ALREADY_RUNNING_FMT='Arc is already running v%s. Nothing to do.
 To re-pull and recreate containers anyway, pass --force.'

@@ -8,7 +8,7 @@
  * checkpoint comes back and decodes, the thread ends up below the trigger, and
  * the durable record says so.
  *
- * The invariants here are the ones production broke, each with its incident:
+ * The invariants pinned here:
  *   - a checkpoint cut by the output cap is not silently accepted (#579)
  *   - the compactor's request carries no base prompt and no tools
  *   - compaction reduces the thread below its own trigger

@@ -291,7 +291,7 @@ describe("startAcpSpawnParentStreamRelay", () => {
     relay.dispose();
   });
 
-  // The review of lane G (eddd3a0a5b), G3, moved here when lane J's start relay replaced the harness's auto reply: the
+  // The review of lane G, G3, moved here when lane J's start relay replaced the harness's auto reply: the
   // parent's turn a failure wakes carries the scheduled jobs the harness's work descends from, and nothing for none. A
   // completed run tells the parent nothing (the harness answers for itself), so a failure is what carries them.
   it("carries the scheduled jobs of the harness's run to the parent with a failure, and none for a run with none", async () => {

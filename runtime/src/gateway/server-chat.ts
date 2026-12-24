@@ -1129,7 +1129,7 @@ export function createAgentEventHandler({
     // below that use isPassthroughRun -- the control-UI flag, the seq-gap notice
     // and the global `agent` stream. Those are about a bare relay having no
     // control surface and about assistant deltas going to every socket, which
-    // is the 2026-08-21 incident and is true of an operator's relay too.
+    // is true of an operator's relay too.
     const isInternalPassthroughRun = isPassthroughRun && !isOperatorPassthroughSessionKey(sessionKey ?? "");
     const isControlUiVisible = (runContext?.isControlUiVisible ?? true) && !isPassthroughRun;
     const clientRunId = chatLink?.clientRunId ?? evt.runId;

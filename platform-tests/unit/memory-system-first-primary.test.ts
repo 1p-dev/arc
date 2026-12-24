@@ -116,7 +116,7 @@ describe("an agent's first primary Memory Space", () => {
 
     const row = getPrimaryAgentMemorySystem("fresh");
     expect(row?.slug).toBe("fresh-memory");
-    // The other half of what the customer reported: with a registered primary,
+    // The other half: with a registered primary,
     // save_memory's own resolver gives the owner a place to write.
     const access = resolveMemorySystemAccess({
       agentId: "fresh",

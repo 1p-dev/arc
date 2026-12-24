@@ -1,21 +1,12 @@
 /**
- * Zendesk 2666: a job with a resume cap of 3 dispatched FOUR times.
+ * A job with a resume cap of 3 is never dispatched four times.
  *
- * From the tenant's log, both lines from the same health-check tag, 170ms
- * apart, same coordinator session:
+ * If the budget is read from the job handed to `resumeJob`, outside any lock,
+ * and the counter is written afterwards, two passes on the same tick both see
+ * `attempts=2 < 3`, both pass the gate and both inject. Each dispatch re-sends
+ * the whole context of the coordinator session.
  *
- *   10:29:42.708 evt=resume-dispatched attempt=3 mode=inject
- *   10:29:42.878 evt=resume-dispatched attempt=4 mode=inject
- *   10:29:53.413 evt=resume-blocked-by-cap cap=3
- *
- * The budget was read from the job handed to `resumeJob`, outside any lock,
- * while the counter was written afterwards. Two passes on the same tick both
- * saw `attempts=2 < 3`, both passed the gate, and both injected. The cap only
- * noticed ten seconds later, by which time the expensive part had happened
- * twice: each dispatch re-sends the whole context of a coordinator session
- * that had been alive since 20 August.
- *
- * Counting after the dispatch cannot prevent this, so the counter became the
+ * Counting after the dispatch cannot prevent this, so the counter is the
  * reservation: taken under the job lock, re-checked against the stored job,
  * and released if the dispatch itself throws.
  */

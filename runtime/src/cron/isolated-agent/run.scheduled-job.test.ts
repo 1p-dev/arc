@@ -2,7 +2,7 @@
  * A scheduled job's run carries its job (`sessions/turn-scheduled-jobs.ts`),
  * whatever session it runs in, and a webhook's run carries none: what the run
  * sends a coding harness is judged by the job's maker (the review of lane G,
- * d367ebbc29, N1).
+ * N1).
  */
 
 import { describe, expect, it } from "vitest";
@@ -32,7 +32,7 @@ describe("runCronIsolatedAgentTurn: the job a run carries", () => {
     expect(runEmbeddedPiAgentMock.mock.calls[0]?.[0]).toMatchObject({ scheduledJobs: ["job-bound"] });
   });
 
-  // The review of lane G (eddd3a0a5b), G2: a job a scheduled turn made carries that turn's jobs after its own.
+  // The review of lane G, G2: a job a scheduled turn made carries that turn's jobs after its own.
   it("hands the run the jobs the job descends from, after the job itself", async () => {
     mockSuccessfulModelFallback();
     const job = makeIsolatedAgentTurnJob({ id: "job-made", parentJobs: ["job-w"] });

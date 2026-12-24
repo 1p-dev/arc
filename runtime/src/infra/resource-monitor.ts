@@ -218,9 +218,8 @@ export interface ResourceSnapshot {
      *
      * `currentBytes` cannot serve that purpose. It is the value at the last
      * completed tick, so a restart preceded by a spike between ticks is
-     * indistinguishable from one preceded by nothing -- which is precisely
-     * why two restarts on a customer instance could only be classified
-     * "unknown". Optional, like the pair above: older markers lack them and
+     * indistinguishable from one preceded by nothing and could only be
+     * classified "unknown". Optional, like the pair above: older markers lack them and
      * absent means unknown, never zero.
      */
     peakBytes?: number | null;
@@ -1280,7 +1279,7 @@ export function startResourceMonitor(opts: {
         queuedTasks: snapshot.activity.queuedTasks,
         processCount: snapshot.topProcesses.length,
         // The overall level joins CPU in (#223): a CPU-only storm must not
-        // record as "ok" the way the 2026-07-27 incident did. The memory
+        // record as "ok". The memory
         // series and events above stay memory-only (#185 honesty).
         stateLevel: pressureStateLevel(joinPressureStates(update.state, cpuUpdate.state)),
       });

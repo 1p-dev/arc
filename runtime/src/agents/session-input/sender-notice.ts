@@ -3,8 +3,9 @@
  *
  * A teammate message the target could not take (every model failing, past the outage retries in `outage-retry.ts`,
  * or any other failure past its attempts) was dropped with a notice in the TARGET's chat only. The sender had been
- * told "accepted" and carried on, so a worker's result or a lead's instruction was lost unless someone noticed (6 Dec
- * 2026). The sender now gets a `team-chat-undelivered` input in its own chat: which message, to whom, why, and that it
+ * told "accepted" and carried on, so a worker's result or a lead's instruction was lost unless
+ * someone noticed. The sender now gets a `team-chat-undelivered` input in its own chat: which
+ * message, to whom, why, and that it
  * may send it again. It starts a turn with the sender's ordinary tools, so it can.
  *
  * It carries no team-chat record of its own, so its own failure can never send another notice: nothing loops. Its

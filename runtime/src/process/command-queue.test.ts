@@ -81,9 +81,8 @@ describe("command queue", () => {
     diagnosticMocks.diag.error.mockClear();
   });
 
-  // #542: during the tenant-2b3c4d5f drain the failure row could not be written
-  // at all, because persisting it queued behind the same drain that produced
-  // it -- the one moment the record matters most was the one moment it was
+  // #542: a failure row queued behind the same drain that produced it cannot be
+  // written at all -- the one moment the record matters most was the one moment it was
   // guaranteed to be lost.
   it("lets opted-in work run while draining, and still rejects everything else", async () => {
     markGatewayDraining();

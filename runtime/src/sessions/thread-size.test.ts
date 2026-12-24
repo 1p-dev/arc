@@ -48,8 +48,8 @@ describe("resolveThreadSize", () => {
   });
 
   it("refuses to carry a measurement across the Anthropic 4.7 boundary", () => {
-    // The live incident. session_index held 288,090 measured on Sonnet 5;
-    // reusing it for Haiku 4.5 refused a switch the thread would have fit,
+    // session_index holds 288,090 measured on Sonnet 5; reusing it for
+    // Haiku 4.5 would refuse a switch the thread fits,
     // because Haiku counts the same conversation at roughly 199k.
     const size = resolveThreadSize({
       measurement: { tokens: 288_090, measuredOn: MEASURED_ON },

@@ -63,9 +63,8 @@ const DropdownMenuSubContent = React.forwardRef<
       // surfaces (sidebar restore overlay, search filter bar) so dropdown
       // panes don't render visually behind them. collisionPadding gives
       // Radix breathing room when the trigger sits near the edge of a
-      // scroll container — Zendesk #275 reported sub-menus rendering
-      // "underneath the file row" which is the exact symptom of a
-      // not-enough-flip-space collision.
+      // scroll container; without it a sub-menu can render underneath the
+      // file row (a not-enough-flip-space collision).
       arrow
         ? "z-[60] min-w-[8rem] overflow-visible rounded-[14px] border-0 bg-popover p-1.5 text-popover-foreground shadow-floating data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0"
         : "z-[60] min-w-[8rem] overflow-hidden rounded-[14px] border-0 bg-popover p-1.5 text-popover-foreground shadow-floating data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2",

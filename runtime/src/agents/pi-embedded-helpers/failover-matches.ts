@@ -61,7 +61,7 @@ const CLIENT_VERSION_REFUSAL_RE = /\bdoes not support this model; version \d[\d.
  * THIS ACCOUNT's plan does not carry this model (#732).
  *
  * The verbatim openai-codex refusal first, as a plain substring, because it is
- * the message the live incident produced and it must match byte for byte
+ * the message the provider sends and it must match byte for byte
  * whatever else changes. Then the two shapes the plan-gated wording takes:
  * the model is refused AT a plan, or the plan does not INCLUDE the model. Both
  * insist on the word "model" so that an account-level entitlement refusal

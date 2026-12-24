@@ -9,10 +9,9 @@
  * The tool is a compile gate: the compiler skill tells the worker it MUST run
  * this before `flow_build` and refuse the build on any error-severity finding.
  * So `passed` is the contract, and each detector is the reason `passed` is ever
- * false. It exists because of one live incident (zendesk-draft-replies on mai,
- * 2026-05-16): helper scripts carried `/home/node/.1p/skills/zendesk/scripts/zd`
- * from another tenant's container, smoke short-circuited on fixtures, and the
- * first real run crashed. Each pin below is one half of that incident.
+ * false. What it must catch is a helper script that carries a path only another
+ * machine has (`/home/node/.1p/skills/zendesk/scripts/zd`): smoke short-circuits
+ * on fixtures, so nothing else fails before the first real run.
  *
  * The detectors are deliberately narrow, so the pins carry the NEGATIVE cases
  * too: a scanner that flagged every line would be ignored, and a scanner nobody
@@ -200,9 +199,8 @@ describe("flowdown_scan_scripts: the four detectors", () => {
   );
 
   /**
-   * The incident in one line. The suggestion names the skill and the path so the
-   * worker can either declare the dependency or drop it, which is the choice the
-   * zendesk flow never got to make.
+   * The suggestion names the skill and the path so the worker can either declare
+   * the dependency or drop it.
    */
   it("flags an external skill reference and names the skill in the suggestion", async () => {
     const findings = await only('ZD="$HOME/.1p/skills/zendesk/scripts/zd"\n');

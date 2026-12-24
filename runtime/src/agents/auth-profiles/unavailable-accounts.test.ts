@@ -1,7 +1,6 @@
-// The 6 Dec 2026 outage, in a store (T-1206): a router refused Arc's key (401) for two accounts behind it, a third
-// account behind the same router was on its weekly limit, and a direct account was cooling after errors. The old
-// sentence said "All 2 Claude accounts (…) hit their usage limit" and named only the limited one(s). Each account is
-// now named once, by its plain name, under its real state.
+// Several accounts out for different reasons (T-1206): a router refuses Arc's key (401) for two accounts behind it, a
+// third account behind the same router is on its weekly limit, and a direct account is cooling after errors. Each
+// account is named once, by its plain name, under its real state.
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {

@@ -2174,7 +2174,7 @@ export async function vendorRuntimeIntoWorkspaceFlow(
  * Locate the shipped agent backbone source dir (containing artifact.mjs +
  * manifest.json). Exported for the deploy-77 wiring pin: the anchor must be
  * `artifactRunnerModuleDir()`, never the bare CJS-only `__dirname` check --
- * see that helper's comment for the incident.
+ * see that helper's comment for why.
  */
 export function resolveBackboneDir(name: string, moduleDir: string = artifactRunnerModuleDir()): string | null {
   const roots = flowBackboneRootCandidates({

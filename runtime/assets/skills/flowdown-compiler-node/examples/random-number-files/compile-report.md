@@ -49,7 +49,7 @@ Start the artifact through `flow.runs.start` with:
   "agentId": "passthrough",
   "artifact": {
     "command": "node",
-    "args": ["plugin/skills/flowdown-compiler-node/examples/random-number-files/random-number-files.mjs"],
+    "args": ["runtime/assets/skills/flowdown-compiler-node/examples/random-number-files/random-number-files.mjs"],
     "cwd": "."
   },
   "input": {

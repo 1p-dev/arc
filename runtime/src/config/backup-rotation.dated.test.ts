@@ -88,7 +88,7 @@ describe("retainDatedConfigBackup", () => {
     expect(dropped).toContain("2026-08-03");
   });
 
-  it("survives the incident it was written for", async () => {
+  it("keeps a good dated copy when every .bak is a copy of the damage", async () => {
     // A night of restarts. Under the ring alone every slot would hold the
     // damage; the dated copy from the day before is untouched.
     const { ioFs, copied, unlinked } = fakeFs(["1p.json", "1p.json.good.2026-08-18"]);

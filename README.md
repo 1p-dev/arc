@@ -26,7 +26,7 @@
    The installer fetches the latest release, pins that exact version in `.env` (it never tracks `latest`), downloads that release and keeps only its `deploy/` files (no git required), generates your secrets, starts the stack and runs a smoke check. It sends no telemetry.
 3. **Answer a few prompts:** where to install (default `~/arc`), your operator username (default `admin`), password and the address where you will open Arc (default `http://localhost:8080`), which embedding provider to use for memory search (Gemini, OpenRouter or Ollama), and whether to include optional real-time voice calls.
 4. **Open Arc:** go to the address the installer prints (usually `http://localhost:8080`), sign in with your username and password, then open **Accounts** to connect an AI account (a subscription sign-in or an API key).
-5. **Upgrade later:** new versions are announced on [GitHub Releases](https://github.com/1p-dev/arc/releases); a running installation does not check for new versions of Arc or notify you on its own. To get notified, open the [repository on GitHub](https://github.com/1p-dev/arc), click **Watch** > **Custom**, and select **Releases**. When a new version is out, run `./upgrade.sh <version>` in your install folder (for example `./upgrade.sh v4.2.0`):
+5. **Upgrade later:** new versions are announced on [GitHub Releases](https://github.com/1p-dev/arc/releases); a running installation does not check for new versions of Arc or notify you on its own. To get notified, open the [repository on GitHub](https://github.com/1p-dev/arc), click **Watch** > **Custom**, and select **Releases**. When a new version is out, run `./upgrade.sh <version>` in your install folder:
 
    ```bash
    cd ~/arc

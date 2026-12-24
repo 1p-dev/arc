@@ -1,10 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-// The incident this suite exists for: a tenant keyring.json carrying an ACL
-// (mode 0640) made getVaultService() reject at plugin boot. The rejection sat
-// in an unobserved field, Node raised unhandledRejection, and the WHOLE
-// runtime crash-looped (v0.3.170, 2026-08-23). Permission problems now load
-// anyway (see key-provider), but the class remains — a corrupt keyring, a
+// getVaultService() can reject at plugin boot. Left in an unobserved field, the
+// rejection becomes Node's unhandledRejection and crash-loops the WHOLE runtime.
+// Permission problems load anyway (see key-provider), but a corrupt keyring, a
 // missing key, an unlock failure all still reject here. A broken vault must
 // cost vault, never the runtime: boot survives, the failure lands ONCE as an
 // ERROR carrying the reason, and secure use fails closed.

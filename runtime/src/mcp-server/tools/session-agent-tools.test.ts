@@ -202,7 +202,7 @@ describe("the agent tools a harness session is served", () => {
     }
   });
 
-  // The review of lane G (eddd3a0a5b), G3: with lane J's auto reply gone, a harness answers a teammate with `teammate`
+  // The review of lane G, G3: with lane J's auto reply gone, a harness answers a teammate with `teammate`
   // on this door, in the turn the chain registry counts; that turn's scheduled jobs go with its origin.
   it("state the scheduled jobs of the turn the harness is in beside its origin, with the turn's chain", () => {
     const { deps, doors } = depsWith([], { chainOf: () => ({ id: "chain-1", hop: 3 }) });

@@ -180,7 +180,7 @@ describe("readJobPlanProgress", () => {
 
   it("never reads a plan.md sitting at the shared workspace ROOT for a job-scoped job", async () => {
     // The main workspace root is shared across every job; a leftover plan from
-    // another job leaking into this one is the 2026-05-20 incident.
+    // another job must not leak into this one.
     nodeFs.writeFileSync(nodePath.join(tmpDir, "plan.md"), "- [ ] someone else's stage\n");
     nodeFs.mkdirSync(nodePath.join(tmpDir, "jobs", "x"), { recursive: true });
 

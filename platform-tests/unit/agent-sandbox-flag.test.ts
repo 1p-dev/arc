@@ -3,11 +3,11 @@
  *
  * context_search scope clamping, workspace_write_file's protected paths, the
  * owner-only edit guard and the UI lock all branch on this one predicate, so a
- * false negative silently un-jails an agent. The 2026-04-18 incident is the
- * shape to keep pinned: `sandbox: {mode: "off"}` is Player One's explicit "not
- * sandboxed" marker, and treating any truthy sandbox block as active
- * classified main on a live host as sandboxed and stripped exec from it on every
- * provisioning sweep.
+ * false negative silently un-jails an agent. The shape to
+ * keep pinned: `sandbox: {mode: "off"}` is Player One's explicit "not
+ * sandboxed" marker, and treating any truthy sandbox block as active would
+ * classify main as sandboxed and strip exec from it on every provisioning
+ * sweep.
  *
  * The cache is part of the contract too: it is keyed on the config file's
  * mtime, so a config write that does not move the mtime must not be picked up

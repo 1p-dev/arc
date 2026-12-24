@@ -80,7 +80,7 @@ describe("resolveProviderCapacity", () => {
 describe("resolveChainCapacity", () => {
   const CHAIN = ["anthropic/claude-opus-5", "anthropic/claude-sonnet-5"];
 
-  it("reports exhausted for the incident shape the instance-wide question lets through", () => {
+  it("reports exhausted for the shape the instance-wide question lets through", () => {
     // Every Anthropic account cooled, one Groq account free. Instance-wide says
     // available -- that is the reported loop. The chain says otherwise.
     const store = makeStore({

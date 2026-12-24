@@ -206,8 +206,8 @@ describe("backup state across the plugin loader's second graph", () => {
 
   it("survives the plugin registering four times in one process", () => {
     // The plugin's `register()` runs more than once per process on a real boot
-    // -- four passes were observed on mai -- and deploy 63 went down because a
-    // sibling chunk's slot registration THREW on the second pass. Nothing in
+    // (four passes have been observed), and a slot registration that THROWS on
+    // the second pass takes the boot down. Nothing in
     // this domain's boot wiring may do that: a repeat pass must be a no-op,
     // never an error and never a second timer or a second adapter.
     stopBackupTtlCleaner();

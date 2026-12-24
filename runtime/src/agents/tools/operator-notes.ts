@@ -52,7 +52,7 @@ type ToolResult = Record<string, unknown>;
 /**
  * The smallest cut `replaceNoteSection` ever refuses. On a note of a few lines
  * "more than half" is an ordinary edit, not a wipe, and refusing it leaves the
- * agent no narrower section to take; the incident it exists for lost 1896 bytes.
+ * agent no narrower section to take.
  */
 const MIN_REFUSED_CUT_BYTES = 512;
 

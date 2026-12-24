@@ -147,7 +147,7 @@ describe("the stored record", () => {
     expect(read).toEqual({ ok: true, fields: { provider: "anthropic", senderIsOwner: true }, request });
   });
 
-  // A build with eddd3a0a5b (lane G) stored the single `scheduledJob`; it may have reached an instance, so a turn it
+  // An older build stored the single `scheduledJob`; it may have reached an instance, so a turn it
   // stored is read back as the one job it named (`sessions/turn-scheduled-jobs.ts`, `storedTurnScheduledJobs`).
   it("reads back a scheduled job an older build stored under its old name as the list", () => {
     const request = toSessionLastRequest(reply, undefined)!;

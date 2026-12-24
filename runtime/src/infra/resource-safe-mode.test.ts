@@ -182,7 +182,7 @@ describe("boot classification", () => {
   describe("kernel counters (#490)", () => {
     it("attributes a restart from the kernel's kill counter, whatever the samples read", () => {
       const now = Date.now();
-      // The incident's shape: a calm-looking last sample, and a kill the
+      // The shape to catch: a calm-looking last sample, and a kill the
       // kernel recorded regardless.
       writeMarker("ok", now - 30_000, {
         memory: {
@@ -511,9 +511,8 @@ describe("governor floor integration", () => {
 
 /**
  * #64. A Kubernetes liveness kill is a SIGTERM, which the run loop handles as a
- * deliberate stop and records with a clean-shutdown sentinel, so the
- * 2026-10-14 restart loop (a workspace walk blocking the loop for 7 to 14 s
- * after readiness, about 360 restarts) read as clean stops. The sentinel now
+ * deliberate stop and records with a clean-shutdown sentinel, so a
+ * restart loop of such kills would read as clean stops. The sentinel
  * carries the lifetime, and the next boot classifies a short one that ended
  * after a long block as a probable liveness kill. Recorded and logged only.
  */

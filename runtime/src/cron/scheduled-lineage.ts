@@ -3,7 +3,7 @@
  * the turn that made it descends from (`parentJobs`). A job's run, a timer's
  * callback and a main job's wake each start with them
  * (`sessions/turn-scheduled-jobs.ts`), so a job a scheduled turn made is judged
- * by that turn's jobs as well as its own (the review of lane G, eddd3a0a5b,
+ * by that turn's jobs as well as its own (the review of lane G,
  * G2: a timer set in a worker's job's turn fired as if made fresh).
  *
  * Each goes with its maker stamp: the job's own, taken from the job here as it

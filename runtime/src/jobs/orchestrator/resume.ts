@@ -95,11 +95,10 @@ export async function resumeJob(job: Job, subagentRun: SubagentRun, log: TaggedL
   }
 
   // Chain-scoped capacity, asked after the cheap question said yes (#505), on
-  // EVERY resume including the first. It was once gated on a resume having
-  // already been spent, which meant the first dispatch of a recovery cycle --
-  // the one a task reset fires, carrying the whole coordinator context -- was
-  // the only one never asked (Zendesk 2666). The instance-wide check
-  // above is the reported loop: every model in the coordinator's chain cooled
+  // EVERY resume including the first. Gating it on a resume having
+  // already been spent would leave the first dispatch of a recovery cycle --
+  // the one a task reset fires, carrying the whole coordinator context -- never
+  // asked. What the instance-wide check above cannot see: every model in the coordinator's chain cooled
   // down, one free account on an unrelated provider, so it reports available
   // and the next attempt dies on its first model call. This resolves the chain
   // the turn would actually walk and asks canon about each account on it.
@@ -133,7 +132,7 @@ export async function resumeJob(job: Job, subagentRun: SubagentRun, log: TaggedL
         : "every account on this job's model chain is unusable and none carries a window: not waiting, escalating through the resume budget",
     );
     if (retryAtIso) {
-      // Give back the attempt that bought nothing (Zendesk 2666). Reaching here
+      // Give back the attempt that bought nothing. Reaching here
       // means a dispatch has already gone out and the chain is exhausted again,
       // so that attempt was spent discovering a throttle rather than doing the
       // work. Keyed on `lastResumedAt`, so a long outage refunds it once rather
@@ -412,10 +411,10 @@ export async function resumeJob(job: Job, subagentRun: SubagentRun, log: TaggedL
     }
   }
 
-  // Claim the attempt BEFORE dispatching (Zendesk 2666). The budget check at
+  // Claim the attempt BEFORE dispatching. The budget check at
   // the top of this function reads the job handed in, outside any lock, so two
-  // health-check passes on the same tick both saw attempts=2 against a cap of
-  // 3, both passed, and both injected -- 170ms apart, to attempt 4. Counting
+  // health-check passes on the same tick can both see attempts=2 against a cap of
+  // 3, both pass, and both inject. Counting
   // after the dispatch cannot prevent that; the second injection has already
   // gone out. So the counter is the reservation: re-read under the lock, refuse
   // if the budget went while we were deciding, and only then dispatch.

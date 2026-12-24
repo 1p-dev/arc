@@ -17,7 +17,7 @@ import { SESSION_INPUT_LATE_EVENT } from "./queued-message-lateness.js";
 import { createSessionInputQueueStore } from "./store.js";
 
 /**
- * End-to-end replay tests built from the 2 Dec 2026 `mai` incident (T-7e2c9a14b5f3):
+ * End-to-end replay tests (T-7e2c9a14b5f3):
  *
  * 1. `queue(origin: "operator") -> restart -> replay -> harness send + 1 hop`:
  *    proves origin survives SQLite persistence, restart reclaim and replay, and

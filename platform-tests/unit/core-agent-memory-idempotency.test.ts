@@ -139,11 +139,11 @@ describe("core-agent memory provisioning", () => {
   });
 
   it("follows the config's workspace before a registration exists, never the PLAYER_ONE_HOME convention (verify-61 item 4)", async () => {
-    // The incident: PLAYER_ONE_HOME pointed at an alt tree, main had no registered
-    // workspace row yet at boot, and the old `playerOneWorkspaceDir(id)` fallback
-    // provisioned main's Memory Space under `<alt>/.1p/workspaces/main`
-    // while the config's literal workspace kept the REAL workspace in the
-    // default tree -- a memory the agent never reads.
+    // With PLAYER_ONE_HOME pointing at an alt tree and no registered workspace row
+    // for main yet at boot, a `playerOneWorkspaceDir(id)` fallback would provision
+    // main's Memory Space under `<alt>/.1p/workspaces/main` while the config's
+    // literal workspace keeps the REAL workspace in the default tree -- a memory
+    // the agent never reads.
     const altHome = path.join(home, "alt-tree");
     fs.mkdirSync(path.join(altHome, ".1p"), { recursive: true });
     process.env.PLAYER_ONE_HOME = altHome;

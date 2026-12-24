@@ -186,12 +186,12 @@ describe("#502 the stale sweep tells the truth about how a worker ended", () => 
 });
 
 /**
- * Zendesk 2666. The ledger is keyed by SESSION and `workerSessionKey` is
+ * The ledger is keyed by SESSION and `workerSessionKey` is
  * UNIQUE, so a long-lived worker carries ONE row for every task it ever runs.
- * A self-claim does not spawn, so nothing re-points that row: on the live
- * tenant it still named a task from six days earlier.
+ * A self-claim does not spawn, so nothing re-points that row, and it can
+ * still name a task from days earlier.
  *
- * The classifier read that row and answered about the wrong task. These pin
+ * A classifier that read that row would answer about the wrong task. These pin
  * both directions of the mistake -- a stale row must not supply a reason, and
  * a real one must still be read.
  */
@@ -283,11 +283,10 @@ describe("2666 a ledger row for a different task is not evidence about this clai
 });
 
 /**
- * Zendesk 2666, the release half. The worker died on five 429s while holding a
- * claim, and released nothing: its ledger row was `done` from a task ninety
- * minutes earlier, so `markWorkerEndedFromHook` returned early on an already
- * terminal row and the release saw no failure. The task then sat `claimed` for
- * the full fifteen minutes and recovery guessed.
+ * The release half. A worker that dies on 429s while holding a claim must release
+ * it even when its ledger row is `done` from an earlier task:
+ * `markWorkerEndedFromHook` returns early on an already terminal row, and the
+ * task would sit `claimed` for the full fifteen minutes.
  *
  * The hook that fires IS the witness to this ending. It is trusted only where
  * the ledger row cannot speak for the claim in hand.

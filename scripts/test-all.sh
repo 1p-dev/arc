@@ -394,10 +394,8 @@ set_select runtime-lint "roots:runtime/**,services/search-indexer/contracts/**"
 # and pin checks, the formatter, the plugin-sdk export sync, and TWENTY bespoke
 # boundary guards -- the extension/core import boundary, the plugin-sdk subpath
 # rules, the centralised path comparison, the wire header names, the pairing
-# account scope. Each one was written down after an incident, and none of them
-# ran in any lane or any workflow: measured on aa81b4bbc, THREE of the
-# twenty-seven were already red on main, one of them dead for three days with a
-# module-resolution crash nobody could see.
+# account scope. A guard that runs in no lane and no workflow can be red without
+# anybody seeing it.
 #
 # The lane's command derives its list from package.json's own `check` script
 # rather than restating it, so a guard added to `check` is in the next battery

@@ -344,7 +344,7 @@ describe("the origin a report on a session's work carries", () => {
   });
 });
 
-// The review of lane G (d367ebbc29), N1: a scheduled job's run is known by the job it carries, never by its session
+// The review of lane G, N1: a scheduled job's run is known by the job it carries, never by its session
 // key's shape, and the job rides every message the turn sends (`sessions/turn-scheduled-jobs.ts`).
 describe("the scheduled jobs a turn carries", () => {
   it("is its run's job, for a run bound to a chat whose key names no job", () => {
@@ -375,7 +375,7 @@ describe("the scheduled jobs a turn carries", () => {
     expect(turn.scheduledJobs).toEqual(["timer-9"]);
   });
 
-  // The review of lane G (eddd3a0a5b), G2: a timer a scheduled turn set carries that turn's jobs on its callback.
+  // The review of lane G, G2: a timer a scheduled turn set carries that turn's jobs on its callback.
   it("is a timer's and the jobs the timer descends from, from the callback's entry", () => {
     const turn = readTurnOrigin({
       sessionKey: ROOT,
@@ -431,7 +431,7 @@ describe("the scheduled jobs a turn carries", () => {
   });
 });
 
-// The review of lane G (eddd3a0a5b), G1, G3 and the continuations found beside them: every hop that reads an origin
+// The review of lane G, G1, G3 and the continuations found beside them: every hop that reads an origin
 // reads the jobs with it, so none carries the one without the other.
 describe("the scheduled jobs every reader pairs with the origin", () => {
   it("come with every later turn of a helper a scheduled turn started, from its row", () => {
@@ -440,7 +440,7 @@ describe("the scheduled jobs every reader pairs with the origin", () => {
     expect(turn.scheduledJobs).toEqual(["job-worker"]);
   });
 
-  // The review of lane G (eddd3a0a5b), the orchestrator's follow-up: a job a scheduled turn created, whose coordinator
+  // The review of lane G, the orchestrator's follow-up: a job a scheduled turn created, whose coordinator
   // the runtime re-runs later, carried none of the turn's jobs once that turn was gone.
   it("come with every turn of a job's coordinator or worker, from the job a scheduled turn created", () => {
     const coordinator = "agent:coordinator:subagent:job-j1-init";
@@ -464,7 +464,7 @@ describe("the scheduled jobs every reader pairs with the origin", () => {
     expect(read).not.toHaveProperty("scheduledJobs");
   });
 
-  // The build with eddd3a0a5b stored a last turn's job as the single `scheduledJob`, and may have reached an instance.
+  // An older build stored a last turn's job as the single `scheduledJob`, and may have reached an instance.
   it("are read from a row's stored last turn under the old single name too, for its current transcript only", async () => {
     const { lastTurnScheduledJobsOfSessionRow } = await import("../sessions/session-origin.js");
     const row = (sessionId: string) => ({

@@ -585,7 +585,7 @@ describe("subagent announce formatting", () => {
     expect(msg).not.toContain("✅ Subagent");
   });
 
-  // The review of lane G (eddd3a0a5b), G3: the announce back stamped the reporting run's origin alone, so a parent's
+  // The review of lane G, G3: the announce back stamped the reporting run's origin alone, so a parent's
   // turn a scheduled job's helper woke lost the job a coding harness's door judges.
   it("carries the scheduled jobs of the run it reports on beside its origin", async () => {
     const { holdRunTurnOrigin, resetRunTurnOriginsForTest } = await import("./turn-origin.js");

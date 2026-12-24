@@ -10,10 +10,9 @@ There are several skill locations. Each has a clear owner and lifetime.
 
 | Location (source in this repo) | Synced to (runtime) | What it holds |
 |---|---|---|
-| `plugin/skills/` | `~/.1p/skills/` | Universal bundled skills, visible to every agent. Core ones sit in the prompt; deferred ones are found by search. (Forge-created pack skills do **not** land here — they install into the agent's own `<workspace>/skills/`.) |
-| `plugin/skill-data/` | `~/.1p/skill-data/` | **Child** skills. Excluded from search; a parent router skill points to them. Lives outside `skills/` so the harness scanner does not surface dozens of entries. |
-| `plugin/skills-agent/<role>/` | `~/.1p/skills-<role>/` | Role-scoped skills (`main`, `worker`, `sandbox`, `coordinator`). Only visible to agents of that role. |
-| `plugin/skills-lanonly/` | (not synced) | Holding area for skills that need the operator's local network (Hue, Sonos, cameras). Nothing scans, syncs, or indexes this dir. Move a folder into `plugin/skills/` to activate it. |
+| `runtime/assets/skills/` | `~/.1p/skills/` | Universal bundled skills, visible to every agent. Core ones sit in the prompt; deferred ones are found by search. (Forge-created pack skills do **not** land here — they install into the agent's own `<workspace>/skills/`.) |
+| `runtime/assets/skill-data/` | `~/.1p/skill-data/` | **Child** skills. Excluded from search; a parent router skill points to them. Lives outside `skills/` so the harness scanner does not surface dozens of entries. |
+| `runtime/assets/skills-agent/<role>/` | `~/.1p/skills-<role>/` | Role-scoped skills (`main`, `worker`, `sandbox`, `coordinator`). Only visible to agents of that role. |
 
 Two runtime-only locations are never bundled in this repo:
 
@@ -73,7 +72,7 @@ metadata: { "player-one": { "emoji": "📚" } }
 
 ## Lifecycle (for developers)
 
-1. **Build time.** `scripts/build-skills-index.mjs` scans `skills/`, `skill-data/`, and `skills-agent/<role>/` and emits `plugin/skills-index.json`: the metadata for every bundled skill plus an md5 of each `SKILL.md` and the `retired` prune list. It runs automatically in every build path (`npm run build`, `build:dev`, `build:index`, and the Docker build via `build.mjs`).
+1. **Build time.** `scripts/build-skills-index.mjs` scans `skills/`, `skill-data/`, and `skills-agent/<role>/` and emits `runtime/assets/skills-index.json`: the metadata for every bundled skill plus an md5 of each `SKILL.md` and the `retired` prune list. It runs automatically in every build path (`npm run build`, `build:dev`, `build:index`, and the Docker build via `build.mjs`).
 2. **Boot.** `skills-sync.ts` reads `skills-index.json` instead of walking the tree, prunes stale synced folders (see below), syncs each bundled skill to its runtime dir (skipping unchanged ones by md5), and builds the in-memory search index. Workspace and `custom-skills` are scanned live, not from the index.
 3. **Runtime.** `skills_search` / `skills.search` query the in-memory index; `skills_load` resolves a skill by the precedence above.
 
@@ -102,7 +101,7 @@ Managing skills is itself a small skill cluster, all reachable from one searchab
 
 ## Adding a skill (developer quickstart)
 
-1. Create `plugin/skills/<name>/SKILL.md` with the frontmatter above.
+1. Create `runtime/assets/skills/<name>/SKILL.md` with the frontmatter above.
 2. Default to `tier: deferred` unless it must be in every prompt.
 3. Build (`npm run build`, or just `npm run build:index` to refresh the manifest) and restart the plugin. `skills-sync` indexes and syncs it; the prune leaves it alone (it is in the index).
 4. Test that it triggers: a handful of should-fire and should-not-fire phrases against the description. The fix for poor triggering is almost always the description.

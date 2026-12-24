@@ -245,7 +245,7 @@ The older `/v1/chat/completions` route uses the same completion engine with runt
 | Writing or changing a route: rules, chains, effort on a route, the billing order, the outside-routing switch in full | `config-routing` |
 | Account and plan detail behind the current model, subscription versus API-key economics | `who-am-i` |
 | Model or provider looks WRONG: retired model still listed, "Unknown model", credential not taking effect, whole provider failing (outage check) | `heal-models-providers` |
-| Edit `models.*` in `1p.json` (add a provider or model on disk) | `config-models` (via `config-safety`: this config section has caused crash-loops) |
+| Edit `models.*` in `1p.json` (add a provider or model on disk) | `config-models` (via `config-safety`: a bad write to this config section crash-loops the runtime) |
 | Set up a private CLIProxyAPI router beside the gateway, or connect one running elsewhere (Arc makes its client key) | `cliproxy-setup` |
 | Where token spend goes: the heavy sessions and jobs, whether Fold, a schedule or the model is the cause, and cutting the bill | `model-usage` |
 | Anything about voice: an agent's own voice, its call mode, the voice lists, why a voice was used | `voice-router` |

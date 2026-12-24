@@ -48,7 +48,7 @@ describe("the scheduled jobs a turn carries", () => {
     ).toEqual(["job-2", "job-1"]);
   });
 
-  // The review of lane G (eddd3a0a5b), L1: a list cut to the limit dropped the jobs past it, so a turn descending from
+  // The review of lane G, L1: a list cut to the limit dropped the jobs past it, so a turn descending from
   // seventeen jobs was judged on sixteen. It keeps one more than the limit, and that marks it overflowed.
   it("are bounded once each, keeping one past the limit so an overflow shows and is never cut away", () => {
     const many = Array.from({ length: MAX_TURN_SCHEDULED_JOBS + 5 }, (_, index) => `job-${index}`);
@@ -67,7 +67,7 @@ describe("the scheduled jobs a turn carries", () => {
     expect(scheduledJobsOverflowed(stored?.scheduledJobs)).toBe(true);
   });
 
-  it("are read from a stored turn under either name: the list, and the single id the build with eddd3a0a5b stored", () => {
+  it("are read from a stored turn under either name: the list, and the single id an older build stored", () => {
     expect(storedTurnScheduledJobs({ scheduledJobs: ["job-1"] })).toEqual(["job-1"]);
     expect(storedTurnScheduledJobs({ scheduledJob: "job-old" })).toEqual(["job-old"]);
     expect(storedTurnScheduledJobs({ scheduledJobs: ["job-1"], scheduledJob: "job-old" })).toEqual([

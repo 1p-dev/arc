@@ -85,4 +85,4 @@ image. **The pool's own FirstName labels are NOT reliable** -- always trust the
   avatars: drop new `<slug>.webp` files in and rebuild the index.
 
 Go deeper: the enrichment/classification lives in the catalogue JSON; the shared
-`avatarPoolDir()` resolver is in `plugin/src/agent-provision.ts`.
+`resolveAvatarPoolDir()` resolver is in `runtime/src/canon/avatar-assets.ts`.

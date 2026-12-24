@@ -8,8 +8,7 @@ import * as nodePath from "node:path";
  * `runDbMaintenance` runs as its own hourly job on the gateway's maintenance
  * scheduler and self-limits to hourly. It had no test, and every part of it is the kind that
  * fails silently: a throttle that never opens means the two unbounded tables
- * grow again (the 2026-06-23 contention incident: 255k domain_events rows and a
- * 105 MB WAL); a throttle claimed too late means two concurrent ticks both
+ * grow again, and the WAL with them; a throttle claimed too late means two concurrent ticks both
  * prune; and the whole pass is wrapped in a catch, so an error inside it is
  * invisible unless the warn is actually emitted.
  *

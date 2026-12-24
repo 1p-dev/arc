@@ -130,7 +130,7 @@ After `rt.await` the artifact MUST exit 0. Runtime treats exit-0-with-open-waits
 
 ### WEBHOOK — register external callback URL
 
-> **Status:** Shipped. Domain in `plugin/src/webhooks/` (peer to runtime — registry isn't flow-specific). Verb is feature-namespaced (`webhook.*`, not `flow.runtime.webhook.*`). Both modes (one-shot per-run + persistent triggers) live, see [`flow-webhooks` skill](../flow-webhooks/SKILL.md).
+> **Status:** Shipped. Domain in `runtime/src/gateway/player-one-registrations/webhooks/` (peer to runtime — registry isn't flow-specific). Verb is feature-namespaced (`webhook.*`, not `flow.runtime.webhook.*`). Both modes (one-shot per-run + persistent triggers) live, see [`flow-webhooks` skill](../flow-webhooks/SKILL.md).
 
 | SDK | CLI | Runtime RPC |
 |---|---|---|
@@ -149,7 +149,7 @@ Read-only. Used by UI / diagnostics / operator-side inspection.
 
 ### MEDIA — read attachments from inbound channel events
 
-> **Status:** Design-locked in [SURFACE.md § 3](private-repo/1p/plans/runtime/PLAN.md), not yet implemented (no `media.ts` in `plugin/src/runtime/`). Compilers should NOT emit `rt.media.read` until this lands. Flows needing attachments today fall back to the channel plugin's existing media surface.
+> **Status:** Design-locked in [SURFACE.md § 3](private-repo/1p/plans/runtime/PLAN.md), not yet implemented (no `media.ts` in `runtime/src/flowdown/runtime/`). Compilers should NOT emit `rt.media.read` until this lands. Flows needing attachments today fall back to the channel plugin's existing media surface.
 
 | SDK | CLI | Runtime RPC |
 |---|---|---|
@@ -367,7 +367,7 @@ The `flow-triggers` toolset.
 | `flow_triggers_set_state` | Pause (`disabled`) or resume (`active`) by id, without deleting. |
 | `flow_triggers_fire` | Fire immediately, bypassing natural condition. Optional `payload`. |
 
-`killAll` is UI-only. `flow_triggers_fire` calls `fireCompiledTrigger` which needs the plugin api (bound once at plugin load via `bindFireApi` in `plugin/src/tools/flow-triggers.ts`); `fire_api_unbound` means the plugin isn't in a callable state.
+`killAll` is UI-only. `flow_triggers_fire` calls `fireCompiledTrigger` which needs the plugin api (bound once at plugin load via `bindFireApi` in `runtime/src/agents/tools/flowdown/flow-triggers.ts`); `fire_api_unbound` means the plugin isn't in a callable state.
 
 There is no `flow_triggers_reregister_flow`: re-registering triggers from current source is what an accepted `flow_build` already does, so it would be a redundant duplicate.
 

@@ -35,11 +35,10 @@ vi.mock("./auth-profiles/paths.js", () => ({
 }));
 
 /**
- * #524 (Zendesk 2381): a customer's active Claude Max 20x account, connected
- * through Claude Code OAuth, was classified non-subscription for automatic
- * routing while its own account row showed the Max plan. The lookup only ever
- * inspected `anthropic:default`, so a Max account connected as a second or
- * named account could not be seen.
+ * #524: an active Claude Max account connected through Claude Code OAuth counts
+ * as a subscription for automatic routing whichever account it is. A lookup that
+ * inspects only `anthropic:default` cannot see one connected as a second or
+ * named account.
  *
  * The question is asked of the PROVIDER, so every row below is a store shape
  * for one instance and the claim is: any OAuth credential of a provider whose

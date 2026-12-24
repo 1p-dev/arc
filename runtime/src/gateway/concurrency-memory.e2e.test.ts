@@ -1,15 +1,10 @@
 /**
  * What a concurrent burst HOLDS, as a lane.
  *
- * On 2026-09-06 the 0.3.195 shakedown of tenant-1a2b3c4e took the tenant pod out
- * for five minutes: the kubelet evicted it for node memory pressure with
- * `Container player-one was using 4426160Ki, request is 1536Mi`. The
- * container's own cgroup limit is 6 GiB and the node's allocatable memory is
- * 5.77 GiB, so the container was nowhere near a limit it can never reach; the
- * NODE ran out. The whole rise happened inside the 45 seconds of the burst --
- * 1534 MiB at 11:36:00Z, 4322 MiB at ~11:36:45Z -- and the driver's own six
- * in-pod CLI processes measured 2.62-2.70 GiB of it, so the gateway's share of
- * that rise was small. Small is not zero, and nothing anywhere measured it.
+ * A pod can be evicted for NODE memory pressure while its container is nowhere
+ * near its own cgroup limit. The gateway's share of a burst's rise is small next
+ * to that of in-pod CLI processes driving it, but small is not zero, so it is
+ * measured here.
  *
  * `concurrency-readiness.e2e.test.ts` is the same shape measured for LATENCY:
  * the longest event-loop block and the readiness probe. This file is that

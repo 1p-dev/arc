@@ -14,7 +14,7 @@ import {
  *
  * Granting `/drive/v3/` alone did exactly that: every Drive upload goes to
  * `/upload/drive/v3/files`, where the granted prefix sits mid-string and so
- * never matches. See Zendesk 2307 / issue #360.
+ * never matches. See issue #360.
  */
 function admits(prefixes: readonly string[], requestPath: string): boolean {
   return prefixes.some((prefix) => requestPath.startsWith(prefix));

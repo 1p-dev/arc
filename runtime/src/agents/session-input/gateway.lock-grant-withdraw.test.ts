@@ -6,7 +6,7 @@
  * `unsteerFromSession` against a real SQLite 1p.db (`locks` + `session_input_queue`).
  *
  * Covers:
- * 1. Exact 13 Dec incident: grant steered onto pi's in-memory `steeringQueue`,
+ * 1. A grant steered onto pi's in-memory `steeringQueue`,
  *    then holder releases before pi drains -> `cancelSystemSessionInput` withdraws
  *    the unread grant from `steeringQueue` so it never reaches the model.
  * 2. `#20` preservation: non-lock system entries (and non-grant lock notices)
@@ -223,7 +223,7 @@ afterEach(() => {
 });
 
 describe("lock grant mid-turn withdrawal and armed promotion guards (T-1210)", () => {
-  it("withdraws an unread steered lock grant from pi's steeringQueue when the holder releases (13 Dec incident)", async () => {
+  it("withdraws an unread steered lock grant from pi's steeringQueue when the holder releases", async () => {
     const { service, store, runFromStoredAuthority } = createService();
     service.start();
     const run = registerFakeEmbeddedRun("agent:main:b");

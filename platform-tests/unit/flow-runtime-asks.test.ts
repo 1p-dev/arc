@@ -420,8 +420,8 @@ describe("Flowdown ask_flow acceptance isolation", () => {
 });
 
 // Fixture delivery waits for the parent to suspend on the ask. The parent has
-// to receive the askFlow reply and register its wait first, and that took 9 s
-// on a customer instance, past the fixed 5 s delivery used to allow (#891).
+// to receive the askFlow reply and register its wait first, and that has
+// no fixed length (#891).
 describe("ask_flow acceptance fixture delivery lasts as long as the ask", () => {
   const fixtureTape = [{ for: "ask_flow:flowName=quote-child:step=request-quote", payload: { ok: true } }];
 

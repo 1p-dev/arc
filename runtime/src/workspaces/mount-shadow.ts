@@ -7,9 +7,8 @@
 // a parallel tree the sync never looks at, because parent directories are
 // created on demand.
 //
-// That is how Zendesk 2307 played out: 1.1G of files and a retest file all
-// landed one directory away from the mount, while every sync honestly reported
-// success for the empty folder it was watching.
+// The files then sit one directory away from the mount, while every sync honestly
+// reports success for the empty folder it is watching.
 //
 // A write that hits this collision is refused rather than redirected. Silently
 // redirecting would cross the caller's basePath boundary, which is a permission

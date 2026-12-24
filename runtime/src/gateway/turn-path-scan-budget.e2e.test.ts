@@ -58,8 +58,8 @@ import { scaleTestTimeout } from "../../test/helpers/timeout-scale.js";
  *
  *   THE STORE. No whole-store materialiser call during the turn, counted at the
  *   module rather than inferred from a timing, and no transcript emit that
- *   arrives at a listener without a session key -- which is incident 3 in its
- *   own terms, because a keyless emit is what makes a listener walk the store.
+ *   arrives at a listener without a session key, because a keyless emit is
+ *   what makes a listener walk the store.
  *
  * THE CONTROL IS NOT OPTIONAL, and it runs AFTER the turn in the same round.
  * "The turn read nothing in one go and blocked for nothing" is exactly what a
@@ -111,7 +111,7 @@ import { scaleTestTimeout } from "../../test/helpers/timeout-scale.js";
  *     of the same run gave 6.0x to 10.3x. The thread was waiting for a core,
  *     not working, and the running gap does not count that wait.
  *
- * Every incident this file bounds is paid on EVERY turn, and is work on this
+ * Every cost this file bounds is paid on EVERY turn, and is work on this
  * thread, so it is in every round and in the median, at a ratio of about one:
  * a reverted off-loop open measures 0.8x to 0.9x in all five rounds, and a
  * synchronous repair scan 0.7x to 0.8x. The median therefore keeps the whole
@@ -416,7 +416,7 @@ function writeTranscript(): { bytes: number; entries: number } {
 /**
  * The gateway's two transcript listeners, reproduced at the one line that
  * matters (`server.impl.ts:1482` and `:1499`). A keyless update is what sends a
- * listener into `resolveSessionKeyForTranscriptFile`, and that is incident 3;
+ * listener into `resolveSessionKeyForTranscriptFile`, a walk of the store;
  * counting the keyless updates is therefore the same property measured before
  * the cost rather than after it.
  */
@@ -691,7 +691,7 @@ describe("one turn on a long transcript and a large session store", () => {
       // turn, so it would put every round, and the median, at about 1x.
       expect(typicalGapMargin).toBeGreaterThan(CONTROL_MARGIN);
 
-      // INCIDENT 3: the store is never listed, and no transcript update reaches
+      // The store is never listed, and no transcript update reaches
       // a listener without the session key that spares it the walk -- in any of
       // the rounds.
       expect(wholeStoreCalls).toBe(0);

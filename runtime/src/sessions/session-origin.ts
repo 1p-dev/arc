@@ -264,7 +264,7 @@ export function readSessionLastTurnOrigin(sessionKey: string): MessageOrigin | u
  * from (`scheduledJobs` on its row, with their maker stamps in
  * `scheduledJobMakers`, written beside `messageOrigin` with its parentage and
  * immutable after; `sessions/turn-scheduled-jobs.ts`). Every later turn of the
- * session carries them (the review of lane G, eddd3a0a5b, G1). A row an older
+ * session carries them (the review of lane G, G1). A row an older
  * build wrote has none, or ids with no stamps.
  */
 export function scheduledJobsOfSessionRow(entry: Record<string, unknown> | undefined): ScheduledJobsStamp {

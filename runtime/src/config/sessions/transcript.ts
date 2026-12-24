@@ -226,8 +226,8 @@ export async function appendAssistantMessageToSessionTranscript(params: {
   } as Parameters<SessionManager["appendMessage"]>[0];
   // The mirror is a plain append of a fixed assistant entry: it is not stamped,
   // it reads nothing from the rest of the transcript, and its parent is the
-  // current leaf -- exactly the shape `appendTranscriptEntryByTail` (incident
-  // 2's fix) was written for. It reads the header and one tail window instead of
+  // current leaf -- exactly the shape `appendTranscriptEntryByTail`
+  // was written for. It reads the header and one tail window instead of
   // the whole file, which matters because this runs on every turn that sends a
   // message to a channel (`infra/outbound/deliver.ts`).
   const appended = appendTranscriptEntryByTail({

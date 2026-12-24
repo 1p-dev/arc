@@ -173,10 +173,8 @@ function hardReload(): void {
 }
 
 // Reconnect notices are always an OFFER, never an action: the page reloads only
-// when the operator asks for it. A newer served UI build used to start a
-// five-second countdown and hard-reload the tab on its own, which tore the page
-// away mid-task -- on 2026-08-13 it destroyed an in-progress update walkthrough
-// seconds after the gate opened it. A stale bundle is a nuisance the operator
+// when the operator asks for it. A reload the
+// page starts on its own tears it away mid-task. A stale bundle is a nuisance the operator
 // can clear when it suits them (and lazyWithRetry still force-reloads once if a
 // route chunk actually 404s), so it is not worth taking the page from under
 // them.

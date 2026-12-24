@@ -262,7 +262,7 @@ describe("the already-ready branch (an in-process restart)", () => {
 
   it("rewrites the JSON /health reads, not only the marker, when the JSON was left at starting", async () => {
     await bootToReady();
-    // What the incident looked like on disk: the marker present, the JSON
+    // The state to recover from: the marker present, the JSON
     // saying something other than ready. The old branch saw the marker and
     // did nothing; /health then adopted `starting` for the life of the process.
     fs.writeFileSync(statusPath, JSON.stringify({ status: "starting", startedAt: "2026-09-08T15:45:45.000Z" }));

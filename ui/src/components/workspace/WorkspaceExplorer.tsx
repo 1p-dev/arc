@@ -876,8 +876,7 @@ const WorkspaceExplorer = forwardRef<WorkspaceExplorerHandle, WorkspaceExplorerP
 
   const downloadCurrentDirAsZip = async () => {
     if (!isNamed || !namedWorkspaceId) return;
-    // Per Zendesk #275: the action was reported as a silent no-op on a
-    // live customer instance. Adding explicit progress feedback +
+    // The action must never be a silent no-op. Explicit progress feedback +
     // payload-shape validation + console.error so:
     //   - the operator sees something happening (toast.loading)
     //   - if the plugin returns an empty/truncated payload (the most

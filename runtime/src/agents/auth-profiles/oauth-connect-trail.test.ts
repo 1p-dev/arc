@@ -6,11 +6,9 @@ import type { OAuthConnectResult } from "./oauth-connect-common.js";
  * Every interactive sign-in leaves a record of starting and of how it ended,
  * in the gateway log and in the durable trail.
  *
- * The incident this pins (2026-09-28): an operator signed an account back in,
- * the dashboard kept calling it signed out, and nothing on the tenant could say
- * whether the sign-in had ever reached it. A success wrote no durable event, an
- * expired session wrote nothing anywhere, and the gateway log had gone with the
- * pod that wrote it.
+ * A success, a failure and an expired session each write a durable event, so
+ * whether a sign-in ever reached the instance can still be answered after the
+ * gateway log has gone with the pod that wrote it.
  */
 
 const trail = vi.hoisted(() => ({ write: vi.fn() }));

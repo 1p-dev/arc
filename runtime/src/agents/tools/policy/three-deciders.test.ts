@@ -215,7 +215,7 @@ describe("load, advertise and dispatch agree on the effective tool set", () => {
       tools: resolveTools("worker", { alsoAllow: ["oc_cron"] }),
     });
 
-    // A stale session-loaded owner-only tool (the 2026-06-30 incident shape).
+    // A stale session-loaded owner-only tool.
     await mutateSessionStoreEntry({
       storePath: resolveStorePath(undefined, { agentId }),
       sessionKey,

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { mountShadowConflict } from "../../runtime/src/workspaces/mount-shadow.js";
 
 /**
- * The Zendesk 2307 shape: a job-scoped write names the mounted folder, so it
+ * The shape to catch: a job-scoped write names the mounted folder, so it
  * lands in <workspace>/jobs/<job>/<folder> while the sync watches
  * <workspace>/<folder>. Both spellings look the same to an agent.
  */

@@ -930,8 +930,8 @@ function applyUpdates(agent: Record<string, any>, updates: Record<string, any>):
  *
  * Runs on the sandbox as it will BE after the update, not on the patch: an
  * update that sets only `sandbox.mode` inherits the backend and ssh target
- * already on the entry, and judging the patch alone would miss exactly the
- * shape that caused the incident.
+ * already on the entry, and judging the patch alone would miss a
+ * sandbox that cannot run.
  *
  * Unlike the config-validation layer, this runs inside a live gateway, so the
  * backend registry is populated and "is this backend one we can actually run"

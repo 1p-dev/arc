@@ -16,11 +16,9 @@
 // removes the list from the bytes destined for 1p.json, so the root
 // document does not change and no `.bak` rotates.
 //
-// This is the mai incident of 2026-08-31/09-01: `agents/main/agent.json` went
-// from a nine-key registration (default, name, workspace, agentDir, skills,
-// identity, subagents, tools) to a two-key `{id, tools}` stub, taking the
-// operator's default-agent flag, the workspace pointer and a hundred tools with
-// it, with nothing in the journal and 1p.json byte-stable.
+// A partial list must never reduce a full registration (default, name,
+// workspace, agentDir, skills, identity, subagents, tools) to an `{id, tools}`
+// stub.
 //
 // The guard (#663) keys on the ROSTER rather than the entry: a candidate that
 // covers every file-backed agent is authoritative for the entries it names and
@@ -190,7 +188,7 @@ describe("a partial agents.list written against the uncomposed snapshot", () => 
 
   // The same edit written the way a real writer writes it: merged by id into
   // the roster it just read. Against the old uncomposed baseline this produced
-  // the one-element roster that started the incident; against the composed one
+  // a one-element roster; against the composed one
   // it produces a full roster, so the entry is authoritative and lands whole.
   it("a writer that merges into the roster it read keeps every agent", async () => {
     const io = makeIO();
@@ -250,8 +248,8 @@ describe("a partial agents.list written against the uncomposed snapshot", () => 
 
     // The agent file DID change -- the control that proves the write landed.
     expect(readAgentEntry("main").tools).toEqual({ deny: [] });
-    // The root document still does not move, and no .bak rotates: that half of
-    // the incident is by design (`.bak` backs up the ROOT, and rotating it for
+    // The root document still does not move, and no .bak rotates: that is by
+    // design (`.bak` backs up the ROOT, and rotating it for
     // an agent-file-only commit would cost a generation of real history).
     expect(fs.readFileSync(configPath, "utf-8")).toBe(rootBefore);
     expect(fs.existsSync(`${configPath}.bak`)).toBe(false);

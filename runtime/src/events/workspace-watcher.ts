@@ -114,13 +114,10 @@ export function checkInotifyQueueLimitWarning(limit: number | null): WatcherInot
 // A watch costs the main thread work and memory for every file and folder
 // under its root: chokidar reads each directory, lstats each entry and keeps an
 // fs.watch handle and its bookkeeping per entry, files included. Nothing about
-// a workspace bounds that. On 2026-10-14 a job on a customer tenant left about
-// 146,000 entries of hostile-input test fixtures in its workspace: directory
-// chains 1,500 levels deep and symlinks into /usr/lib/python3.11. Every boot
-// walked all of it after readiness, starved /healthz until the liveness probe
-// killed the gateway, and finally ran the heap out of memory, so the tenant
-// restarted every few minutes for two days. These three limits bound the walk
-// whatever a workspace holds. Measured the same day, the largest watched trees
+// a workspace bounds that: a huge tree (deep directory chains, symlinks out of
+// the workspace) walked at every boot would starve /healthz until the liveness
+// probe kills the gateway, or run the heap out of memory. These three limits
+// bound the walk whatever a workspace holds. When they were set, the largest watched trees
 // were about 40,000 entries (a large production workspace) and 14 levels deep.
 
 /** Directory levels below a watch root that are walked and watched. */

@@ -14,7 +14,7 @@ import { writeDefinition } from "../../runtime/src/agents/tools/dynamic/storage.
 // registration time, so a tool_test verification stamp (written to disk +
 // re-registered) never reached sessions constructed from an earlier factory
 // instance -- jailed agents kept hitting `unverified_tool` on tools the owner
-// had just verified (live incident 2026-07-02, main session d08769f9). The
+// had just verified. The
 // factory now re-reads the definition from disk at call time.
 
 let dir: string;

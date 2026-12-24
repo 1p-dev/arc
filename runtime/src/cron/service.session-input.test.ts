@@ -77,7 +77,7 @@ describe("cron session callbacks", () => {
     expect(data[1]).not.toHaveProperty("makerSessionKey");
   });
 
-  // The review of lane G (eddd3a0a5b), G2: a timer a scheduled turn set carries that turn's jobs on each callback.
+  // The review of lane G, G2: a timer a scheduled turn set carries that turn's jobs on each callback.
   it("carries the jobs the timer descends from on the callback, and nothing for a timer with none", async () => {
     const deliver = vi.fn<DeliverSessionInput>().mockResolvedValue("accepted");
     const state = createState(deliver);

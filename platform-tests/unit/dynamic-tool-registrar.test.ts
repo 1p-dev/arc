@@ -22,7 +22,7 @@ import { retireDefinition, writeDefinition } from "../../runtime/src/agents/tool
  *
  * Two properties matter beyond "it registers things". First, boot is
  * best-effort per tool: one bad definition must not cost the others their
- * registration. Second -- the 2026-07-02 incident (main session d08769f9) --
+ * registration. Second,
  * a registered factory is a SNAPSHOT, so it re-reads the definition from disk
  * on every call; anything else lets a jailed agent run a stale copy of a
  * definition the owner has since verified, updated or retired.

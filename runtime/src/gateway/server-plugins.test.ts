@@ -501,7 +501,7 @@ describe("loadGatewayPlugins", () => {
     resetRunTurnOriginsForTest();
   });
 
-  // The review of lane G (eddd3a0a5b), G3: the narrowing copied the requester's origin alone, so a plugin's spawn for a
+  // The review of lane G, G3: the narrowing copied the requester's origin alone, so a plugin's spawn for a
   // scheduled job's turn lost the job a coding harness's door judges.
   test("keeps the requester's scheduled jobs on the spawning turn a plugin states", async () => {
     const { holdRunTurnOrigin, resetRunTurnOriginsForTest } = await import("../agents/turn-origin.js");
@@ -733,7 +733,7 @@ describe("loadGatewayPlugins", () => {
     });
   });
 
-  // The review of lane G (eddd3a0a5b), G3: a run a plugin starts with a stated origin keeps the target session's jobs
+  // The review of lane G, G3: a run a plugin starts with a stated origin keeps the target session's jobs
   // beside it, and the jobs it names itself; it can add jobs to judge, never take one away.
   test("narrows a stated origin by the target's report, keeping the jobs of both", async () => {
     const { holdRunTurnOrigin, resetRunTurnOriginsForTest } = await import("../agents/turn-origin.js");

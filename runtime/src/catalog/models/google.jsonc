@@ -515,8 +515,8 @@
       "contextWindow": 1000000,
       "maxTokens": 65536,
       "tokenizerFamily": "google",
-      // Live-API realtime model: cannot serve normal chat dispatch at all (picking it in chat threw "Unknown model"
-      // and silently fell down the fallback chain -- the original mai incident). chat: "unsupported" lets the pickers
+      // Live-API realtime model: cannot serve normal chat dispatch at all (picking it in chat throws "Unknown model"
+      // and silently falls down the fallback chain). chat: "unsupported" lets the pickers
       // gate it out of chat selection.
       "capabilities": { "agentic": "limited", "translate": "native", "chat": "unsupported", "tool-use": "unsupported" },
       "effort": {

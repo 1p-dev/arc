@@ -134,7 +134,7 @@ describe("a scheduled job's turn drives a harness only when the operator or an o
     expect(deps.makerIsOwnAgent).not.toHaveBeenCalled();
   });
 
-  // The review of lane G (d367ebbc29), N1, the reviewer's own attack: a worker's job bound to main's chat, run as main,
+  // The review of lane G, N1, the reviewer's own attack: a worker's job bound to main's chat, run as main,
   // that has main tell the harness what to do. Main may start harnesses; the job's maker, the worker, may not.
   it("judges a run bound to another chat by the job its message carries, not by the chat it ran in", async () => {
     const bound = job({
@@ -190,7 +190,7 @@ describe("a scheduled job's turn drives a harness only when the operator or an o
     expect(refusal).toContain("is not one of this installation's own trusted agents");
   });
 
-  // The orchestrator's follow-up to the review of lane G (eddd3a0a5b): a job a worker's scheduled turn created keeps
+  // The orchestrator's follow-up to the review of lane G: a job a worker's scheduled turn created keeps
   // the turn's jobs (`Job.scheduledJobs`), so its coordinator, re-run by the runtime long after that turn, still
   // sends a harness work with them, and is refused by the worker's standing.
   it("refuses a job's coordinator re-run later, by the maker of the scheduled job its job was created in", async () => {
@@ -325,7 +325,7 @@ describe("a scheduled job's turn drives a harness only when the operator or an o
       expect(await timer(OPERATOR, {}, depsFor(job({ writtenBy: "operator" })))).toBeUndefined();
     });
 
-    // The review of lane G (eddd3a0a5b), G2: worker W's job runs in the harness's chat, whose turn sets timer T for
+    // The review of lane G, G2: worker W's job runs in the harness's chat, whose turn sets timer T for
     // itself. T's callback came back as if set fresh in the harness's own turn; it carries W's job now, and W's
     // maker is no own trusted agent here.
     it("refuses a callback whose timer a worker's job's turn set, by the worker's standing", async () => {
@@ -349,7 +349,7 @@ describe("a scheduled job's turn drives a harness only when the operator or an o
     });
   });
 
-  // The review of lane G (eddd3a0a5b), L1: a list that would pass the limit is refused whole, never judged on a cut.
+  // The review of lane G, L1: a list that would pass the limit is refused whole, never judged on a cut.
   describe("a turn carrying more scheduled jobs than can be judged", () => {
     const many = (count: number) => Array.from({ length: count }, (_, index) => `job-${index}`);
 

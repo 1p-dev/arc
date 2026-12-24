@@ -1,6 +1,6 @@
-// The card for the 6 Dec 2026 outage (T-1206): Claude's router refused Arc's key while ChatGPT was on its weekly
-// limit. Every attempt scored rate_limit, so the card said "Every configured provider is rate-limited" and sent the
-// operator to wait for a reset. A router that refused the key now leads the card and is named; the wait still stands
+// The card when a router refuses Arc's key while another provider is on its weekly limit (T-1206). Every attempt can
+// score rate_limit, and a card that said only that would send the operator to wait for a reset. A router that refused
+// the key leads the card and is named; the wait still stands
 // for the limited provider, and the reason (which routing reads) is unchanged.
 
 import { describe, expect, it } from "vitest";

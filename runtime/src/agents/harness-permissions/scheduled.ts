@@ -14,7 +14,7 @@
  * A SCHEDULED JOB'S TURN is one that carries scheduled jobs
  * (`sessions/turn-scheduled-jobs.ts`), never one guessed from the shape of a
  * session key: a job bound to a chat runs under that chat's own key (the
- * review of lane G, d367ebbc29, N1). The turn's origin carries them, as the
+ * review of lane G, N1). The turn's origin carries them, as the
  * door read it (`agents/turn-origin.ts`), and so does the message it takes:
  *
  * - a job's run carries its job, and every message it sends carries it on

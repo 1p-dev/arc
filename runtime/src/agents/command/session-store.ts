@@ -84,10 +84,10 @@ export async function promoteSessionFallbackModel(params: {
       // The pin is a wish and the run is a fact (#715). An explicit pin already
       // on the session is intent too -- the same reasoning as the mid-run
       // change above, one step further back -- so a failover must not overwrite
-      // it. Without this, one transient provider outage silently and
-      // PERMANENTLY repinned the session to the substitute and wiped the
-      // `modelInitiatedBy` stamp that said who had chosen, and nothing brought
-      // the session back when the provider recovered. The substitution is
+      // it. Without this, one transient provider outage would silently and
+      // PERMANENTLY repin the session to the substitute and wipe the
+      // `modelInitiatedBy` stamp that says who had chosen, and nothing would
+      // bring the session back when the provider recovers. The substitution is
       // recorded against the run, where the displacement trace already lives.
       //
       // Promotion still happens when nothing was pinned, which is the case it

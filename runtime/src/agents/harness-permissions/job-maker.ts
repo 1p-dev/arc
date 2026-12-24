@@ -2,7 +2,7 @@
  * Who makes a scheduled job, and where it may run: the decisions about the
  * runtime's maker stamp (`makerSessionKey`, which cron stores:
  * `cron/types-shared.ts`, `cron/service/jobs.ts`) and about the chats a job
- * may name. Moved here from cron by the review of lane G (d367ebbc29, N1), so
+ * may name. Moved here from cron by the review of lane G (N1), so
  * the rule `scheduled.ts` asks and the rules that keep its stamp honest are
  * one folder's. Asked by `cron.add` and `cron.update`
  * (`gateway/server-methods/cron.ts`) and by the `cron` tool before it calls
@@ -135,7 +135,7 @@ export function jobTargetRefusal(params: {
  * `:cron:<jobId>` session, rather than waking the chat it names: unless the
  * operator made it, or the chat it wakes is its maker's own. A worker's job
  * that woke main's live chat left its words in main's history, where a later
- * operator turn could act on them (the review of lane G, eddd3a0a5b, G4).
+ * operator turn could act on them (the review of lane G, G4).
  */
 export function mainJobRunsIsolated(params: {
   job: Pick<CronJob, "writtenBy" | "makerSessionKey">;

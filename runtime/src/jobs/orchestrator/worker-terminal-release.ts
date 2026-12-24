@@ -19,9 +19,7 @@
  *
  * WHICH ending it was is a second question, and the ledger cannot answer it: a
  * worker the operator stopped by hand ends exactly like one that died quietly,
- * so both were reported as "ended without reporting" and the coordinator wrote
- * memory about an early-exit pattern that was two operator stops (2026-09-07,
- * the vault-and-approvals incident). The gateway's structured abort reason
+ * and reporting both as "ended without reporting" misleads the coordinator. The gateway's structured abort reason
  * settles it, and an operator stop releases the claim with its own sentence
  * and its own task reason.
  */
@@ -83,11 +81,10 @@ export async function releaseClaimsForTerminalWorker(params: {
     return [];
   }
 
-  // Zendesk 2666: `workerSessionKey` is UNIQUE, so a reused worker keeps ONE
+  // `workerSessionKey` is UNIQUE, so a reused worker keeps ONE
   // row, pinned to the first task it ran, and a self-claim never re-points it.
-  // On the tenant that row was `done` from a task ninety minutes earlier, so a
-  // worker killed by five 429s released nothing and sat claimed for the full
-  // fifteen minutes. The hook that just fired is the only witness to THIS
+  // That row can be `done` from an earlier task, so a worker killed by 429s would
+  // release nothing and sit claimed for the full fifteen minutes. The hook that just fired is the only witness to THIS
   // ending, so it is used where the row cannot speak, and nowhere else.
   const hookSaysFailed =
     params.hookOutcome !== undefined && workerStatusFromHookOutcome(params.hookOutcome) === "failed";

@@ -4,18 +4,16 @@
 //
 // PART ONE, the hashes. A Pi patch file's SHA-256 is recorded in three places
 // that must agree. They drift silently: any edit to the patch changes its hash,
-// including an edit that only touches a comment inside the patched payload. On
-// 2026-08-14 a planning-docs reorganisation rewrote one documentation path
-// inside the dist/core/sdk.js hunk and broke every deploy, because npm fails
+// including an edit that only touches a comment inside the patched payload.
+// Pins left behind break the install: npm fails
 // closed in postinstall while pnpm fails OPEN -- a stale lock hash makes it
 // install the previous patch, so the build dies later at type-check on subpaths
 // the old patch never added.
 //
 // It also verifies the FOURTH pin, the per-file pristine/patched pairs in each
-// entry's targets. That one is the reason the same incident kept failing after
-// the three hashes above already agreed: the doc-path rewrite landed inside the
-// dist/core/sdk.js hunk, so the patched OUTPUT changed too and the installer
-// went on refusing. Verifying it needs no pristine reinstall -- see
+// entry's targets. The three hashes above can agree while it is stale: an edit
+// inside a hunk changes the patched OUTPUT too, and the installer goes on
+// refusing. Verifying it needs no pristine reinstall -- see
 // verifyTargetHashes below.
 //
 // PART TWO, the parity, added 2026-09-02. A patch lives in TWO places and both

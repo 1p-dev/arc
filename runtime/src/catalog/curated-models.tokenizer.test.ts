@@ -26,8 +26,8 @@ describe("tokenizer family catalogue invariants", () => {
 
   it("shares a family between two rows exactly when they name the same one", () => {
     // Pairwise over the shipped rows: a measurement transfers within a family
-    // and never across (the live incident: a Sonnet 5 measurement was reused
-    // for Haiku 4.5 and refused a switch that would have fit).
+    // and never across (a Sonnet 5 measurement reused for
+    // Haiku 4.5 refuses a switch that would have fit).
     for (const a of allRows) {
       for (const b of allRows) {
         expect(sharesTokenizerFamily(a, b), `${a.provider}/${a.id} ~ ${b.provider}/${b.id}`).toBe(

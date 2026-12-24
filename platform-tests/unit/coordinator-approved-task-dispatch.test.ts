@@ -1,15 +1,13 @@
 // Regression coverage for issue #371 -- a recovered coordinator could not
 // dispatch an approved remediation task.
 //
-// The live failure (hosted tenant, runtime v0.3.142) was a dead-end tool
-// refusal, not a broken dispatch path. In a planApproval job the coordinator is
+// The cause was a dead-end tool refusal, not a broken dispatch path. In a planApproval job the coordinator is
 // told once, by `claimTaskInternal`, to "use task_submit_plan first". When a
 // worker later died holding a claim, the orchestrator reset the task to
 // `approved` (it keeps an approved plan), and the recovering coordinator
 // reapplied the only planApproval instruction it had. `task_submit_plan`
 // refused with `Task is "approved"; only pending tasks can have plans
-// submitted.` and named no alternative, so the recovery had nowhere to go and
-// the job was cancelled after three resume attempts.
+// submitted.` and named no alternative, so the recovery had nowhere to go.
 //
 // The refusal is correct -- re-planning an approved task would discard the
 // approval on record -- so these tests pin the two halves of the actual fix:

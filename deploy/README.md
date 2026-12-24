@@ -67,7 +67,7 @@ Move to a newer pinned release with one command from your install directory (run
 
 ```bash
 cd ~/arc
-./upgrade.sh v4.2.0
+./upgrade.sh <version>
 ```
 
 The upgrade script shows the release notes, offers a full backup of Arc and Fold Community first, pulls the new images, updates your pinned versions (keeping any versions you set yourself in `.env`), restarts the stack, and runs `./smoke-check.sh`.
@@ -81,7 +81,7 @@ The upgrade script shows the release notes, offers a full backup of Arc and Fold
 **Fold comes with the upgrade.** An Arc installed without Fold gets Fold and qdrant on its next upgrade, with no `.env` step: the gateway makes Fold's token itself (see [Fold's token](#folds-token)). Fold still needs an embedding provider. If `.env` has none, `./upgrade.sh` stops before changing anything and names the flag to add one, for example:
 
 ```bash
-./upgrade.sh v4.2.0 --fold-gemini-key-file ~/gemini-key
+./upgrade.sh <version> --fold-gemini-key-file ~/gemini-key
 ```
 
 An upgrade run by an `upgrade.sh` from an older release can't ask for a provider. Fold then waits, and the smoke check at the end fails with a line saying how to add one; Arc itself keeps working. Put your key in `.env` as `GOOGLE_API_KEY` (or set `OPENROUTER_API_KEY` or `OLLAMA_URL` instead) and run `docker compose up -d`.

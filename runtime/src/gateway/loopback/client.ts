@@ -8,9 +8,7 @@
  * for the UI and Player One auth client to read. If we honour it here, the client tries to
  * open a WebSocket through Cloudflare which returns HTTP 200 instead of a
  * 101 upgrade and every RPC fails with
- * "gateway_error: Unexpected server response: 200". Caught when v0.2.15
- * recovery ran on tenant-1a2b3c4e (tenant-1a2b3c4e) and the 0853 update report
- * showed every oc_sessions_* call blocked at the WS handshake.
+ * "gateway_error: Unexpected server response: 200".
  *
  * Single-shot per call: open, run, close. Acceptable for tool workloads
  * (low single-digit calls per session); revisit if this turns into a hot path.

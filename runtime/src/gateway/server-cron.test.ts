@@ -151,7 +151,7 @@ describe("buildGatewayCronService", () => {
     }
   });
 
-  // The review of lane G (eddd3a0a5b), G4: a main job wakes the chat it names only when the operator made it or that
+  // The review of lane G, G4: a main job wakes the chat it names only when the operator made it or that
   // chat did; any other runs on its own, so its words never land in another agent's live chat.
   describe("where a main job runs, by who made it", () => {
     const mainJob = (fields: Record<string, unknown>) => ({

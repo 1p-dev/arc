@@ -8,8 +8,8 @@ import { describe, expect, it } from "vitest";
  * its own tests pass a `requiresImageInput` the caller had to supply. So every
  * one of those tests still passes if the three production call sites stop
  * supplying it -- the gate goes inert, the text-only candidate is dispatched
- * again, and nothing anywhere goes red. That is the same shape as the
- * 2026-08-15 incident behind `fallbackContinuationEntryMissing`: a predicate's
+ * again, and nothing anywhere goes red. That is the same shape as
+ * `fallbackContinuationEntryMissing`: a predicate's
  * tests cannot see what a call site does with it.
  *
  * It is also the near-miss this fix actually had. Wiring the flag to

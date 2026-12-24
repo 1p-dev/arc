@@ -5,12 +5,12 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { createConfigIO, tightenStateDirPermissionsIfNeeded } from "./io.js";
 
-// The state dir on Linux hosts can carry POSIX ACLs (the retired runtime
-// principals' named `user:ocr-*:--x` traverse grants were the case that bit),
+// The state dir on Linux hosts can carry POSIX ACLs (named
+// `user:ocr-*:--x` traverse grants, for example),
 // and the directory's group permission bits are then the ACL mask. A config
 // write must never rewrite that octet -- chmod'ing it recalculates the mask and
-// silently revokes the effective rights of every named entry (live incident,
-// mai 2026-07-31). These tests pin the tighten helper to owner/world bits only.
+// silently revokes the effective rights of every named entry.
+// These tests pin the tighten helper to owner/world bits only.
 describe("config io state dir tighten", () => {
   type ChmodCall = { path: string; mode: number };
 

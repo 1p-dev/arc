@@ -24,7 +24,7 @@ import { ADMIN_SCOPE } from "../gateway/method-scopes.js";
  * from a different connection.
  *
  * So owner authority becomes a property of the SESSION, resolved once, exactly
- * as exec elevation did after the 2026-09-07 incident (`exec-elevation-owner.ts`:
+ * as exec elevation is (`exec-elevation-owner.ts`:
  * "one pure function of the config, the agent, and the SESSION's owner identity
  * -- never how the message arrived"). The rule:
  *

@@ -78,9 +78,9 @@ The operator watches the review in a live chat session and can intervene.
 
 ## Child skills
 
-Some skills have sub-skills that live in `plugin/skill-data/` (not `plugin/skills/`). This avoids Arc's recursive directory scanner picking them up as standalone skills. The parent skill routes to child skills internally.
+Some skills have sub-skills that live in `runtime/assets/skill-data/` (not `runtime/assets/skills/`). This avoids Arc's recursive directory scanner picking them up as standalone skills. The parent skill routes to child skills internally.
 
-Example: a research skill might have child skills for different research methodologies, each in `plugin/skill-data/research-methods/`.
+Example: a research skill might have child skills for different research methodologies, each in `runtime/assets/skill-data/research-methods/`.
 
 Child skills are excluded from the search index. Only parent skills appear in search results.
 
@@ -103,7 +103,7 @@ Child skills are excluded from the search index. Only parent skills appear in se
 ## File layout
 
 ```
-plugin/
+runtime/assets/
   skills/              # Skill directories synced to ~/.1p/skills/
     skill-catalogue/   # Core skill pointing agents to skills_search
     frontend-design/   # Example deferred skill
@@ -111,9 +111,9 @@ plugin/
     ...
   skill-data/          # Child skills (not scanned by Arc)
     ...
-  src/
-    skills-sync.ts     # Discovery, sync, search index
-    tools/
-      skills-search.ts # Agent tool implementation
   docs/                # You are here
+runtime/src/agents/skills/
+  sync.ts              # Discovery, sync, search index
+  tools/
+    search-tool.ts     # Agent tool implementation
 ```

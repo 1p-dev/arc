@@ -188,7 +188,7 @@ function CallListening({
   );
 }
 
-/** The open voice tab's list. The page (`pages/admin/AdminVoice.tsx`) owns the strip and the header. */
+/** The open voice tab's list. The page (`pages/admin/AdminRouting.tsx`) owns the strip and the header. */
 export function VoiceModelsSection({ tab }: { tab: Exclude<VoiceSubTab, "health"> }) {
   useAssistDefinition(VOICE_ASSIST_DEF, "tab");
   const state = useVoiceModels();

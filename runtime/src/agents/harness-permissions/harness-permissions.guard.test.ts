@@ -24,7 +24,7 @@ import { describe, expect, it } from "vitest";
  *
  * - a message stamped with the origin alone: `originStamp(` is called only in `sessions/message-origin.ts`, so every
  *   hop stamps through `turnProvenanceStamp` or a paired reader and carries the scheduled jobs a harness's door judges
- *   with the origin (the review of lane G, eddd3a0a5b, G1 to G3).
+ *   with the origin (the review of lane G, G1 to G3).
  *
  * Every path the header names must exist, so the list cannot go stale.
  */
@@ -186,7 +186,7 @@ describe("agents/harness-permissions is one entry with private parts", () => {
     expect(definedOutside).toEqual([]);
   });
 
-  // The review of lane G (eddd3a0a5b), G1 to G3: every hop that dropped a turn's scheduled jobs copied its origin
+  // The review of lane G, G1 to G3: every hop that dropped a turn's scheduled jobs copied its origin
   // alone. The origin and the jobs travel as one stamp, and only the origin's own module builds an origin-only one.
   it("stamps no message with its origin alone outside the origin's own module", () => {
     const originOnly = sourceFiles(SRC)

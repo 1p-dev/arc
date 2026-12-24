@@ -316,10 +316,9 @@ describe("exec host env validation", () => {
     ).rejects.toThrow(/sandbox runtime is unavailable/);
   });
 
-  // Issue #386, and the customer's own two error strings from Zendesk 2380,
-  // logged 46 seconds apart as the agent bounced between them. Each refusal was
-  // correct alone; the defect was that neither named the other, so the pair had
-  // no route out and the coordinator retried a condition no retry could clear.
+  // Issue #386: two refusals an agent can bounce between. Each is correct alone;
+  // if neither names the other, the pair has no route out and the coordinator
+  // retries a condition no retry can clear.
   it("answers BOTH call shapes with one escalating condition when no host is reachable", async () => {
     const tool = createExecTool({ host: "sandbox", security: "full", ask: "off" });
 

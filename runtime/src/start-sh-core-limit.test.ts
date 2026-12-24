@@ -62,11 +62,9 @@ async function canStartUnlimited(): Promise<boolean> {
 /**
  * The container ships with the core limit unlimited and core_pattern "core", so
  * a crash writes `core` into the crashing process's working directory -- for the
- * gateway's descendants, a customer workspace. A sweep of the Linode fleet on
- * 2026-09-19 found 28 dumps across 16 tenants holding 3.7 GB, mostly chromium
- * and chrome-headless-shell from the managed browser. Each was written by the
- * per-session sandbox uid at mode 0600, unreadable by the gateway, so each also
- * tripped a workspace-watcher EACCES at every boot.
+ * gateway's descendants, a workspace. The managed browser's dumps are large, and
+ * each is written by the per-session sandbox uid at mode 0600, unreadable by the
+ * gateway, so each also trips a workspace-watcher EACCES at every boot.
  *
  * systemd installs never had this: mai's unit reports a core limit of 0 from
  * LimitCORE, which is why no bare-metal host has produced a dump. These tests

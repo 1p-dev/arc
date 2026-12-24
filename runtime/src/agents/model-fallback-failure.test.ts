@@ -522,7 +522,7 @@ describe("a transient provider throttle never presents as the customer's usage l
   });
 });
 
-describe("unclassified provider failures read as a consumer sentence (tenant 5e6f7082)", () => {
+describe("unclassified provider failures read as a consumer sentence", () => {
   // 2026-08-23: an unreadable OpenAI WebSocket error frame classified as
   // `unknown`, and the card told the customer their models were misconfigured
   // when they were not. Operator ruling 2026-08-25: benching on `unknown`

@@ -20,12 +20,12 @@ import { loadToolConfigCache, setAgentToolConfig } from "../../runtime/src/agent
  *
  * `resolveAgentTools` is the single resolution path for the boot sweep, the
  * `agent.tools.set` RPC and every future writer, so what it decides IS the
- * tool surface an agent boots with. The three guards below each exist because
- * losing them was an incident:
+ * tool surface an agent boots with. The three guards below must never be
+ * lost:
  *
  *  - sandbox pins the `support` group no matter what role, stored override or
- *    profile the entry carries (the 2026-04-18 class: a vestigial
- *    `sandbox: {mode:"off"}` and a worker inference between them rewrote main
+ *    profile the entry carries (otherwise a vestigial
+ *    `sandbox: {mode:"off"}` and a worker inference between them rewrite main
  *    onto the support surface on every boot; and its mirror, a sandboxed agent
  *    broadened to `workspace_delete` / `oc_sessions_spawn` by the same sweep).
  *  - Engram is reserved: neither a stored override nor a dynamic tool may

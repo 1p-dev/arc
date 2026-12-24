@@ -1,5 +1,5 @@
 /**
- * Two rules of `job-maker.ts` from the review of lane G (eddd3a0a5b): what an
+ * Two rules of `job-maker.ts` from the review of lane G: what an
  * edit does to the jobs a job descends from (G2), and where a main job runs
  * (G4). The hostile cases are an agent's edit trying to shed a lineage, and an
  * agent's main job aimed at another agent's live chat.

@@ -25,11 +25,10 @@ const {
 /**
  * Self-test for the fourth-pin verifier in scripts/check-pi-patch-pins.mjs.
  *
- * The checker's failure mode is failing to fail: on 2026-08-14 a doc-path
- * rewrite inside the dist/core/sdk.js hunk left the per-file pins stale while
- * the three whole-file hashes were realigned, and every deploy kept dying at
- * the installer. These cases replay that incident against the verifier so a
- * refactor cannot quietly lose its detection.
+ * The checker's failure mode is failing to fail: an edit inside a hunk
+ * can leave the per-file pins stale while the three whole-file hashes are
+ * realigned, and the installer then refuses. These cases run that against the
+ * verifier so a refactor cannot quietly lose its detection.
  *
  * Everything runs against the REAL patch, manifest and installed package --
  * corruption is injected through the verifier's injectable options, never by
@@ -98,7 +97,7 @@ describe("check-pi-patch-pins verifyTargetHashes", () => {
     expect(corrupted.problems[0]).toContain("created by the patch");
   });
 
-  it("replays the 2026-08-14 incident: a payload edit with the pins left behind", () => {
+  it("refuses a payload edit with the pins left behind", () => {
     // The exact edit that caused it -- rewrite a documentation path inside the
     // dist/core/sdk.js hunk -- with the per-file pins kept at their old values.
     const marker = "// Player One headless patch contract: planning/coding-harness/pi-headless-runtime-patch.md";

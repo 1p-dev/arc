@@ -375,9 +375,8 @@ describe("ImapMonitor (fake client, polling path)", () => {
   });
 
   it("resumes a persisted transient park on the next start and says so", async () => {
-    // The file mai and one tenant were left holding: failureKind unknown,
-    // stage connect, three failures, failedAt set. Every boot read it, logged
-    // "persisted circuit remains open" and never tried again.
+    // A file an older build can leave behind: failureKind unknown, stage connect,
+    // three failures, failedAt set. A boot that reads it must still try again.
     const account = makeAccount();
     let attempts = 0;
     const sleeps: number[] = [];
@@ -1055,7 +1054,7 @@ describe("ImapMonitor (idle path — connection guards)", () => {
   }
 
   it("a socket 'error' during IDLE (e.g. TLS ECONNRESET) does not crash the process and triggers a reconnect", async () => {
-    // Regression for the CrashLoopBackOff incident: ImapFlow is an
+    // The monitor must always attach an 'error' listener: ImapFlow is an
     // EventEmitter, and an emitted 'error' with no listener is re-thrown by
     // Node as an uncaught exception, taking down the whole gateway. This test
     // emits 'error' on the live client — which would itself throw here if the

@@ -1,11 +1,8 @@
 /**
  * A late click on an approval card gets an answer, not a shrug.
  *
- * Item 30 of the 2026-09-07 incident report: the operator clicked Run on three
- * prompts that had timed out twenty-nine minutes earlier, the gateway answered
- * `INVALID_REQUEST "unknown or expired approval id"`, and the chat showed
- * "Failed to submit approval". Nothing in that said which of the two things had
- * happened, so the agent went on to blame a policy change that never occurred.
+ * One answer for both cases, `INVALID_REQUEST "unknown or expired approval id"`,
+ * does not say which of the two things happened.
  *
  * The two cases are separate answers now: an id the gateway watched expire is
  * `approval_expired` carrying the instant the command was dropped, and an id

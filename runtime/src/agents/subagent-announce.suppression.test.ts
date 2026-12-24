@@ -3,7 +3,7 @@
  *
  * `runSubagentAnnounceFlow` treats every run-end as "the subagent's task
  * completed" and posts an announce to the parent. Two run-ends are not
- * completions, and each one produced a live incident:
+ * completions, and announcing either one is wrong:
  *
  *   - A worker that called `tools_load` ends its turn with NO_REPLY so the
  *     platform can re-fire with the freshly loaded tools attached. The parent

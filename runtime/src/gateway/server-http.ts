@@ -449,9 +449,8 @@ type GatewayRegistryLookup =
  * from "exists but is not callable right now" (#405).
  *
  * `resolveEndpoint` filters on enabled and expiry, so a disabled or expired
- * endpoint used to look identical to a name that never existed: the runtime
- * disowned it and the plugin answered `unknown_or_expired`. Every one of those
- * arrived as the same support ticket. Owning the name lets us say which it is.
+ * endpoint would look identical to a name that never existed: the runtime would
+ * disown it and the plugin answer `unknown_or_expired`. Owning the name lets us say which it is.
  *
  * Inactive rows are only claimed here for agent- and runtime-created endpoints,
  * the same scope the dispatch branch takes over. Config-source rows stay on the
@@ -1201,7 +1200,7 @@ export function createGatewayHttpServer(opts: {
     }
 
     try {
-      // Agent-made pages have a host of their own (1p-dev/arc#61), and that
+      // Agent-made pages have a host of their own, and that
       // host answers those pages and nothing else: never the UI, whose
       // storage holds the device's signing key, and never the API.
       if (isContentHostRequest(req)) {

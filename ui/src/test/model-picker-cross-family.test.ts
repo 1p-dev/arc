@@ -12,7 +12,7 @@ const SONNET_5 = { contextWindow: 1_000_000, tokenizerFamily: "anthropic-4.7+" }
 
 describe("getModelFitStatus across tokeniser families", () => {
   it("reports cross-family instead of too-small when the boundary is crossed", () => {
-    // The live incident, as the picker sees it: a thread sized on Sonnet 5
+    // As the picker sees it: a thread sized on Sonnet 5
     // looks far too big for Haiku's window, but Haiku counts it much smaller.
     expect(getModelFitStatus(HAIKU_4_5, 288_090, 1_000_000, "anthropic-4.7+")).toBe("cross-family");
   });

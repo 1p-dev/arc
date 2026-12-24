@@ -11,9 +11,8 @@ import { createAsyncLock, writeJsonAtomic } from "./json-files.js";
  *
  * It exists because the CPU posture ladder cannot otherwise be exercised on a
  * live runtime. Reaching the escalation thresholds needs demand well beyond
- * the cgroup quota, which starves the runtime's own cgroup -- and #223's
- * incident record shows where that ends: a process that "died uncleanly,
- * plausibly a probe kill under starvation". Proving the ladder works must not
+ * the cgroup quota, which starves the runtime's own cgroup and can
+ * end in a probe killing the process (#223). Proving the ladder works must not
  * risk the outage the ladder exists to prevent.
  *
  * SAFETY: the injected value joins the real reading with max(), never

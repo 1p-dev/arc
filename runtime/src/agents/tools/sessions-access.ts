@@ -215,10 +215,9 @@ function a2aDisabledMessage(action: SessionAccessAction): string {
   return "Agent-to-agent listing is disabled. Set tools.agentToAgent.enabled=true to allow cross-agent visibility.";
 }
 
-// Name the concrete missing side(s): a bare "denied by policy" sent a real
-// operator down the wrong fix (they added the TARGET agent to the allow list
-// when the REQUESTER was the blocked side, then restarted the runtime for
-// nothing -- 2026-07-10 incident).
+// Name the concrete missing side(s): a bare "denied by policy" sends an
+// operator down the wrong fix (adding the TARGET agent to the allow list when
+// the REQUESTER is the blocked side).
 export function a2aDeniedMessage(params: {
   action: SessionAccessAction;
   requesterAgentId: string;

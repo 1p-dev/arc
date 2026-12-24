@@ -69,10 +69,9 @@ export type DuplicateCallbackInfo = {
  *   previously delivered callback comes back as `"processed"`;
  * - a still-pending queue row returns `"duplicate"`.
  *
- * The 2026-08-13 data loss took the first path: the second completion matched
- * the 90 day receipt from the first and returned `"processed"`, which fell
- * through as success. Watching only for `"duplicate"` would have missed it
- * entirely, so this reports every non-`"queued"` status. `"dropped"` is handled
+ * On the first path a second completion matches the 90 day receipt from the
+ * first and returns `"processed"`, which must not pass as success. Watching only
+ * for `"duplicate"` would miss it entirely, so this reports every non-`"queued"` status. `"dropped"` is handled
  * as a retry before we get here.
  */
 export type DuplicateCallbackReporter = (info: DuplicateCallbackInfo) => void;

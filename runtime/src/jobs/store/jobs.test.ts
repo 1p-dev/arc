@@ -723,7 +723,7 @@ describe("a job's origin", () => {
 /**
  * A job a scheduled turn created keeps that turn's scheduled jobs for good, and
  * every later turn of its coordinator and workers carries them, whoever runs the
- * job later (`jobs/store/job-origin.ts`; the review of lane G, eddd3a0a5b, the
+ * job later (`jobs/store/job-origin.ts`; the review of lane G, the
  * orchestrator's follow-up: a coordinator the runtime re-ran had lost them).
  */
 describe("the scheduled jobs a job was created in", () => {

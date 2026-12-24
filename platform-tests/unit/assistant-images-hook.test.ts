@@ -345,9 +345,8 @@ describe("assistant-images before_message_write", () => {
   });
 
   it("pending media survives an earlier stash's expiry window (stale-timer regression)", () => {
-    // The 2026-07-10 mai incident: a timer armed by image N's toolResult fired
-    // between image N+1's caching and its assistant message, deleting the whole
-    // session entry. Re-stashing must cancel the previous timer.
+    // A timer armed by image N's toolResult can fire between image N+1's caching
+    // and its assistant message, deleting the whole session entry. Re-stashing must cancel the previous timer.
     const stagedA = stageFile("image-1---aaa.jpg");
     write(toolResultMsg([stagedA]));
 

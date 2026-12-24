@@ -286,8 +286,8 @@ export async function foldAttach(params: {
  * Verify-and-heal, not a blind no-op: an existing binding is CHECKED against
  * the system's current root before being trusted. A binding goes stale two
  * ways — the project was deleted externally, or the system's root moved while
- * the project kept indexing the abandoned dir (live incident: player-one-support-kb,
- * re-created after its agent existed so its home changed). Stale roots are
+ * the project kept indexing the abandoned dir (a system re-created
+ * after its agent existed gets a new home). Stale roots are
  * relocated, dead bindings are cleared and re-attached, half-bindings (slug or
  * id missing on the row) are repaired. Throws on real Fold failures (create /
  * relocate errors) — callers log; a failure leaves the memory fully usable,

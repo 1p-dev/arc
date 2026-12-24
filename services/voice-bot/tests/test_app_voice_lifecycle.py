@@ -654,11 +654,11 @@ class GatewaySessionOwnershipTests(unittest.IsolatedAsyncioTestCase):
     """A dropped call's cleanup must never end the gateway session a newer
     reconnect has already taken over for the same slot.
 
-    The live incident: call 1's browser socket dropped, its pipeline began a
-    delayed 12s gateway-session cleanup, the browser reconnected on the same
-    slot mid-window, and the stale cleanup ended the gateway session the
-    reconnect was about to use -- so the reconnect's ack 404'd and the call
-    reported `voice_session_expired`.
+    When call 1's browser socket drops, its pipeline begins a delayed 12s
+    gateway-session cleanup. If the browser reconnects on the same slot
+    mid-window, a stale cleanup would end the gateway session the reconnect is
+    about to use, so its ack would 404 and the call would report
+    `voice_session_expired`.
     """
 
     async def asyncSetUp(self):

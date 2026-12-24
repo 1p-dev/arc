@@ -7,8 +7,7 @@ import * as path from "path";
  * read-only bind mounts of shared workspaces into the jail -- needed
  * CAP_SYS_ADMIN the k8s pods don't have, and the fs-bridge never whitelisted
  * the mounts anyway, so jailed agents could not reach their knowledge base at
- * all (live incident: player-one-support-2, 2026-07-03; full analysis in
- * private-repo/1p/plans/sandbox-fixes/). Operator decision (2026-07-03):
+ * all. Operator decision (2026-07-03):
  * serve knowledge through HOST-SIDE tools instead of OS-level sharing. No
  * mounts, no ACL copies, no staleness (every read hits the live file), instant
  * revocation (drop the grant row / access flag).

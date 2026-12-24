@@ -32,8 +32,8 @@ export type FlowdownWorkflowReplacementResult =
  * stage whose reservation has been deleted. That worker cannot accept a build --
  * the seal check has no dispatch to match it against -- and the coordinator's
  * recovery ladder prefers steering an existing session over spawning a new one,
- * so it steers straight back into the refusal. A customer lost their one
- * authorised acceptance retry exactly this way (#458).
+ * so it steers straight back into the refusal and spends the one
+ * authorised acceptance retry (#458).
  */
 export async function retireClearedFlowdownStages(jobId: string, cleared: FlowdownCompileDispatch[]): Promise<void> {
   for (const stage of cleared) {

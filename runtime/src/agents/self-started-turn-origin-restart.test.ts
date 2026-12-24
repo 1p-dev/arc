@@ -288,7 +288,7 @@ describe("T-1209: timers, cron, and runtime notices keep owner origin across res
       releaseOp();
       await saveCronStore(cronStorePath, { version: 1, jobs: [timer1] });
 
-      // Step 2: Timer 1 fires and its callback turn schedules chained Timer 2 (exact shape of mai's 8c3f2212).
+      // Step 2: Timer 1 fires and its callback turn schedules chained Timer 2.
       await executeJobCore(makeCronState(), timer1);
       const t1Delivery = delivered.at(-1)!;
       expect(t1Delivery.origin).toBe("operator");

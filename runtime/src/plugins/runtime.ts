@@ -38,8 +38,8 @@ export function setActivePluginRegistry(registry: PluginRegistry, cacheKey?: str
   // registry any more (THE FLIP, deploy-76 fix): the runtime's own registrar
   // is the trusted identity, minted at process start
   // (plugin-instance.ts getCoreRegistrarIdentity; the gates default to it).
-  // Resolving from a loaded plugin id here is exactly what broke deploy 75 --
-  // no plugin carries the surface, so activation wiped the trusted slot.
+  // Resolving from a loaded plugin id here would wipe the trusted slot on
+  // activation, because no plugin carries the surface.
   state.registry = registry;
   setPluginGatewayMethodScopes(registry.gatewayMethodScopes);
   if (!state.httpRouteRegistryPinned) {

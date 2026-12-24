@@ -95,7 +95,7 @@ describe("timer tool", () => {
     );
   });
 
-  // The review of lane G (eddd3a0a5b), G2: a timer a scheduled turn sets is that turn's work too.
+  // The review of lane G, G2: a timer a scheduled turn sets is that turn's work too.
   it("stamps the jobs the turn setting it descends from as parentJobs", async () => {
     const callGatewayTool = vi.fn(async (method: string) =>
       method === "cron.add" ? { id: "timer-3", state: { nextRunAtMs: NOW + 60_000 } } : {},

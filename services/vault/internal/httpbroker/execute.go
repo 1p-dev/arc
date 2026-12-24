@@ -369,8 +369,8 @@ func (e *Executor) perform(
 	var clocks *streamClocks
 	timeout := time.Duration(validated.timeout) * time.Millisecond
 	if request.streamed() {
-		// Stream with a running count (#578). A whole-body buffer capped this
-		// lane at 16 MiB and rejected a customer's Drive uploads; the body now
+		// Stream with a running count (#578). A whole-body buffer would cap
+		// this lane and reject large Drive uploads; the body
 		// passes through without ever being held whole. The upload is bounded
 		// by progress, not by a wall clock: see streamClocks.
 		var cancel context.CancelFunc

@@ -1,7 +1,6 @@
 /**
  * Owner-candidate files a dead acquirer left beside a lock are removed, and
- * only those (#879). tenant-1a2b3c4e still carried one from the 2026-09-10 dead-pod
- * incident sixteen days later. A candidate goes only when nothing could still
+ * only those (#879). A candidate goes only when nothing could still
  * use it: not the lock's own record, older than the stale window, and its owner
  * provably dead by the proof reclaim already uses.
  */

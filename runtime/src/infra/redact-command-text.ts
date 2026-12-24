@@ -55,8 +55,8 @@ export const COMMAND_HASH_LENGTH = 8;
 
 /**
  * Vault references are not secrets -- they are the thing an agent is supposed
- * to pass around instead of a secret -- and the incident's own useful output
- * was one. Masking runs on the gaps between them, so a `KEY=vault:{...}`
+ * to pass around instead of a secret -- and a command's useful output
+ * can be one. Masking runs on the gaps between them, so a `KEY=vault:{...}`
  * assignment keeps its reference instead of being eaten by the env-assignment
  * pattern. Shape owner: `VAULT_COMMAND_REF_PATTERN` in
  * `runtime/src/vault/agent-exec-use.ts`; kept in step by the parity case in

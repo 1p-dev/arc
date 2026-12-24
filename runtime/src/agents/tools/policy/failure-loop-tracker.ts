@@ -8,10 +8,7 @@
  * once and frozen for every model call (Anthropic prompt cache). A warning
  * injected at prompt-build time therefore can never appear mid-loop. The only
  * thing that updates each iteration is the message history — i.e. the tool
- * result — so that is where the loop-break has to ride. (Live incident: a
- * `sysadmin` agent called an unloaded `process` tool 440x in a single run;
- * the prompt-build not-found warning could never fire because the run's
- * system prompt was fixed before the first failure. See
+ * result — so that is where the loop-break has to ride. (See
  * sessions/assistant-images-hooks.ts for the injection site.)
  *
  * Two failure shapes are tracked:

@@ -18,9 +18,8 @@ const livenessLog = createSubsystemLogger("gateway/liveness");
 /**
  * OOM-aware boot (#138 Phase 4): break the restart-amplification loop.
  *
- * The original incident: the kernel OOM-kills the container, the supervisor
- * respawns it, and boot auto-resume rebuilds the exact workload that caused
- * the kill — 26 restarts in 11 hours. This module decides ONCE, at the very
+ * The loop: the kernel OOM-kills the container, the supervisor respawns it,
+ * and boot auto-resume rebuilds the exact workload that caused the kill. This module decides ONCE, at the very
  * top of boot (before any auto-resume path runs and before the resource
  * monitor's first tick overwrites the evidence), whether the previous
  * lifetime probably died of memory pressure, and if so holds background

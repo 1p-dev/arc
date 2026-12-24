@@ -137,7 +137,7 @@ export const TOOL_SUCCESS_AFTER_FAILURE_HINT =
  * channel. Classifying it exploratory here suppresses the redundant
  * save-the-lesson ceremony that otherwise fired on every iteration of a
  * not-found loop (it both wasted Opus turns and competed with the real STOP
- * message). See the 440x `process`-not-found incident. The regex shape lives in
+ * message). The regex shape lives in
  * the runtime's not-found.ts (TOOL_NOT_FOUND_MESSAGE_REGEX), imported from its
  * owner rather than through the plugin-sdk seam -- a runtime module reading a
  * seam carries the seam's whole graph (chunk 22 measured +19 modules on two

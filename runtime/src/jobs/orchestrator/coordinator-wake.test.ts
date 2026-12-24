@@ -212,7 +212,7 @@ describe("wakeCoordinatorForTaskEvent", () => {
     expect(record.replyTo).toEqual(["spawn-key-1"]);
   });
 
-  // The review of lane G (eddd3a0a5b), G3: the wake stamped the worker's report origin alone, so a coordinator turn a
+  // The review of lane G, G3: the wake stamped the worker's report origin alone, so a coordinator turn a
   // scheduled job's worker woke lost the job a coding harness's door judges.
   it("carries the scheduled jobs of the worker's report beside its origin", async () => {
     const { holdRunTurnOrigin, resetRunTurnOriginsForTest } = await import("../../agents/turn-origin.js");

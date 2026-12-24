@@ -17,8 +17,7 @@
 // `job_provide_input`, which records the answer, clears pendingReview, and arms
 // a resume so a fresh coordinator run picks up carrying the decision.
 //
-// See private-repo/1p/plans/coordinator-stability/PLAN.md for the incident that motivated
-// this (compiles parking invisibly on contact-list:team / contact-list:finance).
+// Without it a compile that needs a decision parks where nobody sees it.
 
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";

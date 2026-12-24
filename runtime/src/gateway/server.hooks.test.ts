@@ -732,8 +732,7 @@ describe("gateway server hooks", () => {
 
     // #405, second half: a disabled or expired endpoint resolved to nothing, so the
     // runtime disowned it and the caller read the plugin's unknown_or_expired --
-    // identical to a name that never existed. Every one of those arrived as the same
-    // support ticket, so the two cases now answer differently.
+    // identical to a name that never existed. The two cases answer differently.
     test("says an endpoint is disabled rather than unknown", async () => {
       await withRegistry(async () => {
         testState.hooksConfig = { enabled: true, token: HOOK_TOKEN };
