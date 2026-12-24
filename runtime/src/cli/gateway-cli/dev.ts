@@ -5,7 +5,7 @@ import { resolveWorkspaceTemplateDir } from "../../agents/workspace-templates.js
 import { resolveDefaultAgentWorkspaceDir } from "../../agents/workspace.js";
 import { handleReset } from "../../commands/onboard-helpers.js";
 import { readAgentEntryFile } from "../../config/agent-files.js";
-import { createConfigIO, writeConfigFile } from "../../config/config.js";
+import { createConfigIO, type PlayerOneConfig, writeConfigFile } from "../../config/config.js";
 import { ensureAgentCard } from "../../flowdown/runtime/agent-card.js";
 import { DEFAULT_AGENT_ID } from "../../routing/session-key.js";
 import { defaultRuntime } from "../../runtime.js";
@@ -87,10 +87,12 @@ export async function ensureDevGatewayConfig(opts: { reset?: boolean }) {
     return;
   }
 
-  // A reset keeps the files of the agents that were there. The earlier dev agent stays with its chats, and is no longer
-  // the default: of two, the first by id would be.
+  // A reset keeps the files of the agents that were there, and the writer takes a config beside them only with the
+  // baseline of a read.
+  const { writeOptions } = await io.readConfigFileSnapshotForWrite();
+  // The earlier dev agent stays with its chats, and is no longer the default: of two, the first by id would be.
   const earlier = readAgentEntryFile(EARLIER_DEV_AGENT_ID);
-  await writeConfigFile({
+  const config: PlayerOneConfig = {
     gateway: {
       mode: "local",
       bind: "loopback",
@@ -113,7 +115,8 @@ export async function ensureDevGatewayConfig(opts: { reset?: boolean }) {
         ...(earlier ? [{ ...earlier, default: false }] : []),
       ],
     },
-  });
+  };
+  await writeConfigFile(config, writeOptions);
   await ensureDevWorkspace(workspace);
   ensureAgentCard({ agentId: DEFAULT_AGENT_ID, name: DEV_IDENTITY_NAME, emoji: DEV_IDENTITY_EMOJI });
   defaultRuntime.log(`Dev config ready: ${shortenHomePath(configPath)}`);

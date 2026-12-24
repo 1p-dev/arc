@@ -25,13 +25,18 @@ function forgetConfig(): void {
   clearConfigSnapshotCache();
 }
 
-/** The agent an earlier build's dev start made, with a chat of its own. */
+function writeAgent(agent: { id: string } & Record<string, unknown>): void {
+  fs.mkdirSync(path.dirname(agentFile(agent.id)), { recursive: true });
+  fs.writeFileSync(agentFile(agent.id), JSON.stringify({ schemaVersion: AGENT_FILE_SCHEMA_VERSION, agent }));
+}
+
+/** The agents an earlier build's dev start left: its own, with a chat, and one every start adds. */
 function earlierDevAgent(): { chat: string } {
-  const agent = { id: "dev", default: true, workspace: path.join(root, "own"), skills: ["web-tools"] };
+  writeAgent({ id: "dev", default: true, workspace: path.join(root, "own"), skills: ["web-tools"] });
+  writeAgent({ id: "claude", workspace: path.join(root, "claude") });
   const chat = path.join(root, "agents", "dev", "sessions", "chat.jsonl");
   fs.mkdirSync(path.dirname(chat), { recursive: true });
   fs.writeFileSync(chat, "a chat\n");
-  fs.writeFileSync(agentFile("dev"), JSON.stringify({ schemaVersion: AGENT_FILE_SCHEMA_VERSION, agent }));
   return { chat };
 }
 
@@ -77,7 +82,10 @@ describe("a dev start", () => {
     const { chat } = earlierDevAgent();
     await ensureDevGatewayConfig({ reset: true });
     forgetConfig();
-    expect(resolveDefaultAgentId(loadConfig())).toBe("main");
+    const cfg = loadConfig();
+    expect(cfg.agents?.list?.map((agent) => agent.id)).toEqual(["claude", "dev", "main"]);
+    expect(resolveDefaultAgentId(cfg)).toBe("main");
+    expect(resolveAgentName(cfg, "main")).toBe("C3-PO");
     expect(readAgentEntryFile("dev")).toMatchObject({
       default: false,
       workspace: path.join(root, "own"),
