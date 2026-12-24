@@ -431,6 +431,14 @@ describe("/export-session channel and workspace path handling", () => {
     const tildeReply = await buildExportSessionReply(baseExportParams("/export ~/export-test.html"));
     expect(tildeReply.text).toContain("inside the chat workspace");
 
+    const tildeUserReply = await buildExportSessionReply(baseExportParams("/export ~other/export-test.html"));
+    expect(tildeUserReply.text).toContain("inside the chat workspace");
+
+    for (const rootCandidate of [".", "./", "exports/..", workspaceDir]) {
+      const rootReply = await buildExportSessionReply(baseExportParams(`/export ${rootCandidate}`));
+      expect(rootReply.text).toContain("inside the chat workspace");
+    }
+
     const linkDir = path.join(workspaceDir, "link-out");
     fs.symlinkSync(outsideDir, linkDir);
     const symlinkDirReply = await buildExportSessionReply(baseExportParams("/export link-out/out.html"));
@@ -448,5 +456,10 @@ describe("/export-session channel and workspace path handling", () => {
     const validReply = await buildExportSessionReply(baseExportParams("/export exports/session.html"));
     expect(validReply.text).toContain("Session exported");
     expect(fs.existsSync(path.join(workspaceDir, "exports", "session.html"))).toBe(true);
+
+    const absInsideTarget = path.join(workspaceDir, "exports", "abs-session.html");
+    const absInsideReply = await buildExportSessionReply(baseExportParams(`/export ${absInsideTarget}`));
+    expect(absInsideReply.text).toContain("Session exported");
+    expect(fs.existsSync(absInsideTarget)).toBe(true);
   });
 });

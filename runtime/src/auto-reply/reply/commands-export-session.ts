@@ -6,6 +6,7 @@ import type {
   SessionHeader,
 } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
+import { relativeWithin } from "../../canon/paths.js";
 import {
   resolveDefaultSessionStorePath,
   resolveSessionFilePath,
@@ -119,14 +120,6 @@ function parseExportArgs(commandBodyNormalized: string): { outputPath?: string }
 const EXPORT_OUTSIDE_WORKSPACE_REPLY =
   "❌ Export path must stay inside the chat workspace. Use a relative path (for example `/export session.html`) or omit the path.";
 
-function relativePathInsideRoot(root: string, candidate: string): string | null {
-  const rel = path.relative(root, candidate);
-  if (!rel || rel === "." || rel === ".." || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) {
-    return null;
-  }
-  return rel;
-}
-
 function resolveWorkspaceExportRelativePath(workspaceRoot: string, requestedPath: string): string | null {
   if (!requestedPath || requestedPath.includes("\0")) {
     return null;
@@ -141,19 +134,8 @@ function resolveWorkspaceExportRelativePath(workspaceRoot: string, requestedPath
   }
   const expanded = expandHomePrefix(requestedPath);
   const candidate = path.isAbsolute(expanded) ? path.resolve(expanded) : path.resolve(workspaceRoot, expanded);
-  const directRel = relativePathInsideRoot(workspaceRoot, candidate);
-  if (directRel) {
-    return directRel;
-  }
-  if (fs.existsSync(workspaceRoot)) {
-    try {
-      const workspaceReal = fs.realpathSync(workspaceRoot);
-      return relativePathInsideRoot(workspaceReal, candidate);
-    } catch {
-      return null;
-    }
-  }
-  return null;
+  const rel = relativeWithin(workspaceRoot, candidate);
+  return rel ? rel : null;
 }
 
 export async function buildExportSessionReply(params: HandleCommandsParams): Promise<ReplyPayload> {
