@@ -20,9 +20,9 @@ code. A name with no curated meaning gets a blank cell rather than a guess.
 
 Two filters are applied on the way out, per the documentation rules:
 
-  - a variable whose name carries an AI provider that may not be named is
-     dropped (DROP_NAME_RE), and so is a row whose only read site is a file
-     whose path carries that name (DROP_PATH_RE);
+  - a variable whose name carries ANTHROPIC or CLAUDE is left off the page
+     (DROP_NAME_RE), and so is a row whose only read site is a file whose path
+     carries either name (DROP_PATH_RE);
   - no value is ever printed: only names, curated meanings and defaults that
      are literals in the source.
 

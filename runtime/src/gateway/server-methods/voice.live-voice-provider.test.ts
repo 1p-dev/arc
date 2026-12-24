@@ -445,8 +445,7 @@ describe("the call-start line", () => {
     });
   });
 
-  // ARC, 2026-11-16: xAI refused both sockets of a call on mai with a 403, and no line said which of its two accounts
-  // the call ran on.
+  // A refused call has to be traceable to an account, so the line names the one each direction runs on.
   it("names the account each direction runs on, never its key", async () => {
     getAgentVoiceConfig.mockReturnValue({ ttsProvider: "xai", sttProvider: "xai", ttsVoiceId: "eve" });
     resolveVoiceCallConnections.mockResolvedValue({
