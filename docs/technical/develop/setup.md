@@ -112,6 +112,8 @@ Player One works with a wide range of providers and which one you connect is you
 
 Expected result: the chat opens, and a first message gets a reply.
 
+Searching memory by meaning needs its own setup: see [Search](../operate/search.md).
+
 ## The container route
 
 If you want the whole stack rather than a checkout to edit, use Docker Compose: [Self-hosting](../operate/self-hosting.md) brings up the runtime with the vault broker, the web UI, Traefik, the search indexer, and Fold with Qdrant from one file in `deploy/`, and adds the voice bot as an optional profile. That is the route for anything you intend to keep.
