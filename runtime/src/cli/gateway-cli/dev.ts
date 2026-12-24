@@ -4,8 +4,10 @@ import path from "node:path";
 import { resolveWorkspaceTemplateDir } from "../../agents/workspace-templates.js";
 import { resolveDefaultAgentWorkspaceDir } from "../../agents/workspace.js";
 import { handleReset } from "../../commands/onboard-helpers.js";
+import { readAgentEntryFile } from "../../config/agent-files.js";
 import { createConfigIO, writeConfigFile } from "../../config/config.js";
 import { ensureAgentCard } from "../../flowdown/runtime/agent-card.js";
+import { DEFAULT_AGENT_ID } from "../../routing/session-key.js";
 import { defaultRuntime } from "../../runtime.js";
 import { resolveUserPath, shortenHomePath } from "../../utils.js";
 
@@ -13,6 +15,8 @@ const DEV_IDENTITY_NAME = "C3-PO";
 const DEV_IDENTITY_THEME = "protocol droid";
 const DEV_IDENTITY_EMOJI = "🤖";
 const DEV_AGENT_WORKSPACE_SUFFIX = "dev";
+/** The id an earlier build registered the dev agent under. */
+const EARLIER_DEV_AGENT_ID = "dev";
 
 async function loadDevTemplate(name: string, fallback: string): Promise<string> {
   try {
@@ -83,6 +87,9 @@ export async function ensureDevGatewayConfig(opts: { reset?: boolean }) {
     return;
   }
 
+  // A reset keeps the files of the agents that were there. The earlier dev agent stays with its chats, and is no longer
+  // the default: of two, the first by id would be.
+  const earlier = readAgentEntryFile(EARLIER_DEV_AGENT_ID);
   await writeConfigFile({
     gateway: {
       mode: "local",
@@ -95,18 +102,20 @@ export async function ensureDevGatewayConfig(opts: { reset?: boolean }) {
       },
       list: [
         {
-          id: "dev",
+          // The web page opens a new chat with the agent of this id.
+          id: DEFAULT_AGENT_ID,
           default: true,
           workspace,
           identity: {
             theme: DEV_IDENTITY_THEME,
           },
         },
+        ...(earlier ? [{ ...earlier, default: false }] : []),
       ],
     },
   });
   await ensureDevWorkspace(workspace);
-  ensureAgentCard({ agentId: "dev", name: DEV_IDENTITY_NAME, emoji: DEV_IDENTITY_EMOJI });
+  ensureAgentCard({ agentId: DEFAULT_AGENT_ID, name: DEV_IDENTITY_NAME, emoji: DEV_IDENTITY_EMOJI });
   defaultRuntime.log(`Dev config ready: ${shortenHomePath(configPath)}`);
   defaultRuntime.log(`Dev workspace ready: ${shortenHomePath(resolveUserPath(workspace))}`);
 }
