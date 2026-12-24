@@ -6,9 +6,7 @@ It is the base SDK only. There is no user interface.
 
 ## Install
 
-```sh
-npm install @1p-dev/web-sdk
-```
+It isn't published to npm yet. To use it, build it from this folder.
 
 ## Example
 

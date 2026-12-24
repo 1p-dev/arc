@@ -1,5 +1,7 @@
 # Contributing to Player One
 
+**For the first few days:** issues and pull requests are not open yet; they open shortly. A security problem can be reported now, as [SECURITY.md](SECURITY.md) describes.
+
 Thank you for considering it. This page is the short version. [Conventions and contributing](docs/technical/develop/contributing.md) carries the full procedure, the conventions table and the guards that exist because breaking one of them took a running installation down; read it before your first change.
 
 ## Where to talk
