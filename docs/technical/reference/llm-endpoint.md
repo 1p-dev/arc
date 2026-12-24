@@ -44,7 +44,7 @@ The token is the literal prefix `ek_` followed by 32 random bytes in base64url, 
 
 The installation's shared credential is refused here by construction (`allowGatewayAuth: false`), so a valid runtime token gets a 401 and only a scoped key works. Lookup fails closed: an unknown, wrong-prefix, revoked or expired token, or any storage error, is a 401.
 
-Failed authentications are counted per client IP under a scope of their own, ten in a minute before a five minute lockout, with loopback exempt. A lockout answers 429 with `Retry-After` in seconds. A successful authentication resets the counter.
+Rate limiting for failed authentications on this endpoint is off by default and applies when `gateway.auth.rateLimit` is configured, counting attempts per client IP under a scope of their own (defaulting to ten in a minute before a five-minute lockout, with loopback exempt). When active, a lockout answers 429 with `Retry-After` in seconds and a successful authentication resets the counter.
 
 After the key is accepted, a request carrying any header beginning `x-player-one-` is rejected with 400. Those are internal routing headers and are never accepted from outside.
 
@@ -274,7 +274,7 @@ A failure after the stream has started cannot change the status code, so it is d
 | Image types | `image/jpeg`, `image/png`, `image/gif`, `image/webp`, `image/heic`, `image/heif` | Fixed in the endpoint |
 | Function tool name | 1 to 128 characters of `A-Za-z0-9_-` | Fixed in the endpoint |
 | Choices per request | 1 | Fixed in the endpoint |
-| Failed authentications | 10 per minute per client IP, then a 5 minute lockout | Runtime auth rate limiter |
+| Failed authentications | Off by default; when `gateway.auth.rateLimit` is configured, defaults to 10 per minute per client IP then a 5-minute lockout | Runtime auth rate limiter |
 
 The image caps are counted across the whole request, not per message.
 

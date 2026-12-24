@@ -291,7 +291,7 @@ How the runtime finds the search, voice, memory and flow components.
 | `FLOWDOWN_BACKBONES_DIR` | Directory holding the flow backbones. | the bundled directory | `runtime/src/flowdown/runtime/artifact-runner.ts` |
 | `FLOWDOWN_CLI_PATH` | Path to the flow runtime CLI. | the bundled CLI | `runtime/src/flowdown/runtime/artifact-runner.ts` |
 | `FLOWDOWN_CONDUCTOR_SPAWN` | Run a flow through the conductor rather than in process. | off | `runtime/src/gateway/player-one-registrations/runtime/flowRunsTool.ts` |
-| `FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS` | Stop a flow sending anything outside the installation. Used when exercising a flow. | off | `runtime/src/channels/runtime-channel-send.ts` |
+| `FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS` | Stop a flow sending channel messages and questions to people. Used when exercising a flow. | off | `runtime/src/channels/runtime-channel-send.ts` |
 | `FLOWDOWN_DRY_RUN` | Plan a flow without running its steps. | off | `runtime/src/flowdown/runtime/artifact-runner.ts` |
 | `FLOWDOWN_LINT_PROMPT_PATH` | Prompt file used by the flow linter. | the bundled prompt | `runtime/src/flowdown/lib/pass2.ts` |
 | `FLOWDOWN_RUNTIME_JS_DIR` | Directory holding the compiled flow runtime. | the bundled directory | `runtime/src/flowdown/runtime/artifact-runner.ts` |
@@ -311,7 +311,7 @@ How the runtime finds the search, voice, memory and flow components.
 | `PLAYER_ONE_APNS_RELAY_BASE_URL` | Push relay endpoint. |  | `runtime/src/infra/push-apns.relay.ts` |
 | `PLAYER_ONE_APNS_RELAY_TIMEOUT_MS` | Push relay request timeout. | from config | `runtime/src/infra/push-apns.relay.ts` |
 | `PLAYER_ONE_APNS_TEAM_ID` | Push notification team id. |  | `runtime/src/infra/push-apns.ts` |
-| `PLAYER_ONE_EXTRA_PROXY_HOSTS` | Comma-separated additional HTTPS hostnames allowed for Player One provider and trial proxies beside the built-in `providers.1p.dev`. Strict hostnames only (optional `:443`; no IP literals, wildcards, schemes, paths or userinfo); invalid entries are ignored with one warning line. Host-only (`isOutboundTrustEnvVarName`): refused in config `env.vars`, skill env and the state dir's `.env`. | unset (`providers.1p.dev` only) | `runtime/src/agents/providers/player-one-proxy-hosts.ts` |
+| `PLAYER_ONE_EXTRA_PROXY_HOSTS` | Comma-separated additional HTTPS hostnames allowed for Player One provider and trial proxies beside the built-in `providers.1p.dev`. Strict hostnames only (optional `:443`; no IP literals, wildcards, schemes, paths or userinfo); invalid entries are ignored with one warning line. Refused in config `env.vars` and skill env (`isOutboundTrustEnvVarName`); set in the host environment or the protected state directory `.env`. | unset (`providers.1p.dev` only) | `runtime/src/agents/providers/player-one-proxy-hosts.ts` |
 | `PLAYER_ONE_FCM_RELAY_ALLOW_HTTP` | Allow an unencrypted relay endpoint for Android notifications, on loopback only. | off | `runtime/src/infra/push-fcm.relay.ts` |
 | `PLAYER_ONE_FCM_RELAY_BASE_URL` | Relay endpoint for Android notifications. | from config | `runtime/src/infra/push-fcm.relay.ts` |
 | `PLAYER_ONE_FCM_RELAY_TIMEOUT_MS` | Android notification relay request timeout. | from config | `runtime/src/infra/push-fcm.relay.ts` |
@@ -515,7 +515,7 @@ The registry in `runtime/src/vault/migration/integration-env.ts` maps a credenti
 | `TWILIO_AUTH_TOKEN` | `voice-call` | `plugins.entries.voice-call.config.twilio.authToken` |
 | `ZALO_BOT_TOKEN` | `zalo` | `channels.zalo.botToken` |
 
-A sandboxed agent does not see these. `runtime/src/agents/sandbox/sanitize-env-vars.ts` blocks the names it lists plus anything ending in `API_KEY`, `TOKEN`, `PASSWORD`, `PRIVATE_KEY` or `SECRET`, and lets only a short allow list through.
+A sandboxed agent does not see these. `runtime/src/agents/sandbox/sanitize-env-vars.ts` blocks the names it lists plus anything ending in `API_KEY`, `TOKEN`, `PASSWORD`, `PRIVATE_KEY` or `SECRET`, as well as values containing NUL bytes. An optional `strictMode` restricts pass-through to a short allow list (`LANG`, `LC_*`, `PATH`, `HOME`, `USER`, `SHELL`, `TERM`, `TZ`, `NODE_ENV`); default callers use the block list.
 
 A separate policy protects the process itself rather than its credentials. `runtime/src/infra/host-env-security.ts` reads `runtime/src/infra/host-env-security-policy.json` and refuses 30 names that change how a process loads code (`NODE_OPTIONS`, `PYTHONPATH`, `BASH_ENV` and the like), the prefixes `LD_`, `DYLD_` and `BASH_FUNC_`, and a further 42 names plus the `GIT_CONFIG_` and `NPM_CONFIG_` prefixes when they arrive as an override. That is why `.env` in the state directory cannot smuggle one into a service definition.
 

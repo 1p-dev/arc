@@ -23,10 +23,10 @@ Nothing else is needed to reach a first chat from source. A complete installatio
 
 ```bash
 git clone https://github.com/1p-dev/arc.git
-cd 1p
+cd arc
 ```
 
-Expected result: a tree with `runtime/`, `ui/`, `services/`, `ops/`, `plugin/` and `scripts/` at the top. There is no `package.json` at the root, so the two installs below are separate and neither is run from here.
+Expected result: a tree with `runtime/`, `ui/`, `services/`, `ops/`, `deploy/` and `scripts/` at the top. There is no `package.json` at the root, so the two installs below are separate and neither is run from here.
 
 ## 2. Select the pinned Node version
 
@@ -46,7 +46,7 @@ Expected result: `node --version` prints the version in `.nvmrc`.
 
 `runtime/` is a pnpm workspace covering itself and `extensions/*` (`runtime/pnpm-workspace.yaml`) on a hoisted node linker (`runtime/.npmrc`), and its `postinstall` applies the patches listed in `runtime/package.json`.
 
-There is no separate plugin build step. The plugin package has been retired into the runtime; `plugin/` now holds only container pre-flight scripts and the sandbox shell scripts the image copies.
+There is no separate plugin build step. The plugin package has been retired into the runtime.
 
 Expected result: both installs finish, leaving a `node_modules` tree in each directory.
 
@@ -112,7 +112,7 @@ Expected result: the chat opens, and a first message gets a reply.
 
 ## The container route
 
-If you want the whole stack rather than a checkout to edit, use Docker Compose: [Self-hosting](../operate/self-hosting.md) brings up the runtime with the vault broker, the web UI, Traefik, the search indexer, and Fold with Qdrant from one file in `deploy/`, and adds Fold and the voice bot as optional profiles. That is the route for anything you intend to keep.
+If you want the whole stack rather than a checkout to edit, use Docker Compose: [Self-hosting](../operate/self-hosting.md) brings up the runtime with the vault broker, the web UI, Traefik, the search indexer, and Fold with Qdrant from one file in `deploy/`, and adds the voice bot as an optional profile. That is the route for anything you intend to keep.
 
 ## The other components
 
@@ -120,7 +120,7 @@ If you want the whole stack rather than a checkout to edit, use Docker Compose: 
 |---|---|---|
 | Voice | `services/voice-bot` | A Python service the runtime connects out to. Voice is hidden in the UI when it is not configured. See [Voice](../subsystems/voice.md) |
 | Vault broker | `services/vault` | A Go secrets broker, installed on systemd hosts by `scripts/install-player-one-vault.sh`. See [Vault](../subsystems/vault.md) |
-| Search stack | `services/search-indexer`, with optional Fold and Qdrant | Compose services in `deploy/docker-compose.yml`. See [Fold, full-text search and context search](../memory/search.md) and [Search deployment](../operate/search.md) |
+| Search stack | `services/search-indexer`, with Fold and Qdrant | Compose services in `deploy/docker-compose.yml`. See [Fold, full-text search and context search](../memory/search.md) and [Search deployment](../operate/search.md) |
 
 A complete installation runs all of them. The runtime starts without one and the feature it backs then reports itself unconfigured, which is an incomplete installation rather than a supported mode.
 

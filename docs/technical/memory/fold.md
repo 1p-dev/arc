@@ -12,7 +12,7 @@ Fold is written in Rust and keeps its vectors in Qdrant. It is deployed as two c
 
 Content is organised into projects, each with a slug, an immutable id, a root path and include and exclude patterns. Files are split by tree-sitter semantic chunking, which understands the structure of source code in more than twenty-five languages and of prose, so a chunk is a function, a section or a paragraph rather than a fixed window of characters. Each chunk is summarised and embedded, and each file gets a whole-file summary as well, which is why a hit carries a summary as its content and a path and line range for what to read next.
 
-Fold needs a language model for summaries and an embedding model for vectors. In a Player One deployment it takes both from the runtime's own OpenAI-compatible endpoint, so indexing runs on the installation's connected accounts rather than a second set of keys; on its own it supports several providers with priority fallback. Indexing runs as background jobs, and a git repository can be auto-indexed from a webhook on push.
+Fold needs a language model for summaries and an embedding model for vectors. In the shipped stack the summaries go through the runtime's own OpenAI-compatible endpoint, so they run on the installation's connected accounts, and the vectors come from the one embedding provider set in `.env` (Google Gemini, OpenRouter or your own Ollama), which is sent the text to embed; on its own it supports several providers with priority fallback. Indexing runs as background jobs, and a git repository can be auto-indexed from a webhook on push.
 
 ## Proto-holographic recall
 

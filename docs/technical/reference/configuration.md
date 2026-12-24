@@ -1152,11 +1152,11 @@ The update channel and the checks that run at startup.
 |---|---|---|---|---|
 | `update.auto` | object |  |  | restart |
 | `update.auto.betaCheckIntervalHours` | number | `1` | How often beta-channel checks run in hours. | restart |
-| `update.auto.enabled` | boolean | `false` | Enable background auto-update for package installs. | restart |
+| `update.auto.enabled` | boolean | `false` | Has no effect: Arc updates by image tag. | restart |
 | `update.auto.stableDelayHours` | number | `6` | Minimum delay before stable-channel auto-apply starts. | restart |
 | `update.auto.stableJitterHours` | number | `12` | Extra stable-channel rollout spread window in hours. | restart |
 | `update.channel` | `stable` \| `beta` \| `dev` |  | Update channel for git + npm installs ("stable", "beta", or "dev"). | restart |
-| `update.checkOnStart` | boolean | `true` | Check for npm updates when the runtime starts. | restart |
+| `update.checkOnStart` | boolean | `true` | Has no effect: Arc updates by image tag and asks the npm registry for no versions. | restart |
 
 ## web
 

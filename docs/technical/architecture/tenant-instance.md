@@ -29,7 +29,7 @@ Paths below are relative to the state directory. The third column names the func
 | `providers.db` | Connected provider accounts and their operator state | `runtime/src/agents/providers/store.ts` |
 | `routing.db` | The model routing order | `runtime/src/agents/routing/store.ts` |
 | `team-chat.db` | Team chat threads | `runtime/src/agents/team-chat/thread-store.ts` |
-| `journal.db` | The arc journal: the newest 50,000 entries of what sessions did | `resolveJournalDbFilePath` |
+| `journal.db` | The arc journal: the newest 100,000 entries of what sessions did | `resolveJournalDbFilePath` |
 | `resource-monitor/history.db` | The machine readings behind Admin > Resources (`/admin/resources`) | `runtime/src/infra/resource-store.ts` |
 | `agents/<agentId>/` | Per-agent registration, auth profiles, transcripts and per-agent indexes | `resolvePlayerOneAgentDir` |
 | `credentials/` | Channel credentials and the OAuth store | `resolveCredentialLayout`, `resolveOAuthDir` |
@@ -76,7 +76,7 @@ The runtime reports ready only when its boot is done. `/health`, which the image
 | Class | What | If it is lost |
 |---|---|---|
 | Tenant data | The config file, every `.db` under the state directory, `agents/`, `credentials/`, the vault and its key ring, `identity/`, `workspaces/`, `custom-skills/` | Gone. Nothing recreates it, and the vault database cannot be opened without its key ring. |
-| Derived, rebuilt in place | The search indexer database, the Fold index and its vector store | Rebuilt by reindexing. The cost is time. The retired per-agent memory index files under `<state>/memory/` stay on disk, read by nothing. |
+| Derived, rebuilt in place | The search indexer database and Fold's vector store | The search indexer rebuilds by itself, at the cost of time. The vectors are rebuilt from the summaries in Fold's own database, at the cost of embedding calls. Fold's database (`fold.db`) is not in this class: it also holds project registrations and memories with no file behind them, and making its summaries again spends model tokens. The retired per-agent memory index files under `<state>/memory/` stay on disk, read by nothing. |
 | Written afresh at every boot | `skills/`, `skill-data/` and `skills-<role>/` under the config home | Restored from the shipped assets at the next start. Edits made there do not survive, which is why agent-written skills live in `custom-skills/`. |
 | Cache | The package-manager caches under `tools/`, browser caches inside a managed profile | Refetched on next use. |
 | Retention-managed | `config-backups/`, rotated logs, `.trash/` | Already superseded or already deleted. Keep the newest few backups regardless of age. A database's copies before a migration (`<database>.pre-v<N>-<time>`) are rotated by the store that took them, three each, and are best left to it: the first copy for a schema is the one that holds the database as the older build left it ([Copies before a schema migration](../subsystems/backup-restore.md#copies-before-a-schema-migration)). |
@@ -87,7 +87,7 @@ Two traps sit in that table. Most of `tools/` is installed software rather than 
 
 `1p backup create` writes one timestamped archive covering the state directory, the active config file, every credential root and the workspaces. `--dry-run` prints the plan without writing, `--only-config` narrows it to the config file, `--no-include-workspace` leaves the workspaces out, and `--verify` validates the archive it just wrote.
 
-That is a machine-level copy. Admin > Backups (`/admin/backups`) is the other kind: it exports a project's agents, workspaces, Memory Spaces, flows, jobs, scheduled tasks and contacts as a portable archive for import elsewhere. Chat history does not travel that way, and connected accounts never do.
+That is a machine-level copy. Admin > Backups (`/admin/backups`) is the other kind: it exports the whole instance, or chosen agents, workspaces, Memory Spaces, flows, jobs, scheduled tasks, contacts and chats, as a portable archive for import elsewhere (make a backup there first: [Before an import](../subsystems/backup-restore.md#before-an-import)). A full backup includes chats; in a project export they are off unless ticked. Credentials are left out or redacted unless the operator includes secrets, which needs a passphrase ([Backup and restore](../subsystems/backup-restore.md)).
 
 Three practical rules follow from the layout. Copy each `.db` with its `-wal` and `-shm` sidecars, or stop the runtime first, because a database copied without its write-ahead log is a database missing its most recent writes. Move both roots or neither, since external systems hold absolute paths into an existing tree. And check for files sitting where the layout says nothing should be before you conclude a tree is complete: `1p doctor` is otherwise disabled, but it still lists stray state files, and the usual finding is a database written into the wrong root by something that resolved its own path.
 

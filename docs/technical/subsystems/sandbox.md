@@ -12,7 +12,7 @@ The word covers three unrelated subsystems.
 |---|---|---|
 | Agent sandbox (the jail) | the per-agent `sandbox` block in `1p.json`, code under `runtime/src/agents/sandbox/` | Isolation for a customer-facing agent. The subject of this page. |
 | Exec sandbox | the same config block's `backend`, `docker` and `browser` settings | Where a trusted agent's shell commands run: a Docker container from `runtime/Dockerfile.sandbox`, a shared image from `Dockerfile.sandbox-common`, or the browser image from `Dockerfile.sandbox-browser`. |
-| Job sandbox | `runtime/src/orchestration/sandbox-constraints.ts` | The `team.config.sandbox` block on a job: the uid a task worker's commands run as, and the prompt text describing its cage. |
+| Job sandbox | `runtime/src/orchestration/sandbox-constraints.ts` | The `team.config.sandbox` block on a job: prompt guidance describing the intended cage and exec-wrapper prefix for task workers (OS-level isolation is provided by the agent sandbox or exec sandbox). |
 
 A jailed agent touches neither of the other two: it has no shell tool and cannot join a job.
 
@@ -24,7 +24,7 @@ Provisioning is done by `runtime/scripts/sandbox-agent.sh`, installed at `/usr/l
 - A home directory owned by root (mode 750, the agent's group) and a workspace inside it owned by the agent at mode 700. No other agent's uid can enter either, and the agent itself can write only in its workspace (see below).
 - An SSH keypair, an `/etc/ssh/authorized_keys` entry, and a per-agent sshd drop-in denying X11, TCP, agent and tunnel forwarding and both password paths. The container image adds `50-sandbox.conf`, which binds sshd to `127.0.0.1` and sets `PermitRootLogin no`.
 
-The runtime reaches the agent's user over that loopback SSH connection. The config entry written by `runtime/src/agents/registry/create.ts` is `{ mode: "all", scope: "agent", backend: "ssh", workspaceAccess: "rw", ssh: { target, identityFile, workspaceRoot, strictHostKeyChecking: false } }`, with `subagents.allowAgents` set to the empty list and tools pinned to the `support` group. The runtime's own user holds the secrets and the source at mode 700, so an attacker who got from the model to a shell inside the agent's uid still could not read them.
+The runtime reaches the agent's user over that loopback SSH connection. The config entry written by `runtime/src/agents/registry/create.ts` is `{ mode: "all", scope: "agent", backend: "ssh", workspaceAccess: "rw", ssh: { target, identityFile, workspaceRoot, strictHostKeyChecking: false } }`, with `subagents.allowAgents` set to the empty list and tools pinned to the `support` group. The runtime's own user holds its home directory and vault key directory at mode 700, and the vault database, key ring and service-credential files at mode 600, so a jailed agent's uid cannot read them.
 
 The one privilege the runtime holds is a sudoers line for that single binary: `node ALL=(root) NOPASSWD: /usr/local/bin/sandbox-agent`. No `CAP_SYS_ADMIN`, user namespace or seccomp profile is needed, which is what makes the model work in a default-capability container.
 

@@ -23,7 +23,7 @@ cd arc/deploy
 cp .env.example .env
 ```
 
-Fill in the five required values. Generate every secret with `openssl rand -hex 32`.
+Fill in the required values. Generate every secret with `openssl rand -hex 32`.
 
 | Variable | Set it to |
 |---|---|
@@ -31,6 +31,7 @@ Fill in the five required values. Generate every secret with `openssl rand -hex 
 | `PLAYER_ONE_INTERNAL_SECRET` | A generated secret. The runtime's internal API is authenticated with it |
 | `PLAYER_ONE_SEED_USERNAME`, `PLAYER_ONE_SEED_PASSWORD` | The first operator account, created on first start. Both must be set or no user is created |
 | `PLAYER_ONE_PUBLIC_URL` | The address the browser will use to reach the installation: `http://localhost:8080` for a local trial, or `https://<your hostname>` behind your own TLS proxy |
+| `ARC_VERSION` | The release to run, without a leading `v`; uncomment it in the file. From a checkout, use the value in `deploy/versions.env`. Compose refuses to start without it, also with `--build` |
 
 Fold needs one embedding provider (`GOOGLE_API_KEY`, `OPENROUTER_API_KEY` or `OLLAMA_URL`; the installer asks for it). Optional values (`HTTP_PORT`, `SEARCH_INDEXER_API_KEY`, `FOLD_URL`/`FOLD_TOKEN`, `VOICE_BOT_URL`/`VOICE_BOT_PUBLIC_URL` for `--profile voice-bot`) work untouched out of the box and are documented per service in `deploy/README.md`.
 
@@ -42,7 +43,7 @@ One line in the file offers a place for a provider API key. Leave it unset and c
 # Pull published images (published to ghcr.io/1p-dev/arc/* from public go-live onwards):
 docker compose up -d
 
-# Or build every image locally from this checkout (works without registry credentials):
+# Or build Arc's own images locally from this checkout (Traefik, Fold and Qdrant are still pulled):
 docker compose up -d --build
 ```
 

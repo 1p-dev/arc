@@ -12,7 +12,7 @@ Deployment and hosting operations are private and are not documented here. The p
 | pnpm | `10.23.0` (`runtime/package.json` `packageManager`) | The runtime |
 | npm | Ships with Node | The UI |
 | Docker | Any recent release | Container images, sandbox images |
-| Go | `1.26.6` in `.github/workflows/player-one-vault-build.yml` | Building the vault broker yourself |
+| Go | `1.26.12` (`services/vault/go.mod`) | Building the vault broker yourself |
 
 Activate pnpm from the pin rather than installing it separately: `corepack enable && corepack prepare "$(node -p "require('./runtime/package.json').packageManager")" --activate`.
 
@@ -21,7 +21,7 @@ Install dependencies once per checkout:
 1. `pnpm install --frozen-lockfile` in `runtime/`.
 2. `npm ci --legacy-peer-deps` in `ui/`.
 
-There is no separate plugin build. `plugin/` holds container pre-flight scripts only; its former content ships as runtime assets and its former bundle compiles inside the runtime build.
+There is no separate plugin build. The former plugin's content ships as runtime assets and its code compiles inside the runtime build.
 
 ## Build the runtime
 
