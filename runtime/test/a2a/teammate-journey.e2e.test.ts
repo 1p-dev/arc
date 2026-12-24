@@ -16,7 +16,7 @@
  * that matters: whether an agent here can talk to an agent there and be woken by
  * the answer.
  *
- * ## The seven things it proves, and where each is decided
+ * ## What it proves, and where each is decided
  *
  *  1. A coordinator names the imported agent BY `agentId` -- the only form that
  *     can reach the remote arm, because a sessionKey, a label and a threadId all
@@ -29,9 +29,7 @@
  *  3. That input turn carries `remote_peer` provenance, in the coordinator's
  *     own chat as on the host. What that provenance is WORTH is decided in one
  *     place and pinned there; see the note on trust below.
- *  4. The hop bound ends a ping-pong in words, with nothing left pending: the
- *     send that is refused is made by the turn the PEER'S ANSWER woke, with no
- *     person in the path.
+ *  4. (The hop bound is pinned in `a2a/conversation/hop-guard.test.ts`, not here.)
  *  5. The way out is `a2a/outbound-fetch.ts`, proved by the one thing only that
  *     module can produce.
  *  6. The host draws the coordinator with the coordinator's own picture, from a
@@ -126,7 +124,6 @@ import { A2A_REPLY_WATCH_DEADLINE_MS } from "../../src/a2a/conversation/reply-so
 import { A2A_TWO_INSTANCE_TEST_ENV } from "../../src/a2a/two-instance-test-mode.js";
 import type { TestHarnessStep } from "../../src/agents/test-harness/scenario.js";
 import { requireNodeSqlite } from "../../src/infra/node-sqlite.js";
-import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../src/sessions/team-chat.js";
 import { HARNESS_RESPONSES_MODEL, putHarnessScenario, readHarnessRequests } from "./harness-provider.js";
 import {
   hostedChatKeys,
@@ -156,13 +153,6 @@ let teammateHostedKey: string;
  * not others.
  */
 const HOST_ANSWER_DELAY_MS = 10_000;
-/**
- * How long the woken turn's model takes before it sends again, in the hop case.
- * The window in which the chain is put at the bound; see that case. The host's
- * send wakes the coordinator BEFORE the host's turn has ended, because a line of
- * prose follows the send, and the window has to hold that too.
- */
-const WOKEN_SEND_DELAY_MS = 30_000;
 /** How long an absence is watched for once the thing that would have caused it is over. */
 const ABSENCE_WATCH_MS = 15_000;
 
@@ -215,14 +205,13 @@ function readRows<T>(instance: "requester" | "owner", sql: string, ...params: un
 }
 
 /**
- * Change one row in the REQUESTER's file, for the two cases that cannot be
- * reached by talking to the instance.
+ * Change one row in the REQUESTER's file, for a case that cannot be reached by
+ * talking to the instance.
  *
- * A hundred real turns to reach the hop bound would cost this suite an hour of
- * two machines' time for a number, and there is no RPC that repoints an
- * imported publication at an address the guard must refuse. Both are one column
- * on one row, and `conversation-mapping.e2e.test.ts` already establishes that a
- * test process may write this file while the gateway holds it.
+ * There is no RPC that repoints an imported publication at an address the guard
+ * must refuse. It is one column on one row, and
+ * `conversation-mapping.e2e.test.ts` already establishes that a test process may
+ * write this file while the gateway holds it.
  */
 function writeRequesterRow(sql: string, ...params: unknown[]): number {
   const { DatabaseSync } = requireNodeSqlite();
@@ -275,14 +264,6 @@ function teammateConversation(): { context_key: string; chain_hop: number | null
   return row;
 }
 
-/** How many task rows this conversation has, which a refused send must not grow. */
-function taskCountFor(contextKey: string): number {
-  return (
-    readRows<{ n: number }>("requester", "SELECT COUNT(*) AS n FROM a2a_tasks WHERE context_key = ?", contextKey)[0]
-      ?.n ?? 0
-  );
-}
-
 /**
  * Ask the coordinator something, with its model's answers scripted first.
  *
@@ -310,7 +291,6 @@ async function askCoordinator(params: { ask: string; steps: TestHarnessStep[] })
 function teammateCall(params: {
   action: "start" | "send";
   message: string;
-  delayMs?: number;
 }): Extract<TestHarnessStep, { type: "tool_call" }> {
   return {
     type: "tool_call",
@@ -321,7 +301,6 @@ function teammateCall(params: {
       ...(params.action === "start" ? { title: "Asking the other instance" } : {}),
       message: params.message,
     },
-    ...(params.delayMs === undefined ? {} : { delayMs: params.delayMs }),
   };
 }
 
@@ -683,139 +662,6 @@ describe("an agent here talking to an agent on the other instance", () => {
     },
     // Two exchanges, the first of them on a cold coordinator.
     20 * 60 * 1000,
-  );
-
-  // Skipped: this case is out of date and waits to be rewritten.
-  it.skip(
-    "stops a ping-pong at the hop bound, in words, with nothing left pending",
-    async () => {
-      // THE SEND THAT MUST BE REFUSED IS THE ONE NO PERSON IS BEHIND. A person
-      // typing into the coordinator's chat breaks every chain that chat carries
-      // (`resetA2aChainsForLocalTurn`, called from `chat.send`), and rightly: a
-      // human in the path is the evidence that it is not a loop. So a chain put
-      // at the bound BEFORE asking the coordinator anything is gone by the time
-      // it sends, and the first version of this case, which did exactly that,
-      // could not have passed. The loop the bound exists for is the other one:
-      // the peer answers, the answer wakes the coordinator, the coordinator
-      // sends again, and nobody is there.
-      //
-      // A HUNDRED REAL TURNS IS THE WRONG INSTRUMENT for reaching the bound, and
-      // so is a second bound injected for tests: the bound is one constant
-      // (`TEAM_CHAT_MAX_CAUSAL_HOPS`) and a seam that could lower it in a
-      // running gateway is a seam an operator could find. The count lives on
-      // the conversation row, so the row is put AT the bound while the woken
-      // turn's model is still "thinking" -- `WOKEN_SEND_DELAY_MS` on its step
-      // is that window -- and its send is then the one over it.
-      const conversation = teammateConversation();
-      const hostRowsBefore = (await history({ which: "owner", sessionKey: teammateHostedKey })).length;
-      const tasksBefore = taskCountFor(conversation.context_key);
-      const ping = `ping-${randomUUID().slice(0, 8)}`;
-      const pong = `pong-${randomUUID().slice(0, 8)}`;
-      const again = `again-${randomUUID().slice(0, 8)}`;
-      const stopped = `stopped-${randomUUID().slice(0, 8)}`;
-      await scriptHostSend({ text: `Here you are: ${pong}` });
-
-      await askCoordinator({
-        ask: `ask them about ${ping}`,
-        steps: [
-          teammateCall({ action: "send", message: `what about ${ping}` }),
-          { type: "text", text: `asked about ${ping}` },
-          // THE WOKEN TURN, and the leg of the ping-pong that has no person in
-          // it. Held open so the chain can be put at the bound under it.
-          teammateCall({ action: "send", message: `and ${again}`, delayMs: WOKEN_SEND_DELAY_MS }),
-          { type: "text", text: `${stopped}: they said no` },
-        ],
-      });
-
-      // THE FIRST LEG WENT, which is the control for everything below: a person
-      // asked, so the chain was broken and this send was well inside the bound.
-      // Read off the file rather than over RPC, because the window that follows
-      // is timed and the file answers whatever the gateway's event loop is doing.
-      await until({
-        what: "the coordinator's first send opened a task",
-        deadlineMs: 6 * 60 * 1000,
-        pollMs: 500,
-        read: async () => taskCountFor(conversation.context_key) === tasksBefore + 1,
-      });
-      // THE HOST FINISHED ANSWERING IT. The terminal status is the stream's last
-      // frame and the send crossed before it, with only the host's closing line
-      // in between, so by now the answer has been handed to the queue and the
-      // woken turn's model is inside its delay.
-      await until({
-        what: "the host finished answering the first send",
-        deadlineMs: 6 * 60 * 1000,
-        pollMs: 500,
-        read: async () =>
-          readRows<{ state: string }>(
-            "requester",
-            "SELECT state FROM a2a_tasks WHERE context_key = ? ORDER BY created_at DESC, rowid DESC LIMIT 1",
-            conversation.context_key,
-          )[0]?.state === "completed",
-      });
-      const beforeSeed = teammateConversation();
-      const changed = writeRequesterRow(
-        "UPDATE a2a_contexts SET chain_id = COALESCE(chain_id, ?), chain_hop = ? WHERE context_key = ?",
-        `journey-${randomUUID().slice(0, 8)}`,
-        TEAM_CHAT_MAX_CAUSAL_HOPS,
-        conversation.context_key,
-      );
-      expect(changed, "the chain was not put at the bound, so this case proves nothing").toBe(1);
-
-      // THE REFUSAL REACHED THE MODEL AS WORDS. `describeA2aExecutionRefusal`
-      // says what happened and what to do instead, which is the difference
-      // between a bound an agent can work with and one that reads as a fault.
-      const said = await until({
-        what: "the hop refusal reached the coordinator's model",
-        deadlineMs: 6 * 60 * 1000,
-        read: async () => {
-          const served = await coordinatorCaptures();
-          return served.some((body) => body.includes("has gone back and forth too many times"));
-        },
-      });
-      expect(said).toBe(true);
-
-      // And the coordinator carried on and said so, rather than stalling on a
-      // tool that never answered.
-      await until({
-        what: "the coordinator answered after the refusal",
-        deadlineMs: 6 * 60 * 1000,
-        read: async () => textOf(await history({ which: "requester", sessionKey: coordinatorKey })).includes(stopped),
-      });
-
-      // IT WAS THE WOKEN TURN THAT WAS REFUSED, not the person's. The host's
-      // second answer is in this chat as the peer's words, so the turn that
-      // followed it is the one that tried to send.
-      expect(
-        (await peerAuthoredRows()).filter((row) => textOf([row]).includes(pong)),
-        "the host's answer to the first leg never arrived, so no turn was woken to send the second",
-      ).toHaveLength(1);
-
-      // NOTHING LEFT PENDING, AND NOTHING LEFT THE INSTANCE. The hop is taken
-      // before the request is built, so a refused send makes no task row, writes
-      // no delivery notice to chase, and the host never hears of it. One task
-      // more than before, which is the first leg's; one user row more on the
-      // host, which is the first leg's too, plus its own answer.
-      expect(taskCountFor(conversation.context_key), "the refused send opened a task on the conversation").toBe(
-        tasksBefore + 1,
-      );
-      expect(
-        textOf(await history({ which: "requester", sessionKey: coordinatorKey })),
-        "the chat is still waiting on a message that never left",
-      ).not.toContain("has not been confirmed yet");
-      const hostRows = await history({ which: "owner", sessionKey: teammateHostedKey });
-      expect(textOf(hostRows), "the first leg never reached the host, so the control is blind").toContain(ping);
-      expect(textOf(hostRows), "a send over the bound reached the host anyway").not.toContain(again);
-      expect(hostRows.length, "the host's chat did not grow by the first leg").toBeGreaterThan(hostRowsBefore);
-
-      // Put the chain back where the first leg left it, so the file leaves the
-      // fixture as it found it.
-      writeRequesterRow(
-        "UPDATE a2a_contexts SET chain_hop = ? WHERE context_key = ?",
-        beforeSeed.chain_hop,
-        conversation.context_key,
-      );
-    },
-    CASE_TIMEOUT_MS,
   );
 
   it(

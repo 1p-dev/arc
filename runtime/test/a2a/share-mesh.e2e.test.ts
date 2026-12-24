@@ -1105,7 +1105,7 @@ describe("three instances share a document by link", () => {
       expect.soft(budget1.day_count).toBe(1);
       // The widening call the woken turn makes is answered with an error, and no card is left to answer.
       const awakeAnswer = (await toolAnswers(c, chatC)).at(-1);
-      expect.soft(awakeAnswer?.status).toBe("error");
+      expect.soft(awakeAnswer).toMatchObject({ status: "error", tool: "share", code: "outside_turn" });
       const pending = await c.instance.rpc<{ requests?: Array<{ change?: { kind?: string; action?: string } }> }>(
         "permission.request.list",
         { status: "pending" },
@@ -1114,6 +1114,9 @@ describe("three instances share a document by link", () => {
         (entry) => entry.change?.kind === "share" && entry.change.action === "awake",
       );
       expect.soft(cards).toHaveLength(0);
+      expect
+        .soft(chatWakeRows(c.instance, chatC).filter((row) => row.always === 1))
+        .toEqual([expect.objectContaining({ share_local_id: localC, sender_instance_key: formed.ownerKeyId })]);
 
       // A second message within the minute waits for it: one wake a minute per chat (D9).
       const woken2 = randomUUID().slice(0, 8);

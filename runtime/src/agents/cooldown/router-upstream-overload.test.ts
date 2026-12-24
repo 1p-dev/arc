@@ -17,8 +17,7 @@ import {
 import { createProviderAccountFailureReporter } from "./provider-account-failure.js";
 
 /**
- * On 22 Dec 2026 OpenAI was overloaded, the router rested the one ChatGPT account behind it for 60 s, and its 503s
- * read as a usage limit: a cooldown, and "Usage limit reached", with the account at 40% and 60%.
+ * A router 503 that quotes the provider's overload error is an overload, not a usage limit.
  */
 
 const KEY = "router-client-test-value"; // secret-scan-ok
@@ -32,11 +31,11 @@ function openAi503(upstream: string | undefined, where = "providers=codex, model
   return `OpenAI API error (503): ${JSON.stringify({ message, type: "server_error" })}`;
 }
 
-const SEEN_LIVE = openAi503("server_is_overloaded: Our servers are currently overloaded. Please try again later.");
+const OVERLOADED = openAi503("server_is_overloaded: Our servers are currently overloaded. Please try again later.");
 const SPENT = openAi503("usage_limit_reached: The usage limit has been reached");
 
 const OVERLOADS: Array<[name: string, provider: string, model: string, body: string]> = [
-  ["ChatGPT, as seen live", "openai-codex", "gpt-6.3-astra", SEEN_LIVE],
+  ["ChatGPT", "openai-codex", "gpt-6.3-astra", OVERLOADED],
   [
     "Claude, its own error body quoted",
     "anthropic",
@@ -68,7 +67,7 @@ const OVERLOADS: Array<[name: string, provider: string, model: string, body: str
     "an envelope cut short, with the provider's error in quotes",
     "openai-codex",
     "gpt-6.3-astra",
-    SEEN_LIVE.slice(0, -12),
+    OVERLOADED.slice(0, -12),
   ],
   [
     "Claude, a bare 529",
@@ -216,7 +215,7 @@ describe("a router's auth_unavailable that quotes the provider's own error", () 
     const text = formatAssistantErrorText({
       role: "assistant",
       stopReason: "error",
-      errorMessage: SEEN_LIVE,
+      errorMessage: OVERLOADED,
       provider: "openai-codex",
       model: "gpt-6.3-astra",
     } as Parameters<typeof formatAssistantErrorText>[0]);
