@@ -184,12 +184,20 @@ export function sha256OfFile(file: string): string {
 
 /** An agent's own workspace, ASKED of the instance: its id and where it is on disk. Never a guessed path. */
 export async function agentWorkspace(instance: PlayerOneInstance, agentId: string): Promise<Workspace> {
-  const list = await instance.rpc<Workspace[]>("workspace.list", {});
-  const found = list.find((workspace) => workspace.agentId === agentId && workspace.kind === "agent");
-  if (!found?.localPath) {
-    throw new Error(`"${instance.name}" has no workspace of its own for agent "${agentId}": ${JSON.stringify(list)}`);
-  }
-  return found;
+  // Boot can name an agent in `agents.list` shortly before its workspace row is registered, so ask until it is.
+  return await until({
+    what: `"${instance.name}" registering a workspace of its own for agent "${agentId}"`,
+    deadlineMs: 60_000,
+    pollMs: 250,
+    read: async () => {
+      const list = await instance.rpc<Workspace[]>("workspace.list", {});
+      const found = list.find((workspace) => workspace.agentId === agentId && workspace.kind === "agent");
+      if (!found?.localPath) {
+        throw new Error(`no such row in ${JSON.stringify(list)}`);
+      }
+      return found;
+    },
+  });
 }
 
 export async function defaultAgentId(instance: PlayerOneInstance): Promise<string> {

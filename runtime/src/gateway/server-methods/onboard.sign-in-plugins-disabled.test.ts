@@ -452,7 +452,9 @@ describe.each([
     const ghPayload = ghStart.mock.calls[0][1] as { sessionId: string; flowType: string };
     expect(ghPayload.flowType).toBe("device");
     pollState.callbacks.shift()?.();
-    await vi.waitFor(() => expect(broadcast).toHaveBeenCalledTimes(1));
+    // The poll, token exchange and profile write all finish before the broadcast, which can take
+    // longer than waitFor's one-second default on a busy machine.
+    await vi.waitFor(() => expect(broadcast).toHaveBeenCalledTimes(1), { timeout: 20_000, interval: 20 });
     const ghStatus = vi.fn();
     await onboardHandlers["onboard.oauth.status"]({
       params: { sessionId: ghPayload.sessionId },

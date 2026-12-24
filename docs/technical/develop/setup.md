@@ -148,7 +148,7 @@ npm test
 
 Batch test files into one invocation instead of running a suite per file. [Testing](testing.md) covers the suites and their configuration, and [Building and releasing](build.md) covers `pnpm build` and the images.
 
-On a slow or busy machine a few tests can time out (`backup-move`, `agent.owner-mark-after-run`, `voice/cold-load`, `one-turn-limit.burst`, the `chat-settings-layout` screen spec): run that file alone.
+On a slow or busy machine some tests time out or drop a connection, and pass when run alone: run that file by itself before treating it as a fault. Seen doing it: `backup-move`, `agent.owner-mark-after-run`, `voice/cold-load`, `one-turn-limit.burst`, the `chat-settings-layout` screen spec, `bot.media.stickers-and-fragments`, `web-sdk-journey`, `chat-history-index.nonblocking`, `oauth.openai-codex-refresh-fallback`, `pairing-route`.
 
 ## Related
 
