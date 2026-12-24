@@ -1,6 +1,6 @@
 /**
- * Single full-boot Player One instance plus a local fake Anthropic OAuth server,
- * held up for Playwright (`ui/e2e/account-pools.spec.ts`) to drive.
+ * Single full-boot Player One instance with a secondary pool (G1) and loopback
+ * control server, held up for Playwright specs to drive.
  *
  * Reuses `startPlayerOneInstance({ boot: "full" })` from the A2A test fixture
  * (`runtime/test/a2a/player-one-instance.ts`) and follows the same descriptor
@@ -15,16 +15,10 @@
 import { writeFile } from "node:fs/promises";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
-import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
 import { startPlayerOneInstance, waitForProvisionedAgent, type PlayerOneInstance } from "../a2a/player-one-instance.js";
-import { startFakeAnthropicOAuthServer, type FakeAnthropicOAuthServer } from "./fake-anthropic-oauth-server.js";
 
 const START_TIMEOUT_MS = 10 * 60 * 1000;
 const PROVISIONED_AGENT_ID = "general";
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-const PRELOAD_PATH = path.join(here, "fake-anthropic-oauth.preload.mjs");
 
 export type AccountPoolsHarnessDescriptor = {
   name: string;
@@ -33,7 +27,6 @@ export type AccountPoolsHarnessDescriptor = {
   /** Shared gateway token for minting one browser bootstrap token. */
   gatewayToken: string;
   logPath: string;
-  fakeOAuthUrl: string;
   /** Loopback bridge exposing real gateway RPC reads (`GET /pools`, `GET /onboard-status`) and a short list of set-up writes and one read (`POST /rpc`). */
   controlUrl: string;
   g1PoolId: string;
@@ -177,7 +170,6 @@ async function main(): Promise<void> {
   }
 
   let instance: PlayerOneInstance | undefined;
-  let fakeOAuth: FakeAnthropicOAuthServer | undefined;
   let control: { baseUrl: string; stop: () => Promise<void> } | undefined;
   let stopping = false;
 
@@ -185,7 +177,6 @@ async function main(): Promise<void> {
     await Promise.allSettled([
       control ? control.stop() : Promise.resolve(),
       instance ? instance.stop() : Promise.resolve(),
-      fakeOAuth ? fakeOAuth.stop() : Promise.resolve(),
     ]);
   };
 
@@ -206,11 +197,6 @@ async function main(): Promise<void> {
   process.on("SIGINT", () => void handleSignal("SIGINT"));
   process.on("SIGTERM", () => void handleSignal("SIGTERM"));
 
-  fakeOAuth = await startFakeAnthropicOAuthServer();
-  const preloadImportFlag = `--import=${pathToFileURL(PRELOAD_PATH).href}`;
-  const inheritedNodeOptions = process.env.NODE_OPTIONS?.trim();
-  const nodeOptions = inheritedNodeOptions ? `${inheritedNodeOptions} ${preloadImportFlag}` : preloadImportFlag;
-
   try {
     instance = await startPlayerOneInstance({
       name: "account-pools",
@@ -219,8 +205,6 @@ async function main(): Promise<void> {
       env: ({ httpUrl }) => ({
         PLAYER_ONE_NO_RESPAWN: "1",
         PLAYER_ONE_GATEWAY_PUBLIC_URL: httpUrl,
-        NODE_OPTIONS: nodeOptions,
-        PLAYER_ONE_TEST_FAKE_ANTHROPIC_OAUTH_BASE_URL: fakeOAuth.baseUrl,
       }),
     });
 
@@ -245,7 +229,6 @@ async function main(): Promise<void> {
       wsUrl: instance.wsUrl,
       gatewayToken: instance.gatewayToken,
       logPath: instance.logPath,
-      fakeOAuthUrl: fakeOAuth.baseUrl,
       controlUrl: control.baseUrl,
       g1PoolId,
       stateDir: instance.stateDir,

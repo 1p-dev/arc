@@ -12,7 +12,7 @@ import { expect, test, type BrowserContext, type Page } from "@playwright/test";
  * One real full-boot Player One runtime and the real UI, driven only by the operator's clicks: add an ElevenLabs
  * account and an OpenAI account with API keys on the Accounts page (the keys are fake and no provider is dialled to
  * connect them), then pick the service on the Transcription tab and read both lists back from the page. Nothing is
- * faked in the runtime; the harness is the account-pools one (a fake Anthropic OAuth server it does not use here).
+ * faked in the runtime; the harness is the account-pools one.
  * Opt-in, because it boots a runtime and a browser:
  *
  *   PLAYWRIGHT_VOICE_SERVICE=1 VOICE_SERVICE_SHOT_DIR=/tmp/voice-service-shots npm run e2e -- voice-service-picker.spec.ts
