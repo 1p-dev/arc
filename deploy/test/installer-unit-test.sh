@@ -70,7 +70,7 @@ assert_eq() {
 make_release_tarball() {
   local ver="$1"
   local out_tgz="$2"
-  local fold_ver="${3:-0.6.3}"
+  local fold_ver="${3:-0.6.4}"
   local traefik_img="${4:-traefik:v3.6.25}"
   local qdrant_img="${5:-qdrant/qdrant:v1.13.6}"
   local stage="${WORK_ROOT}/pkg-${ver}-$$"
@@ -354,6 +354,7 @@ assert_contains "$out" "wsl --install" "native Windows refusal points to WSL2"
 assert_contains "$out" "In the Ubuntu window, run the installer command again." "native Windows refusal says where to run the installer"
 assert_contains "$out" "error 0x80370102" "native Windows refusal covers virtualisation turned off"
 assert_contains "$out" "deploy/README.md#windows-wsl2" "native Windows refusal links the README's Windows steps"
+assert_contains "$out" "not tested yet" "native Windows refusal notes WSL2 is not tested yet"
 
 set +e
 out="$("${DEPLOY_DIR}/install.sh" --os macos --version v4.1.0 2>&1)"
@@ -447,8 +448,8 @@ echo "=== 2. install.sh tarball + .env + idempotency + Docker-absent flow ==="
 
 TGZ_410="${WORK_ROOT}/v4.1.0.tar.gz"
 TGZ_420="${WORK_ROOT}/v4.2.0.tar.gz"
-make_release_tarball "4.1.0" "$TGZ_410" "0.6.3"
-make_release_tarball "4.2.0" "$TGZ_420" "0.6.4"
+make_release_tarball "4.1.0" "$TGZ_410" "0.6.4"
+make_release_tarball "4.2.0" "$TGZ_420" "0.6.5"
 
 # Test Docker-absent -> consent -> sudo installs stub docker -> install succeeds
 DABS_BIN="${WORK_ROOT}/dabs-bin"
@@ -521,7 +522,7 @@ assert_not_contains "$env_text" "COMPOSE_PROFILES=" ".env needs no compose profi
 assert_contains "$env_text" "FOLD_URL=http://fold:3030" ".env points the gateway at Fold"
 assert_contains "$env_text" "FOLD_TOKEN=fold_" ".env writes a Fold token"
 assert_contains "$env_text" "GOOGLE_API_KEY=AIzaDefaultTestKey-" ".env writes the Gemini key from the key file" # secret-scan-ok: fake test value
-assert_contains "$env_text" "FOLD_VERSION=0.6.3" ".env pins FOLD_VERSION from versions.env"
+assert_contains "$env_text" "FOLD_VERSION=0.6.4" ".env pins FOLD_VERSION from versions.env"
 assert_not_contains "$env_text" "FOLD_IMAGE=" ".env leaves FOLD_IMAGE unset by default"
 assert_contains "$env_text" "PLAYER_ONE_SEED_USERNAME=alice" ".env writes username"
 assert_contains "$env_text" "PLAYER_ONE_PUBLIC_URL=https://arc.example.com" ".env strips trailing slash from URL"
@@ -626,9 +627,9 @@ out="$(PATH="${UPG_BIN}:$PATH" STUB_DOCKER_STATE="$UPG_STATE" ARC_UPGRADE_SKIP_N
 
 assert_contains "$out" "Arc upgraded cleanly: v4.1.0 -> v4.2.0" "upgrade.sh completes cleanly"
 assert_contains "$out" "WARNING: This backup contains secrets (.env and your vault keyring)." "backup prints secrets warning"
-assert_contains "$out" "https://github.com/1p-dev/fold-community/blob/v0.6.4/docs/releases/v0.6.4.md" "upgrade prints Fold Community release notes link"
+assert_contains "$out" "https://github.com/1p-dev/fold-community/blob/v0.6.5/docs/releases/v0.6.5.md" "upgrade prints Fold Community release notes link"
 assert_contains "$(cat "${INSTALL_DIR}/.env")" "ARC_VERSION=4.2.0" ".env updated to ARC_VERSION=4.2.0"
-assert_contains "$(cat "${INSTALL_DIR}/.env")" "FOLD_VERSION=0.6.4" ".env updated FOLD_VERSION from versions.env"
+assert_contains "$(cat "${INSTALL_DIR}/.env")" "FOLD_VERSION=0.6.5" ".env updated FOLD_VERSION from versions.env"
 assert_not_contains "$(cat "${INSTALL_DIR}/.env")" "FOLD_IMAGE=" "upgrade leaves FOLD_IMAGE unset by default"
 assert_eq "$(grep -c '^GOOGLE_API_KEY=upgrade-keeps-this-gemini-key$' "${INSTALL_DIR}/.env")" "1" "upgrade keeps GOOGLE_API_KEY in .env unchanged" # secret-scan-ok: fake test value
 assert_eq "$(grep -c '^OLLAMA_URL=http://host.docker.internal:11434$' "${INSTALL_DIR}/.env")" "1" "upgrade keeps OLLAMA_URL in .env unchanged"
@@ -806,7 +807,7 @@ mkdir -p "${FAIL_STAGE}/arc-4.2.0/deploy"
 cp "${DEPLOY_DIR}/docker-compose.yml" "${DEPLOY_DIR}/install.sh" "${DEPLOY_DIR}/upgrade.sh" "${DEPLOY_DIR}/restore.sh" "${FAIL_STAGE}/arc-4.2.0/deploy/"
 printf '#!/usr/bin/env bash\nexit 1\n' > "${FAIL_STAGE}/arc-4.2.0/deploy/smoke-check.sh"
 chmod +x "${FAIL_STAGE}/arc-4.2.0/deploy/smoke-check.sh"
-printf 'ARC_VERSION=4.2.0\nFOLD_VERSION=0.6.4\nQDRANT_IMAGE=qdrant/qdrant:v1.13.6\nTRAEFIK_IMAGE=traefik:v3.6.25\nBACKUP_HELPER_IMAGE=alpine:3.21@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab\n' > "${FAIL_STAGE}/arc-4.2.0/deploy/versions.env"
+printf 'ARC_VERSION=4.2.0\nFOLD_VERSION=0.6.5\nQDRANT_IMAGE=qdrant/qdrant:v1.13.6\nTRAEFIK_IMAGE=traefik:v3.6.25\nBACKUP_HELPER_IMAGE=alpine:3.21@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab\n' > "${FAIL_STAGE}/arc-4.2.0/deploy/versions.env"
 tar -czf "$TGZ_420_FAIL" -C "$FAIL_STAGE" "arc-4.2.0"
 
 set +e
@@ -873,7 +874,7 @@ printf 'FOLD_IMAGE=registry.example.com/custom/fold:9.9.9\n' >> "${INSTALL_DIR}/
 out="$(PATH="${UPG_BIN}:$PATH" STUB_DOCKER_STATE="$UPG_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
   "${INSTALL_DIR}/upgrade.sh" v4.2.0 --no-backup --skip-smoke --tarball-url "file://${TGZ_420}" 2>&1)"
 assert_contains "$(cat "${INSTALL_DIR}/.env")" "FOLD_IMAGE=registry.example.com/custom/fold:9.9.9" "upgrade.sh preserves explicit FOLD_IMAGE override"
-assert_contains "$(cat "${INSTALL_DIR}/.env")" "FOLD_VERSION=0.6.4" "upgrade.sh updates FOLD_VERSION from versions.env"
+assert_contains "$(cat "${INSTALL_DIR}/.env")" "FOLD_VERSION=0.6.5" "upgrade.sh updates FOLD_VERSION from versions.env"
 assert_contains "$(cat "${INSTALL_DIR}/.env")" "ARC_VERSION=4.2.0" "upgrade.sh still updates ARC_VERSION with FOLD_IMAGE override"
 
 # 5e2. upgrade.sh refuses FOLD_VERSION=latest in versions.env
@@ -933,9 +934,9 @@ out="$(PATH="${ARCONLY_BIN}:$PATH" STUB_DOCKER_STATE="$ARCONLY_STATE" ARC_UPGRAD
   "${ARCONLY_DIR}/upgrade.sh" v4.2.0 --backup --backup-dir "${WORK_ROOT}/bkp-arconly" --skip-smoke --tarball-url "file://${TGZ_420}" \
   --fold-ollama-url http://host.docker.internal:11434/ 2>&1)"
 assert_contains "$out" "Arc upgraded cleanly: v4.1.0 -> v4.2.0" "Arc-only upgrade with a provider flag succeeds"
-assert_contains "$out" "Fold Community: not installed -> v0.6.4" "Arc-only upgrade says Fold comes in"
+assert_contains "$out" "Fold Community: not installed -> v0.6.5" "Arc-only upgrade says Fold comes in"
 assert_eq "$(grep -c '^OLLAMA_URL=http://host.docker.internal:11434$' "${ARCONLY_DIR}/.env")" "1" "upgrade writes the provider flag to .env"
-assert_contains "$(cat "${ARCONLY_DIR}/.env")" "FOLD_VERSION=0.6.4" "Arc-only upgrade pins FOLD_VERSION"
+assert_contains "$(cat "${ARCONLY_DIR}/.env")" "FOLD_VERSION=0.6.5" "Arc-only upgrade pins FOLD_VERSION"
 assert_not_contains "$(cat "${ARCONLY_DIR}/.env")" "FOLD_TOKEN=" "Arc-only upgrade adds no FOLD_TOKEN (the gateway makes one)"
 assert_eq "$(stat -c '%a' "${ARCONLY_DIR}/.env")" "600" "upgrade keeps .env at mode 600"
 
@@ -1273,7 +1274,7 @@ PY
   assert_contains "$out" "Arc's memory search (Fold) needs an embedding provider" "interactive install always shows the provider menu"
   assert_contains "$out" "1) A Google Gemini API key (free tier; sends your text to Google)" "menu offers a Gemini key first, saying it sends text to Google"
   assert_contains "$out" "2) An OpenRouter API key (paid; sends your text to OpenRouter)" "menu offers an OpenRouter key"
-  assert_contains "$out" "3) Your own Ollama (stays on your machines; you run it and pull the model)" "menu offers the person's own Ollama"
+  assert_contains "$out" "3) Your own Ollama (vectors are made on your machines; you run it and pull the model)" "menu offers the person's own Ollama"
   assert_not_contains "$out" "Skip" "menu has no skip"
   assert_not_contains "$out" "OpenAI" "menu does not offer OpenAI"
   assert_eq "$(grep -c 'Please enter 1, 2 or 3.' <<< "$out")" "2" "an empty and an unknown answer are both asked again"
@@ -1586,8 +1587,8 @@ OVR_BIN="${WORK_ROOT}/ovr-bin"
 make_docker_stub "$OVR_BIN" "$OVR_STATE"
 TGZ_OVR_410="${WORK_ROOT}/v4.1.0-ovr.tar.gz"
 TGZ_OVR_420="${WORK_ROOT}/v4.2.0-ovr.tar.gz"
-make_release_tarball "4.1.0" "$TGZ_OVR_410" "0.6.3" "traefik:v3.6.20" "qdrant/qdrant:v1.13.5"
-make_release_tarball "4.2.0" "$TGZ_OVR_420" "0.6.4" "traefik:v3.6.25" "qdrant/qdrant:v1.13.6"
+make_release_tarball "4.1.0" "$TGZ_OVR_410" "0.6.4" "traefik:v3.6.20" "qdrant/qdrant:v1.13.5"
+make_release_tarball "4.2.0" "$TGZ_OVR_420" "0.6.5" "traefik:v3.6.25" "qdrant/qdrant:v1.13.6"
 
 setup_ovr_install() {
   local dir="$1"
@@ -1629,7 +1630,7 @@ PATH="${OVR_BIN}:$PATH" STUB_DOCKER_STATE="$OVR_STATE" ARC_UPGRADE_SKIP_NOTES_AP
   "${OVR_DIR_B}/upgrade.sh" v4.2.0 --no-backup --skip-smoke --tarball-url "file://${TGZ_OVR_420}" >/dev/null 2>&1
 assert_contains "$(cat "${OVR_DIR_B}/.env")" "TRAEFIK_IMAGE=traefik:v3.6.25" "8b: default TRAEFIK_IMAGE moves from old default to new default"
 assert_contains "$(cat "${OVR_DIR_B}/.env")" "QDRANT_IMAGE=qdrant/qdrant:v1.13.6" "8b: default QDRANT_IMAGE moves from old default to new default"
-assert_contains "$(cat "${OVR_DIR_B}/.env")" "FOLD_VERSION=0.6.4" "8b: default FOLD_VERSION moves from old default to new default"
+assert_contains "$(cat "${OVR_DIR_B}/.env")" "FOLD_VERSION=0.6.5" "8b: default FOLD_VERSION moves from old default to new default"
 assert_contains "$(cat "${OVR_STATE}/last-pull.env")" "TRAEFIK_IMAGE=traefik:v3.6.25" "8b: pre-pull env pulls new default TRAEFIK_IMAGE"
 
 # 8c. Unset image values in .env get the new release's default
@@ -1643,7 +1644,7 @@ PATH="${OVR_BIN}:$PATH" STUB_DOCKER_STATE="$OVR_STATE" ARC_UPGRADE_SKIP_NOTES_AP
   "${OVR_DIR_C}/upgrade.sh" v4.2.0 --no-backup --skip-smoke --tarball-url "file://${TGZ_OVR_420}" >/dev/null 2>&1
 assert_contains "$(cat "${OVR_DIR_C}/.env")" "TRAEFIK_IMAGE=traefik:v3.6.25" "8c: unset TRAEFIK_IMAGE gets new default"
 assert_contains "$(cat "${OVR_DIR_C}/.env")" "QDRANT_IMAGE=qdrant/qdrant:v1.13.6" "8c: unset QDRANT_IMAGE gets new default"
-assert_contains "$(cat "${OVR_DIR_C}/.env")" "FOLD_VERSION=0.6.4" "8c: unset FOLD_VERSION gets new default"
+assert_contains "$(cat "${OVR_DIR_C}/.env")" "FOLD_VERSION=0.6.5" "8c: unset FOLD_VERSION gets new default"
 assert_contains "$(cat "${OVR_STATE}/last-pull.env")" "TRAEFIK_IMAGE=traefik:v3.6.25" "8c: pre-pull env gets new default TRAEFIK_IMAGE when unset"
 
 # 8d. Missing versions.env falls back to docker-compose.yml default: override survives, compose default moves
@@ -1657,20 +1658,20 @@ assert_contains "$(cat "${OVR_DIR_D}/.env")" "TRAEFIK_IMAGE=traefik:v3.6-pinned"
 
 # 8d2. Missing versions.env with values equal to compose defaults moves to target defaults
 TGZ_OVR_430="${WORK_ROOT}/v4.3.0-ovr.tar.gz"
-make_release_tarball "4.3.0" "$TGZ_OVR_430" "0.6.5" "traefik:v3.6.30" "qdrant/qdrant:v1.13.9"
+make_release_tarball "4.3.0" "$TGZ_OVR_430" "0.6.6" "traefik:v3.6.30" "qdrant/qdrant:v1.13.9"
 OVR_DIR_D2="${WORK_ROOT}/ovr-d2"
 setup_ovr_install "$OVR_DIR_D2"
 rm -f "${OVR_DIR_D2}/versions.env"
 # Match deploy/docker-compose.yml defaults exactly
 sed -i 's|^TRAEFIK_IMAGE=.*|TRAEFIK_IMAGE=traefik:v3.6.25|' "${OVR_DIR_D2}/.env"
 sed -i 's|^QDRANT_IMAGE=.*|QDRANT_IMAGE=qdrant/qdrant:v1.13.6|' "${OVR_DIR_D2}/.env"
-sed -i 's|^FOLD_VERSION=.*|FOLD_VERSION=0.6.3|' "${OVR_DIR_D2}/.env"
+sed -i 's|^FOLD_VERSION=.*|FOLD_VERSION=0.6.4|' "${OVR_DIR_D2}/.env"
 rm -f "${OVR_STATE}/last-pull.env"
 PATH="${OVR_BIN}:$PATH" STUB_DOCKER_STATE="$OVR_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
   "${OVR_DIR_D2}/upgrade.sh" v4.3.0 --no-backup --skip-smoke --tarball-url "file://${TGZ_OVR_430}" >/dev/null 2>&1
 assert_contains "$(cat "${OVR_DIR_D2}/.env")" "TRAEFIK_IMAGE=traefik:v3.6.30" "8d2: no versions.env + compose-default TRAEFIK_IMAGE moves to target"
 assert_contains "$(cat "${OVR_DIR_D2}/.env")" "QDRANT_IMAGE=qdrant/qdrant:v1.13.9" "8d2: no versions.env + compose-default QDRANT_IMAGE moves to target"
-assert_contains "$(cat "${OVR_DIR_D2}/.env")" "FOLD_VERSION=0.6.5" "8d2: no versions.env + compose-default FOLD_VERSION moves to target"
+assert_contains "$(cat "${OVR_DIR_D2}/.env")" "FOLD_VERSION=0.6.6" "8d2: no versions.env + compose-default FOLD_VERSION moves to target"
 assert_contains "$(cat "${OVR_STATE}/last-pull.env")" "TRAEFIK_IMAGE=traefik:v3.6.30" "8d2: pre-pull env uses moved TRAEFIK_IMAGE"
 
 # 8e. P2-1: An appended override survives (last line wins, matching compose-go);
@@ -1735,12 +1736,12 @@ OVR_DIR_G2="${WORK_ROOT}/ovr-g2"
 setup_ovr_install "$OVR_DIR_G2"
 sed -i 's|^TRAEFIK_IMAGE=.*|TRAEFIK_IMAGE="traefik:v3.6.20" # note|' "${OVR_DIR_G2}/.env"
 sed -i "s|^QDRANT_IMAGE=.*|QDRANT_IMAGE='qdrant/qdrant:v1.13.5' # single-quoted default|" "${OVR_DIR_G2}/.env"
-sed -i 's|^FOLD_VERSION=.*|FOLD_VERSION="0.6.3"|' "${OVR_DIR_G2}/.env"
+sed -i 's|^FOLD_VERSION=.*|FOLD_VERSION="0.6.4"|' "${OVR_DIR_G2}/.env"
 PATH="${OVR_BIN}:$PATH" STUB_DOCKER_STATE="$OVR_STATE" ARC_UPGRADE_SKIP_NOTES_API=1 \
   "${OVR_DIR_G2}/upgrade.sh" v4.2.0 --no-backup --skip-smoke --tarball-url "file://${TGZ_OVR_420}" >/dev/null 2>&1
 assert_contains "$(cat "${OVR_DIR_G2}/.env")" "TRAEFIK_IMAGE=traefik:v3.6.25" "8g2: double-quoted default with inline comment moves to new default"
 assert_contains "$(cat "${OVR_DIR_G2}/.env")" "QDRANT_IMAGE=qdrant/qdrant:v1.13.6" "8g2: single-quoted default with inline comment moves to new default"
-assert_contains "$(cat "${OVR_DIR_G2}/.env")" "FOLD_VERSION=0.6.4" "8g2: double-quoted default without comment moves to new default"
+assert_contains "$(cat "${OVR_DIR_G2}/.env")" "FOLD_VERSION=0.6.5" "8g2: double-quoted default without comment moves to new default"
 
 OVR_DIR_G3="${WORK_ROOT}/ovr-g3"
 setup_ovr_install "$OVR_DIR_G3"
@@ -1908,7 +1909,7 @@ mkdir -p "${PASS_STAGE}/arc-4.2.0/deploy"
 cp "${DEPLOY_DIR}/docker-compose.yml" "${DEPLOY_DIR}/install.sh" "${DEPLOY_DIR}/upgrade.sh" "${DEPLOY_DIR}/restore.sh" "${PASS_STAGE}/arc-4.2.0/deploy/"
 printf '#!/usr/bin/env bash\nexit 0\n' > "${PASS_STAGE}/arc-4.2.0/deploy/smoke-check.sh"
 chmod +x "${PASS_STAGE}/arc-4.2.0/deploy/smoke-check.sh"
-printf 'ARC_VERSION=4.2.0\nFOLD_VERSION=0.6.4\nQDRANT_IMAGE=qdrant/qdrant:v1.13.6\nTRAEFIK_IMAGE=traefik:v3.6.25\nBACKUP_HELPER_IMAGE=alpine:3.21@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab\n' > "${PASS_STAGE}/arc-4.2.0/deploy/versions.env"
+printf 'ARC_VERSION=4.2.0\nFOLD_VERSION=0.6.5\nQDRANT_IMAGE=qdrant/qdrant:v1.13.6\nTRAEFIK_IMAGE=traefik:v3.6.25\nBACKUP_HELPER_IMAGE=alpine:3.21@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab\n' > "${PASS_STAGE}/arc-4.2.0/deploy/versions.env"
 tar -czf "$TGZ_OVR_420_PASS" -C "$PASS_STAGE" "arc-4.2.0"
 
 OVR_DIR_K="${WORK_ROOT}/ovr-k-pass"
@@ -2488,7 +2489,7 @@ case "$args" in
     exit 0
     ;;
   *"exec -T fold sh -c tok="*"/providers/embedding"*) printf '%s' "${STUB_FOLD_PROVIDERS:-}" ;;
-  *"exec -T fold sh -c "*"/proc/1/environ"*)
+  *"exec -T -u 1000:1000 fold sh -c "*"/proc/1/environ"*)
     if [[ -n "${STUB_FOLD_PID1_ENV_NAMES+x}" ]]; then
       printf '%s\n' "$STUB_FOLD_PID1_ENV_NAMES"
     else
@@ -2499,6 +2500,9 @@ case "$args" in
         LLM_PROVIDER_ARC_PRIORITY LLM_PROVIDER_ARC_API_KEY \
         GOOGLE_API_KEY OPENROUTER_API_KEY OLLAMA_URL
     fi
+    ;;
+  *"exec "*"fold"*"/proc/1/environ"*)
+    exit 1
     ;;
   *"exec -T fold curl -s --max-time "*" http://127.0.0.1:3030/health/ready")
     ready_attempt=1
@@ -3648,7 +3652,7 @@ SMKSTUB
 chmod +x "${COL_STAGE}/arc-4.1.0/deploy/smoke-check.sh"
 cat > "${COL_STAGE}/arc-4.1.0/deploy/versions.env" <<'EOF'
 ARC_VERSION=4.1.0
-FOLD_VERSION=0.6.3
+FOLD_VERSION=0.6.4
 QDRANT_IMAGE=qdrant/qdrant:v1.13.6
 TRAEFIK_IMAGE=traefik:v3.6.25
 BACKUP_HELPER_IMAGE=alpine:3.21@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab
@@ -5890,6 +5894,19 @@ rc=$?
 set -e
 assert_eq "$rc" "1" "14e: smoke-check fails when compose fold environment: parse returns no names"
 assert_contains "$out" "[FAIL] Could not read expected Fold environment names from ${ALLOW_SMK_EMPTY_DIR}/docker-compose.yml" "14e: empty fold compose parse produces FAIL"
+
+# Smoke-check must run the /proc/1/environ exec as 1000:1000 (Fold's UID/GID); without -u 1000:1000 it must fail.
+ALLOW_SMK_NO_UID_DIR="${WORK_ROOT}/allow-smk-no-uid"
+mkdir -p "$ALLOW_SMK_NO_UID_DIR"
+cp "${DEPLOY_DIR}/docker-compose.yml" "${ALLOW_SMK_DIR}/.env" "$ALLOW_SMK_NO_UID_DIR/"
+sed 's/exec -T -u 1000:1000 fold/exec -T fold/' "${DEPLOY_DIR}/smoke-check.sh" > "${ALLOW_SMK_NO_UID_DIR}/smoke-check.sh"
+chmod +x "${ALLOW_SMK_NO_UID_DIR}/smoke-check.sh"
+set +e
+out="$(PATH="${SMK_BIN}:$PATH" SMOKE_TIMEOUT_S=1 STUB_FOLD_PROVIDERS="$PROVIDERS_OK" STUB_FOLD_PID1_ENV_NAMES="$PID1_NAMES_ALL" "${ALLOW_SMK_NO_UID_DIR}/smoke-check.sh" http://arc.test 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "14e: smoke-check fails if /proc/1/environ exec omits -u 1000:1000"
+assert_contains "$out" "[FAIL] Could not read Fold process environment names (/proc/1/environ)" "14e: missing -u 1000:1000 reports unreadable /proc/1/environ"
 
 echo
 echo "Unit test summary: ${PASS} passed, ${FAIL} failed"

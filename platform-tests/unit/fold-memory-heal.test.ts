@@ -1290,6 +1290,7 @@ describe("foldDetach", () => {
     await seedWorkspace("ws-detach", path.join(stateDir, "ws-detach"), "wsp-del-1", "fold");
     await seedFoldSource("ws-detach-corpus", "wsp-del-1");
     await seedFoldSource("ws-detach-keeper", "wsp-keep-1");
+    foldMock.getProject.mockResolvedValue({ id: "wsp-del-1", root_path: path.join(stateDir, "ws-detach", "fold") });
     foldMock.deleteProject.mockResolvedValue(undefined);
 
     // Before: both rows are readable, so the reader is known to work here.
@@ -1346,6 +1347,7 @@ describe("foldDetach", () => {
     await wipeRegistry();
     await seedWorkspace("ws-detach-down", path.join(stateDir, "ws-detach-down"), "wsp-down-1", "fold");
     await seedFoldSource("ws-detach-down-corpus", "wsp-down-1");
+    foldMock.getProject.mockResolvedValue({ id: "wsp-down-1", root_path: path.join(stateDir, "ws-detach-down", "fold") });
     foldMock.deleteProject.mockRejectedValue(new Error("Fold API error (503): maintenance"));
 
     const out = await foldDetach("ws-detach-down");

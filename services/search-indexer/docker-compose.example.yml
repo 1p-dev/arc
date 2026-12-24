@@ -3,7 +3,7 @@ services:
     build:
       context: .
     ports:
-      - "4318:4318"
+      - "127.0.0.1:4318:4318"
     environment:
       SEARCH_INDEXER_PORT: "4318"
       SEARCH_INDEXER_DB_PATH: "/data/search-indexer.db"

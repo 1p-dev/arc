@@ -16,24 +16,24 @@
 
 ## Install
 
-1. **What you need:** a Mac, a Linux machine, or Windows with WSL2 (Ubuntu or another Linux distribution); at least 8 GB of memory and 15 GB of free disk space; Docker Engine 26.0 or later with Docker Compose 2.26 or later (the installer offers to set Docker up for you if it is missing: Docker Engine on Linux and WSL2, or Homebrew and Colima on macOS); an embedding provider for memory search, which is always installed with Arc (a Google Gemini API key, which has a free tier at [aistudio.google.com/apikey](https://aistudio.google.com/apikey), an OpenRouter key, or your own Ollama); and an AI provider account or API key to connect after signing in.
-2. **Run one command** (on Windows, run it in the Ubuntu window, not in PowerShell: [how](deploy/README.md#windows-wsl2)):
+1. **What you need:** a Mac, a Linux machine, or Windows with WSL2 (Ubuntu or another Linux distribution; not tested yet); at least 8 GB of memory and 15 GB of free disk space; Docker Engine 26.0 or later with Docker Compose 2.26 or later (the installer offers to set Docker up for you if it is missing: Docker Engine on Linux and WSL2, or Homebrew and Colima on macOS); an embedding provider for memory search, which is always installed with Arc (a Google Gemini API key, which has a free tier at [aistudio.google.com/apikey](https://aistudio.google.com/apikey), an OpenRouter key, or your own Ollama); and an AI provider account or API key to connect after signing in.
+2. **Run one command** (on Windows — not tested yet — run it in the Ubuntu window, not in PowerShell: [how](deploy/README.md#windows-wsl2)):
 
    ```bash
    curl -fsSL https://1p.dev/install | bash
    ```
 
-   The installer fetches the latest release, pins that exact version in `.env` (it never tracks `latest`), downloads only the `deploy/` files (no git required), generates your secrets, starts the stack and runs a smoke check. It sends no telemetry.
+   The installer fetches the latest release, pins that exact version in `.env` (it never tracks `latest`), downloads that release and keeps only its `deploy/` files (no git required), generates your secrets, starts the stack and runs a smoke check. It sends no telemetry.
 3. **Answer a few prompts:** where to install (default `~/arc`), your operator username (default `admin`), password and the address where you will open Arc (default `http://localhost:8080`), which embedding provider to use for memory search (Gemini, OpenRouter or Ollama), and whether to include optional real-time voice calls.
 4. **Open Arc:** go to the address the installer prints (usually `http://localhost:8080`), sign in with your username and password, then open **Accounts** to connect an AI account (a subscription sign-in or an API key).
-5. **Upgrade later:** run `./upgrade.sh <version>` in your install folder (using the release version you want):
+5. **Upgrade later:** new versions are announced on [GitHub Releases](https://github.com/1p-dev/arc/releases); a running installation does not check for new versions of Arc or notify you on its own. To get notified, open the [repository on GitHub](https://github.com/1p-dev/arc), click **Watch** > **Custom**, and select **Releases**. When a new version is out, run `./upgrade.sh <version>` in your install folder (for example `./upgrade.sh v4.2.0`):
 
    ```bash
    cd ~/arc
    ./upgrade.sh <version>
    ```
 
-   It shows the release notes and offers a full backup of Arc and Fold Community before upgrading.
+   It shows the release notes and offers a full backup of Arc and Fold Community before upgrading. See [deploy/README.md](deploy/README.md#upgrading) for upgrade options and disk space requirements.
 
 For manual Docker Compose setup, unattended installs, environment options, TLS or building from source, see [deploy/README.md](deploy/README.md).
 
@@ -60,7 +60,7 @@ And then there was memory. An assistant that forgets everything between conversa
 - **Arc apps**: small web apps (bundled or created inside a project) that open as sidebar pages, chat side panels, dashboard tiles or separate browser windows, connected directly to the runtime. [Arc apps](docs/technical/subsystems/apps.md)
 - **A real browser**: a Chromium of its own, driven by Playwright, headless for routine work and streamed live into the web UI through noVNC when you want to watch or take over. Logins are yours to type, in the same window, and are remembered in named profiles. [The browser](https://docs.1p.dev/parts/browser/)
 - **Scheduled work, watchers and webhooks**, so things happen while nobody is at the desk. [Scheduled tasks and watchers](https://docs.1p.dev/parts/scheduled-tasks-and-watchers/)
-- **A vault and sandboxing**: a credential broker that holds every secret out of the agents' sight, and container sandboxes for agents that face the public. [Vault and sandboxing](https://docs.1p.dev/parts/vault/)
+- **A vault and sandboxing**: a credential broker that holds secrets out of the agents' sight, Linux-user sandboxes with a fixed tool floor for agents that face the public, and optional Docker container sandboxes for trusted agents' shell commands. [Vault and sandboxing](https://docs.1p.dev/parts/vault/)
 - **Machines and networks**: over SSH or Sidekick, an agent repairs a computer, installs and connects a server, keeps a router configured or talks to a board or sensor. [Let it see and act](https://docs.1p.dev/can-do/let-it-see-and-act/)
 - **A preview pane beside the chat**, where documents, web pages, apps and the browser appear as they are made. [The preview pane](https://docs.1p.dev/parts/preview-pane/)
 - **Documents**: reports, letters, spreadsheets, presentations and PDFs, built by a document toolchain rather than pasted as text. [Make things](https://docs.1p.dev/can-do/make-things/)

@@ -118,6 +118,47 @@ function ensureClaudeDirDurable() {
   for (const homeName of DURABLE_CLI_HOMES) ensureCliHomeDurable(homeName);
 }
 
+// ── Old config home link ──────────────────────────────────────────
+//
+// An earlier version converted installs of the product's predecessor, whose
+// config home was ~/.openclaw, and left this marker in the state dir. Stored
+// flow and session records on such an install can still name paths under the
+// old home. They resolve through a link that has to be re-made at every start,
+// because the container's home directory does not outlive the container.
+const CONVERTED_INSTALL_MARKER = ".converted-from-easy.json";
+const OLD_CONFIG_HOME_DIRNAME = ".openclaw";
+
+/**
+ * Re-make ~/.openclaw -> ~/.1p on an install that was converted. Does nothing
+ * on any other install, never replaces a real file or directory, and never
+ * throws: a missing link breaks old stored paths, not the boot.
+ */
+export function linkOldConfigHome(options = {}) {
+  const home = options.home ?? HOME;
+  const stateDir = options.stateDir ?? STATE_DIR;
+  const link = path.join(home, OLD_CONFIG_HOME_DIRNAME);
+  const target = path.join(home, ".1p");
+  try {
+    if (!fs.existsSync(path.join(stateDir, CONVERTED_INSTALL_MARKER))) return "not-converted";
+    const existing = fs.lstatSync(link, { throwIfNoEntry: false });
+    if (existing && !existing.isSymbolicLink()) {
+      console.error(
+        `[old-home-link] ${link} is not a link; left as it is, so old stored paths do not reach ${target}`,
+      );
+      return "blocked";
+    }
+    if (existing && path.resolve(home, fs.readlinkSync(link)) === target) return "present";
+    replacePathWithSymlink(link, target);
+    console.log(`[old-home-link] linked ${link} -> ${target}`);
+    return "linked";
+  } catch (err) {
+    console.error(
+      `[old-home-link] could not link ${link}; will retry at the next start (non-fatal): ${err?.message || err}`,
+    );
+    return "failed";
+  }
+}
+
 // ── Config seeding ─────────────────────────────────────────────────
 
 function seedConfig() {
@@ -884,16 +925,7 @@ export async function migrateOrchestrationDbOnce(options = {}) {
 // ── Main ───────────────────────────────────────────────────────────
 
 async function main() {
-  // easy-instance-conversion: a restored old Easy instance is converted before
-  // anything below reads or seeds a config (runtime/src/conversions/README.md).
-  // Temporary; an image without it answers ERR_PACKAGE_PATH_NOT_EXPORTED, and
-  // only that is tolerated: a missing build output or a refusal fails the boot.
-  await import("player-one/conversions/easy-instance").then(
-    (conversion) => conversion.runEasyInstanceConversionAtBoot(),
-    (error) => {
-      if (error?.code !== "ERR_PACKAGE_PATH_NOT_EXPORTED") throw error;
-    },
-  );
+  linkOldConfigHome();
 
   const SETUP_MARKER = path.join(STATE_DIR, ".setup-done");
   const isFirstRun = !fs.existsSync(SETUP_MARKER);

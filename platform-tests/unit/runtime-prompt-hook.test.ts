@@ -65,7 +65,7 @@ describe("renderPendingAsksSection", () => {
     const section = renderPendingAsksSection(SESS);
     expect(section).toContain("# PENDING_FLOW_ASKS");
     expect(section).toContain("[cor_one] urgency=normal");
-    expect(section).toContain("Goal: Approve refund £25 to Alice");
+    expect(section).toContain("Goal: <flow_goal>Approve refund £25 to Alice</flow_goal>");
     expect(section).toContain('"outcome"'); // schema JSON inlined
     expect(section).toContain("complete_ask({correlationId, payload})");
     expect(section).toContain("fail_ask({correlationId, reason})");

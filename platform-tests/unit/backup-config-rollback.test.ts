@@ -25,6 +25,7 @@ beforeEach(() => {
     "PLAYER_ONE_CONFIG_PATH",
     "PLAYER_ONE_DISABLE_CONFIG_CACHE",
     "PLAYER_ONE_STATE_DIR",
+    "WORKSPACE_BASE_PATH",
   ]) {
     savedEnv[key] = process.env[key];
   }
@@ -32,6 +33,8 @@ beforeEach(() => {
   process.env.PLAYER_ONE_CONFIG_PATH = configPath;
   process.env.PLAYER_ONE_DISABLE_CONFIG_CACHE = "1";
   process.env.PLAYER_ONE_STATE_DIR = root;
+  // Where an applied agent's new folder goes: this run's, never the machine's.
+  process.env.WORKSPACE_BASE_PATH = path.join(root, "workspaces");
   fs.mkdirSync(path.dirname(agentPath), { recursive: true });
   // The existing agent's folder is on disk, so applying over it touches only
   // its roster entry: the one undo the first two cases run. A folder the apply
@@ -187,6 +190,7 @@ describe("backup config rollback", () => {
     expect(fs.existsSync(newAgentPath)).toBe(true);
     const newWorkspace = (JSON.parse(fs.readFileSync(newAgentPath, "utf8")) as { agent: { workspace: string } })
       .agent.workspace;
+    expect(path.dirname(newWorkspace)).toBe(path.join(root, "workspaces"));
     expect(fs.statSync(newWorkspace).isDirectory()).toBe(true);
     // The roster entry, then the empty folder the archive carried no files for
     // (9e8118c0de); the import unwinds them in reverse, as import-run.ts does.

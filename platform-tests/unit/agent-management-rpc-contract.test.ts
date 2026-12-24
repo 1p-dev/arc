@@ -60,6 +60,8 @@ const METHODS = [
   "agent.harness.get",
   "agent.harness.models",
   "agent.harness.set",
+  "agent.harnessComputerConsent.list",
+  "agent.harnessComputerConsent.revoke",
   "agent.outsideRelayTargets.get",
   "agent.outsideRelayTargets.set",
   "agent.profile.update",

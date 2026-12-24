@@ -275,7 +275,7 @@ services:
 
   # ── Fold Community: Arc's memory search ───────────────
   fold:
-    image: ${FOLD_IMAGE:-ghcr.io/1p-dev/fold-community:${FOLD_VERSION:-0.6.3}}
+    image: ${FOLD_IMAGE:-ghcr.io/1p-dev/fold-community:${FOLD_VERSION:-0.6.4}}
     restart: unless-stopped
     user: "0:0"
     env_file:

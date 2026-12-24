@@ -10,7 +10,9 @@ import { createProject, setProjectLink, setSessionProjectId } from "player-one/p
 import { workspaceCreate } from "../../runtime/src/workspaces/manager.js";
 import {
   createWorkspaceEditFileTool,
+  createWorkspaceGetTool,
   createWorkspaceListFilesTool,
+  createWorkspaceListTool,
   createWorkspaceReadFileTool,
   createWorkspaceSearchTool,
   createWorkspaceUpdateTool,
@@ -110,6 +112,34 @@ describe("workspace_update is the only one of the four that needs manage", () =>
     expect(
       (getDb().prepare("SELECT name FROM workspaces WHERE id = ?").get(workspace.id) as { name: string }).name,
     ).toBe("Renamed");
+  });
+});
+
+describe("workspace_list and workspace_get mark a workspace whose folder is gone", () => {
+  type Row = { id: string; folderMissing?: boolean };
+
+  it("keeps the row and marks it, and leaves a workspace whose folder is there unmarked", async () => {
+    const project = createProject({ name: "Folder project" });
+    const present = await createWorkspace({ name: "Folder present", projectIds: [project.id] });
+    const removed = await createWorkspace({ name: "Folder removed", projectIds: [project.id] });
+    const replaced = await createWorkspace({ name: "Folder replaced", projectIds: [project.id] });
+    rmSync(removed.localPath, { recursive: true });
+    rmSync(replaced.localPath, { recursive: true });
+    writeFileSync(replaced.localPath, "a file where the folder was\n");
+    setSessionProjectId("agent:worker-a:current", project.id);
+    const context = { agentId: "worker-a", sessionKey: "agent:worker-a:current" };
+
+    const listed = payload<Row[]>(await createWorkspaceListTool(context).execute());
+    const byId = new Map(listed.map((row) => [row.id, row]));
+    expect(byId.get(removed.id)?.folderMissing).toBe(true);
+    expect(byId.get(replaced.id)?.folderMissing).toBe(true);
+    expect(byId.get(present.id)).toBeDefined();
+    expect(byId.get(present.id)).not.toHaveProperty("folderMissing");
+
+    const get = async (workspaceId: string) =>
+      payload<Row>(await createWorkspaceGetTool(context).execute("1", { workspaceId }));
+    expect((await get(removed.id)).folderMissing).toBe(true);
+    expect(await get(present.id)).not.toHaveProperty("folderMissing");
   });
 });
 

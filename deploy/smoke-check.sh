@@ -771,7 +771,7 @@ if [[ "$CHECK_DOCKER" == "1" ]] && command -v docker >/dev/null 2>&1 && [[ -f "$
           if ! expected_fold_env_names="$(fold_expected_env_names "$SCRIPT_DIR/.env" "$SCRIPT_DIR/docker-compose.yml")"; then
             fail "Could not read expected Fold environment names from $SCRIPT_DIR/docker-compose.yml"
           else
-            fold_pid1_env_names="$("${fold_compose[@]}" exec -T fold sh -c 'tr "\n\0" " \n" < /proc/1/environ 2>/dev/null | grep -E "^[A-Za-z_][A-Za-z0-9_]*=" | cut -d= -f1 | sort -u' 2>/dev/null || true)"
+            fold_pid1_env_names="$("${fold_compose[@]}" exec -T -u 1000:1000 fold sh -c 'tr "\n\0" " \n" < /proc/1/environ 2>/dev/null | grep -E "^[A-Za-z_][A-Za-z0-9_]*=" | cut -d= -f1 | sort -u' 2>/dev/null || true)"
             if [[ -z "$fold_pid1_env_names" ]]; then
               fail "Could not read Fold process environment names (/proc/1/environ) to verify required settings reached Fold"
             else

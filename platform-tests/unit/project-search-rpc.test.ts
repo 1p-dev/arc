@@ -82,7 +82,7 @@ describe("project-scoped search.query RPC", () => {
     );
     expect(response).toEqual({
       ok: true,
-      payload: { hits: hits.slice(0, 2), total: hits.length, limit: 2, offset: 0 },
+      payload: { hits: hits.slice(0, 2), total: hits.length, estimatedTotalHits: 2, limit: 2, offset: 0 },
     });
   });
 

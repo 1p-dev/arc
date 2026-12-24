@@ -210,7 +210,7 @@ describe("top-level self-host deploy directory", () => {
     // Third-party and Fold images are pinned (never :latest).
     expect(compose).toMatch(/TRAEFIK_IMAGE:-traefik:v3\.6\.\d+/u);
     expect(compose).toContain(
-      "image: ${FOLD_IMAGE:-ghcr.io/1p-dev/fold-community:${FOLD_VERSION:-0.6.3}}",
+      "image: ${FOLD_IMAGE:-ghcr.io/1p-dev/fold-community:${FOLD_VERSION:-0.6.4}}",
     );
     expect(compose).toMatch(/QDRANT_IMAGE:-qdrant\/qdrant:v\d+\.\d+\.\d+/u);
 
@@ -267,7 +267,7 @@ describe("one-line installer, upgrade, and restore scripts", () => {
     const versions = read("deploy/versions.env");
     expect(versions).toMatch(/^ARC_VERSION=\d+\.\d+\.\d+/mu);
     expect(versions).not.toMatch(/^ARC_VERSION=latest/mu);
-    expect(versions).toContain("FOLD_VERSION=0.6.3");
+    expect(versions).toContain("FOLD_VERSION=0.6.4");
     expect(versions).not.toMatch(/^FOLD_VERSION=latest/mu);
     expect(versions).not.toMatch(/^FOLD_IMAGE=/mu);
     expect(versions).toMatch(/^QDRANT_IMAGE=qdrant\/qdrant:v\d+\.\d+\.\d+/mu);

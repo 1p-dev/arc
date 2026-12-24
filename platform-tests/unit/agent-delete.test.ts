@@ -572,6 +572,7 @@ describe("agent_delete confirm lock", () => {
         // Files under the state dir, not the database that cannot open.
         stored_harness_homes: true,
         stored_harness_row: true,
+        stored_ordinary_harness_computer_consent: true,
         stored_own_mcp_servers: true,
         stored_vault_harness_grants: true,
         stored_plugin_state: true,
@@ -916,6 +917,10 @@ describe("agent_delete confirm lock", () => {
          (id, slug, name, localPath, isDefault, createdAt, updatedAt, agentId, kind, foldProjectId, foldSubdir)
        VALUES (?, ?, ?, ?, 0, ?, ?, ?, 'agent', ?, 'fold')`,
     ).run("ws-scratch-both", "scratch-both", "scratch-both", ws, now, now, "scratch-both", "fp-corpus");
+    foldRuntime.client.getProject.mockImplementation(async (id: string) => ({
+      id,
+      root_path: id === "fp-corpus" ? path.join(ws, "fold") : path.join(ws, "memories", "scratch-both-mem"),
+    }));
 
     // Its primary Space, bound to a project of its own.
     await madeItsIndex(
@@ -980,6 +985,7 @@ describe("agent_delete confirm lock", () => {
       "scratch-corpus-down",
       "fp-corpus-down",
     );
+    foldRuntime.client.getProject.mockResolvedValue({ id: "fp-corpus-down", root_path: path.join(ws, "fold") });
     upsertSource({
       id: "fold:scratch-corpus-down",
       type: "fold",

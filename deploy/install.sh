@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Self-hosted Arc one-line installer (Linux, macOS, WSL2).
+# Self-hosted Arc one-line installer (Linux, macOS; Windows via WSL2 is not tested yet).
 #
 # Interactive install (fetches latest release and pins that exact version in .env):
 #   curl -fsSL https://1p.dev/install | bash
@@ -45,7 +45,7 @@ MSG_MISSING_CMD_FMT='Missing required command: %s.
 Install %s and run the installer again.'
 
 MSG_NATIVE_WINDOWS_REFUSED='This installer doesn'\''t run on Windows itself (Git Bash, MSYS2 or Cygwin).
-Use WSL2 with Ubuntu instead:
+Use WSL2 with Ubuntu instead (Windows via WSL2 is not tested yet):
 
   1. Open PowerShell as Administrator and run: wsl --install
   2. Restart your PC, then open "Ubuntu" from the Start menu.
@@ -67,7 +67,7 @@ This installer will use sudo for Docker during this run. Log out and back in aft
 MSG_DOCKER_INSTALLED_LINUX_NO_GROUP='Docker installed. Could not add your user to the docker group automatically.
 This installer will use sudo for Docker during this run.'
 
-MSG_DOCKER_PROMPT_WSL2_FMT='Docker is not installed inside this WSL2 distribution.
+MSG_DOCKER_PROMPT_WSL2_FMT='Docker is not installed inside this WSL2 distribution (Windows via WSL2 is not tested yet).
 You can either install Docker Engine directly here using Docker'\''s official Linux script (https://get.docker.com), or cancel and enable Docker Desktop'\''s WSL 2 integration on Windows.
 
 Install Docker Engine inside WSL2 and add %s to the docker group (docker group members can gain root access on this machine)? [Y/n] '
@@ -135,7 +135,7 @@ MSG_PROMPT_FOLD_EMBEDDING='Arc'"'"'s memory search (Fold) needs an embedding pro
 into numbers so Arc can find things by meaning. Choose one:
   1) A Google Gemini API key (free tier; sends your text to Google)
   2) An OpenRouter API key (paid; sends your text to OpenRouter)
-  3) Your own Ollama (stays on your machines; you run it and pull the model)'
+  3) Your own Ollama (vectors are made on your machines; you run it and pull the model)'
 MSG_PROMPT_FOLD_EMBEDDING_CHOICE='Choice [1/2/3]: '
 MSG_FOLD_GEMINI_STEPS='To get a free Gemini API key:
   1. Open https://aistudio.google.com/apikey and sign in with a Google account.
@@ -236,7 +236,7 @@ MIN_DOCKER_ENGINE="26.0.0"
 MIN_DOCKER_COMPOSE="2.26.0"
 
 # Default companion pins if versions.env is absent during dry-run.
-DEFAULT_FOLD_VERSION="0.6.3"
+DEFAULT_FOLD_VERSION="0.6.4"
 DEFAULT_QDRANT_IMAGE="qdrant/qdrant:v1.13.6"
 DEFAULT_TRAEFIK_IMAGE="traefik:v3.6.25"
 

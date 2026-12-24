@@ -157,6 +157,7 @@ function runExport(selection: Selection, flags: Partial<ExportFlags> = {}): Prom
 
 describe("agent export -> import round trip", () => {
   it("round-trips config, workspace files, and per-agent skills; redacts secrets", async () => {
+    getDb().prepare("UPDATE workspaces SET foldProjectId = 'project-alice', foldSubdir = 'fold'").run();
     const rec = await runExport({ agents: ["alice"] });
     expect(rec.status).toBe("ready");
 
@@ -211,9 +212,13 @@ describe("agent export -> import round trip", () => {
 
     // Workspace row restored.
     const wsRow = getDb()
-      .prepare(`SELECT id, localPath FROM workspaces WHERE agentId = ?`)
-      .get(...sqlParams("alice")) as { id: string; localPath: string } | undefined;
+      .prepare(`SELECT id, localPath, foldProjectId, foldSubdir FROM workspaces WHERE agentId = ?`)
+      .get(...sqlParams("alice")) as
+      | { id: string; localPath: string; foldProjectId: string | null; foldSubdir: string | null }
+      | undefined;
     expect(wsRow?.id).toBe("ws_alice");
+    // The Fold binding stays with the instance that made it.
+    expect(wsRow).toMatchObject({ foldProjectId: null, foldSubdir: null });
     expect(wsRow?.localPath).toBe(alice?.workspace);
     expect(wsRow?.localPath).not.toBe(agentWs);
 

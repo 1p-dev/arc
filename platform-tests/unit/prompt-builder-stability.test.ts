@@ -312,7 +312,12 @@ import {
 } from "../../runtime/src/infra/operator-card-facts.js";
 
 // The halves of the hook's result these tests read, the model-bound tail included.
-type PromptResult = { systemPrompt: string; appendFinalSystemContext?: string; appendTrailingModelContext?: string };
+type PromptResult = {
+  systemPrompt: string;
+  appendFinalSystemContext?: string;
+  appendTrailingModelContext?: string;
+  appendTrailingQuotedContext?: string;
+};
 type PromptHandler = (
   event: Record<string, unknown>,
   context: Record<string, unknown>,
@@ -963,7 +968,7 @@ describe("open operator questions in a channel conversation", () => {
     const result = await installPromptHandler()({ messages: [{ role: "user", content: "yes" }] }, context);
 
     expect(promptMocks.renderOpenOperatorQuestions).toHaveBeenCalledWith("agent:owner:main");
-    expect(result.appendTrailingModelContext).toContain("## Open questions to the operator in this conversation");
+    expect(result.appendTrailingQuotedContext).toContain("## Open questions to the operator in this conversation");
     expect(result.systemPrompt).not.toContain("Open questions to the operator");
     expect(result.appendFinalSystemContext ?? "").not.toContain("Open questions to the operator");
     promptMocks.renderOpenOperatorQuestions.mockReset().mockReturnValue("");
@@ -981,7 +986,7 @@ describe("open operator questions in a channel conversation", () => {
 
     const result = await installPromptHandler()({ messages: [{ role: "user", content: "yes" }] }, context);
 
-    expect(result.appendTrailingModelContext).toContain("## Open questions to the operator in this conversation");
+    expect(result.appendTrailingQuotedContext).toContain("## Open questions to the operator in this conversation");
     expect(result.appendFinalSystemContext ?? "").not.toContain("Open questions to the operator");
     promptMocks.renderOpenOperatorQuestions.mockReset().mockReturnValue("");
   });
@@ -1069,9 +1074,9 @@ describe("job context stays out of the cached system prompt", () => {
 
     const result: any = await buildTurn();
 
-    expect(result.appendTrailingModelContext).toContain('[Job "Rollout"');
-    expect(result.appendTrailingModelContext).toContain("1 pending");
-    expect(result.appendTrailingModelContext).toContain("1 done");
+    expect(result.appendTrailingQuotedContext).toContain('[Job "Rollout"');
+    expect(result.appendTrailingQuotedContext).toContain("1 pending");
+    expect(result.appendTrailingQuotedContext).toContain("1 done");
     // The counters must appear in NEITHER cached system section.
     expect(result.appendFinalSystemContext ?? "").not.toContain('[Job "Rollout"');
     expect(result.systemPrompt ?? "").not.toContain('[Job "Rollout"');
@@ -1086,9 +1091,11 @@ describe("job context stays out of the cached system prompt", () => {
     jobState.tasks = [{ status: "claimed" }];
     const after: any = await buildTurn();
 
-    expect(after.appendTrailingModelContext).not.toEqual(before.appendTrailingModelContext);
-    expect(before.appendTrailingModelContext).toContain("1 pending, 0 in progress");
-    expect(after.appendTrailingModelContext).toContain("0 pending, 1 in progress");
+    expect(after.appendTrailingQuotedContext).not.toEqual(before.appendTrailingQuotedContext);
+    expect(before.appendTrailingQuotedContext).toContain("1 pending, 0 in progress");
+    expect(after.appendTrailingQuotedContext).toContain("0 pending, 1 in progress");
+    // Nor the rules at the end of the messages.
+    expect(after.appendTrailingModelContext).toEqual(before.appendTrailingModelContext);
     // The cached halves must not have moved at all.
     expect(after.systemPrompt).toEqual(before.systemPrompt);
     expect(after.appendFinalSystemContext).toEqual(before.appendFinalSystemContext);
@@ -1101,9 +1108,10 @@ describe("job context stays out of the cached system prompt", () => {
     );
 
     expect(result.appendTrailingModelContext ?? "").not.toContain("[Job ");
+    expect(result.appendTrailingQuotedContext ?? "").not.toContain("[Job ");
     // The tail is not empty, though: the surface block shares it since the
     // ruling of 2026-09-11.
-    expect(result.appendTrailingModelContext).toBe("[Active surfaces: webchat]");
+    expect(result.appendTrailingQuotedContext).toBe("[Active surfaces: webchat]");
   });
 });
 

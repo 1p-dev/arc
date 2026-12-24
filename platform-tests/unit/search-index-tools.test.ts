@@ -105,7 +105,7 @@ describe("search_query", () => {
       hits: [{ id: "doc-1", title: "Alpha" }],
       query: "needle",
       processingTimeMs: 3,
-      estimatedTotalHits: 41,
+      estimatedTotalHits: 1,
     });
     expect(captured[0]?.method).toBe("GET");
     expect(captured[0]?.url).toContain("q=needle");

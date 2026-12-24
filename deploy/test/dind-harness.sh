@@ -290,7 +290,7 @@ services:
       - arc
 
   fold:
-    image: ${FOLD_IMAGE:-ghcr.io/1p-dev/fold-community:${FOLD_VERSION:-0.6.3}}
+    image: ${FOLD_IMAGE:-ghcr.io/1p-dev/fold-community:${FOLD_VERSION:-0.6.4}}
     restart: unless-stopped
     environment:
       STANDIN_PORT: "3030"
@@ -403,8 +403,8 @@ run_in_daemon() {
   docker pull -q "$TRAEFIK_IMAGE_REAL" >/dev/null
   build_standin_image "arc-standin:4.1.0" "4.1.0" "${work}/img-410"
   build_standin_image "arc-standin:4.2.0" "4.2.0" "${work}/img-420"
-  build_standin_image "fold-standin:0.6.3" "0.6.3" "${work}/img-fold-63"
   build_standin_image "fold-standin:0.6.4" "0.6.4" "${work}/img-fold-64"
+  build_standin_image "fold-standin:0.6.5" "0.6.5" "${work}/img-fold-65"
 
   # Tag images to match the compose references (local tags; compose pull uses local shim,
   # while traefik runs the real pulled traefik:v3.6.25 image talking to Docker 29's socket).
@@ -412,8 +412,8 @@ run_in_daemon() {
     docker tag "arc-standin:4.1.0" "ghcr.io/1p-dev/arc/${svc}:4.1.0"
     docker tag "arc-standin:4.2.0" "ghcr.io/1p-dev/arc/${svc}:4.2.0"
   done
-  docker tag "fold-standin:0.6.3" "ghcr.io/1p-dev/fold-community:0.6.3"
   docker tag "fold-standin:0.6.4" "ghcr.io/1p-dev/fold-community:0.6.4"
+  docker tag "fold-standin:0.6.5" "ghcr.io/1p-dev/fold-community:0.6.5"
   docker tag "arc-standin:4.1.0" "qdrant/qdrant:v1.13.6"
   # Tag a user-override alias of real traefik:v3.6.25 for the upgrade-override check in step 5.
   local user_traefik_override="traefik:v3.6-user-override"
@@ -438,9 +438,9 @@ exec "${real_docker}" "\$@"
 EOF
   chmod +x "${wrap_bin}/docker"
 
-  make_dind_tarball "4.1.0" "0.6.3" "${work}/v4.1.0.tar.gz" "${work}/stage-410" "$TRAEFIK_IMAGE_REAL"
+  make_dind_tarball "4.1.0" "0.6.4" "${work}/v4.1.0.tar.gz" "${work}/stage-410" "$TRAEFIK_IMAGE_REAL"
   # v4.2.0 advertises a different Traefik pin not present locally so step 5 proves the user override survives.
-  make_dind_tarball "4.2.0" "0.6.4" "${work}/v4.2.0.tar.gz" "${work}/stage-420" "traefik:v3.6.99-target-default"
+  make_dind_tarball "4.2.0" "0.6.5" "${work}/v4.2.0.tar.gz" "${work}/stage-420" "traefik:v3.6.99-target-default"
 
   # Serve mock GitHub Releases API + release archive URLs locally inside DinD (for --api-base-url / --release-base-url).
   local mock_www="${work}/mock-www"
@@ -630,7 +630,7 @@ EOF
   m_after="$(docker run --rm -v arc_player-one-state:/s:ro "$BASE_ALPINE" cat /s/migration.marker)"
   fold_after="$(docker run --rm -v arc_fold-data:/f:ro "$BASE_ALPINE" cat /f/fold.version)"
   [[ "$m_after" == "migrated-to:4.2.0" ]] || { echo "FATAL: expected migrated-to:4.2.0, got $m_after" >&2; exit 1; }
-  [[ "$fold_after" == "0.6.4" ]] || { echo "FATAL: expected fold 0.6.4, got $fold_after" >&2; exit 1; }
+  [[ "$fold_after" == "0.6.5" ]] || { echo "FATAL: expected fold 0.6.5, got $fold_after" >&2; exit 1; }
 
   echo "=== [DinD 6/6] Downgrade refusal + full restore back to v4.1.0 ==="
   if PATH="${wrap_bin}:$PATH" "${install_dir}/upgrade.sh" v4.1.0 >/dev/null 2>&1; then
@@ -651,7 +651,7 @@ EOF
   keyring_restored="$(docker run --rm -v arc_player-one-home:/h:ro "$BASE_ALPINE" cat /h/vault-keys/keyring.json)"
 
   [[ "$m_restored" == "migrated-to:4.1.0" ]] || { echo "FATAL: expected restored 4.1.0, got $m_restored" >&2; exit 1; }
-  [[ "$fold_restored" == "0.6.3" ]] || { echo "FATAL: expected restored fold 0.6.3, got $fold_restored" >&2; exit 1; }
+  [[ "$fold_restored" == "0.6.4" ]] || { echo "FATAL: expected restored fold 0.6.4, got $fold_restored" >&2; exit 1; }
   grep -Fq '"keyring_origin_version": "4.1.0"' <<< "$keyring_restored" || { echo "FATAL: keyring missing after restore" >&2; exit 1; }
 
   echo "=== DinD HARNESS PASSED (install Docker-absent -> idempotent re-run -> upgrade with backup -> downgrade guard -> full restore) ==="

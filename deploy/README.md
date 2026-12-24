@@ -4,7 +4,7 @@ Arc is a self-hosted workspace and agent runtime: a Node.js runtime (`gateway`) 
 
 ## Prerequisites
 
-- **Linux (x86_64 or arm64)**, **macOS (Apple Silicon or Intel)**, or **Windows via WSL2** (Ubuntu or another Linux distribution). On Windows, run every command in this guide in the Ubuntu window, not in PowerShell or Git Bash: see [Windows (WSL2)](#windows-wsl2).
+- **Linux (x86_64 or arm64)**, **macOS (Apple Silicon or Intel)**, or **Windows via WSL2** (Ubuntu or another Linux distribution; not tested yet). On Windows, run every command in this guide in the Ubuntu window, not in PowerShell or Git Bash: see [Windows (WSL2)](#windows-wsl2).
 - At least 8 GiB of RAM (16 GiB recommended if enabling voice, or building from source) and at least 15 GiB of free disk space. On Windows, this is the memory inside WSL2, which gets half of the PC's memory by default, so use a PC with 16 GiB or more (or see [Windows (WSL2)](#windows-wsl2)).
 - **An embedding provider for memory search**, which the install needs: a Google Gemini API key (free tier; see [Getting a free Gemini API key](#getting-a-free-gemini-api-key)), an OpenRouter API key, or your own Ollama. See [Memory search (Fold)](#memory-search-fold).
 - `curl`, `tar`, and `openssl`. Docker Engine 26.0 or later with Docker Compose 2.26.0 or later is required (the `fold` service mounts one subpath of a volume, which older versions reject for the whole Compose file). The one-line installer can set up Docker (or Homebrew and Colima on macOS) for you after asking, and `install.sh` and `upgrade.sh` stop before changing anything on an older Docker, naming the versions found and how to update.
@@ -13,7 +13,9 @@ Arc is a self-hosted workspace and agent runtime: a Node.js runtime (`gateway`) 
 
 ## Windows (WSL2)
 
-Arc runs on Windows 10 and 11 inside WSL2, with Ubuntu.
+> **Not tested yet.** Windows via WSL2 is not tested yet.
+
+Arc is designed to run on Windows 10 and 11 inside WSL2, with Ubuntu (not tested yet).
 
 The one-line install doesn't work in PowerShell, Command Prompt or Git Bash.
 
@@ -34,13 +36,13 @@ The one-line install doesn't work in PowerShell, Command Prompt or Git Bash.
 
 ## One-line install (recommended)
 
-On Windows, run this in the Ubuntu window, not in PowerShell ([how](#windows-wsl2)).
+On Windows (not tested yet), run this in the Ubuntu window, not in PowerShell ([how](#windows-wsl2)).
 
 ```bash
 curl -fsSL https://1p.dev/install | bash
 ```
 
-The installer fetches the latest release, checks memory and disk space, offers to set up Docker if it is missing, downloads only `deploy/` for that release into `~/arc`, writes a pinned `.env` with generated secrets (never `latest`), starts the stack, and runs `./smoke-check.sh`. It sends no telemetry.
+The installer fetches the latest release, checks memory and disk space, offers to set up Docker if it is missing, downloads that release and keeps only its `deploy/` files in `~/arc`, writes a pinned `.env` with generated secrets (never `latest`), starts the stack, and runs `./smoke-check.sh`. It sends no telemetry.
 
 Re-running the installer will never overwrite an existing `.env`; it offers to run `./upgrade.sh` for the latest release instead.
 
@@ -57,7 +59,11 @@ Memory search (Fold Community) is part of Arc, and it needs an embedding provide
 
 ## Upgrading
 
-Move to a newer pinned release with one command from your install directory:
+New versions are announced on [GitHub Releases](https://github.com/1p-dev/arc/releases); a running installation does not check for new versions of Arc or notify you on its own. To get notified, open the [repository on GitHub](https://github.com/1p-dev/arc), click **Watch** > **Custom**, and select **Releases**.
+
+A running installation fetches two public lists by itself: the model catalogue from `models.1p.dev`, at start and every 30 minutes (the request carries the Arc version; set `PLAYER_ONE_MODEL_CATALOGUE_REFRESH=off` in `.env` to stop it), and, once models are configured, model prices from `openrouter.ai`, at start and once a day. The web app loads its fonts from Google Fonts in your browser.
+
+Move to a newer pinned release with one command from your install directory (running `docker compose pull` and `docker compose up -d` alone fetches the same version again, because `.env` pins `ARC_VERSION` and companion versions):
 
 ```bash
 cd ~/arc
@@ -69,7 +75,7 @@ The upgrade script shows the release notes, offers a full backup of Arc and Fold
 - **Database changes only go forward; going back needs this backup.**
 - Pass `--backup` to back up without prompting, or `--no-backup` to skip the backup.
 - Moving to an older version is refused unless you pass `--restore <backup-dir>`.
-- The upgrade checks RAM and free disk first, with the installer's limits (8 GiB, 15 GiB). Pass `--force-preflight` to go on anyway.
+- **Disk space and memory:** `./upgrade.sh` checks for at least 8 GiB of RAM and 15 GiB of free disk space in the install directory first (pass `--force-preflight` to go on anyway), and when backing up it checks the backup folder (`backups/` by default, or `--backup-dir`) for the combined size of the backed-up volumes plus 20% and 256 MiB before stopping Arc. It does not check a separate disk where Docker keeps its volumes; see [Disk space for an upgrade](#disk-space-for-an-upgrade) below for what Docker's volume disk needs and what you see if it runs out of space.
 - `upgrade.sh` replaces `.env` by a rename, so a symlinked `.env` becomes a plain file; point the link back afterwards if you keep `.env` elsewhere.
 
 **Fold comes with the upgrade.** An Arc installed without Fold gets Fold and qdrant on its next upgrade, with no `.env` step: the gateway makes Fold's token itself (see [Fold's token](#folds-token)). Fold still needs an embedding provider. If `.env` has none, `./upgrade.sh` stops before changing anything and names the flag to add one, for example:
@@ -106,7 +112,7 @@ cd ~/arc
    cp .env.example .env
    ```
 
-3. **Fill in the five required values and one embedding provider in `deploy/.env`:**
+3. **Fill in the six required values and one embedding provider in `deploy/.env`:**
 
    | Variable | What to set |
    | --- | --- |
@@ -115,6 +121,7 @@ cd ~/arc
    | `PLAYER_ONE_SEED_USERNAME` | Initial operator username (default `admin`) |
    | `PLAYER_ONE_SEED_PASSWORD` | Strong password for the initial operator account |
    | `PLAYER_ONE_PUBLIC_URL` | Browser-facing URL (`http://localhost:8080` locally, or `https://arc.example.com` behind TLS) |
+   | `ARC_VERSION` | Pinned release version without a leading `v` (for example `4.1.0`, never `latest`); uncomment it in `.env` and use the latest version from [GitHub Releases](https://github.com/1p-dev/arc/releases) (or `deploy/versions.env` when building from a checkout) |
 
    Then set exactly one embedding provider for memory search: `GOOGLE_API_KEY`, `OPENROUTER_API_KEY` or `OLLAMA_URL` (see [Memory search (Fold)](#memory-search-fold)). Everything else in `.env.example` is optional and works untouched.
 
@@ -124,7 +131,7 @@ cd ~/arc
    # Pull published images (published to ghcr.io/1p-dev/arc/* from public go-live onwards):
    docker compose up -d
 
-   # Or build every service locally from this repository (works today with no registry credentials):
+   # Or build Arc's own services locally from this repository (Traefik, Fold and Qdrant are still pulled as images):
    docker compose up -d --build
    ```
 
@@ -179,7 +186,9 @@ Each workspace project Arc makes in Fold skips files over 2 MiB (Fold's per-proj
 | --- | --- | --- | --- | --- |
 | Google Gemini | `GOOGLE_API_KEY` | `gemini-embedding-001` | Free tier | Google. On the free tier, Google may use what you send to improve its products. |
 | OpenRouter | `OPENROUTER_API_KEY` | `openai/text-embedding-3-small` | Paid | OpenRouter, which passes it to the model's provider (OpenAI). |
-| Your own Ollama | `OLLAMA_URL`, for example `http://host.docker.internal:11434` | `nomic-embed-text` (run `ollama pull nomic-embed-text` there first) | Your own hardware | Stays on your machines. The `fold` service maps `host.docker.internal` to the Docker host, on Linux too. |
+| Your own Ollama | `OLLAMA_URL`, for example `http://host.docker.internal:11434` | `nomic-embed-text` (run `ollama pull nomic-embed-text` there first) | Your own hardware | The vectors are made on your machines. The `fold` service maps `host.docker.internal` to the Docker host, on Linux too. |
+
+The last column says where the text goes to be turned into vectors. With any of the three, Fold's summaries also send file text to the chat model Arc uses.
 
 OpenAI keys are not offered: Fold would also use an OpenAI key as a language model, with no switch to stop that, and OpenRouter serves the same embedding model with it turned off. Fold doesn't receive the gateway's `OPENAI_API_KEY`.
 
@@ -358,8 +367,8 @@ If `COMPOSE_PROFILES`, `COMPOSE_PROJECT_NAME`, or `COMPOSE_FILE` is exported in 
 | Variable | Required | Default | Description |
 | --- | --- | --- | --- |
 | `FOLD_TOKEN` | Optional | *(made by the gateway)* | Admin bootstrap token and API key (`fold_<8-hex>_<secret>`); see [Fold's token](#folds-token). |
-| `FOLD_VERSION` | Optional | `0.6.3` | Pinned Fold Community tag used by default (`ghcr.io/1p-dev/fold-community:${FOLD_VERSION:-0.6.3}`). |
-| `FOLD_IMAGE` | Optional | `ghcr.io/1p-dev/fold-community:${FOLD_VERSION:-0.6.3}` | Override the Fold container image directly (leave unset to follow `FOLD_VERSION`). |
+| `FOLD_VERSION` | Optional | `0.6.4` | Pinned Fold Community tag used by default (`ghcr.io/1p-dev/fold-community:${FOLD_VERSION:-0.6.4}`). |
+| `FOLD_IMAGE` | Optional | `ghcr.io/1p-dev/fold-community:${FOLD_VERSION:-0.6.4}` | Override the Fold container image directly (leave unset to follow `FOLD_VERSION`). |
 | `GOOGLE_API_KEY` | Exactly one of these three | *(empty)* | Google Gemini API key for Fold's embeddings (free tier; sends your text to Google). See [Memory search (Fold)](#memory-search-fold). |
 | `OPENROUTER_API_KEY` | Exactly one of these three | *(empty)* | OpenRouter key for Fold's embeddings only (paid). Fold's LLM calls always use the gateway passthrough below. |
 | `OLLAMA_URL` | Exactly one of these three | *(empty)* | Your own Ollama for Fold's embeddings (`nomic-embed-text`), e.g. `http://host.docker.internal:11434`. |
@@ -367,7 +376,7 @@ If `COMPOSE_PROFILES`, `COMPOSE_PROJECT_NAME`, or `COMPOSE_FILE` is exported in 
 | `DATABASE_PATH` | Internal | `/data/fold.db` | Fold SQLite metadata database on `fold-data`. |
 | `QDRANT_URL` | Internal | `http://qdrant:6334` | Qdrant gRPC endpoint. |
 | `FILE_WATCHER_ENABLED` | Internal | `false` | Keeps indexing driven by the runtime's change notifier. |
-| `INDEXING_MAX_FILE_BYTES` | Optional | `2097152` (2 MiB) | Files larger than this are skipped (Fold records the skip) instead of being embedded and summarised. |
+| `INDEXING_MAX_FILE_BYTES` | Optional | `2097152` (2 MiB) | Files larger than this are skipped (Fold records the skip) instead of being embedded and summarised. Workspace projects Arc makes in Fold have their own 2 MiB limit (`max_file_bytes`), which wins over this one. |
 | `INDEXING_CONCURRENCY` | Optional | *(empty; Fold default `4`)* | Files indexed at once. **Known issue:** Fold's LLM timeout is 120 s and configurable; if Arc's own chat model is a slow local model and still times out, raise `LLM_REQUEST_TIMEOUT_SECS`, and setting both this and `CHUNK_SUMMARY_CONCURRENCY` to `1` still helps. |
 | `CHUNK_SUMMARY_CONCURRENCY` | Optional | *(empty; Fold default `6`)* | Summary LLM calls in flight at once. **Known issue:** if Arc's own chat model is a slow local model and still times out, raise `LLM_REQUEST_TIMEOUT_SECS` and set both this and `INDEXING_CONCURRENCY` to `1` (see above). |
 | `LLM_REQUEST_TIMEOUT_SECS` | Optional | *(empty; Fold default `120`)* | Seconds before Fold times out an LLM call. Raise this if Arc's own chat model is a slow local model and indexing times out; lowering `INDEXING_CONCURRENCY` and `CHUNK_SUMMARY_CONCURRENCY` to `1` still helps. |
@@ -439,36 +448,81 @@ All persistent data lives in Docker named volumes declared in `deploy/docker-com
 | `qdrant-data` | `qdrant:/qdrant/storage` | Qdrant vector collections. | **Yes**, then rebuild the vectors (step 5 of [Changing the embedding provider](#changing-the-embedding-provider)). |
 | `fold-secret` | `gateway:/run/fold-secret`, `fold:/run/fold-secret:ro` | Fold's admin token when `.env` has no `FOLD_TOKEN`. | **Yes**, with the stack stopped — the gateway makes a new token on its next start. |
 
-Note that `vault-keys/keyring.json` lives on `player-one-home` while `vault.db` lives on `player-one-state`, so backing up `player-one-state` alone never exposes both the encrypted database and its wrapping key in one archive. Keep backups of both volumes when you want a restorable full-instance snapshot, and store the keyring backup securely.
+Note that `vault-keys/keyring.json` lives on `player-one-home` while `vault.db` lives on `player-one-state`, so backing up `player-one-state` alone never exposes both the encrypted database and its wrapping key in one archive. Keep backups of both volumes and of Fold's three when you want a restorable full-instance snapshot, and store the keyring backup securely.
 
 ### Backing up
 
-Stop the stack briefly for a consistent SQLite snapshot (or back up after `docker compose stop`), then archive both irreplaceable volumes:
+These steps make the same kind of backup `./upgrade.sh` offers, for `./restore.sh` to read: Arc's two volumes, Fold's three, `.env`, `docker-compose.yml`, a list of what is inside and checksums. Arc is stopped while they run. From your install folder:
 
 ```bash
-docker compose stop gateway search-indexer
-for vol in arc_player-one-home arc_player-one-state; do
-  docker run --rm -v "${vol}:/src:ro" -v "$(pwd)/backups:/dst" alpine \
-    tar czf "/dst/${vol}-$(date -u +%Y%m%dT%H%M%SZ).tar.gz" -C /src .
-done
-docker compose start gateway search-indexer
+(
+  set -e
+  umask 077
+  ts="$(date -u +%Y%m%dT%H%M%SZ)"
+  dir="$(pwd)/backups/${ts}-manual"
+  mkdir -p "$dir"
+  docker compose stop
+  for vol in player-one-home player-one-state fold-data qdrant-data fold-secret; do
+    docker run --rm -v "arc_${vol}:/src:ro" alpine tar czf - -C /src . > "$dir/${vol}.tar.gz"
+  done
+  cp .env docker-compose.yml "$dir/"
+  {
+    echo "BACKUP_CREATED_AT=${ts}"
+    echo "VOLUMES_INCLUDED=player-one-home,player-one-state,fold-data,qdrant-data,fold-secret"
+    grep -E '^(ARC_VERSION|COMPOSE_PROFILES)=' .env
+  } > "$dir/manifest.env"
+  cd "$dir"
+  if command -v sha256sum > /dev/null; then
+    sha256sum ./*.tar.gz .env docker-compose.yml manifest.env > SHA256SUMS
+  else
+    shasum -a 256 ./*.tar.gz .env docker-compose.yml manifest.env > SHA256SUMS
+  fi
+  echo "Backup complete: $dir"
+)
+docker compose start
 ```
+
+It is complete once you see "Backup complete". The folder holds `.env` and your vault keyring, so keep it private. To go back to it, see [Restoring a backup](#restoring-a-backup). If you set `COMPOSE_PROJECT_NAME` in `.env`, use that name instead of `arc` in `arc_${vol}`.
 
 ### Upgrading
 
-```bash
-# Published images:
-docker compose pull
-docker compose up -d
+New versions are announced on [GitHub Releases](https://github.com/1p-dev/arc/releases); an installation does not announce new versions on its own (to get notified, open the [repository on GitHub](https://github.com/1p-dev/arc), click **Watch** > **Custom**, and select **Releases**).
 
-# Or from a source checkout:
+**Published images (recommended):** because `.env` pins `ARC_VERSION` (and companion image versions) to an exact release, running `docker compose pull` and `docker compose up -d` alone fetches the same version again without upgrading. Run `./upgrade.sh <version>` from your install directory instead (it shows the release notes, offers a full backup of Arc and Fold Community first, updates the pinned versions in `.env`, pulls and starts the new images, and runs `./smoke-check.sh`; see [Upgrading](#upgrading) above for all options):
+
+```bash
+cd ~/arc
+./upgrade.sh v4.2.0
+```
+
+**From a source checkout:** take a backup first (see [Backing up](#backing-up)), since `docker compose` does not prompt for a backup or run preflight checks. Then update the checkout, rebuild, and verify from `deploy/`:
+
+```bash
+cd arc/deploy
 git pull
 docker compose up -d --build
+./smoke-check.sh
 ```
+
+If you checked out a release tag instead of tracking a branch, fetch and switch to the new tag (`git fetch --tags && git checkout v4.2.0`) instead of `git pull`. `docker compose up -d --build` rebuilds `gateway`, `ui`, and `search-indexer` from the checkout (add `--profile voice-bot` if you run voice without `COMPOSE_PROFILES=voice-bot` in `.env`); `fold`, `qdrant`, and `traefik` use prebuilt images, so if you pinned `FOLD_VERSION`, `QDRANT_IMAGE`, or `TRAEFIK_IMAGE` in `.env`, update them to match `deploy/versions.env` before running `docker compose up -d --build` (updating `ARC_VERSION` to match keeps the local image tags aligned too).
+
+#### Disk space for an upgrade
+
+- **Install directory (`~/arc`):** `./upgrade.sh` checks for at least 15 GiB free here before changing anything (pass `--force-preflight` to skip).
+- **Backup folder (`backups/`, or `--backup-dir`):** when taking a backup, `./upgrade.sh` checks before stopping Arc for at least the combined size of the backed-up volumes plus 20% and 256 MiB free.
+- **Disk holding Docker's volumes (`player-one-state`):** `./upgrade.sh` checks only the install directory and backup folder, not a separate disk where Docker keeps its volumes, and a manual or source-checkout update checks no disk space at all. When a release raises the schema version of `1p.db`, the gateway copies `1p.db` into `config-backups/` inside `player-one-state` before changing it (keeping up to three copies and writing the new copy before removing an older one). Leave enough free space on Docker's volume disk for the new container images plus at least another full copy of `1p.db` and headroom.
+
+If Docker's disk runs out of space during that pre-migration copy, `1p.db` is not changed, the `gateway` container exits and restarts in a loop, Arc appears offline in the browser, and `./smoke-check.sh` fails. Check the gateway log (`docker compose logs --tail 100 gateway`) for a line starting with:
+
+```text
+Gateway failed to start: PreMigrationCopyError: 1p.db was not migrated to schema
+```
+
+Free space on the disk holding Docker's volumes, then run `./upgrade.sh <version>` again (or, for a manual or source-checkout install, run `docker compose restart gateway && docker compose up -d` followed by `./smoke-check.sh`).
 
 The runtime applies its own forward-only database and state migrations from `runtime/src/migrations/` automatically on startup under one runner and one marker table; there is no separate migration command or manual step.
 
-**Rollback cost:** Migrations are forward-only. Downgrading to an older image tag against a volume that a newer runtime has already migrated is not supported — take a backup of `player-one-home` and `player-one-state` before upgrading, and restore that backup if you need to roll back. Fold now runs as uid 1000 and hands every file in `fold-data` to that user on start; an older release's Fold (uid 999) only re-owns the top of `fold-data`, so after rolling back past this change restore `fold-data` from the backup too, or reindex.
+**Rollback cost:** Migrations are forward-only. Downgrading to an older image tag against a volume that a newer runtime has already migrated is not supported — take a backup of `player-one-home`, `player-one-state` and Fold's volumes before upgrading (see [Backing up](#backing-up)), and restore that backup if you need to roll back. Fold now runs as uid 1000 and hands every file in `fold-data` to that user on start; an older release's Fold (uid 999) only re-owns the top of `fold-data`, so after rolling back past this change restore `fold-data` from the backup too, or reindex.
 
 ### Logs and troubleshooting
 

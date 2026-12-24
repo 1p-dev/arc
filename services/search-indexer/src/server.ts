@@ -22,6 +22,11 @@ import {
 import type { SearchIndexerConfig } from "./config.js";
 import { handleVectorRoute, readVectorRequest } from "./vector-routes.js";
 import { searchVectors } from "./vectors.js";
+import {
+  compileSearchQueryInputs,
+  SearchInputError,
+  type ParsedFilter,
+} from "./filter-parser.js";
 import { SearchBusyError, SearchTimeoutError, type SearchRunner } from "./search-runner.js";
 import { classifyFailure, failureCode } from "./failure-policy.js";
 import {
@@ -150,96 +155,6 @@ export function toFtsQuery(raw: string, orMode = false): string {
 }
 
 /**
- * Extract type = "..." filters so they can be folded into the FTS5 MATCH expression
- * (via the tags column) instead of being applied as a slow post-filter JOIN.
- */
-function extractTypeFilters(type: string | undefined, filterParam: string | undefined): {
-  typeValues: string[];
-  remainingFilters: string[];
-} {
-  const typeValues: string[] = [];
-  const remainingFilters: string[] = [];
-
-  if (type) typeValues.push(type);
-
-  if (filterParam) {
-    // Match patterns like: type = "session" OR type = "session_message"
-    // and extract the type values, leaving the rest as remaining filters
-    const typePattern = /\(?(?:type\s*=\s*"(\w+)"(?:\s+OR\s+type\s*=\s*"(\w+)")*)\)?/gi;
-    let remaining = filterParam;
-    let match: RegExpExecArray | null;
-
-    while ((match = typePattern.exec(filterParam)) !== null) {
-      // Collect all type values from the match
-      const fullMatch = match[0];
-      const innerTypes = [...fullMatch.matchAll(/type\s*=\s*"(\w+)"/gi)];
-      for (const m of innerTypes) {
-        if (m[1]) typeValues.push(m[1]);
-      }
-      remaining = remaining.replace(fullMatch, "").trim();
-    }
-
-    // Clean up leftover AND/OR at the start/end
-    remaining = remaining.replace(/^\s*AND\s+/i, "").replace(/\s+AND\s*$/i, "").trim();
-    if (remaining) remainingFilters.push(remaining);
-  }
-
-  return { typeValues, remainingFilters };
-}
-
-type ParsedFilter = { sql: string; params: unknown[] };
-
-/**
- * Parse Meilisearch-style filter strings into parameterised SQL WHERE clauses.
- * Supports: field = "value", field >= number, field <= number, AND, OR.
- */
-function parseMeiliFilter(filter: string | string[] | undefined): ParsedFilter {
-  if (!filter) return { sql: "", params: [] };
-
-  const parts = Array.isArray(filter) ? filter : [filter];
-  const clauses: string[] = [];
-  const params: unknown[] = [];
-
-  for (const part of parts) {
-    const { sql, params: p } = parseSingleFilter(part.trim());
-    if (sql) {
-      clauses.push(`(${sql})`);
-      params.push(...p);
-    }
-  }
-
-  if (clauses.length === 0) return { sql: "", params: [] };
-  return { sql: clauses.join(" AND "), params };
-}
-
-function parseSingleFilter(filter: string): ParsedFilter {
-  if (!filter) return { sql: "", params: [] };
-
-  const params: unknown[] = [];
-
-  // Split on top-level AND/OR while preserving them as operators
-  // Handle: type = "session" OR type = "session_message"
-  // Handle: updated_at_ts >= 123 AND updated_at_ts <= 456
-  let sql = filter.replace(
-    /(\w+)\s*(=|>=|<=|!=|>|<)\s*("([^"]*)"|\d+(?:\.\d+)?)/g,
-    (_match, field: string, op: string, value: string, quoted?: string) => {
-      const col = `d.${field}`;
-      if (quoted !== undefined) {
-        params.push(quoted);
-      } else {
-        params.push(Number(value));
-      }
-      return `${col} ${op} ?`;
-    },
-  );
-
-  // Clean up any remaining quoted operators
-  sql = sql.replace(/\bAND\b/gi, "AND").replace(/\bOR\b/gi, "OR");
-
-  return { sql, params };
-}
-
-/**
  * The id sets that make up one project's membership, as the runtime knows them.
  *
  * Membership lives in the runtime's `1p.db`, changes whenever a chat moves
@@ -323,13 +238,18 @@ export function buildWorkspaceScopeFilter(workspaceIds: string[] | undefined): P
   };
 }
 
-/** Parse Meilisearch-style sort strings (e.g. "updated_at_ts:desc") into SQL ORDER BY. */
-function parseSortClauses(sort: string[]): string {
-  return sort.map((s) => {
-    const [field, dir] = s.split(":");
-    const direction = dir?.toLowerCase() === "asc" ? "ASC" : "DESC";
-    return `d.${field} ${direction}`;
-  }).join(", ");
+/** Normalise a raw `membership` object from `/search` into string arrays only. */
+function normalizeMembership(raw: unknown): SearchMembership | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const obj = raw as Record<string, unknown>;
+  const strList = (value: unknown): string[] | undefined =>
+    Array.isArray(value) ? value.filter((id): id is string => typeof id === "string") : undefined;
+  return {
+    sessions: strList(obj.sessions),
+    workspaces: strList(obj.workspaces),
+    jobs: strList(obj.jobs),
+    agents: strList(obj.agents),
+  };
 }
 
 /** The columns a search hit is built from, for the keyword search and the meaning search alike. */
@@ -437,11 +357,11 @@ export function runSearchQuery(db: Database, request: SearchRequest): string {
   const start = performance.now();
   const hasQuery = query.trim().length > 0;
 
-  // Extract type filters and fold them into the FTS5 MATCH expression
-  // so SQLite can use the FTS5 index for type filtering (avoids slow post-filter JOIN)
-  const { typeValues, remainingFilters } = extractTypeFilters(type, filterParam);
+  // Compile type, filter, and sort inputs through the structured parser so type
+  // disjunctions fold into FTS5 MATCH while remaining predicates stay parameterised.
+  const { typeValues, userFilter, orderBySql } = compileSearchQueryInputs({ type, filterParam, sort });
   const ftsTypeClause = typeValues.length > 0
-    ? typeValues.map((t) => `tags:${t}`).join(" OR ")
+    ? typeValues.map((t) => `tags:"${t}"`).join(" OR ")
     : "";
   // Build the FTS MATCH expression. orMode flips the user terms from AND to OR (recall
   // fallback). The type clause is always ANDed so type filtering still constrains.
@@ -456,7 +376,6 @@ export function runSearchQuery(db: Database, request: SearchRequest): string {
   };
   const combinedFts = buildMatch(false);
   const tokenCount = query.trim().split(/\s+/).filter(Boolean).length;
-  const userFilter = parseMeiliFilter(remainingFilters.length > 0 ? remainingFilters : undefined);
   const membershipFilter = buildMembershipFilter(membership);
   const workspaceScopeFilter = membership ? { sql: "", params: [] } : buildWorkspaceScopeFilter(workspaceIds);
   // ANDed with the caller's own filter, so ranking and limiting both run inside
@@ -507,7 +426,7 @@ export function runSearchQuery(db: Database, request: SearchRequest): string {
     CROSS JOIN search_documents d ON d.rowid = search_fts.rowid
     WHERE search_fts MATCH ?`;
     if (parsed.sql) { sql += ` AND (${parsed.sql})`; p.push(...parsed.params); }
-    sql += sort?.length ? ` ORDER BY ${parseSortClauses(sort)}` : " ORDER BY search_fts.rank";
+    sql += orderBySql ? ` ORDER BY ${orderBySql}` : " ORDER BY search_fts.rank";
     sql += " LIMIT ? OFFSET ?";
     p.push(fetchLimit, offset);
     const rows = db.prepare(sql).all(...p) as Array<Record<string, unknown>>;
@@ -533,7 +452,7 @@ export function runSearchQuery(db: Database, request: SearchRequest): string {
     const p: unknown[] = [];
     let sql = `SELECT ${SELECT_COLS}, NULL AS score, NULL AS hl_title, NULL AS hl_body, NULL AS hl_session_title FROM search_documents d WHERE 1=1`;
     if (parsed.sql) { sql += ` AND (${parsed.sql})`; p.push(...parsed.params); }
-    sql += sort?.length ? ` ORDER BY ${parseSortClauses(sort)}` : " ORDER BY d.updated_at_ts DESC";
+    sql += orderBySql ? ` ORDER BY ${orderBySql}` : " ORDER BY d.updated_at_ts DESC";
     sql += " LIMIT ? OFFSET ?";
     p.push(fetchLimit, offset);
     rows = db.prepare(sql).all(...p) as Array<Record<string, unknown>>;
@@ -1525,14 +1444,22 @@ export function createServer(params: {
         ? sortList.map((s: string) => s.trim()).filter(Boolean)
         : undefined;
 
-      const membershipRaw = req.method === "POST" ? body.membership : undefined;
-      const membership = membershipRaw && typeof membershipRaw === "object"
-        ? membershipRaw as SearchMembership
-        : undefined;
+      const membership = req.method === "POST" ? normalizeMembership(body.membership) : undefined;
       const workspaceIdsRaw = req.method === "POST" ? body.workspaceIds : undefined;
       const workspaceIds = Array.isArray(workspaceIdsRaw)
         ? workspaceIdsRaw.filter((id): id is string => typeof id === "string")
         : undefined;
+
+      try {
+        compileSearchQueryInputs({ type, filterParam, sort });
+      } catch (error) {
+        if (error instanceof SearchInputError) {
+          res.writeHead(400, { "content-type": "application/json" });
+          res.end(JSON.stringify({ ok: false, error: "invalid_search_params", message: error.message }));
+          return;
+        }
+        throw error;
+      }
 
       const request: SearchRequest = {
         query,
@@ -1551,6 +1478,11 @@ export function createServer(params: {
           ? await params.searchRunner.run(request)
           : runSearchQuery(params.db, request);
       } catch (error) {
+        if (error instanceof SearchInputError) {
+          res.writeHead(400, { "content-type": "application/json" });
+          res.end(JSON.stringify({ ok: false, error: "invalid_search_params", message: error.message }));
+          return;
+        }
         // A search that ran out of time, or failed, answers an error; it never takes
         // the server down or holds the next request.
         const timedOut = error instanceof SearchTimeoutError;
