@@ -9,6 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useBundledProviderPlugins } from "../../test/helpers/bundled-provider-plugins.js";
+import { isOptionalAddonPresent } from "../../test/helpers/optional-addons.js";
 
 vi.mock("../plugins/providers.runtime.js", async (importOriginal) =>
   (await import("../../test/helpers/bundled-provider-plugins.js")).providersRuntimeStandIn(
@@ -203,102 +204,105 @@ afterEach(() => {
 });
 
 describe("cooldown wait model-switch release, activity state, and session status", () => {
-  it("drains the parked queue immediately when switching the model pin to a routable model, and keeps it parked on another cooled model", async () => {
-    const db = getPlayerOneDb();
-    const store = createSessionInputQueueStore(db);
-    const now = Date.now();
-    const resetAt = now + FUTURE_OFFSET_MS;
-    let shouldFail = true;
-    const ran: string[] = [];
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "drains the parked queue immediately when switching the model pin to a routable model, and keeps it parked on another cooled model",
+    async () => {
+      const db = getPlayerOneDb();
+      const store = createSessionInputQueueStore(db);
+      const now = Date.now();
+      const resetAt = now + FUTURE_OFFSET_MS;
+      let shouldFail = true;
+      const ran: string[] = [];
 
-    const service = createSessionInputDeliveryService({
-      store,
-      hasPersisted: () => false,
-      trySteer: () => false,
-      runTurn: async (item: QueuedSessionInput) => {
-        ran.push(item.idempotencyKey);
-        if (shouldFail) {
-          throw new SessionInputTurnFailedError("Configured models hit their usage limits", "rate_limit", resetAt);
-        }
-      },
-      appendFailureNotice: async () => {},
-      logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn() },
-      leaseMs: 1_000,
-      pollMs: 60_000,
-    });
-    activeService = service;
-    service.start();
-    setGatewayComposerQueueService({
-      ...service,
-      removeComposerItem: async (params) => service.removeComposerItem(params),
-      notifySessionTurnEnded: () => {},
-    });
+      const service = createSessionInputDeliveryService({
+        store,
+        hasPersisted: () => false,
+        trySteer: () => false,
+        runTurn: async (item: QueuedSessionInput) => {
+          ran.push(item.idempotencyKey);
+          if (shouldFail) {
+            throw new SessionInputTurnFailedError("Configured models hit their usage limits", "rate_limit", resetAt);
+          }
+        },
+        appendFailureNotice: async () => {},
+        logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn() },
+        leaseMs: 1_000,
+        pollMs: 60_000,
+      });
+      activeService = service;
+      service.start();
+      setGatewayComposerQueueService({
+        ...service,
+        removeComposerItem: async (params) => service.removeComposerItem(params),
+        notifySessionTurnEnded: () => {},
+      });
 
-    const parked = service.deliver({
-      sessionKey: SESSION,
-      idempotencyKey: "worker-overload:parked-1",
-      steerMode: "defer",
-      input: {
-        kind: "system",
-        type: "worker-overload",
-        text: "Worker session overloaded",
-      },
-    });
-    const teammate = service.deliver({
-      sessionKey: SESSION,
-      idempotencyKey: "teammate:msg-1",
-      steerMode: "defer",
-      input: {
-        kind: "user",
-        text: "Teammate update",
-        inputProvenance: { kind: "inter_session", sourceSessionKey: LEAD, origin: "operator" },
-      },
-    });
-    await service.drainNow();
-    await service.waitForIdle();
-    expect(ran).toEqual(["worker-overload:parked-1"]);
-    expect(store.get(parked.deliveryId)?.availableAt).toBeGreaterThan(now + 60_000);
-    expect(store.get(teammate.deliveryId)).toBeDefined();
+      const parked = service.deliver({
+        sessionKey: SESSION,
+        idempotencyKey: "worker-overload:parked-1",
+        steerMode: "defer",
+        input: {
+          kind: "system",
+          type: "worker-overload",
+          text: "Worker session overloaded",
+        },
+      });
+      const teammate = service.deliver({
+        sessionKey: SESSION,
+        idempotencyKey: "teammate:msg-1",
+        steerMode: "defer",
+        input: {
+          kind: "user",
+          text: "Teammate update",
+          inputProvenance: { kind: "inter_session", sourceSessionKey: LEAD, origin: "operator" },
+        },
+      });
+      await service.drainNow();
+      await service.waitForIdle();
+      expect(ran).toEqual(["worker-overload:parked-1"]);
+      expect(store.get(parked.deliveryId)?.availableAt).toBeGreaterThan(now + 60_000);
+      expect(store.get(teammate.deliveryId)).toBeDefined();
 
-    // 1. Activity snapshot reports waiting_for_reset with active=false, ISO 8601 until,
-    //    the account's display name (not raw profile id), and queuedCount.
-    const broadcasts: Array<{ event: string; payload: unknown }> = [];
-    const ctx = createContext(broadcasts);
-    const activitySnap = await resolveChatActivitySnapshot(SESSION, ctx);
-    expect(activitySnap.activity.active).toBe(false);
-    expect(activitySnap.activity.state).toBe("waiting_for_reset");
-    expect(activitySnap.activity.cooldownWait).toMatchObject({
-      account: COOLED_ACCOUNT_DISPLAY_NAME,
-      queuedCount: 2,
-    });
-    expect(activitySnap.activity.cooldownWait?.until).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
-    expect(activitySnap.activity.cooldownWait?.account).not.toBe(COOLED_PROFILE_ID);
+      // 1. Activity snapshot reports waiting_for_reset with active=false, ISO 8601 until,
+      //    the account's display name (not raw profile id), and queuedCount.
+      const broadcasts: Array<{ event: string; payload: unknown }> = [];
+      const ctx = createContext(broadcasts);
+      const activitySnap = await resolveChatActivitySnapshot(SESSION, ctx);
+      expect(activitySnap.activity.active).toBe(false);
+      expect(activitySnap.activity.state).toBe("waiting_for_reset");
+      expect(activitySnap.activity.cooldownWait).toMatchObject({
+        account: COOLED_ACCOUNT_DISPLAY_NAME,
+        queuedCount: 2,
+      });
+      expect(activitySnap.activity.cooldownWait?.until).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+      expect(activitySnap.activity.cooldownWait?.account).not.toBe(COOLED_PROFILE_ID);
 
-    // 2. sessions.list reports status "waiting", never "killed".
-    const listed = await callSessionsList(ctx);
-    const listedRow = listed.sessions.find((s) => s.key === SESSION);
-    expect(listedRow?.status).toBe("waiting");
+      // 2. sessions.list reports status "waiting", never "killed".
+      const listed = await callSessionsList(ctx);
+      const listedRow = listed.sessions.find((s) => s.key === SESSION);
+      expect(listedRow?.status).toBe("waiting");
 
-    // 3. Switching to another model on the SAME still-cooling provider keeps the queue parked.
-    await callSessionsPatch({ key: SESSION, model: "openai-codex/gpt-6.3-mini" }, ctx);
-    await service.drainNow();
-    await service.waitForIdle();
-    expect(ran).toEqual(["worker-overload:parked-1"]);
-    expect(store.get(parked.deliveryId)?.availableAt).toBeGreaterThan(now + 60_000);
+      // 3. Switching to another model on the SAME still-cooling provider keeps the queue parked.
+      await callSessionsPatch({ key: SESSION, model: "openai-codex/gpt-6.3-mini" }, ctx);
+      await service.drainNow();
+      await service.waitForIdle();
+      expect(ran).toEqual(["worker-overload:parked-1"]);
+      expect(store.get(parked.deliveryId)?.availableAt).toBeGreaterThan(now + 60_000);
 
-    // 4. Switching to a routable model (anthropic/claude-fable-5-2) clears waiting and drains at once.
-    shouldFail = false;
-    await callSessionsPatch({ key: SESSION, model: "anthropic/claude-fable-5-2" }, ctx);
-    await service.drainNow();
-    await service.waitForIdle();
+      // 4. Switching to a routable model (anthropic/claude-fable-5-2) clears waiting and drains at once.
+      shouldFail = false;
+      await callSessionsPatch({ key: SESSION, model: "anthropic/claude-fable-5-2" }, ctx);
+      await service.drainNow();
+      await service.waitForIdle();
 
-    expect(ran).toEqual(["worker-overload:parked-1", "worker-overload:parked-1", "teammate:msg-1"]);
-    expect(store.get(parked.deliveryId)).toBeUndefined();
-    expect(store.get(teammate.deliveryId)).toBeUndefined();
+      expect(ran).toEqual(["worker-overload:parked-1", "worker-overload:parked-1", "teammate:msg-1"]);
+      expect(store.get(parked.deliveryId)).toBeUndefined();
+      expect(store.get(teammate.deliveryId)).toBeUndefined();
 
-    const updatedEntry = loadSessionEntry(SESSION).entry;
-    expect(updatedEntry?.waiting).toBeUndefined();
-    expect(updatedEntry?.status).not.toBe("killed");
-    expect(updatedEntry?.status).not.toBe("waiting");
-  });
+      const updatedEntry = loadSessionEntry(SESSION).entry;
+      expect(updatedEntry?.waiting).toBeUndefined();
+      expect(updatedEntry?.status).not.toBe("killed");
+      expect(updatedEntry?.status).not.toBe("waiting");
+    },
+  );
 });

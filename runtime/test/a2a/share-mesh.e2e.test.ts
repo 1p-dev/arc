@@ -1103,22 +1103,17 @@ describe("three instances share a document by link", () => {
       expect.soft(firstText).toContain(await markerOn(c, formed.shareId, a));
       const budget1 = need(chatBudgetRow(c.instance, chatC), "C's budget row");
       expect.soft(budget1.day_count).toBe(1);
-      // The widening card the woken turn raised names A as the member whose words prompted it (finding 5).
+      // The widening call the woken turn makes is answered with an error, and no card is left to answer.
       const awakeAnswer = (await toolAnswers(c, chatC)).at(-1);
-      expect.soft(awakeAnswer?.status).toBe("waiting_for_operator");
-      const pending = await c.instance.rpc<{
-        requests?: Array<{
-          id: string;
-          change?: { kind?: string; action?: string };
-          promptedBy?: { shareId?: string; participantId?: string };
-        }>;
-      }>("permission.request.list", { status: "pending" });
-      const card = (pending.requests ?? []).find((entry) => entry.id === awakeAnswer?.requestId);
-      expect.soft(card?.change).toMatchObject({ kind: "share", action: "awake" });
-      expect.soft(card?.promptedBy).toMatchObject({
-        shareId: formed.shareId,
-        participantId: formed.ownerParticipantId,
-      });
+      expect.soft(awakeAnswer?.status).toBe("error");
+      const pending = await c.instance.rpc<{ requests?: Array<{ change?: { kind?: string; action?: string } }> }>(
+        "permission.request.list",
+        { status: "pending" },
+      );
+      const cards = (pending.requests ?? []).filter(
+        (entry) => entry.change?.kind === "share" && entry.change.action === "awake",
+      );
+      expect.soft(cards).toHaveLength(0);
 
       // A second message within the minute waits for it: one wake a minute per chat (D9).
       const woken2 = randomUUID().slice(0, 8);

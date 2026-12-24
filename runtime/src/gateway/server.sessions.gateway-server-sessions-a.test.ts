@@ -203,6 +203,8 @@ vi.mock("../acp/control-plane/manager.js", () => ({
   getAcpSessionManager: () => ({
     cancelSession: acpManagerMocks.cancelSession,
     closeSession: acpManagerMocks.closeSession,
+    // Asked once as the server starts; no session here waits for a stream slot.
+    createSessionInputStreamGate: () => ({ check: () => ({ kind: "proceed" }) }),
   }),
 }));
 

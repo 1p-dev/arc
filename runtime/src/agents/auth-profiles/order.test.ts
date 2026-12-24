@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { isOptionalAddonPresent } from "../../../test/helpers/optional-addons.js";
 import { resolveAuthProfileOrder } from "./order.js";
 import type { AuthProfileStore } from "./types.js";
 
@@ -133,59 +134,74 @@ describe("resolveAuthProfileOrder", () => {
     ]);
   });
 
-  it("places healthy accounts past their plan's own stop after open accounts and ahead of cooled accounts", () => {
-    const now = Date.now();
-    const store: AuthProfileStore = {
-      version: 1,
-      profiles: {
-        "anthropic:pro": { type: "oauth", provider: "anthropic", access: "a", refresh: "r", expires: now + 3_600_000 },
-        "anthropic:max": { type: "oauth", provider: "anthropic", access: "b", refresh: "r", expires: now + 3_600_000 },
-        "anthropic:cooled": {
-          type: "oauth",
-          provider: "anthropic",
-          access: "c",
-          refresh: "r",
-          expires: now + 3_600_000,
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "places healthy accounts past their plan's own stop after open accounts and ahead of cooled accounts",
+    () => {
+      const now = Date.now();
+      const store: AuthProfileStore = {
+        version: 1,
+        profiles: {
+          "anthropic:pro": {
+            type: "oauth",
+            provider: "anthropic",
+            access: "a",
+            refresh: "r",
+            expires: now + 3_600_000,
+          },
+          "anthropic:max": {
+            type: "oauth",
+            provider: "anthropic",
+            access: "b",
+            refresh: "r",
+            expires: now + 3_600_000,
+          },
+          "anthropic:cooled": {
+            type: "oauth",
+            provider: "anthropic",
+            access: "c",
+            refresh: "r",
+            expires: now + 3_600_000,
+          },
         },
-      },
-      order: { anthropic: ["anthropic:pro", "anthropic:cooled", "anthropic:max"] },
-      usageStats: {
-        "anthropic:cooled": { usageCooldownUntil: now + 3_600_000, usageCooldownReason: "rate-limit-burst" },
-      },
-    };
+        order: { anthropic: ["anthropic:pro", "anthropic:cooled", "anthropic:max"] },
+        usageStats: {
+          "anthropic:cooled": { usageCooldownUntil: now + 3_600_000, usageCooldownReason: "rate-limit-burst" },
+        },
+      };
 
-    const isPastPlanStop = (id: string) => id === "anthropic:pro";
-    expect(resolveAuthProfileOrder({ store, provider: "anthropic", now, isPastPlanStop })).toEqual([
-      "anthropic:max",
-      "anthropic:pro",
-      "anthropic:cooled",
-    ]);
+      const isPastPlanStop = (id: string) => id === "anthropic:pro";
+      expect(resolveAuthProfileOrder({ store, provider: "anthropic", now, isPastPlanStop })).toEqual([
+        "anthropic:max",
+        "anthropic:pro",
+        "anthropic:cooled",
+      ]);
 
-    // A healthy preferred account still comes first even when past its plan stop.
-    expect(
-      resolveAuthProfileOrder({
-        store,
-        provider: "anthropic",
-        preferredProfile: "anthropic:pro",
-        now,
-        isPastPlanStop,
-      }),
-    ).toEqual(["anthropic:pro", "anthropic:max", "anthropic:cooled"]);
+      // A healthy preferred account still comes first even when past its plan stop.
+      expect(
+        resolveAuthProfileOrder({
+          store,
+          provider: "anthropic",
+          preferredProfile: "anthropic:pro",
+          now,
+          isPastPlanStop,
+        }),
+      ).toEqual(["anthropic:pro", "anthropic:max", "anthropic:cooled"]);
 
-    // Round-robin mode (no explicit order) applies the same three-tier partition.
-    const roundRobinStore: AuthProfileStore = {
-      ...store,
-      order: undefined,
-      usageStats: {
-        ...store.usageStats,
-        "anthropic:pro": { lastUsed: now - 10_000 },
-        "anthropic:max": { lastUsed: now - 1_000 },
-      },
-    };
-    expect(resolveAuthProfileOrder({ store: roundRobinStore, provider: "anthropic", now, isPastPlanStop })).toEqual([
-      "anthropic:max",
-      "anthropic:pro",
-      "anthropic:cooled",
-    ]);
-  });
+      // Round-robin mode (no explicit order) applies the same three-tier partition.
+      const roundRobinStore: AuthProfileStore = {
+        ...store,
+        order: undefined,
+        usageStats: {
+          ...store.usageStats,
+          "anthropic:pro": { lastUsed: now - 10_000 },
+          "anthropic:max": { lastUsed: now - 1_000 },
+        },
+      };
+      expect(resolveAuthProfileOrder({ store: roundRobinStore, provider: "anthropic", now, isPastPlanStop })).toEqual([
+        "anthropic:max",
+        "anthropic:pro",
+        "anthropic:cooled",
+      ]);
+    },
+  );
 });

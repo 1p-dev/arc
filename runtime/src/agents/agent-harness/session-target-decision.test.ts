@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { isOptionalAddonPresent } from "../../../test/helpers/optional-addons.js";
 import { playerOneWorkspaceDir } from "../../canon/paths.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { credentialIdentity } from "../../gateway/harness-pool/credential-identity.js";
@@ -497,239 +498,248 @@ describe("resolveSessionStartTarget: endpoint-to-endpoint, pool first, reach gua
     }
   });
 
-  it("Rule 5: on an unpooled project, settles the pool from the agent's own harness BEFORE choosing codex (never lands on harnessPool:codex)", async () => {
-    await setAgentHarness(defaultAgentHarnessRow("coder-a", "claude"));
-    writeAccountPool({
-      id: "pool-a",
-      name: "Pool A",
-      isDefault: false,
-      accountOrder: ["anthropic:plan"],
-      strategy: { kind: "inherit" },
-    });
-    writeAccountPool({
-      id: "pool-b",
-      name: "Pool B",
-      isDefault: false,
-      accountOrder: ["openai-codex:plan"],
-      strategy: { kind: "inherit" },
-    });
-    writeHarnessPoolValue("claude", { poolId: "pool-a", accounts: [] });
-    writeHarnessPoolValue("codex", { poolId: "pool-b", accounts: [] });
-    writeRoutingTable({
-      rules: [
-        {
-          id: "try-codex-on-openai",
-          when: [{ provider: "scope", value: "harness:claude" }],
-          use: { models: ["openai-codex/gpt-5.3-codex[harness=codex]"] },
-        },
-      ],
-    });
-    const store = makeStore({ "anthropic:plan": PLAN_ANTHROPIC, "openai-codex:plan": PLAN_CODEX });
-
-    // Pool settled from claude is pool-a (anthropic only), NOT pool-b (codex's fallback pool).
-    // So openai-codex/gpt-5.3-codex has no account in pool-a and must NOT borrow pool-b.
-    const refused = await resolveSessionStartTarget({
-      agentId: "coder-a",
-      cfg: {},
-      poolScope: { agentId: "coder-a" },
-      store,
-    });
-    expect(refused.kind).toBe("refused");
-
-    // When the entry uses anthropic (served by pool-a), codex runs on pool-a (never pool-b).
-    writeRoutingTable({
-      rules: [
-        {
-          id: "codex-on-anthropic",
-          when: [{ provider: "scope", value: "harness:claude" }],
-          use: { models: ["anthropic/claude-opus-5-5[harness=codex]"] },
-        },
-      ],
-    });
-    const allowed = await resolveSessionStartTarget({
-      agentId: "coder-a",
-      cfg: {},
-      poolScope: { agentId: "coder-a" },
-      store,
-    });
-    expect(allowed.kind).toBe("target");
-    if (allowed.kind === "target") {
-      expect(allowed.target.harness).toBe("codex");
-      expect(allowed.target.settledPool).toEqual({ poolId: "pool-a", source: "harness" });
-    }
-  });
-
-  it("enforces pool allowedHarnesses as a hard limit (exact list passes over in rule, refuses explicit/Auto, and fails closed on corrupt list)", async () => {
-    const project = createProject({ name: "Strict", defaultPoolId: "strict-pool", allowedPools: ["strict-pool"] });
-    await setAgentHarness(defaultAgentHarnessRow("coder-a", "claude"));
-    writeAccountPool({
-      id: "strict-pool",
-      name: "Strict Pool",
-      isDefault: false,
-      accountOrder: ["anthropic:plan"],
-      strategy: { kind: "inherit" },
-      allowedHarnesses: ["claude"],
-    });
-    const store = makeStore({ "anthropic:plan": PLAN_ANTHROPIC });
-
-    // Explicit codex refused.
-    const explicit = await resolveSessionStartTarget({
-      agentId: "coder-a",
-      cfg: {},
-      poolScope: { projectId: project.id, agentId: "coder-a" },
-      requestedHarness: "codex",
-      store,
-    });
-    expect(explicit.kind).toBe("refused");
-    if (explicit.kind === "refused") {
-      expect(explicit.code).toBe("pool_harness_not_allowed");
-    }
-
-    // Rule prefers codex then claude: passes over codex with diagnostic and picks claude.
-    writeRoutingTable({
-      rules: [
-        {
-          id: "codex-then-claude",
-          when: [{ provider: "scope", value: "harness:claude" }],
-          use: {
-            models: ["anthropic/claude-opus-5-5[harness=codex]", "anthropic/claude-opus-5-5[harness=claude]"],
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "Rule 5: on an unpooled project, settles the pool from the agent's own harness BEFORE choosing codex (never lands on harnessPool:codex)",
+    async () => {
+      await setAgentHarness(defaultAgentHarnessRow("coder-a", "claude"));
+      writeAccountPool({
+        id: "pool-a",
+        name: "Pool A",
+        isDefault: false,
+        accountOrder: ["anthropic:plan"],
+        strategy: { kind: "inherit" },
+      });
+      writeAccountPool({
+        id: "pool-b",
+        name: "Pool B",
+        isDefault: false,
+        accountOrder: ["openai-codex:plan"],
+        strategy: { kind: "inherit" },
+      });
+      writeHarnessPoolValue("claude", { poolId: "pool-a", accounts: [] });
+      writeHarnessPoolValue("codex", { poolId: "pool-b", accounts: [] });
+      writeRoutingTable({
+        rules: [
+          {
+            id: "try-codex-on-openai",
+            when: [{ provider: "scope", value: "harness:claude" }],
+            use: { models: ["openai-codex/gpt-5.3-codex[harness=codex]"] },
           },
-        },
-      ],
-    });
-    const fallback = await resolveSessionStartTarget({
-      agentId: "coder-a",
-      cfg: {},
-      poolScope: { projectId: project.id, agentId: "coder-a" },
-      store,
-    });
-    expect(fallback.kind).toBe("target");
-    if (fallback.kind === "target") {
-      expect(fallback.target.harness).toBe("claude");
-      expect(fallback.diagnostics).toHaveLength(1);
-      expect(fallback.diagnostics[0]?.harness).toBe("codex");
-      expect(fallback.diagnostics[0]?.reason).toMatch(/allowed harnesses/i);
-    }
+        ],
+      });
+      const store = makeStore({ "anthropic:plan": PLAN_ANTHROPIC, "openai-codex:plan": PLAN_CODEX });
 
-    // Corrupt/empty allowed_harnesses_json fails closed even on Auto!
-    const handle = openRoutingStoreHandle();
-    handle?.db.prepare("UPDATE account_pools SET allowed_harnesses_json = ? WHERE id = ?").run("[]", "strict-pool");
-    writeRoutingTable({ rules: [] });
-    const corrupt = await resolveSessionStartTarget({
-      agentId: "coder-a",
-      cfg: {},
-      poolScope: { projectId: project.id, agentId: "coder-a" },
-      store,
-    });
-    expect(corrupt.kind).toBe("refused");
-    if (corrupt.kind === "refused") {
-      expect(corrupt.code).toBe("pool_allowed_harnesses_invalid");
-    }
-  });
-
-  it("enforces all three reach guards (folder, readOnly, models allowlist) plus Sidekick serversInSession guard", async () => {
-    await addSidekickMachine("dev-box", "node-dev-box-0004");
-    writeAccountPool({
-      id: DEFAULT_ACCOUNT_POOL_ID,
-      name: "Default Pool",
-      isDefault: true,
-      accountOrder: ["anthropic:plan", "openai-codex:plan"],
-      strategy: { kind: "inherit" },
-    });
-    const store = makeStore({ "anthropic:plan": PLAN_ANTHROPIC, "openai-codex:plan": PLAN_CODEX });
-
-    // 1. reach: "folder" agent cannot switch to kimi/opencode/copilot (no reach.folder), CAN switch to codex.
-    await setAgentHarness({ ...defaultAgentHarnessRow("folder-agent", "claude"), reach: "folder" });
-    for (const target of ["kimi", "opencode", "copilot"] as const) {
+      // Pool settled from claude is pool-a (anthropic only), NOT pool-b (codex's fallback pool).
+      // So openai-codex/gpt-5.3-codex has no account in pool-a and must NOT borrow pool-b.
       const refused = await resolveSessionStartTarget({
-        agentId: "folder-agent",
+        agentId: "coder-a",
         cfg: {},
-        requestedHarness: target,
+        poolScope: { agentId: "coder-a" },
         store,
       });
       expect(refused.kind).toBe("refused");
-      if (refused.kind === "refused") {
-        expect(refused.code).toBe("harness_folder_reach_unsupported");
-      }
-    }
-    const codexOk = await resolveSessionStartTarget({
-      agentId: "folder-agent",
-      cfg: {},
-      requestedHarness: "codex",
-      store,
-    });
-    expect(codexOk.kind).toBe("target");
 
-    // 2. readOnly: true agent cannot switch to codex (no reach.readOnly), CAN switch to kimi when reach is computer on gateway.
-    await setAgentHarness({
-      ...defaultAgentHarnessRow("ro-agent", "claude"),
-      reach: "computer",
-      readOnly: true,
-    });
-    const roCodex = await resolveSessionStartTarget({
-      agentId: "ro-agent",
-      cfg: {},
-      requestedHarness: "codex",
-      store,
-    });
-    expect(roCodex.kind).toBe("refused");
-    if (roCodex.kind === "refused") {
-      expect(roCodex.code).toBe("harness_read_only_unsupported");
-    }
-    const roKimi = await resolveSessionStartTarget({
-      agentId: "ro-agent",
-      cfg: {},
-      requestedHarness: "kimi",
-      store,
-    });
-    expect(roKimi.kind).toBe("target");
-
-    // 3. Non-empty row.models allowlist still binds routing entries.
-    await setAgentHarness({
-      ...defaultAgentHarnessRow("pinned-models", "claude"),
-      reach: "computer",
-      models: ["anthropic/claude-opus-5-5"],
-    });
-    writeRoutingTable({
-      rules: [
-        {
-          id: "disallowed-model-first",
-          when: [{ provider: "scope", value: "harness:claude" }],
-          use: {
-            models: ["openai-codex/gpt-5.3-codex[harness=codex]", "anthropic/claude-opus-5-5[harness=codex]"],
+      // When the entry uses anthropic (served by pool-a), codex runs on pool-a (never pool-b).
+      writeRoutingTable({
+        rules: [
+          {
+            id: "codex-on-anthropic",
+            when: [{ provider: "scope", value: "harness:claude" }],
+            use: { models: ["anthropic/claude-opus-5-5[harness=codex]"] },
           },
-        },
-      ],
-    });
-    const allowlistRes = await resolveSessionStartTarget({
-      agentId: "pinned-models",
-      cfg: {},
-      store,
-    });
-    expect(allowlistRes.kind).toBe("target");
-    if (allowlistRes.kind === "target") {
-      expect(allowlistRes.target.entryModel).toBe("anthropic/claude-opus-5-5");
-      expect(allowlistRes.diagnostics).toHaveLength(1);
-      expect(allowlistRes.diagnostics[0]?.reason).toMatch(/allowed models/i);
-    }
+        ],
+      });
+      const allowed = await resolveSessionStartTarget({
+        agentId: "coder-a",
+        cfg: {},
+        poolScope: { agentId: "coder-a" },
+        store,
+      });
+      expect(allowed.kind).toBe("target");
+      if (allowed.kind === "target") {
+        expect(allowed.target.harness).toBe("codex");
+        expect(allowed.target.settledPool).toEqual({ poolId: "pool-a", source: "harness" });
+      }
+    },
+  );
 
-    // 4. Sidekick computer: refuse kimi (stdio-bridge without serversInSession) even when reach is computer.
-    await setAgentHarness({
-      ...defaultAgentHarnessRow("pc-computer", "claude"),
-      machine: "dev-box",
-      reach: "computer",
-    });
-    const pcKimi = await resolveSessionStartTarget({
-      agentId: "pc-computer",
-      cfg: {},
-      requestedHarness: "kimi",
-      store,
-    });
-    expect(pcKimi.kind).toBe("refused");
-    if (pcKimi.kind === "refused") {
-      expect(pcKimi.code).toBe("harness_sidekick_session_isolation_unsupported");
-    }
-  });
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "enforces pool allowedHarnesses as a hard limit (exact list passes over in rule, refuses explicit/Auto, and fails closed on corrupt list)",
+    async () => {
+      const project = createProject({ name: "Strict", defaultPoolId: "strict-pool", allowedPools: ["strict-pool"] });
+      await setAgentHarness(defaultAgentHarnessRow("coder-a", "claude"));
+      writeAccountPool({
+        id: "strict-pool",
+        name: "Strict Pool",
+        isDefault: false,
+        accountOrder: ["anthropic:plan"],
+        strategy: { kind: "inherit" },
+        allowedHarnesses: ["claude"],
+      });
+      const store = makeStore({ "anthropic:plan": PLAN_ANTHROPIC });
+
+      // Explicit codex refused.
+      const explicit = await resolveSessionStartTarget({
+        agentId: "coder-a",
+        cfg: {},
+        poolScope: { projectId: project.id, agentId: "coder-a" },
+        requestedHarness: "codex",
+        store,
+      });
+      expect(explicit.kind).toBe("refused");
+      if (explicit.kind === "refused") {
+        expect(explicit.code).toBe("pool_harness_not_allowed");
+      }
+
+      // Rule prefers codex then claude: passes over codex with diagnostic and picks claude.
+      writeRoutingTable({
+        rules: [
+          {
+            id: "codex-then-claude",
+            when: [{ provider: "scope", value: "harness:claude" }],
+            use: {
+              models: ["anthropic/claude-opus-5-5[harness=codex]", "anthropic/claude-opus-5-5[harness=claude]"],
+            },
+          },
+        ],
+      });
+      const fallback = await resolveSessionStartTarget({
+        agentId: "coder-a",
+        cfg: {},
+        poolScope: { projectId: project.id, agentId: "coder-a" },
+        store,
+      });
+      expect(fallback.kind).toBe("target");
+      if (fallback.kind === "target") {
+        expect(fallback.target.harness).toBe("claude");
+        expect(fallback.diagnostics).toHaveLength(1);
+        expect(fallback.diagnostics[0]?.harness).toBe("codex");
+        expect(fallback.diagnostics[0]?.reason).toMatch(/allowed harnesses/i);
+      }
+
+      // Corrupt/empty allowed_harnesses_json fails closed even on Auto!
+      const handle = openRoutingStoreHandle();
+      handle?.db.prepare("UPDATE account_pools SET allowed_harnesses_json = ? WHERE id = ?").run("[]", "strict-pool");
+      writeRoutingTable({ rules: [] });
+      const corrupt = await resolveSessionStartTarget({
+        agentId: "coder-a",
+        cfg: {},
+        poolScope: { projectId: project.id, agentId: "coder-a" },
+        store,
+      });
+      expect(corrupt.kind).toBe("refused");
+      if (corrupt.kind === "refused") {
+        expect(corrupt.code).toBe("pool_allowed_harnesses_invalid");
+      }
+    },
+  );
+
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "enforces all three reach guards (folder, readOnly, models allowlist) plus Sidekick serversInSession guard",
+    async () => {
+      await addSidekickMachine("dev-box", "node-dev-box-0004");
+      writeAccountPool({
+        id: DEFAULT_ACCOUNT_POOL_ID,
+        name: "Default Pool",
+        isDefault: true,
+        accountOrder: ["anthropic:plan", "openai-codex:plan"],
+        strategy: { kind: "inherit" },
+      });
+      const store = makeStore({ "anthropic:plan": PLAN_ANTHROPIC, "openai-codex:plan": PLAN_CODEX });
+
+      // 1. reach: "folder" agent cannot switch to kimi/opencode/copilot (no reach.folder), CAN switch to codex.
+      await setAgentHarness({ ...defaultAgentHarnessRow("folder-agent", "claude"), reach: "folder" });
+      for (const target of ["kimi", "opencode", "copilot"] as const) {
+        const refused = await resolveSessionStartTarget({
+          agentId: "folder-agent",
+          cfg: {},
+          requestedHarness: target,
+          store,
+        });
+        expect(refused.kind).toBe("refused");
+        if (refused.kind === "refused") {
+          expect(refused.code).toBe("harness_folder_reach_unsupported");
+        }
+      }
+      const codexOk = await resolveSessionStartTarget({
+        agentId: "folder-agent",
+        cfg: {},
+        requestedHarness: "codex",
+        store,
+      });
+      expect(codexOk.kind).toBe("target");
+
+      // 2. readOnly: true agent cannot switch to codex (no reach.readOnly), CAN switch to kimi when reach is computer on gateway.
+      await setAgentHarness({
+        ...defaultAgentHarnessRow("ro-agent", "claude"),
+        reach: "computer",
+        readOnly: true,
+      });
+      const roCodex = await resolveSessionStartTarget({
+        agentId: "ro-agent",
+        cfg: {},
+        requestedHarness: "codex",
+        store,
+      });
+      expect(roCodex.kind).toBe("refused");
+      if (roCodex.kind === "refused") {
+        expect(roCodex.code).toBe("harness_read_only_unsupported");
+      }
+      const roKimi = await resolveSessionStartTarget({
+        agentId: "ro-agent",
+        cfg: {},
+        requestedHarness: "kimi",
+        store,
+      });
+      expect(roKimi.kind).toBe("target");
+
+      // 3. Non-empty row.models allowlist still binds routing entries.
+      await setAgentHarness({
+        ...defaultAgentHarnessRow("pinned-models", "claude"),
+        reach: "computer",
+        models: ["anthropic/claude-opus-5-5"],
+      });
+      writeRoutingTable({
+        rules: [
+          {
+            id: "disallowed-model-first",
+            when: [{ provider: "scope", value: "harness:claude" }],
+            use: {
+              models: ["openai-codex/gpt-5.3-codex[harness=codex]", "anthropic/claude-opus-5-5[harness=codex]"],
+            },
+          },
+        ],
+      });
+      const allowlistRes = await resolveSessionStartTarget({
+        agentId: "pinned-models",
+        cfg: {},
+        store,
+      });
+      expect(allowlistRes.kind).toBe("target");
+      if (allowlistRes.kind === "target") {
+        expect(allowlistRes.target.entryModel).toBe("anthropic/claude-opus-5-5");
+        expect(allowlistRes.diagnostics).toHaveLength(1);
+        expect(allowlistRes.diagnostics[0]?.reason).toMatch(/allowed models/i);
+      }
+
+      // 4. Sidekick computer: refuse kimi (stdio-bridge without serversInSession) even when reach is computer.
+      await setAgentHarness({
+        ...defaultAgentHarnessRow("pc-computer", "claude"),
+        machine: "dev-box",
+        reach: "computer",
+      });
+      const pcKimi = await resolveSessionStartTarget({
+        agentId: "pc-computer",
+        cfg: {},
+        requestedHarness: "kimi",
+        store,
+      });
+      expect(pcKimi.kind).toBe("refused");
+      if (pcKimi.kind === "refused") {
+        expect(pcKimi.code).toBe("harness_sidekick_session_isolation_unsupported");
+      }
+    },
+  );
 
   it("ignores legacy per-harness yes from another harness, enforces agentsMayUseAccount, and pins cross-harness own-family billing inside the same pool", async () => {
     await setAgentHarness({ ...defaultAgentHarnessRow("coder-a", "claude"), reach: "computer" });
@@ -831,43 +841,46 @@ describe("resolveSessionStartTarget: endpoint-to-endpoint, pool first, reach gua
     expect(agentUseRefused.kind).toBe("refused");
   });
 
-  it("refuses when cfg.acp.allowedAgents excludes the target harness, and falls back along the rule chain", async () => {
-    await setAgentHarness({ ...defaultAgentHarnessRow("coder-a", "claude"), reach: "folder" });
-    writeAccountPool({
-      id: DEFAULT_ACCOUNT_POOL_ID,
-      name: "Default Pool",
-      isDefault: true,
-      accountOrder: ["anthropic:plan"],
-      strategy: { kind: "inherit" },
-    });
-    writeRoutingTable({
-      rules: [
-        {
-          id: "kimi-then-codex",
-          when: [{ provider: "scope", value: "harness:claude" }],
-          use: {
-            models: ["anthropic/claude-opus-5-5[harness=kimi]", "anthropic/claude-opus-5-5[harness=codex]"],
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "refuses when cfg.acp.allowedAgents excludes the target harness, and falls back along the rule chain",
+    async () => {
+      await setAgentHarness({ ...defaultAgentHarnessRow("coder-a", "claude"), reach: "folder" });
+      writeAccountPool({
+        id: DEFAULT_ACCOUNT_POOL_ID,
+        name: "Default Pool",
+        isDefault: true,
+        accountOrder: ["anthropic:plan"],
+        strategy: { kind: "inherit" },
+      });
+      writeRoutingTable({
+        rules: [
+          {
+            id: "kimi-then-codex",
+            when: [{ provider: "scope", value: "harness:claude" }],
+            use: {
+              models: ["anthropic/claude-opus-5-5[harness=kimi]", "anthropic/claude-opus-5-5[harness=codex]"],
+            },
           },
-        },
-      ],
-    });
-    const store = makeStore({ "anthropic:plan": PLAN_ANTHROPIC });
-    const cfg: PlayerOneConfig = { acp: { allowedAgents: ["claude", "codex"] } };
-    const res = await resolveSessionStartTarget({
-      agentId: "coder-a",
-      cfg,
-      store,
-    });
-    expect(res.kind).toBe("target");
-    if (res.kind === "target") {
-      expect(res.target.harness).toBe("codex");
-      expect(res.diagnostics).toHaveLength(1);
-      expect(res.diagnostics[0]?.harness).toBe("kimi");
-    }
+        ],
+      });
+      const store = makeStore({ "anthropic:plan": PLAN_ANTHROPIC });
+      const cfg: PlayerOneConfig = { acp: { allowedAgents: ["claude", "codex"] } };
+      const res = await resolveSessionStartTarget({
+        agentId: "coder-a",
+        cfg,
+        store,
+      });
+      expect(res.kind).toBe("target");
+      if (res.kind === "target") {
+        expect(res.target.harness).toBe("codex");
+        expect(res.diagnostics).toHaveLength(1);
+        expect(res.diagnostics[0]?.harness).toBe("kimi");
+      }
 
-    // Home path verified unchanged.
-    if (res.kind === "target") {
-      expect(res.target.home).toBe(playerOneWorkspaceDir("coder-a"));
-    }
-  });
+      // Home path verified unchanged.
+      if (res.kind === "target") {
+        expect(res.target.home).toBe(playerOneWorkspaceDir("coder-a"));
+      }
+    },
+  );
 });

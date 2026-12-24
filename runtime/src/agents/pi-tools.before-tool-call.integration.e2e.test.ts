@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resetDiagnosticSessionStateForTest } from "../logging/diagnostic-session-state.js";
 import { initializeGlobalHookRunner, resetGlobalHookRunner } from "../plugins/hook-runner-global.js";
 import { createMockPluginRegistry } from "../plugins/hooks.test-helpers.js";
+import { holdRunTurnOrigin } from "./turn-origin.js";
 
 type ToolDefinitionAdapterModule = typeof import("./pi-tool-definition-adapter.js");
 type PiToolsAbortModule = typeof import("./pi-tools.abort.js");
@@ -121,6 +122,7 @@ describe("before_tool_call hook integration", () => {
   });
 
   it("normalizes non-object params for hook contract", async () => {
+    holdRunTurnOrigin("run-main", { origin: "operator" });
     beforeToolCallHook = installBeforeToolCallHook({
       runBeforeToolCallImpl: async () => undefined,
     });
@@ -155,6 +157,8 @@ describe("before_tool_call hook integration", () => {
   });
 
   it("keeps adjusted params isolated per run when toolCallId collides", async () => {
+    holdRunTurnOrigin("run-a", { origin: "operator" });
+    holdRunTurnOrigin("run-b", { origin: "operator" });
     beforeToolCallHook = installBeforeToolCallHook({
       runBeforeToolCallImpl: vi
         .fn()

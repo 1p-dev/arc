@@ -49,7 +49,7 @@ type Report = {
   /** Text lines and controls in the thread that lie under a visible pill or the composer. */
   underPills: Offender[];
   /** Footer pieces cut by an edge, footers whose last shown piece is a separator, menus off screen, tab stops that show
-   *  nothing. */
+   *  nothing. A footer the reader has scrolled half away is not off screen: see `scrolledAway`. */
   footerFaults: string[];
   footers: number;
   /** Per footer in view, the texts it shows whole, and a label cut with an ellipsis as its text and "…". */
@@ -120,12 +120,21 @@ function measure(): Report {
   const footerFaults: string[] = [];
   const footerShown: string[][] = [];
   const slots = [...scroller.querySelectorAll<HTMLElement>("[data-progress-slot]")];
+  const lastSlot = slots[slots.length - 1];
   let footers = 0;
   for (const slot of slots) {
     const row = slot.querySelector<HTMLElement>(":scope > span > span");
     if (!row) continue;
     const rowBox = box(row.getBoundingClientRect());
-    if (!clip(rowBox, viewport)) continue;
+    if (!clip(rowBox, viewport)) {
+      if (slot === lastSlot) footerFaults.push("the last reply's footer is out of view");
+      continue;
+    }
+    // An earlier reply's footer may lie across the thread's top edge, as any line of a scrolled thread may, and which
+    // one does depends only on how tall the replies under it are. The last reply's footer has nothing under it to
+    // scroll for, so it is always judged, and so is a footer cut by any other edge.
+    const scrolledAway = slot !== lastSlot && rowBox.top < viewport.top - 0.5;
+    if (scrolledAway) continue;
     footers += 1;
     const shown: Array<{ text: string; right: number }> = [];
     /** The width each text node shows, for the tab stops below. */
@@ -504,6 +513,18 @@ test.describe("desktop 1280", () => {
           return (slots[slots.length - 1].textContent ?? "").replace(/\s+/g, " ");
         });
         for (const piece of ["8 steps", "opus 5.5", "2.0k in", "227 out", "96% cached", "6 calls"]) expect(lastFooter).toContain(piece);
+        // The measure still sees the last reply's footer cut: scrolled until the thread's bottom edge runs through it.
+        await page.evaluate(() => {
+          const region = document.querySelector("[data-chat-transcript-region]");
+          const scroller = [...(region?.querySelectorAll<HTMLElement>("*") ?? [])].find((el) => /(auto|scroll)/.test(getComputedStyle(el).overflowY));
+          const slots = document.querySelectorAll("[data-progress-slot]");
+          const row = slots[slots.length - 1]?.querySelector(":scope > span > span");
+          if (!scroller || !row) throw new Error("no thread viewport or footer");
+          const line = row.getBoundingClientRect();
+          scroller.scrollTop -= Math.round(scroller.getBoundingClientRect().bottom - (line.top + line.bottom) / 2);
+        });
+        await settle(page);
+        expect((await page.evaluate(measure)).footerFaults, "a cut last footer is a fault").toContain('off screen: "opus 5.5"');
       } finally {
         await close();
       }

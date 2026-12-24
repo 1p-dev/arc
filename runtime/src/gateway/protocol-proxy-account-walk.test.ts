@@ -84,21 +84,24 @@ beforeEach(() => {
 });
 
 describe("the account walk, on Anthropic's accounts", () => {
-  it("respects the operator's configured order when both accounts are healthy", async () => {
-    const { createAccountWalk } = await import("./protocol-proxy-account-walk.js");
-    const configured = store({ order: { anthropic: ["anthropic-second", "anthropic-first"] } });
+  it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
+    "respects the operator's configured order when both accounts are healthy",
+    async () => {
+      const { createAccountWalk } = await import("./protocol-proxy-account-walk.js");
+      const configured = store({ order: { anthropic: ["anthropic-second", "anthropic-first"] } });
 
-    const walk = createAccountWalk({
-      provider: "anthropic",
-      model: CLAUDE_ROW,
-      store: configured,
-      agentDir: "/test/agent",
-    });
+      const walk = createAccountWalk({
+        provider: "anthropic",
+        model: CLAUDE_ROW,
+        store: configured,
+        agentDir: "/test/agent",
+      });
 
-    // Both healthy, so the operator's own order decides -- not the store's
-    // insertion order, which is the reverse.
-    expect(await drain(walk)).toEqual(["anthropic-second", "anthropic-first"]);
-  });
+      // Both healthy, so the operator's own order decides -- not the store's
+      // insertion order, which is the reverse.
+      expect(await drain(walk)).toEqual(["anthropic-second", "anthropic-first"]);
+    },
+  );
 
   it.skipIf(!isOptionalAddonPresent("anthropic-subscription"))(
     "hands out the second account first when the operator's first is benched",
