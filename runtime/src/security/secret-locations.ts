@@ -2,7 +2,7 @@
  * The places on a computer where credentials are kept: key folders, sign-in stores, browser profiles and cookie
  * stores, password managers, keyrings, shell histories, `.env` files. One list, for every check that must not let an
  * outside party read them without the operator's own yes. Today that is a device take-on's read
- * (`agents/tools/policy/device-take-over.ts`): Frank, 27 Nov 2026 14:26, "Secret places only": a read here goes to his
+ * (`agents/tools/policy/device-take-over.ts`): a read here goes to the operator's
  * card, every other read stays on the agent's own confirm.
  *
  * Pure, with no imports, so any check can use it without pulling in policy code.
