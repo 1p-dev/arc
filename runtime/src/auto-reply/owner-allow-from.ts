@@ -12,6 +12,7 @@
  */
 
 import { listPotentialConfiguredChannelIds } from "../channels/config-presence.js";
+import { channelCanAnswerAsOperator } from "../channels/operator/inbound-authority.js";
 import { normalizeAnyChannelId } from "../channels/registry.js";
 import type { PlayerOneConfig } from "../config/config.js";
 
@@ -61,10 +62,7 @@ export function ownerEntriesForChannel(params: {
   configuredChannels: readonly string[];
   channelOf?: (prefix: string) => string | null | undefined;
 }): string[] {
-  // Inbound email never carries owner authority (D-1211): an `email:` entry
-  // or a single-channel unprefixed entry never names an owner on email.
-  const normalizedProvider = params.providerId?.trim().toLowerCase();
-  if (normalizedProvider === "email") {
+  if (params.providerId && !channelCanAnswerAsOperator(params.providerId)) {
     return [];
   }
   const onlyChannel = params.configuredChannels.length === 1 ? params.configuredChannels[0] : undefined;
@@ -76,7 +74,7 @@ export function ownerEntriesForChannel(params: {
     }
     const prefixed = ownerEntryChannel(entry, params.channelOf ?? ((prefix) => normalizeAnyChannelId(prefix)));
     if (prefixed) {
-      if (prefixed.channel === "email") {
+      if (!channelCanAnswerAsOperator(prefixed.channel)) {
         continue;
       }
       if (prefixed.id && prefixed.id !== "*" && (!params.providerId || prefixed.channel === params.providerId)) {
@@ -86,7 +84,7 @@ export function ownerEntriesForChannel(params: {
     }
     if (
       onlyChannel !== undefined &&
-      onlyChannel !== "email" &&
+      channelCanAnswerAsOperator(onlyChannel) &&
       (!params.providerId || onlyChannel === params.providerId)
     ) {
       entries.push(entry);

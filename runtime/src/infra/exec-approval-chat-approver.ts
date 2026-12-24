@@ -17,6 +17,7 @@
 
 import { resolveCommandAuthorization } from "../auto-reply/command-auth.js";
 import type { MsgContext } from "../auto-reply/templating.js";
+import { arrivedWithoutOperatorAuthority, channelCanAnswerAsOperator } from "../channels/operator/inbound-authority.js";
 import { readOperatorChannelConfig } from "../channels/operator/store.js";
 import type { PlayerOneConfig } from "../config/types.player-one.js";
 import { deriveSessionChatType } from "../sessions/session-key-utils.js";
@@ -37,9 +38,7 @@ export function isOperatorChannelConfigSender(params: {
   senderId: string;
   readConfig?: () => { channels?: unknown };
 }): boolean {
-  // Inbound email never counts as the operator (D-1211): verified email rows on
-  // the operator card receive outbound alerts only, never approve actions.
-  if (params.channel.trim().toLowerCase() === "email") {
+  if (!channelCanAnswerAsOperator(params.channel)) {
     return false;
   }
   let document: { channels?: unknown };
@@ -70,7 +69,7 @@ export function isChannelOwnerByIdentity(params: {
   senderId: string;
   isGroup: boolean;
 }): boolean {
-  if (params.channel.trim().toLowerCase() === "email") {
+  if (!channelCanAnswerAsOperator(params.channel)) {
     return false;
   }
   try {
@@ -183,7 +182,10 @@ export function isChannelOperatorIdentity(params: {
   const provider = params.provider?.trim().toLowerCase();
   const surface = params.surface?.trim().toLowerCase();
   const channel = params.channel.trim().toLowerCase();
-  if (provider === "email" || surface === "email" || (!provider && !surface && channel === "email")) {
+  if (
+    arrivedWithoutOperatorAuthority({ provider, surface }) ||
+    (!provider && !surface && channel && !channelCanAnswerAsOperator(channel))
+  ) {
     return false;
   }
   if (params.senderIdentityUnverified === true) {

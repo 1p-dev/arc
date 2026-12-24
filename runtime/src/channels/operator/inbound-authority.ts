@@ -10,6 +10,13 @@
  */
 const NON_OPERATOR_INBOUND_CHANNELS: ReadonlySet<string> = new Set(["email", "irc", "internet-relay-chat"]);
 
+export function arrivedWithoutOperatorAuthority(ingress: {
+  provider?: string | null;
+  surface?: string | null;
+}): boolean {
+  return [ingress.provider, ingress.surface].some((channel) => channel?.trim() && !channelCanAnswerAsOperator(channel));
+}
+
 export function channelCanAnswerAsOperator(channel: string | null | undefined): boolean {
   if (typeof channel !== "string") {
     return false;

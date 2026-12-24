@@ -96,6 +96,17 @@ describe("channel command handling", () => {
     const emailResult = await handleRestartCommand(emailParams, true);
     expect(emailResult?.reply?.text).toBe("Only the owner can run /restart here. Open the web app to run it.");
 
+    const ircParams = buildChannelParams("/restart", {
+      channel: "irc",
+      cfg: {
+        commands: { text: true, restart: false, ownerAllowFrom: ["irc:1001"] },
+        channels: { irc: { allowFrom: ["1001"] } },
+      } as PlayerOneConfig,
+    });
+    ircParams.command.isAuthorizedSender = true;
+    const ircResult = await handleRestartCommand(ircParams, true);
+    expect(ircResult?.reply?.text).toBe("Only the owner can run /restart here. Open the web app to run it.");
+
     const allowFromGrantParams = buildChannelParams("/restart", {
       cfg: {
         commands: { text: true, restart: false, allowFrom: { telegram: ["1001"] } },

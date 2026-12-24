@@ -1,4 +1,5 @@
 import { resolveSessionOwnerAuthority, type SessionOwnerAuthoritySource } from "../agents/session-owner-authority.js";
+import { arrivedWithoutOperatorAuthority } from "../channels/operator/inbound-authority.js";
 import { getChannelPlugin, listChannelPlugins } from "../channels/plugins/index.js";
 import type { ChannelId, ChannelPlugin } from "../channels/plugins/types.js";
 import { normalizeAnyChannelId } from "../channels/registry.js";
@@ -517,7 +518,8 @@ export function resolveCommandAuthorization(params: {
   const enforceOwner = Boolean(
     plugin?.commands?.enforceOwnerForCommands ?? resolveFallbackCommandOptions(providerId).enforceOwnerForCommands,
   );
-  const senderIsOwnerByIdentity = !isEmailIngress && Boolean(matchedSender);
+  const nonOperatorIngress = arrivedWithoutOperatorAuthority({ provider: ctx.Provider, surface: ctx.Surface });
+  const senderIsOwnerByIdentity = !nonOperatorIngress && Boolean(matchedSender);
   const senderIsOwnerByTrustedRunAuthority =
     !isEmailIngress && ctx.Provider === "cron-event" && ctx.TrustedRunAuthority === "owner";
   // Any owner list at all gates owner-only commands, on a channel it names nobody on too: there the sender is not the
@@ -533,7 +535,7 @@ export function resolveCommandAuthorization(params: {
   // connection relaying it happens to be admin-scoped.
   const ownerAuthority = resolveSessionOwnerAuthority({
     sessionOwnerAuthority: ctx.SessionOwnerAuthority,
-    senderIsExternalUser: identityUnverified || isEmailIngress || ctx.SenderIsExternalUser,
+    senderIsExternalUser: identityUnverified || nonOperatorIngress || ctx.SenderIsExternalUser,
     // The provenance the ingress declared, so the resolver's remote-peer rule
     // applies on this path too rather than only on the two gateway methods.
     ...(ctx.InputProvenance ? { senderProvenanceKind: ctx.InputProvenance.kind } : {}),
@@ -546,7 +548,7 @@ export function resolveCommandAuthorization(params: {
       fromSoftware: ctx.SenderIsSoftware === true,
     },
   });
-  const senderIsOwner = isEmailIngress ? false : ownerAuthority.isOwner;
+  const senderIsOwner = nonOperatorIngress ? false : ownerAuthority.isOwner;
   const requireOwner = enforceOwner || ownerAllowlistConfigured;
   const isOwnerForCommands =
     isEmailIngress || ctx.SenderIsApp === true || ctx.SenderIsSoftware === true
