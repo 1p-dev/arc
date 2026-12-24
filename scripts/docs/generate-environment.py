@@ -233,7 +233,7 @@ CURATED: dict[str, tuple[str, str, str]] = {
     "FLOWDOWN_AGENT_GATEWAY_WS_URL": (SERVICE, "WebSocket the flow runtime uses to reach the runtime.", "loopback on the configured port"),
     "FLOWDOWN_AGENT_GATEWAY_TOKEN": (SERVICE, "Token the flow runtime presents on that connection.", ""),
     "FLOWDOWN_CONDUCTOR_SPAWN": (SERVICE, "Run a flow through the conductor rather than in process.", "off"),
-    "FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS": (SERVICE, "Stop a flow sending anything outside the installation. Used when exercising a flow.", "off"),
+    "FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS": (SERVICE, "Stop a flow sending channel messages and questions to people. Used when exercising a flow.", "off"),
     "FLOWDOWN_ACCEPTANCE_SMOKE": (SERVICE, "Acceptance smoke mode for the flow channel sender.", "off"),
     "OPENCLAW_URL": (SERVICE, "Endpoint the flow compiler calls for its model pass.", "the local runtime"),
     "OPENCLAW_TOKEN": (SERVICE, "Token for that call.", ""),
