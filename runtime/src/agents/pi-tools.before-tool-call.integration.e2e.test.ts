@@ -122,7 +122,7 @@ describe("before_tool_call hook integration", () => {
   });
 
   it("normalizes non-object params for hook contract", async () => {
-    holdRunTurnOrigin("run-main", { origin: "operator" });
+    holdRunTurnOrigin("run-main", { origin: "operator", passedOn: false });
     beforeToolCallHook = installBeforeToolCallHook({
       runBeforeToolCallImpl: async () => undefined,
     });
@@ -157,8 +157,8 @@ describe("before_tool_call hook integration", () => {
   });
 
   it("keeps adjusted params isolated per run when toolCallId collides", async () => {
-    holdRunTurnOrigin("run-a", { origin: "operator" });
-    holdRunTurnOrigin("run-b", { origin: "operator" });
+    holdRunTurnOrigin("run-a", { origin: "operator", passedOn: false });
+    holdRunTurnOrigin("run-b", { origin: "operator", passedOn: false });
     beforeToolCallHook = installBeforeToolCallHook({
       runBeforeToolCallImpl: vi
         .fn()
