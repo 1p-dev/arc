@@ -19,7 +19,7 @@
  */
 
 import type { InputProvenance } from "./input-provenance.js";
-import { type TurnOrigin, isContactOrigin } from "./message-origin.js";
+import { type TurnOrigin, isContactOrigin, turnIsInside } from "./message-origin.js";
 
 /** What the delivering door holds of the message that starts the turn, beside the turn's origin. */
 export type TurnEntryFacts = {
@@ -62,6 +62,11 @@ export function isPersonsTypedEntry(entry: TurnEntryFacts = {}): boolean {
     entry.resumesOwnChatTurn === true ||
     ((entry.systemEntries?.length ?? 0) === 0 && !(kind && NOT_A_PERSONS_MESSAGE.has(kind)))
   );
+}
+
+/** Pure. Whether the entry is a message a person typed, whose own turn would be inside (`turnIsInside`). */
+export function isPersonsInsideMessage(own: TurnOrigin, entry: TurnEntryFacts = {}): boolean {
+  return isPersonsTypedEntry(entry) && turnIsInside(own);
 }
 
 /** Pure. Whether the turn, or the message that starts it, carries any scheduled job's mark (one hop, A-1125-28). */

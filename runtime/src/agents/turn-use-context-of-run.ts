@@ -4,7 +4,14 @@
  * accounts before the run starts (the fallback walk) and the run itself judge the turn alike.
  */
 
-import { type TurnEntryFacts, type TurnUseContext, turnUseContext } from "../sessions/turn-use-context.js";
+import type { TurnOrigin } from "../sessions/message-origin.js";
+import {
+  isPersonsInsideMessage,
+  isUnattendedTurn,
+  type TurnEntryFacts,
+  type TurnUseContext,
+  turnUseContext,
+} from "../sessions/turn-use-context.js";
 import { resolveTurnPoolIdOfSession } from "./routing/session-pool-scope.js";
 import { withSessionPassOnMark } from "./tools/policy/inside-session.js";
 import { readTurnOrigin, type TurnOriginRun } from "./turn-origin.js";
@@ -19,6 +26,22 @@ export function turnEntryFactsOfRun(run: TurnOriginRun): TurnEntryFacts {
     ...(systemEntries.length > 0 ? { systemEntries } : {}),
     ...(run.trigger ? { trigger: run.trigger } : {}),
   };
+}
+
+/**
+ * Pure. Whether the run is the owner's own turn in a chat another instance opened: started by the message they typed
+ * there, which the owner's door stamped (`owner-turn`, `session-owner-authority.ts`). No other owner authority counts,
+ * and neither does a turn the runtime starts beside that message. Such a run takes no other message mid-turn
+ * (`resolveRunSteeringClosure`).
+ */
+export function isHostedOwnerTurnOfRun(run: TurnOriginRun, origin: TurnOrigin): boolean {
+  const entry = turnEntryFactsOfRun(run);
+  return (
+    run.ownerAuthoritySource === "owner-turn" &&
+    isPersonsInsideMessage(origin, entry) &&
+    !origin.passedOn &&
+    !isUnattendedTurn(origin, entry)
+  );
 }
 
 /**

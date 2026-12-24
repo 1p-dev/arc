@@ -502,6 +502,8 @@ type HeldTurnOrigin = {
   useContext?: TurnUseContext;
   /** Server-resolved owner authority for this live run (`resolveSessionOwnerAuthority`, T-1212). */
   senderIsOwner?: boolean;
+  /** The owner's own turn in a chat another instance opened (`isHostedOwnerTurnOfRun`). */
+  hostedOwnerTurn?: boolean;
 };
 
 const heldTurnOrigins = resolveGlobalSingleton(Symbol.for("player-one.turnOrigins"), () => ({
@@ -522,7 +524,7 @@ export function holdRunTurnOrigin(
   sessionKey?: string,
   /** The turn's context for the accounts it may use (`sessions/turn-use-context.ts`), read with its origin. */
   useContext?: TurnUseContext,
-  opts?: { senderIsOwner?: boolean },
+  opts?: { senderIsOwner?: boolean; hostedOwnerTurn?: boolean },
 ): () => void {
   const id = runId?.trim();
   if (!id) {
@@ -539,6 +541,7 @@ export function holdRunTurnOrigin(
       ...(session ? { sessionKey: session } : {}),
       ...(useContext ? { useContext: { ...useContext } } : {}),
       ...(opts?.senderIsOwner === true ? { senderIsOwner: true } : {}),
+      ...(opts?.hostedOwnerTurn === true ? { hostedOwnerTurn: true } : {}),
     });
   }
   if (session) {
@@ -603,6 +606,15 @@ export function isHeldRunOwnerTurn(runId: string | undefined, sessionKey: string
   const session = sessionKey?.trim();
   const held = id ? heldTurnOrigins.get(id) : undefined;
   return Boolean(held && session && held.sessionKey === session && held.senderIsOwner === true);
+}
+
+/**
+ * Whether `runId` is a live run of `sessionKey` held as the owner's own turn in a chat another instance opened
+ * (`isHostedOwnerTurnOfRun`). False for an unknown run, another session's run and a run held without the mark.
+ */
+export function isHeldHostedOwnerTurn(runId: string | undefined, sessionKey: string | undefined): boolean {
+  const id = runId?.trim();
+  return isHeldRunOfSession(id, sessionKey) && heldTurnOrigins.get(id ?? "")?.hostedOwnerTurn === true;
 }
 
 /**

@@ -179,7 +179,7 @@ import { ensureRuntimePluginsLoaded } from "../runtime-plugins.js";
 import { withSessionPassOnMark } from "../tools/policy/inside-session.js";
 import { holdRunInboundAttachmentPaths } from "../tools/policy/outside-turn-gate.js";
 import { holdRunTurnOrigin, readTurnOrigin } from "../turn-origin.js";
-import { turnEntryFactsOfRun } from "../turn-use-context-of-run.js";
+import { isHostedOwnerTurnOfRun, turnEntryFactsOfRun } from "../turn-use-context-of-run.js";
 import { effectiveTurnUseContext, runInTurnUseScope } from "../turn-use-scope.js";
 import { derivePromptTokens, hasNonzeroUsage, normalizeUsage, type NormalizedUsage, type UsageLike } from "../usage.js";
 import { redactRunIdentifier, resolveRunWorkspaceDir } from "../workspace-run.js";
@@ -614,6 +614,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
     releaseTurnOrigin?.();
     releaseTurnOrigin = holdRunTurnOrigin(params.runId, turnOrigin, params.sessionKey, turnContext, {
       senderIsOwner: params.senderIsOwner === true,
+      hostedOwnerTurn: isHostedOwnerTurnOfRun(input, turnOrigin),
     });
     recordOperatorAnswerRunStart(params.runId, params);
   };
@@ -2329,6 +2330,7 @@ export async function runEmbeddedPiAgent(input: RunEmbeddedPiAgentParams): Promi
                       abortSignal: params.abortSignal,
                       runCheckAttempt: async ({ inputSystemEntry, attempt: checkAttemptIndex }) => {
                         const checkRunId = `${params.runId}:post-compaction-check:${checkAttemptIndex}`;
+                        // Not `hostedOwnerTurn`: the runtime starts this check, not the owner.
                         const releaseCheckTurnOrigin = holdRunTurnOrigin(
                           checkRunId,
                           turnOrigin,

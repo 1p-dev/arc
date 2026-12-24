@@ -16,6 +16,7 @@
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createA2aTestEnvironment, createA2aTestKeys, type A2aTestEnvironment } from "../../a2a/a2a.test-helpers.js";
+import { a2aContextKey } from "../../a2a/conversation/correlation.js";
 import { a2aHostedSessionKey } from "../../a2a/conversation/hosted-session-key.js";
 import { ensureSelfA2aPeer } from "../../a2a/service.js";
 import { openA2aContext } from "../../a2a/store/contexts.js";
@@ -26,11 +27,15 @@ import { recordA2aTaskState } from "../../a2a/store/tasks.js";
 import type { A2aContext } from "../../a2a/store/types.js";
 import { setA2aTransport, type A2aTransport } from "../../a2a/transport/types.js";
 import type { PlayerOneConfig } from "../../config/config.js";
+import { A2A_HOSTED_OWNER_PROVENANCE } from "../../gateway/session-input-runtime.js";
 import type { TurnOrigin } from "../../sessions/message-origin.js";
+import { turnUseContext } from "../../sessions/turn-use-context.js";
+import { withSessionPassOnMark } from "../tools/policy/inside-session.js";
 import { isOutsideTurnForGate } from "../tools/policy/outside-turn-gate.js";
 import { createTeammateSendTool } from "../tools/teammate-send-tool.js";
 import { createTeammateTool } from "../tools/teammate-tool.js";
-import { holdRunTurnOrigin, resetRunTurnOriginsForTest } from "../turn-origin.js";
+import { holdRunTurnOrigin, readTurnOrigin, resetRunTurnOriginsForTest, type TurnOriginRun } from "../turn-origin.js";
+import { isHostedOwnerTurnOfRun, turnEntryFactsOfRun } from "../turn-use-context-of-run.js";
 import { API_TURN_TEAM_CHAT_TREE_REFUSAL } from "./api-turn-tree.js";
 import { answerHostedPeerSend } from "./hosted-peer-send.js";
 import { answerRemoteTeammateAction } from "./remote-teammate.js";
@@ -388,5 +393,123 @@ describe("remote-teammate outside-turn fence (T-1209)", () => {
         context: operatorTurn,
       }).kind,
     ).toBe("answered");
+  });
+});
+
+describe("the owner's own turn in a chat another instance opened", () => {
+  const PERSON = { unattended: false, outside: true };
+  let hostedChat: string;
+
+  beforeEach(async () => {
+    const contextKey = a2aContextKey(exportGrantId, "peer-ctx-owner");
+    hostedChat = a2aHostedSessionKey({ localAgentId: LOCAL_AGENT, contextKey });
+    await openA2aContext({
+      grantId: exportGrantId,
+      role: "server",
+      peerContextId: "peer-ctx-owner",
+      localSessionKey: hostedChat,
+      localAgentId: LOCAL_AGENT,
+      returnRoute: { delivery: { deliver: false } },
+    });
+    await recordA2aTaskState({ contextKey, grantId: exportGrantId, peerTaskId: "task-owner", state: "working" });
+  });
+
+  function sendOnRun(runId: string) {
+    const context = resolveAgentChatToolContext({ agentSessionKey: hostedChat, runId, config: CFG });
+    return {
+      context,
+      answer: answerHostedPeerSend({ action: "send", args: { message: "the figures moved" }, context }),
+    };
+  }
+
+  /** The turn as the embedded run holds it (`run.ts`): origin read from the run's facts, then marked by its chat. */
+  function sendAsRun(facts: Omit<TurnOriginRun, "sessionKey">) {
+    const run: TurnOriginRun = { ...facts, sessionKey: hostedChat };
+    const origin = withSessionPassOnMark(readTurnOrigin(run), hostedChat);
+    const runId = nextRunId();
+    holdRunTurnOrigin(runId, origin, hostedChat, turnUseContext(origin, turnEntryFactsOfRun(run)), {
+      senderIsOwner: run.senderIsOwner === true,
+      hostedOwnerTurn: isHostedOwnerTurnOfRun(run, origin),
+    });
+    return { origin, ...sendOnRun(runId) };
+  }
+
+  const OWNER_WROTE = {
+    inputProvenance: A2A_HOSTED_OWNER_PROVENANCE,
+    senderIsOwner: true,
+    ownerAuthoritySource: "owner-turn",
+  };
+
+  it("reaches the other side, although the chat marks the turn", () => {
+    const { origin, context, answer } = sendAsRun(OWNER_WROTE);
+    // The mark is what the unmarked operator turn above does not carry, and what a real one always does.
+    expect(origin).toMatchObject({ origin: "operator", passedOn: false, sessionRefused: true });
+    expect(context.outsideTurn).toBe(true);
+    expect(answer.kind, JSON.stringify(answer)).toBe("answered");
+  });
+
+  it("does not open the way to an agent on another instance by agentId", async () => {
+    const { context } = sendAsRun(OWNER_WROTE);
+    const answer = await answerRemoteTeammateAction({
+      action: "send",
+      args: { agentId: IMPORTED_AGENT, message: "from a shared chat" },
+      context,
+      deps: remoteDeps(hostedChat),
+    });
+    expect(answer).toEqual({ kind: "refused", error: OUTSIDE_TEAM_CHAT_TARGET_REFUSAL });
+    expect(sends).toHaveLength(0);
+  });
+
+  it.each<[string, Omit<TurnOriginRun, "sessionKey">]>([
+    ["a message another session passed on", { inputProvenance: { kind: "inter_session", origin: "operator" } }],
+    ["the runtime's own entry", { inputSystemEntry: { type: "notice", text: "done" }, senderIsOwner: true }],
+    ["the runtime's own entry beside the owner's message", { ...OWNER_WROTE, inputSystemEntry: { type: "notice" } }],
+    ["the owner's message on a scheduled run", { ...OWNER_WROTE, trigger: "cron" }],
+    ["the owner's message sent for a scheduled job", { ...OWNER_WROTE, scheduledJobs: ["job-1"] }],
+    ["a turn held as the owner's by another source (1)", { ...OWNER_WROTE, ownerAuthoritySource: "connection" }],
+    [
+      "a turn held as the owner's by another source (2)",
+      { senderIsOwner: true, ownerAuthoritySource: "session-stamp" },
+    ],
+    [
+      "a turn held as the owner's by another source (3)",
+      { inputProvenance: { kind: "remote_peer" }, senderIsOwner: true, ownerAuthoritySource: "delegated" },
+    ],
+    ["a scheduled job", { trigger: "cron" }],
+    ["a webhook", { messageOrigin: "hook" }],
+  ])("stays refused for %s", (_label, facts) => {
+    expect(sendAsRun(facts).answer).toEqual({ kind: "refused", error: OUTSIDE_TEAM_CHAT_TARGET_REFUSAL });
+  });
+
+  it("stays refused for a caller that is not the owner", () => {
+    const { answer } = sendAsRun({ inputProvenance: A2A_HOSTED_OWNER_PROVENANCE, senderIsOwner: false });
+    expect(answer).toEqual({ kind: "refused", error: API_TURN_TEAM_CHAT_TREE_REFUSAL });
+  });
+
+  it.each<[string, TurnOrigin]>([
+    ["a direct contact", { origin: "direct", passedOn: false }],
+    ["a group member", { origin: "group", passedOn: false }],
+    ["a contact of unknown kind", { origin: "contact", passedOn: false }],
+    ["a caller", { origin: "phone", passedOn: false }],
+    ["a turn with no origin", { passedOn: false }],
+    ["an operator origin passed on", { origin: "operator", passedOn: true, sessionRefused: true }],
+    ["an operator origin only the door gave", { origin: "operator", passedOn: false, doorDefault: true }],
+    ["an operator origin not verified", { origin: "operator", passedOn: false, unverifiedReason: "no-turn-start" }],
+    ["an operator origin with unreadable records", { origin: "operator", passedOn: false, unreadable: true }],
+  ])("stays refused for %s, even on a run held as the owner's", (_label, origin) => {
+    const runId = nextRunId();
+    holdRunTurnOrigin(runId, origin, hostedChat, PERSON, { hostedOwnerTurn: true });
+    expect(sendOnRun(runId).answer).toEqual({ kind: "refused", error: OUTSIDE_TEAM_CHAT_TARGET_REFUSAL });
+  });
+
+  it("stays refused for a marked operator turn not held as the owner's, or held for another chat", () => {
+    const marked: TurnOrigin = { origin: "operator", passedOn: false, sessionRefused: true };
+    const unmarkedRun = nextRunId();
+    holdRunTurnOrigin(unmarkedRun, marked, hostedChat, PERSON, { senderIsOwner: true });
+    const anotherChats = nextRunId();
+    holdRunTurnOrigin(anotherChats, marked, OPERATOR_CHAT, PERSON, { hostedOwnerTurn: true });
+    for (const runId of [unmarkedRun, anotherChats, nextRunId(marked)]) {
+      expect(sendOnRun(runId).answer).toEqual({ kind: "refused", error: OUTSIDE_TEAM_CHAT_TARGET_REFUSAL });
+    }
   });
 });

@@ -68,6 +68,7 @@ import { isTerminalA2aTaskState } from "../../a2a/conversation/task-state.js";
 import { readA2aContextReplyPokeUrl } from "../../a2a/store/contexts.js";
 import { listA2aTasksForContext } from "../../a2a/store/tasks.js";
 import { watchForA2aLateReply } from "../../a2a/transport/late-reply-watch.js";
+import { turnIsInside } from "../../sessions/message-origin.js";
 import type { TeamChatMessageDescriptor } from "../../sessions/team-chat.js";
 import { isOutsideTurnForGate } from "../tools/policy/outside-turn-gate.js";
 import { API_TURN_TEAM_CHAT_TREE_REFUSAL } from "./api-turn-tree.js";
@@ -114,11 +115,24 @@ function text(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
+/**
+ * Whether the turn is the owner's own in this chat: the message they typed here started it (`hostedOwnerTurn`).
+ *
+ * The outside-turn test alone cannot say so. A chat another instance opened never passes an inside origin on, so the
+ * owner's turn in it is marked `sessionRefused` (`withSessionPassOnMark`) and reads as outside there. The mark limits
+ * what the turn hands to other sessions; this send stays in the chat. The origin is asked too, since a caller may have
+ * narrowed the one the run holds.
+ */
+function isOwnersOwnTurn(context: Partial<Pick<AgentChatToolContext, "senderOrigin" | "hostedOwnerTurn">>): boolean {
+  const turn = context.senderOrigin;
+  return context.hostedOwnerTurn === true && turn !== undefined && turnIsInside(turn) && !turn.passedOn;
+}
+
 export function answerHostedPeerSend(params: {
   action: string;
   args: Record<string, unknown>;
   context: Pick<AgentChatToolContext, "requesterSessionKey"> &
-    Partial<Pick<AgentChatToolContext, "senderOrigin" | "outsideTurn">>;
+    Partial<Pick<AgentChatToolContext, "senderOrigin" | "outsideTurn" | "hostedOwnerTurn">>;
   deps?: HostedPeerSendDeps;
 }): HostedPeerSendAnswer {
   if (params.action !== "send") {
@@ -162,7 +176,7 @@ export function answerHostedPeerSend(params: {
   if (choice.kind === "refused") {
     return choice;
   }
-  // In a hosted chat, an operator turn or a reply on the remote peer's own
+  // In a hosted chat, the owner's own turn or a reply on the remote peer's own
   // turn (`origin === "remote"`) may cross back on the thread the remote agent
   // opened here; other outside turns (api, hook, cron, contact) are refused (T-1209).
   if (params.context.outsideTurn || params.context.senderOrigin?.origin === "api") {
@@ -170,7 +184,12 @@ export function answerHostedPeerSend(params: {
     if (isOutsideSender && params.context.senderOrigin?.origin === "api") {
       return { kind: "refused", error: API_TURN_TEAM_CHAT_TREE_REFUSAL };
     }
-    if (params.context.outsideTurn && isOutsideSender && params.context.senderOrigin?.origin !== "remote") {
+    if (
+      params.context.outsideTurn &&
+      isOutsideSender &&
+      params.context.senderOrigin?.origin !== "remote" &&
+      !isOwnersOwnTurn(params.context)
+    ) {
       return { kind: "refused", error: OUTSIDE_TEAM_CHAT_TARGET_REFUSAL };
     }
   }

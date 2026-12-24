@@ -45,6 +45,7 @@ import {
   resolveSessionToolContext,
   resolveVisibleSessionReference,
 } from "../tools/sessions-helpers.js";
+import { isHeldHostedOwnerTurn } from "../turn-origin.js";
 import { API_TURN_TEAM_CHAT_TREE_REFUSAL, isWithinApiTurnSessionTree } from "./api-turn-tree.js";
 import { resolveSenderTurnOrigin } from "./sender-turn-origin.js";
 import { hasTeamChatThreadOpenedBy } from "./thread-store.js";
@@ -81,6 +82,8 @@ export type AgentChatToolContext = {
    * `teammate` / `teammate_send` strictly to the session's own tree (P2-2).
    */
   unconfirmedPinTelephony: boolean;
+  /** The owner's own turn in this chat, which another instance opened (`isHeldHostedOwnerTurn`). */
+  hostedOwnerTurn: boolean;
 };
 
 export const OUTSIDE_TEAM_CHAT_TARGET_REFUSAL =
@@ -239,6 +242,7 @@ export function resolveAgentChatToolContext(opts?: {
     senderOrigin,
     outsideTurn,
     unconfirmedPinTelephony,
+    hostedOwnerTurn: isHeldHostedOwnerTurn(opts?.operatorDeviceTurn?.runId ?? opts?.runId, requesterSessionKey),
   };
 }
 

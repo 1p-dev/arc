@@ -550,4 +550,15 @@ describe("isHeldRunOwnerTurn and run.ts senderIsOwner propagation (T-1212 PR 2)"
       expect(args).not.toMatch(/\bsenderIsOwner\s*:\s*true\b/);
     }
   });
+
+  it("run.ts marks the owner's turn in a hosted chat on the turn's own hold alone, never on its post-compaction check", () => {
+    const runPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "pi-embedded-runner/run.ts");
+    const source = fs.readFileSync(runPath, "utf8");
+    const calls = [...source.matchAll(/\bholdRunTurnOrigin\s*\(([\s\S]*?)\)\s*;/g)].map((match) => match[1] ?? "");
+    const marked = calls.filter((args) => args.includes("hostedOwnerTurn"));
+    expect(marked).toHaveLength(1);
+    expect(marked[0]).toMatch(/^\s*params\.runId,/);
+    expect(marked[0]).toContain("hostedOwnerTurn: isHostedOwnerTurnOfRun(input, turnOrigin)");
+    expect(calls.some((args) => /^\s*checkRunId,/.test(args))).toBe(true);
+  });
 });
