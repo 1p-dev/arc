@@ -495,7 +495,7 @@ cd ~/arc
 ./upgrade.sh v4.2.0
 ```
 
-**From a source checkout:** take a backup first (see [Backing up](#backing-up)), since `docker compose` does not prompt for a backup or run preflight checks. Then update the checkout, rebuild, and verify from `deploy/`:
+**From a source checkout:** take a backup first (see [Backing up](#backing-up), setting `dir="$HOME/arc-backups/${ts}-manual"` so the backup stays outside your checkout), since `docker compose` does not prompt for a backup or run preflight checks. Then update the checkout, rebuild, and verify from `deploy/`:
 
 ```bash
 cd arc/deploy

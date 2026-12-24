@@ -14,6 +14,7 @@ docs/
 # Secrets
 **/.env
 **/.env.*
+deploy/backups/
 
 # Dependencies — every image runs its own install
 **/node_modules

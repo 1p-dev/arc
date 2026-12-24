@@ -31,6 +31,9 @@ Thumbs.db
 .env.*.local
 .env.test
 deploy/.env
+deploy/.env.*
+!deploy/.env.example
+deploy/backups/
 deploy/docker-compose.override.yml
 services/voice-bot/docker-compose.override.yml
 
