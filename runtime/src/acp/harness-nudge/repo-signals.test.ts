@@ -19,7 +19,7 @@ import {
  * Pure repo-signal parsing and normalisation for harness nudge R2 (`repo-signals.ts`):
  * `context_search` `rawInput` across Claude Code, Codex and Antigravity; `gh -R`, `gh api`, `gh repo clone`,
  * `git -C`, `cd`/`Push-Location`/`Set-Location`, explicit worktree and `repos/<repo>` paths; PowerShell `$var =`
- * and Windows backslashes; record repo exclusions (`*-arc`, `private-repo`); non-git calls, arbitrary paths,
+ * and Windows backslashes; record repo exclusions (`*-arc`); non-git calls, arbitrary paths,
  * heredoc bodies and untrusted text left untouched.
  */
 
@@ -120,7 +120,6 @@ describe("KnownRepoIndex and normalizeKnownRepo", () => {
     expect(normalizeKnownRepo("arc")).toBeNull();
     expect(normalizeKnownRepo("fold:1p")).toBeNull();
     expect(normalizeKnownRepo("example-org/records-arc")).toBeNull();
-    expect(normalizeKnownRepo("example-org/private-repo")).toBeNull();
     expect(normalizeKnownRepo("/home/dev/repos/arc")).toBeNull();
     expect(normalizeKnownRepo("evil/repo; rm -rf")).toBeNull();
 
@@ -174,7 +173,7 @@ describe("extractRepoFromPath", () => {
     ["~/workspace/arc/.worktrees/feature-r2", "arc", "arc"],
     ["/home/dev/git/example-org/arc/.worktrees/feature-r2/runtime/src", "arc", "arc"],
     ["/home/dev/repos/Acme.Orders.Coop/.git/worktrees/fix-26", "Acme.Orders.Coop", "acme.orders.coop"],
-    ["/home/dev/repos/Acme.Local-worktrees/task-1", "Acme.Local", "g1.local"],
+    ["/home/dev/repos/Acme.Local-worktrees/task-1", "Acme.Local", "acme.local"],
     ["/home/dev/repos/Acme.Finder-wt/net11", "Acme.Finder", "acme.finder"],
     ["~/repos/Acme.Shops.Coop", "Acme.Shops.Coop", "acme.shops.coop"],
     ["~/repos/Acme.Shops.Coop/src/api", "Acme.Shops.Coop", "acme.shops.coop"],
@@ -299,9 +298,9 @@ describe("extractTouchedReposFromCommand", () => {
       ),
     ).toEqual([{ display: "local-platform", bare: "local-platform" }]);
 
-    expect(extractTouchedReposFromCommand("git -C repos\\Acme.Shops.Coop show origin/main:docs/technical.md")).toEqual(
-      [{ display: "Acme.Shops.Coop", bare: "acme.shops.coop" }],
-    );
+    expect(extractTouchedReposFromCommand("git -C repos\\Acme.Shops.Coop show origin/main:docs/technical.md")).toEqual([
+      { display: "Acme.Shops.Coop", bare: "acme.shops.coop" },
+    ]);
     expect(extractTouchedReposFromCommand("git -C ~/repos/Acme.Orders.Coop log -p -n 2")).toEqual([
       { display: "Acme.Orders.Coop", bare: "acme.orders.coop" },
     ]);
@@ -415,14 +414,15 @@ describe("extractTouchedReposFromCommand", () => {
       { display: "Acme.Orders.Coop", bare: "acme.orders.coop" },
     ]);
     // Unmapped wt\... PowerShell worktree path produces no bogus repo name.
-    expect(extractTouchedReposFromCommand("Push-Location wt\\Acme.Kit.Libraries-fix; git add -A; git push")).toEqual([]);
+    expect(extractTouchedReposFromCommand("Push-Location wt\\Acme.Kit.Libraries-fix; git add -A; git push")).toEqual(
+      [],
+    );
   });
 
-  it("excludes *-arc record repos and private-repo (matching repo-check.md)", () => {
+  it("excludes *-arc record repos (matching repo-check.md)", () => {
     expect(isExcludedRecordRepo({ bare: "example-arc" })).toBe(true);
     expect(isExcludedRecordRepo({ bare: "local-arc" })).toBe(true);
     expect(isExcludedRecordRepo({ bare: "example-ops-arc" })).toBe(true);
-    expect(isExcludedRecordRepo({ bare: "private-repo" })).toBe(true);
     expect(isExcludedRecordRepo({ bare: "arc" })).toBe(false);
 
     expect(extractTouchedReposFromCommand("cd /home/operator/repos/example-arc && timeout 60 git pull")).toEqual([]);
@@ -432,8 +432,9 @@ describe("extractTouchedReposFromCommand", () => {
       ),
     ).toEqual([]);
     expect(extractTouchedReposFromCommand("gh pr diff 10 -R example-org/example-ops-arc")).toEqual([]);
-    expect(extractTouchedReposFromCommand("git -C ~/repos/private-repo log -p -1")).toEqual([]);
-    expect(extractTouchedReposFromCommand("cat ~/repos/local-arc/example-division-0a1b2c3d4e5f/tasks/T-1212.md")).toEqual([]);
+    expect(
+      extractTouchedReposFromCommand("cat ~/repos/local-arc/example-division-0a1b2c3d4e5f/tasks/T-1212.md"),
+    ).toEqual([]);
   });
 
   it("skips local clone paths, legacy 1p folder, arbitrary subdirs, heredoc bodies, and text past scan cap", () => {

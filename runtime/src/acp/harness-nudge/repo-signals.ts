@@ -10,7 +10,7 @@
  * - ignores metadata commands (`git fetch`, `ls-remote`, `ls-tree`, `branch`, `status`, `remote`, plain `git log`,
  *   `gh pr list`/`view`/`checks`/`status`, `gh issue`/`run`/`workflow`, non-content `gh api`),
  * - normalises names through `parseRepoQuery` (`search/sources/repos.ts`) so R2 matches `#1265` and `context_search`,
- * - excludes `*-arc` record repos and `private-repo` (matching `coders-repo-memory/repo-check.md`).
+ * - excludes `*-arc` record repos (matching `coders-repo-memory/repo-check.md`).
  *
  * Pure: no filesystem I/O, no `git` subprocess, no clock. Arbitrary directory basenames and task-only `wt-*` folders
  * are skipped rather than guessed or probed on disk so false nudges stay near zero.
@@ -336,10 +336,10 @@ export function repoKey(repo: NormalizedRepo): string {
 
 /**
  * Record/plan repositories excluded from R2 nudges (matching `coders-repo-memory/repo-check.md`):
- * `*-arc` record repos (`example-arc`, `example-ops-arc`, `local-arc`, ...) and `private-repo`.
+ * `*-arc` record repos (`example-arc`, `example-ops-arc`, `local-arc`, ...).
  */
 export function isExcludedRecordRepo(repo: Pick<NormalizedRepo, "bare">): boolean {
-  return repo.bare.endsWith("-arc") || repo.bare === "private-repo";
+  return repo.bare.endsWith("-arc");
 }
 
 /** Normalise a repository name or `fold:<slug>` reference the same way `context_search` and `#1265` do. */
