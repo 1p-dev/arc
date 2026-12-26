@@ -218,6 +218,95 @@ MSG_REMOTE_DOCKER_REFUSED_FMT='Refusing to install on a remote Docker endpoint (
 
 MSG_UPGRADE_REMOTE_CHECK_NEXT='Note: the installed upgrade.sh does not yet support --allow-remote-docker; the remote-Docker check starts with the next upgrade.'
 
+MSG_EXISTING_ARC_OTHER_DIR_FMT='Refusing to install Arc in %s: an existing Arc installation (Docker Compose project "%s", %s) was found in:
+  %s
+
+Only one Arc installation is supported per machine; installing into another folder would recreate those containers on top of the existing data.
+Nothing was changed.
+
+What to do:
+  - To manage or upgrade the existing Arc, work in %s:
+      %s
+  - To move Arc to a new folder, stop it there (%s compose stop), move the folder yourself, and start it again from the new folder (%s compose up -d --force-recreate).
+  - To remove the existing Arc and start fresh (deletes all existing Arc data volumes; back up first):
+      %s && %s compose down -v
+    Then run this installer again.'
+
+MSG_EXISTING_ARC_OTHER_WIN_DIR_FMT='Refusing to install Arc in %s: an existing Arc installation (Docker Compose project "%s", %s) was found in a Windows folder:
+  %s
+
+Only one Arc installation is supported per machine; installing into another folder would recreate those containers on top of the existing data.
+Nothing was changed.
+
+What to do:
+  - To manage or upgrade the existing Arc, run Docker Compose commands from Windows PowerShell in %s (or in WSL2 under %s if mounted).
+  - To move Arc to a new folder, stop it there (docker compose stop), move the folder yourself, and start it again from the new folder (docker compose up -d --force-recreate).
+  - To remove the existing Arc and start fresh (deletes all existing Arc data volumes; back up first), run "docker compose down -v" from Windows PowerShell in %s, then run this installer again.'
+
+MSG_EXISTING_ARC_SAME_DIR_NO_ENV_FMT='Refusing to install Arc in %s: existing Arc containers for Docker Compose project "%s" (%s) already point to this folder, but %s/.env is missing.
+
+This can happen if the Arc folder was moved or renamed without recreating its containers, or if .env was removed. Running a fresh install here would write new secrets on top of the existing data.
+Nothing was changed.
+
+What to do:
+  - If you moved Arc to another folder, run "%s compose up -d --force-recreate" from the new folder so Docker records its new location (data volumes are kept).
+  - If you want to keep using this installation, restore its .env file (or check your backups) instead of running a fresh install.
+  - To remove the existing Arc and start fresh (deletes all existing Arc data volumes; back up first), inspect the existing containers (%s ps -a --filter label=com.docker.compose.project=%s), run "%s compose down -v" from its real folder, then run this installer again.'
+
+MSG_EXISTING_ARC_UNKNOWN_DIR_FMT='Refusing to install Arc in %s: an existing Arc installation (Docker Compose project "%s", %s) was found on this machine, but its install folder could not be determined from Docker.
+
+Only one Arc installation is supported per machine; installing into another folder would recreate those containers on top of the existing data.
+Nothing was changed.
+
+Inspect the existing containers first:
+  %s ps -a --filter label=com.docker.compose.project=%s
+Manage or move that installation from its own folder, or back up its data and remove it (%s compose down -v, which deletes all data volumes) before installing here.'
+
+MSG_OTHER_COMPOSE_PROJECT_ARC_FMT='Refusing to install Arc in %s: another Docker Compose project named "%s" (%s) was found in:
+  %s
+
+Arc uses the fixed Docker Compose project name "%s" and cannot share that project name with another stack on the same machine.
+Nothing was changed.
+
+What to do:
+  - Rename that other Compose project (for example by setting "name:" in its compose file) and recreate it, or install Arc on another machine.'
+
+MSG_OTHER_COMPOSE_PROJECT_ARC_UNKNOWN_FMT='Refusing to install Arc in %s: another Docker Compose project named "%s" (%s) was found on this machine, and its folder could not be determined from Docker.
+
+Arc uses the fixed Docker Compose project name "%s" and cannot share that project name with another stack on the same machine.
+Nothing was changed.
+
+Inspect the existing containers first:
+  %s ps -a --filter label=com.docker.compose.project=%s
+Rename that other Compose project (for example by setting "name:" in its compose file) and recreate it, or install Arc on another machine.'
+
+MSG_EXISTING_ARC_VOLUMES_FMT='Refusing to install Arc in %s: existing Arc data volumes for Docker Compose project "%s" were found on this machine:
+  %s
+
+Running a fresh install here would generate new secrets on top of that existing data.
+Nothing was changed.
+
+What to do:
+  - If you already have an Arc install folder, start or upgrade it from there (%s compose up -d or ./upgrade.sh).
+  - To move an existing Arc to a new folder, move the existing folder yourself rather than running a fresh install.
+  - To start fresh and delete all existing Arc data volumes (back up first), remove the old stack and volumes from the existing folder (%s compose down -v), or remove those volumes with:
+      %s volume rm %s
+    Then run this installer again.'
+
+MSG_OTHER_COMPOSE_VOLUMES_ARC_FMT='Refusing to install Arc in %s: existing Docker volumes for another Compose project named "%s" were found on this machine:
+  %s
+
+Arc uses the fixed Docker Compose project name "%s" and cannot share that project name on the same machine.
+Nothing was changed.
+
+Inspect those volumes first:
+  %s volume ls --filter label=com.docker.compose.project=%s
+Rename or clean up that other project from its own folder, or install Arc on another machine.'
+
+MSG_EXISTING_ARC_CHECK_FAILED_FMT='Refusing to install Arc: could not check Docker for an existing "arc" Compose project.
+Nothing was changed.
+Check that Docker is running and reachable (%s ps -a), then run this installer again.'
+
 # ============================================================================
 # DEFAULTS AND CONSTANTS
 # ============================================================================
@@ -227,6 +316,8 @@ REPO_NAME="${ARC_REPO_NAME:-arc}"
 API_BASE_URL="${ARC_API_BASE_URL:-https://api.github.com}"
 RELEASE_BASE_URL="${ARC_RELEASE_BASE_URL:-https://github.com}"
 DEFAULT_INSTALL_DIR="${HOME}/arc"
+# Fixed Compose project name in deploy/docker-compose.yml (`name: arc`).
+ARC_COMPOSE_PROJECT="arc"
 MIN_RAM_MIB=7500
 MIN_DISK_GIB=15
 # docker-compose.yml mounts one subpath of a volume into Fold (volume.subpath),
@@ -1102,6 +1193,483 @@ check_docker_floor() {
     # shellcheck disable=SC2059
     printf "$MSG_DOCKER_VERSION_UNKNOWN_FMT\n" "$engine" "$compose" "$MIN_DOCKER_ENGINE" "$MIN_DOCKER_COMPOSE" >&2
   fi
+}
+
+is_windows_drive_path() {
+  case "$1" in
+    [A-Za-z]:\\*|[A-Za-z]:/*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+windows_to_wsl_path() {
+  local p="$1" drive rest
+  drive="$(printf '%s' "${p:0:1}" | tr '[:upper:]' '[:lower:]')"
+  rest="$(printf '%s' "${p:2}" | tr '\134' '/')"
+  printf '/mnt/%s%s' "$drive" "$rest"
+}
+
+# Derive the directory from an absolute POSIX or Windows config_files path.
+# Returns 1 for empty, "<no value>", or relative paths so callers treat them as unknown.
+extract_config_dir() {
+  local cfg="$1" dir=""
+  [[ -n "$cfg" && "$cfg" != "<no value>" ]] || return 1
+  if is_windows_drive_path "$cfg"; then
+    if [[ "$cfg" == *\\* ]]; then
+      dir="${cfg%\\*}"
+      if [[ "${#dir}" -eq 2 ]]; then
+        dir="${dir}\\"
+      fi
+    else
+      dir="${cfg%/*}"
+      if [[ "${#dir}" -eq 2 ]]; then
+        dir="${dir}/"
+      fi
+    fi
+    printf '%s' "$dir"
+    return 0
+  fi
+  if [[ "$cfg" == /* ]]; then
+    dirname -- "$cfg"
+    return 0
+  fi
+  return 1
+}
+
+# Resolve a path (existing or not yet created) to an absolute, symlink-resolved
+# physical path without relying on GNU readlink -m (absent on macOS).
+canonicalize_path() {
+  local p="$1"
+  [[ -n "$p" ]] || return 1
+  if is_windows_drive_path "$p"; then
+    while [[ ${#p} -gt 3 ]]; do
+      case "$p" in
+        */|*\\) p="${p%?}" ;;
+        *) break ;;
+      esac
+    done
+    printf '%s' "$p"
+    return 0
+  fi
+  if [[ "$p" != /* ]]; then
+    p="${PWD}/${p}"
+  fi
+  local probe="$p"
+  local suffix=""
+  local base=""
+  while [[ ! -d "$probe" && "$probe" != "/" ]]; do
+    while [[ "$probe" == */ && "$probe" != "/" ]]; do
+      probe="${probe%/}"
+    done
+    if [[ "$probe" == "/" ]]; then
+      break
+    fi
+    base="${probe##*/}"
+    probe="${probe%/*}"
+    if [[ -z "$probe" ]]; then
+      probe="/"
+    fi
+    if [[ -z "$base" || "$base" == "." ]]; then
+      continue
+    fi
+    if [[ -z "$suffix" ]]; then
+      suffix="$base"
+    else
+      suffix="${base}/${suffix}"
+    fi
+  done
+  local resolved=""
+  if [[ -d "$probe" ]]; then
+    resolved="$(CDPATH='' cd -- "$probe" 2>/dev/null && pwd -P)" || resolved="$probe"
+  else
+    resolved="$probe"
+  fi
+  if [[ -n "$suffix" ]]; then
+    if [[ "$resolved" == "/" ]]; then
+      printf '/%s' "$suffix"
+    else
+      printf '%s/%s' "$resolved" "$suffix"
+    fi
+  else
+    printf '%s' "$resolved"
+  fi
+}
+
+# Shell-quote an argument portably across Bash 3.2 through Bash 5.2+ (avoids
+# `${s//pat/rep}`, whose backslash rules changed under Bash 5.2 patsub_replacement).
+shell_quote_arg() {
+  local s="$1"
+  if [[ "$s" =~ ^[A-Za-z0-9._:/-]+$ && "$s" != -* ]]; then
+    printf '%s' "$s"
+    return 0
+  fi
+  local out="" rest="$s"
+  while [[ "$rest" == *"'"* ]]; do
+    out="${out}${rest%%\'*}'\\''"
+    rest="${rest#*\'}"
+  done
+  printf "'%s%s'" "$out" "$rest"
+}
+
+format_cd_cmd() {
+  local dir="$1" quoted
+  quoted="$(shell_quote_arg "$dir")"
+  if [[ "$dir" == -* ]]; then
+    printf 'cd -- %s' "$quoted"
+  else
+    printf 'cd %s' "$quoted"
+  fi
+}
+
+# Strip control characters before showing text read from Docker labels or names.
+sanitize_display_text() {
+  printf '%s' "$1" | LC_ALL=C tr -d '[:cntrl:]'
+}
+
+is_arc_container_image() {
+  case "$1" in
+    ghcr.io/1p-dev/arc/*|ghcr.io/1p-dev/fold-community:*|*/1p-dev/arc/*|*/1p-dev/fold-community:*)
+      return 0
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+}
+
+is_known_arc_volume() {
+  case "$1" in
+    "${ARC_COMPOSE_PROJECT}_player-one-home"|\
+    "${ARC_COMPOSE_PROJECT}_player-one-state"|\
+    "${ARC_COMPOSE_PROJECT}_player-one-tools"|\
+    "${ARC_COMPOSE_PROJECT}_search-indexer-data"|\
+    "${ARC_COMPOSE_PROJECT}_fold-data"|\
+    "${ARC_COMPOSE_PROJECT}_fold-secret"|\
+    "${ARC_COMPOSE_PROJECT}_qdrant-data")
+      return 0
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+}
+
+# Refuse before changing anything if Docker already has a running or stopped
+# `arc` Compose project (Arc or an unrelated project sharing the name `arc`),
+# or leftover `arc` volumes (labelled or unlabelled Arc volumes after `down`
+# or `restore.sh`). Runs after Step 4, so `${install_dir}/.env` is always absent.
+check_existing_arc_project() {
+  local install_dir="$1"
+  local project_name="$ARC_COMPOSE_PROJECT"
+
+  if (( OPT_DRY_RUN == 1 )); then
+    printf '[dry-run] check Docker for an existing %q Compose project in another folder\n' "$project_name"
+    return 0
+  fi
+
+  local docker_cmd="docker"
+  if (( USE_SUDO_DOCKER == 1 )); then
+    docker_cmd="sudo docker"
+  fi
+
+  local target_canon
+  target_canon="$(canonicalize_path "$install_dir")"
+
+  local ps_out=""
+  if ! ps_out="$(run_docker ps -a \
+    --filter "label=com.docker.compose.project=${project_name}" \
+    --format '{{.ID}}|{{.State}}|{{.Label "com.docker.compose.project"}}|{{.Label "com.docker.compose.service"}}|{{.Image}}|{{.Label "com.docker.compose.project.working_dir"}}' \
+    2>/dev/null)"; then
+    # shellcheck disable=SC2059
+    die "$(printf "$MSG_EXISTING_ARC_CHECK_FAILED_FMT" "$docker_cmd")" 1
+  fi
+
+  local found_any=0
+  local has_running=0
+  local same_dir_seen=0
+  local same_dir_display=""
+  local is_arc_project=0
+  local has_svc_gateway=0
+  local has_svc_front=0
+  local -a other_dirs=()
+  local -a other_dirs_canon=()
+  local line cid state proj svc img workdir cfgfiles first_cfg dir_canon display_dir existing seen idx
+
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%$'\r'}"
+    [[ -n "$line" ]] || continue
+    IFS='|' read -r cid state proj svc img workdir <<< "$line"
+    [[ -n "$cid" && "$proj" == "$project_name" ]] || continue
+    found_any=1
+
+    case "$state" in
+      running|restarting|paused)
+        has_running=1
+        ;;
+    esac
+
+    if is_arc_container_image "$img"; then
+      is_arc_project=1
+    fi
+    case "$svc" in
+      search-indexer|fold)
+        is_arc_project=1
+        ;;
+      gateway)
+        has_svc_gateway=1
+        ;;
+      traefik|ui)
+        has_svc_front=1
+        ;;
+    esac
+
+    # Ignore relative working_dir values (must be absolute POSIX or Windows drive path).
+    if [[ -n "$workdir" && "$workdir" != /* ]] && ! is_windows_drive_path "$workdir"; then
+      workdir=""
+    fi
+
+    if [[ -z "$workdir" ]]; then
+      cfgfiles="$(run_docker inspect --format '{{index .Config.Labels "com.docker.compose.project.config_files"}}' "$cid" 2>/dev/null || true)"
+      cfgfiles="${cfgfiles%$'\r'}"
+      first_cfg="${cfgfiles%%,*}"
+      workdir="$(extract_config_dir "$first_cfg" || true)"
+    fi
+
+    if [[ -z "$workdir" ]]; then
+      continue
+    fi
+
+    if (( is_arc_project == 0 )) && [[ "$workdir" == /* && -f "${workdir}/.env" ]]; then
+      if read_env_value "${workdir}/.env" "ARC_VERSION" >/dev/null 2>&1 \
+        || read_env_value "${workdir}/.env" "PLAYER_ONE_GATEWAY_TOKEN" >/dev/null 2>&1; then
+        is_arc_project=1
+      fi
+    fi
+
+    display_dir="$(sanitize_display_text "$workdir")"
+    if [[ -z "$display_dir" ]]; then
+      continue
+    fi
+
+    dir_canon="$(canonicalize_path "$workdir")"
+    if [[ "$dir_canon" == "$target_canon" ]]; then
+      same_dir_seen=1
+      if [[ -z "$same_dir_display" ]]; then
+        same_dir_display="$display_dir"
+      fi
+      continue
+    fi
+
+    seen=0
+    if (( ${#other_dirs_canon[@]} > 0 )); then
+      for existing in "${other_dirs_canon[@]}"; do
+        if [[ "$existing" == "$dir_canon" ]]; then
+          seen=1
+          break
+        fi
+      done
+    fi
+    if (( seen == 0 )); then
+      other_dirs+=("$display_dir")
+      other_dirs_canon+=("$dir_canon")
+    fi
+  done <<< "$ps_out"
+
+  if (( has_svc_gateway == 1 && has_svc_front == 1 )); then
+    is_arc_project=1
+  fi
+
+  if (( found_any == 1 )); then
+    # If container labels/images alone did not confirm Arc, check whether core Arc data volumes exist.
+    if (( is_arc_project == 0 )); then
+      local probe_vols=""
+      if ! probe_vols="$(run_docker volume ls --format '{{.Name}}' 2>/dev/null)"; then
+        # shellcheck disable=SC2059
+        die "$(printf "$MSG_EXISTING_ARC_CHECK_FAILED_FMT" "$docker_cmd")" 1
+      fi
+      while IFS= read -r line || [[ -n "$line" ]]; do
+        line="${line%$'\r'}"
+        case "$line" in
+          "${project_name}_player-one-home"|"${project_name}_player-one-state")
+            is_arc_project=1
+            break
+            ;;
+        esac
+      done <<< "$probe_vols"
+    fi
+
+    local state_label="stopped"
+    if (( has_running == 1 )); then
+      state_label="running"
+    fi
+
+    if (( is_arc_project == 0 )); then
+      local -a all_other_dirs=()
+      if (( ${#other_dirs[@]} > 0 )); then
+        all_other_dirs=("${other_dirs[@]}")
+      fi
+      if (( same_dir_seen == 1 )); then
+        all_other_dirs+=("$same_dir_display")
+      fi
+      if (( ${#all_other_dirs[@]} > 0 )); then
+        local dirs_display="${all_other_dirs[0]}"
+        if (( ${#all_other_dirs[@]} > 1 )); then
+          for (( idx = 1; idx < ${#all_other_dirs[@]}; idx++ )); do
+            dirs_display="${dirs_display}"$'\n'"  ${all_other_dirs[$idx]}"
+          done
+        fi
+        # shellcheck disable=SC2059
+        die "$(printf "$MSG_OTHER_COMPOSE_PROJECT_ARC_FMT" \
+          "$install_dir" "$project_name" "$state_label" "$dirs_display" "$project_name")" 1
+      fi
+      # shellcheck disable=SC2059
+      die "$(printf "$MSG_OTHER_COMPOSE_PROJECT_ARC_UNKNOWN_FMT" \
+        "$install_dir" "$project_name" "$state_label" "$project_name" "$docker_cmd" "$project_name")" 1
+    fi
+
+    if (( ${#other_dirs[@]} > 0 )); then
+      local first_dir="${other_dirs[0]}"
+      local dirs_display="$first_dir"
+      local folder_ref="that folder"
+      if (( ${#other_dirs[@]} > 1 )); then
+        folder_ref="one of those folders"
+        for (( idx = 1; idx < ${#other_dirs[@]}; idx++ )); do
+          dirs_display="${dirs_display}"$'\n'"  ${other_dirs[$idx]}"
+        done
+      fi
+      if is_windows_drive_path "$first_dir"; then
+        local wsl_hint
+        wsl_hint="$(windows_to_wsl_path "$first_dir")"
+        # shellcheck disable=SC2059
+        die "$(printf "$MSG_EXISTING_ARC_OTHER_WIN_DIR_FMT" \
+          "$install_dir" "$project_name" "$state_label" "$dirs_display" "$first_dir" "$wsl_hint" "$first_dir")" 1
+      fi
+      local first_cd
+      first_cd="$(format_cd_cmd "$first_dir")"
+      # shellcheck disable=SC2059
+      die "$(printf "$MSG_EXISTING_ARC_OTHER_DIR_FMT" \
+        "$install_dir" "$project_name" "$state_label" "$dirs_display" "$folder_ref" "$first_cd" "$docker_cmd" "$docker_cmd" "$first_cd" "$docker_cmd")" 1
+    fi
+
+    if (( same_dir_seen == 1 )); then
+      # Step 4 already handled any existing install with .env; reaching here means
+      # containers still point at this folder while .env is missing (e.g. after moving
+      # the folder without --force-recreate, or deleting .env). Never overwrite secrets.
+      # shellcheck disable=SC2059
+      die "$(printf "$MSG_EXISTING_ARC_SAME_DIR_NO_ENV_FMT" \
+        "$install_dir" "$project_name" "$state_label" "$install_dir" "$docker_cmd" "$docker_cmd" "$project_name" "$docker_cmd")" 1
+    fi
+
+    # shellcheck disable=SC2059
+    die "$(printf "$MSG_EXISTING_ARC_UNKNOWN_DIR_FMT" \
+      "$install_dir" "$project_name" "$state_label" "$docker_cmd" "$project_name" "$docker_cmd")" 1
+  fi
+
+  # No `arc` containers exist; check both Compose-labelled volumes and unlabelled
+  # Arc volumes (restore.sh creates volumes with bare `docker volume create`).
+  local labelled_vols_out="" all_vols_out=""
+  if ! labelled_vols_out="$(run_docker volume ls \
+    --filter "label=com.docker.compose.project=${project_name}" \
+    --format '{{.Name}}' \
+    2>/dev/null)"; then
+    # shellcheck disable=SC2059
+    die "$(printf "$MSG_EXISTING_ARC_CHECK_FAILED_FMT" "$docker_cmd")" 1
+  fi
+  if ! all_vols_out="$(run_docker volume ls --format '{{.Name}}' 2>/dev/null)"; then
+    # shellcheck disable=SC2059
+    die "$(printf "$MSG_EXISTING_ARC_CHECK_FAILED_FMT" "$docker_cmd")" 1
+  fi
+
+  local -a arc_vols=()
+  local -a other_proj_vols=()
+  local vol_clean v_existing v_seen
+
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%$'\r'}"
+    [[ -n "$line" ]] || continue
+    vol_clean="$(sanitize_display_text "$line")"
+    [[ -n "$vol_clean" ]] || continue
+    if is_known_arc_volume "$vol_clean"; then
+      v_seen=0
+      if (( ${#arc_vols[@]} > 0 )); then
+        for v_existing in "${arc_vols[@]}"; do
+          if [[ "$v_existing" == "$vol_clean" ]]; then
+            v_seen=1
+            break
+          fi
+        done
+      fi
+      if (( v_seen == 0 )); then
+        arc_vols+=("$vol_clean")
+      fi
+    else
+      v_seen=0
+      if (( ${#other_proj_vols[@]} > 0 )); then
+        for v_existing in "${other_proj_vols[@]}"; do
+          if [[ "$v_existing" == "$vol_clean" ]]; then
+            v_seen=1
+            break
+          fi
+        done
+      fi
+      if (( v_seen == 0 )); then
+        other_proj_vols+=("$vol_clean")
+      fi
+    fi
+  done <<< "$labelled_vols_out"
+
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%$'\r'}"
+    [[ -n "$line" ]] || continue
+    vol_clean="$(sanitize_display_text "$line")"
+    [[ -n "$vol_clean" ]] || continue
+    if is_known_arc_volume "$vol_clean"; then
+      v_seen=0
+      if (( ${#arc_vols[@]} > 0 )); then
+        for v_existing in "${arc_vols[@]}"; do
+          if [[ "$v_existing" == "$vol_clean" ]]; then
+            v_seen=1
+            break
+          fi
+        done
+      fi
+      if (( v_seen == 0 )); then
+        arc_vols+=("$vol_clean")
+      fi
+    fi
+  done <<< "$all_vols_out"
+
+  if (( ${#arc_vols[@]} > 0 )); then
+    local vols_csv="" vols_args="" v
+    for v in "${arc_vols[@]}"; do
+      if [[ -z "$vols_csv" ]]; then
+        vols_csv="$v"
+        vols_args="$(shell_quote_arg "$v")"
+      else
+        vols_csv="${vols_csv}, ${v}"
+        vols_args="${vols_args} $(shell_quote_arg "$v")"
+      fi
+    done
+    # shellcheck disable=SC2059
+    die "$(printf "$MSG_EXISTING_ARC_VOLUMES_FMT" \
+      "$install_dir" "$project_name" "$vols_csv" "$docker_cmd" "$docker_cmd" "$docker_cmd" "$vols_args")" 1
+  fi
+
+  if (( ${#other_proj_vols[@]} > 0 )); then
+    local other_vols_csv="" v
+    for v in "${other_proj_vols[@]}"; do
+      if [[ -z "$other_vols_csv" ]]; then
+        other_vols_csv="$v"
+      else
+        other_vols_csv="${other_vols_csv}, ${v}"
+      fi
+    done
+    # shellcheck disable=SC2059
+    die "$(printf "$MSG_OTHER_COMPOSE_VOLUMES_ARC_FMT" \
+      "$install_dir" "$project_name" "$other_vols_csv" "$project_name" "$docker_cmd" "$project_name")" 1
+  fi
+
+  return 0
 }
 
 dpkg_package_installed() {
@@ -2059,6 +2627,9 @@ main() {
   # 6. Docker and Compose v2 setup (asks first).
   ensure_docker "$os" "$arch"
   check_docker_floor "$os"
+
+  # 6b. Refuse a second Arc installation on the same machine before downloading or writing files.
+  check_existing_arc_project "$install_dir"
 
   # 7. Download deploy/ at the pinned release tag.
   if [[ -n "$target_version" ]]; then

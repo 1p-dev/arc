@@ -36,8 +36,6 @@ The one-line install doesn't work in PowerShell, Command Prompt or Git Bash.
 
 ## One-line install (recommended)
 
-Run one Arc per machine. Installing a second one, even into another folder, takes over the first one's containers and data, and the installer still reports success.
-
 On Windows (not tested yet), run this in the Ubuntu window, not in PowerShell ([how](#windows-wsl2)).
 
 ```bash
@@ -47,6 +45,8 @@ curl -fsSL https://1p.dev/install | bash
 The installer fetches the latest release, checks memory and disk space, offers to set up Docker if it is missing, downloads that release and keeps only its `deploy/` files in `~/arc`, writes a pinned `.env` with generated secrets (never `latest`), starts the stack, and runs `./smoke-check.sh`. It sends no telemetry.
 
 Re-running the installer will never overwrite an existing `.env`; it offers to run `./upgrade.sh` for the latest release instead.
+
+Only one Arc installation is supported per machine (every install shares the `arc` Docker Compose project and volumes, and the proxy watches containers across the Docker daemon). If an existing running or stopped `arc` project (or its data volumes) is already present, the installer stops before changing anything and names that folder. To move an installation, stop it (`docker compose stop`), move the folder yourself, and start it again from the new folder (`docker compose up -d --force-recreate`, which updates Docker's folder record while keeping your data volumes); to replace it with a fresh install, back up its data and run `docker compose down -v` (which deletes all existing data volumes) from the existing folder first.
 
 To install a specific release or run unattended, pass flags directly to the script (run `install.sh --help` for the full list):
 

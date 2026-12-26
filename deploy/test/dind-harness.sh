@@ -656,6 +656,141 @@ EOF
   m_before="$(docker run --rm -v arc_player-one-state:/s:ro "$BASE_ALPINE" cat /s/migration.marker)"
   [[ "$m_before" == "migrated-to:4.1.0" ]] || { echo "FATAL: expected migrated-to:4.1.0, got $m_before" >&2; exit 1; }
 
+  echo "=== [DinD 4b/7] Second folder refused while first folder is running and then stopped (real Docker 29) ==="
+  local gw_id_before second_run_dir="${work}/arc-second-running" second_stop_dir="${work}/arc-second-stopped"
+  local second_out second_rc
+  gw_id_before="$(docker inspect --format '{{.Id}}' arc-gateway-1)"
+
+  # 4b(i). First folder running -> second folder refused before anything changes.
+  set +e
+  second_out="$(PATH="${wrap_bin}:$PATH" ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+    bash -s -- \
+      --non-interactive --skip-smoke --no-voice \
+      --dir "$second_run_dir" \
+      --version v4.1.0 --tarball-url "file://${work}/v4.1.0.tar.gz" \
+      --username "admin" --password-file "${work}/pw.txt" \
+      --url "http://127.0.0.1:18089" --port 18089 \
+      --fold-ollama-url "http://host.docker.internal:11434" < "${DEPLOY_DIR}/install.sh" 2>&1)"
+  second_rc=$?
+  set -e
+  [[ "$second_rc" == "1" ]] || { printf '%s\n' "$second_out" >&2; echo "FATAL: second folder while running expected rc 1, got ${second_rc}" >&2; exit 1; }
+  grep -Fq "$install_dir" <<< "$second_out" || { printf '%s\n' "$second_out" >&2; echo "FATAL: running refusal did not name first folder" >&2; exit 1; }
+  grep -Fq 'Docker Compose project "arc", running' <<< "$second_out" || { printf '%s\n' "$second_out" >&2; echo "FATAL: running refusal did not state running" >&2; exit 1; }
+  grep -Fq "Nothing was changed." <<< "$second_out" || { printf '%s\n' "$second_out" >&2; echo "FATAL: running refusal missing Nothing was changed." >&2; exit 1; }
+  [[ ! -e "$second_run_dir" ]] || { echo "FATAL: second folder was created despite running refusal" >&2; exit 1; }
+  [[ "$(docker inspect --format '{{.Id}}' arc-gateway-1)" == "$gw_id_before" ]] || { echo "FATAL: first install gateway container changed on running refusal" >&2; exit 1; }
+  [[ "$(sha256sum "${install_dir}/.env" | awk '{print $1}')" == "$env_hash_before" ]] || { echo "FATAL: first install .env changed on running refusal" >&2; exit 1; }
+  curl -fsS 'http://127.0.0.1:18080/health' >/dev/null || { echo "FATAL: first install stopped answering after running refusal" >&2; exit 1; }
+
+  # Same-folder re-run via symlink while running still works.
+  local install_link="${work}/arc-install-link"
+  ln -s "$install_dir" "$install_link"
+  PATH="${wrap_bin}:$PATH" ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+    bash -s -- \
+      --non-interactive \
+      --dir "$install_link" \
+      --version v4.1.0 --tarball-url "file://${work}/v4.1.0.tar.gz" \
+      --password "SHOULD-NOT-WRITE" < "${DEPLOY_DIR}/install.sh"
+  [[ "$(sha256sum "${install_dir}/.env" | awk '{print $1}')" == "$env_hash_before" ]] || { echo "FATAL: .env changed on symlink same-folder re-run" >&2; exit 1; }
+  rm -f "$install_link"
+
+  # 4b(ii). First folder stopped (`docker compose stop`) -> second folder still refused; same-folder re-run still works.
+  (
+    cd "$install_dir"
+    docker compose stop >/dev/null
+  )
+  set +e
+  second_out="$(PATH="${wrap_bin}:$PATH" ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+    bash -s -- \
+      --non-interactive --skip-smoke --no-voice \
+      --dir "$second_stop_dir" \
+      --version v4.1.0 --tarball-url "file://${work}/v4.1.0.tar.gz" \
+      --username "admin" --password-file "${work}/pw.txt" \
+      --url "http://127.0.0.1:18089" --port 18089 \
+      --fold-ollama-url "http://host.docker.internal:11434" < "${DEPLOY_DIR}/install.sh" 2>&1)"
+  second_rc=$?
+  set -e
+  [[ "$second_rc" == "1" ]] || { printf '%s\n' "$second_out" >&2; echo "FATAL: second folder while stopped expected rc 1, got ${second_rc}" >&2; exit 1; }
+  grep -Fq "$install_dir" <<< "$second_out" || { printf '%s\n' "$second_out" >&2; echo "FATAL: stopped refusal did not name first folder" >&2; exit 1; }
+  grep -Fq 'Docker Compose project "arc", stopped' <<< "$second_out" || { printf '%s\n' "$second_out" >&2; echo "FATAL: stopped refusal did not state stopped" >&2; exit 1; }
+  grep -Fq "Nothing was changed." <<< "$second_out" || { printf '%s\n' "$second_out" >&2; echo "FATAL: stopped refusal missing Nothing was changed." >&2; exit 1; }
+  grep -Fq "docker compose up -d --force-recreate" <<< "$second_out" || { printf '%s\n' "$second_out" >&2; echo "FATAL: stopped refusal missing --force-recreate move hint" >&2; exit 1; }
+  [[ ! -e "$second_stop_dir" ]] || { echo "FATAL: second folder was created despite stopped refusal" >&2; exit 1; }
+  [[ "$(docker inspect --format '{{.Id}}' arc-gateway-1)" == "$gw_id_before" ]] || { echo "FATAL: first install gateway container changed on stopped refusal" >&2; exit 1; }
+  [[ "$(docker inspect --format '{{.State.Status}}' arc-gateway-1)" == "exited" ]] || { echo "FATAL: first install gateway should still be exited" >&2; exit 1; }
+  [[ "$(sha256sum "${install_dir}/.env" | awk '{print $1}')" == "$env_hash_before" ]] || { echo "FATAL: first install .env changed on stopped refusal" >&2; exit 1; }
+
+  # Same-folder re-run while stopped still reports already installed without altering .env.
+  PATH="${wrap_bin}:$PATH" ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+    bash -s -- \
+      --non-interactive \
+      --dir "$install_dir" \
+      --version v4.1.0 --tarball-url "file://${work}/v4.1.0.tar.gz" \
+      --password "SHOULD-NOT-WRITE" < "${DEPLOY_DIR}/install.sh"
+  [[ "$(sha256sum "${install_dir}/.env" | awk '{print $1}')" == "$env_hash_before" ]] || { echo "FATAL: .env changed on same-folder stopped re-run" >&2; exit 1; }
+
+  # 4b(iii). Move test (stop -> mv -> up -d --force-recreate): verify working_dir updates,
+  #          same-folder re-run in moved dir passes, and installing into the old path is refused
+  #          naming the moved folder. Also verify installing into the old path BEFORE recreating
+  #          is refused too (stale working_dir without .env).
+  local moved_dir="${work}/arc-moved"
+  mv "$install_dir" "$moved_dir"
+  INNER_INSTALL_DIR="$moved_dir"
+  set +e
+  second_out="$(PATH="${wrap_bin}:$PATH" ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+    bash -s -- \
+      --non-interactive --skip-smoke --no-voice \
+      --dir "$install_dir" \
+      --version v4.1.0 --tarball-url "file://${work}/v4.1.0.tar.gz" \
+      --username "admin" --password-file "${work}/pw.txt" \
+      --url "http://127.0.0.1:18089" --port 18089 \
+      --fold-ollama-url "http://host.docker.internal:11434" < "${DEPLOY_DIR}/install.sh" 2>&1)"
+  second_rc=$?
+  set -e
+  [[ "$second_rc" == "1" ]] || { printf '%s\n' "$second_out" >&2; echo "FATAL: old path before --force-recreate expected rc 1, got ${second_rc}" >&2; exit 1; }
+  [[ ! -e "$install_dir" ]] || { echo "FATAL: old path was recreated before --force-recreate" >&2; exit 1; }
+
+  (
+    cd "$moved_dir"
+    docker compose up -d --force-recreate >/dev/null
+  )
+  local moved_workdir
+  moved_workdir="$(docker inspect --format '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' arc-gateway-1)"
+  [[ "$moved_workdir" == "$moved_dir" ]] || { echo "FATAL: expected working_dir=${moved_dir} after --force-recreate, got ${moved_workdir}" >&2; exit 1; }
+  PATH="${wrap_bin}:$PATH" ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+    bash -s -- \
+      --non-interactive \
+      --dir "$moved_dir" \
+      --version v4.1.0 --tarball-url "file://${work}/v4.1.0.tar.gz" \
+      --password "SHOULD-NOT-WRITE" < "${DEPLOY_DIR}/install.sh"
+  set +e
+  second_out="$(PATH="${wrap_bin}:$PATH" ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+    bash -s -- \
+      --non-interactive --skip-smoke --no-voice \
+      --dir "$install_dir" \
+      --version v4.1.0 --tarball-url "file://${work}/v4.1.0.tar.gz" \
+      --username "admin" --password-file "${work}/pw.txt" \
+      --url "http://127.0.0.1:18089" --port 18089 \
+      --fold-ollama-url "http://host.docker.internal:11434" < "${DEPLOY_DIR}/install.sh" 2>&1)"
+  second_rc=$?
+  set -e
+  [[ "$second_rc" == "1" ]] || { printf '%s\n' "$second_out" >&2; echo "FATAL: old path after move expected rc 1, got ${second_rc}" >&2; exit 1; }
+  grep -Fq "$moved_dir" <<< "$second_out" || { printf '%s\n' "$second_out" >&2; echo "FATAL: old path after move did not name moved folder" >&2; exit 1; }
+  [[ ! -e "$install_dir" ]] || { echo "FATAL: old path was created after move refusal" >&2; exit 1; }
+
+  # Move back to install_dir for the upgrade and restore steps below.
+  (
+    cd "$moved_dir"
+    docker compose stop >/dev/null
+  )
+  mv "$moved_dir" "$install_dir"
+  INNER_INSTALL_DIR="$install_dir"
+  (
+    cd "$install_dir"
+    docker compose up -d --force-recreate >/dev/null
+  )
+  echo "Verified 4b: second folder refused while running/stopped, symlink re-run passed, and move (--force-recreate) updated working_dir cleanly."
+
   echo "=== [DinD 5/7] Upgrade v4.1.0 -> v4.2.0 with real backup and appended TRAEFIK_IMAGE override on Docker 29 ==="
   # Append an explicit TRAEFIK_IMAGE override to .env (leaving install.sh's original default line above it,
   # matching `echo TRAEFIK_IMAGE=... >> .env` where compose-go uses the last line).
@@ -705,11 +840,81 @@ EOF
   [[ "$fold_restored" == "0.6.4" ]] || { echo "FATAL: expected restored fold 0.6.4, got $fold_restored" >&2; exit 1; }
   grep -Fq '"keyring_origin_version": "4.1.0"' <<< "$keyring_restored" || { echo "FATAL: keyring missing after restore" >&2; exit 1; }
 
-  echo "=== [DinD 7/7] Non-root Docker-absent install -> real sudo -n docker smoke-check + hand-run unreachable-Docker warnings ==="
-  # Bring down the step 3-6 stack so the non-root install gets a clean compose project and volumes.
+  echo "=== [DinD 7/7] Leftover-volume refusal after down + non-root Docker-absent install -> real sudo -n docker smoke-check ==="
+  # Take down containers WITHOUT -v first and verify a second folder is still refused on leftover volumes.
+  (
+    cd "$install_dir"
+    docker compose --profile fold --profile voice-bot down >/dev/null 2>&1 || true
+  )
+  local second_vol_dir="${work}/arc-second-volumes"
+  set +e
+  second_out="$(PATH="${wrap_bin}:$PATH" ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+    bash -s -- \
+      --non-interactive --skip-smoke --no-voice \
+      --dir "$second_vol_dir" \
+      --version v4.1.0 --tarball-url "file://${work}/v4.1.0.tar.gz" \
+      --username "admin" --password-file "${work}/pw.txt" \
+      --url "http://127.0.0.1:18089" --port 18089 \
+      --fold-ollama-url "http://host.docker.internal:11434" < "${DEPLOY_DIR}/install.sh" 2>&1)"
+  second_rc=$?
+  set -e
+  [[ "$second_rc" == "1" ]] || { printf '%s\n' "$second_out" >&2; echo "FATAL: second folder with leftover volumes expected rc 1, got ${second_rc}" >&2; exit 1; }
+  grep -Fq "arc_player-one-home" <<< "$second_out" || { printf '%s\n' "$second_out" >&2; echo "FATAL: leftover-volume refusal did not name arc_player-one-home" >&2; exit 1; }
+  grep -Fq "arc_player-one-state" <<< "$second_out" || { printf '%s\n' "$second_out" >&2; echo "FATAL: leftover-volume refusal did not name arc_player-one-state" >&2; exit 1; }
+  [[ ! -e "$second_vol_dir" ]] || { echo "FATAL: second folder was created despite leftover volumes" >&2; exit 1; }
+
+  # Same-folder re-run and --upgrade --dry-run AFTER `docker compose down` still work.
+  PATH="${wrap_bin}:$PATH" ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+    bash -s -- \
+      --non-interactive \
+      --dir "$install_dir" \
+      --version v4.1.0 --tarball-url "file://${work}/v4.1.0.tar.gz" \
+      --password "SHOULD-NOT-WRITE" < "${DEPLOY_DIR}/install.sh"
+  PATH="${wrap_bin}:$PATH" ARC_UPGRADE_SKIP_NOTES_API=1 \
+    ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+    bash -s -- \
+      --upgrade v4.2.0 --dry-run --skip-smoke \
+      --dir "$install_dir" --tarball-url "file://${work}/v4.2.0.tar.gz" < "${DEPLOY_DIR}/install.sh"
+
+  # Remove Arc volumes with down -v, then verify an unrelated Compose project named `arc`
+  # is refused cleanly with non-Arc wording and without touching its container.
   (
     cd "$install_dir"
     docker compose --profile fold --profile voice-bot down -v >/dev/null 2>&1 || true
+  )
+  local unrel_dir="${work}/unrelated-arc" unrel_blocked="${work}/arc-blocked-unrelated" unrel_cid
+  mkdir -p "$unrel_dir"
+  cat > "${unrel_dir}/docker-compose.yml" <<EOF
+name: arc
+services:
+  sleeper:
+    image: ${BASE_ALPINE}
+    command: ["sleep", "300"]
+EOF
+  (
+    cd "$unrel_dir"
+    docker compose up -d >/dev/null
+  )
+  unrel_cid="$(docker inspect --format '{{.Id}}' arc-sleeper-1)"
+  set +e
+  second_out="$(PATH="${wrap_bin}:$PATH" ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+    bash -s -- \
+      --non-interactive --skip-smoke --no-voice \
+      --dir "$unrel_blocked" \
+      --version v4.1.0 --tarball-url "file://${work}/v4.1.0.tar.gz" \
+      --username "admin" --password-file "${work}/pw.txt" \
+      --url "http://127.0.0.1:18089" --port 18089 \
+      --fold-ollama-url "http://host.docker.internal:11434" < "${DEPLOY_DIR}/install.sh" 2>&1)"
+  second_rc=$?
+  set -e
+  [[ "$second_rc" == "1" ]] || { printf '%s\n' "$second_out" >&2; echo "FATAL: unrelated project named arc expected rc 1, got ${second_rc}" >&2; exit 1; }
+  grep -Fq 'another Docker Compose project named "arc"' <<< "$second_out" || { printf '%s\n' "$second_out" >&2; echo "FATAL: unrelated project refusal missing non-Arc wording" >&2; exit 1; }
+  ! grep -Fq "down -v" <<< "$second_out" || { printf '%s\n' "$second_out" >&2; echo "FATAL: unrelated project refusal must not suggest down -v" >&2; exit 1; }
+  [[ ! -e "$unrel_blocked" ]] || { echo "FATAL: blocked folder created for unrelated project" >&2; exit 1; }
+  [[ "$(docker inspect --format '{{.Id}}' arc-sleeper-1)" == "$unrel_cid" ]] || { echo "FATAL: unrelated sleeper container changed" >&2; exit 1; }
+  (
+    cd "$unrel_dir"
+    docker compose down -v >/dev/null 2>&1 || true
   )
   printf '{"tag_name": "v4.1.0"}\n' > "${mock_www}/repos/1p-dev/arc/releases/latest"
 

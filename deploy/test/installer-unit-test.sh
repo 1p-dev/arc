@@ -150,11 +150,39 @@ case "${1:-}" in
       mkdir -p "${STATE}/volumes/${vname}"
       printf '%s\n' "$vname"
       exit 0
+    elif [[ "$sub" == "ls" ]]; then
+      if [[ "${STUB_DOCKER_VOLUME_LS_RC:-0}" != "0" ]]; then
+        exit "${STUB_DOCKER_VOLUME_LS_RC}"
+      fi
+      if [[ "$*" == *"label=com.docker.compose.project="* ]]; then
+        if [[ -n "${STUB_DOCKER_VOLUME_LS_LINES:-}" ]]; then
+          printf '%s\n' "${STUB_DOCKER_VOLUME_LS_LINES}"
+        fi
+      else
+        if [[ -n "${STUB_DOCKER_VOLUME_LS_LINES:-}" ]]; then
+          printf '%s\n' "${STUB_DOCKER_VOLUME_LS_LINES}"
+        fi
+        if [[ -n "${STUB_DOCKER_VOLUME_LS_UNLABELLED:-}" ]]; then
+          printf '%s\n' "${STUB_DOCKER_VOLUME_LS_UNLABELLED}"
+        fi
+      fi
+      exit 0
+    fi
+    exit 0
+    ;;
+  ps)
+    if [[ "${STUB_DOCKER_PS_RC:-0}" != "0" ]]; then
+      exit "${STUB_DOCKER_PS_RC}"
+    fi
+    if [[ -n "${STUB_DOCKER_PS_FILE:-}" && -f "${STUB_DOCKER_PS_FILE}" ]]; then
+      cat "${STUB_DOCKER_PS_FILE}"
+    elif [[ -n "${STUB_DOCKER_PS_LINES:-}" ]]; then
+      printf '%s\n' "${STUB_DOCKER_PS_LINES}"
     fi
     exit 0
     ;;
   inspect)
-    # Return Status or ExitCode for container ids
+    # Return Status, ExitCode, Name, or Compose config_files label for container ids
     fmt="${3:-}"
     cid="${4:-}"
     if [[ "$fmt" == *"State.Status"* ]]; then
@@ -164,6 +192,10 @@ case "${1:-}" in
         echo "137"
       else
         echo "0"
+      fi
+    elif [[ "$fmt" == *"config_files"* ]]; then
+      if [[ -n "${STUB_INSPECT_CONFIG_FILES:-}" ]]; then
+        printf '%s\n' "${STUB_INSPECT_CONFIG_FILES}"
       fi
     elif [[ "$fmt" == *"Name"* ]]; then
       echo "/${cid}"
@@ -6371,6 +6403,544 @@ set -e
 assert_eq "$rc" "0" "15g: install.sh passes SMOKE_USE_SUDO_DOCKER=0 when plain docker works (overriding caller env)"
 assert_eq "$(cat "${S15_STATE}/nosudo.log" 2>/dev/null || true)" "" "15g: smoke-check does not invoke sudo when install.sh ran plain docker"
 assert_contains "$out" "Summary: 13 passed, 0 failed" "15g: all 13 checks passed with plain docker"
+
+# ============================================================================
+# 16. Single Arc per machine: refuse second folder when project "arc" exists
+# ============================================================================
+
+echo "=== 16. Single Arc per machine collision guard ==="
+
+S16_BIN="${WORK_ROOT}/s16-bin"
+S16_STATE="${WORK_ROOT}/s16-state"
+make_docker_stub "$S16_BIN" "$S16_STATE"
+
+S16_DIR1="${WORK_ROOT}/s16-arc-one"
+mkdir -p "$S16_DIR1"
+
+# 16a. Running Arc project from folder 1 -> install into folder 2 is refused before anything changes.
+S16_DIR2="${WORK_ROOT}/s16-arc-two-running"
+: > "${S16_STATE}/docker.log"
+S16_PS_RUNNING="$(printf 'c1|running|arc|gateway|ghcr.io/1p-dev/arc/gateway:4.1.0|%s\nc2|running|arc|fold|ghcr.io/1p-dev/fold-community:0.6.4|%s' "$S16_DIR1" "$S16_DIR1")"
+set +e
+out="$(PATH="${S16_BIN}:$PATH" STUB_DOCKER_STATE="$S16_STATE" \
+  STUB_DOCKER_PS_LINES="$S16_PS_RUNNING" \
+  ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  "${DEPLOY_DIR}/install.sh" \
+    --non-interactive --skip-smoke --no-voice "${PROV[@]}" \
+    --dir "$S16_DIR2" --tarball-url "file://${TGZ_410}" \
+    --username "alice" --password-file "$PW_FILE" --url "http://localhost:8082" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "16a: install.sh refuses second folder while arc project is running"
+assert_contains "$out" "Refusing to install Arc in ${S16_DIR2}" "16a: refusal names requested folder"
+assert_contains "$out" 'Docker Compose project "arc", running' "16a: refusal reports running state"
+assert_contains "$out" "$S16_DIR1" "16a: refusal names existing folder"
+assert_contains "$out" "Nothing was changed." "16a: refusal confirms nothing was changed"
+assert_contains "$out" "move the folder yourself" "16a: refusal gives operator move guidance"
+assert_contains "$out" "docker compose up -d --force-recreate" "16a: move guidance uses --force-recreate so working_dir updates"
+assert_contains "$out" "deletes all existing Arc data volumes; back up first" "16a: down -v explicitly warns about data deletion"
+assert_contains "$out" "docker compose down -v" "16a: refusal gives fresh-replace guidance"
+assert_eq "$([[ -e "$S16_DIR2" ]] && echo exists || echo absent)" "absent" "16a: second folder was not created"
+assert_not_contains "$(cat "${S16_STATE}/docker.log")" "compose pull" "16a: did not run docker compose pull"
+assert_not_contains "$(cat "${S16_STATE}/docker.log")" "compose up" "16a: did not run docker compose up"
+
+# 16b. Stopped (`exited`) Arc project from folder 1 -> install into folder 2 is also refused before anything changes.
+S16_DIR2_STOP="${WORK_ROOT}/s16-arc-two-stopped"
+: > "${S16_STATE}/docker.log"
+S16_PS_STOPPED="$(printf 'c1|exited|arc|gateway|ghcr.io/1p-dev/arc/gateway:4.1.0|%s\nc2|exited|arc|fold|ghcr.io/1p-dev/fold-community:0.6.4|%s' "$S16_DIR1" "$S16_DIR1")"
+set +e
+out="$(PATH="${S16_BIN}:$PATH" STUB_DOCKER_STATE="$S16_STATE" \
+  STUB_DOCKER_PS_LINES="$S16_PS_STOPPED" \
+  ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  "${DEPLOY_DIR}/install.sh" \
+    --non-interactive --skip-smoke --no-voice "${PROV[@]}" \
+    --dir "$S16_DIR2_STOP" --tarball-url "file://${TGZ_410}" \
+    --username "alice" --password-file "$PW_FILE" --url "http://localhost:8082" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "16b: install.sh refuses second folder while arc project is stopped"
+assert_contains "$out" 'Docker Compose project "arc", stopped' "16b: refusal reports stopped state"
+assert_contains "$out" "$S16_DIR1" "16b: refusal names existing stopped folder"
+assert_contains "$out" "Nothing was changed." "16b: refusal confirms nothing was changed"
+assert_eq "$([[ -e "$S16_DIR2_STOP" ]] && echo exists || echo absent)" "absent" "16b: second folder was not created when first is stopped"
+assert_not_contains "$(cat "${S16_STATE}/docker.log")" "compose up" "16b: did not run docker compose up"
+
+# 16c. Mixed running+stopped reports running; spaces and single quote in existing folder are
+#      portably shell-quoted (Bash 3.2 and Bash 5.2+ patsub_replacement); multiple folders use
+#      plural wording; leading '-' uses cd --; control chars in Docker label are stripped.
+S16_QUOTE_DIR="${WORK_ROOT}/bob's arc"
+S16_OTHER_DIR="${WORK_ROOT}/s16 other arc"
+mkdir -p "$S16_QUOTE_DIR" "$S16_OTHER_DIR"
+S16_DIR2_SPACE="${WORK_ROOT}/s16-arc-two-space"
+S16_PS_MIXED="$(printf 'c1|exited|arc|gateway|ghcr.io/1p-dev/arc/gateway:4.1.0|%s\nc2|running|arc|fold|ghcr.io/1p-dev/fold-community:0.6.4|%s\nc3|exited|arc|ui|ghcr.io/1p-dev/arc/ui:4.1.0|%s' "$S16_QUOTE_DIR" "$S16_QUOTE_DIR" "$S16_OTHER_DIR")"
+set +e
+out="$(PATH="${S16_BIN}:$PATH" STUB_DOCKER_STATE="$S16_STATE" \
+  STUB_DOCKER_PS_LINES="$S16_PS_MIXED" \
+  ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  "${DEPLOY_DIR}/install.sh" \
+    --non-interactive --skip-smoke --no-voice "${PROV[@]}" \
+    --dir "$S16_DIR2_SPACE" --tarball-url "file://${TGZ_410}" \
+    --username "alice" --password-file "$PW_FILE" --url "http://localhost:8082" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "16c: refuses mixed running/stopped arc project across folders"
+assert_contains "$out" 'Docker Compose project "arc", running' "16c: mixed running+exited reports running"
+assert_contains "$out" "$S16_QUOTE_DIR" "16c: names folder with spaces and single quote"
+assert_contains "$out" "$S16_OTHER_DIR" "16c: names second distinct folder"
+assert_contains "$out" "work in one of those folders:" "16c: multiple folders use plural wording"
+assert_contains "$out" "cd '${WORK_ROOT}/bob'\\''s arc'" "16c: portably shell-quotes single quote in cd hint"
+assert_eq "$([[ -e "$S16_DIR2_SPACE" ]] && echo exists || echo absent)" "absent" "16c: target folder not created"
+
+# Control characters in a Docker label are stripped before printing.
+S16_ESC_LABEL="$(printf '%s\033[31m-evil' "$S16_DIR1")"
+set +e
+out="$(PATH="${S16_BIN}:$PATH" STUB_DOCKER_STATE="$S16_STATE" \
+  STUB_DOCKER_PS_LINES="$(printf 'c1|running|arc|gateway|ghcr.io/1p-dev/arc/gateway:4.1.0|%s' "$S16_ESC_LABEL")" \
+  ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  "${DEPLOY_DIR}/install.sh" \
+    --non-interactive --skip-smoke --no-voice "${PROV[@]}" \
+    --dir "${WORK_ROOT}/s16-arc-two-ctrl" --tarball-url "file://${TGZ_410}" \
+    --username "alice" --password-file "$PW_FILE" --url "http://localhost:8082" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "16c: refuses label containing control characters"
+assert_not_contains "$out" $'\033' "16c: strips ESC control character from Docker label display"
+
+# 16d. Same-folder re-run and --upgrade still work with .env present: running, stopped,
+#      after `docker compose down` (leftover volumes only), trailing slash, symlink, and relative path.
+S16_INSTALLED="${WORK_ROOT}/s16-installed"
+S16_LINK="${WORK_ROOT}/s16-installed-link"
+set +e
+out="$(PATH="${S16_BIN}:$PATH" STUB_DOCKER_STATE="$S16_STATE" \
+  ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  "${DEPLOY_DIR}/install.sh" \
+    --non-interactive --skip-smoke --no-voice "${PROV[@]}" \
+    --dir "$S16_INSTALLED" --tarball-url "file://${TGZ_410}" \
+    --username "alice" --password-file "$PW_FILE" --url "http://localhost:8080" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "16d: initial install into folder 1 succeeds"
+ln -s "$S16_INSTALLED" "$S16_LINK"
+S16_ENV_BEFORE="$(cat "${S16_INSTALLED}/.env")"
+S16_PS_SELF_RUN="$(printf 'c1|running|arc|gateway|ghcr.io/1p-dev/arc/gateway:4.1.0|%s' "$S16_INSTALLED")"
+S16_PS_SELF_STOP="$(printf 'c1|exited|arc|gateway|ghcr.io/1p-dev/arc/gateway:4.1.0|%s' "$S16_INSTALLED")"
+S16_VOLS_ALL="$(printf 'arc_player-one-home\narc_player-one-state\narc_fold-data')"
+
+for variant in "$S16_INSTALLED" "${S16_INSTALLED}/" "$S16_LINK"; do
+  set +e
+  out="$(PATH="${S16_BIN}:$PATH" STUB_DOCKER_STATE="$S16_STATE" \
+    STUB_DOCKER_PS_LINES="$S16_PS_SELF_RUN" \
+    ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+    "${DEPLOY_DIR}/install.sh" \
+      --non-interactive --skip-smoke --no-voice "${PROV[@]}" \
+      --dir "$variant" --tarball-url "file://${TGZ_410}" \
+      --username "alice" --password-file "$PW_FILE" --url "http://localhost:8080" 2>&1)"
+  rc=$?
+  set -e
+  assert_eq "$rc" "0" "16d: same-folder re-run (${variant}) succeeds while running"
+  assert_contains "$out" "Arc is already installed in" "16d: same-folder re-run (${variant}) reports already installed"
+done
+
+# Relative path with .env present still works.
+set +e
+out="$(cd "$WORK_ROOT" && PATH="${S16_BIN}:$PATH" STUB_DOCKER_STATE="$S16_STATE" \
+  STUB_DOCKER_PS_LINES="$S16_PS_SELF_RUN" \
+  ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  "${DEPLOY_DIR}/install.sh" \
+    --non-interactive --skip-smoke --no-voice "${PROV[@]}" \
+    --dir "./s16-installed" --tarball-url "file://${TGZ_410}" \
+    --username "alice" --password-file "$PW_FILE" --url "http://localhost:8080" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "16d: same-folder re-run via relative path succeeds with .env"
+assert_contains "$out" "Arc is already installed in" "16d: relative-path re-run reports already installed"
+
+set +e
+out="$(PATH="${S16_BIN}:$PATH" STUB_DOCKER_STATE="$S16_STATE" \
+  STUB_DOCKER_PS_LINES="$S16_PS_SELF_STOP" \
+  ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  "${DEPLOY_DIR}/install.sh" \
+    --non-interactive --skip-smoke --no-voice "${PROV[@]}" \
+    --dir "$S16_INSTALLED" --tarball-url "file://${TGZ_410}" \
+    --username "alice" --password-file "$PW_FILE" --url "http://localhost:8080" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "16d: same-folder re-run succeeds while stopped"
+
+# Same-folder re-run and --upgrade after `docker compose down` (no containers, leftover volumes) still work.
+set +e
+out="$(PATH="${S16_BIN}:$PATH" STUB_DOCKER_STATE="$S16_STATE" \
+  STUB_DOCKER_VOLUME_LS_LINES="$S16_VOLS_ALL" \
+  ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  "${DEPLOY_DIR}/install.sh" \
+    --non-interactive --skip-smoke --no-voice "${PROV[@]}" \
+    --dir "$S16_INSTALLED" --tarball-url "file://${TGZ_410}" \
+    --username "alice" --password-file "$PW_FILE" --url "http://localhost:8080" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "16d: same-folder re-run succeeds after docker compose down (leftover volumes)"
+assert_eq "$(cat "${S16_INSTALLED}/.env")" "$S16_ENV_BEFORE" "16d: same-folder re-runs never alter .env"
+
+# --upgrade in the same folder still hands off to upgrade.sh while running and after down.
+for mode in running after-down; do
+  ps_arg=""
+  vol_arg=""
+  if [[ "$mode" == "running" ]]; then
+    ps_arg="$S16_PS_SELF_RUN"
+  else
+    vol_arg="$S16_VOLS_ALL"
+  fi
+  set +e
+  out="$(PATH="${S16_BIN}:$PATH" STUB_DOCKER_STATE="$S16_STATE" \
+    STUB_DOCKER_PS_LINES="$ps_arg" STUB_DOCKER_VOLUME_LS_LINES="$vol_arg" \
+    ARC_UPGRADE_SKIP_NOTES_API=1 \
+    ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+    "${DEPLOY_DIR}/install.sh" \
+      --upgrade v4.2.0 --dry-run --skip-smoke --dir "$S16_INSTALLED" \
+      --tarball-url "file://${TGZ_420}" 2>&1)"
+  rc=$?
+  set -e
+  assert_eq "$rc" "0" "16d: install.sh --upgrade in same folder (${mode}) still execs upgrade.sh"
+  assert_contains "$out" "Arc upgrade: v4.1.0 -> v4.2.0" "16d: --upgrade (${mode}) reached upgrade.sh cleanly"
+done
+
+# 16e. Same-folder WITHOUT .env while Arc containers still point there (for example after moving
+#      the folder without --force-recreate, or deleting .env) MUST be refused so fresh secrets are
+#      never written on top of existing data.
+S16_SAME_NOENV="${WORK_ROOT}/s16-same-noenv"
+S16_SAME_LINK="${WORK_ROOT}/s16-same-noenv-link"
+mkdir -p "$S16_SAME_NOENV"
+ln -s "$S16_SAME_NOENV" "$S16_SAME_LINK"
+: > "${S16_STATE}/docker.log"
+set +e
+out="$(PATH="${S16_BIN}:$PATH" STUB_DOCKER_STATE="$S16_STATE" \
+  STUB_DOCKER_PS_LINES="$(printf 'c1|running|arc|gateway|ghcr.io/1p-dev/arc/gateway:4.1.0|%s' "$S16_SAME_NOENV")" \
+  ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  "${DEPLOY_DIR}/install.sh" \
+    --non-interactive --skip-smoke --no-voice "${PROV[@]}" \
+    --dir "$S16_SAME_LINK" --tarball-url "file://${TGZ_410}" \
+    --username "alice" --password-file "$PW_FILE" --url "http://localhost:8080" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "16e: same-folder without .env refuses when Arc containers already point there"
+assert_contains "$out" "already point to this folder, but" "16e: refusal explains containers point to this folder without .env"
+assert_contains "$out" "docker compose up -d --force-recreate" "16e: refusal tells moved-folder users to run --force-recreate"
+assert_contains "$out" "Nothing was changed." "16e: refusal confirms nothing was changed"
+assert_eq "$([[ -e "${S16_SAME_NOENV}/.env" ]] && echo exists || echo absent)" "absent" "16e: no .env was written"
+assert_not_contains "$(cat "${S16_STATE}/docker.log")" "compose up" "16e: did not run docker compose up"
+
+# Same check when the old folder itself was moved away (no longer exists on disk) while stopped containers still point at it.
+S16_MOVED_OLD="${WORK_ROOT}/s16-moved-old-path"
+set +e
+out="$(PATH="${S16_BIN}:$PATH" STUB_DOCKER_STATE="$S16_STATE" \
+  STUB_DOCKER_PS_LINES="$(printf 'c1|exited|arc|gateway|ghcr.io/1p-dev/arc/gateway:4.1.0|%s' "$S16_MOVED_OLD")" \
+  ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  "${DEPLOY_DIR}/install.sh" \
+    --non-interactive --skip-smoke --no-voice "${PROV[@]}" \
+    --dir "$S16_MOVED_OLD" --tarball-url "file://${TGZ_410}" \
+    --username "alice" --password-file "$PW_FILE" --url "http://localhost:8080" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "16e: installing into deleted/moved old path while containers still point there is refused"
+assert_eq "$([[ -e "$S16_MOVED_OLD" ]] && echo exists || echo absent)" "absent" "16e: old path was not recreated"
+
+# 16f. Missing working_dir falls back to dirname(config_files); relative config_files/working_dir
+#      or missing both labels fail closed as unknown folder (never turning '.' into PWD).
+S16_DIR2_CFG="${WORK_ROOT}/s16-arc-two-cfg"
+set +e
+out="$(PATH="${S16_BIN}:$PATH" STUB_DOCKER_STATE="$S16_STATE" \
+  STUB_DOCKER_PS_LINES="c1|exited|arc|gateway|ghcr.io/1p-dev/arc/gateway:4.1.0|" \
+  STUB_INSPECT_CONFIG_FILES="${S16_DIR1}/docker-compose.yml,${S16_DIR1}/docker-compose.override.yml" \
+  ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  "${DEPLOY_DIR}/install.sh" \
+    --non-interactive --skip-smoke --no-voice "${PROV[@]}" \
+    --dir "$S16_DIR2_CFG" --tarball-url "file://${TGZ_410}" \
+    --username "alice" --password-file "$PW_FILE" --url "http://localhost:8082" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "16f: falls back to config_files label when working_dir is empty"
+assert_contains "$out" "$S16_DIR1" "16f: config_files fallback names the existing folder"
+assert_eq "$([[ -e "$S16_DIR2_CFG" ]] && echo exists || echo absent)" "absent" "16f: target folder not created on config_files fallback"
+
+S16_DIR2_REL_CFG="${WORK_ROOT}/s16-arc-two-rel-cfg"
+set +e
+out="$(PATH="${S16_BIN}:$PATH" STUB_DOCKER_STATE="$S16_STATE" \
+  STUB_DOCKER_PS_LINES="c1|exited|arc|gateway|ghcr.io/1p-dev/arc/gateway:4.1.0|" \
+  STUB_INSPECT_CONFIG_FILES="docker-compose.yml" \
+  ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  "${DEPLOY_DIR}/install.sh" \
+    --non-interactive --skip-smoke --no-voice "${PROV[@]}" \
+    --dir "$S16_DIR2_REL_CFG" --tarball-url "file://${TGZ_410}" \
+    --username "alice" --password-file "$PW_FILE" --url "http://localhost:8082" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "16f: relative config_files fails closed as unknown folder"
+assert_contains "$out" "its install folder could not be determined from Docker" "16f: relative config_files does not resolve to '.' / PWD"
+assert_not_contains "$out" "cd . " "16f: relative config_files never emits 'cd .'"
+assert_contains "$out" "deletes all data volumes" "16f: unknown-folder message warns that down -v deletes data volumes"
+assert_eq "$([[ -e "$S16_DIR2_REL_CFG" ]] && echo exists || echo absent)" "absent" "16f: target folder not created on relative config_files"
+
+# Relative working_dir (including leading '-') is also treated as unknown folder, never passed to cd.
+set +e
+out="$(PATH="${S16_BIN}:$PATH" STUB_DOCKER_STATE="$S16_STATE" \
+  STUB_DOCKER_PS_LINES="c1|exited|arc|gateway|ghcr.io/1p-dev/arc/gateway:4.1.0|-weird" \
+  STUB_INSPECT_CONFIG_FILES="" \
+  ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  "${DEPLOY_DIR}/install.sh" \
+    --non-interactive --skip-smoke --no-voice "${PROV[@]}" \
+    --dir "$S16_DIR2_REL_CFG" --tarball-url "file://${TGZ_410}" \
+    --username "alice" --password-file "$PW_FILE" --url "http://localhost:8082" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "16f: relative working_dir (-weird) fails closed as unknown folder"
+assert_contains "$out" "its install folder could not be determined from Docker" "16f: relative working_dir treated as unknown"
+assert_not_contains "$out" "cd -weird" "16f: never emits unguarded cd -weird"
+
+S16_DIR2_UNK="${WORK_ROOT}/s16-arc-two-unknown"
+set +e
+out="$(PATH="${S16_BIN}:$PATH" STUB_DOCKER_STATE="$S16_STATE" \
+  STUB_DOCKER_PS_LINES="c1|exited|arc|gateway|ghcr.io/1p-dev/arc/gateway:4.1.0|" \
+  STUB_INSPECT_CONFIG_FILES="" \
+  ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  "${DEPLOY_DIR}/install.sh" \
+    --non-interactive --skip-smoke --no-voice "${PROV[@]}" \
+    --dir "$S16_DIR2_UNK" --tarball-url "file://${TGZ_410}" \
+    --username "alice" --password-file "$PW_FILE" --url "http://localhost:8082" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "16f: container without working_dir or config_files fails closed"
+assert_contains "$out" "its install folder could not be determined from Docker" "16f: unknown-folder message explains missing folder label"
+assert_contains "$out" "docker ps -a --filter label=com.docker.compose.project=arc" "16f: unknown-folder message tells operator how to inspect"
+assert_eq "$([[ -e "$S16_DIR2_UNK" ]] && echo exists || echo absent)" "absent" "16f: target folder not created on unknown folder"
+
+# 16g. No containers, but leftover volumes exist:
+#      (i) labelled Arc volumes, (ii) unlabelled Arc volume (e.g. from restore.sh),
+#      (iii) non-Arc volume labelled project=arc (e.g. arc_pgdata) -> non-Arc refusal, no volume rm.
+S16_DIR2_VOL="${WORK_ROOT}/s16-arc-two-volumes"
+: > "${S16_STATE}/docker.log"
+set +e
+out="$(PATH="${S16_BIN}:$PATH" STUB_DOCKER_STATE="$S16_STATE" \
+  STUB_DOCKER_VOLUME_LS_LINES="$S16_VOLS_ALL" \
+  ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  "${DEPLOY_DIR}/install.sh" \
+    --non-interactive --skip-smoke --no-voice "${PROV[@]}" \
+    --dir "$S16_DIR2_VOL" --tarball-url "file://${TGZ_410}" \
+    --username "alice" --password-file "$PW_FILE" --url "http://localhost:8082" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "16g: install.sh refuses when arc Compose volumes still exist after down"
+assert_contains "$out" "existing Arc data volumes" "16g: volume refusal explains existing data volumes"
+assert_contains "$out" "Running a fresh install here would generate new secrets" "16g: volume refusal uses neutral wording"
+assert_contains "$out" "arc_player-one-home, arc_player-one-state, arc_fold-data" "16g: lists found volumes"
+assert_contains "$out" "Nothing was changed." "16g: confirms nothing was changed"
+assert_contains "$out" "docker volume rm arc_player-one-home arc_player-one-state arc_fold-data" "16g: names volume cleanup command"
+assert_eq "$([[ -e "$S16_DIR2_VOL" ]] && echo exists || echo absent)" "absent" "16g: target folder not created when arc volumes exist"
+
+# Unlabelled Arc volume (restore.sh creates volumes with bare `docker volume create`).
+S16_DIR2_UNLAB="${WORK_ROOT}/s16-arc-two-unlabelled-vol"
+set +e
+out="$(PATH="${S16_BIN}:$PATH" STUB_DOCKER_STATE="$S16_STATE" \
+  STUB_DOCKER_VOLUME_LS_UNLABELLED="$(printf 'arc_player-one-state\nrandom_other_volume')" \
+  ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  "${DEPLOY_DIR}/install.sh" \
+    --non-interactive --skip-smoke --no-voice "${PROV[@]}" \
+    --dir "$S16_DIR2_UNLAB" --tarball-url "file://${TGZ_410}" \
+    --username "alice" --password-file "$PW_FILE" --url "http://localhost:8082" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "16g: install.sh refuses when an unlabelled Arc volume (arc_player-one-state) exists"
+assert_contains "$out" "arc_player-one-state" "16g: names unlabelled Arc volume"
+assert_not_contains "$out" "random_other_volume" "16g: ignores unrelated unlabelled volumes"
+assert_eq "$([[ -e "$S16_DIR2_UNLAB" ]] && echo exists || echo absent)" "absent" "16g: target folder not created on unlabelled Arc volume"
+
+# Unrelated project volume labelled com.docker.compose.project=arc (e.g. arc_pgdata).
+S16_DIR2_OTHER_VOL="${WORK_ROOT}/s16-arc-two-other-vol"
+set +e
+out="$(PATH="${S16_BIN}:$PATH" STUB_DOCKER_STATE="$S16_STATE" \
+  STUB_DOCKER_VOLUME_LS_LINES="arc_pgdata" \
+  ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  "${DEPLOY_DIR}/install.sh" \
+    --non-interactive --skip-smoke --no-voice "${PROV[@]}" \
+    --dir "$S16_DIR2_OTHER_VOL" --tarball-url "file://${TGZ_410}" \
+    --username "alice" --password-file "$PW_FILE" --url "http://localhost:8082" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "16g: install.sh refuses when a non-Arc project=arc volume exists"
+assert_contains "$out" 'another Compose project named "arc"' "16g: identifies non-Arc volume as another Compose project"
+assert_contains "$out" "arc_pgdata" "16g: names non-Arc volume"
+assert_not_contains "$out" "existing Arc data volumes" "16g: does not mislabel arc_pgdata as Arc data"
+assert_not_contains "$out" "docker volume rm" "16g: does not emit destructive volume rm for non-Arc volumes"
+assert_eq "$([[ -e "$S16_DIR2_OTHER_VOL" ]] && echo exists || echo absent)" "absent" "16g: target folder not created on non-Arc volume"
+
+# 16h. Fail closed when `docker ps -a` or `docker volume ls` fails.
+S16_DIR2_ERR="${WORK_ROOT}/s16-arc-two-err"
+set +e
+out="$(PATH="${S16_BIN}:$PATH" STUB_DOCKER_STATE="$S16_STATE" \
+  STUB_DOCKER_PS_RC=1 \
+  ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  "${DEPLOY_DIR}/install.sh" \
+    --non-interactive --skip-smoke --no-voice "${PROV[@]}" \
+    --dir "$S16_DIR2_ERR" --tarball-url "file://${TGZ_410}" \
+    --username "alice" --password-file "$PW_FILE" --url "http://localhost:8082" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "16h: fails closed when docker ps -a returns non-zero"
+assert_contains "$out" 'could not check Docker for an existing "arc" Compose project' "16h: explains docker ps check failure"
+assert_eq "$([[ -e "$S16_DIR2_ERR" ]] && echo exists || echo absent)" "absent" "16h: target folder not created on ps error"
+
+set +e
+out="$(PATH="${S16_BIN}:$PATH" STUB_DOCKER_STATE="$S16_STATE" \
+  STUB_DOCKER_VOLUME_LS_RC=1 \
+  ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  "${DEPLOY_DIR}/install.sh" \
+    --non-interactive --skip-smoke --no-voice "${PROV[@]}" \
+    --dir "$S16_DIR2_ERR" --tarball-url "file://${TGZ_410}" \
+    --username "alice" --password-file "$PW_FILE" --url "http://localhost:8082" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "16h: fails closed when docker volume ls returns non-zero"
+assert_eq "$([[ -e "$S16_DIR2_ERR" ]] && echo exists || echo absent)" "absent" "16h: target folder not created on volume ls error"
+
+# 16i. Non-arc projects do not block install; sudo docker (USE_SUDO_DOCKER=1) still checks, refuses,
+#      and prints `sudo docker` in command hints.
+S16_DIR2_OTHER="${WORK_ROOT}/s16-arc-otherproj"
+set +e
+out="$(PATH="${S16_BIN}:$PATH" STUB_DOCKER_STATE="$S16_STATE" \
+  STUB_DOCKER_PS_LINES="c9|running|otherapp|web|nginx:alpine|/srv/otherapp" \
+  ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  "${DEPLOY_DIR}/install.sh" \
+    --non-interactive --skip-smoke --no-voice "${PROV[@]}" \
+    --dir "$S16_DIR2_OTHER" --tarball-url "file://${TGZ_410}" \
+    --username "alice" --password-file "$PW_FILE" --url "http://localhost:8080" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "16i: non-arc Compose project containers do not block install"
+
+# Sudo-only Docker daemon still detects and refuses an existing arc project in another folder.
+S16_SUDO_BIN="${WORK_ROOT}/s16-sudo-bin"
+S16_SUDO_STATE="${WORK_ROOT}/s16-sudo-state"
+mkdir -p "$S16_SUDO_BIN" "$S16_SUDO_STATE"
+cat > "${S16_SUDO_BIN}/docker" <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "\${STUB_S16_VIA_SUDO:-0}" != "1" ]]; then
+  printf 'permission denied\n' >&2
+  exit 1
+fi
+exec "${S16_BIN}/docker" "\$@"
+EOF
+cat > "${S16_SUDO_BIN}/sudo" <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "\${1:-}" == "-n" ]]; then shift; fi
+if [[ "\${1:-}" == "docker" ]]; then
+  shift
+  STUB_S16_VIA_SUDO=1 exec "${S16_SUDO_BIN}/docker" "\$@"
+fi
+exit 0
+EOF
+chmod +x "${S16_SUDO_BIN}/docker" "${S16_SUDO_BIN}/sudo"
+S16_DIR2_SUDO="${WORK_ROOT}/s16-arc-two-sudo"
+set +e
+out="$(PATH="${S16_SUDO_BIN}:$PATH" STUB_DOCKER_STATE="$S16_SUDO_STATE" \
+  STUB_DOCKER_PS_LINES="$S16_PS_STOPPED" \
+  ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  "${DEPLOY_DIR}/install.sh" \
+    --non-interactive --skip-smoke --no-voice "${PROV[@]}" \
+    --dir "$S16_DIR2_SUDO" --tarball-url "file://${TGZ_410}" \
+    --username "alice" --password-file "$PW_FILE" --url "http://localhost:8082" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "16i: sudo-docker install still refuses second folder when arc exists"
+assert_contains "$out" "$S16_DIR1" "16i: sudo-docker refusal names existing folder"
+assert_contains "$out" "sudo docker compose down -v" "16i: sudo-docker refusal prints sudo docker in commands"
+assert_contains "$out" "sudo docker compose up -d --force-recreate" "16i: sudo-docker refusal prints sudo docker in move hint"
+assert_eq "$([[ -e "$S16_DIR2_SUDO" ]] && echo exists || echo absent)" "absent" "16i: target folder not created under sudo docker"
+
+# 16j. Unrelated Compose project named `arc` (e.g. a folder named `arc` running nginx/postgres)
+#      is refused plainly without claiming it is Arc or suggesting `down -v`.
+S16_UNREL_DIR="${WORK_ROOT}/code/arc"
+mkdir -p "$S16_UNREL_DIR"
+S16_DIR2_UNREL="${WORK_ROOT}/s16-arc-two-unrel"
+set +e
+out="$(PATH="${S16_BIN}:$PATH" STUB_DOCKER_STATE="$S16_STATE" \
+  STUB_DOCKER_PS_LINES="$(printf 'c1|running|arc|web|nginx:alpine|%s\nc2|running|arc|db|postgres:16|%s' "$S16_UNREL_DIR" "$S16_UNREL_DIR")" \
+  ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  "${DEPLOY_DIR}/install.sh" \
+    --non-interactive --skip-smoke --no-voice "${PROV[@]}" \
+    --dir "$S16_DIR2_UNREL" --tarball-url "file://${TGZ_410}" \
+    --username "alice" --password-file "$PW_FILE" --url "http://localhost:8082" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "16j: refuses unrelated Compose project named arc"
+assert_contains "$out" 'another Docker Compose project named "arc" (running)' "16j: identifies unrelated project accurately"
+assert_contains "$out" "$S16_UNREL_DIR" "16j: names unrelated project folder"
+assert_contains "$out" "Nothing was changed." "16j: confirms nothing was changed"
+assert_not_contains "$out" "existing Arc installation" "16j: never misidentifies unrelated project as Arc"
+assert_not_contains "$out" "down -v" "16j: never suggests down -v for unrelated project"
+assert_eq "$([[ -e "$S16_DIR2_UNREL" ]] && echo exists || echo absent)" "absent" "16j: target folder not created"
+
+# Unrelated Compose project in the SAME folder (no .env) is also refused without overwriting its compose file.
+set +e
+out="$(PATH="${S16_BIN}:$PATH" STUB_DOCKER_STATE="$S16_STATE" \
+  STUB_DOCKER_PS_LINES="$(printf 'c1|running|arc|web|nginx:alpine|%s' "$S16_UNREL_DIR")" \
+  ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  "${DEPLOY_DIR}/install.sh" \
+    --non-interactive --skip-smoke --no-voice "${PROV[@]}" \
+    --dir "$S16_UNREL_DIR" --tarball-url "file://${TGZ_410}" \
+    --username "alice" --password-file "$PW_FILE" --url "http://localhost:8082" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "16j: refuses unrelated Compose project named arc in the same folder without .env"
+assert_contains "$out" 'another Docker Compose project named "arc"' "16j: same-folder unrelated project uses non-Arc wording"
+assert_not_contains "$out" "down -v" "16j: same-folder unrelated project never suggests down -v"
+assert_eq "$([[ -e "${S16_UNREL_DIR}/.env" ]] && echo exists || echo absent)" "absent" "16j: did not write .env into unrelated project folder"
+
+# 16k. Windows paths (Docker Desktop shared with WSL2): working_dir and config_files fallback
+#      preserve C:\... paths without prepending PWD and omit broken bash `cd 'C:\...'`.
+S16_DIR2_WIN="${WORK_ROOT}/s16-arc-two-win"
+set +e
+out="$(PATH="${S16_BIN}:$PATH" STUB_DOCKER_STATE="$S16_STATE" \
+  STUB_DOCKER_PS_LINES='c1|running|arc|gateway|ghcr.io/1p-dev/arc/gateway:4.1.0|C:\Users\Alice\arc' \
+  ARC_INSTALL_OS_OVERRIDE=wsl2 ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  "${DEPLOY_DIR}/install.sh" \
+    --non-interactive --skip-smoke --no-voice "${PROV[@]}" \
+    --dir "$S16_DIR2_WIN" --tarball-url "file://${TGZ_410}" \
+    --username "alice" --password-file "$PW_FILE" --url "http://localhost:8082" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "16k: refuses when existing Arc is in a Windows folder"
+assert_contains "$out" 'C:\Users\Alice\arc' "16k: names Windows folder intact"
+assert_contains "$out" "Windows PowerShell" "16k: gives Windows PowerShell guidance"
+assert_contains "$out" "/mnt/c/Users/Alice/arc" "16k: includes WSL2 mount path hint"
+assert_not_contains "$out" "cd 'C:" "16k: never emits broken bash cd 'C:...'"
+assert_eq "$([[ -e "$S16_DIR2_WIN" ]] && echo exists || echo absent)" "absent" "16k: target folder not created"
+
+# Windows config_files fallback when working_dir is empty.
+set +e
+out="$(PATH="${S16_BIN}:$PATH" STUB_DOCKER_STATE="$S16_STATE" \
+  STUB_DOCKER_PS_LINES='c1|exited|arc|gateway|ghcr.io/1p-dev/arc/gateway:4.1.0|' \
+  STUB_INSPECT_CONFIG_FILES='C:\Users\Alice\arc\docker-compose.yml' \
+  ARC_INSTALL_OS_OVERRIDE=wsl2 ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  "${DEPLOY_DIR}/install.sh" \
+    --non-interactive --skip-smoke --no-voice "${PROV[@]}" \
+    --dir "$S16_DIR2_WIN" --tarball-url "file://${TGZ_410}" \
+    --username "alice" --password-file "$PW_FILE" --url "http://localhost:8082" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "1" "16k: Windows config_files fallback derives C:\\Users\\Alice\\arc"
+assert_contains "$out" 'C:\Users\Alice\arc' "16k: Windows config_files fallback names Windows folder"
+assert_not_contains "$out" "cd 'C:" "16k: Windows config_files fallback never emits broken bash cd"
+
+# 16l. --dry-run prints the collision check line without failing.
+set +e
+out="$(ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  "${DEPLOY_DIR}/install.sh" --dry-run --os linux --version v4.1.0 --install-docker \
+    --non-interactive --dir "${WORK_ROOT}/s16-dry" "${PROV[@]}" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "16l: --dry-run succeeds with collision check"
+assert_contains "$out" "[dry-run] check Docker for an existing arc Compose project in another folder" "16l: --dry-run prints collision check step"
 
 echo
 echo "Unit test summary: ${PASS} passed, ${FAIL} failed"

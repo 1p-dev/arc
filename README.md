@@ -17,7 +17,7 @@
 ## Install
 
 1. **What you need:** a Mac, a Linux machine, or Windows with WSL2 (Ubuntu or another Linux distribution; not tested yet); at least 8 GB of memory and 15 GB of free disk space; Docker Engine 26.0 or later with Docker Compose 2.26 or later (the installer offers to set Docker up for you if it is missing: Docker Engine on Linux and WSL2, or Homebrew and Colima on macOS); an embedding provider for memory search, which is always installed with Arc (a Google Gemini API key, which has a free tier at [aistudio.google.com/apikey](https://aistudio.google.com/apikey), an OpenRouter key, or your own Ollama); and an AI provider account or API key to connect after signing in.
-   Run one Arc per machine. Installing a second one, even into another folder, takes over the first one's containers and data, and the installer still reports success.
+   Run one Arc per machine: the installer stops before changing anything if it finds one already there.
 2. **Run one command** (on Windows — not tested yet — run it in the Ubuntu window, not in PowerShell: [how](deploy/README.md#windows-wsl2)):
 
    ```bash

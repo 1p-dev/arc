@@ -6,7 +6,7 @@ Use the compose route for anything you intend to keep. Running the runtime from 
 
 ## Before you start
 
-Run one Arc per machine. Installing a second one, even into another folder, takes over the first one's containers and data, and the installer still reports success.
+Run one Arc per machine: the installer stops before changing anything if it finds one already there.
 
 - A Linux host with Docker Engine 26.0 or later and the Compose plugin 2.26.0 or later (the Compose file mounts one subpath of a volume into Fold, which older versions reject), git, and enough memory for the stack: the runtime, a headless Chromium it starts on demand, the indexer, Fold and Qdrant. Eight gigabytes is a sensible floor.
 - A hostname the browser can reach if this is more than a local trial, and a reverse proxy or DNS pointing it at the port you choose below.
