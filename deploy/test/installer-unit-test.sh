@@ -16,6 +16,52 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
+# BEGIN_HOST_ISOLATION
+# Isolate the entire suite from host Docker, sudo, package managers, and Docker env
+# vars so no test can ever reach a real Docker binary or daemon on any host or VM.
+unset DOCKER_HOST DOCKER_CONTEXT DOCKER_TLS_VERIFY DOCKER_CERT_PATH DOCKER_CONFIG \
+      COMPOSE_FILE COMPOSE_PROJECT_NAME COMPOSE_PROFILES COMPOSE_ENV_FILES \
+      BASH_ENV ENV
+
+SAFE_SYS_BIN="${WORK_ROOT}/safe-sys-bin"
+mkdir -p "$SAFE_SYS_BIN"
+
+# Explicit allowlist of standard non-Docker, non-privilege utilities needed by the
+# deploy scripts and unit tests (deliberately omits docker, docker-compose, sudo,
+# colima, brew, podman, systemctl, service, usermod, dpkg-query, apt-get, etc.).
+# Uses `type -P` so shell builtins (like printf/echo/test) resolve to real binaries
+# rather than dangling relative symlinks.
+SAFE_SYS_TOOLS=(
+  awk gawk mawk nawk bash sh dash
+  basename dirname cat chmod chown cmp comm cp cut date dd df diff du
+  echo env expr false find free grep egrep fgrep gzip gunzip head hostname
+  id install jq kill ln ls locale mkdir mktemp mv node nproc od openssl
+  paste perl pgrep pkill printf ps pwd python3 readlink realpath rm rmdir
+  script sed seq setsid sha256sum shasum sleep sort stat stty sw_vers sysctl
+  tail tar tee test timeout touch tr true uname uniq vm_stat wc whoami xargs
+  curl base64 getconf hexdump tput xxd
+)
+for _safe_tool in "${SAFE_SYS_TOOLS[@]}"; do
+  _safe_tool_path="$(type -P "$_safe_tool" 2>/dev/null || true)"
+  if [[ -n "$_safe_tool_path" && "$_safe_tool_path" == /* ]]; then
+    ln -sf "$_safe_tool_path" "${SAFE_SYS_BIN}/${_safe_tool}"
+  fi
+done
+unset _safe_tool _safe_tool_path
+
+for _forbid in docker docker-compose sudo colima brew podman systemctl service usermod; do
+  if [[ -e "${SAFE_SYS_BIN}/${_forbid}" ]]; then
+    printf 'FATAL: forbidden host binary %s present in SAFE_SYS_BIN\n' "$_forbid" >&2
+    exit 1
+  fi
+done
+unset _forbid
+
+export SAFE_SYS_BIN
+export PATH="${SAFE_SYS_BIN}"
+hash -r 2>/dev/null || true
+# END_HOST_ISOLATION
+
 # Fold needs an embedding provider on every install. Tests about other things give
 # it this fake Gemini key file.
 DEFAULT_GEMINI_KEY_FILE="${WORK_ROOT}/default-gemini.key"
@@ -499,21 +545,21 @@ DABS_BIN="${WORK_ROOT}/dabs-bin"
 DABS_STATE="${WORK_ROOT}/dabs-state"
 mkdir -p "$DABS_BIN" "$DABS_STATE"
 # Put a curl wrapper that handles get.docker.com locally and delegates file:// to real curl
-cat > "${DABS_BIN}/curl" <<'EOF'
+cat > "${DABS_BIN}/curl" <<EOF
 #!/usr/bin/env bash
-for arg in "$@"; do
-  if [[ "$arg" == "https://get.docker.com" ]]; then
+for arg in "\$@"; do
+  if [[ "\$arg" == "https://get.docker.com" ]]; then
     out_file=""
     prev=""
-    for a in "$@"; do
-      if [[ "$prev" == "-o" ]]; then out_file="$a"; fi
-      prev="$a"
+    for a in "\$@"; do
+      if [[ "\$prev" == "-o" ]]; then out_file="\$a"; fi
+      prev="\$a"
     done
-    printf '#!/bin/sh\necho "installing docker"\n' > "$out_file"
+    printf '#!/bin/sh\necho "installing docker"\n' > "\$out_file"
     exit 0
   fi
 done
-exec /usr/bin/curl "$@"
+exec "${SAFE_SYS_BIN}/curl" "\$@"
 EOF
 chmod +x "${DABS_BIN}/curl"
 
@@ -543,8 +589,13 @@ PW_FILE="${WORK_ROOT}/pw.txt"
 printf "p'w\$x #1\n" > "$PW_FILE"
 
 # Construct PATH without real docker so docker appears absent initially
-CLEAN_PATH="${DABS_BIN}:/usr/bin:/bin"
-out="$(PATH="$CLEAN_PATH" STUB_DOCKER_STATE="$DABS_STATE" \
+CLEAN_PATH="${DABS_BIN}:${SAFE_SYS_BIN}"
+if PATH="$CLEAN_PATH" command -v docker >/dev/null 2>&1; then
+  fail "section 2 CLEAN_PATH starts with docker absent"
+else
+  pass "section 2 CLEAN_PATH starts with docker absent"
+fi
+out="$(PATH="$CLEAN_PATH" USER=alice STUB_DOCKER_STATE="$DABS_STATE" \
   ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
   "${DEPLOY_DIR}/install.sh" \
     --non-interactive --install-docker --skip-smoke \
@@ -556,6 +607,9 @@ out="$(PATH="$CLEAN_PATH" STUB_DOCKER_STATE="$DABS_STATE" \
     --with-fold --no-voice "${PROV[@]}" 2>&1)"
 
 assert_contains "$out" "Arc v4.1.0 is running at: https://arc.example.com" "install.sh completes from Docker-absent state"
+assert_eq "$([[ -x "${DABS_BIN}/docker" ]] && echo installed || echo missing)" "installed" "section 2 Docker-absent flow ran stub get-docker.sh installer"
+assert_contains "$(cat "${DABS_STATE}/docker.log")" "compose pull" "section 2 ran stub docker compose pull (not real Docker)"
+assert_contains "$(cat "${DABS_STATE}/docker.log")" "compose up -d" "section 2 ran stub docker compose up -d (not real Docker)"
 assert_contains "$out" "Memory search (Fold) is part of Arc; it uses Google Gemini for embeddings." "install summary says Fold is part of Arc and names its provider"
 assert_eq "$(stat -c '%a' "${INSTALL_DIR}/.env")" "600" ".env created with mode 600"
 
@@ -1605,10 +1659,18 @@ fi
 exit 0
 EOF
 chmod +x "${DABS_NOGRP_BIN}/sudo"
-out="$(PATH="${DABS_NOGRP_BIN}:/usr/bin:/bin" STUB_DOCKER_STATE="$DABS_NOGRP_STATE" \
+if PATH="${DABS_NOGRP_BIN}:${SAFE_SYS_BIN}" command -v docker >/dev/null 2>&1; then
+  fail "P8: 7h PATH starts with docker absent"
+else
+  pass "P8: 7h PATH starts with docker absent"
+fi
+out="$(PATH="${DABS_NOGRP_BIN}:${SAFE_SYS_BIN}" USER=alice STUB_DOCKER_STATE="$DABS_NOGRP_STATE" \
   ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
   "${DEPLOY_DIR}/install.sh" --non-interactive --install-docker --skip-smoke --no-voice "${PROV[@]}" \
     --dir "${WORK_ROOT}/inst-nogrp" --tarball-url "file://${TGZ_410}" --password-file "$PW_FILE" 2>&1)"
+assert_eq "$([[ -x "${DABS_NOGRP_BIN}/docker" ]] && echo installed || echo missing)" "installed" "P8: 7h Docker-absent flow ran stub get-docker.sh installer"
+assert_contains "$(cat "${DABS_NOGRP_STATE}/docker.log")" "compose pull" "P8: 7h ran stub docker compose pull (not real Docker)"
+assert_contains "$(cat "${DABS_NOGRP_STATE}/docker.log")" "compose up -d" "P8: 7h ran stub docker compose up -d (not real Docker)"
 assert_not_contains "$out" "You have been added to the docker group" "P8: failed usermod does not claim user was added"
 assert_contains "$out" "Could not add your user to the docker group automatically" "P8: failed usermod prints honest fallback"
 
@@ -4058,7 +4120,7 @@ case "$*" in
     snippet="$1"; shift
     stub_admin_key="${STUB_SW_ADMIN_API_KEY-$STUB_SW_TOKEN}"
     stub_fold_tok="${STUB_SW_FOLD_TOKEN:-}"
-    exec env -i PATH="${STUB_SW_FOLD_BIN}:/usr/bin:/bin" STUB_SW_STATE="$S" \
+    exec env -i PATH="${STUB_SW_FOLD_BIN}:${SAFE_SYS_BIN:?}" STUB_SW_STATE="$S" \
       ADMIN_API_KEY="${stub_admin_key}" FOLD_TOKEN="${stub_fold_tok}" \
       STUB_SW_EXPECT_AUTH="${STUB_SW_EXPECT_AUTH:-$STUB_SW_TOKEN}" STUB_SW_HEAL_FAIL="${STUB_SW_HEAL_FAIL:-}" \
       STUB_SW_MEM_FAIL="${STUB_SW_MEM_FAIL:-}" STUB_SW_MEM_SLOW="${STUB_SW_MEM_SLOW:-}" \
@@ -6043,18 +6105,19 @@ assert_contains "$out" "[FAIL] Could not read Fold process environment names (/p
 
 echo "=== 15. Post-Docker-setup sudo smoke-check and unreachable-Docker warnings ==="
 
-# Minimal system bin directory without docker/sudo/curl so Docker starts genuinely
-# absent even on hosts where /usr/bin/docker is installed.
+# Minimal system bin directory derived from SAFE_SYS_BIN without curl so S15_BIN/curl
+# handles all curl calls and Docker/sudo remain genuinely absent.
 S15_SYS_BIN="${WORK_ROOT}/s15-sys-bin"
 S15_BIN="${WORK_ROOT}/s15-bin"
 S15_STATE="${WORK_ROOT}/s15-state"
 mkdir -p "$S15_SYS_BIN" "$S15_BIN" "$S15_STATE"
-for tool in awk bash basename cat chmod cp cut date df dirname env find free grep gzip head id install jq ln ls mkdir mktemp mv node od openssl printf readlink rm sed sh sha256sum sleep sort stat stty tail tar tee touch tr uname wc; do
-  tool_path="$(command -v "$tool" 2>/dev/null || true)"
-  if [[ -n "$tool_path" ]]; then
-    ln -sf "$tool_path" "${S15_SYS_BIN}/${tool}"
-  fi
+for _s15_entry in "${SAFE_SYS_BIN}"/*; do
+  [[ -e "$_s15_entry" ]] || continue
+  _s15_name="$(basename -- "$_s15_entry")"
+  [[ "$_s15_name" == "curl" ]] && continue
+  ln -sf "$_s15_entry" "${S15_SYS_BIN}/${_s15_name}"
 done
+unset _s15_entry _s15_name
 
 # Curl stub: handles get.docker.com, delegates file:// tarballs to real curl,
 # and delegates smoke-check HTTP requests to SMK_BIN/curl.
@@ -6072,7 +6135,7 @@ for arg in "\$@"; do
     exit 0
   fi
   if [[ "\$arg" == file://* ]]; then
-    exec /usr/bin/curl "\$@"
+    exec "${SAFE_SYS_BIN}/curl" "\$@"
   fi
 done
 exec "${SMK_BIN}/curl" "\$@"
@@ -6941,6 +7004,148 @@ rc=$?
 set -e
 assert_eq "$rc" "0" "16l: --dry-run succeeds with collision check"
 assert_contains "$out" "[dry-run] check Docker for an existing arc Compose project in another folder" "16l: --dry-run prints collision check step"
+
+# ============================================================================
+# 17. Host Docker isolation guard (unit suite can never reach real Docker)
+# ============================================================================
+
+echo "=== 17. Host Docker isolation guard ==="
+
+# 17a. Default suite PATH omits host docker/sudo/container-runtime binaries and scrubs Docker env vars.
+for _s17_cmd in docker docker-compose sudo colima brew podman systemctl service usermod; do
+  if command -v "$_s17_cmd" >/dev/null 2>&1; then
+    fail "17a: default suite PATH omits ${_s17_cmd}"
+  else
+    pass "17a: default suite PATH omits ${_s17_cmd}"
+  fi
+done
+unset _s17_cmd
+assert_eq "${DOCKER_HOST:-}" "" "17a: DOCKER_HOST is scrubbed in suite environment"
+assert_eq "${DOCKER_CONTEXT:-}" "" "17a: DOCKER_CONTEXT is scrubbed in suite environment"
+
+# 17b. Static guard: no non-comment line in installer-unit-test.sh puts system bin dirs in PATH=
+#      or invokes hardcoded host docker/sudo/curl paths.
+s17_bad_paths="$(awk '
+  /^[[:space:]]*#/ { next }
+  /(^|[^A-Za-z0-9_])[A-Z0-9_]*PATH=/ {
+    if ($0 ~ /\/usr\/bin|\/usr\/local\/bin|\/opt\/homebrew\/bin|[:="\047 ]\/bin([^A-Za-z0-9_\/]|$)|\/sbin/) {
+      printf "%d:%s\n", NR, $0
+    }
+  }
+' "${BASH_SOURCE[0]}")"
+assert_eq "$s17_bad_paths" "" "17b: installer-unit-test.sh has no PATH= referencing system bin directories"
+
+s17_bad_bins="$(awk '
+  /^[[:space:]]*#/ { next }
+  $0 ~ ("/" "usr/bin/(docker|sudo|curl)") || $0 ~ ("/" "usr/local/bin/(docker|sudo)") || $0 ~ ("/" "opt/homebrew/bin/(docker|brew)") {
+    printf "%d:%s\n", NR, $0
+  }
+' "${BASH_SOURCE[0]}")"
+assert_eq "$s17_bad_bins" "" "17b: installer-unit-test.sh does not hardcode host docker/sudo/curl paths"
+
+# 17c. Live tripwire proof: even when the caller PATH starts with host docker/sudo binaries
+#      and sets DOCKER_HOST/DOCKER_CONTEXT, the isolation preamble strips them completely and
+#      Section 7h runs entirely against its stubs without touching the tripwires.
+S17_TRIPWIRE_BIN="${WORK_ROOT}/s17-tripwire-bin"
+S17_TRIPWIRE_HIT="${WORK_ROOT}/s17-tripwire.hit"
+S17_ISO_ROOT="${WORK_ROOT}/s17-iso-root"
+S17_NOGRP_BIN="${WORK_ROOT}/s17-nogrp-bin"
+S17_NOGRP_STATE="${WORK_ROOT}/s17-nogrp-state"
+mkdir -p "$S17_TRIPWIRE_BIN" "$S17_ISO_ROOT" "$S17_NOGRP_BIN" "$S17_NOGRP_STATE"
+
+for _tw in docker docker-compose sudo colima brew podman systemctl service usermod; do
+  cat > "${S17_TRIPWIRE_BIN}/${_tw}" <<EOF
+#!/usr/bin/env bash
+printf 'TRIPWIRE_HIT %s %s\n' "${_tw}" "\$*" >> "${S17_TRIPWIRE_HIT}"
+exit 99
+EOF
+  chmod +x "${S17_TRIPWIRE_BIN}/${_tw}"
+done
+unset _tw
+
+cat > "${S17_NOGRP_BIN}/curl" <<'EOF'
+#!/usr/bin/env bash
+for arg in "$@"; do
+  if [[ "$arg" == "https://get.docker.com" ]]; then
+    out_file=""
+    prev=""
+    for a in "$@"; do
+      if [[ "$prev" == "-o" ]]; then out_file="$a"; fi
+      prev="$a"
+    done
+    printf '#!/bin/sh\necho "installing docker"\n' > "$out_file"
+    exit 0
+  fi
+done
+exec "${SAFE_SYS_BIN:?}/curl" "$@"
+EOF
+chmod +x "${S17_NOGRP_BIN}/curl"
+make_docker_stub "${WORK_ROOT}/s17-tmpl-nogrp" "$S17_NOGRP_STATE"
+cat > "${S17_NOGRP_BIN}/sudo" <<EOF
+#!/usr/bin/env bash
+if [[ "\$1" == "sh" && "\$2" == *get-docker.sh ]]; then
+  cp "${WORK_ROOT}/s17-tmpl-nogrp/docker" "${S17_NOGRP_BIN}/docker"
+  chmod +x "${S17_NOGRP_BIN}/docker"
+  exit 0
+fi
+if [[ "\$1" == "usermod" ]]; then
+  exit 1
+fi
+if [[ "\$1" == "docker" ]]; then
+  shift
+  exec "${S17_NOGRP_BIN}/docker" "\$@"
+fi
+exit 0
+EOF
+chmod +x "${S17_NOGRP_BIN}/sudo"
+
+s17_iso_preamble="${WORK_ROOT}/s17-isolation.sh"
+sed -n '/^# BEGIN_HOST_ISOLATION$/,/^# END_HOST_ISOLATION$/p' "${BASH_SOURCE[0]}" > "$s17_iso_preamble"
+assert_contains "$(cat "$s17_iso_preamble")" "export PATH=" "17c: extracted host isolation preamble"
+
+s17_runner="${WORK_ROOT}/s17-runner.sh"
+cat > "$s17_runner" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+WORK_ROOT="$1"
+# shellcheck source=/dev/null
+source "$2"
+if command -v docker >/dev/null 2>&1; then
+  echo "LEAK: docker still reachable after isolation" >&2
+  exit 91
+fi
+if command -v sudo >/dev/null 2>&1; then
+  echo "LEAK: sudo still reachable after isolation" >&2
+  exit 92
+fi
+if [[ -n "${DOCKER_HOST:-}" || -n "${DOCKER_CONTEXT:-}" ]]; then
+  echo "LEAK: Docker env vars survived isolation" >&2
+  exit 93
+fi
+PATH="${3}:${SAFE_SYS_BIN}" USER=alice STUB_DOCKER_STATE="$4" \
+  ARC_INSTALL_OS_OVERRIDE=linux ARC_INSTALL_MEM_MIB_OVERRIDE=16384 ARC_INSTALL_DISK_GIB_OVERRIDE=100 \
+  "$5" --non-interactive --install-docker --skip-smoke --no-voice \
+    --fold-gemini-key-file "$6" \
+    --dir "$7" --tarball-url "file://$8" --password-file "$9"
+EOF
+chmod +x "$s17_runner"
+
+set +e
+out="$(PATH="${S17_TRIPWIRE_BIN}:${SAFE_SYS_BIN}" \
+  DOCKER_HOST="tcp://127.0.0.1:2375" DOCKER_CONTEXT="host-vm" \
+  bash "$s17_runner" \
+    "$S17_ISO_ROOT" "$s17_iso_preamble" "$S17_NOGRP_BIN" "$S17_NOGRP_STATE" \
+    "${DEPLOY_DIR}/install.sh" "$DEFAULT_GEMINI_KEY_FILE" \
+    "${WORK_ROOT}/s17-inst-nogrp" "$TGZ_410" "$PW_FILE" 2>&1)"
+rc=$?
+set -e
+assert_eq "$rc" "0" "17c: isolated 7h flow succeeds even when caller PATH leads with host docker/sudo"
+assert_eq "$([[ -e "$S17_TRIPWIRE_HIT" ]] && cat "$S17_TRIPWIRE_HIT" || echo none)" "none" "17c: host tripwire docker/sudo/runtime binaries were never invoked"
+assert_eq "$([[ -x "${S17_NOGRP_BIN}/docker" ]] && echo installed || echo missing)" "installed" "17c: stub get-docker.sh installed stub docker"
+assert_contains "$(cat "${S17_NOGRP_STATE}/docker.log")" "compose pull" "17c: stub docker ran compose pull"
+assert_contains "$(cat "${S17_NOGRP_STATE}/docker.log")" "compose up -d" "17c: stub docker ran compose up -d"
+assert_not_contains "$out" "You have been added to the docker group" "17c: failed usermod does not claim user was added"
+assert_contains "$out" "Could not add your user to the docker group automatically" "17c: failed usermod prints honest fallback"
 
 echo
 echo "Unit test summary: ${PASS} passed, ${FAIL} failed"
