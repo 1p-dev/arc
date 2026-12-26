@@ -152,6 +152,9 @@ describe("the plugin directory is retired", () => {
     const bootstrap = read("runtime/src/config/container-bootstrap.ts");
     expect(bootstrap).toMatch(/RETIRED_PLUGIN_IDS/u);
     expect(bootstrap).toContain("removed retired plugin allow entry");
-    expect(read("deploy/1p.json")).toContain("/app/team-orchestration");
+  });
+
+  it("starts a fresh install with no trace of the retired plugin", () => {
+    expect(read("deploy/1p.json")).not.toContain("team-orchestration");
   });
 });

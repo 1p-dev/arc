@@ -1,6 +1,6 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -165,6 +165,15 @@ function seedLabelledMemorySource(): { projectId: string; indexedRoot: string } 
   return { projectId, indexedRoot };
 }
 
+/** Writes the notes a case's hits name: a search leaves out a hit whose note is not in the Space's folder. */
+function writeNotes(indexedRoot: string, paths: readonly string[]): void {
+  for (const path of paths) {
+    const file = join(indexedRoot, path);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, "note\n");
+  }
+}
+
 /** A project indexed on the instance's OWN Fold: discovered by the catalogue
  *  sync, so it carries the instance endpoint and its token var, and bound to no
  *  Memory Space and no Workspace. The trigger chat's `test-p-map`. */
@@ -259,6 +268,7 @@ function expectOneResourceSnapshot(preparedSql: readonly string[]): void {
 describe("context_search project source policy", () => {
   it("labels Memory Space Fold hits and emits their root once across all queries", async () => {
     const { projectId, indexedRoot } = seedLabelledMemorySource();
+    writeNotes(indexedRoot, ["knowledge/local-one/overview.md"]);
     const longSummary = "A".repeat(300);
     const truncatedFoldSnippet = "B".repeat(200);
     contextSourceMocks.getClientForSource.mockResolvedValue({
@@ -313,7 +323,13 @@ describe("context_search project source policy", () => {
   });
 
   it("drops weak Fold-only hits when strong rows fill the merged Fold cap", async () => {
-    const { projectId } = seedLabelledMemorySource();
+    const { projectId, indexedRoot } = seedLabelledMemorySource();
+    writeNotes(
+      indexedRoot,
+      ["first", "second"].flatMap((prefix) =>
+        Array.from({ length: 6 }, (_, index) => `knowledge/${prefix}-${index}.md`),
+      ),
+    );
     contextSourceMocks.getClientForSource.mockResolvedValue({
       search: vi.fn().mockImplementation((_project: string, params: { query: string }) => {
         const prefix = params.query.includes("first") ? "first" : "second";
@@ -355,7 +371,8 @@ describe("context_search project source policy", () => {
   });
 
   it("does not trigger Fold score filtering from non-Fold result volume", async () => {
-    const { projectId } = seedLabelledMemorySource();
+    const { projectId, indexedRoot } = seedLabelledMemorySource();
+    writeNotes(indexedRoot, ["knowledge/low-fold.md"]);
     contextSourceMocks.getClientForSource.mockResolvedValue({
       search: vi.fn().mockResolvedValue({
         query: "mixed results",
@@ -399,7 +416,11 @@ describe("context_search project source policy", () => {
   });
 
   it("caps below-0.70 Fold fallback rows at five even in a sparse search", async () => {
-    const { projectId } = seedLabelledMemorySource();
+    const { projectId, indexedRoot } = seedLabelledMemorySource();
+    writeNotes(
+      indexedRoot,
+      Array.from({ length: 6 }, (_, index) => `knowledge/weak-${index}.md`),
+    );
     contextSourceMocks.getClientForSource.mockResolvedValue({
       search: vi.fn().mockResolvedValue({
         query: "weak recall",

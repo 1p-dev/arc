@@ -11,6 +11,7 @@ import { loadToolConfigCache, TOOL_CONFIG_VERSION } from "../../runtime/src/agen
 // `resolvePlayerOneConfigHome` puts them, and hardcoding `<state>/workspaces` here
 // would pass on one layout and silently skip on another.
 import { playerOneWorkspaceDir } from "../../runtime/src/canon/paths.js";
+import { agentFilePath, writeAgentEntryFileIfChanged } from "../../runtime/src/config/agent-files.js";
 import { ensureCoreAgents } from "../../runtime/src/agents/registry/provision.js";
 import { findA2aSharedAvatar } from "../../runtime/src/a2a/profile/avatar-store.js";
 import { resolveAvatarAssetsDir } from "../../runtime/src/canon/avatar-assets.js";
@@ -125,13 +126,100 @@ describe("ensureCoreAgents over a state dir it has already provisioned", () => {
     await ensureCoreAgents(log);
     const config = JSON.parse(fs.readFileSync(configPath, "utf-8"));
     const ids = (config.agents?.list ?? []).map((a: { id: string }) => a.id).sort();
-    // The provisioning view is `BUILTIN_PROFILES` filtered to rows carrying an
-    // avatarAsset; `main` is Player One's own default slot and is absent by design.
     expect(ids).toContain("coordinator");
     expect(ids).toContain("passthrough");
     expect(ids).toContain("engram");
-    expect(ids).not.toContain("main");
     expect(log.lines.join("\n")).toContain("agent-provision: updated 1p.json with core agents");
+  });
+
+  it("registers `main` as the default when nothing was registered, so it does not stop existing", async () => {
+    await ensureCoreAgents(makeLogger());
+    const config = JSON.parse(fs.readFileSync(configPath, "utf-8"));
+    const defaults = config.agents.list.filter((a: { default?: boolean }) => a.default);
+    expect(defaults.map((a: { id: string }) => a.id)).toEqual(["main"]);
+  });
+
+  const listed = () => JSON.parse(fs.readFileSync(configPath, "utf-8")).agents.list as Array<Record<string, any>>;
+  const defaultIds = () => listed().filter((a) => a.default).map((a) => a.id);
+  const ownAgent = (id: string) => ({ id, default: true, workspace: path.join(stateDir, `ws-${id}`), tools: { deny: ["exec"] } });
+
+  /** Another writer gets in after the pass has read the config and before it takes the lock. */
+  async function provisionWhile(otherWriter: () => void) {
+    const spy = vi.spyOn(configModule, "mutateConfigFile");
+    spy.mockImplementation((async (
+      mutator: Parameters<typeof mutateConfigFile>[0],
+      opts: Parameters<typeof mutateConfigFile>[1],
+    ) => {
+      if (opts?.label === "core-agents-provision") {
+        otherWriter();
+      }
+      return await actualMutateConfigFile(mutator, opts);
+    }) as typeof mutateConfigFile);
+    const log = makeLogger();
+    try {
+      await ensureCoreAgents(log);
+    } finally {
+      spy.mockRestore();
+    }
+    return log.lines.join("\n");
+  }
+
+  it("leaves an installation with an agent of its own its default and that agent's workspace", async () => {
+    fs.writeFileSync(configPath, `${JSON.stringify({ agents: { list: [ownAgent("own")] } })}\n`, "utf-8");
+    await ensureCoreAgents(makeLogger());
+    expect(listed().map((a) => a.id)).not.toContain("main");
+    expect(defaultIds()).toEqual(["own"]);
+    expect(listed().find((a) => a.id === "own")?.workspace).toBe(ownAgent("own").workspace);
+  });
+
+  it("gives the `main` it registers its contact card", async () => {
+    await ensureCoreAgents(makeLogger());
+    expect(readAgentCardName("main")?.name).toBe("Ready");
+  });
+
+  it("adds no `main` over an agent registered while the pass was working", async () => {
+    await provisionWhile(() => {
+      fs.writeFileSync(configPath, `${JSON.stringify({ agents: { list: [ownAgent("own")] } })}\n`, "utf-8");
+    });
+    expect(listed().map((a) => a.id)).not.toContain("main");
+    expect(listed().map((a) => a.id)).toContain("coordinator");
+    expect(defaultIds()).toEqual(["own"]);
+    expect(readAgentCardName("main")).toBeFalsy();
+  });
+
+  it("keeps the tools of a `main` registered while the pass was working", async () => {
+    await provisionWhile(() => {
+      fs.writeFileSync(configPath, `${JSON.stringify({ agents: { list: [ownAgent("main")] } })}\n`, "utf-8");
+    });
+    expect(listed().filter((a) => a.id === "main")).toHaveLength(1);
+    expect(listed().find((a) => a.id === "main")?.tools).toEqual({ deny: ["exec"] });
+  });
+
+  describe("with agents kept in their own files", () => {
+    beforeEach(() => vi.stubEnv("PLAYER_ONE_AGENT_FILES", "only"));
+    afterEach(() => vi.unstubAllEnvs());
+
+    it("writes `main`'s registration file on a first pass", async () => {
+      await ensureCoreAgents(makeLogger());
+      expect(JSON.parse(fs.readFileSync(agentFilePath("main"), "utf-8")).agent.default).toBe(true);
+    });
+
+    it("still registers the core agents when another agent arrived while the pass was working", async () => {
+      const lines = await provisionWhile(() => {
+        writeAgentEntryFileIfChanged(ownAgent("own"));
+      });
+      expect(lines).not.toContain("failed to write");
+      expect(fs.existsSync(agentFilePath("coordinator"))).toBe(true);
+      expect(fs.existsSync(agentFilePath("main"))).toBe(false);
+    });
+
+    it.each(["main", "own"])("adds no `main` while the only registration file, %s's, cannot be read", async (id) => {
+      fs.mkdirSync(path.dirname(agentFilePath(id)), { recursive: true });
+      fs.writeFileSync(agentFilePath(id), "{ not json", "utf-8");
+      await ensureCoreAgents(makeLogger());
+      expect(fs.readFileSync(agentFilePath(id), "utf-8")).toBe("{ not json");
+      expect(fs.existsSync(agentFilePath("main"))).toBe(id === "main");
+    });
   });
 
   it("gives the passthrough agent a deny-all policy and no ordinary bootstrap files", async () => {

@@ -16,7 +16,6 @@ import { describe, expect, it } from "vitest";
 import type { SandboxConfig, WorkspaceRef } from "../../runtime/src/orchestration/types.js";
 import {
   buildExecWrapper,
-  buildGatewayAgentSandboxConfig,
   buildSandboxConstraints,
   buildSandboxStatusLine,
 } from "../../runtime/src/orchestration/sandbox-constraints.js";
@@ -225,76 +224,6 @@ describe("buildSandboxConstraints: what the worker is told", () => {
         "IMPORTANT: Respect all sandbox constraints.",
       );
     }
-  });
-});
-
-describe("buildGatewayAgentSandboxConfig", () => {
-  it("produces nothing when the sandbox is disabled", () => {
-    expect(buildGatewayAgentSandboxConfig(sandbox({ enabled: false }), [localWorkspace])).toBeUndefined();
-  });
-
-  it("produces nothing for a strategy the gateway does not enforce", () => {
-    for (const strategy of ["sudo", "systemd-run", "chroot"] as const) {
-      expect(buildGatewayAgentSandboxConfig(sandbox({ strategy }), [localWorkspace])).toBeUndefined();
-    }
-  });
-
-  it("defaults to session-scoped read-write isolation", () => {
-    expect(buildGatewayAgentSandboxConfig(sandbox(), [])).toEqual({
-      sandbox: { mode: "all", scope: "session", workspaceAccess: "rw" },
-    });
-  });
-
-  it("lets the job's gateway overrides win over the defaults", () => {
-    expect(
-      buildGatewayAgentSandboxConfig(sandbox({ gatewayOverrides: { scope: "agent" } }), []),
-    ).toEqual({
-      sandbox: { mode: "all", scope: "agent", workspaceAccess: "rw" },
-    });
-  });
-
-  it("binds the local workspaces read-write when no paths are configured", () => {
-    expect(
-      buildGatewayAgentSandboxConfig(sandbox(), [localWorkspace, remoteWorkspace]),
-    ).toEqual({
-      sandbox: {
-        mode: "all",
-        scope: "session",
-        workspaceAccess: "rw",
-        docker: { binds: ["/srv/work:/srv/work:rw"] },
-      },
-    });
-  });
-
-  it("skips a local workspace whose uri is blank", () => {
-    expect(
-      buildGatewayAgentSandboxConfig(sandbox(), [{ provider: "local", uri: "   " }]),
-    ).toEqual({ sandbox: { mode: "all", scope: "session", workspaceAccess: "rw" } });
-  });
-
-  it("prefers the configured allowed paths as binds", () => {
-    const config = buildGatewayAgentSandboxConfig(
-      sandbox({ allowedPaths: ["/srv/only"] }),
-      [localWorkspace],
-    );
-
-    expect((config?.sandbox as { docker?: { binds?: string[] } }).docker?.binds).toEqual([
-      "/srv/only:/srv/only:rw",
-    ]);
-  });
-
-  it("cuts the container off the network when the job denies it", () => {
-    const config = buildGatewayAgentSandboxConfig(sandbox({ denyNetwork: true }), [localWorkspace]);
-
-    expect((config?.sandbox as { docker?: { network?: string } }).docker?.network).toBe("none");
-  });
-
-  it("does not name a network when the job allows it", () => {
-    const config = buildGatewayAgentSandboxConfig(sandbox(), [localWorkspace]);
-
-    expect((config?.sandbox as { docker?: Record<string, unknown> }).docker).toEqual({
-      binds: ["/srv/work:/srv/work:rw"],
-    });
   });
 });
 

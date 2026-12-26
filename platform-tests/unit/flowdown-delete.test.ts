@@ -24,6 +24,7 @@ const stubs = vi.hoisted(() => ({
   unregister: vi.fn(),
   retireBuilds: vi.fn(),
   deleteLinks: vi.fn(),
+  forgetFlowVaultPrincipals: vi.fn(),
   invalidate: vi.fn(),
   emit: vi.fn(),
 }));
@@ -44,6 +45,9 @@ vi.mock("../../runtime/src/projects/store.js", () => ({
 }));
 vi.mock("../../runtime/src/flowdown/lib/resolver.js", () => ({ invalidateWorkspaceIndex: stubs.invalidate }));
 vi.mock("../../runtime/src/infra/domain-events/publishers.js", () => ({ emitWorkspaceFilesUpdated: stubs.emit }));
+vi.mock("../../runtime/src/vault/runtime.js", () => ({
+  forgetFlowVaultPrincipals: stubs.forgetFlowVaultPrincipals,
+}));
 
 const { deleteFlow, FlowDeleteError } = await import("../../runtime/src/flowdown/delete.js");
 const { ENGRAM_AGENT_ID } = await import("../../runtime/src/agents/policy/system-agents.js");
@@ -92,6 +96,7 @@ beforeEach(() => {
   stubs.unregister.mockReturnValue(2);
   stubs.retireBuilds.mockReturnValue(3);
   stubs.deleteLinks.mockReturnValue(1);
+  stubs.forgetFlowVaultPrincipals.mockResolvedValue({ grantsRemoved: 0, bindingsRevoked: 0, requestsCancelled: 0 });
 });
 
 afterEach(() => {
@@ -125,6 +130,7 @@ describe("deleting a flow", () => {
     expect(stubs.unregister).toHaveBeenCalledWith({ workspaceId: WS, flowName: "invoice-intake", subscriptions: triggers });
     expect(stubs.retireBuilds).toHaveBeenCalledWith({ workspaceId: WS, flowName: "invoice-intake" });
     expect(stubs.deleteLinks).toHaveBeenCalledWith("flow", `${WS}::invoice-intake`);
+    expect(stubs.forgetFlowVaultPrincipals).toHaveBeenCalledWith({ workspaceId: WS, flowName: "invoice-intake" });
     expect(stubs.invalidate).toHaveBeenCalledWith(WS);
     expect(stubs.emit).toHaveBeenCalledWith(WS, expect.objectContaining({ action: "delete", path: "flows/invoice-intake" }));
   });
@@ -186,6 +192,7 @@ describe("deleting a flow", () => {
     expect(stubs.unregister).not.toHaveBeenCalled();
     expect(stubs.retireBuilds).not.toHaveBeenCalled();
     expect(stubs.deleteLinks).not.toHaveBeenCalled();
+    expect(stubs.forgetFlowVaultPrincipals).not.toHaveBeenCalled();
   });
 
   it("refuses a folder that holds another flow, and deletes the inner one on its own", async () => {
@@ -212,6 +219,7 @@ describe("deleting a flow", () => {
     );
     expect(fs.existsSync(invoice)).toBe(true);
     expect(stubs.unregister).not.toHaveBeenCalled();
+    expect(stubs.forgetFlowVaultPrincipals).not.toHaveBeenCalled();
   });
 
   it("leaves Engram's workspace alone, and answers for a workspace that does not exist", async () => {
@@ -288,6 +296,7 @@ describe("deleting a flow", () => {
     expect(await refusal(deleteFlow({ workspaceId: WS, flowName: "invoice-intake" }))).toBe("flow_changed");
     expect(fs.existsSync(invoice)).toBe(true);
     expect(stubs.unregister).not.toHaveBeenCalled();
+    expect(stubs.forgetFlowVaultPrincipals).not.toHaveBeenCalled();
   });
 
   it("can delete a flow the listing could not parse, which it names after its folder", async () => {

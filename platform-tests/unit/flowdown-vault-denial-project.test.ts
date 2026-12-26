@@ -60,4 +60,87 @@ describe("#614 a denial names the Project when the run is outside the flow's", (
     expect(formatFlowVaultSetupFailure(FLOW_PRINCIPAL, denial("binding_expired")))
       .not.toContain("This run is in Project");
   });
+
+  it("names the credential alias, item id, and Vault project-share steps when a connected account is denied", () => {
+    const message = formatFlowVaultSetupFailure(
+      FLOW_PRINCIPAL,
+      denial("not_visible"),
+      { projectId: TESTING, flowProjectIds: [TESTING] },
+      {
+        name: "work_mail",
+        connectionRef: {
+          source: "connection",
+          provider: "player-one",
+          adapter: "google-workspace",
+          id: "item-gmail-1",
+        },
+      },
+    );
+
+    expect(message).toContain("credential 'work_mail'");
+    expect(message).toContain("item item-gmail-1");
+    expect(message).toContain("Vault → the item → Share → Projects → add this flow's project");
+    expect(message).toContain("all agents in that project will also get access to it");
+  });
+
+  it("names a revoked bindingId truthfully without inventing a recovery screen", () => {
+    const message = formatFlowVaultSetupFailure(
+      FLOW_PRINCIPAL,
+      denial("binding_unavailable"),
+      { projectId: TESTING, flowProjectIds: [TESTING] },
+      { name: "billing_api", bindingId: "bind-revoked-1" },
+    );
+
+    expect(message).toContain("credential 'billing_api'");
+    expect(message).toContain("binding bind-revoked-1");
+    expect(message).toContain("no Vault screen or tool to restore or re-mint a revoked flow binding");
+  });
+
+  it("names an active bindingId and Vault project-share steps when only the grant is missing", () => {
+    const message = formatFlowVaultSetupFailure(
+      FLOW_PRINCIPAL,
+      denial("policy_denied"),
+      { projectId: TESTING, flowProjectIds: [TESTING] },
+      { name: "billing_api", bindingId: "bind-active-1" },
+    );
+
+    expect(message).toContain("credential 'billing_api'");
+    expect(message).toContain("binding bind-active-1");
+    expect(message).toContain("Vault → the item → Share → Projects → add this flow's project");
+    expect(message).toContain("all agents in that project will also get access to it");
+  });
+
+  it("suppresses the project-share recovery note on a cross-project manual start", () => {
+    const message = formatFlowVaultSetupFailure(
+      FLOW_PRINCIPAL,
+      denial("not_visible"),
+      { projectId: HOME, flowProjectIds: [TESTING] },
+      {
+        name: "work_mail",
+        connectionRef: {
+          source: "connection",
+          provider: "player-one",
+          adapter: "google-workspace",
+          id: "item-gmail-1",
+        },
+      },
+    );
+
+    expect(message).toContain("credential 'work_mail'");
+    expect(message).toContain(`This run is in Project ${HOME}`);
+    expect(message).not.toContain("Vault → the item → Share → Projects");
+  });
+
+  it("does not suggest sharing when a direct binding fails with not_visible", () => {
+    const message = formatFlowVaultSetupFailure(
+      FLOW_PRINCIPAL,
+      denial("not_visible"),
+      { projectId: TESTING, flowProjectIds: [TESTING] },
+      { name: "billing_api", bindingId: "bind-disabled-1" },
+    );
+
+    expect(message).toContain("credential 'billing_api'");
+    expect(message).toContain("binding bind-disabled-1");
+    expect(message).not.toContain("Vault → the item → Share → Projects");
+  });
 });

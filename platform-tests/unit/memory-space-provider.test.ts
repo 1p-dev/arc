@@ -456,6 +456,63 @@ describe("Memory Space provider", () => {
     expect(beforeCommit).toHaveBeenCalledTimes(4);
   });
 
+  it.each(["$'", "$`", "$&", "$$", "$1"])("writes %s in an edit's new text exactly as given", async (sequence) => {
+    const provider = createMemorySpaceProvider();
+    const selector = { id: mocks.row.memory_id };
+    const beforeCommit = vi.fn();
+    const newString = `a${sequence}b`;
+    const single = join(mocks.root, "memory", "inbox", "single.md");
+    const every = join(mocks.root, "memory", "inbox", "every.md");
+    writeFileSync(single, "before\nbeacon\nafter\n");
+    writeFileSync(every, "beacon\nmiddle\nbeacon\n");
+
+    await provider.files.edit({
+      selector,
+      path: "memory/inbox/single.md",
+      oldString: "beacon",
+      newString,
+      beforeCommit,
+    });
+    await provider.files.edit({
+      selector,
+      path: "memory/inbox/every.md",
+      oldString: "beacon",
+      newString,
+      replaceAll: true,
+      beforeCommit,
+    });
+
+    expect(readFileSync(single, "utf8")).toBe(`before\n${newString}\nafter\n`);
+    expect(readFileSync(every, "utf8")).toBe(`${newString}\nmiddle\n${newString}\n`);
+  });
+
+  it("refuses to edit a file that is not UTF-8 and leaves it as it was", async () => {
+    const provider = createMemorySpaceProvider();
+    const beforeCommit = vi.fn();
+    const file = join(mocks.root, "memory", "inbox", "latin1.md");
+    const bytes = Buffer.from("caf\u00e9\nbeacon\n", "latin1");
+    writeFileSync(file, bytes);
+
+    for (const replaceAll of [false, true]) {
+      await expect(
+        provider.files.edit({
+          selector: { id: mocks.row.memory_id },
+          path: "memory/inbox/latin1.md",
+          oldString: "beacon",
+          newString: "light",
+          replaceAll,
+          beforeCommit,
+        }),
+      ).rejects.toMatchObject({
+        code: "file_not_utf8",
+        message: expect.stringContaining("'memory/inbox/latin1.md' was not edited"),
+      });
+    }
+
+    expect(readFileSync(file).equals(bytes)).toBe(true);
+    expect(beforeCommit).not.toHaveBeenCalled();
+  });
+
   it("creates and deletes one exact directory and runs the commit guard", async () => {
     const provider = createMemorySpaceProvider();
     const beforeCommit = vi.fn();

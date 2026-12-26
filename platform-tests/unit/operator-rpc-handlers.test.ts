@@ -46,6 +46,7 @@ vi.mock("../../runtime/src/channels/operator/store.js", async (importOriginal) =
 }));
 
 vi.mock("../../runtime/src/projects/notification-projects.js", () => ({
+  isInstallationWideSource: () => false,
   projectIdForOperatorRequest: mocks.projectIdForOperatorRequest,
   projectIdForJobNotification: vi.fn(),
   projectIdsForJobNotifications: vi.fn(),
@@ -98,7 +99,7 @@ type Handler = (opts: {
 const OPERATOR_CLIENT = {
   connect: {
     role: "operator",
-    scopes: ["operator.write"],
+    scopes: ["operator.write", "operator.admin"],
     client: {
       id: GATEWAY_CLIENT_IDS.CONTROL_UI,
       mode: "webchat",
@@ -1059,7 +1060,7 @@ describe("notices in the bell (#880)", () => {
       ok: false,
       payload: expect.objectContaining({ error: "operator_only" }),
     });
-    expect(await call("operator.markNoticesRead", { requestIds: [requestId] }, OPERATOR_CLIENT)).toEqual({
+    expect(await call("operator.markNoticesRead", { requestIds: [requestId] }, OWNER_CLIENT)).toEqual({
       ok: true,
       payload: { marked: 1 },
     });
@@ -1071,7 +1072,7 @@ describe("notices in the bell (#880)", () => {
     expect(row).toMatchObject({ id: requestId, expectReply: false, readAt: expect.any(String) });
     expect(row).toMatchObject({ unread: false });
     // Reading it again changes nothing.
-    expect(await call("operator.markNoticesRead", { requestIds: [requestId] }, OPERATOR_CLIENT)).toEqual({
+    expect(await call("operator.markNoticesRead", { requestIds: [requestId] }, OWNER_CLIENT)).toEqual({
       ok: true,
       payload: { marked: 0 },
     });
@@ -1088,7 +1089,7 @@ describe("notices in the bell (#880)", () => {
     const bell = await call("operator.listRequests", { unreadNotices: true });
     expect((bell.payload as Listed).requests.map((request) => request.id)).not.toContain(requestId);
     // A new question starts unread, so marking it read marks one while keeping it pending.
-    expect(await call("operator.markNoticesRead", { requestIds: [requestId] }, OPERATOR_CLIENT)).toEqual({
+    expect(await call("operator.markNoticesRead", { requestIds: [requestId] }, OWNER_CLIENT)).toEqual({
       ok: true,
       payload: { marked: 1 },
     });
@@ -1105,7 +1106,7 @@ describe("notices in the bell (#880)", () => {
   });
 
   it("refuses to mark nothing", async () => {
-    expect(await call("operator.markNoticesRead", {}, OPERATOR_CLIENT)).toEqual({
+    expect(await call("operator.markNoticesRead", {}, OWNER_CLIENT)).toEqual({
       ok: false,
       payload: { error: "missing_param", message: "requestIds is required" },
     });

@@ -74,6 +74,13 @@ vi.mock("../../runtime/src/agents/registry/create.js", async (importOriginal) =>
   deprovisionSandboxUser: sandboxRuntime.deprovisionSandboxUser,
 }));
 
+// The disconnect reaches rclone and its config file, so it is replaced; the other cases here mount no drive that exists.
+const syncRuntime = vi.hoisted(() => ({ disconnect: vi.fn() }));
+vi.mock("../../runtime/src/workspaces/sync.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/workspaces/sync.js")>()),
+  workspaceRemotesDisconnect: syncRuntime.disconnect,
+}));
+
 vi.mock("../../runtime/src/knowledge/fold-client.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../runtime/src/knowledge/fold-client.js")>()),
   isFoldConfigured: () => foldRuntime.configured,
@@ -120,6 +127,7 @@ beforeEach(() => {
   } as never);
   dbRuntime.openError = undefined;
   foldRuntime.configured = false;
+  syncRuntime.disconnect.mockReset();
   foldRuntime.client.deleteProject.mockReset();
   foldRuntime.client.getProject.mockReset();
   sandboxRuntime.deprovisionSandboxUser.mockClear();
@@ -465,6 +473,51 @@ describe("agent_delete confirm lock", () => {
     const stateTrash = trashEntries.find((entry) => entry.startsWith(`agent-${id}-`));
     expect(stateTrash).toBeTruthy();
     expect(fs.existsSync(path.join(stateDir, ".trash", stateTrash!, ".deleted"))).toBe(false);
+  });
+
+  it("says which cloud drives stayed connected, and why", async () => {
+    const { teardownAgentRegistration } = await import("../../runtime/src/agents/registry/delete.js");
+    const id = "scratch-drives";
+    const fixture = await seedFailedDeleteFixture(id);
+    const now = new Date().toISOString();
+    const remote = getDb().prepare(
+      `INSERT INTO workspace_remotes (id, remoteName, provider, label, connectionRefId, connectionProjectId, createdAt)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    );
+    const mount = getDb().prepare(
+      "INSERT INTO workspace_mount_points (id, workspaceId, remoteId, remotePath, createdAt) VALUES (?, ?, ?, ?, ?)",
+    );
+    remote.run("drive-ok", "drive-ok", "gdrive", "Reports", null, null, now);
+    remote.run("drive-refused", "drive-refused", "dropbox", "Photos", null, null, now);
+    remote.run("drive-project", "drive-project", "onedrive", "Team files", "connection-1", "project-1", now);
+    // Mounted twice: it is one drive, disconnected once.
+    mount.run("mount-ok-a", `ws-${id}`, "drive-ok", "/a", now);
+    mount.run("mount-ok-b", `ws-${id}`, "drive-ok", "/b", now);
+    mount.run("mount-refused", `ws-${id}`, "drive-refused", "/", now);
+    mount.run("mount-project", `ws-${id}`, "drive-project", "/", now);
+    mount.run("mount-gone", `ws-${id}`, "drive-gone", "/", now);
+    syncRuntime.disconnect.mockImplementation(async ({ remoteId }: { remoteId: string }) => {
+      if (remoteId === "drive-refused") {
+        throw new Error("the drive's settings could not be changed");
+      }
+    });
+
+    const report = await teardownAgentRegistration({
+      agentId: id,
+      agentEntry: { id, workspace: fixture.workspace },
+      trashData: false,
+    });
+
+    expect(syncRuntime.disconnect.mock.calls.map(([params]) => params.remoteId)).toEqual(["drive-ok", "drive-refused"]);
+    expect(report.steps.find((step) => step.step === "workspace_remotes")).toEqual({
+      step: "workspace_remotes",
+      ok: false,
+      note:
+        "still connected, the disconnect failed: Photos (dropbox): the drive's settings could not be changed. " +
+        "left connected, they belong to a project: Team files (onedrive)",
+    });
+    // The agent is gone all the same.
+    expect(report.registrationRemoved).toBe(true);
   });
 
   it("takes the agent's workspace rows through their one owner, mount points included, and no other agent's", async () => {

@@ -263,7 +263,7 @@ describe("agent tools RPC policy authority", () => {
     });
 
     expect(response.ok).toBe(true);
-    expect(state.set).toHaveBeenCalledWith({ group: "worker", alsoAllow: [], deny: [] });
+    expect(state.set).toHaveBeenCalledWith({ group: "worker", alsoAllow: [], deny: [], operatorDeny: [] });
     expect(state.mutate).toHaveBeenCalledOnce();
   });
 

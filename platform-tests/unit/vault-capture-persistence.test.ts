@@ -293,4 +293,68 @@ describe("vault capture persistence", () => {
       message: "Vault api-key values must be a single line and cannot contain line breaks.",
     });
   });
+
+  it("preserves existing grants on capture replace and delegates initial access to createItem on create", async () => {
+    const createItem = vi.fn().mockResolvedValue({
+      id: "item-created",
+      projectId: "project-a",
+      accessMode: "owner-managed",
+      creator: { principalType: "operator", principalId: "operator-ui", projectId: "project-a" },
+      status: "active",
+      currentVersion: 1,
+      policyEpoch: 1,
+      createdAt: 1,
+      updatedAt: 1,
+      metadata: { kind: "api-key", title: "Created key", tags: [], aliases: [] },
+    });
+    const replaceItem = vi.fn().mockResolvedValue({
+      id: "item-existing",
+      projectId: "project-a",
+      accessMode: "operator-managed",
+      creator: { principalType: "operator", principalId: "operator-ui", projectId: "project-a" },
+      status: "active",
+      currentVersion: 2,
+      policyEpoch: 1,
+      createdAt: 1,
+      updatedAt: 2,
+      metadata: { kind: "oauth-bundle", title: "Existing item", tags: [], aliases: [] },
+    });
+    const grantItem = vi.fn();
+    const listItemGrants = vi.fn();
+    mocks.getVaultService.mockResolvedValue({
+      createItem,
+      replaceItem,
+      grantItem,
+      listItemGrants,
+    });
+
+    mocks.vaultCaptureStoreConsume.mockReturnValueOnce({
+      captureId: "capture-replace",
+      intent: {
+        operation: "replace",
+        projectId: "project-a",
+        itemId: "item-existing",
+        metadata: { kind: "oauth-bundle", title: "Existing item", tags: [], aliases: [] },
+      },
+    });
+    const replaceResponse = await putCapture("nonce-replace", Buffer.from("updated-value"));
+    expect(replaceResponse.statusCode).toBe(200);
+    expect(replaceItem).toHaveBeenCalledTimes(1);
+    expect(listItemGrants).not.toHaveBeenCalled();
+    expect(grantItem).not.toHaveBeenCalled();
+
+    mocks.vaultCaptureStoreConsume.mockReturnValueOnce({
+      captureId: "capture-create",
+      intent: {
+        operation: "create",
+        projectId: "project-a",
+        metadata: { kind: "api-key", title: "Created key", tags: [], aliases: [] },
+      },
+    });
+    const createResponse = await putCapture("nonce-create", Buffer.from("new-value"));
+    expect(createResponse.statusCode).toBe(200);
+    expect(createItem).toHaveBeenCalledTimes(1);
+    expect(listItemGrants).not.toHaveBeenCalled();
+    expect(grantItem).not.toHaveBeenCalled();
+  });
 });

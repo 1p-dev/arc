@@ -2,7 +2,17 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ADMIN_SCOPE } from "../../runtime/src/gateway/method-scopes.js";
+import { GATEWAY_CLIENT_IDS } from "../../runtime/src/gateway/protocol/client-info.js";
 import { useVitestBundledPlugins } from "../helpers/vitest-bundled-plugins.js";
+
+const OPERATOR_CLIENT = {
+  connect: {
+    role: "operator",
+    scopes: [ADMIN_SCOPE],
+    client: { id: GATEWAY_CLIENT_IDS.WEBCHAT_UI, displayName: "Arc Web UI" },
+  },
+};
 
 useVitestBundledPlugins(["anthropic", "anthropic-subscription", "openai-codex", "xai", "xai-subscription"]);
 
@@ -20,13 +30,10 @@ useVitestBundledPlugins(["anthropic", "anthropic-subscription", "openai-codex", 
  * in the durable trail.
  */
 
-const { handleOnboardOAuthStart, pendingOAuthSessions } = await import(
-  "../../runtime/src/agents/auth-profiles/oauth-start.js"
-);
+const { handleOnboardOAuthStart, pendingOAuthSessions } =
+  await import("../../runtime/src/agents/auth-profiles/oauth-start.js");
 const { handleOnboardOAuthCallback } = await import("../../runtime/src/agents/auth-profiles/oauth-callback.js");
-const { onboardHandlers, withLastSignInAttempts } = await import(
-  "../../runtime/src/gateway/server-methods/onboard.js"
-);
+const { onboardHandlers, withLastSignInAttempts } = await import("../../runtime/src/gateway/server-methods/onboard.js");
 
 const XAI_DISCOVERY = {
   authorization_endpoint: "https://accounts.x.ai/oauth2/auth",
@@ -36,7 +43,11 @@ const XAI_DISCOVERY = {
 /** What the operator pastes for each provider: a code, or the redirect address. */
 const PROVIDERS = [
   { provider: "anthropic", label: "Claude", pasted: "pasted-code" },
-  { provider: "openai-codex", label: "ChatGPT subscription", pasted: "http://localhost:1455/auth/callback?code=pasted-code" },
+  {
+    provider: "openai-codex",
+    label: "ChatGPT subscription",
+    pasted: "http://localhost:1455/auth/callback?code=pasted-code",
+  },
   { provider: "xai", label: "xAI", pasted: "pasted-code" },
 ] as const;
 
@@ -147,7 +158,11 @@ describe.each(PROVIDERS)("finishing a $label sign-in", ({ provider, label, paste
       code: "exchange_unreachable",
       error: `Arc could not reach ${label} to finish the sign-in (a network error). Start the sign-in again.`,
     });
-    expect(trail().filter((event) => event.event === "oauth_exchange_FAILED").at(-1)).toMatchObject({
+    expect(
+      trail()
+        .filter((event) => event.event === "oauth_exchange_FAILED")
+        .at(-1),
+    ).toMatchObject({
       provider,
       code: "network_error",
     });
@@ -171,7 +186,11 @@ describe.each(PROVIDERS)("finishing a $label sign-in", ({ provider, label, paste
         `Arc could not reach ${label} to finish the sign-in (it did not answer within 15 seconds). ` +
         "Start the sign-in again.",
     });
-    expect(trail().filter((event) => event.event === "oauth_exchange_FAILED").at(-1)).toMatchObject({
+    expect(
+      trail()
+        .filter((event) => event.event === "oauth_exchange_FAILED")
+        .at(-1),
+    ).toMatchObject({
       provider,
       code: "request_timeout",
     });
@@ -195,8 +214,13 @@ describe("a sign-in finished after its pending session is gone", () => {
     const broadcast = vi.fn();
 
     await onboardHandlers["onboard.oauth.callback"]!({
-      params: { sessionId: issuedBeforeARestart(started.sessionId), callbackUrl: "pasted-code", profileId: "anthropic:d3" },
+      params: {
+        sessionId: issuedBeforeARestart(started.sessionId),
+        callbackUrl: "pasted-code",
+        profileId: "anthropic:d3",
+      },
       respond,
+      client: OPERATOR_CLIENT,
       context: { broadcast, logGateway: logger() },
     } as never);
 

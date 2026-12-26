@@ -12,7 +12,9 @@ vi.mock("../../runtime/src/agents/confirm/record.runtime.js", () => ({
 }));
 
 import { clearConfirmTokensForTest } from "../../runtime/src/agents/confirm/tokens.js";
+import { __testing as activeRuns, setActiveEmbeddedRun } from "../../runtime/src/agents/pi-embedded-runner/runs.js";
 import { invalidateSandboxCache } from "../../runtime/src/agents/sandbox/sandboxed-agents.js";
+import { carryShareMemberWordsOver, followShareMemberWords } from "../../runtime/src/agents/share-member-turn.js";
 import { deleteVaultItem } from "../../runtime/src/agents/tools/oc-vault-tool.delete.js";
 import { createOcVaultTool } from "../../runtime/src/agents/tools/oc-vault-tool.js";
 import { holdRunTurnOrigin, resetRunTurnOriginsForTest } from "../../runtime/src/agents/turn-origin.js";
@@ -420,6 +422,52 @@ describe("oc_vault delete", () => {
       release();
     }
     expect(await exists(ref.id)).toBe(true);
+  });
+
+  it("deletes nothing in a turn a share member's words have joined, and does in the next one", async () => {
+    const own = await make("worker-a", "Temp probe key");
+    const named = await make("worker-b", "Other key");
+    const turnRuns = (turnStartId: string) => setActiveEmbeddedRun("sid-vault", { turnStartId } as never);
+    const asks = (ref: typeof own) =>
+      createOcVaultTool(
+        { ...context("worker-a"), sessionId: "sid-vault" },
+        { delete: { turnDenial: () => undefined, operatorsOwnTurn: () => true } },
+      )?.execute("del-1", { action: "delete", ref });
+    try {
+      turnRuns("turn-1");
+      expect(payload(await asks(own))).toMatchObject({ error: "confirm_required" });
+      const words = followShareMemberWords("sid-vault");
+      words.queued();
+      words.read();
+      for (const ref of [own, named]) {
+        const result = payload(await asks(ref));
+        expect(result).toMatchObject({ ok: false, error: "access_denied", reason: "share_member_in_turn" });
+        for (const said of ["Nothing was deleted.", "Tell the operator now", "next message", "on the Vault page"]) {
+          expect(result.message).toContain(said);
+        }
+        expect(await exists(ref.id)).toBe(true);
+      }
+      turnRuns("turn-2");
+      expect(payload(await asks(named))).toMatchObject({ error: "confirm_required" });
+    } finally {
+      activeRuns.resetActiveEmbeddedRuns();
+    }
+  });
+
+  it("deletes in a turn a share's wake starts as in any other turn of the operator's", async () => {
+    const ref = await make("worker-a", "Temp probe key");
+    const vault = createOcVaultTool(
+      { ...context("worker-a"), sessionId: "sid-vault" },
+      { delete: { turnDenial: () => undefined, operatorsOwnTurn: () => true } },
+    );
+    try {
+      carryShareMemberWordsOver({ turnStartId: "turn-wake", inputSystemEntry: { type: "share-wake" } });
+      setActiveEmbeddedRun("sid-vault", { turnStartId: "turn-wake" } as never);
+      const result = payload(await vault?.execute("del-1", { action: "delete", ref }));
+      expect(result).toMatchObject({ error: "confirm_required" });
+    } finally {
+      activeRuns.resetActiveEmbeddedRuns();
+    }
   });
 
   it("refuses a call with no turn", async () => {

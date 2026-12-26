@@ -132,6 +132,13 @@ vi.mock("node:fs/promises", async (importOriginal) => {
       state.fsReadAsync.push(String(args[0]));
       return real.readFile(...args);
     }) as typeof real.readFile,
+    realpath: (async (...args: Parameters<typeof real.realpath>) => {
+      const target = String(args[0]);
+      if (target in state.files || Object.keys(state.files).some((k) => k.startsWith(`${target}/`))) {
+        return target;
+      }
+      return real.realpath(...args);
+    }) as typeof real.realpath,
   };
   return { ...patched, default: patched };
 });
@@ -143,6 +150,13 @@ vi.mock("fs/promises", async (importOriginal) => {
       state.fsReadAsync.push(String(args[0]));
       return real.readFile(...args);
     }) as typeof real.readFile,
+    realpath: (async (...args: Parameters<typeof real.realpath>) => {
+      const target = String(args[0]);
+      if (target in state.files || Object.keys(state.files).some((k) => k.startsWith(`${target}/`))) {
+        return target;
+      }
+      return real.realpath(...args);
+    }) as typeof real.realpath,
   };
   return { ...patched, default: patched };
 });
@@ -1162,10 +1176,20 @@ describe("custom mode: every section, in order, byte for byte", () => {
 
     // A group chat: the same, the owner's own turn there included.
     state.hostedTurn = undefined;
-    const group = await installHandler().handler(LATER_TURN, {
-      ...ctxFor("assistant", "agent:assistant:telegram:acct:group:-100123"),
-      senderIsOwner: true,
-    });
+    const inGroup = async (senderIsOwner: boolean) =>
+      await installHandler().handler(LATER_TURN, {
+        ...ctxFor("assistant", "agent:assistant:telegram:acct:group:-100123"),
+        senderIsOwner,
+      });
+    const group = await inGroup(true);
+    // One line where the notes would stand, in the cached part, the same whoever writes.
+    const WITHHELD =
+      "Your memory notes (MEMORY.md and your primary Memory Space's READ.md) are not loaded in this chat.";
+    expect(group.appendFinalSystemContext.endsWith(`${AGENT_SKILLS}\n\n${WITHHELD}`)).toBe(true);
+    expect((await inGroup(false)).appendFinalSystemContext).toBe(group.appendFinalSystemContext);
+    for (const other of [own, hosted]) {
+      expect(other.appendFinalSystemContext).not.toContain(WITHHELD);
+    }
     expect(group.appendFinalSystemContext).toContain(NAME_BLOCK);
     expect(group.appendFinalSystemContext).not.toContain("Remember X.");
     expect(group.appendFinalSystemContext).not.toContain("## Primary memory READ.md");
@@ -2205,7 +2229,6 @@ describe("the per-turn read set", () => {
       "/workspaces/jailbot/ROLE.md",
       "/workspaces/jailbot/MEMORY.md",
       "/workspaces/jailbot/memory.md",
-      "/workspaces/jailbot/notes/EXTRA.md",
     ]);
   });
 });

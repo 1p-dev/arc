@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   chooseOAuthProfileId as chooseCoreOAuthProfileId,
-  profileSlugFromOAuthAccount as profileSlugFromAccount,
   sameOAuthAccount as sameAccount,
   type OAuthAccountIdentity as AccountIdentity,
 } from "../../runtime/src/agents/auth-profiles/accounts.js";
@@ -12,55 +11,41 @@ function chooseOAuthProfileId(
   account: AccountIdentity | undefined,
   profiles: Record<string, { provider?: string } | undefined>,
   accounts: Record<string, AccountIdentity | undefined>,
+  mintSuffix?: () => string,
 ): string {
   return chooseCoreOAuthProfileId({
     provider,
     account,
     preferredProfileId: `${provider}:default`,
     store: { version: 1, profiles, accounts } as unknown as AuthProfileStore,
+    mintSuffix,
   });
+}
+
+/** A newly minted id: opaque, and free of every part of the account's identity. */
+function expectOpaqueId(id: string, provider: string, account?: AccountIdentity): void {
+  expect(id).toMatch(new RegExp(`^${provider}:acct-[0-9a-f]{8}$`));
+  const suffix = id.slice(provider.length + 1);
+  for (const value of [account?.email, account?.accountId, account?.userId, account?.accountUserId]) {
+    for (const part of value?.toLowerCase().split(/[^a-z0-9]+/) ?? []) {
+      if (part.length >= 3) {
+        expect(suffix).not.toContain(part);
+      }
+    }
+  }
 }
 
 // Multi-account onboarding: a second subscription of the same provider (e.g. a
 // second Claude Code login) must become its OWN profile, while the first/only
 // account keeps the historic `provider:default` id so nothing existing breaks.
+// A new second-or-later row gets an opaque `provider:acct-<8 hex>` id that never
+// carries the email or an upstream account/user id.
 // Hard rule (second-subscription overwrite bug): a slot is only reused when the
 // incoming identity PROVABLY matches its recorded one -- anything unprovable
 // gets a new profile, because a duplicate card is recoverable and an
 // overwritten credential is not.
 
 const cred = (provider: string) => ({ provider });
-
-describe("profileSlugFromAccount", () => {
-  it("prefers an exact membership id, sanitised", () => {
-    expect(
-      profileSlugFromAccount({
-        accountUserId: "Membership/42",
-        userId: "user-7",
-        accountId: "workspace-9",
-        email: "a@b.com",
-      }),
-    ).toBe("membership-42");
-  });
-  it("uses a composite user + workspace identity before legacy fallbacks", () => {
-    expect(
-      profileSlugFromAccount({ userId: "User/7", accountId: "Workspace 9", email: "a@b.com" }),
-    ).toBe("user-7-workspace-9");
-  });
-  it("uses a personal user id when there is no workspace", () => {
-    expect(profileSlugFromAccount({ userId: "User/7", email: "a@b.com" })).toBe("user-7");
-  });
-  it("falls back to a stable legacy account id, sanitised", () => {
-    expect(profileSlugFromAccount({ accountId: "ACC-123_x", email: "a@b.com" })).toBe("acc-123_x");
-  });
-  it("falls back to a sanitised email when there is no account id", () => {
-    expect(profileSlugFromAccount({ email: "Maxwell@Gmail.com" })).toBe("maxwell-gmail.com");
-  });
-  it("returns undefined for an empty identity", () => {
-    expect(profileSlugFromAccount(undefined)).toBeUndefined();
-    expect(profileSlugFromAccount({})).toBeUndefined();
-  });
-});
 
 describe("sameAccount", () => {
   it("matches exact membership ids and fails closed on different or one-sided membership ids", () => {
@@ -213,14 +198,9 @@ describe("chooseOAuthProfileId", () => {
       const accounts = {
         "openai-codex:default": { userId: "user-1", accountId: "workspace-1" },
       };
-      expect(
-        chooseOAuthProfileId(
-          "openai-codex",
-          { userId: "user-2", accountId: "workspace-1" },
-          profiles,
-          accounts,
-        ),
-      ).toBe("openai-codex:user-2-workspace-1");
+      const account = { userId: "user-2", accountId: "workspace-1" };
+      const id = chooseOAuthProfileId("openai-codex", account, profiles, accounts);
+      expectOpaqueId(id, "openai-codex", account);
     });
 
     it("keeps the same user in different workspaces distinct", () => {
@@ -228,14 +208,9 @@ describe("chooseOAuthProfileId", () => {
       const accounts = {
         "openai-codex:default": { userId: "user-1", accountId: "workspace-1" },
       };
-      expect(
-        chooseOAuthProfileId(
-          "openai-codex",
-          { userId: "user-1", accountId: "workspace-2" },
-          profiles,
-          accounts,
-        ),
-      ).toBe("openai-codex:user-1-workspace-2");
+      const account = { userId: "user-1", accountId: "workspace-2" };
+      const id = chooseOAuthProfileId("openai-codex", account, profiles, accounts);
+      expectOpaqueId(id, "openai-codex", account);
     });
 
     it("reuses an exact legacy workspace + email pair", () => {
@@ -258,46 +233,37 @@ describe("chooseOAuthProfileId", () => {
       const accounts = {
         "openai-codex:default": { accountId: "workspace-1", email: "seat@example.com" },
       };
-      expect(
-        chooseOAuthProfileId(
+      for (const account of [
+        { accountId: "workspace-1", email: "other@example.com" },
+        { accountId: "workspace-2", email: "seat@example.com" },
+      ]) {
+        expectOpaqueId(
+          chooseOAuthProfileId("openai-codex", account, profiles, accounts),
           "openai-codex",
-          { accountId: "workspace-1", email: "other@example.com" },
-          profiles,
-          accounts,
-        ),
-      ).toBe("openai-codex:workspace-1");
-      expect(
-        chooseOAuthProfileId(
-          "openai-codex",
-          { accountId: "workspace-2", email: "seat@example.com" },
-          profiles,
-          accounts,
-        ),
-      ).toBe("openai-codex:workspace-2");
+          account,
+        );
+      }
     });
   });
 
-  it("gives a DIFFERENT second account its own derived id (never overwrites the first)", () => {
+  it("gives a DIFFERENT second account its own opaque id (never overwrites the first)", () => {
     const profiles = { "anthropic:default": cred("anthropic") };
     const accounts: Record<string, AccountIdentity> = {
       "anthropic:default": { accountId: "a1", email: "one@x.com" },
     };
-    const id = chooseOAuthProfileId(
-      "anthropic",
-      { accountId: "a2", email: "two@x.com" },
-      profiles,
-      accounts,
-    );
-    expect(id).toBe("anthropic:a2");
+    const account = { accountId: "a2", email: "two@example.com" };
+    const id = chooseOAuthProfileId("anthropic", account, profiles, accounts);
+    expectOpaqueId(id, "anthropic", account);
     expect(id).not.toBe("anthropic:default");
   });
 
-  it("keys the second account by email when it has no account id", () => {
+  it("never keys the second account by its email or uuid", () => {
     const profiles = { "anthropic:default": cred("anthropic") };
     const accounts = { "anthropic:default": { email: "one@x.com" } };
-    expect(chooseOAuthProfileId("anthropic", { email: "two@x.com" }, profiles, accounts)).toBe(
-      "anthropic:two-x.com",
-    );
+    const byEmail = { email: "alex@example.com" };
+    expectOpaqueId(chooseOAuthProfileId("anthropic", byEmail, profiles, accounts), "anthropic", byEmail);
+    const byUuid = { accountUserId: "5eed0001-a72d-4f00-9c1e-1234567890ab", email: "alex@example.com" };
+    expectOpaqueId(chooseOAuthProfileId("anthropic", byUuid, profiles, accounts), "anthropic", byUuid);
   });
 
   it("only considers profiles for the same provider", () => {
@@ -313,73 +279,58 @@ describe("chooseOAuthProfileId", () => {
     // The overwrite regression: one legacy :default with no recorded identity,
     // and a connect that resolves to an account. We cannot prove it is the same
     // account (the caller's backfill failed or was inconclusive), so the
-    // existing credential must survive and the connect gets a derived id.
+    // existing credential must survive and the connect gets an id of its own.
     const profiles = { "anthropic:default": cred("anthropic") };
-    expect(chooseOAuthProfileId("anthropic", { accountId: "a1" }, profiles, {})).toBe(
-      "anthropic:a1",
-    );
+    expectOpaqueId(chooseOAuthProfileId("anthropic", { accountId: "a1" }, profiles, {}), "anthropic");
   });
 
-  it("NEVER overwrites on an unidentifiable connect either: stable account-N fallback", () => {
+  it("NEVER overwrites on an unidentifiable connect either: an opaque id of its own", () => {
     // Neither side identifiable -> still a new profile (accepted trade-off: the
     // user deletes a spare card; an overwritten subscription is unrecoverable).
     const profiles = { "anthropic:default": cred("anthropic") };
-    expect(chooseOAuthProfileId("anthropic", undefined, profiles, {})).toBe("anthropic:account-2");
-    expect(chooseOAuthProfileId("anthropic", {}, profiles, {})).toBe("anthropic:account-2");
+    expectOpaqueId(chooseOAuthProfileId("anthropic", undefined, profiles, {}), "anthropic");
+    expectOpaqueId(chooseOAuthProfileId("anthropic", {}, profiles, {}), "anthropic");
   });
 
-  it("increments the account-N fallback past occupied slots", () => {
+  it("draws a fresh suffix past an occupied minted id, never taking the slot", () => {
+    // "anthropic:acct-0000000a" exists with no recorded identity -- unproven, so
+    // a collision on the drawn id must move on rather than take the slot.
     const profiles = {
       "anthropic:default": cred("anthropic"),
-      "anthropic:account-2": cred("anthropic"),
+      "anthropic:acct-0000000a": cred("anthropic"),
     };
     const accounts: Record<string, AccountIdentity> = {
       "anthropic:default": { accountId: "a1" },
     };
-    expect(chooseOAuthProfileId("anthropic", undefined, profiles, accounts)).toBe(
-      "anthropic:account-3",
-    );
+    const draws = ["0000000a", "0000000b"];
+    expect(
+      chooseOAuthProfileId("anthropic", { email: "sam@example.com" }, profiles, accounts, () => draws.shift() ?? "ffffffff"),
+    ).toBe("anthropic:acct-0000000b");
   });
 
-  it("suffixes past an identity-less occupied slot on a slug collision", () => {
-    // "anthropic:sam" exists but has no recorded identity -- unproven, so the
-    // incoming account whose slug is also "sam" must not take the slot.
-    const profiles = {
-      "anthropic:default": cred("anthropic"),
-      "anthropic:sam": cred("anthropic"),
-    };
-    const accounts: Record<string, AccountIdentity> = {
-      "anthropic:default": { accountId: "a1" },
-    };
-    expect(chooseOAuthProfileId("anthropic", { email: "sam" }, profiles, accounts)).toBe(
-      "anthropic:sam-2",
-    );
-  });
-
-  it("suffixes a slug that derives to 'default' instead of taking the default slot", () => {
+  it("never takes the default slot for an account whose id is 'default'", () => {
     const profiles = { "anthropic:default": cred("anthropic") };
     const accounts: Record<string, AccountIdentity> = {
       "anthropic:default": { accountId: "a1" },
     };
-    expect(chooseOAuthProfileId("anthropic", { accountId: "default" }, profiles, accounts)).toBe(
-      "anthropic:default-2",
+    expectOpaqueId(
+      chooseOAuthProfileId("anthropic", { accountId: "default" }, profiles, accounts),
+      "anthropic",
     );
   });
 
-  it("suffixes on a slug collision with a different account", () => {
-    // Two profiles already exist; the existing "anthropic:sam" belongs to
-    // account a2. A new, different account whose only identity is the email
-    // "sam" derives the same slug but is not that account -> suffixed.
+  it("reconnects an account under its older email-derived id with no rename", () => {
     const profiles = {
-      "anthropic:default": cred("anthropic"),
-      "anthropic:sam": cred("anthropic"),
+      "openai-codex:default": cred("openai-codex"),
+      "openai-codex:alex-example.com": cred("openai-codex"),
     };
     const accounts: Record<string, AccountIdentity> = {
-      "anthropic:default": { accountId: "a1" },
-      "anthropic:sam": { accountId: "a2" },
+      "openai-codex:default": { email: "sam@example.com" },
+      "openai-codex:alex-example.com": { email: "alex@example.com" },
     };
-    const id = chooseOAuthProfileId("anthropic", { email: "sam" }, profiles, accounts);
-    expect(id).toBe("anthropic:sam-2");
+    expect(
+      chooseOAuthProfileId("openai-codex", { email: "alex@example.com" }, profiles, accounts),
+    ).toBe("openai-codex:alex-example.com");
   });
 
   it("reuses a matching derived profile on re-auth of the second account", () => {

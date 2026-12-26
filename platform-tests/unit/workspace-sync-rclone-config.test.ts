@@ -187,6 +187,100 @@ describe("the config writer", () => {
   });
 });
 
+describe("a config whose remotes cannot all be seen", () => {
+  function writeConfig(content: string | Buffer): Buffer {
+    fs.mkdirSync(path.dirname(configPath), { recursive: true });
+    fs.writeFileSync(configPath, content, { mode: 0o600 });
+    return fs.readFileSync(configPath);
+  }
+  const add = () => connect("dropbox-global-1234abcd", tokenJson("new"));
+  const remove = () => removeRcloneConfigSection({ configPath, name: "box-global-5678ef01" });
+
+  it.each([
+    [
+      "is not UTF-8",
+      Buffer.from("[box-global-5678ef01]\ntype = webdav\nuser = caf\u00e9\n", "latin1"),
+      /not valid UTF-8.*convert it to UTF-8 first/s,
+    ],
+    [
+      "is encrypted by rclone",
+      "# Encrypted rclone configuration File\n\nRCLONE_ENCRYPT_V0:\nc2VjcmV0\n",
+      /rclone_config_encrypted: .*rclone config encryption remove/s,
+    ],
+  ])("refuses to add or remove a drive when the file %s, and leaves it as it was", async (_label, content, reason) => {
+    const before = writeConfig(content);
+
+    await expect(add()).rejects.toThrow(reason);
+    await expect(remove()).rejects.toThrow(reason);
+
+    expect(fs.readFileSync(configPath).equals(before)).toBe(true);
+  });
+
+  it.skipIf(!onPosix)("refuses when the file cannot be read, and says what to do", async () => {
+    // A folder in the file's place fails the read for every user, root included.
+    fs.mkdirSync(configPath, { recursive: true, mode: 0o700 });
+
+    for (const change of [add, remove]) {
+      await expect(change()).rejects.toThrow(/rclone_config_unreadable: .*could not be read \(EISDIR\).*retry/s);
+    }
+    expect(fs.readdirSync(path.dirname(configPath))).toEqual(["rclone.conf"]);
+  });
+
+  it.skipIf(!onPosix)("does not take a link to a file that is gone for a first use", async () => {
+    fs.mkdirSync(path.dirname(configPath), { recursive: true });
+    fs.symlinkSync(path.join(root, "not-mounted", "rclone.conf"), configPath);
+
+    await expect(add()).rejects.toThrow(/rclone_config_unreadable/);
+    expect(fs.lstatSync(configPath).isSymbolicLink()).toBe(true);
+  });
+});
+
+describe("a change to one drive", () => {
+  const box = "# kept by hand\r\n[box-global-5678ef01]\r\ntype = box\r\nodd line\r\nuser = caf\u00e9\r\n\r\n";
+  const dropbox = "[dropbox-global-1234abcd]\ntype = dropbox\ntoken = old-secret\n\n"; // secret-scan-ok: fixture
+  const sftp = "; the office server\n[sftp-global-9012cdef]\ntype = sftp\nhost = files.example.test";
+
+  beforeEach(() => {
+    fs.mkdirSync(path.dirname(configPath), { recursive: true });
+    fs.writeFileSync(configPath, box + dropbox + sftp, { mode: 0o600 });
+  });
+
+  it("takes out only that drive's lines, and keeps every other byte", async () => {
+    await removeRcloneConfigSection({ configPath, name: "dropbox-global-1234abcd" });
+    expect(fs.readFileSync(configPath, "utf8")).toBe(box + sftp);
+  });
+
+  it("replaces only that drive's lines, and adds a new one at the end", async () => {
+    await connect("dropbox-global-1234abcd", "new-token");
+    const replaced = fs.readFileSync(configPath, "utf8");
+    expect(replaced.startsWith(`${box}[dropbox-global-1234abcd]\ntype = dropbox\n`)).toBe(true);
+    expect(replaced.endsWith(`token = new-token\nconfig_is_local = false\n\n${sftp}`)).toBe(true); // secret-scan-ok: fixture
+    expect(replaced).not.toContain("old-secret");
+
+    await connect("s3-global-3456abcd", "s3-token");
+    expect(fs.readFileSync(configPath, "utf8").startsWith(`${replaced}\n\n[s3-global-3456abcd]\n`)).toBe(true);
+  });
+
+  it.skipIf(!onPosix)("changes the file a link leads to, so no secret stays behind there", async () => {
+    const realPath = path.join(root, "volume", "rclone.conf");
+    fs.mkdirSync(path.dirname(realPath));
+    fs.renameSync(configPath, realPath);
+    fs.symlinkSync(realPath, configPath);
+
+    await removeRcloneConfigSection({ configPath, name: "dropbox-global-1234abcd" });
+
+    expect(fs.lstatSync(configPath).isSymbolicLink()).toBe(true);
+    expect(fs.readFileSync(realPath, "utf8")).toBe(box + sftp);
+    expect(fs.readdirSync(path.dirname(realPath))).toEqual(["rclone.conf"]);
+  });
+
+  it("takes out every section of a name that has two, so no secret stays behind", async () => {
+    fs.appendFileSync(configPath, "\n\n[dropbox-global-1234abcd]\ntoken = second-secret\n"); // secret-scan-ok: fixture
+    await removeRcloneConfigSection({ configPath, name: "dropbox-global-1234abcd" });
+    expect(fs.readFileSync(configPath, "utf8")).toBe(`${box}${sftp}\n\n`);
+  });
+});
+
 describe.skipIf(!onPosix)("the permissions check", () => {
   it("passes a file nobody but the owner can read", async () => {
     await connect("dropbox-global-1234abcd", tokenJson("first"));
@@ -338,6 +432,42 @@ describe("the one-time import of the sidecar's config", () => {
     expect(result.status).toBe("own_config_not_empty");
     expect(await readRcloneConfigSection(configPath, "dropbox-job-a-1234abcd")).toBeUndefined();
     expect((await readRcloneConfigSection(configPath, "box-global-5678ef01"))?.token).toBe(tokenJson("ours"));
+  });
+
+  it("never writes over a config of ours that it cannot read, and leaves the import to be tried again", async () => {
+    writeLegacy();
+    const ours = Buffer.from("[webdav-global-1234abcd]\ntype = webdav\nuser = caf\u00e9\n", "latin1");
+    fs.mkdirSync(path.dirname(configPath), { recursive: true });
+    fs.writeFileSync(configPath, ours, { mode: 0o600 });
+
+    const result = await importLegacyRcloneConfig({ configPath, legacyPath, markerPath });
+
+    // Reported, not thrown: the configless drives prepare through the import too.
+    expect(result).toMatchObject({ status: "own_config_unreadable", remotes: 0 });
+    expect(result.detail).toContain(configPath);
+    expect(fs.readFileSync(configPath).equals(ours)).toBe(true);
+    expect(fs.existsSync(markerPath)).toBe(false);
+  });
+
+  it.skipIf(!onPosix)("does not take an unreadable config of ours for an empty one", async () => {
+    writeLegacy();
+    fs.mkdirSync(configPath, { recursive: true, mode: 0o700 });
+
+    await expect(importLegacyRcloneConfig({ configPath, legacyPath, markerPath })).resolves.toMatchObject({
+      status: "own_config_unreadable",
+    });
+    expect(fs.existsSync(markerPath)).toBe(false);
+  });
+
+  it("does not import a legacy file that is not UTF-8 with its bytes changed", async () => {
+    writeLegacy();
+    fs.appendFileSync(legacyPath, Buffer.from("user = caf\u00e9\n", "latin1"));
+
+    const result = await importLegacyRcloneConfig({ configPath, legacyPath, markerPath });
+
+    expect(result).toMatchObject({ status: "legacy_unreadable", detail: expect.stringContaining("not valid UTF-8") });
+    expect(fs.existsSync(configPath)).toBe(false);
+    expect(fs.existsSync(markerPath)).toBe(false);
   });
 
   it.skipIf(!onPosix)("refuses a legacy file anyone can read, and says what to fix", async () => {

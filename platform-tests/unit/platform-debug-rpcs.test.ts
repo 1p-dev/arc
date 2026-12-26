@@ -51,6 +51,7 @@ vi.mock("../../runtime/src/agents/forge/template-search.js", async (importOrigin
 }));
 
 import { debugHandlers } from "../../runtime/src/gateway/server-methods/debug.js";
+import { filterTranscriptMessageForNonOwner } from "../../runtime/src/sessions/owner-failure-redaction.js";
 
 type Handler = (req: unknown) => Promise<void>;
 let methods: Map<string, Handler>;
@@ -66,10 +67,11 @@ function install() {
   }
 }
 
-async function call(method: string, params?: Record<string, unknown>) {
+async function call(method: string, params?: Record<string, unknown>, client?: unknown) {
   let out: { ok: boolean; payload: any } | undefined;
   await methods.get(method)!({
     params,
+    ...(client !== undefined ? { client } : {}),
     respond: (ok: boolean, payload: unknown) => {
       out = { ok, payload };
     },
@@ -384,6 +386,27 @@ describe("debug.session.read", () => {
       provider: "p",
     });
     // messagesOnly defaults to true so existing callers are unaffected.
+    expect(transcripts.readTranscript).toHaveBeenCalledWith("/t/sid.jsonl", {
+      offset: undefined,
+      limit: 100,
+      roles: undefined,
+      messagesOnly: true,
+      transformMessage: filterTranscriptMessageForNonOwner,
+    });
+  });
+
+  it("reads transcripts without the non-owner filter for an owner client", async () => {
+    files.loadSessionMeta.mockResolvedValue({ sessionId: "sid", model: "m", modelProvider: "p" });
+    files.resolveSessionFile.mockResolvedValue("/t/sid.jsonl");
+    transcripts.readTranscript.mockResolvedValue({ entries: [{ a: 1 }], total: 7, fileBytes: 99 });
+    transcripts.mapTranscriptEntryForDebug.mockImplementation((e: unknown, i: number) => ({ i, e }));
+
+    const r = await call(
+      "debug.session.read",
+      { sessionKey: "agent:main:web:a" },
+      { connect: { role: "operator", scopes: ["operator.admin"] } },
+    );
+    expect(r.ok).toBe(true);
     expect(transcripts.readTranscript).toHaveBeenCalledWith("/t/sid.jsonl", {
       offset: undefined,
       limit: 100,

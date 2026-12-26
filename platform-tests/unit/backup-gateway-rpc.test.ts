@@ -1127,6 +1127,13 @@ describe("backup.export.counts", () => {
     );
     // Eligibility: the unlinked job is not the project's.
     expect(counts.job).toBe(2);
+    // A scheduled task nobody filed is the Default Project's, here and in the list to pick from.
+    expect(counts.scheduledTask).toBe(2);
+    const tasks = await call("backup.export.candidates", {
+      type: "scheduledTask",
+      scope: { kind: "project", projectId: DEFAULT_PROJECT_ID },
+    });
+    expect((tasks.payload as PageAnswer<{ id: string }>).items.map((item) => item.id)).toEqual(["task-1", "task-2"]);
     // One call gives what the candidates list reports as its total.
     const candidates = await call("backup.export.candidates", {
       type: "job",

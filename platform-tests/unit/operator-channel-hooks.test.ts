@@ -51,6 +51,7 @@ vi.mock("../../runtime/src/channels/operator/store.js", async (importOriginal) =
 }));
 
 vi.mock("../../runtime/src/projects/notification-projects.js", () => ({
+  isInstallationWideSource: () => false,
   projectIdForOperatorRequest: mocks.projectIdForOperatorRequest,
   projectIdForJobNotification: vi.fn(),
   projectIdsForJobNotifications: vi.fn(),

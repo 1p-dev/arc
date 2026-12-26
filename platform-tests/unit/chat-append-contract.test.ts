@@ -44,7 +44,9 @@ const mocks = vi.hoisted(() => ({
   sessionIndexOnStart: vi.fn(),
   sessionIndexOnMessage: vi.fn(),
   emitSessionIndexUpdated: vi.fn(),
-  transcribeAudioAttachmentRefs: vi.fn(async () => [] as string[]),
+  transcribeAudioAttachmentRefs: vi.fn(
+    async (_refs: unknown, _options: { onPoolRefusal?: (refusal: string) => void }) => [] as string[],
+  ),
   requireChatAttachmentRefsAccess: vi.fn(async () => undefined),
   findDuplicateClientMessageId: vi.fn(async () => undefined),
   recordAcceptedClientMessageIds: vi.fn(),
@@ -611,7 +613,37 @@ describe("chat.appendMessage: the durable turn", () => {
       payload: {
         error: "transcription_failed",
         message:
-          "Voice transcription failed. Record the message again, then check which provider transcribes voice notes on Admin > Voice Models if it continues.",
+          "Voice transcription failed. Record the message again, then check which provider transcribes voice notes on Admin > Voice > Services if it continues.",
+      },
+    });
+  });
+
+  it("answers transcription_failed in the pool's words when the chat's pool is why", async () => {
+    const refs = [
+      {
+        workspaceId: "ws-1",
+        path: "media/note.webm",
+        fileName: "note.webm",
+        mimeType: "audio/webm",
+        size: 10,
+        origin: "voice-recorder",
+      },
+    ];
+    mocks.transcribeAudioAttachmentRefs.mockImplementationOnce(async (_refs, options) => {
+      options.onPoolRefusal?.("This chat's account pool has transcription switched off.");
+      return [];
+    });
+    expect(
+      await call("chat.appendMessage", {
+        sessionKey: SESSION,
+        message: `[Audio message]\n\n<chat-attachments>${JSON.stringify(refs)}</chat-attachments>`,
+        role: "user",
+      }),
+    ).toEqual({
+      ok: false,
+      payload: {
+        error: "transcription_failed",
+        message: "This chat's account pool has transcription switched off.",
       },
     });
   });

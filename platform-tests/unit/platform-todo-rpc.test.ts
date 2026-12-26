@@ -150,4 +150,26 @@ describe("todo.get", () => {
         "[x] Draft the brief\n[>] Send it\n[!] Chase the reply\n    Reason: no answer yet",
     });
   });
+
+  it("gives a shown named list by name, and answers for a hidden one as for one that is not there", async () => {
+    const sessionKey = "agent:main:web:todo-rpc-named";
+    await SessionStore.upsert(resolveStorePath(undefined, { agentId: "main" }), sessionKey, {
+      sessionId: "sid-todo-rpc-named",
+      updatedAt: 1_787_000_000_000,
+    } as never);
+    await todoService.editList(sessionKey, "Market stall", [{ text: "Book the stall" }]);
+    await todoService.editList(sessionKey, "Stall checks", [{ text: "Compare prices" }], { hidden: true });
+
+    expect(await call({ sessionKey, list: "market stall" })).toMatchObject({
+      ok: true,
+      payload: { list: "Market stall", revision: 1, items: [{ text: "Book the stall" }] },
+    });
+    const missing = await call({ sessionKey, list: "No such list" });
+    expect(missing).toMatchObject({ ok: false, payload: { error: "todo_list_not_found" } });
+    expect(await call({ sessionKey, list: "Stall checks" })).toEqual(missing);
+    expect(await call({ sessionKey, list: 42 })).toEqual(missing);
+
+    // The unnamed list's answer has no index, so the web never learns a hidden list's name from it.
+    expect(JSON.stringify(await call({ sessionKey }))).not.toContain("Stall checks");
+  });
 });

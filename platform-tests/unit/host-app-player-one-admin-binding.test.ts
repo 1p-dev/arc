@@ -4,6 +4,7 @@ import {
   ensureStableBinding,
   liveBindingsFor,
   releasePublicAllocation,
+  uncheckedBinding,
 } from "../../runtime/src/agents/tools/host-app/player-one-admin-binding.js";
 import { PlayerOneAdminClient } from "../../runtime/src/platform/player-one-admin/client.js";
 
@@ -406,6 +407,40 @@ describe("hosting list's public address", () => {
     );
     expect(shown.publicUrl).toBeNull();
     expect(String(shown.publicUrlProblem)).toContain("removed in the dashboard");
+  });
+
+  it("says an address the platform could not be asked about was not checked, never that it is dead", async () => {
+    const fixture = makeFetch({
+      "GET /api/sidecar/bindings": () => response({ error: "busy" }, false, 503),
+    });
+    const error = await ensureStableBinding(allocated(), 5173, fixture.client).catch((err: unknown) => err);
+    expect(error).toBeInstanceOf(Error);
+    expect(mutations(fixture.calls)).toEqual([]);
+
+    const record = uncheckedBinding(allocated(), error);
+    expect(record.notRouting).toBeUndefined();
+    const shown = describePublicUrl(record, undefined, 5173);
+    expect(shown.publicUrl).toBe("https://abc.t.example.com/");
+    expect(shown).not.toHaveProperty("publicUrlRouting");
+    expect(shown).not.toHaveProperty("publicUrlProblem");
+    expect(String(shown.publicUrlUnchecked)).toContain("could not check this address");
+    expect(String(shown.publicUrlUnchecked)).toContain("most likely works");
+  });
+
+  it("does not say an unchecked address most likely works when the app has moved to another port", () => {
+    const shown = describePublicUrl(uncheckedBinding(allocated(), new Error("no answer")), undefined, 5174);
+    expect(String(shown.publicUrlUnchecked)).toContain("last set to port 5173 and the app now runs on port 5174");
+    expect(String(shown.publicUrlUnchecked)).not.toContain("most likely works");
+  });
+
+  it("drops the not-checked mark once the platform answers", async () => {
+    const fixture = makeFetch({
+      "GET /api/sidecar/bindings": () =>
+        response([{ id: "g1", port: 5173, domain: "abc.t.example.com", isActive: true }]),
+    });
+    const record = uncheckedBinding(allocated(), new Error("no answer"));
+    const binding = await ensureStableBinding(record, 5173, fixture.client);
+    expect(binding).not.toHaveProperty("unchecked");
   });
 
   it("says a site a person turned off routes nothing", () => {

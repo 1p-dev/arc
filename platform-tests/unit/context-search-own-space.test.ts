@@ -27,9 +27,9 @@
  * rather than off the formatted text.
  */
 import { createServer, type Server } from "node:http";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { AddressInfo } from "node:net";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -156,10 +156,16 @@ function seedSpace(input: {
   projectId?: string;
   audience?: "internal" | "public";
   namedGrants?: Record<string, { r: boolean; w: boolean; s: boolean }>;
+  /** The folder Fold recorded for the index, where the note its hit names is written; the Space's own when left out. */
+  foldRoot?: string;
 }): string {
   const foldProjectId = foldProjectIdFor(input.slug);
   const systemRoot = join(directory, input.slug);
   mkdirSync(join(systemRoot, "memory", "inbox"), { recursive: true });
+  // A search leaves out a hit whose note is not in the Space's folder, so the note its hit names is written.
+  const note = join(input.foldRoot ?? join(systemRoot, "memory"), hitPathFor(foldProjectId));
+  mkdirSync(dirname(note), { recursive: true });
+  writeFileSync(note, "note\n");
   const owner = input.primaryOwner ?? input.legacyOwner;
   const audience = input.audience ?? "internal";
   const now = new Date().toISOString();
@@ -194,7 +200,7 @@ function seedSpace(input: {
     id: `fold:${input.slug}`,
     type: "fold",
     name: input.slug,
-    config: { slug: input.slug, projectId: foldProjectId },
+    config: { slug: input.slug, projectId: foldProjectId, ...(input.foldRoot ? { rootPath: input.foldRoot } : {}) },
   });
   if (input.projectId && !input.primaryOwner) {
     setProjectMemoryAccess({ projectId: input.projectId, memoryId: input.slug, linkPolicy: "use" });
@@ -471,10 +477,10 @@ describe("two Spaces' files that share a relative path (#774)", () => {
   }
 
   it("shows each Space's memory.md as its own row, under its own Space", async () => {
+    hitPathFor = () => "memory.md";
     const projectId = createProject({ name: "Workshop" }).id;
     const own = seedSpace({ slug: "rex-mem", primaryOwner: "rex" });
     const shared = seedSpace({ slug: "team-kb", projectId });
-    hitPathFor = () => "memory.md";
 
     const result = await handleSearchWithHits("rex", { query: QUERY }, undefined, projectId);
 
@@ -492,5 +498,23 @@ describe("two Spaces' files that share a relative path (#774)", () => {
     expect(rowsUnder(result.text, "fold:rex-mem")).not.toContain(shared);
     expect(rowsUnder(result.text, "fold:team-kb")).toContain(`Payment methods recorded in ${shared}.`);
     expect(rowsUnder(result.text, "fold:team-kb")).not.toContain(own);
+  });
+});
+
+describe("a Space whose index covers more than its own folder", () => {
+  it("keeps a workspace file's hit, and still leaves out a note gone from a Space with its own index", async () => {
+    const projectId = createProject({ name: "Workshop" }).id;
+    // An older Space can share its agent's workspace index: Fold then answers with the workspace's paths.
+    hitPathFor = (project) => (project === foldProjectIdFor("rex-mem") ? "ROLE.md" : "concepts/gone.md");
+    const own = seedSpace({ slug: "rex-mem", legacyOwner: "rex", projectId, foldRoot: directory });
+    const kbFolder = join(directory, "team-kb", "memory");
+    const kb = seedSpace({ slug: "team-kb", projectId, foldRoot: kbFolder });
+    rmSync(join(kbFolder, "concepts", "gone.md"));
+
+    const result = await handleSearchWithHits("rex", { query: QUERY }, undefined, projectId);
+
+    expect(searched()).toEqual(expect.arrayContaining([own, kb]));
+    const foldHits = result.hits.filter((hit) => hit.provider.startsWith("fold:"));
+    expect(foldHits.map((hit) => [hit.provider, hit.path])).toEqual([["fold:rex-mem", "ROLE.md:1-17"]]);
   });
 });

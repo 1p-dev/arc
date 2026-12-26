@@ -78,6 +78,22 @@ function makeSkill(skillName: string): {
 }
 
 describe("save_memory skill-notes size guard", () => {
+  it("refuses to add a lesson to notes that are not UTF-8, and leaves them as they were", async () => {
+    const skillName = "latin-notes";
+    const { notesPath, tool } = makeSkill(skillName);
+    const bytes = Buffer.from("- caf\u00e9\n", "latin1");
+    writeFileSync(notesPath, bytes);
+
+    const result = await tool.execute("latin", { skill: skillName, scope: "agent", lesson: "Something new." });
+
+    expect(result).toMatchObject({
+      status: "error",
+      error: "file_not_utf8",
+      message: expect.stringContaining("convert it to UTF-8 first"),
+    });
+    expect(readFileSync(notesPath).equals(bytes)).toBe(true);
+  });
+
   it("allows exactly 4,096 persisted UTF-8 bytes", async () => {
     const skillName = "exact-notes-limit";
     const { notesPath, tool } = makeSkill(skillName);

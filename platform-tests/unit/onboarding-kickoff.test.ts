@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -9,7 +9,6 @@ import {
   ensureOnboardingKickoff,
   initialOnboardingKickoffKey,
   ONBOARDING_KICKOFF_TEXT,
-  ONBOARDING_OPENING_LINE,
   ONBOARDING_SESSION_KEY,
   resolveOnboardingKickoffDecision,
   type OnboardingTranscriptEntry,
@@ -306,17 +305,60 @@ describe("onboarding kickoff recovery", () => {
     });
   });
 
-  it("includes browser language/timezone hints and non-English translation guidance without warm-up steps", () => {
-    const italian = buildOnboardingKickoffText({ languageHint: "it", timezoneHint: "Europe/Rome" });
-    expect(italian).toContain("no tool calls or warm-up steps");
-    expect(italian).toContain("languageHint=it");
-    expect(italian).toContain("timezoneHint=Europe/Rome");
-    expect(italian).toContain('translated naturally into "it"');
+  it("carries the browser's hints as guesses and the card's facts, and no words for the greeting", () => {
+    const text = buildOnboardingKickoffText({
+      languageHint: "it",
+      timezoneHint: "Europe/Rome",
+      cardName: "Mila",
+      cardLanguage: "de",
+      cardTimezone: "Europe/Berlin",
+    });
+    const lines = text.split("\n");
+    const hints = lines.find((line) => line.includes("languageHint=")) ?? "";
+    const card = lines.find((line) => line.startsWith("Operator card already has:")) ?? "";
+    expect(hints).toContain("languageHint=it, timezoneHint=Europe/Rome");
+    expect(hints).toMatch(/guess/u);
+    expect(card).toContain('name="Mila", language=de, timezone=Europe/Berlin');
+    // What to say, and whether to confirm a hint, is the first-run skills' to decide.
+    expect(text).not.toMatch(/confirm|translat|opening line|BOOTSTRAP/iu);
 
-    const english = buildOnboardingKickoffText({ languageHint: "en", timezoneHint: "Europe/London" });
-    expect(english).toContain("languageHint=en");
-    expect(english).toContain("timezoneHint=Europe/London");
-    expect(english).not.toContain("translated naturally");
+    expect(buildOnboardingKickoffText({})).toBe(ONBOARDING_KICKOFF_TEXT);
+  });
+
+  it("gives the chat its tools once its row exists and before the kickoff goes out, and only when one does", async () => {
+    const order: string[] = [];
+    const deps = {
+      ensureSession: async () => {
+        order.push("session");
+        return { agentId: "main", sessionId: "session-1", filePath: "transcript.jsonl", created: true };
+      },
+      deliveryStatus: async () => ({ status: "missing" as const }),
+      declareTools: async () => {
+        order.push("tools");
+      },
+      deliver: async () => {
+        order.push("deliver");
+        return { deliveryId: "delivery-1", status: "queued" as const };
+      },
+      syncSignUpWelcome: async () => {},
+    };
+    await ensureOnboardingKickoff({
+      ...deps,
+      inspectTranscript: async () => ({
+        action: "deliver" as const,
+        attempt: 1,
+        idempotencyKey: initialOnboardingKickoffKey("session-1"),
+        reason: "initial" as const,
+      }),
+    });
+    expect(order).toEqual(["session", "tools", "deliver"]);
+
+    order.length = 0;
+    await ensureOnboardingKickoff({
+      ...deps,
+      inspectTranscript: async () => ({ action: "skip" as const, reason: "responded" as const }),
+    });
+    expect(order).toEqual(["session"]);
   });
 
   it("treats a dropped initial queue row as failed on reload and allows explicit retry", async () => {
@@ -348,45 +390,5 @@ describe("onboarding kickoff recovery", () => {
         idempotencyKey: "onboarding-kickoff:session-1:retry:dropped:delivery-1",
       }),
     );
-  });
-});
-
-describe("the onboarding opening line (operator ruling, 2026-10-16)", () => {
-  it("is the operator's wording, punctuated as given", () => {
-    expect(ONBOARDING_OPENING_LINE).toBe("Hey, I've got no name right now. What would you like to call me?");
-  });
-
-  it("is the playbook's whole first message, sent with no preflight before it and before the language question", () => {
-    const bootstrap = readFileSync(join(__dirname, "../../deploy/templates/BOOTSTRAP.md"), "utf-8");
-    const stage1 = bootstrap.split("## Stage 1: basic questions")[1]?.split("## Save what you learned")[0] ?? "";
-    const opening = stage1.indexOf(`> "${ONBOARDING_OPENING_LINE}"`);
-    const naming = stage1.indexOf("1. **Your name** (the question you just opened with)");
-    const language = stage1.indexOf("2. **Language.**");
-
-    expect(opening).toBeGreaterThan(-1);
-    expect(stage1.slice(0, opening)).not.toMatch(/silently load|skills_load|tools_load|operator_notes/u);
-    expect(naming).toBeGreaterThan(opening);
-    expect(language).toBeGreaterThan(naming);
-    expect(stage1).toContain("exactly this and nothing else");
-    // The answer renames the agent through the same writer the rename always
-    // used, and the name lands on the agent's contact card, its one home.
-    expect(stage1.slice(naming, language)).toContain(
-      "`site_admin` `update_agent` on `main`: set `name` to the new name and `identity.emoji` to a matching emoji",
-    );
-    expect(stage1.slice(naming, language)).not.toContain("identity.name");
-    // The old greeting, which named the agent Player One, is gone.
-    expect(bootstrap).not.toContain("Hey, I'm Player One");
-  });
-
-  it("travels in the kickoff turn itself, as the first message of a chat the agent has not spoken in", () => {
-    expect(ONBOARDING_KICKOFF_TEXT).toContain("following BOOTSTRAP.md");
-    expect(ONBOARDING_KICKOFF_TEXT).toContain("If you have not said anything in this chat yet");
-    expect(ONBOARDING_KICKOFF_TEXT).toContain(`"${ONBOARDING_OPENING_LINE}"`);
-  });
-
-  it("skips asking for the operator's name in BOOTSTRAP.md step 3 when the card already has one", () => {
-    const bootstrap = readFileSync(join(__dirname, "../../deploy/templates/BOOTSTRAP.md"), "utf-8");
-    const step3 = bootstrap.split("3. **Their name.**")[1]?.split("4. **Their time zone.**")[0] ?? "";
-    expect(step3).toContain("Skip this if their card already has one");
   });
 });

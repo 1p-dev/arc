@@ -1,17 +1,16 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-
 import {
   OWNER_ONLY_TOOL_NAME_FALLBACKS,
   isOwnerOnlyToolName,
   teachOwnerOnlyToolName,
 } from "player-one/plugin-sdk/tool-policy";
-import { getTool, recordPluginTool } from "../../runtime/src/agents/tools/registry/catalog.js";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { __clearAllowlistCache } from "../../runtime/src/agents/tools/policy/allowlist.js";
 import { classifyNotFound, classifyNotFoundFromAllowlist } from "../../runtime/src/agents/tools/policy/not-found.js";
 import { createToolsLoadTool } from "../../runtime/src/agents/tools/policy/tools-load.js";
+import { getTool, recordPluginTool } from "../../runtime/src/agents/tools/registry/catalog.js";
 
 /**
  * Chunk 07 stage two: "is this NAME owner-only" has ONE source,
@@ -43,6 +42,7 @@ const SEED = [
   "team_chat_display",
   "memory_accounts",
   "harness_pools",
+  "harness_computer_consent",
   "harness_setup",
   "trash",
   "sessions_delete",

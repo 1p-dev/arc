@@ -27,9 +27,11 @@ import {
   setFlowArtifactRuntimeDependenciesForTests,
   startArtifactRun,
 } from "../../runtime/src/flowdown/runtime/artifact-runner.js";
+import { createFlowRuntimeGrant } from "../../runtime/src/flowdown/runtime/grants.js";
 import { createWait, markMatched, getWait } from "../../runtime/src/flowdown/runtime/run-waits.js";
 import { applyTransition, createRun, getRun, listEvents } from "../../runtime/src/flowdown/store/runs.js";
 import { registerFlowRuntimeGateway } from "../../runtime/src/gateway/player-one-registrations/flowRuntimeGateway.js";
+import { registerAskVerbs } from "../../runtime/src/gateway/player-one-registrations/runtime/asks.js";
 import { subscribeDomainEvents } from "../../runtime/src/infra/domain-events/bus.js";
 import {
   setOrchestrationDbPathForTests as setDbPathForTests,
@@ -1153,7 +1155,8 @@ describe("flow artifact runner", () => {
       },
     });
 
-    const heartbeat = await api.call("flow.runtime.heartbeat", { runId });
+    const grant = createFlowRuntimeGrant(getRun(runId)!);
+    const heartbeat = await api.call("flow.runtime.heartbeat", { runId, capabilityGrant: grant.id });
     expect(heartbeat).toMatchObject({
       ok: true,
       payload: {
@@ -1405,6 +1408,36 @@ describe("named agents a build declares (#919)", () => {
     expect(statusOf(probe, "main")).not.toBe(403);
     expect(statusOf(probe, "passthrough")).not.toBe(403);
     expect(getRun(started.id)?.artifactSnapshot).not.toHaveProperty("runtimeAgents");
+  });
+
+  it("notes on the run, once, that an owner-made flow's asks went past the usual number", async () => {
+    const script = nodePath.join(tmpDir, "ask-limit-probe.cjs");
+    nodeFs.writeFileSync(script, PROBE.replace("flow.runtime.callAgent", "flow.runtime.askAgent"));
+    makeApi();
+    registerAskVerbs({ registerGatewayMethod() {} } as any);
+    const started = await startArtifactRun({
+      workspaceId: "ws_test",
+      flowName: "ask-limit-flow",
+      flowPath: nodePath.join(tmpDir, "FLOW.md"),
+      artifact: { command: process.execPath, args: [script, "one", "two", "three"], cwd: tmpDir },
+      input: {},
+      agentId: "main",
+      runtimeGrant: { enforceAskAgentGrant: false, limits: { maxAgentCalls: 1 } },
+    });
+    await waitFor(() => getRun(started.id)?.status === "completed", 30_000, "the asking run to complete");
+
+    const [probe] = probesOf(started.id);
+    expect(probe?.out).toHaveLength(3);
+    for (const entry of probe?.out ?? []) {
+      // Past the grant: what the handler refuses is the missing prompt.
+      expect(entry.message).toMatch(/prompt/);
+    }
+    const notes = listEvents({ runId: started.id })
+      .filter((event) => event.kind === "runtime_log")
+      .map(payloadOf)
+      .filter((payload) => String(payload.message).includes("more than 1 agent calls"));
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toMatchObject({ level: "warn", data: { method: "flow.runtime.askAgent" } });
   });
 
   it("refuses a malformed runtimeAgents list rather than granting from it", async () => {

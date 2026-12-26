@@ -114,6 +114,7 @@ describe("the onboard gateway methods that change credentials", () => {
     await onboardHandlers["onboard.oauth.callback"]!({
       params: { sessionId: "session", callbackUrl: "callback" },
       respond,
+      client: OPERATOR_CLIENT,
       context: {
         broadcast: vi.fn(() => {
           throw new Error("listener failed");
@@ -142,6 +143,7 @@ describe("the onboard gateway methods that change credentials", () => {
     await onboardHandlers["onboard.oauth.callback"]!({
       params: { sessionId: "session", callbackUrl: "callback" },
       respond,
+      client: OPERATOR_CLIENT,
       context: { broadcast, logGateway: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } },
     } as never);
 
@@ -166,6 +168,7 @@ describe("the onboard gateway methods that change credentials", () => {
     await onboardHandlers["onboard.oauth.callback"]!({
       params: { sessionId: "session", callbackUrl: "callback" },
       respond,
+      client: OPERATOR_CLIENT,
       context: { broadcast, logGateway: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } },
     } as never);
 
@@ -184,6 +187,7 @@ describe("the onboard gateway methods that change credentials", () => {
     await onboardHandlers["onboard.oauth.callback"]!({
       params: { sessionId: "session", callbackUrl: "callback", profileId: "anthropic:d3" },
       respond: vi.fn(),
+      client: OPERATOR_CLIENT,
       context: { broadcast: vi.fn(), logGateway: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } },
     } as never);
 
@@ -200,13 +204,13 @@ describe("the onboard gateway methods that change credentials", () => {
     await onboardHandlers["onboard.oauth.callback"]!({
       params: { sessionId: "session", callbackUrl: "callback" },
       respond,
+      client: OPERATOR_CLIENT,
       context: { broadcast: vi.fn(), logGateway: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } },
     } as never);
 
     expect(respond).toHaveBeenCalledExactlyOnceWith(false, undefined, {
       code: "onboard_oauth_error",
-      message:
-        "The sign-in could not finish because of an error in Player One (vault locked). Start the sign-in again.",
+      message: "The sign-in could not finish because of an error in Arc (vault locked). Start the sign-in again.",
       details: { reason: "internal_error" },
     });
   });

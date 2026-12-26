@@ -217,6 +217,17 @@ describe.skipIf(process.platform !== "linux")("a named remote in child mode", ()
     expect(text).not.toContain(WEBDAV_PASS);
   }, 30_000);
 
+  it("keeps the account connected when its config cannot be changed safely, and says why", async () => {
+    const { remoteId } = await seedWebdav();
+    fs.appendFileSync(configPath, Buffer.from("\n[sftp-global-9012cdef]\nuser = caf\u00e9\n", "latin1"));
+    const before = fs.readFileSync(configPath);
+
+    await expect(workspaceRemotesDisconnect({ remoteId })).rejects.toThrow(/not valid UTF-8/);
+
+    expect(fs.readFileSync(configPath).equals(before)).toBe(true);
+    expect(getDb().prepare("SELECT id FROM workspace_remotes WHERE id = ?").get(remoteId)).toBeTruthy();
+  });
+
   it("adopts the daemon's remotes and its bisync listings on the first run, once", async () => {
     const legacyDir = path.join(root, "legacy");
     const legacyConfig = path.join(legacyDir, "rclone.conf");

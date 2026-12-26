@@ -384,11 +384,13 @@ describe("flow runtime gateway", () => {
 
   it("records logs, status, progress, and latest result", async () => {
     const run = createTestRun();
+    const grant = createFlowRuntimeGrant(run);
     const api = makeApi();
 
     await expect(
       api.call("flow.runtime.log", {
         runId: run.id,
+        capabilityGrant: grant.id,
         level: "info",
         message: "reading inbox",
         data: { inbox: "support" },
@@ -398,6 +400,7 @@ describe("flow runtime gateway", () => {
     await expect(
       api.call("flow.runtime.updateStatus", {
         runId: run.id,
+        capabilityGrant: grant.id,
         statusText: "Reviewing support emails",
       }),
     ).resolves.toMatchObject({ ok: true });
@@ -405,6 +408,7 @@ describe("flow runtime gateway", () => {
     await expect(
       api.call("flow.runtime.setProgress", {
         runId: run.id,
+        capabilityGrant: grant.id,
         completed: 2,
         total: 5,
         label: "emails",
@@ -414,6 +418,7 @@ describe("flow runtime gateway", () => {
     await expect(
       api.call("flow.runtime.saveResult", {
         runId: run.id,
+        capabilityGrant: grant.id,
         result: { processed: 5, escalated: 1 },
       }),
     ).resolves.toMatchObject({ ok: true });
@@ -454,10 +459,12 @@ describe("flow runtime gateway", () => {
 
   it("completes the run when a result is saved over the gateway surface (#475)", async () => {
     const run = createTestRun();
+    const grant = createFlowRuntimeGrant(run);
     const api = makeApi();
 
     const response = await api.call("flow.runtime.saveResult", {
       runId: run.id,
+      capabilityGrant: grant.id,
       result: { done: true },
     });
 
@@ -526,9 +533,13 @@ describe("flow runtime gateway", () => {
 
   it("reports no heartbeat stop request for running runs", async () => {
     const run = createTestRun();
+    const grant = createFlowRuntimeGrant(run);
     const api = makeApi();
 
-    const active = await api.call("flow.runtime.heartbeat", { runId: run.id });
+    const active = await api.call("flow.runtime.heartbeat", {
+      runId: run.id,
+      capabilityGrant: grant.id,
+    });
     expect(active).toMatchObject({
       ok: true,
       payload: { stopRequested: false, status: "running" },
@@ -565,6 +576,7 @@ describe("flow runtime gateway", () => {
 
   it("calls an agent and validates a schema-shaped response", async () => {
     const run = createTestRun();
+    const grant = createFlowRuntimeGrant(run, { runtimeAgents: ["support-agent"] });
     const api = makeApi({
       assistantText: JSON.stringify({
         category: "support",
@@ -574,6 +586,7 @@ describe("flow runtime gateway", () => {
 
     const response = await api.call("flow.runtime.callAgent", {
       runId: run.id,
+      capabilityGrant: grant.id,
       agentId: "support-agent",
       prompt: "Classify this email.",
       responseFormat: {
@@ -631,10 +644,12 @@ describe("flow runtime gateway", () => {
         }),
       },
     });
+    const grant = createFlowRuntimeGrant(run);
     const api = makeApi({ assistantText: "provider must not be called" });
 
     const response = await api.call("flow.runtime.callAgent", {
       runId: run.id,
+      capabilityGrant: grant.id,
       prompt: "Classify this email.",
       metadata: {
         __rt: { smokeKey: marker },
@@ -682,11 +697,13 @@ describe("flow runtime gateway", () => {
         env: buildAcceptanceAgentFixtureEnvironment({ required: true, tape: [] }),
       },
     });
+    const grant = createFlowRuntimeGrant(run);
     const api = makeApi({ assistantText: "provider must not be called" });
     const marker = "call_agent:conversation=router:step=classify";
 
     const response = await api.call("flow.runtime.callAgent", {
       runId: run.id,
+      capabilityGrant: grant.id,
       prompt: "Classify this email.",
       metadata: { __rt: { smokeKey: marker } },
       responseFormat: {
@@ -724,10 +741,12 @@ describe("flow runtime gateway", () => {
         env: buildAcceptanceAgentFixtureEnvironment({ required: false, tape: [] }),
       },
     });
+    const grant = createFlowRuntimeGrant(run);
     const api = makeApi({ assistantText: "legacy provider reply" });
 
     const response = await api.call("flow.runtime.callAgent", {
       runId: run.id,
+      capabilityGrant: grant.id,
       prompt: "Summarise this item.",
       responseFormat: "text",
     });
@@ -741,12 +760,14 @@ describe("flow runtime gateway", () => {
 
   it("defaults omitted agent calls to passthrough", async () => {
     const run = createTestRun();
+    const grant = createFlowRuntimeGrant(run);
     const api = makeApi({
       assistantText: "raw LLM answer",
     });
 
     const response = await api.call("flow.runtime.callAgent", {
       runId: run.id,
+      capabilityGrant: grant.id,
       prompt: "Summarise this item.",
       responseFormat: "text",
     });
@@ -799,10 +820,12 @@ describe("flow runtime gateway", () => {
 
   it("sends messages through configured channel runtime tools", async () => {
     const run = createTestRun();
+    const grant = createFlowRuntimeGrant(run);
     const api = makeApi({ gatewayOutbound: true });
 
     const response = await api.call("flow.runtime.tools.call", {
       runId: run.id,
+      capabilityGrant: grant.id,
       name: "channel_send",
       input: {
         channel: "telegram",
@@ -834,10 +857,12 @@ describe("flow runtime gateway", () => {
 
   it("sends email through the gateway's registered channel adapter", async () => {
     const run = createTestRun();
+    const grant = createFlowRuntimeGrant(run);
     const api = makeApi({ gatewayOutbound: true });
 
     const response = await api.call("flow.runtime.tools.call", {
       runId: run.id,
+      capabilityGrant: grant.id,
       name: "channel_send",
       input: {
         channel: "email",

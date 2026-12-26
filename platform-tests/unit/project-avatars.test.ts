@@ -1,6 +1,6 @@
 import { createRequire } from "node:module";
 import { Readable } from "node:stream";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -21,6 +21,7 @@ import {
   installImportedProjectAvatar,
   installProjectAvatarImage,
   projectAvatarImagePath,
+  readProjectAvatarImage,
   searchProjectIcons,
   setProjectAvatar,
 } from "../../runtime/src/projects/avatars.js";
@@ -430,5 +431,85 @@ describe("the headers a project asset is served under", () => {
     );
     expect(wrongType.statusCode).toBe(415);
     expect(wrongType.headers["X-Content-Type-Options"]).toBe("nosniff");
+  });
+});
+
+describe("served project pictures and icons verify regular files, size, and format", () => {
+  it("refuses a symlink, non-WebP file, empty file, or oversized file under project-avatars", async () => {
+    const project = createProject({ name: "ReadGuards" });
+    const targetPath = projectAvatarImagePath(project.id);
+    await mkdir(join(directory, "project-avatars"), { recursive: true });
+
+    // Symlink to a valid WebP elsewhere must not be followed.
+    const externalWebp = join(directory, "outside.webp");
+    await writeFile(externalWebp, WEBP);
+    await symlink(externalWebp, targetPath);
+    expect(await readProjectAvatarImage(project.id)).toBeNull();
+    const symResp = new CaptureResponse();
+    await handleProjectAvatarHttpRequest(
+      api(),
+      request("GET", `/__avatars__/projects/${project.id}.webp`),
+      symResp as unknown as ServerResponse,
+    );
+    expect(symResp.statusCode).toBe(404);
+    await rm(targetPath, { force: true });
+
+    // Non-WebP bytes on disk.
+    await writeFile(targetPath, Buffer.from("<html>not a webp</html>"));
+    expect(await readProjectAvatarImage(project.id)).toBeNull();
+
+    // Empty file on disk.
+    await writeFile(targetPath, Buffer.alloc(0));
+    expect(await readProjectAvatarImage(project.id)).toBeNull();
+
+    // Oversized file (> 2 MB) even with WebP header.
+    const oversized = Buffer.alloc(2 * 1024 * 1024 + 1);
+    WEBP.subarray(0, 12).copy(oversized);
+    await writeFile(targetPath, oversized);
+    expect(await readProjectAvatarImage(project.id)).toBeNull();
+    const bigResp = new CaptureResponse();
+    await handleProjectAvatarHttpRequest(
+      api(),
+      request("GET", `/__avatars__/projects/${project.id}.webp`),
+      bigResp as unknown as ServerResponse,
+    );
+    expect(bigResp.statusCode).toBe(404);
+  });
+
+  it("refuses a symlink, unsafe SVG, or oversized file under project-icon-cache", async () => {
+    const iconDir = join(directory, "project-icon-cache", "mdi");
+    await mkdir(iconDir, { recursive: true });
+
+    const externalSvg = join(directory, "outside.svg");
+    await writeFile(externalSvg, '<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0h1v1z"/></svg>');
+    const linkIcon = join(iconDir, "linked.svg");
+    await symlink(externalSvg, linkIcon);
+    const linkResp = new CaptureResponse();
+    await handleProjectAvatarHttpRequest(
+      api(),
+      request("GET", "/__avatars__/project-icons/mdi/linked.svg"),
+      linkResp as unknown as ServerResponse,
+    );
+    expect(linkResp.statusCode).toBe(404);
+
+    const badSvg = join(iconDir, "unsafe.svg");
+    await writeFile(badSvg, '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
+    const badResp = new CaptureResponse();
+    await handleProjectAvatarHttpRequest(
+      api(),
+      request("GET", "/__avatars__/project-icons/mdi/unsafe.svg"),
+      badResp as unknown as ServerResponse,
+    );
+    expect(badResp.statusCode).toBe(404);
+
+    const bigSvg = join(iconDir, "huge.svg");
+    await writeFile(bigSvg, `<svg xmlns="http://www.w3.org/2000/svg">${" ".repeat(260 * 1024)}</svg>`);
+    const bigResp = new CaptureResponse();
+    await handleProjectAvatarHttpRequest(
+      api(),
+      request("GET", "/__avatars__/project-icons/mdi/huge.svg"),
+      bigResp as unknown as ServerResponse,
+    );
+    expect(bigResp.statusCode).toBe(404);
   });
 });

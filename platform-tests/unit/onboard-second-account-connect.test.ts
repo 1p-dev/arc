@@ -278,8 +278,8 @@ describe("OAuth multi-account connect", () => {
       log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
     });
 
-    // The different account got its own derived profile id...
-    expect(result).toMatchObject({ ok: true, profileId: "anthropic:u-new" });
+    // The different account got its own opaque profile id...
+    expect(result).toMatchObject({ ok: true, profileId: expect.stringMatching(/^anthropic:acct-[0-9a-f]{8}$/) });
     expect(coreAuth.upsertOAuthAccountProfileVaultBacked).toHaveBeenCalledWith(
       expect.objectContaining({
         preferredProfileId: "anthropic:default",
@@ -431,16 +431,17 @@ describe("OAuth multi-account connect", () => {
       log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
     });
 
-    expect(result).toMatchObject({ ok: true, profileId: "openai-codex:membership-two" });
+    expect(result).toMatchObject({ ok: true, profileId: expect.stringMatching(/^openai-codex:acct-[0-9a-f]{8}$/) });
+    const secondId = (result as { profileId: string }).profileId;
     const reloaded = JSON.parse(fs.readFileSync(storePath, "utf-8"));
     expect(reloaded.profiles["openai-codex:default"]).toEqual(firstCredential);
-    expect(reloaded.profiles["openai-codex:membership-two"]).toMatchObject({
+    expect(reloaded.profiles[secondId]).toMatchObject({
       type: "oauth",
       provider: "openai-codex",
       access: "second-access", // secret-scan-ok: synthetic fixture
     });
     expect(reloaded.accounts["openai-codex:default"].accountUserId).toBe("membership-one");
-    expect(reloaded.accounts["openai-codex:membership-two"]).toMatchObject({
+    expect(reloaded.accounts[secondId]).toMatchObject({
       email: "seat-two@example.com", // pii-ok: synthetic fixture
       userId: "user-two",
       accountUserId: "membership-two",
@@ -524,14 +525,15 @@ describe("OAuth multi-account connect", () => {
       log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
     });
 
-    expect(result).toMatchObject({ ok: true, profileId: "xai:user-b" });
+    expect(result).toMatchObject({ ok: true, profileId: expect.stringMatching(/^xai:acct-[0-9a-f]{8}$/) });
+    const secondId = (result as { profileId: string }).profileId;
     const reloaded = JSON.parse(fs.readFileSync(storePath, "utf-8"));
     expect(reloaded.profiles["xai:default"]).toEqual(firstCredential);
-    expect(reloaded.profiles["xai:user-b"]).toMatchObject({
+    expect(reloaded.profiles[secondId]).toMatchObject({
       provider: "xai",
       access: "second-access", // secret-scan-ok: synthetic fixture
     });
-    expect(reloaded.accounts["xai:user-b"]).toMatchObject({
+    expect(reloaded.accounts[secondId]).toMatchObject({
       userId: "user-b",
       email: "b@example.test", // pii-ok: synthetic fixture
     });

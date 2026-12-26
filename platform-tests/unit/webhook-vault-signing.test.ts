@@ -125,4 +125,69 @@ describe("vault-backed webhook signing", () => {
       delete process.env.LEGACY_WEBHOOK_SECRET;
     }
   });
+
+  it("warns with the flow, item id, and webhook approval steps when Vault denies the signing secret", async () => {
+    const warn = vi.fn();
+    const denied = Object.assign(new Error("Vault access denied"), {
+      name: "VaultAccessDeniedError",
+      reason: "policy_denied",
+    });
+    const resolve = vi.fn(async () => {
+      throw denied;
+    });
+
+    await expect(
+      verifyHmacIfConfigured(
+        subscription({
+          name: "github-hook",
+          signingSecretRef: { source: "vault", provider: "player-one", id: "item-1" },
+          signingHeader: "x-signature",
+        }),
+        Buffer.from("payload"),
+        { "x-signature": "0".repeat(64) },
+        resolve,
+        { warn },
+      ),
+    ).resolves.toEqual({
+      ok: false,
+      reason: "hmac_verification_unavailable_sha256",
+    });
+
+    expect(warn).toHaveBeenCalledTimes(1);
+    const logged = String(warn.mock.calls[0]?.[0] ?? "");
+    expect(logged).toContain("signed-flow");
+    expect(logged).toContain("item-1");
+    expect(logged).toContain("flow-webhook:workspace-test:signed-flow:github-hook");
+    expect(logged).toContain("Vault requests or the Inbox");
+  });
+
+  it("omits the approval hint when HMAC verification fails for a non-denial error", async () => {
+    const warn = vi.fn();
+    const resolve = vi.fn(async () => {
+      throw new Error("Vault is locked");
+    });
+
+    await expect(
+      verifyHmacIfConfigured(
+        subscription({
+          name: "github-hook",
+          signingSecretRef: { source: "vault", provider: "player-one", id: "item-1" },
+          signingHeader: "x-signature",
+        }),
+        Buffer.from("payload"),
+        { "x-signature": "0".repeat(64) },
+        resolve,
+        { warn },
+      ),
+    ).resolves.toEqual({
+      ok: false,
+      reason: "hmac_verification_unavailable_sha256",
+    });
+
+    expect(warn).toHaveBeenCalledTimes(1);
+    const logged = String(warn.mock.calls[0]?.[0] ?? "");
+    expect(logged).toContain("signed-flow");
+    expect(logged).toContain("item-1");
+    expect(logged).not.toContain("Vault requests or the Inbox");
+  });
 });

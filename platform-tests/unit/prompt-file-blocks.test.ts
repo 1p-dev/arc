@@ -121,6 +121,8 @@ describe("bootstrap block: one named file per workspace file", () => {
       expect(rendered.split(`## ${name}`).length - 1).toBe(1);
     }
     expect(rendered).not.toContain("## USER.md");
+    // Nobody asked for the setup skill, so BOOTSTRAP.md stands alone.
+    expect(rendered).not.toContain("first-run-setup/SKILL.md");
     expect(countSeparators(rendered)).toBe(files.length - 1);
   });
 
@@ -136,13 +138,16 @@ describe("bootstrap block: one named file per workspace file", () => {
       promptConfig: getDefaultConfig("worker"),
       workspaceDir,
       rendersHierarchy: true, // AGENTS.md belongs to the instruction hierarchy
+      includeFirstRunSetup: true,
     });
 
     expect(rendered).toContain("## BOOTSTRAP.md");
     expect(rendered).not.toContain("## AGENTS.md");
     expect(rendered).not.toContain("## ROLE.md");
     expect(rendered).not.toContain("## SOUL.md");
-    expect(countSeparators(rendered)).toBe(0);
+    // The setup skill beside BOOTSTRAP.md is a file of its own.
+    expect(rendered).toContain("## first-run-setup/SKILL.md");
+    expect(countSeparators(rendered)).toBe(1);
   });
 
   it("uses the same header and rule shape as the force-loaded block", async () => {

@@ -11,6 +11,7 @@ exports[`toolset catalogue as data > advertises exactly the pinned toolsets: ids
       "agent_delete",
       "agent_profile_update",
       "harness_agent_update",
+      "harness_computer_consent",
       "agent_forge",
       "forge_pack_open",
       "site_admin",

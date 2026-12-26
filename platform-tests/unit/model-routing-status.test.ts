@@ -125,23 +125,23 @@ describe("automaticRoutingStatus", () => {
     expect(automaticRoutingStatus(undefined)).toEqual({ status: "eligible" });
   });
 
-  it("withholds manual selection ONLY for not_in_catalog", () => {
+  it("says a model can be picked for Arc's own chats only when its provider couldn't find it", () => {
     // The rule that decides what the agent may still do about it: a model the
-    // operator ignored, or one that has gone missing, can still be pinned by
-    // hand; a model that is not in the catalogue at all cannot be selected at
-    // all, so offering the remedy would be a lie.
-    expect(automaticRoutingStatus("not_in_catalog")).toEqual({
-      status: "skipped",
-      reason: "not_in_catalog",
-      manualSelectionAvailable: false,
-    });
-    for (const reason of ["operator_ignored", "model_not_found"] as const) {
+    // operator ignored can't be picked for one of Arc's own chats, and one that
+    // is not in the catalogue can't be selected at all. A model a provider said
+    // it couldn't find can still be picked, since that answer may have passed.
+    for (const reason of ["operator_ignored", "not_in_catalog"] as const) {
       expect(automaticRoutingStatus(reason)).toEqual({
         status: "skipped",
         reason,
-        manualSelectionAvailable: true,
+        manualSelectionAvailable: false,
       });
     }
+    expect(automaticRoutingStatus("model_not_found")).toEqual({
+      status: "skipped",
+      reason: "model_not_found",
+      manualSelectionAvailable: true,
+    });
   });
 });
 

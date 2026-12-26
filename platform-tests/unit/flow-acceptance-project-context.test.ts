@@ -977,6 +977,52 @@ describe("Flowdown acceptance project context", () => {
     }
   });
 
+  it.each(["bindings.json", "REVIEW.md"])(
+    "refuses a patch before acceptance when the flow's %s is not UTF-8, changing nothing",
+    async (file) => {
+      const root = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "flow-patch-not-utf8-"));
+      const flowDir = nodePath.join(root, "flows", "patch-latin1");
+      const flowPath = nodePath.join(flowDir, "FLOW.md");
+      const target = nodePath.join(flowDir, file);
+      nodeFs.mkdirSync(flowDir, { recursive: true });
+      nodeFs.writeFileSync(flowPath, "# Flow: patch-latin1\n\n## Steps\n\n### Start\n\nReturn.\n");
+      nodeFs.writeFileSync(nodePath.join(flowDir, "artifact.mjs"), "process.exit(0);\n");
+      nodeFs.writeFileSync(nodePath.join(flowDir, "bindings.json"), '{"mode":"old"}\n');
+      setDbPathForTests(nodePath.join(root, "test.db"));
+      mocks.startArtifactRun.mockClear();
+
+      try {
+        createFlowBuild({
+          workspaceId: "workspace",
+          flowName: "patch-latin1",
+          flowPath,
+          artifact: { command: process.execPath, args: ["artifact.mjs"], cwd: flowDir },
+          compileReport: { smokeRuns: [{ name: "patch", input: {} }] },
+          status: "built",
+        });
+        const bytes = Buffer.from('{"mode":"caf\u00e9"}\n', "latin1");
+        nodeFs.writeFileSync(target, bytes);
+
+        await expect(
+          runFlowPatchConfig({
+            workspaceId: "workspace",
+            flowName: "patch-latin1",
+            set: { mode: "new" },
+            note: "a correction",
+          }),
+        ).rejects.toMatchObject({ code: "file_not_utf8" });
+
+        expect(nodeFs.readFileSync(target).equals(bytes)).toBe(true);
+        expect(mocks.startArtifactRun).not.toHaveBeenCalled();
+        expect((getDb().prepare("SELECT count(*) AS count FROM flow_builds").get() as { count: number }).count).toBe(1);
+      } finally {
+        closeDb();
+        setDbPathForTests(null);
+        nodeFs.rmSync(root, { recursive: true, force: true });
+      }
+    },
+  );
+
   it("promotes the same patched bindings snapshot that acceptance verified", async () => {
     const root = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "flow-patch-promote-"));
     const flowDir = nodePath.join(root, "flows", "patch-promote");

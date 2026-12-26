@@ -301,6 +301,39 @@ describe("askAgent honours declared runtimeAgents on restricted (non-owner / unk
     expect(askAgent(ownerWebhookGrant.id, { agent: "main", prompt: "longer prompt for owner" }).ok).toBe(true);
   });
 
+  it("counts asks on an owner-made run and warns once for each limit, letting every ask through", () => {
+    const grant = createFlowRuntimeGrant(run(), {
+      enforceAskAgentGrant: false,
+      limits: { maxAgentCalls: 2, maxPromptChars: 5 },
+    });
+    const warnings = ["hi", "longer", "longer", "hi", "longer"].map((prompt) => {
+      const check = askAgent(grant.id, { agent: "main", prompt });
+      expect(check.ok).toBe(true);
+      return check.ok ? check.warning : undefined;
+    });
+    expect(grant.usage.agentCalls).toBe(5);
+    expect(warnings[0]).toBeUndefined();
+    expect(warnings[1]).toMatchObject({ runId: "run_1", method: "flow.runtime.askAgent" });
+    expect(warnings[1]?.message).toContain("an ask of 6 characters");
+    expect(warnings[2]?.message).toContain("more than 2 agent calls");
+    expect(warnings[2]?.message).not.toContain("characters");
+    expect(warnings.slice(3)).toEqual([undefined, undefined]);
+  });
+
+  it("keeps callAgent's own allowance on an owner-made run however many asks it made", () => {
+    const grant = createFlowRuntimeGrant(run(), { enforceAskAgentGrant: false, limits: { maxAgentCalls: 1 } });
+    const callAgent = () =>
+      validateFlowRuntimeGrant({
+        grantId: grant.id,
+        method: "flow.runtime.callAgent",
+        payload: { runId: "run_1", prompt: "hi" },
+      });
+    expect(askAgent(grant.id, { prompt: "hi" }).ok).toBe(true);
+    expect(askAgent(grant.id, { prompt: "hi" }).ok).toBe(true);
+    expect(callAgent().ok).toBe(true);
+    expect(callAgent()).toMatchObject({ ok: false, status: 429 });
+  });
+
   it("holds callAgent on restricted runs to declared runtimeAgents plus passthrough only (no default main or implicit run agent)", () => {
     const callAgent = (grantId: string, payload: Record<string, unknown> = {}) =>
       validateFlowRuntimeGrant({

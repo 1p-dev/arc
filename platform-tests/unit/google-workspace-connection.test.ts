@@ -195,7 +195,7 @@ describe("runtime-owned Google Workspace connection journey", () => {
       "differs in host (wrong.example.test instead of tenant.example.test), path (/callback instead of /oauth/google-workspace/callback).",
     );
     expect(message).toContain(
-      `Player One read this client from Vault item ${item.id}, last saved ${new Date(item.updatedAt).toISOString()}.`,
+      `Arc read this client from Vault item ${item.id}, last saved ${new Date(item.updatedAt).toISOString()}.`,
     );
     expect(message).not.toContain("workspace-client-secret"); // secret-scan-ok
     // The setup grant is still revoked when the refusal is rethrown.

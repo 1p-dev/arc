@@ -2356,8 +2356,7 @@ describe("schedule-only compiled triggers", () => {
       legacyCompiledSubscriptionId({
         workspaceId: "5d1c0e7a-2f4b-4c86-9a3d-0b7e6c5f4a21",
         flowName: "example-research-schedule",
-        flowPath:
-          "/home/node/.1p/workspaces/example-workspace-registered/flows/example-research-schedule/FLOW.md",
+        flowPath: "/home/node/.1p/workspaces/example-workspace-registered/flows/example-research-schedule/FLOW.md",
         index: 0,
         contract: { type: "schedule", cron: "0 10 * * 1,3,5", timezone: "UTC" },
       }),

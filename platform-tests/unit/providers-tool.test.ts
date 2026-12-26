@@ -291,7 +291,7 @@ describe("providers tool", () => {
   it("says plainly that it cannot switch an account on or off", () => {
     const description = String((createProvidersTool() as unknown as { description: string }).description);
     expect(description).toMatch(/CANNOT change it/);
-    expect(description).toContain("Admin → Accounts");
+    expect(description).toContain("Admin → Accounts & Pools");
     const actions = (
       createProvidersTool() as unknown as {
         parameters: { properties: { action: { enum: string[] } } };

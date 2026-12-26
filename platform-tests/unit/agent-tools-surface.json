@@ -49,7 +49,7 @@
   ],
   "onboarding_complete": [
     "Complete Onboarding",
-    "95ec2f63456efde5",
+    "ccb8781afdf7e860",
     [
       "emoji",
       "name",
@@ -58,7 +58,7 @@
   ],
   "operator_notes": [
     "Operator notes",
-    "887a072c9e90ebd0",
+    "d1c9445fba639d3e",
     [
       "action",
       "content",
@@ -195,11 +195,13 @@
   ],
   "todo": [
     "Conversation TODOs",
-    "513fdb68b0e0b9eb",
+    "04212aeb916fc611",
     [
       "action",
       "expectedRevision",
-      "items"
+      "hidden",
+      "items",
+      "list"
     ]
   ]
 }

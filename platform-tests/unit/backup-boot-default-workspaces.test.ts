@@ -1,6 +1,6 @@
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { startExport } from "../../runtime/src/backup/export.js";
 import {
@@ -83,6 +83,7 @@ function insertWorkspace(params: {
   const localPath = workspacePath(params.id);
   mkdirSync(localPath, { recursive: true });
   for (const [name, content] of Object.entries(params.files ?? {})) {
+    mkdirSync(dirname(join(localPath, name)), { recursive: true });
     writeFileSync(join(localPath, name), content);
   }
   const now = new Date().toISOString();
@@ -137,7 +138,7 @@ async function stageExport(record: ExportRecord): Promise<string> {
 /** The source backs up both built-in agents' own Workspaces and one of the operator's; the target has only its own built-ins. */
 async function backUpSourceAndBecomeTarget(): Promise<string> {
   insertWorkspace({ id: "src-engram", slug: "engram", agentId: "engram" });
-  insertWorkspace({ id: "src-general", slug: "general", agentId: "general", files: { "NOTES.md": "from the source" } });
+  insertWorkspace({ id: "src-general", slug: "general", agentId: "general", files: { "NOTES.md": "from the source", "work/plan.md": "from the source" } });
   insertWorkspace({ id: "src-notes", slug: "notes", agentId: null, files: { "a.txt": "the operator's file" } });
   const exported = await runExport({
     agents: ["engram", "general"],
@@ -151,7 +152,7 @@ async function backUpSourceAndBecomeTarget(): Promise<string> {
     id: "tgt-general",
     slug: "general",
     agentId: "general",
-    files: { "NOTES.md": "the target's own" },
+    files: { "NOTES.md": "the target's own", "work/plan.md": "the target's own" },
   });
   await previewImport(importId);
   return importId;
@@ -218,6 +219,8 @@ describe("the built-in Workspaces a backup carries", () => {
       { id: "tgt-general", agentId: "general" },
     ]);
     // In the target's own folder, not a new one beside it.
-    expect(readFileSync(join(workspacePath("tgt-general"), "NOTES.md"), "utf-8")).toBe("from the source");
+    expect(readFileSync(join(workspacePath("tgt-general"), "work", "plan.md"), "utf-8")).toBe("from the source");
+    // General itself is kept, so its own files at the top of its Workspace are too.
+    expect(readFileSync(join(workspacePath("tgt-general"), "NOTES.md"), "utf-8")).toBe("the target's own");
   });
 });

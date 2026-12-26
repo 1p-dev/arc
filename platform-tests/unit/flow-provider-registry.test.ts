@@ -363,6 +363,28 @@ describe("re-discovery reconciles without overwriting the operator", () => {
     expect(again.kind).toBe("webhook");
   });
 
+  /** An import brings a provider with the id it had on the other installation; a flow may name that id. */
+  it("updates a provider whose row has an id of its own, and goes on to the next workspace", async () => {
+    const other = join(directory, "ws-other");
+    workspaceList.mockResolvedValue([
+      { id: "ws-1", localPath: workspaceRoot },
+      { id: "ws-2", localPath: other },
+    ]);
+    seedProvider({ id: "flow_provider_imported", workspaceId: "ws-1", name: "acme", state: "disabled", lastError: "rate limit" });
+    seedManifest(workspaceRoot, "acme", "name: acme\nkind: webhook");
+    seedManifest(other, "news", "name: news\nkind: poller");
+
+    const found = await discoverFlowProviders();
+
+    expect(found.map((provider) => provider.name)).toEqual(["acme", "news"]);
+    expect(getFlowProvider("flow_provider_imported")).toMatchObject({
+      kind: "webhook",
+      state: "disabled",
+      lastError: "rate limit",
+    });
+    expect(listFlowProviders({ workspaceId: "ws-1" })).toHaveLength(1);
+  });
+
   it("skips a directory with no PROVIDER.md, and dot-directories", async () => {
     mkdirSync(join(workspaceRoot, "trigger-providers", "empty"), { recursive: true });
     seedManifest(workspaceRoot, ".hidden", "name: hidden\nkind: poller");

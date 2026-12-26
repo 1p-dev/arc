@@ -48,6 +48,9 @@ vi.mock("../../runtime/src/a2a/conversation/hosted-turn.js", async (importOrigin
     sessionKey?.startsWith("agent:main:a2a:") ? { context: null } : null,
 }));
 
+import { resolveStorePath, SessionStore } from "../../runtime/src/config/sessions.js";
+import { closeSessionsDb, setSessionsDbPathForTests } from "../../runtime/src/config/sessions/sessions-db.js";
+import type { SessionEntry } from "../../runtime/src/config/sessions/types.js";
 import { createOnboardingCompleteTool } from "../../runtime/src/agents/tools/onboarding-complete.js";
 import { createOperatorNotesTool } from "../../runtime/src/agents/tools/operator-notes.js";
 import { onContactsChanged } from "../../runtime/src/flowdown/runtime/contact-events.js";
@@ -66,6 +69,7 @@ import {
 } from "../../runtime/src/infra/operator-language.js";
 import { resetOperatorTimeZoneForTests } from "../../runtime/src/infra/operator-time-zone.js";
 import { applySignUpWelcome } from "../../runtime/src/platform/sign-up-welcome.js";
+import { getLoadedSkills } from "../../runtime/src/sessions/session-skill-state.js";
 
 let ws: string;
 
@@ -192,6 +196,16 @@ describe("onboarding_complete", () => {
     const t = createOnboardingCompleteTool("main", "agent:main:aa:k", ws);
     expect(payload(await t.execute("t", { emoji: "x" })).ok).toBe(false);
     expect(fs.readFileSync(stateFile(), "utf-8")).toBe(prior);
+  });
+
+  it("restores a doc that is not UTF-8 byte for byte on rollback", async () => {
+    const original = Buffer.from("# caf\u00e9\n", "latin1");
+    fs.writeFileSync(path.join(ws, "ONBOARDING.md"), original);
+    siteAdmin.fail = "nope";
+
+    const t = createOnboardingCompleteTool("main", "agent:main:aa:k", ws);
+    expect(payload(await t.execute("t", { emoji: "x" })).ok).toBe(false);
+    expect(fs.readFileSync(path.join(ws, "ONBOARDING.md")).equals(original)).toBe(true);
   });
 
   it("an unparseable prior marker starts fresh instead of failing", async () => {
@@ -458,25 +472,84 @@ describe("onboarding_complete fills the operator's card", () => {
     expect(fs.existsSync(stateFile())).toBe(false);
     expect(card()).toBeNull();
   });
+});
 
-  it("is what the first-run playbook saves the card with, and the playbook never names USER.md", () => {
-    expect(bootstrap).not.toMatch(/USER\.md/u);
-    const finish = bootstrap.split("## Stage 2: save and open the full site")[1] ?? "";
-    expect(finish).toMatch(/onboarding_complete\(name: "[^"]*", emoji: "[^"]*", operator: \{ name: /u);
-    expect(finish).toContain('language: "<ISO 639-1 code');
-    // The language is asked (or taken from the browser and confirmed), never assumed.
-    expect(bootstrap).toContain("`languageHint`");
-    expect(bootstrap).toContain("`timezoneHint`");
-    expect(bootstrap).toContain("a hint is a guess to confirm with them, never a fact.");
-    // The card is written by the finishing call, not by separate writes a model can skip.
-    expect(bootstrap).not.toContain("contacts_manage");
-    expect(bootstrap).not.toContain("set_timezone");
-    expect(bootstrap).not.toContain("set_language");
-    // Except the name, which goes on the card the moment they give it, so the
-    // app shows it during onboarding, and again whenever they change it; the
-    // finishing call still fills it if that write never happened.
-    const theirName = bootstrap.split("3. **Their name.**")[1]?.split("4. **Their time zone.**")[0] ?? "";
-    expect(theirName).toContain("`operator_notes` `set_name`");
-    expect(theirName).toContain("If they give their name later in this chat, or change it, set it again");
+describe("onboarding_complete pins the guide with the save", () => {
+  const CHAT = "agent:main:aa:onboarding";
+  let stateDir: string;
+  let store: string;
+
+  beforeEach(async () => {
+    stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "onboard-pin-"));
+    vi.stubEnv("PLAYER_ONE_STATE_DIR", stateDir);
+    setSessionsDbPathForTests(path.join(stateDir, "sessions.db"));
+    store = resolveStorePath(undefined, { agentId: "main" });
+    fs.writeFileSync(path.join(ws, "BOOTSTRAP.md"), "# not finished");
+  });
+
+  afterEach(() => {
+    closeSessionsDb();
+    setSessionsDbPathForTests(null);
+    vi.unstubAllEnvs();
+    fs.rmSync(stateDir, { recursive: true, force: true });
+  });
+
+  const seedChat = async (row: Partial<SessionEntry> = {}) =>
+    await SessionStore.upsert(store, CHAT, { sessionId: "s-1", updatedAt: 1, ...row } as SessionEntry);
+  const loaded = () => getLoadedSkills("main", CHAT);
+  const finish = async () =>
+    payload(await createOnboardingCompleteTool("main", CHAT, ws).execute("t", { name: "Nova", operator: { language: "it" } }));
+
+  it("pins first-run-guide and nothing else, so a turn that stops right after the save keeps the welcome", async () => {
+    await seedChat();
+    expect(await finish()).toMatchObject({ ok: true, deleted: ["BOOTSTRAP.md"], guidePinned: true });
+    expect(loaded()).toEqual(["first-run-guide"]);
+  });
+
+  it("takes the pin off again when the save fails, and leaves BOOTSTRAP.md for the next try", async () => {
+    await seedChat({ loadedSkills: ["projects"] });
+    siteAdmin.fail = "config locked";
+    expect(await finish()).toMatchObject({ ok: false });
+    expect(loaded()).toEqual(["projects"]);
+    expect(fs.existsSync(path.join(ws, "BOOTSTRAP.md"))).toBe(true);
+    expect(fs.existsSync(stateFile())).toBe(false);
+
+    siteAdmin.fail = null;
+    expect(await finish()).toMatchObject({ ok: true, guidePinned: true });
+    expect(loaded()).toEqual(["projects", "first-run-guide"]);
+  });
+
+  it("keeps a guide the chat already held when the save fails", async () => {
+    await seedChat({ loadedSkills: ["first-run-guide"] });
+    siteAdmin.fail = "config locked";
+    expect(await finish()).toMatchObject({ ok: false });
+    expect(loaded()).toEqual(["first-run-guide"]);
+  });
+
+  it("saves setup all the same when the pin cannot be written, and says so", async () => {
+    // The chat has no stored row.
+    expect(await finish()).toMatchObject({ ok: true, deleted: ["BOOTSTRAP.md"], guidePinned: false });
+    expect(fs.existsSync(stateFile())).toBe(true);
+  });
+
+  it("says the guide is not pinned when it does not know which chat it is in", async () => {
+    const t = createOnboardingCompleteTool("main", undefined, ws);
+    expect(payload(await t.execute("t", { operator: { language: "it" } }))).toMatchObject({
+      ok: true,
+      guidePinned: false,
+    });
+  });
+
+  it("pins nothing when setup is refused, or for an agent that is not finishing a first run", async () => {
+    await seedChat();
+    const t = createOnboardingCompleteTool("main", CHAT, ws);
+    expect(payload(await t.execute("t", {}))).toMatchObject({ ok: false, reason: "language_required" });
+    expect(loaded()).toEqual([]);
+
+    fs.rmSync(path.join(ws, "BOOTSTRAP.md"));
+    const out = payload(await t.execute("t", {}));
+    expect(out).toMatchObject({ ok: true });
+    expect(out).not.toHaveProperty("guidePinned");
+    expect(loaded()).toEqual([]);
   });
 });

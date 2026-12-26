@@ -29,6 +29,14 @@ const mocks = vi.hoisted(() => ({
   resolveAgentDir: vi.fn(() => "/agents/ada"),
   // A fixture provider as the Transcription list's answer: the order a recording is tried in.
   transcriptionChain: vi.fn(() => [{ provider: "player-one-fixture-am" }] as Array<{ provider: string; model?: string }>),
+  // Whether the chat's account pool is why; recording-pool-refusal.test.ts in the runtime drives the real answers.
+  emptyChainPoolRefusal: vi.fn((_cfg: unknown) => undefined as string | undefined),
+  failedTranscriptionPoolRefusal: vi.fn((_error: unknown) => undefined as string | undefined),
+}));
+
+vi.mock("../../runtime/src/media-understanding/recording-pool-refusal.js", () => ({
+  emptyChainPoolRefusal: mocks.emptyChainPoolRefusal,
+  failedTranscriptionPoolRefusal: mocks.failedTranscriptionPoolRefusal,
 }));
 
 vi.mock("../../runtime/src/workspaces/manager.js", async (importOriginal) => ({
@@ -146,12 +154,13 @@ describe("extractAttachmentManifestFromText", () => {
     expect(attachments[1]).not.toHaveProperty("origin");
   });
 
-  it("leaves a malformed manifest body in the text rather than swallowing it", () => {
-    // The block is consumed as a block (so the loop terminates) but yields no
-    // attachments; the 30 KiB cap counts what is left, which is the property
-    // `chat.appendMessage` relies on to stop a fake tag hiding a payload.
+  it("strips a malformed manifest body rather than leaving raw manifest tags in the text", () => {
+    // Malformed `<chat-attachments>` blocks are stripped so raw manifest tags
+    // cannot survive into extracted text; the 30 KiB cap in
+    // `inline-user-turn-limit.ts` validates JSON separately and still counts
+    // malformed blocks toward the limit.
     const text = "hi\n\n<chat-attachments>{not json}</chat-attachments>";
-    expect(extractAttachmentManifestFromText(text)).toEqual({ text, attachments: [] });
+    expect(extractAttachmentManifestFromText(text)).toEqual({ text: "hi", attachments: [] });
   });
 
   it("ignores a closing tag that precedes its opener", () => {
@@ -273,13 +282,13 @@ describe("transcribeAudioAttachmentRefs", () => {
     );
   });
 
-  it("refuses, naming the Transcription list, and transcribes nothing when no provider can", async () => {
+  it("refuses, naming the Voice notes list, and transcribes nothing when no provider can", async () => {
     mocks.transcriptionChain.mockReturnValue([]);
     const audio = ref({ mimeType: "audio/webm", path: "media/note.webm" });
     await expect(transcribeAudioAttachmentRefs([audio, audio], options())).resolves.toEqual([]);
     expect(mocks.transcribeAudioFileWithProvider).not.toHaveBeenCalled();
     expect(logger.warn).toHaveBeenCalledTimes(1);
-    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("Transcription list"));
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("Voice notes list"));
   });
 
   it("asks who transcribes once for many references, and not at all without audio", async () => {
@@ -335,6 +344,28 @@ describe("transcribeAudioAttachmentRefs", () => {
     expect(logger.warn).toHaveBeenCalledWith(
       expect.stringContaining("chat.appendMessage: audio transcription error:"),
     );
+  });
+
+  it("reports the pool's refusal when no provider can transcribe, and when a clip fails for it", async () => {
+    const audio = ref({ mimeType: "audio/webm", path: "media/note.webm" });
+    const onPoolRefusal = vi.fn();
+    mocks.transcriptionChain.mockReturnValueOnce([]);
+    mocks.emptyChainPoolRefusal.mockReturnValueOnce("no account");
+    await expect(transcribeAudioAttachmentRefs([audio], { ...options(), onPoolRefusal })).resolves.toEqual([]);
+    expect(onPoolRefusal.mock.calls).toEqual([["no account"]]);
+
+    onPoolRefusal.mockClear();
+    const refused = new Error("refused for the pool");
+    mocks.transcribeAudioFileWithProvider.mockRejectedValueOnce(refused);
+    mocks.failedTranscriptionPoolRefusal.mockReturnValueOnce("switched off");
+    await expect(transcribeAudioAttachmentRefs([audio], { ...options(), onPoolRefusal })).resolves.toEqual([]);
+    expect(mocks.failedTranscriptionPoolRefusal).toHaveBeenLastCalledWith(refused);
+    expect(onPoolRefusal.mock.calls).toEqual([["switched off"]]);
+
+    onPoolRefusal.mockClear();
+    mocks.transcribeAudioFileWithProvider.mockRejectedValueOnce(new Error("provider down"));
+    await transcribeAudioAttachmentRefs([audio], { ...options(), onPoolRefusal });
+    expect(onPoolRefusal).not.toHaveBeenCalled();
   });
 
   it("resolves the agent directory once for many references", async () => {

@@ -9,6 +9,7 @@ import {
   listPendingUpdateVersions,
   readUpdateStatus,
   seedUpdateDbIfMissing,
+  skipUpdateGate,
   updateDbPath,
 } from "../../runtime/src/update-gate/index.js";
 // The gate is runtime-owned and so is resolving the shipped notes (chunk 23);
@@ -216,6 +217,22 @@ describe("clearUpdateGate non-decrease", () => {
  * passes just as happily against code with no bounds at all, so each bound is
  * pinned with the pair that constrains it.
  */
+describe("skipUpdateGate reminder", () => {
+  it("keeps every byte of an AGENTS.md that is not UTF-8, and adds the reminder once", async () => {
+    await seedUpdateDbIfMissing({ mainWorkspace: tmpDir, currentVersion: "0.2.18", logger: silentLogger });
+    const agentsPath = path.join(tmpDir, "AGENTS.md");
+    const original = Buffer.from("# Caf\u00e9\nna\u00efve\n", "latin1");
+    fs.writeFileSync(agentsPath, original);
+
+    const { reminder } = await skipUpdateGate({ mainWorkspace: tmpDir, currentVersion: "0.2.19" });
+    const expected = Buffer.concat([Buffer.from(`${reminder}\n`), original]);
+    expect(fs.readFileSync(agentsPath).equals(expected)).toBe(true);
+
+    await skipUpdateGate({ mainWorkspace: tmpDir, currentVersion: "0.2.19" });
+    expect(fs.readFileSync(agentsPath).equals(expected)).toBe(true);
+  });
+});
+
 describe("listPendingUpdateVersions version window", () => {
   function shipNote(version: string): void {
     fs.mkdirSync(path.join(shippedUpdatesDir, "2099"), { recursive: true });

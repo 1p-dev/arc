@@ -508,6 +508,37 @@ describe("flow provider runtime", () => {
     await waitFor(() => getRun(accepted.payload.event.startedRunIds[0])?.status === "completed");
   });
 
+  // An import can bring a flow whose provider's id belongs to a provider of another workspace here. The review says
+  // the flow won't find its provider, so it must never be started by the other one.
+  it("starts only flows of the provider's own workspace, also when another workspace's flow names its id", async () => {
+    const otherDir = nodePath.join(tmpDir, "other-workspace");
+    nodeFs.mkdirSync(otherDir, { recursive: true });
+    insertWorkspace("ws_other", otherDir);
+    writeProvider("imap-inbox", "draft");
+    const api = makeApi();
+    const provider = (await api.call("flow.providers.list", { workspaceId: "ws_test" })).payload.providers[0];
+    await api.call("flow.providers.setState", { providerId: provider.id, state: "active", overrideApproval: true });
+    createAcceptedBuild("names-the-provider", writeSupportEmailFlowNamed("names-the-provider"), {
+      triggerSubscriptions: [{ kind: "event", providerId: provider.id, eventType: "email.received" }],
+    });
+    const [subscription] = await getAllFlowTriggerSubscriptions({ workspaceId: "ws_test" });
+    setFlowTriggerState({ subscription: subscription!, state: "active" });
+    const emit = async () =>
+      (await api.call("flow.events.emit", { providerId: provider.id, type: "email.received", payload: {} })).payload
+        .event;
+
+    const own = await emit();
+    expect(own.matchedFlowNames).toEqual(["names-the-provider"]);
+    await waitFor(() => getRun(own.startedRunIds[0])?.status === "completed");
+
+    getDb().prepare("UPDATE flow_providers SET workspaceId = 'ws_other' WHERE id = ?").run(provider.id);
+    nodeFs.renameSync(
+      nodePath.join(workspaceDir, "trigger-providers"),
+      nodePath.join(otherDir, "trigger-providers"),
+    );
+    expect(await emit()).toMatchObject({ startedRunIds: [], droppedReason: "no_matching_flow_trigger" });
+  });
+
   it("stores provider-owned state separately from flow run state", async () => {
     writeProvider("imap-inbox", "draft");
     const api = makeApi();
@@ -900,8 +931,12 @@ function writeProvider(
 }
 
 function writeSupportEmailFlow(): string {
-  return writeFlow("support-email-review", [
-    "# Flow: support-email-review",
+  return writeSupportEmailFlowNamed("support-email-review");
+}
+
+function writeSupportEmailFlowNamed(name: string): string {
+  return writeFlow(name, [
+    `# Flow: ${name}`,
     "",
     "> Review support email.",
     "",

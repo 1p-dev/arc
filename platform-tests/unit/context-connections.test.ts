@@ -1605,7 +1605,8 @@ describe("context connections tool surface", () => {
     // 2721 -> 2499 on 2026-12-01 (D-1201 F13): trimmed three redundant clauses
     // (legacy per-agent links note, inherited_access value list already on the
     // parameter, and search_mode named explanation repeated from context_search).
-    expect(Buffer.byteLength(tool.description, "utf8")).toBe(2499);
+    // 2499 -> 2625 when remove_stale also listed the sources it keeps, with why.
+    expect(Buffer.byteLength(tool.description, "utf8")).toBe(2625);
     expect(Buffer.byteLength(JSON.stringify(tool.parameters), "utf8")).toBe(3196);
   });
 

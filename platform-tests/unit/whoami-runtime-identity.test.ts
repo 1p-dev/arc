@@ -107,7 +107,7 @@ describe("whoami current-run identity", () => {
       automaticRouting: {
         status: "skipped",
         reason: "operator_ignored",
-        manualSelectionAvailable: true,
+        manualSelectionAvailable: false,
       },
       thinkingLevel: "max",
       thinkingLevelIsOverride: false,

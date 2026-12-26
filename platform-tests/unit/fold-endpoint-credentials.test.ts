@@ -161,6 +161,17 @@ describe("Fold endpoint credential migration", () => {
     });
   });
 
+  it("keeps the other lines' bytes when the .env is not UTF-8", async () => {
+    const envPath = path.join(stateDir, ".env");
+    const kept = Buffer.from("NAME=caf\u00e9\n", "latin1");
+    const tokenLine = Buffer.from(`FOLD_TOKEN=${process.env.FOLD_TOKEN}\n`); // secret-scan-ok
+    await writeFile(envPath, Buffer.concat([tokenLine, kept]));
+
+    await expect(initialiseFoldEndpointCredentials()).resolves.toMatchObject({ dotenvValuesRemoved: 1 });
+
+    expect((await readFile(envPath)).equals(kept)).toBe(true);
+  });
+
   it("skips warm-boot reconciliation and applies a changed token on first use", async () => {
     await initialiseFoldEndpointCredentials();
     const processId = foldEndpointCredentialId({

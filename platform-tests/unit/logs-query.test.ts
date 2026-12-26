@@ -226,6 +226,57 @@ describe("logs_query", () => {
     });
   });
 
+  it("finds a subsystem logger's events by event, and by subsystem or a whole part of its path", async () => {
+    const time = "2026-08-12T11:00:00.000Z";
+    const lines = [
+      tslogLine(time, "info", "evt=compaction_idle_check outcome=skipped session=chat-1", "compaction/idle"),
+      tslogLine(time, "warn", "[compaction] evt=checkpoint-refused reason=stale", "agents"),
+      tslogLine(time, "info", "compaction idle timer armed", "compaction/idle"),
+      tslogLine(time, "info", "evt=other_check outcome=skipped", "compaction-report"),
+    ];
+
+    const byEvent = await runQuery(recentLines(lines), { evt: "compaction_idle_check" });
+    expect(byEvent.payload.entries).toHaveLength(1);
+    expect(byEvent.payload.entries[0]).toMatchObject({
+      subsystem: "compaction/idle",
+      evt: "compaction_idle_check",
+      level: "info",
+      session: "chat-1",
+      fields: { outcome: "skipped" },
+    });
+
+    const named = await runQuery(recentLines(lines), { evt: "checkpoint-refused" });
+    expect(named.payload.entries[0]).toMatchObject({ component: "compaction", level: "warn" });
+
+    const whole = await runQuery(recentLines(lines), { component: "compaction/idle" });
+    expect(whole.payload.totalMatched).toBe(2);
+    // A part of the path matches, and a name that only starts with it does not.
+    const part = await runQuery(recentLines(lines), { component: "compaction" });
+    expect(part.payload.totalMatched).toBe(3);
+    expect(JSON.stringify(part.payload.entries)).not.toContain("compaction-report");
+  });
+
+  it("finds an event logged as a fields object, and keeps its message", async () => {
+    const time = "2026-08-12T11:00:00.000Z";
+    const context = JSON.stringify({ subsystem: "agents/pins" });
+    const line = {
+      time,
+      line: JSON.stringify({
+        time,
+        0: context,
+        1: { evt: "pins-inherited", count: 2, skipped: null },
+        2: "pins copied to the new chat",
+        _meta: { name: context, logLevelName: "INFO", date: time },
+      }),
+    };
+
+    const { payload } = await runQuery(recentLines([line]), { evt: "pins-inherited" });
+    expect(payload.entries).toHaveLength(1);
+    expect(payload.entries[0]).toMatchObject({ evt: "pins-inherited", fields: { count: "2" } });
+    expect(payload.entries[0].fields).not.toHaveProperty("skipped");
+    expect(payload.entries[0].message).toContain("pins copied to the new chat");
+  });
+
   it("skips malformed outer records without losing valid tagged lines", async () => {
     const valid = tslogLine(
       "2026-08-12T11:00:00.000Z",

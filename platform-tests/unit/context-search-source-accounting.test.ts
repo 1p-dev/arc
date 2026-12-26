@@ -19,9 +19,9 @@
  * to point the client at the fixture (or to reproduce the "no client" branch).
  */
 import { createServer, type Server } from "node:http";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { AddressInfo } from "node:net";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -89,6 +89,8 @@ import { createProject } from "player-one/plugin-sdk/projects";
 
 const FOLD_PROJECT_ID = "c93e60a1-d579-4235-9e12-dd193b96d06d";
 const SOURCE_ID = "fold:player-one-docs";
+/** The note every hit here names. */
+const HIT_PATH = "library/docs/technical/reference/configuration.md";
 
 let directory: string;
 let server: Server;
@@ -112,7 +114,7 @@ function oneHit(): { query: string; results: unknown[] } {
         score: 0.545,
         strength: 0.9995,
         combined_score: 0.681,
-        metadata: { file_path: "library/docs/technical/reference/configuration.md" },
+        metadata: { file_path: HIT_PATH },
         created_at: new Date().toISOString(),
         line_start: 12,
         line_end: 40,
@@ -125,6 +127,10 @@ function seedMemorySpace(config: Record<string, unknown>): string {
   const projectId = createProject({ name: "Docs project" }).id;
   const systemRoot = join(directory, "player-one-docs");
   mkdirSync(join(systemRoot, "memory", "inbox"), { recursive: true });
+  // A search leaves out a hit whose note is not in the Space's folder.
+  const note = join(systemRoot, "memory", HIT_PATH);
+  mkdirSync(dirname(note), { recursive: true });
+  writeFileSync(note, "note\n");
   const now = new Date().toISOString();
   getDb()
     .prepare(`INSERT INTO memory_systems (
@@ -453,7 +459,7 @@ describe("context_search accounts for every source it was asked for", () => {
             content: `${opening} The Fold copy then states the rule the reader wants.`,
             score: 0.545,
             combined_score: 0.681,
-            metadata: { file_path: "library/docs/technical/reference/configuration.md" },
+            metadata: { file_path: HIT_PATH },
             created_at: new Date().toISOString(),
           },
         ],

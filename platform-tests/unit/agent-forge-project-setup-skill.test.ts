@@ -42,7 +42,8 @@ describe("agent creation guidance", () => {
     const forge = read("runtime/assets/skills-agent/main/forge/SKILL.md");
 
     expect(forge).toContain("`project_current({})`");
-    expect(forge).toContain("project_id");
+    // agent_forge uses the chat's Project and takes no Project parameter.
+    expect(forge).not.toContain("project_id");
     expect(forge).toContain("Project");
     expect(forge).toContain("project_membership");
   });
